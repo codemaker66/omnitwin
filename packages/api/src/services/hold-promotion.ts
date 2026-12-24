@@ -24,6 +24,7 @@ import type { JwtUser } from "../middleware/auth.js";
 import { emit } from "../observability/event-bus.js";
 import { canManageCommercial } from "../utils/query.js";
 import { userDisplayName } from "../utils/user-display-name.js";
+import { readsAsAName } from "./greetable-name.js";
 import { formatVenueDay } from "./hold-reminders.js";
 
 // ---------------------------------------------------------------------------
@@ -272,9 +273,11 @@ export function announcePromotionNotices(
 
 // --- the drafted email -----------------------------------------------------
 
+/** The first word of a name; null for what is no name, such as the number or
+ *  the address somebody who gave none is filed under. */
 function firstName(fullName: string): string | null {
-  const first = fullName.trim().split(/\s+/u)[0];
-  return first === undefined || first.length === 0 ? null : first;
+  const name = fullName.trim();
+  return readsAsAName(name) ? name.split(/\s+/u)[0] ?? null : null;
 }
 
 function roomPhrase(spaceName: string): string {

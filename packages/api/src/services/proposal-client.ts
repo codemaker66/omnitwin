@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { contacts, enquiries, opportunities, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { isPhoneNumberAlone } from "./enquiry-contact.js";
+import { isNumberForAName } from "./people-erasure-text.js";
 
 // ---------------------------------------------------------------------------
 // The client a proposal is addressed to (Plan 19 L5): the deal's primary
@@ -20,6 +21,12 @@ import { isPhoneNumberAlone } from "./enquiry-contact.js";
 export interface ProposalClient {
   readonly name: string | null;
   readonly email: string | null;
+}
+
+/** The name somebody gave. One filed under the number they rang from gave
+ *  none, also once their record holds another number. */
+function nameGiven(name: string, phone: string | null): string | null {
+  return isPhoneNumberAlone(name, phone) || isNumberForAName(name.trim()) ? null : name;
 }
 
 export async function proposalClient(
@@ -41,7 +48,7 @@ export async function proposalClient(
     }
   }
   if (contact !== undefined && contact.email !== null && contact.email.trim() !== "") {
-    return { name: isPhoneNumberAlone(contact.name, contact.phone) ? null : contact.name, email: contact.email.trim() };
+    return { name: nameGiven(contact.name, contact.phone), email: contact.email.trim() };
   }
   const enquiryId = proposal.enquiryId ?? sourceEnquiryId;
   if (enquiryId !== null) {
@@ -50,13 +57,12 @@ export async function proposalClient(
       .limit(1);
     const address = enquiry?.email?.trim() ?? "";
     if (enquiry !== undefined && address !== "") {
-      return { name: isPhoneNumberAlone(enquiry.name, enquiry.guestPhone) ? null : enquiry.name, email: address };
+      return { name: nameGiven(enquiry.name, enquiry.guestPhone), email: address };
     }
     // A caller who gave only a phone number: their name, when they gave one.
-    if (contact === undefined && enquiry !== undefined && !isPhoneNumberAlone(enquiry.name, enquiry.guestPhone)) {
-      return { name: enquiry.name, email: null };
+    if (contact === undefined && enquiry !== undefined) {
+      return { name: nameGiven(enquiry.name, enquiry.guestPhone), email: null };
     }
   }
-  // Someone filed under the number they rang from is named by nobody yet.
-  return { name: contact === undefined || isPhoneNumberAlone(contact.name, contact.phone) ? null : contact.name, email: null };
+  return { name: contact === undefined ? null : nameGiven(contact.name, contact.phone), email: null };
 }

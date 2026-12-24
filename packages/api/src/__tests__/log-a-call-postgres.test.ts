@@ -314,7 +314,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       const answer = loggedCall(await press({ name: "Morven Bell", phone: newNumber(), spoke: false }));
       expect(answer.answered).toBe(false);
       expect(await stored(answer.enquiryId)).toMatchObject({ first_response_at: null, first_response_by: null, first_response_channel: null });
-      for (const notice of await notices()) {
+      const told = await notices();
+      expect(told.length).toBeGreaterThan(0);
+      for (const notice of told) {
         expect(notice.body).toBe("Morven Bell enquired by phone. People Book staff logged it, and no reply is recorded yet. Open Enquiries to read it.");
         expect(notice.severity).toBe("attention");
       }
@@ -636,6 +638,10 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
 
     it("a hold on the event the call already had, not on a second one", async () => {
       const { enquiryId } = loggedCall(await press({ name: "Lorna Speirs", phone: newNumber(), occasion: "dinner", spaceId: saloon }));
+      // Read before the hold: the hold points the enquiry at whichever event it goes on.
+      const before = await f.pool.query<{ event_id: string | null }>("SELECT event_id FROM enquiries WHERE id = $1", [enquiryId]);
+      const madeByTheCall = before.rows[0]?.event_id ?? null;
+      expect(madeByTheCall).not.toBeNull();
       const res = await f.server.inject({
         method: "POST", url: "/bookings/from-enquiry", headers: f.bearer("staff"),
         payload: {
@@ -646,6 +652,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       expect(res.statusCode, res.body).toBe(201);
       const hold = res.json<{ data: { title: string; eventId: string } }>().data;
       expect(hold.title).toBe("Lorna Speirs — Dinner");
+      expect(hold.eventId).toBe(madeByTheCall);
       const { rows } = await f.pool.query("SELECT event_id FROM enquiries WHERE id = $1", [enquiryId]);
       expect(rows).toEqual([{ event_id: hold.eventId }]);
       expect(await eventsOf(enquiryId)).toHaveLength(1);
@@ -672,6 +679,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       expect(added.statusCode, added.body).toBe(201);
       expect(await throughTheDeal()).toEqual({ name: null, email: address });
       expect(contractClient(await throughTheDeal())).toEqual({ name: address, email: address });
+      // Another main number on their record: the first one is still no name.
+      const other = await f.server.inject({
+        method: "POST", url: `/people/${personId}/contact-points`, headers: f.bearer("staff"), payload: { kind: "phone", value: newNumber(), makePrimary: true },
+      });
+      expect(other.statusCode, other.body).toBe(201);
+      expect(await throughTheDeal()).toEqual({ name: null, email: address });
       // The same when the address was put on the enquiry itself; a name they gave stays theirs.
       for (const [{ enquiryId }, name] of [[unnamed, null], [named, "Beathan Low"]] as const) {
         await f.db.transaction((tx) => writeEnquiryEdit(tx, enquiryId, { email: address }));
