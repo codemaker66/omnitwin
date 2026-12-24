@@ -14,6 +14,22 @@ export function releaseMetaTags(release: string | undefined): HtmlTagDescriptor[
   return [{ tag: "meta", attrs: { name: RELEASE_META_NAME, content: release }, injectTo: "head" }];
 }
 
+/**
+ * The settings that name a release or its deployment, taken out of what the
+ * scripts are given (Vite's `define`).
+ *
+ * Vercel hands each build its commit, message, author and address under the
+ * app's own prefix (`VITE_VERCEL_…`), and Vite writes every `VITE_` setting
+ * into any module that takes `import.meta.env` whole. The sign-in library does,
+ * to look its own settings up by name, so its file, and with it the planner's
+ * and the dashboard's, had a new name at every release. No code reads these.
+ */
+export function settingsThatNameARelease(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return Object.fromEntries(Object.keys(env)
+    .filter((name) => name === "VITE_SENTRY_RELEASE" || name.startsWith("VITE_VERCEL_"))
+    .map((name) => [`import.meta.env.${name}`, "undefined"]));
+}
+
 export function releaseMetaPlugin(release: string | undefined): Plugin {
   return {
     name: "venviewer-release-meta",

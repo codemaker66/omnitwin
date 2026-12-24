@@ -12,7 +12,7 @@ import { splatStagingPlugin } from "./src/lib/splat-staging-plugin";
 import { venueStructuredDataPlugin } from "./src/lib/venue-structured-data-plugin";
 import { routeDocumentsPlugin } from "./src/lib/route-documents-plugin";
 import { homeRoutePreloadPlugin } from "./src/lib/home-route-preload-plugin";
-import { releaseMetaPlugin } from "./src/lib/release-meta-plugin";
+import { releaseMetaPlugin, settingsThatNameARelease } from "./src/lib/release-meta-plugin";
 import { sentryUploadOptions } from "./src/lib/sentry-upload";
 import { modulesSharedWithTheEntry, type ModuleGraph } from "./src/lib/shared-chunk";
 
@@ -80,6 +80,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins,
     define: {
+      ...settingsThatNameARelease(env),
       __VENVIEWER_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey),
       // Where captured room assets are fetched from (resolveBuildSplatBaseUrl):
       // an explicit VITE_SPLAT_BASE_URL always wins; a Vercel preview build

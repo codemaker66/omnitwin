@@ -44,10 +44,10 @@ function reachedFrom(starts: Iterable<string>, graph: ModuleGraph): ReadonlySet<
   return reached;
 }
 
-/** The app's own source: this package and the shared contracts, never a dependency or a bundler's helper. */
+/** The app's own source, the shared contracts included: never a dependency, nor a module that a plugin made up (`\0`). */
 export function isOwnSource(id: string): boolean {
   const path = normalised(id);
-  return !path.startsWith("\0") && !path.includes("/node_modules/") && /\/packages\/(?:web|types)\//u.test(path);
+  return !path.startsWith("\0") && !path.includes("/node_modules/");
 }
 
 /** The app's own modules that the entry and a page loaded on demand both load outright. */

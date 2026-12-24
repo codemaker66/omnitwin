@@ -40,10 +40,10 @@ for (const [page, address] of [["landing", "/"], ["plan", "/plan"], ["sign-in", 
 }
 // The profiler: absent without its address, there with it, and the page stands when its file does not arrive.
 dist = dists[0]; const plain = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
-for (const [what, address, block] of [["not asked for", "/legal/privacy", false], ["asked for", "/login?profiler=1", false], ["asked for, its file refused", "/login?profiler=1", true]]) {
+for (const [what, address, block] of [["not asked for", "/legal/privacy", false], ["not asked for", "/login", false], ["asked for", "/login?profiler=1", false], ["asked for, its file refused", "/login?profiler=1", true]]) {
   const tab = await plain.newPage(); if (block) await tab.route(/\/assets\/PerfOverlay-/, (r) => r.abort()); sent = [];
   await tab.goto(origin + address); await tab.waitForTimeout(6000);
-  console.log(`LAB ${label} profiler ${what}: button ${await tab.getByRole("button", { name: /profiler/i }).count()}, its file sent ${sent.filter((s) => s.path.includes("PerfOverlay-")).length}, page has ${(await tab.locator("body").innerText()).trim().length} characters`);
+  console.log(`LAB ${label} profiler ${what}: button ${await tab.getByRole("button", { name: /profiler/i }).count()}, its file sent ${sent.filter((s) => s.path.includes("PerfOverlay-")).length}, ${address} reads "${(await tab.locator("body").innerText()).trim().replace(/\s+/g, " ").slice(0, 90)}"`);
   await tab.close();
 }
 await plain.close(); writeFileSync(join(OUT, `visits-${label}.json`), JSON.stringify(rows, null, 1)); server.close(); api.close(); process.exit(0);

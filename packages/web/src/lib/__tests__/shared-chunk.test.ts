@@ -1,11 +1,10 @@
-// @vitest-environment node
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { build, type PluginOption, type Rollup } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { releaseMetaPlugin } from "../release-meta-plugin.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { releaseMetaPlugin, settingsThatNameARelease } from "../release-meta-plugin.js";
 import { sentryUploadOptions } from "../sentry-upload.js";
 import { isOwnSource, modulesSharedWithTheEntry, type GraphModule, type ModuleGraph } from "../shared-chunk.js";
 
@@ -13,15 +12,15 @@ import { isOwnSource, modulesSharedWithTheEntry, type GraphModule, type ModuleGr
 // What somebody who has been here before downloads after a release (T-1058).
 //
 // A script is kept for a year under a name made from its contents, so a
-// visitor downloads again only the scripts whose names changed. Two things
-// used to change all of them at every release, and neither can be read off a
-// source: the release's own name inside each script, and every page importing
-// the entry. So a small site is built here with the real bundler, the real
+// visitor downloads again only the scripts whose names changed. Three things
+// used to change them at every release, and none can be read off a source: the
+// release's own name in each script, the same name among the settings that a
+// library takes whole, and every page importing the entry. So a small site is built here with the real bundler, the real
 // error reporter's plugin and the two rules the app's build uses, and the
 // names of its files are compared.
 // ---------------------------------------------------------------------------
 
-const ENTRY = "/packages/web/src/main.tsx";
+const ENTRY = "/site/src/main.tsx";
 
 const SITE: Readonly<Record<string, string>> = {
   "index.html": '<!doctype html><html><head><title>Site</title></head><body><script type="module" src="/src/main.tsx"></script></body></html>',
@@ -30,7 +29,9 @@ const SITE: Readonly<Record<string, string>> = {
   "src/say.ts": 'import { stamp } from "./stamp.js";\nexport function say(words: string): void { document.title = stamp(words); }\n',
   "src/stamp.ts": 'export function stamp(words: string): string { return `${words} at ${String(Date.now())}`; }\n',
   "src/first.ts": 'import { say } from "./say.js";\nsay("the first page");\n',
-  "src/second.ts": 'import { say } from "./say.js";\nsay("the second page");\n',
+  "src/second.ts": 'import { say } from "./say.js";\nimport { setting } from "./library.js";\nsay(`the second page ${String(setting(location.hash))}`);\n',
+  // As the sign-in library looks its settings up.
+  "src/library.ts": 'export function setting(name: string): unknown { return import.meta.env[name]; }\n',
 };
 
 let site = "";
@@ -42,14 +43,15 @@ async function put(file: string, text: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  // The rules know the app's own source by its folder, so the site has one of that name.
-  site = join(await realpath(await mkdtemp(join(tmpdir(), "returning-visitor-"))), "packages", "web");
+  site = join(await realpath(await mkdtemp(join(tmpdir(), "returning-visitor-"))), "site");
   for (const [file, text] of Object.entries(SITE)) await put(file, text);
 });
 
 afterAll(async () => {
-  if (site !== "") await rm(dirname(dirname(site)), { recursive: true, force: true });
+  if (site !== "") await rm(dirname(site), { recursive: true, force: true });
 });
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 interface Built {
   readonly scripts: ReadonlyMap<string, Rollup.OutputChunk>;
@@ -67,12 +69,17 @@ function reporter(release: string, inject: boolean | undefined): PluginOption[] 
   });
 }
 
-async function buildSite(release: string, rules: { readonly inject?: boolean; readonly shared?: boolean } = {}): Promise<Built> {
+interface Rules { readonly inject?: boolean; readonly shared?: boolean; readonly settings?: boolean }
+
+async function buildSite(release: string, rules: Rules = {}): Promise<Built> {
+  // What Vercel gives each build under the app's own prefix.
+  vi.stubEnv("VITE_VERCEL_GIT_COMMIT_SHA", release);
   const known = new WeakMap<ModuleGraph, ReadonlySet<string>>();
   const result = await build({
     configFile: false,
     root: site,
     logLevel: "silent",
+    define: rules.settings === false ? {} : settingsThatNameARelease(process.env),
     plugins: [releaseMetaPlugin(release), ...reporter(release, rules.inject)],
     build: {
       write: false,
@@ -125,6 +132,25 @@ describe("a release that changed no code", () => {
   });
 });
 
+describe("the settings that name a release", () => {
+  it("would rename the page whose library takes the settings whole, if they were left among them", async () => {
+    const before = names(await buildSite("release-one", { settings: false }));
+    const after = names(await buildSite("release-two", { settings: false }));
+    expect(Object.keys(before).filter((name) => after[name] !== before[name]).sort()).toEqual(["index", "second"]);
+  });
+
+  it("are the release's and the deployment's, and no other", () => {
+    expect(settingsThatNameARelease({
+      VITE_SENTRY_RELEASE: "a", VITE_VERCEL_URL: "b", VITE_VERCEL_GIT_COMMIT_MESSAGE: "c",
+      VITE_API_URL: "d", VITE_CLERK_PUBLISHABLE_KEY: "e", VERCEL_ENV: "f",
+    })).toEqual({
+      "import.meta.env.VITE_SENTRY_RELEASE": "undefined",
+      "import.meta.env.VITE_VERCEL_URL": "undefined",
+      "import.meta.env.VITE_VERCEL_GIT_COMMIT_MESSAGE": "undefined",
+    });
+  });
+});
+
 describe("a release that changed one page", () => {
   /** The names that changed when the first page's words did. */
   async function renamed(rules: { readonly shared?: boolean }): Promise<readonly string[]> {
@@ -161,8 +187,8 @@ function graph(modules: Readonly<Record<string, readonly [outright: readonly str
   return { getModuleIds: () => infos.keys(), getModuleInfo: (id) => infos.get(id) ?? null };
 }
 
-const APP = "/work/packages/web/src/";
-const WINDOWS_APP = "\\app\\packages\\web\\src\\";
+const APP = "/work/site/src/";
+const WINDOWS_APP = "\\work\\site\\src\\";
 
 describe("modulesSharedWithTheEntry", () => {
   it("takes what the entry and a page both load, with all it brings, and leaves each its own", () => {
@@ -206,11 +232,11 @@ describe("modulesSharedWithTheEntry", () => {
 describe("isOwnSource", () => {
   it.each([
     [`${APP}lib/a.ts`, true],
-    ["/work/packages/types/dist/user.js", true],
+    ["/work/shared-contracts/dist/user.js", true],
     [`${WINDOWS_APP}a.css`, true],
-    ["/work/node_modules/.pnpm/react/packages/web/index.js", false],
+    ["/work/node_modules/.pnpm/react/site/src/index.js", false],
+    ["\\work\\node_modules\\react\\index.js", false],
     ["\0vite/preload-helper.js", false],
-    ["\0/work/packages/web/src/a.ts?commonjs-proxy", false],
-    ["/work/packages/api/src/index.ts", false],
+    ["\0/work/site/src/a.ts?commonjs-proxy", false],
   ])("%s: %s", (id, own) => { expect(isOwnSource(id)).toBe(own); });
 });

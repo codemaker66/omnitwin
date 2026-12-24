@@ -235,9 +235,10 @@ describe("what a release makes a returning visitor download again", () => {
     expect(scripts.map(plainName).filter((name) => name === "app-shared")).toHaveLength(1);
   });
 
-  // Vite writes the object out where a source uses it whole: the deployment's address and commit with it.
-  it.skipIf(!hasHudBuild)("is not every script: none holds the build's settings whole, or its release", () => {
-    expect(scripts.filter((file) => /\bBASE_URL:|"BASE_URL":/u.test(read(file)))).toEqual([]);
-    expect(scripts.filter((file) => /SENTRY_RELEASE\s*=\s*\{|VERCEL_GIT_COMMIT_SHA/u.test(read(file)))).toEqual([]);
+  // Vite writes the object out where a source uses it whole. The sign-in library does, to look its own settings up;
+  // our own code names the one it wants. What names the release is left out of the object (lib/release-meta-plugin.ts).
+  it.skipIf(!hasHudBuild)("is not every script: none carries its release, and none of ours the build's settings whole", () => {
+    expect(scripts.filter((file) => /SENTRY_RELEASE\s*=\s*\{|\bVITE_(?:VERCEL_\w+|SENTRY_RELEASE)"?:\s*["'`]/u.test(read(file)))).toEqual([]);
+    expect(scripts.filter((file) => /\bBASE_URL"?:/u.test(read(file))).map(plainName).filter((name) => name !== "clerk")).toEqual([]);
   });
 });

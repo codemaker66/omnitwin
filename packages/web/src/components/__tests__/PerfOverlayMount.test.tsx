@@ -3,15 +3,16 @@ import { resolve } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const asked = vi.hoisted(() => ({ times: 0, fails: false }));
-vi.mock("../PerfOverlay.js", () => {
-  asked.times += 1;
-  if (asked.fails) throw new Error("the file did not load");
-  return { PerfOverlay: () => <button type="button">Profiler</button> };
-});
+const asked = { times: 0, fails: false };
 
 async function open(address: string, development: boolean): Promise<ReturnType<typeof render>> {
   vi.resetModules();
+  // Set again for each case: a module that is set once for the file is also made once, and not counted after that.
+  vi.doMock("../PerfOverlay.js", () => {
+    asked.times += 1;
+    if (asked.fails) throw new Error("the file did not load");
+    return { PerfOverlay: () => <button type="button">Profiler</button> };
+  });
   vi.stubEnv("DEV", development);
   window.history.replaceState(null, "", address);
   const { PerfOverlayMount } = await import("../PerfOverlayMount.js");
