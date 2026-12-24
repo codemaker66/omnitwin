@@ -1,0 +1,345 @@
+{
+ "the-plan-is-written-without-its-document": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    written(\"document\", await tx.insert(planDocuments).values({\n      configurationId: id, schema: stored.schema, document: stored, contentDigest: planStoredContentDigest(stored), updatedAt: madeAt, updatedBy: ownerId,\n    }).returning({ id: planDocuments.configurationId }));\n",
+  "to": ""
+ },
+ "the-document-is-written-without-its-plan": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "import { and, eq, isNull } from \"drizzle-orm\";",
+    "to": "import { and, eq, isNull, sql } from \"drizzle-orm\";"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "      id, spaceId: room.id,",
+    "to": "      id: sql`gen_random_uuid()`, spaceId: room.id,"
+   }
+  ]
+ },
+ "a-plan-with-a-document-says-it-is-kept-as-rows": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "layoutStyle: \"custom\", planFormat: 2,",
+  "to": "layoutStyle: \"custom\", planFormat: 1,"
+ },
+ "the-history-entry-is-not-written": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    written(\"history\", await tx.insert(configurationLayoutRevisions).values({\n      configurationId: id, revision: 1, source: \"plan_document\", actorUserId: ownerId, payload: { document: stored, objects: [] },\n    }).returning({ revision: configurationLayoutRevisions.revision }));\n",
+  "to": ""
+ },
+ "the-hash-of-the-secret-is-not-written": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    if (secretHash !== null) {\n      written(\"secret\",",
+  "to": "    if (secretHash === \"\") {\n      written(\"secret\","
+ },
+ "the-making-is-two-transactions": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "import { and, eq, isNull } from \"drizzle-orm\";",
+    "to": "import { and, eq, isNull, sql } from \"drizzle-orm\";"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "    written(\"history\", await tx.insert(configurationLayoutRevisions).values({\n      configurationId: id, revision: 1, source: \"plan_document\", actorUserId: ownerId, payload: { document: stored, objects: [] },\n    }).returning({ revision: configurationLayoutRevisions.revision }));\n",
+    "to": "    await tx.execute(sql`commit`);\n    await tx.execute(sql`begin`);\n    written(\"history\", await tx.insert(configurationLayoutRevisions).values({\n      configurationId: id, revision: 1, source: \"plan_document\", actorUserId: ownerId, payload: { document: stored, objects: [] },\n    }).returning({ revision: configurationLayoutRevisions.revision }));\n"
+   }
+  ]
+ },
+ "a-write-passed-over-is-not-noticed": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (rows.length !== 1) throw",
+  "to": "  if (rows.length > 1) throw"
+ },
+ "a-deadlock-is-a-crash": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    if (lockConflictOf(error) === null) throw error;\n    return RETRY;",
+  "to": "    throw error;"
+ },
+ "the-plan-has-another-layout-style": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "layoutStyle: \"custom\"",
+  "to": "layoutStyle: \"ceremony\""
+ },
+ "the-same-request-makes-two": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  if (standing !== undefined && isThisPlan(standing, making)) return { outcome: made(request.id, standing) };\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  if (standing !== undefined) return { outcome: PLAN_ID_TAKEN };\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  const { id } = making.request;",
+    "to": "  const id = (await planUnder(tx, making.request.id)) === undefined ? making.request.id : crypto.randomUUID();"
+   }
+  ]
+ },
+ "the-same-request-is-told-its-id-is-taken": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (standing !== undefined && isThisPlan(standing, making)) return { outcome: made(request.id, standing) };\n",
+  "to": ""
+ },
+ "a-request-that-waited-is-told-its-id-is-taken": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "{ outcome: isThisPlan(standing, making) ? made(id, standing) : PLAN_ID_TAKEN }",
+  "to": "{ outcome: PLAN_ID_TAKEN }"
+ },
+ "the-switch-is-asked-before-the-plan-is-looked-for": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  if (standing !== undefined && isThisPlan(standing, making)) return { outcome: made(request.id, standing) };\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  if ((await deps.switches(tx)).saveRoute !== \"open\") return { outcome: SAVING_NOT_OPEN };\n",
+    "to": "  if ((await deps.switches(tx)).saveRoute !== \"open\") return { outcome: SAVING_NOT_OPEN };\n  if (standing !== undefined && isThisPlan(standing, making)) return { outcome: made(request.id, standing) };\n"
+   }
+  ]
+ },
+ "the-words-taken-out-since-are-not-counted": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "revision: 1, removals: plan.removals, digest,",
+  "to": "revision: 1, removals: 1, digest,"
+ },
+ "a-taken-id-is-answered-as-made": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (standing !== undefined) return { outcome: PLAN_ID_TAKEN };\n",
+  "to": "  if (standing !== undefined) return { outcome: made(request.id, standing) };\n"
+ },
+ "an-id-taken-meanwhile-is-answered-as-made": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "{ outcome: isThisPlan(standing, making) ? made(id, standing) : PLAN_ID_TAKEN }",
+  "to": "{ outcome: made(id, standing) }"
+ },
+ "a-deleted-plan-is-answered-as-there": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (plan.deletedAt !== null || plan.planFormat !== 2) return false;",
+  "to": "  if (plan.planFormat !== 2) return false;"
+ },
+ "a-plan-kept-as-rows-is-answered-as-made": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (plan.deletedAt !== null || plan.planFormat !== 2) return false;",
+  "to": "  if (plan.deletedAt !== null) return false;"
+ },
+ "a-plan-in-another-room-is-answered-as-made": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (plan.venueSlug !== request.venueSlug || plan.spaceSlug !== request.spaceSlug) return false;\n",
+  "to": ""
+ },
+ "a-claimed-plan-is-still-its-old-secret-s": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "return caller.user !== null && caller.user.id === plan.ownerId;",
+  "to": "return caller.user === null || caller.user.id === plan.ownerId;"
+ },
+ "any-secret-proves-a-preview": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "couldBeClaimSecret(caller.claimSecret) && claimSecretMatches(plan.secretHash, caller.claimSecret)",
+  "to": "couldBeClaimSecret(caller.claimSecret)"
+ },
+ "a-plan-that-is-there-is-turned-into-a-new-one": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "      .onConflictDoNothing()\n",
+  "to": "      .onConflictDoUpdate({ target: configurations.id, set: { planFormat: 2 } })\n"
+ },
+ "a-plan-is-made-while-the-route-is-closed": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  if ((await deps.switches(tx)).saveRoute !== \"open\") return { outcome: SAVING_NOT_OPEN };\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "    if ((await deps.switches(tx)).saveRoute !== \"open\") return refuse({ outcome: SAVING_NOT_OPEN });\n",
+    "to": ""
+   }
+  ]
+ },
+ "the-switch-is-read-before-the-id-is-held-only": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "    if ((await deps.switches(tx)).saveRoute !== \"open\") return refuse({ outcome: SAVING_NOT_OPEN });\n",
+  "to": ""
+ },
+ "a-missing-switch-row-reads-as-open": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "row?.saveRoute === \"open\"",
+  "to": "row?.saveRoute !== \"closed\""
+ },
+ "the-question-says-open-whatever-the-switch": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "async (tx) => (await switches(tx)).saveRoute === \"open\"",
+  "to": "async (tx) => (await switches(tx)).saveRoute !== \"\""
+ },
+ "the-question-says-closed-whatever-the-switch": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "async (tx) => (await switches(tx)).saveRoute === \"open\"",
+  "to": "async (tx) => (await switches(tx)).saveRoute === \"\""
+ },
+ "the-making-is-not-wired-in": {
+  "edits": [
+   {
+    "file": "packages/api/src/index.ts",
+    "from": "saving: documentSaving(db), prefix: \"/plans\"",
+    "to": "saving: { ...documentSaving(db), make: closedSaving.make }, prefix: \"/plans\""
+   },
+   {
+    "file": "packages/api/src/index.ts",
+    "from": "import { PLAN_MAKING_LIMIT } from",
+    "to": "import { PLAN_MAKING_LIMIT, closedSaving } from"
+   }
+  ]
+ },
+ "unreadable-switches-are-a-crash": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "/^(?:42|XX)/u.test(state)",
+  "to": "/^(?:ZZ)/u.test(state)"
+ },
+ "the-load-is-a-crash-while-they-cannot-be-read": {
+  "file": "packages/api/src/routes/plans.ts",
+  "from": "await goingByTheSwitches(switches, request.log, (readSwitches) => loadPlan(db, ref, caller, readSwitches));",
+  "to": "await loadPlan(db, ref, caller, switches);"
+ },
+ "the-state-is-a-crash-while-they-cannot-be-read": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "await goingByTheSwitches(saving.switches, request.log, (switches) => readPlanState(db, planId.data, caller, switches));",
+  "to": "await readPlanState(db, planId.data, caller, saving.switches);"
+ },
+ "a-save-is-a-crash-while-they-cannot-be-read": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  return goingByTheSwitches(deps.switches, deps.log, (switches) => judgeAndStore(db, save, { ...deps, switches }));",
+  "to": "  return judgeAndStore(db, save, deps);"
+ },
+ "a-making-is-a-crash-while-they-cannot-be-read": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  return goingByTheSwitches(deps.switches, deps.log, (switches) => judgeAndMake(db, making, { ...deps, switches }));",
+  "to": "  return judgeAndMake(db, making, deps);"
+ },
+ "the-question-is-a-crash-while-they-cannot-be-read": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "goingByTheSwitches(readPlanSwitches, log, (switches) => db.transaction(\n      async (tx) => (await switches(tx)).saveRoute === \"open\", { accessMode: \"read only\" },\n    ))",
+  "to": "db.transaction(async (tx) => (await readPlanSwitches(tx)).saveRoute === \"open\", { accessMode: \"read only\" })"
+ },
+ "a-dropped-connection-reads-as-closed": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "return state !== null && /^(?:42|XX)/u.test(state)",
+  "to": "return state !== null && state !== \"\""
+ },
+ "unreadable-switches-are-reported-nowhere": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "    captureBackgroundError(error, { \"plan.switches\": \"unreadable\" });\n",
+  "to": ""
+ },
+ "unreadable-switches-are-in-no-log-line": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "    log.error({ event: \"plan.switches_unreadable\", sqlState: error.sqlState }, \"the switches that open saving cannot be read, so saving is closed\");\n",
+  "to": ""
+ },
+ "another-venue-s-room-of-the-same-name-is-taken": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "and(eq(venues.slug, venueSlug), eq(spaces.slug, spaceSlug),",
+  "to": "and(eq(spaces.slug, spaceSlug),"
+ },
+ "a-room-studio-does-not-furnish-is-taken": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (!studioFurnishes(venueSlug, spaceSlug)) return undefined;\n",
+  "to": ""
+ },
+ "a-room-out-of-use-is-taken": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "isNull(spaces.deletedAt), isNull(venues.deletedAt)))",
+  "to": "isNull(venues.deletedAt)))"
+ },
+ "a-venue-out-of-use-is-taken": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "isNull(spaces.deletedAt), isNull(venues.deletedAt)))",
+  "to": "isNull(spaces.deletedAt)))"
+ },
+ "the-owner-is-left-out": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "venueId: room.venueId, userId: ownerId,",
+  "to": "venueId: room.venueId, userId: null,"
+ },
+ "the-history-does-not-say-who": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "source: \"plan_document\", actorUserId: ownerId,",
+  "to": "source: \"plan_document\", actorUserId: null,"
+ },
+ "an-account-s-plan-with-a-secret-is-a-preview": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "const secretHash = caller.user === null && couldBeClaimSecret(",
+  "to": "const secretHash = couldBeClaimSecret("
+ },
+ "the-secret-is-stored-in-the-clear": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "? hashClaimSecret(caller.claimSecret) : null;",
+  "to": "? caller.claimSecret : null;"
+ },
+ "the-secret-is-in-the-history": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "payload: { document: stored, objects: [] },",
+  "to": "payload: { document: stored, objects: [], by: making.caller.claimSecret } as never,"
+ },
+ "the-secret-is-logged": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "      event: \"plan.made\", ...",
+  "to": "      event: \"plan.made\", by: making.caller.claimSecret, ..."
+ },
+ "a-preview-is-named-in-the-log": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "...(preview ? {} : { configId: making.request.id }),",
+  "to": "configId: making.request.id,"
+ },
+ "a-secret-of-any-length-is-taken": {
+  "file": "packages/api/src/services/configuration-claim-secrets.ts",
+  "from": "presented.length >= 16 && presented.length <= 256;",
+  "to": "presented.length >= 1;"
+ },
+ "a-plan-is-made-for-nobody": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (caller.user === null && secretHash === null) return { outcome: SECRET_NEEDED };\n",
+  "to": ""
+ },
+ "a-code-in-use-is-a-crash": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "      .onConflictDoNothing()\n",
+  "to": "      .onConflictDoNothing({ target: configurations.id })\n"
+ },
+ "a-new-plan-does-not-count-with-today-s": {
+  "file": "packages/api/src/index.ts",
+  "from": "{ db, codeLimit, makeLimit, saving:",
+  "to": "{ db, codeLimit, saving:"
+ },
+ "today-s-plans-do-not-count-with-a-new-one": {
+  "file": "packages/api/src/index.ts",
+  "from": "{ db, createLimit: makeLimit, prefix: \"/public\" }",
+  "to": "{ db, prefix: \"/public\" }"
+ },
+ "a-new-plan-is-announced": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "import { RETRY_ANSWER, lockConflictOf } from \"../utils/sql-state.js\";",
+    "to": "import { emit } from \"../observability/event-bus.js\";\nimport { RETRY_ANSWER, lockConflictOf } from \"../utils/sql-state.js\";"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-make.ts",
+    "from": "  return judged.outcome;\n",
+    "to": "  emit(deps.log, \"layout.changed\", { configId: making.request.id, revision: 1, actorUserId: making.caller.user?.id ?? null, source: \"authenticated_batch\", at: new Date().toISOString() });\n  return judged.outcome;\n"
+   }
+  ]
+ },
+ "the-maker-s-own-save-is-said-not-to-have-landed": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (record.saveId === saveId) return { state: \"cannot-say\" };\n",
+  "to": ""
+ }
+}

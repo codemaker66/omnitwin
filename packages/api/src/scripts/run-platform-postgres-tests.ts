@@ -134,6 +134,11 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-save-races-postgres.test.ts",
   // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
   "src/__tests__/plan-save-failures-postgres.test.ts",
+  // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
+  // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
+  "src/__tests__/plan-new-postgres.test.ts",
+  // ...beside the same request, a claim, the sweep and the switch closing, at each statement both ways round; and cut off at each.
+  "src/__tests__/plan-new-races-postgres.test.ts",
   // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
   "src/__tests__/plan-switches-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
