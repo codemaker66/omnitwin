@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, notLike, sql } from "drizzle-orm";
 import {
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
@@ -313,9 +313,29 @@ function buildChanges(bundle: EventDayOpsBoard["handoffPack"]): EventDayChangesS
   });
 }
 
+/** The newest status lines the board carries. Every tick and every issue
+ *  writes one, and the board is read again every few seconds. */
+const STATUS_LINES_ON_THE_BOARD = 100;
+
+/** The most escalation notes the board shows. */
+const ESCALATION_NOTES_ON_THE_BOARD = 8;
+
+/** An event's escalation lines, but not the lines written about an issue
+ *  ("Issue logged: ...", "Issue "..." updated to ..."). The issue speaks for
+ *  itself while it is open, and its lines, which no row ties to it, would
+ *  otherwise stay on the board after it was closed. */
+function standingEscalationLines(eventId: string) {
+  return and(
+    eq(opsStatusUpdates.eventId, eventId),
+    eq(opsStatusUpdates.kind, "escalation"),
+    notLike(opsStatusUpdates.message, "Issue logged: %"),
+    notLike(opsStatusUpdates.message, 'Issue "%" updated to %'),
+  );
+}
+
 function buildEscalationNotes(
   issues: readonly EventDayIssue[],
-  updates: readonly OpsStatusUpdate[],
+  lines: readonly string[],
 ): readonly string[] {
   const notes: string[] = [];
   for (const issue of issues) {
@@ -324,12 +344,7 @@ function buildEscalationNotes(
       notes.push(staffNote(issue.escalationNote ?? `${issue.title}: ${issue.detail}`));
     }
   }
-  for (const update of updates) {
-    if (update.kind === "escalation") {
-      notes.push(update.message);
-    }
-  }
-  return notes.slice(0, 8);
+  return [...notes, ...lines].slice(0, ESCALATION_NOTES_ON_THE_BOARD);
 }
 
 export async function loadEventForOpsBoard(db: Database, eventId: string): Promise<EventRow | null> {
@@ -348,11 +363,14 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     ? null
     : await getOpsHandoffPackBundle(db, latestPackRow.id);
 
-  const [phaseRows, assignmentRows, issueRows, updateRows] = await Promise.all([
+  const [phaseRows, assignmentRows, issueRows, updateRows, escalationRows] = await Promise.all([
     db.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder),
     db.select().from(taskAssignments).where(eq(taskAssignments.eventId, eventRow.id)).orderBy(taskAssignments.createdAt),
     db.select().from(eventDayIssues).where(eq(eventDayIssues.eventId, eventRow.id)).orderBy(desc(eventDayIssues.createdAt)),
-    db.select().from(opsStatusUpdates).where(eq(opsStatusUpdates.eventId, eventRow.id)).orderBy(desc(opsStatusUpdates.createdAt)),
+    db.select().from(opsStatusUpdates).where(eq(opsStatusUpdates.eventId, eventRow.id))
+      .orderBy(desc(opsStatusUpdates.createdAt)).limit(STATUS_LINES_ON_THE_BOARD),
+    db.select({ message: opsStatusUpdates.message }).from(opsStatusUpdates).where(standingEscalationLines(eventRow.id))
+      .orderBy(desc(opsStatusUpdates.createdAt)).limit(ESCALATION_NOTES_ON_THE_BOARD),
   ]);
 
   const phases = phaseRows.map(serializePhase);
@@ -369,7 +387,7 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     statusUpdates,
     setupProgress: buildSetupProgress(handoffPack?.opsTasks ?? []),
     supplierArrivals: handoffPack === null ? [] : buildSupplierArrivals(handoffPack),
-    escalationNotes: buildEscalationNotes(issues, statusUpdates),
+    escalationNotes: buildEscalationNotes(issues, escalationRows.map((row) => row.message)),
     changesSinceLastHandoff: buildChanges(handoffPack),
     sourceStatus: handoffPack === null ? "missing_handoff" : "ready",
   });
@@ -778,21 +796,22 @@ export async function updateEventDayIssue(
     escalationNote: input.escalationNote,
   });
 
-  const [existing] = await db.select().from(eventDayIssues)
-    .where(and(eq(eventDayIssues.id, input.issueId), eq(eventDayIssues.eventId, input.eventId)))
-    .limit(1);
-  if (existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);
-
-  const nextStatus = parsed.status ?? existing.status;
-  const resolvedAt = nextStatus === "resolved" || nextStatus === "closed"
-    ? existing.resolvedAt ?? new Date()
-    : null;
-
   return db.transaction(async (tx) => {
     // The event first (FOR KEY SHARE, which the rows below take through their
     // keys anyway), the house order an erasure keeps (people-erasure.ts): this
     // waits on an erasure of the event's person rather than meeting it.
     await tx.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("key share");
+    // Then the issue, held until this commits: a change that names no status
+    // keeps the one a colleague has just given it, and never puts back the
+    // status it had before.
+    const [existing] = await tx.select().from(eventDayIssues)
+      .where(and(eq(eventDayIssues.id, input.issueId), eq(eventDayIssues.eventId, input.eventId)))
+      .for("update");
+    if (existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);
+    const nextStatus = parsed.status ?? existing.status;
+    const resolvedAt = nextStatus === "resolved" || nextStatus === "closed"
+      ? existing.resolvedAt ?? new Date()
+      : null;
     // Only the columns the change names: the rest keep what the row holds
     // when this runs, not what was read before (an erasure that rewrote the
     // text meanwhile stays done), and the status line quotes the title as

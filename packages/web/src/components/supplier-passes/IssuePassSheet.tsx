@@ -9,6 +9,7 @@ import {
   type SupplierPassScopeItem,
   type SupplierPassSummary,
 } from "../../api/supplier-coordination.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import {
@@ -47,7 +48,7 @@ export type IssuePassRequest =
 type Phase =
   | { readonly kind: "form" }
   | { readonly kind: "working"; readonly step: "pass" | "link" }
-  | { readonly kind: "link_failed"; readonly packId: string; readonly holder: string; readonly message: string }
+  | { readonly kind: "link_failed"; readonly packId: string; readonly holder: string; readonly message: string; readonly earlierMayHaveStopped: boolean }
   | { readonly kind: "ready"; readonly holder: string; readonly url: string; readonly message: string };
 
 type CopyState = "idle" | "message" | "link" | "blocked";
@@ -64,6 +65,20 @@ interface Holder {
 
 function holderKeyFor(supplierId: string): string {
   return `supplier:${supplierId}`;
+}
+
+/** The holder's earlier pass that a fresh one takes the place of: the one asked for while it
+ *  still opens, else whichever of theirs does, else the one asked for unless it was withdrawn.
+ *  The fresh pass itself is never its own earlier one. */
+function earlierPass(
+  passes: readonly SupplierPassSummary[], holder: Holder, asked: SupplierPassSummary | null, freshPassId: string | null,
+): SupplierPassSummary | null {
+  const others = passes.filter((pass) => pass.id !== freshPassId);
+  const named = asked !== null && sameHolder(asked, holder) ? others.find((pass) => pass.id === asked.id) ?? asked : null;
+  const theirs = passToReplace(others, holder);
+  if (named === null || theirs === null) return named ?? theirs;
+  if (passState(named) === "live") return named;
+  return passState(theirs) === "live" || passState(named) === "withdrawn" ? theirs : named;
 }
 
 function absoluteLink(shareUrl: string): string {
@@ -115,6 +130,8 @@ export function IssuePassSheet({ board, request, onClose }: {
   const trap = useFocusTrap<HTMLDivElement>();
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const changedRef = useRef(false);
+  // Set once a press that also withdraws the earlier pass got no answer: from then on that pass may have stopped.
+  const earlierMayHaveStoppedRef = useRef(false);
   const timeZone = board.venueTimeZone;
 
   const onPlanIds = useMemo(
@@ -168,9 +185,7 @@ export function IssuePassSheet({ board, request, onClose }: {
   }, [holderKey, otherName, supplierFor]);
 
   const replace = useMemo((): SupplierPassSummary | null => {
-    if (holder === null) return null;
-    if (explicitReplace !== null && sameHolder(explicitReplace, holder)) return explicitReplace;
-    return passToReplace(board.passes, holder);
+    return holder === null ? null : earlierPass(board.passes, holder, explicitReplace, null);
   }, [board.passes, explicitReplace, holder]);
 
   const offerable = useMemo(() => {
@@ -303,11 +318,16 @@ export function IssuePassSheet({ board, request, onClose }: {
         finish({ holder: input.holder, shareUrl: result.shareUrl, expiresAt: result.pack.expiresAt, arrivals: input.arrivals, contact: input.contact });
       })
       .catch((err: unknown) => {
+        // The link may have been made although its answer was lost, so Close reads the board again.
+        changedRef.current = true;
+        const unanswered = saveMayHaveLanded(err);
+        if (unanswered && input.supersedesPackId !== null) earlierMayHaveStoppedRef.current = true;
         setPhase({
           kind: "link_failed",
           packId: input.packId,
           holder: input.holder,
           message: refusalWords(err, "Nothing was sent."),
+          earlierMayHaveStopped: unanswered && earlierMayHaveStoppedRef.current,
         });
       });
   }, [finish]);
@@ -356,15 +376,19 @@ export function IssuePassSheet({ board, request, onClose }: {
   }, []);
 
   const linkPass = request.mode === "link" ? request.pass : null;
+  // A pass whose link was never made may stand in for an earlier one: finishing it here withdraws that one too.
+  const linkReplaces = linkPass === null || passState(linkPass) !== "draft"
+    ? null : earlierPass(board.passes, { supplierId: linkPass.supplierId, name: linkPass.title }, null, linkPass.id);
   const title = phase.kind === "ready"
     ? `Pass ready for ${phase.holder}`
     : linkPass !== null
       ? `${passState(linkPass) === "draft" ? "Make the link" : "New link"} for ${linkPass.title}`
       : explicitReplace !== null ? `Fresh pass for ${explicitReplace.title}` : "Issue pass";
 
-  const replaceWords = replace === null ? null : passState(replace) === "withdrawn"
-    ? `This replaces their withdrawn pass from ${dayAndTime(replace.createdAt, timeZone) ?? "earlier"}; their page will say what changed for them.`
-    : `Their earlier pass, made ${dayAndTime(replace.createdAt, timeZone) ?? "earlier"}, stops working when this one is made. What they confirmed on it stays on record, and their page will say what changed for them.`;
+  const wordsFor = (earlier: SupplierPassSummary | null): string | null => earlier === null ? null : passState(earlier) === "withdrawn"
+    ? `This replaces their withdrawn pass from ${dayAndTime(earlier.createdAt, timeZone) ?? "earlier"}; their page will say what changed for them.`
+    : `Their earlier pass, made ${dayAndTime(earlier.createdAt, timeZone) ?? "earlier"}, stops working when this one is made. What they confirmed on it stays on record, and their page will say what changed for them.`;
+  const replaceWords = wordsFor(replace);
 
   const body = (): ReactElement => {
     if (phase.kind === "ready") {
@@ -404,7 +428,8 @@ export function IssuePassSheet({ board, request, onClose }: {
       return (
         <div className="issue-pass-body">
           <p className="issue-pass-error" role="alert">
-            The pass for {phase.holder} was made, but its link was not. {phase.message}
+            The pass for {phase.holder} was made, but {phase.earlierMayHaveStopped ? "no answer came about its link" : "its link was not"}. {phase.message}
+            {phase.earlierMayHaveStopped && " If the link was made after all, their earlier pass has already stopped working. Make the link again before you close this."}
           </p>
           <p className="issue-pass-note">It waits on the board as “Not sent” until its link is made.</p>
           <div className="issue-pass-row">
@@ -415,7 +440,8 @@ export function IssuePassSheet({ board, request, onClose }: {
                 makeLink({
                   packId: phase.packId,
                   holder: phase.holder,
-                  supersedesPackId: linkPass === null ? replace?.id ?? null : null,
+                  supersedesPackId: (linkPass !== null ? linkReplaces
+                    : holder === null ? null : earlierPass(board.passes, holder, explicitReplace, phase.packId))?.id ?? null,
                   arrivals: linkPass === null ? arrivalsOf(chosenItems) : arrivalsOf(linkPass.items),
                   contact: linkPass === null ? board.issuer : linkPass.madeBy,
                 });
@@ -439,6 +465,7 @@ export function IssuePassSheet({ board, request, onClose }: {
                 ? `This makes the link for ${linkPass.title}'s pass.`
                 : `This makes a new link to ${linkPass.title}'s pass. The link sent before stops working as soon as this one is made.`}
             </p>
+            {linkReplaces !== null && <p>{wordsFor(linkReplaces)}</p>}
             <p>Nothing is sent: you copy the message and send it yourself.</p>
             {error !== null && <p className="issue-pass-error" role="alert">{error}</p>}
             <button
@@ -447,7 +474,7 @@ export function IssuePassSheet({ board, request, onClose }: {
               disabled={working}
               aria-busy={working}
               onClick={() => {
-                makeLink({ packId: linkPass.id, holder: linkPass.title, supersedesPackId: null, arrivals: arrivalsOf(linkPass.items), contact: linkPass.madeBy });
+                makeLink({ packId: linkPass.id, holder: linkPass.title, supersedesPackId: linkReplaces?.id ?? null, arrivals: arrivalsOf(linkPass.items), contact: linkPass.madeBy });
               }}
             >
               {working && <ActivityIndicator size={18} />}

@@ -87,6 +87,9 @@ interface FakeStoreState {
   readonly insertError?: Error;
 }
 
+// Never asked anything here: these cases look only at which connection is handed on.
+const HELD_CONNECTION = {} as LockedRuntimePackageRevisionStore["connection"];
+
 function fakeStore(
   attempts: readonly FakeStoreState[],
   retryable = false,
@@ -106,6 +109,7 @@ function fakeStore(
     attemptIndex += 1;
     if (state === undefined) throw new Error("Fake store requires at least one attempt state.");
     const locked: LockedRuntimePackageRevisionStore = {
+      connection: HELD_CONNECTION,
       findByDigest: () => Promise.resolve(state.byDigest),
       findLatestRevision: () => Promise.resolve(state.latestRevision),
       insertRevision: (_input, _revision, _contentDigest) => {
@@ -165,7 +169,8 @@ describe("immutable runtime-package revisions", () => {
     expect(result.row.revision).toBe(1);
     expect(result.row.id).toBe(PACKAGE_ID);
     expect(result.contentDigest).toMatch(/^[a-f0-9]{64}$/u);
-    expect(beforeInsert).toHaveBeenCalledTimes(1);
+    // The checks read on the connection that holds the room, never on a second one.
+    expect(beforeInsert.mock.calls).toEqual([[HELD_CONNECTION]]);
     expect(harness.inserts).toHaveBeenCalledWith(input.package, 1, result.contentDigest);
   });
 
