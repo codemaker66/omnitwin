@@ -135,7 +135,11 @@ test("a press on Send counts while a mistake is being named, and every mistake i
 
     // Leaving the email names its mistake. Send must not move from under the
     // press that left it, or the browser counts no press at all.
-    await send.scrollIntoViewIfNeeded();
+    // First every typeface, since one that arrives late can wrap the words above
+    // the form anew. Then at once, because the page glides to what it is asked for
+    // (index.html), and while it glides nothing is where it will be pressed.
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await send.evaluate((button) => { button.scrollIntoView({ behavior: "instant", block: "center" }); });
     const before = await boxOf(send);
     await page.mouse.move(before.x + before.width / 2, before.y + 8);
     await page.mouse.down();
