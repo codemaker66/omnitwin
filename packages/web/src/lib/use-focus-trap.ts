@@ -35,9 +35,27 @@ function isExposedByDisclosure(node: HTMLElement): boolean {
   return true;
 }
 
+const FORM_CONTROLS: ReadonlySet<string> = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
+
+/** Switched off itself, or by a fieldset around it: the browser gives neither
+ *  the focus. What stands in a fieldset's own legend stays on. */
+function isSwitchedOff(node: HTMLElement): boolean {
+  if (node.hasAttribute("disabled")) return true;
+  if (!FORM_CONTROLS.has(node.tagName)) return false;
+  let ancestor = node.parentElement;
+  while (ancestor !== null) {
+    if (ancestor.tagName === "FIELDSET" && ancestor.hasAttribute("disabled")) {
+      const legend = Array.from(ancestor.children).find((child) => child.tagName === "LEGEND");
+      if (legend?.contains(node) !== true) return true;
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return false;
+}
+
 function visibleFocusableNodes(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((node) => !node.hasAttribute("disabled"))
+    .filter((node) => !isSwitchedOff(node))
     .filter((node) => node.getAttribute("tabindex") !== "-1")
     .filter((node) => node.closest("[hidden], [aria-hidden='true']") === null)
     .filter(isExposedByDisclosure)

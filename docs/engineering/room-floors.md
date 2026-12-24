@@ -183,8 +183,8 @@ and the planner lab passes true for its made-up Trades Hall venue. While the
 read is still out (null) a room is taken to be Trades Hall's, the same
 optimistic rule as the modelled Grand Hall.
 
-Of the two follow-ups from R3's first review, T-815 is done and T-814 is under
-Known limits below.
+Of the two follow-ups from R3's first review, T-815 is done and what is left of
+T-814 is under Known limits below.
 
 ## Rolling R2 back
 
@@ -328,13 +328,15 @@ floor's bounds, so the two can differ for a shaped room.
   which in the Robert Adam Room's floor (average y 6.15) lies outside the walls;
   the replay snaps them to the nearest walkable cell, so its walking figures
   there are approximate. Choosing points inside the floor is T-801's, after R3.
-- **Degenerate outlines** (T-814). The API accepts any outline of three or more
-  points, a zero-area or self-cancelling one included. The planner finds no
+- **Degenerate outlines** (T-814). Since T-1040 no outline is saved whose walls
+  cross, that holds no floor or that has more than 500 corners
+  (`floorPlanOutlineFault`, `packages/types/src/space.ts`), so this is about a
+  room stored earlier. The planner finds no
   floor in an area of 0, and a centred bow-tie passes as a centred rectangle, so
   it plans such a room on the centred rectangle of its bounds while the API
   judges the row. Pre-existing for unnamed rooms; since R3 it reaches Trades
-  Hall's named rooms too, whose named walls masked such a row before. Refusing
-  such outlines at the API, or planning an area of 0 as no floor, is T-814's.
+  Hall's named rooms too, whose named walls masked such a row before. Planning
+  an area of 0 as no floor is what is left of T-814.
 - **Other rooms' captures and surveyed models follow the slug, not the row.**
   The Saloon's, Reception Room's and Robert Adam Room's staged captures
   (`plannerCaptureRoom`) and a surveyed room's model

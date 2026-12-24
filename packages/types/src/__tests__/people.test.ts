@@ -56,6 +56,9 @@ describe("the people contracts", () => {
   it("allows one primary organisation, and each organisation once", () => {
     expect(SetMembershipsSchema.safeParse({ memberships: [{ organisationId: ORG_A, isPrimary: true }, { organisationId: ORG_B, isPrimary: true }] }).success).toBe(false);
     expect(SetMembershipsSchema.safeParse({ memberships: [{ organisationId: ORG_A }, { organisationId: ORG_A }] }).success).toBe(false);
+    // One id in capitals is the same organisation.
+    const lettered = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+    expect(SetMembershipsSchema.safeParse({ memberships: [{ organisationId: lettered }, { organisationId: lettered.toUpperCase() }] }).success).toBe(false);
     expect(SetMembershipsSchema.parse({ memberships: [] })).toEqual({ memberships: [] });
   });
   it("reaches the People Book's organisation from the package entry, apart from onboarding's", () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
+import { sql } from "drizzle-orm";
 import {
   DuplicateSuggestionSchema,
   KeptApartMarkSchema,
@@ -12,6 +13,7 @@ import {
   type PersonProfile,
 } from "@omnitwin/types";
 import { peopleRoutes } from "../routes/people.js";
+import { insertPerson } from "../services/people-records.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
 
 // ---------------------------------------------------------------------------
@@ -128,6 +130,28 @@ describe.skipIf(PLATFORM_TARGET === undefined)("the People Book's people routes 
     const read = await get(`/people/${profile.person.id}`);
     expect(read.statusCode, read.body).toBe(200);
     expect(live(read)).toEqual(profile);
+  });
+
+  it("brings the mirrors of a new person up once, after the last of their points", async () => {
+    const written = await f.db.transaction(async (tx) => {
+      // The counter can still hold what this connection did just before.
+      const updatesSoFar = async (): Promise<number> => {
+        const { rows } = await tx.execute<{ updates: number }>(sql`SELECT n_tup_upd::int AS updates FROM pg_stat_xact_user_tables WHERE relid = 'contacts'::regclass`);
+        return rows[0]?.updates ?? 0;
+      };
+      const before = await updatesSoFar();
+      const personId = await insertPerson(tx, {
+        venueId: f.venueId, name: "Isla Munro", ownerUserId: null,
+        contactPoints: [
+          { kind: "email", value: "isla@example.test", label: "personal", isPrimary: false },
+          { kind: "email", value: "isla.work@example.test", label: "work", isPrimary: true },
+          { kind: "phone", value: "0141 552 2418", label: "mobile", isPrimary: false },
+        ],
+      });
+      return { personId, updates: await updatesSoFar() - before };
+    });
+    expect(written.updates).toBe(1);
+    expect(await mirror(written.personId)).toMatchObject({ email: "isla.work@example.test", phone: "0141 552 2418" });
   });
 
   it("lets sales create and edit a person", async () => {
