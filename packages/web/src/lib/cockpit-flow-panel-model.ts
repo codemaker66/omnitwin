@@ -33,6 +33,7 @@ export interface FlowPanelConflictRow {
 export interface FlowPanelQueueRow {
   readonly key: string;
   readonly label: string;
+  /** The longest the queue gets, not everybody who joins it. */
   readonly agents: number;
   readonly waitLabel: string;
 }
@@ -64,9 +65,10 @@ export function formatSeconds(seconds: number): string {
   return remainder === 0 ? `${String(minutes)} min` : `${String(minutes)} min ${String(remainder)} s`;
 }
 
-/** Coarse, honest qualifier for the simulator's relative path-density peak.
- *  NOT an occupancy figure — it is path-occupancy from the replay sampling, so
- *  it is labelled "relative", never persons/m² against an egress band. */
+/** Coarse, honest qualifier for the simulator's density peak: the most
+ *  simulated guests in one square at one moment. It rests on the guest count
+ *  and window that were typed in, so it is labelled "relative" and never set
+ *  against an egress band. */
 export function densityHotspotLabel(hotspotCount: number): string {
   if (hotspotCount <= 0) return "none flagged";
   return countLabel(hotspotCount, "hotspot");
@@ -134,7 +136,7 @@ export function buildFlowPanelModel(artifact: GuestFlowReplayArtifact): FlowPane
   const queues: FlowPanelQueueRow[] = artifact.queueZones.map((zone, index) => ({
     key: `${zone.id}-${String(index)}`,
     label: zone.label,
-    agents: zone.estimatedAgents,
+    agents: zone.peakAgents,
     waitLabel: formatSeconds(zone.estimatedWaitSeconds),
   }));
 

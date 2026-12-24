@@ -177,8 +177,17 @@ describe("slugifyLayoutName", () => {
     expect(LayoutSlugSchema.safeParse(result).success).toBe(true);
   });
 
+  it("cuts a long name at a whole word and never ends in a hyphen", () => {
+    expect(slugifyLayoutName(`${"a".repeat(59)} gala`)).toBe("a".repeat(59));
+    expect(slugifyLayoutName(`${"a".repeat(60)} gala`)).toBe("a".repeat(60));
+    expect(slugifyLayoutName("The annual dinner of the Incorporation of Hammermen of Glasgow and guests"))
+      .toBe("the-annual-dinner-of-the-incorporation-of-hammermen-of");
+    // One word longer than the limit is cut inside the word rather than lost.
+    expect(slugifyLayoutName(`A ${"b".repeat(80)}`)).toBe(`a-${"b".repeat(58)}`);
+  });
+
   it("every typical output satisfies LayoutSlugSchema", () => {
-    for (const name of ["Spring Gala", "Café Opening", "Event 1", "A & B"]) {
+    for (const name of ["Spring Gala", "Café Opening", "Event 1", "A & B", `${"a".repeat(59)} gala`, `A ${"b".repeat(80)}`]) {
       const slug = slugifyLayoutName(name);
       expect(
         LayoutSlugSchema.safeParse(slug).success,
