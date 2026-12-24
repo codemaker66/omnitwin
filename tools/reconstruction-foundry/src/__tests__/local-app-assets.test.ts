@@ -1,10 +1,488 @@
-import { Script } from "node:vm";
+import { createContext, Script } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   LOCAL_FOUNDRY_APP_CSS,
   LOCAL_FOUNDRY_APP_HTML,
   LOCAL_FOUNDRY_APP_JAVASCRIPT,
 } from "../local-app-assets.js";
+
+/** The page's script from one piece of its text up to another. */
+function cutFromPage(from: string, to: string): string {
+  const start = LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(from);
+  const end = LOCAL_FOUNDRY_APP_JAVASCRIPT.indexOf(to, start);
+  if (start === -1 || end === -1) throw new Error(`the page's script has no "${from}" up to "${to}"`);
+  return LOCAL_FOUNDRY_APP_JAVASCRIPT.slice(start, end);
+}
+
+class StandInElement {
+  hidden = false;
+  disabled = false;
+  tabIndex = 0;
+  focusCalls = 0;
+  readonly style: Record<string, string> = {};
+  /** Every text this element was given, so a message that is said twice shows. */
+  readonly texts: string[] = [];
+
+  get textContent(): string {
+    return this.texts.at(-1) ?? "";
+  }
+
+  set textContent(value: string) {
+    this.texts.push(value);
+  }
+
+  focus(): void {
+    this.focusCalls += 1;
+  }
+}
+
+interface ShownCheck {
+  readonly jobId: string;
+  readonly revision: number;
+  readonly run: number;
+  readonly phase: "checking" | "stopped_for_now" | "finished" | "could_not_finish";
+  readonly totalFiles: number;
+  readonly totalBytes: number;
+  readonly filesChecked: number;
+  readonly bytesChecked: number;
+  readonly reportReady: boolean;
+  readonly message: string;
+}
+
+interface PageWait {
+  readonly id: number;
+  readonly run: () => unknown;
+  readonly delayMs: number;
+}
+
+const STATUS_ROUTE = "/api/reference-verification/status";
+const CURRENT_ROUTE = "/api/reference-verification/current";
+const CANNOT_READ = "This page cannot read the check's progress right now and is trying again. The check may still be running.";
+const NO_LONGER_CURRENT = "This is no longer the current file check. This page will show the current one in a moment.";
+const SESSION_OVER = "This local session has reached its end, so this page has stopped asking about the check.";
+const DRAFT_SHA = `sha256:${"a".repeat(64)}`;
+
+function shownCheck(changes: Partial<ShownCheck> = {}): ShownCheck {
+  return {
+    jobId: "job-one",
+    revision: 3,
+    run: 1,
+    phase: "checking",
+    totalFiles: 9,
+    totalBytes: 9_000,
+    filesChecked: 1,
+    bytesChecked: 1_000,
+    reportReady: false,
+    message: "Reading each approved file.",
+    ...changes,
+  };
+}
+
+function readyState(admissionResultSha256: string | null = DRAFT_SHA): unknown {
+  return { phase: "ready", guidedWorkflow: { admissionResultSha256 } };
+}
+
+/**
+ * The page's own functions that follow a file check, with its own variables and
+ * their starting values. Only what surrounds them is a stand-in: the elements,
+ * the local server's answers and the clock's waits.
+ */
+class CheckPage {
+  readonly elements = new Map<string, StandInElement>();
+  readonly formControls = [new StandInElement(), new StandInElement()];
+  /** The routes the page asked, in order. */
+  readonly asked: string[] = [];
+  /** The waits that were started and not cleared. */
+  waits: PageWait[] = [];
+  readonly #answers: (() => Promise<unknown>)[] = [];
+  readonly #context: ReturnType<typeof createContext>;
+  #waitCount = 0;
+
+  constructor() {
+    this.error.hidden = true;
+    this.element("verification-saved-draft-context").hidden = true;
+    this.#context = createContext({
+      byId: (id: string) => this.element(id),
+      verificationWorkbench: this.element("verification-workbench"),
+      verificationSavedDraftContext: this.element("verification-saved-draft-context"),
+      verificationError: this.error,
+      admissionSuccess: this.element("admission-success"),
+      planWorkbench: this.element("plan-workbench"),
+      planResult: this.element("plan-result"),
+      admissionForm: { querySelectorAll: () => this.formControls },
+      postJson: (path: string) => {
+        this.asked.push(path);
+        const answer = this.#answers.shift();
+        if (answer === undefined) throw new Error(`no answer was prepared for ${path}`);
+        return answer();
+      },
+      window: {
+        setTimeout: (run: () => unknown, delayMs: number) => {
+          this.#waitCount += 1;
+          this.waits.push({ id: this.#waitCount, run, delayMs });
+          return this.#waitCount;
+        },
+        clearTimeout: (id: number) => {
+          this.waits = this.waits.filter((wait) => wait.id !== id);
+        },
+      },
+    });
+    this.run([
+      cutFromPage("let receipt = null;", "const formatNames = {"),
+      cutFromPage("function setText(", "function friendlyFormat("),
+      cutFromPage("function showPanelError(", "async function errorMessage("),
+      cutFromPage("function verificationReference()", "async function downloadJson("),
+      cutFromPage("function syncServerAdmissionBinding(", "function renderState("),
+    ].join("\n"));
+  }
+
+  element(id: string): StandInElement {
+    const known = this.elements.get(id);
+    if (known !== undefined) return known;
+    const created = new StandInElement();
+    this.elements.set(id, created);
+    return created;
+  }
+
+  get error(): StandInElement {
+    return this.element("verification-error");
+  }
+
+  get focusCalls(): number {
+    return [...this.elements.values()].reduce((sum, element) => sum + element.focusCalls, 0);
+  }
+
+  get filesShown(): string {
+    return this.element("verification-file-count").textContent;
+  }
+
+  get formLocked(): boolean {
+    return this.formControls.every((control) => control.disabled);
+  }
+
+  /** Runs script text in the page, and so reads or sets one of its variables. */
+  run(code: string): unknown {
+    return new Script(code, { filename: "local-foundry-app.js" }).runInContext(this.#context) as unknown;
+  }
+
+  answers(value: unknown): void {
+    this.#answers.push(() => Promise.resolve(value));
+  }
+
+  fails(message = "The local server did not answer."): void {
+    // An error of the page's own world, as the one from its postJson is.
+    this.#answers.push(() => this.run(`Promise.reject(new Error(${JSON.stringify(message)}))`) as Promise<unknown>);
+  }
+
+  /** Prepares an answer that stays outstanding until the test gives or fails it. */
+  answersLater(): { readonly give: (value: unknown) => void; readonly fail: () => void } {
+    let give!: (value: unknown) => void;
+    let fail!: () => void;
+    const promise = new Promise<unknown>((resolve, reject) => {
+      give = resolve;
+      fail = () => {
+        reject(new Error("The local server did not answer."));
+      };
+    });
+    this.#answers.push(() => promise);
+    return { give, fail };
+  }
+
+  draw(value: ShownCheck): void {
+    this.#call("renderVerification", value);
+  }
+
+  restore(state: unknown): Promise<unknown> {
+    return this.#call("restoreCurrentVerification", state) as Promise<unknown>;
+  }
+
+  readState(state: unknown): Promise<unknown> {
+    this.#call("syncServerAdmissionBinding", state);
+    return this.restore(state);
+  }
+
+  /** Ends the only outstanding wait, as the clock would, and lets its questions be answered. */
+  endWait(): Promise<unknown> {
+    expect(this.waits).toHaveLength(1);
+    const [wait] = this.waits.splice(0);
+    return Promise.resolve(wait?.run());
+  }
+
+  #call(name: string, argument: unknown): unknown {
+    const call = this.run(name) as (value: unknown) => unknown;
+    return call(argument);
+  }
+}
+
+describe("Foundry local app follows a file check", () => {
+  it("goes on after one failed answer", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    page.fails();
+    page.fails();
+    await page.endWait();
+    expect(page.asked).toEqual([STATUS_ROUTE, CURRENT_ROUTE]);
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([1_300]);
+    expect(page.error.hidden).toBe(true);
+    expect(page.focusCalls).toBe(0);
+    expect(page.filesShown).toBe("1 of 9");
+
+    page.answers(shownCheck({ revision: 4, filesChecked: 5 }));
+    await page.endWait();
+    expect(page.filesShown).toBe("5 of 9");
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
+  });
+
+  it("waits longer each time, and says so once", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    const said = page.error.texts.length;
+    const delays: number[] = [];
+    for (let failure = 1; failure <= 7; failure += 1) {
+      page.fails();
+      page.fails();
+      await page.endWait();
+      delays.push(...page.waits.map((wait) => wait.delayMs));
+      expect(page.error.hidden).toBe(failure === 1);
+      if (failure > 1) expect(page.error.textContent).toBe(CANNOT_READ);
+    }
+    expect(delays).toEqual([1_300, 2_600, 5_200, 10_400, 15_000, 15_000, 15_000]);
+    expect(page.error.texts.slice(said)).toEqual([CANNOT_READ]);
+    expect(page.focusCalls).toBe(0);
+
+    page.answers(shownCheck({ revision: 4, filesChecked: 8 }));
+    await page.endWait();
+    expect(page.error.hidden).toBe(true);
+    expect(page.filesShown).toBe("8 of 9");
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
+  });
+
+  it("leaves a message alone that is already there", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    page.run('showPanelError(verificationError, "The approved-file check could not be stopped safely.")');
+    for (let failure = 1; failure <= 2; failure += 1) {
+      page.fails();
+      page.fails();
+      await page.endWait();
+    }
+    expect(page.error.textContent).toBe("The approved-file check could not be stopped safely.");
+    expect(page.waits).toHaveLength(1);
+  });
+
+  it("takes the current state when its own run is over", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    page.fails("That approved-file check is no longer current.");
+    page.answers({ current: shownCheck({ revision: 7, run: 2, filesChecked: 0 }) });
+    await page.endWait();
+    expect(page.run("verificationArtifact.run")).toBe(2);
+    expect(page.filesShown).toBe("0 of 9");
+    expect(page.error.hidden).toBe(true);
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
+  });
+
+  it.each([
+    ["another check is", shownCheck({ jobId: "job-two", filesChecked: 4 })],
+    ["none is", null],
+  ])("stops asking about a check that is no longer current when %s", async (_case, current) => {
+    const page = new CheckPage();
+    // The draft was built in this page, so its form was never reset.
+    page.run(`admissionArtifact = { resultSha256: "${DRAFT_SHA}" }; currentVerificationChecked = true;`);
+    page.draw(shownCheck());
+    page.fails();
+    page.answers({ current });
+    await page.endWait();
+    expect(page.waits).toEqual([]);
+    expect(page.run("currentVerificationChecked")).toBe(false);
+    expect(page.error.hidden).toBe(false);
+    expect(page.error.textContent).toBe(NO_LONGER_CURRENT);
+    expect(page.filesShown).toBe("1 of 9");
+
+    // A read of the state that fails says nothing new, and the next one tries again.
+    page.fails();
+    await page.readState(readyState());
+    expect(page.error.textContent).toBe(NO_LONGER_CURRENT);
+
+    page.answers({ current: shownCheck({ jobId: "job-two", filesChecked: 4 }) });
+    await page.readState(readyState());
+    expect(page.filesShown).toBe("4 of 9");
+    expect(page.error.hidden).toBe(true);
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
+    expect(page.focusCalls).toBe(0);
+    expect(page.element("verification-saved-draft-context").hidden).toBe(true);
+  });
+
+  const leavingTheCheck: readonly (readonly [string, (page: CheckPage) => void])[] = [
+    ["it was stopped", (page) => {
+      page.draw(shownCheck({ revision: 4, phase: "stopped_for_now", filesChecked: 2 }));
+    }],
+    ["it was left", (page) => {
+      page.run("clearVerificationPoll()");
+    }],
+  ];
+  it.each(leavingTheCheck)("ignores a late answer after %s", async (_case, leave) => {
+    for (const late of ["a good status", "a failed status", "a good current", "a failed current"]) {
+      const page = new CheckPage();
+      page.draw(shownCheck());
+      if (late.endsWith("current")) page.fails();
+      const answer = page.answersLater();
+      const polled = page.endWait();
+      // Lets the failed status go by, so that the current state is what is outstanding.
+      await new Promise((resolve) => setImmediate(resolve));
+      leave(page);
+      const files = page.filesShown;
+      const heading = page.element("verification-status-heading").textContent;
+      const said = page.error.texts.length;
+      const asked = page.asked.length;
+
+      const newer = shownCheck({ revision: 9, filesChecked: 9 });
+      if (late.startsWith("a failed")) answer.fail();
+      else answer.give(late.endsWith("current") ? { current: newer } : newer);
+      await polled;
+
+      expect(page.filesShown, late).toBe(files);
+      expect(page.element("verification-status-heading").textContent, late).toBe(heading);
+      expect(page.error.texts.slice(said), late).toEqual([]);
+      expect(page.error.hidden, late).toBe(true);
+      expect(page.waits, late).toEqual([]);
+      expect(page.asked, late).toHaveLength(asked);
+      expect(page.focusCalls, late).toBe(0);
+    }
+  });
+
+  it("stops asking when the session has ended", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    page.run("sessionExpiresAtMs = Date.now() - 1");
+    page.fails();
+    await page.endWait();
+    expect(page.asked).toEqual([STATUS_ROUTE]);
+    expect(page.waits).toEqual([]);
+    expect(page.error.hidden).toBe(false);
+    expect(page.error.textContent).toBe(SESSION_OVER);
+    expect(page.focusCalls).toBe(0);
+  });
+
+  it("stops asking when the session ends while the page was trying again", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    page.run("sessionExpiresAtMs = Date.now() + 3_600_000");
+    page.fails();
+    page.fails();
+    await page.endWait();
+    page.fails();
+    const current = page.answersLater();
+    const polled = page.endWait();
+    await new Promise((resolve) => setImmediate(resolve));
+    page.run("sessionExpiresAtMs = Date.now() - 1");
+    current.fail();
+    await polled;
+    expect(page.waits).toEqual([]);
+    expect(page.error.textContent).toBe(SESSION_OVER);
+  });
+
+  it("tries again to find the current check", async () => {
+    const page = new CheckPage();
+    const first = page.answersLater();
+    const firstTry = page.restore(readyState());
+    expect(page.formLocked).toBe(true);
+    first.fail();
+    await firstTry;
+    const message = "The saved approved-file check could not be read safely.";
+    expect(page.error.hidden).toBe(false);
+    expect(page.error.textContent).toBe(message);
+    expect(page.error.focusCalls).toBe(1);
+    expect(page.formLocked).toBe(false);
+
+    const second = page.answersLater();
+    const secondTry = page.restore(readyState());
+    expect(page.asked).toHaveLength(2);
+    expect(page.formLocked).toBe(false);
+    second.fail();
+    await secondTry;
+    expect(page.error.texts.filter((text) => text === message)).toHaveLength(1);
+    expect(page.focusCalls).toBe(1);
+
+    const third = page.answersLater();
+    const thirdTry = page.restore(readyState());
+    expect(page.formLocked).toBe(false);
+    // Another read of the state during the question does not ask a second time.
+    await page.restore(readyState());
+    expect(page.asked).toHaveLength(3);
+    third.give({ current: shownCheck({ filesChecked: 6 }) });
+    await thirdTry;
+    expect(page.filesShown).toBe("6 of 9");
+    expect(page.formLocked).toBe(true);
+    expect(page.error.hidden).toBe(true);
+    expect(page.focusCalls).toBe(1);
+    expect(page.element("verification-saved-draft-context").hidden).toBe(false);
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
+
+    await page.restore(readyState());
+    expect(page.asked).toHaveLength(3);
+  });
+
+  it("clears its own message, and no other, when a repeated try finds that there is no check", async () => {
+    for (const other of [null, "The approved-file check could not start safely."]) {
+      const page = new CheckPage();
+      page.fails();
+      await page.restore(readyState());
+      expect(page.error.hidden).toBe(false);
+      if (other !== null) page.run(`showPanelError(verificationError, ${JSON.stringify(other)})`);
+
+      page.answers({ current: null });
+      await page.restore(readyState());
+      expect(page.error.hidden).toBe(other === null);
+      expect(page.error.textContent).toBe(other ?? "");
+      expect(page.formLocked).toBe(false);
+      expect(page.waits).toEqual([]);
+    }
+  });
+
+  it("drops the current check when the page has gone on during a repeated try", async () => {
+    const started = new CheckPage();
+    started.fails();
+    await started.restore(readyState());
+    const early = started.answersLater();
+    const earlyTry = started.restore(readyState());
+    started.draw(shownCheck({ jobId: "job-two", filesChecked: 7 }));
+    early.give({ current: shownCheck({ phase: "finished", filesChecked: 9 }) });
+    await earlyTry;
+    expect(started.run("verificationArtifact.jobId")).toBe("job-two");
+    expect(started.filesShown).toBe("7 of 9");
+
+    // A new draft was built here meanwhile: the answer is about the draft before it.
+    const rebuilt = new CheckPage();
+    rebuilt.fails();
+    await rebuilt.restore(readyState());
+    const late = rebuilt.answersLater();
+    const lateTry = rebuilt.restore(readyState());
+    rebuilt.run("verificationAdmissionResultSha256 = null");
+    late.give({ current: shownCheck({ phase: "finished", filesChecked: 9 }) });
+    await lateTry;
+    expect(rebuilt.run("verificationArtifact")).toBeNull();
+    expect(rebuilt.filesShown).toBe("");
+  });
+
+  it("keeps saying that another page changed the draft when the new draft has no check", async () => {
+    const page = new CheckPage();
+    page.fails();
+    await page.readState(readyState());
+
+    const answer = page.answersLater();
+    const read = page.readState(readyState(`sha256:${"b".repeat(64)}`));
+    // Another draft is a new question: it holds the form until it is answered, as the first one does.
+    expect(page.formLocked).toBe(true);
+    answer.give({ current: null });
+    await read;
+    expect(page.error.hidden).toBe(false);
+    expect(page.error.textContent).toBe(
+      "Another page changed the review draft. The old verification result is no longer shown as current.",
+    );
+    expect(page.formLocked).toBe(false);
+  });
+});
 
 describe("Foundry local app browser assets", () => {
   it("ships valid standalone browser JavaScript", () => {

@@ -856,7 +856,13 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   let verificationArtifact = null;
   let verificationAdmissionResultSha256 = null;
   let verificationPollTimer = null;
+  // The number of the current wait. An answer to an earlier one is not looked at.
+  let verificationPollTurn = 0;
+  let verificationPollFailures = 0;
   let currentVerificationChecked = false;
+  // Null until looking for the current check has failed. Then it holds what the
+  // page said about that, and the next try is a quiet one.
+  let currentVerificationRetryNote = null;
   let pendingVerificationStartRequestId = null;
   let pendingVerificationResumeRequestId = null;
   let planArtifact = null;
@@ -877,6 +883,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   let downloadedLatestPlan = false;
   const READY_SESSION_POLL_MS = 15_000;
   const VERIFICATION_POLL_MS = 650;
+  const VERIFICATION_POLL_MAX_MS = 15_000;
   const OFFLINE_PREVIEW_POLL_MS = 650;
   const SESSION_WARNING_MS = 15 * 60 * 1_000;
 
@@ -1551,6 +1558,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   function clearVerificationPoll() {
     if (verificationPollTimer !== null) window.clearTimeout(verificationPollTimer);
     verificationPollTimer = null;
+    verificationPollTurn += 1;
   }
 
   function renderVerification(value, focusHeading = false) {
@@ -1577,6 +1585,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       return;
     }
     verificationArtifact = value;
+    verificationPollFailures = 0;
     setAdmissionEditingLocked(value.phase === "checking");
     verificationWorkbench.hidden = false;
     clearPanelError(verificationError);
@@ -1623,35 +1632,109 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     }
   }
 
+  // Unlike showPanelError this leaves the focus where it is: nobody pressed anything.
+  function showVerificationNotice(message) {
+    verificationError.textContent = message;
+    verificationError.hidden = false;
+  }
+
+  function stopPollingAtSessionEnd() {
+    if (!Number.isFinite(sessionExpiresAtMs) || Date.now() < sessionExpiresAtMs) return false;
+    clearVerificationPoll();
+    showVerificationNotice("This local session has reached its end, so this page has stopped asking about the check.");
+    return true;
+  }
+
+  function retryVerificationPoll() {
+    if (stopPollingAtSessionEnd()) return;
+    verificationPollFailures += 1;
+    if (verificationPollFailures > 1 && verificationError.hidden) {
+      showVerificationNotice("This page cannot read the check's progress right now and is trying again. The check may still be running.");
+    }
+    clearVerificationPoll();
+    verificationPollTimer = window.setTimeout(
+      pollVerification,
+      Math.min(VERIFICATION_POLL_MAX_MS, VERIFICATION_POLL_MS * Math.pow(2, verificationPollFailures))
+    );
+  }
+
   async function pollVerification() {
     if (!verificationArtifact || verificationArtifact.phase !== "checking") return;
+    // When the number has changed by the time an answer is here, the check was
+    // stopped, replaced or left meanwhile, and the answer is not looked at.
+    const turn = verificationPollTurn;
+    const jobId = verificationArtifact.jobId;
     try {
       const value = await postJson("/api/reference-verification/status", verificationReference());
-      renderVerification(value);
-    } catch (error) {
-      clearVerificationPoll();
-      showPanelError(verificationError, error instanceof Error ? error.message : "The approved-file check status could not be read safely.");
+      if (turn === verificationPollTurn) renderVerification(value);
+      return;
+    } catch (_error) {
+      if (turn !== verificationPollTurn) return;
     }
+    if (stopPollingAtSessionEnd()) return;
+    try {
+      const response = await postJson("/api/reference-verification/current", {});
+      if (turn !== verificationPollTurn) return;
+      if (response && response.current && response.current.jobId === jobId) {
+        // Also the newer run of this check that another page started.
+        renderVerification(response.current);
+        return;
+      }
+    } catch (_error) {
+      if (turn === verificationPollTurn) retryVerificationPoll();
+      return;
+    }
+    // The next read of the session's state finds what is current now.
+    clearVerificationPoll();
+    currentVerificationChecked = false;
+    currentVerificationRetryNote = "This is no longer the current file check. This page will show the current one in a moment.";
+    showVerificationNotice(currentVerificationRetryNote);
   }
 
   async function restoreCurrentVerification(state) {
     if (currentVerificationChecked || state.phase !== "ready") return;
+    // Set before the question, so that the next read of the state does not ask it again.
     currentVerificationChecked = true;
+    const retryNote = currentVerificationRetryNote;
+    const repeated = retryNote !== null;
     const admissionDigest = state.guidedWorkflow && state.guidedWorkflow.admissionResultSha256;
-    if (typeof admissionDigest === "string") {
+    const showSavedDraft = () => {
+      if (typeof admissionDigest !== "string") return;
       verificationAdmissionResultSha256 = admissionDigest;
       verificationWorkbench.hidden = false;
-      verificationSavedDraftContext.hidden = false;
-      setAdmissionEditingLocked(true);
+      // This says that the form was reset. The form of a draft built in this page was not.
+      if (!admissionArtifact) verificationSavedDraftContext.hidden = false;
+    };
+    // Somebody may be choosing in the form during a repeated try, so that one
+    // changes nothing on the page before it has an answer.
+    if (!repeated) {
+      showSavedDraft();
+      if (typeof admissionDigest === "string") setAdmissionEditingLocked(true);
     }
+    const askedArtifact = verificationArtifact;
+    const askedDigest = verificationAdmissionResultSha256;
+    const pageHasGoneOn = () =>
+      verificationArtifact !== askedArtifact || verificationAdmissionResultSha256 !== askedDigest;
     try {
       const response = await postJson("/api/reference-verification/current", {});
-      if (response && response.current) renderVerification(response.current);
-      else setAdmissionEditingLocked(false);
+      if (pageHasGoneOn()) return;
+      if (response && response.current) {
+        if (repeated) showSavedDraft();
+        renderVerification(response.current);
+      } else {
+        setAdmissionEditingLocked(false);
+        if (repeated && verificationError.textContent === retryNote) clearPanelError(verificationError);
+      }
+      currentVerificationRetryNote = null;
     } catch (error) {
+      currentVerificationChecked = false;
+      if (repeated) return;
+      currentVerificationRetryNote = "";
+      if (pageHasGoneOn()) return;
       setAdmissionEditingLocked(false);
       if (typeof admissionDigest === "string") {
         showPanelError(verificationError, error instanceof Error ? error.message : "The saved approved-file check could not be read safely.");
+        currentVerificationRetryNote = verificationError.textContent;
       }
     }
   }
@@ -2714,6 +2797,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     planWorkbench.hidden = true;
     planResult.hidden = true;
     currentVerificationChecked = false;
+    currentVerificationRetryNote = null;
     setAdmissionEditingLocked(false);
     verificationWorkbench.hidden = typeof serverDigest !== "string";
     verificationSavedDraftContext.hidden = typeof serverDigest !== "string";
