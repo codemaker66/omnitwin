@@ -114,6 +114,7 @@ async function readBoundedCandidateObject(
   assertSafeCandidateKey(key);
   const result = await store.get(key);
   if (result.contentLength !== null && (result.contentLength <= 0 || result.contentLength > maxBytes)) {
+    result.discard?.();
     throw new FoundryIntegrityError("CANDIDATE_SIZE_OUT_OF_BOUNDS", `Candidate object size is out of bounds: ${key}.`);
   }
   const digest = createHash("sha256");
@@ -150,6 +151,7 @@ async function readVerifiedCandidateObject(
   }
   const result = await store.get(expected.key);
   if (result.contentLength !== null && result.contentLength !== expected.sizeBytes) {
+    result.discard?.();
     throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate byte length mismatch for ${expected.key}.`);
   }
   const digest = createHash("sha256");
@@ -490,6 +492,7 @@ export async function transferImmutableCandidateObject(input: {
   assertSafePublicReleaseKey(input.destinationKey);
   const sourceResult = await input.sourceStore.get(input.sourceKey);
   if (sourceResult.contentLength !== null && sourceResult.contentLength !== input.sizeBytes) {
+    sourceResult.discard?.();
     throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate source size mismatch for ${input.sourceKey}.`);
   }
   const sourceBody = Readable.from(sourceResult.body);
@@ -503,6 +506,8 @@ export async function transferImmutableCandidateObject(input: {
     });
   } finally {
     sourceBody.destroy();
+    // Public storage may have answered without reading the source.
+    sourceResult.discard?.();
   }
   const [source, destination] = await Promise.all([
     verifyCandidateObject(input.sourceStore, {

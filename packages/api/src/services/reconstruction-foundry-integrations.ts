@@ -117,6 +117,7 @@ async function readPrivateBytes(input: {
       result.contentLength > input.maxBytes ||
       (input.expectedSizeBytes !== undefined && result.contentLength !== input.expectedSizeBytes))
   ) {
+    result.discard?.();
     throw new FoundryIntegrityError(
       "PRIVATE_OBJECT_SIZE_MISMATCH",
       `Private Foundry object size is invalid: ${input.key}.`,

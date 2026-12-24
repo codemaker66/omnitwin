@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { appendFile, copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
 import {
   ReconstructionQaReportSchema,
   ReconstructionReleaseManifestSchema,
   computeReconstructionQaReportDigest,
   computeReconstructionReleaseDigest,
 } from "@omnitwin/types";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   publicReleaseKeyFor,
   transferImmutableCandidateObject,
@@ -263,6 +264,61 @@ describe("private candidate commit and remote verification", () => {
     });
     expect(result.disposition).toBe("created");
     expect(destinationStore.bytes(destinationKey)).toEqual(fixture.store.bytes(sourceKey));
+  });
+
+  it("closes a candidate response whose size is wrong", async () => {
+    const fixture = await preparedFixture();
+    const receipt = await uploadCandidateRelease(fixture);
+    const wrong = [
+      { key: receipt.candidateManifestKey, code: "CANDIDATE_SIZE_OUT_OF_BOUNDS" },
+      { key: receipt.verifiedFiles[0]!.key, code: "CANDIDATE_SIZE_MISMATCH" },
+    ];
+    for (const { key, code } of wrong) {
+      const discard = vi.fn();
+      const store: CandidateObjectStore = {
+        putIfAbsent: () => Promise.reject(new Error("a check writes nothing")),
+        get: async (asked) => {
+          const result = await fixture.store.get(asked);
+          return asked === key ? { ...result, contentLength: 5 * 1024 * 1024, discard } : result;
+        },
+      };
+      await expect(verifyRemoteCandidateRelease({ candidatePrefix: receipt.candidatePrefix, store }))
+        .rejects.toMatchObject({ code });
+      expect.soft(discard, code).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("closes the source when a copy is refused", async () => {
+    const bytes = Buffer.from("one file of a release", "utf8");
+    const digest = "a".repeat(64);
+    const refusal = new Error("public storage refused the upload");
+    const refused = [
+      { announced: bytes.length + 1, uploads: 0, because: "Candidate source size mismatch" },
+      { announced: bytes.length, uploads: 1, because: refusal.message },
+    ];
+    for (const { announced, uploads, because } of refused) {
+      const discard = vi.fn();
+      const sourceStore: CandidateObjectStore = {
+        putIfAbsent: () => Promise.reject(new Error("a copy never writes to its source")),
+        get: () => Promise.resolve({
+          contentLength: announced,
+          body: Readable.from([bytes]),
+          discard,
+        }),
+      };
+      const putIfAbsent = vi.fn(() => Promise.reject(refusal));
+      await expect(transferImmutableCandidateObject({
+        sourceStore,
+        destinationStore: { putIfAbsent, get: () => Promise.reject(new Error("nothing was copied")) },
+        sourceKey: `candidates/fixture-hall/${digest}/manifest.json`,
+        destinationKey: `releases/sha256/aa/${digest}/manifest.json`,
+        contentType: "application/json",
+        sha256: sha256(bytes),
+        sizeBytes: bytes.length,
+      })).rejects.toThrow(because);
+      expect(putIfAbsent).toHaveBeenCalledTimes(uploads);
+      expect.soft(discard, because).toHaveBeenCalledOnce();
+    }
   });
 });
 

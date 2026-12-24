@@ -300,6 +300,20 @@ describe("checking a stored signature again", () => {
     }
   });
 
+  it("closes a private file whose size is wrong", async () => {
+    const envelope = envelopeSignedWith(KEY_A);
+    const discard = vi.fn();
+    const { store } = storeAnswering(() => Promise.resolve({
+      contentLength: 4 * 1024 * 1024 + 1,
+      body: Readable.from([envelope]),
+      discard,
+    }));
+    const { told, reason } = await refusalOf(store, trusting(KEY_A), signedWithKeyA(sha256(envelope)));
+    expect(told).toBeInstanceOf(ReconstructionFoundryEvidenceError);
+    expect(reason).toHaveProperty("code", "PRIVATE_OBJECT_SIZE_MISMATCH");
+    expect(discard).toHaveBeenCalledOnce();
+  });
+
   it("still says storage is unavailable when it is", async () => {
     const envelope = envelopeSignedWith(KEY_A);
     const metadata = signedWithKeyA(sha256(envelope));
