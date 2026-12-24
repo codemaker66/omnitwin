@@ -15,6 +15,7 @@ const OkSchema = z.object({ ok: z.boolean() });
 // Must import AFTER stubbing fetch
 const { api, ApiError, plainFailureWords, reachedButUnread, saysItMayHaveGoneThrough, withoutAnotherGo } = await import("../api/client.js");
 const { setTokenGetter, _resetTokenGetterForTests } = await import("../api/auth-bridge.js");
+const { saveMayHaveLanded } = await import("../lib/may-have-landed.js");
 
 function jsonResponse(data: unknown, status = 200): Response {
   return {
@@ -284,6 +285,52 @@ describe("a failure in plain words", () => {
     const cause = new DOMException("The user aborted a request.", "AbortError");
     fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => { stopped.abort(); return Promise.reject(cause); } } as Response);
     await expect(api.post("/test", {}, false, undefined, { signal: stopped.signal })).rejects.toBe(cause);
+  });
+
+  // The page stops its request before any answer has come. As the browser's own fetch does, this one fails only when the
+  // signal it was handed is stopped: a method that dropped the signal would get an answer here.
+  function stoppedOnTheWay(cause: Error, reason?: Error): AbortSignal {
+    const stopped = new AbortController();
+    fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+      stopped.abort(reason);
+      return init.signal?.aborted === true ? Promise.reject(cause) : Promise.resolve(jsonResponse({ data: { ok: true } }));
+    });
+    return stopped.signal;
+  }
+
+  it("hands on what stopped a reading, and does not call it a network error", async () => {
+    const cause = new DOMException("The user aborted a request.", "AbortError");
+    await expect(api.get("/test", OkSchema, stoppedOnTheWay(cause))).rejects.toBe(cause);
+  });
+
+  it("hands on the reason a page gave for stopping its reading, whatever that reason is called", async () => {
+    const reason = new Error("Another venue was chosen.");
+    await expect(api.get("/test", OkSchema, stoppedOnTheWay(reason, reason))).rejects.toBe(reason);
+  });
+
+  // Stopping a request does not call it back: the API may have made the change. A screen reads this very failure as "may
+  // have arrived" and keeps the person's words, so a stopped change never fails as a stopped reading does.
+  it.each([
+    ["POST", (signal: AbortSignal) => api.post("/test", {}, false, OkSchema, { signal })],
+    ["PUT", (signal: AbortSignal) => api.put("/test", {}, OkSchema, { signal })],
+    ["PATCH", (signal: AbortSignal) => api.patch("/test", {}, OkSchema, { signal })],
+  ])("still counts a change that its page stopped as one that may have arrived (%s)", async (_method, change) => {
+    const reason = new Error("The save took too long.");
+    for (const [cause, given] of [[new DOMException("The user aborted a request.", "AbortError"), undefined], [reason, reason]] as const) {
+      const failure = await failureOf(change(stoppedOnTheWay(cause, given)));
+      expect(failure).toMatchObject({ status: 0, code: "NETWORK_ERROR", message: "Network error — check your connection" });
+      expect(saveMayHaveLanded(failure)).toBe(true);
+    }
+  });
+
+  it("calls a lost connection a network error even when the page has a signal", async () => {
+    // The second is a request that the browser gave up on by itself: the page did not stop it, so its person is told.
+    for (const cause of [new TypeError("Failed to fetch"), new DOMException("The operation was aborted.", "AbortError")]) {
+      fetchMock.mockRejectedValue(cause);
+      const failure = await failureOf(api.get("/test", OkSchema, new AbortController().signal));
+      expect(failure).toMatchObject({ status: 0, code: "NETWORK_ERROR", message: "Network error — check your connection" });
+      expect(failure.details).toBe(cause);
+    }
   });
 
   it.each([408, 425, 429, 500, 503])("gives the number of a failure that came with no words, and another go after a moment (%i)", async (status) => {
