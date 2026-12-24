@@ -19,6 +19,16 @@ const probe = vi.hoisted(() => ({
   rendered: [] as string[],
   fetched: [] as string[],
   sessionHint: false,
+  /** Whether this browser has been to sign-in before (Clerk's cookie). */
+  beenToSignIn: false,
+  /** How often Clerk's own scripts, for the sign-in form, were asked for. */
+  formAsked: 0,
+  /** The staff pages whose first questions were asked as their link went down. */
+  asked: [] as string[],
+  /** Whether Clerk itself is at work behind a public page. */
+  clerkBehind: false,
+  /** Clerk cannot start there. */
+  clerkFails: false,
   /** Keeps the Clerk provider suspended until released. */
   providerReady: Promise.resolve(),
 }));
@@ -61,6 +71,12 @@ vi.mock("../ClerkRouteProvider.js", () => ({
       return <Provided>{children}</Provided>;
     };
   },
+  requestSignInForm: () => { probe.formAsked += 1; },
+  SignInAhead: () => {
+    if (probe.clerkFails) throw new Error("Clerk will not start");
+    probe.clerkBehind = true;
+    return null;
+  },
 }));
 // The provider is stubbed above, so the denial screen's "Use another account"
 // needs Clerk's hook stubbed with it; everything else stays the real package.
@@ -68,7 +84,10 @@ vi.mock("@clerk/react", async (importOriginal) => ({
   ...await importOriginal<typeof import("@clerk/react")>(),
   useClerk: () => ({ signOut: vi.fn() }),
 }));
-vi.mock("../../../lib/clerk-session-hint.js", () => ({ hasLikelyClerkSession: () => probe.sessionHint }));
+vi.mock("../../../lib/clerk-session-hint.js", () => ({
+  hasLikelyClerkSession: () => probe.sessionHint,
+  hasBeenToSignIn: () => probe.beenToSignIn,
+}));
 // A workspace member's staff pages open under the persistent shell (roadmap
 // N2), whose header reads the venue's name and the unread notifications.
 // Neither is what these cases cover, so both answer at once.
@@ -84,6 +103,9 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => ({
 // The planner's route start reads the venue lists as /plan matches (T-685); its
 // own tests cover that. These cases are about which chunks load, and in what order.
 vi.mock("../../../lib/planner-route-start.js", () => ({ startPlannerRoute: vi.fn() }));
+vi.mock("../../../lib/staff-questions-ahead.js", () => ({
+  askStaffPageAhead: (address: URL) => { probe.asked.push(address.pathname + address.search); },
+}));
 vi.mock("../../../pages/LoginPage.js", () => ({ LoginPage: () => <div>Sign in page</div> }));
 // The Day Board's route module wraps the board in the requests provider.
 vi.mock("../../../pages/hallkeeper/DayBoardRoute.js", () => pageModule("DayBoardRoute"));
@@ -183,6 +205,11 @@ beforeEach(async () => {
   probe.rendered.length = 0;
   probe.fetched.length = 0;
   probe.sessionHint = false;
+  probe.beenToSignIn = false;
+  probe.formAsked = 0;
+  probe.asked.length = 0;
+  probe.clerkBehind = false;
+  probe.clerkFails = false;
   probe.providerReady = Promise.resolve();
   const [app, auth] = await Promise.all([import("../../../router.js"), import("../../../stores/auth-store.js")]);
   authStore = auth.useAuthStore;
@@ -223,8 +250,10 @@ describe.each(GUARDED)("guarded route $path", (route) => {
     // that commit can come when the shell's code resolves, after this act, so
     // the one fetch is waited for rather than assumed to have run already.
     await vi.waitFor(() => { expect(probe.fetched).toEqual([route.page]); });
-    // Preload and render shared one import.
-    expect(probe.loaded).toEqual(["ClerkRouteProvider", route.page]);
+    // Preload and render shared one import. (A second later a staff page asks for
+    // the other desks' code as well: "the staff pages' code, once one has finished".)
+    expect(probe.loaded.slice(0, 2)).toEqual(["ClerkRouteProvider", route.page]);
+    expect(probe.loaded.filter((name) => name === route.page)).toHaveLength(1);
   });
 
   it("sends a signed-out visitor to sign in without rendering or fetching the page", async () => {
@@ -323,6 +352,120 @@ describe("the subscription page (admin-only until billing exists)", () => {
     act(() => { authStore.getState().setUser(account(platformAdmin)); });
     expect(await screen.findByRole("heading", { name: "PricingPage ready" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: NOTICE })).toBeNull();
+  });
+});
+
+// Every page is a chunk of its own, so without a head start the whole download
+// falls between the press and the page (lib/route-ahead.ts).
+describe("the staff pages' code, once one has finished", () => {
+  it.each([
+    ["a venue's staff", staff, "/diary", ["DashboardPage", "DayBoardRoute", "HallkeeperPage"]],
+    ["a hallkeeper", { role: "hallkeeper", platformRole: "none" }, "/hallkeeper/today", ["DashboardPage", "DiaryBoardPage", "HallkeeperPage"]],
+    ["a sales person, whom the hallkeeper pages refuse", { role: "sales", platformRole: "none" }, "/dashboard", ["DiaryBoardPage"]],
+  ] as const)("comes for %s: the other pages their role opens, and nothing of them runs or reads", async (_who, access, path, others) => {
+    authStore.getState().setUser(account(access));
+    show(path);
+    const [own] = GUARDED.filter((route) => route.path === path);
+    expect(await screen.findByRole("heading", { name: `${own?.page ?? ""} ready` })).toBeTruthy();
+    await vi.waitFor(() => {
+      expect([...probe.loaded].sort()).toEqual(["ClerkRouteProvider", own?.page, ...others].sort());
+    }, { timeout: 10_000 });
+    expect(probe.rendered.every((name) => name === own?.page)).toBe(true);
+    expect(probe.fetched).toEqual([own?.page]);
+
+    // From then on a page's first questions are asked as its link goes down.
+    expect(probe.asked).toEqual([]);
+    const link = [...document.querySelectorAll("header a[href]")].find((each) => each.getAttribute("href") !== path);
+    link?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(probe.asked).toEqual([link?.getAttribute("href")]);
+  });
+});
+
+describe("the public pages' code, once one has finished", () => {
+  // A phone gives no sign before it presses, so this is its only head start.
+  it.each([["the front door", "/"], ["the about page", "/fresh"]])("%s has sign-in's code by it, and has not opened it", async (_page, path) => {
+    authStore.getState().logout();
+    show(path);
+    await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
+    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider"]); }, { timeout: 10_000 });
+    expect(probe.rendered).toEqual([]);
+    expect(probe.fetched).toEqual([]);
+  });
+
+  // The form's scripts come from Clerk's own host, and most visitors never sign in.
+  it.each([["the front door", "/"], ["the about page", "/fresh"]])(
+    "%s has nothing to do with Clerk for a browser that has never been to sign-in, and gets it ready for one that has", async (_page, path) => {
+      authStore.getState().logout();
+      show(path);
+      await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider"]); }, { timeout: 15_000 });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+      expect(probe.formAsked).toBe(0);
+      expect(probe.clerkBehind).toBe(false);
+      cleanup();
+      probe.beenToSignIn = true;
+      show(path);
+      await vi.waitFor(() => { expect(probe.clerkBehind).toBe(true); }, { timeout: 15_000 });
+    });
+
+  it("keeps the page when Clerk cannot start behind it", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    authStore.getState().logout();
+    probe.beenToSignIn = true;
+    probe.clerkFails = true;
+    show("/");
+    await vi.waitFor(() => { expect(quiet).toHaveBeenCalled(); }, { timeout: 15_000 });
+    expect(screen.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeTruthy();
+    quiet.mockRestore();
+  });
+});
+
+describe("reaching for a link", () => {
+  function press(html: string): void {
+    const holder = document.createElement("div");
+    holder.innerHTML = html;
+    document.body.append(holder);
+    holder.firstElementChild?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", button: 0 }));
+    holder.remove();
+  }
+
+  it.each([
+    ["the header's Diary", '<a href="/diary">Diary</a>', "DiaryBoardPage"],
+    // Its address is forwarded to the Day Board, whose code is what it needs.
+    ["the header's Hallkeeper", '<a href="/hallkeeper">Hallkeeper</a>', "DayBoardRoute"],
+    ["a desk in the header's menu", '<button type="button" data-opens="/dashboard?view=proposals">Proposals</button>', "DashboardPage"],
+    ["a sheet on the Day Board", '<a href="/hallkeeper/plan-1?eventId=event-1">Setup sheet</a>', "HallkeeperPage"],
+  ])("%s: asks for its page's code and sign-in's before the press is over, and opens nothing", async (_what, html, page) => {
+    authStore.getState().logout();
+    show("/pricing");
+    await screen.findByRole("heading", { name: "Venviewer subscriptions are not yet public" });
+    expect(probe.loaded).toEqual([]);
+    press(html);
+    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider", page]); });
+    expect(probe.rendered).toEqual([]);
+  });
+
+  it("asks Clerk for the sign-in form as Log in goes down, and not while a stranger only rests on it", async () => {
+    authStore.getState().logout();
+    show("/pricing");
+    await screen.findByRole("heading", { name: "Venviewer subscriptions are not yet public" });
+    const link = document.createElement("a");
+    link.href = "/login";
+    document.body.append(link);
+    link.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider"]); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(probe.formAsked).toBe(0);
+    link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }));
+    await vi.waitFor(() => { expect(probe.formAsked).toBe(1); });
+    link.remove();
+  });
+
+  it("leaves the planner's own Plan links alone", async () => {
+    show("/pricing");
+    await screen.findByRole("heading", { name: "Venviewer subscriptions are not yet public" });
+    press('<a href="/plan?space=grand-hall">Plan an event</a>');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(probe.loaded).toEqual([]);
   });
 });
 
