@@ -32,8 +32,9 @@
   suite seats eight".
 - **A budget below nothing** in a brief made the whole reading fail. It is held back with its reason, like any figure out of
   range.
-- **One organisation written in capitals and not** was taken as two, and the save was then refused in the server's words for
-  something else. A new person's record is written once, not once for each of their numbers.
+- **One organisation written in capitals and not** was taken as two by the contract, and the server then kept the later line
+  without a word. Such a list is refused now: each organisation can be listed once. A new person's record is written once,
+  not once for each of their numbers.
 
 ## Proof
 
