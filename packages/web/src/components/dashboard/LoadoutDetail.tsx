@@ -122,6 +122,9 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState("");
+  // The name the field was opened with. It is forgotten once a name is sent:
+  // the answer can be lost, and this name typed again is then a change.
+  const [openedName, setOpenedName] = useState<string | null>(null);
   const [editingCaption, setEditingCaption] = useState<string | null>(null);
   // Captions written and not saved yet are kept by photo (desk-words.ts), so a
   // caption opened after another, or a page that is left, takes none of them.
@@ -186,10 +189,11 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       if (saveMayHaveLanded(error)) return true;
       throw error;
     });
-    await refresh();
+    const readAgain = await refresh();
     if (!unheard) return;
-    // A page that has been left does not read itself again: the loadout is read for this alone.
-    const now = openOn.current === loadoutId ? shownLoadout.current : await readNow();
+    // A page that has been left does not read itself again: the loadout is read for this alone. One that is open and
+    // could not be read again still shows what it had before the change, which tells nothing of it.
+    const now = openOn.current !== loadoutId ? await readNow() : readAgain ? shownLoadout.current : null;
     if (now === null || !isMade(now)) throw inDoubt;
   });
 
@@ -209,11 +213,12 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // change the page stays as it is until the answer is here, with its uploads,
   // whatever is being typed and what was said of a change that failed. After a
   // change that ended once its page was left, the page now open on the loadout
-  // reads it instead, and shows the caption that was saved until it has.
-  const refresh = useCallback(async (caption: LoadoutEnd["caption"] = null): Promise<void> => {
+  // reads it instead, and shows the caption that was saved until it has. Tells
+  // whether this reading is now what the page shows.
+  const refresh = useCallback(async (caption: LoadoutEnd["caption"] = null): Promise<boolean> => {
     if (openOn.current !== loadoutId) {
       tellDeskOnScreen("loadout", { person: shownTo.current, venueId }, { loadoutId, caption });
-      return;
+      return false;
     }
     loadGeneration.current += 1;
     const generation = loadGeneration.current;
@@ -224,8 +229,8 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       setLoadErrorMessage(null);
       setActionError(null);
     }
-    const show = (data: LoadoutDetailData): void => {
-      if (generation !== loadGeneration.current) return;
+    const show = (data: LoadoutDetailData): boolean => {
+      if (generation !== loadGeneration.current) return false;
       const sameUrl = data.photos.filter((photo) => photo.readUrl !== null && photo.readUrl === waitingPhotoUrls.current.get(photo.id));
       urlRefresh.current = "idle";
       waitingPhotoUrls.current = new Map();
@@ -234,25 +239,27 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       setBrokenPhotoIds(new Set(sameUrl.map((photo) => photo.id)));
       setBehind(false);
       setLoadState("loaded");
+      return true;
     };
-    const sayFailed = (error: unknown): void => {
-      if (generation !== loadGeneration.current) return;
+    const sayFailed = (error: unknown): boolean => {
+      if (generation !== loadGeneration.current) return false;
       if (shownLoadout.current !== null) {
         const waiting = [...waitingPhotoUrls.current.keys()];
         urlRefresh.current = "spent";
         waitingPhotoUrls.current = new Map();
         setBrokenPhotoIds((prev) => new Set([...prev, ...waiting]));
         setBehind(true);
-        return;
+        return false;
       }
       setLoadout(null);
       setLoadState("error");
       setLoadErrorMessage(error instanceof Error ? error.message : "Loadout unavailable.");
       addToast("Failed to load loadout", "error");
+      return false;
     };
     // An answer that comes after the limit is shown all the same.
     const read = await answeredWithin(loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then(show, sayFailed), READ_LIMIT_MS);
-    if (!read.answered) sayFailed(new Error("No answer has come yet."));
+    return read.answered ? read.value : sayFailed(new Error("No answer has come yet."));
   }, [venueId, spaceId, loadoutId, addToast]);
 
   useEffect(() => {
@@ -335,6 +342,13 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const saveName = async (): Promise<void> => {
     const name = nameValue.trim();
     if (name === "" || loadout === null || busy) return;
+    // Nobody changed it, and a colleague may have since: nothing is sent, and the page shows the name it last read.
+    if (name === openedName?.trim()) {
+      setActionError(null);
+      setEditingName(false);
+      return;
+    }
+    setOpenedName(null);
     setBusyAction("name");
     setActionError(null);
     try {
@@ -656,7 +670,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
             </h2>
             <button
               type="button"
-              onClick={() => { setNameValue(loadout.name); setEditingName(true); }}
+              onClick={() => { setNameValue(loadout.name); setOpenedName(loadout.name); setEditingName(true); }}
               style={{
                 fontSize: 12,
                 color: "#68d8d2",

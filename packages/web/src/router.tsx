@@ -3,7 +3,7 @@ import { useAuthStore } from "./stores/auth-store.js";
 import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
 import { hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
 import {
-  CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
+  CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDashboard, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
 } from "./lib/role-capabilities.js";
 import { CLIENT_HOME_ROUTE } from "./lib/role-routing.js";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute.js";
@@ -597,7 +597,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
       staffPage("/diary", DiaryBoardPage,
         <ProtectedRoute admits={opensDiary}><DiaryBoardPage /></ProtectedRoute>),
       staffPage("/dashboard", DashboardPage,
-        <ProtectedRoute allowedRoles={WORKSPACE_ROLES}><DashboardPage /></ProtectedRoute>),
+        <ProtectedRoute admits={opensDashboard}><DashboardPage /></ProtectedRoute>),
       staffPage("/ops/handoff/:handoffPackId", OpsHandoffPage,
         <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><OpsHandoffPage /></ProtectedRoute>),
       staffPage("/ops/events/:eventId", EventDayOpsPage,

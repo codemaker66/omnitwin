@@ -11,7 +11,6 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "src/__tests__/**/*.test.ts"],
     globals: false,
     environment: "node",
-    passWithNoTests: true,
     pool: "forks",
     fileParallelism: false,
     execArgv: ["--max-old-space-size=8192"],

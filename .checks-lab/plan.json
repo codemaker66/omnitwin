@@ -1,0 +1,259 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "database-gate-1-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 1/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=1/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=2/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "look-sheet-before",
+     "dir": ".",
+     "run": "cp .checks-lab/look-sheet.spec.ts packages/web/e2e/look-sheet.spec.ts; (cd packages/web && LOOK=before E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-sheet.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-sheet.spec.ts; exit $c",
+     "old": {
+      "commit": "d05744f2074c95706aeb2c94a28b49cc8a784a04",
+      "paths": [
+       "packages/web/src/api/client.ts",
+       "packages/web/src/api/configuration-reviews.ts",
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/hallkeeper/InstructionsBanner.tsx",
+       "packages/web/src/components/hallkeeper/sheet-facts.ts",
+       "packages/web/src/components/requests/RequestsProvider.tsx",
+       "packages/web/src/hooks/use-review-viewers.ts",
+       "packages/web/src/lib/perf.ts",
+       "packages/web/src/lib/progress-sync-queue.ts",
+       "packages/web/src/lib/role-capabilities.ts",
+       "packages/web/src/lib/sound-registry.ts",
+       "packages/web/src/pages/CaptureIntakePage.css",
+       "packages/web/src/pages/CaptureIntakePage.tsx",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/pages/TradesHallAssetStatusPage.css",
+       "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+       "packages/web/src/pages/demo/DemoShowcasePage.tsx",
+       "packages/web/src/pages/demo/demo-showcase.css",
+       "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+       "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+       "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+       "packages/web/src/router.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "look-sheet-after",
+     "dir": ".",
+     "run": "cp .checks-lab/look-sheet.spec.ts packages/web/e2e/look-sheet.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-sheet.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-sheet.spec.ts; exit $c"
+    },
+    {
+     "name": "look-board-before",
+     "dir": ".",
+     "run": "cp .checks-lab/look-board.spec.ts packages/web/e2e/look-board.spec.ts; (cd packages/web && LOOK=before E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-board.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-board.spec.ts; exit $c",
+     "old": {
+      "commit": "d05744f2074c95706aeb2c94a28b49cc8a784a04",
+      "paths": [
+       "packages/web/src/api/client.ts",
+       "packages/web/src/api/configuration-reviews.ts",
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/hallkeeper/InstructionsBanner.tsx",
+       "packages/web/src/components/hallkeeper/sheet-facts.ts",
+       "packages/web/src/components/requests/RequestsProvider.tsx",
+       "packages/web/src/hooks/use-review-viewers.ts",
+       "packages/web/src/lib/perf.ts",
+       "packages/web/src/lib/progress-sync-queue.ts",
+       "packages/web/src/lib/role-capabilities.ts",
+       "packages/web/src/lib/sound-registry.ts",
+       "packages/web/src/pages/CaptureIntakePage.css",
+       "packages/web/src/pages/CaptureIntakePage.tsx",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/pages/TradesHallAssetStatusPage.css",
+       "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+       "packages/web/src/pages/demo/DemoShowcasePage.tsx",
+       "packages/web/src/pages/demo/demo-showcase.css",
+       "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+       "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+       "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+       "packages/web/src/router.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "look-board-after",
+     "dir": ".",
+     "run": "cp .checks-lab/look-board.spec.ts packages/web/e2e/look-board.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-board.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-board.spec.ts; exit $c"
+    },
+    {
+     "name": "look-admin-before",
+     "dir": ".",
+     "run": "cp .checks-lab/look-admin.spec.ts packages/web/e2e/look-admin.spec.ts; (cd packages/web && LOOK=before E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-admin.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-admin.spec.ts; exit $c",
+     "old": {
+      "commit": "d05744f2074c95706aeb2c94a28b49cc8a784a04",
+      "paths": [
+       "packages/web/src/api/client.ts",
+       "packages/web/src/api/configuration-reviews.ts",
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/hallkeeper/InstructionsBanner.tsx",
+       "packages/web/src/components/hallkeeper/sheet-facts.ts",
+       "packages/web/src/components/requests/RequestsProvider.tsx",
+       "packages/web/src/hooks/use-review-viewers.ts",
+       "packages/web/src/lib/perf.ts",
+       "packages/web/src/lib/progress-sync-queue.ts",
+       "packages/web/src/lib/role-capabilities.ts",
+       "packages/web/src/lib/sound-registry.ts",
+       "packages/web/src/pages/CaptureIntakePage.css",
+       "packages/web/src/pages/CaptureIntakePage.tsx",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/pages/TradesHallAssetStatusPage.css",
+       "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+       "packages/web/src/pages/demo/DemoShowcasePage.tsx",
+       "packages/web/src/pages/demo/demo-showcase.css",
+       "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+       "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+       "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+       "packages/web/src/router.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "look-admin-after",
+     "dir": ".",
+     "run": "cp .checks-lab/look-admin.spec.ts packages/web/e2e/look-admin.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-admin.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-admin.spec.ts; exit $c"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "database-gate-2-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 2/2"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "integration-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_integration_test\" && VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm --filter @omnitwin/api test:integration-db"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=3/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=6/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=4/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=5/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=7/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=8/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  }
+ }
+}

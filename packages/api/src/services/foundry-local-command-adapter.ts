@@ -42,6 +42,9 @@ export const FOUNDRY_LOCAL_SANDBOX_ENFORCEMENT_RECEIPT_V0 =
 export const FOUNDRY_LOCAL_SANDBOX_ADAPTER_CONFIGURATION_V0 =
   "omnitwin.foundry.local-sandbox.adapter-configuration.v0";
 
+/** The longest output folder name, in characters, that a sandbox may be asked to use. */
+const MAXIMUM_SANDBOX_OUTPUT_PREFIX_CHARACTERS = 1_024;
+
 type FoundryLocalProviderKind = "local_cpu" | "local_cuda";
 
 export type FoundryDeepReadonly<T> = T extends (...args: never[]) => unknown
@@ -266,8 +269,14 @@ export const FoundryLocalSandboxExecutionRequestV0Schema = z
         output: z
           .object({
             writeMode: z.literal("isolated_exact_attempt_prefix"),
-            authorizedPrefix: z.string().min(1).max(1_024),
-            isolatedPrefix: z.string().min(1).max(1_024),
+            authorizedPrefix: z
+              .string()
+              .min(1)
+              .max(MAXIMUM_SANDBOX_OUTPUT_PREFIX_CHARACTERS),
+            isolatedPrefix: z
+              .string()
+              .min(1)
+              .max(MAXIMUM_SANDBOX_OUTPUT_PREFIX_CHARACTERS),
           })
           .strict(),
         stageDag: z
@@ -389,7 +398,7 @@ export const FoundryLocalSandboxExecutionRequestV0Schema = z
       request.sandbox.output.authorizedPrefix !==
         authorization.storage.outputPrefix ||
       request.sandbox.output.isolatedPrefix !==
-        `${authorization.storage.outputPrefix}/.foundry-sandbox/${expectedMarker.markerSha256.slice(7)}`
+        isolatedPrefixFor(authorization, expectedMarker)
     ) {
       addRequestBindingIssue(
         ctx,
@@ -635,6 +644,13 @@ function markerFor(
   });
 }
 
+function isolatedPrefixFor(
+  authorization: FoundryProviderRequestAuthorizationV0,
+  marker: FoundryLocalSandboxDurableResourceMarker,
+): string {
+  return `${authorization.storage.outputPrefix}/.foundry-sandbox/${marker.markerSha256.slice(7)}`;
+}
+
 function exactMarkerMatch(
   left: FoundryLocalSandboxDurableResourceMarker,
   right: FoundryLocalSandboxDurableResourceMarker,
@@ -719,6 +735,14 @@ function validateLocalBinding(
   ) {
     return { valid: false, reasonCode: "local_cpu_gpu_resource_rejected" };
   }
+  // A job may use a longer name than the sandbox request can carry. Refuse it
+  // here: a request that cannot be built would be recorded as an unknown result.
+  if (
+    isolatedPrefixFor(authorization, markerFor(providerKind, authorization))
+      .length > MAXIMUM_SANDBOX_OUTPUT_PREFIX_CHARACTERS
+  ) {
+    return { valid: false, reasonCode: "local_output_prefix_too_long" };
+  }
   return { valid: true };
 }
 
@@ -762,7 +786,7 @@ function buildBackendRequest(
       output: {
         writeMode: "isolated_exact_attempt_prefix",
         authorizedPrefix: authorization.storage.outputPrefix,
-        isolatedPrefix: `${authorization.storage.outputPrefix}/.foundry-sandbox/${marker.markerSha256.slice(7)}`,
+        isolatedPrefix: isolatedPrefixFor(authorization, marker),
       },
       stageDag: authorization.stages,
       networkPolicy: {

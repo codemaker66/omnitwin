@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DemoShowcasePage } from "./DemoShowcasePage.js";
 
 afterEach(() => {
@@ -9,6 +10,42 @@ afterEach(() => {
 
 function expectChapter(name: string): void {
   expect(screen.getByRole("button", { name }).getAttribute("aria-current")).toBe("step");
+}
+
+/** Goes to a chapter by its dot at the foot, with the focus on nothing in particular. */
+function openChapter(name: string): void {
+  fireEvent.click(screen.getByRole("button", { name }));
+  expectChapter(name);
+  expect(document.activeElement).toBe(document.body);
+}
+
+/** Puts the keyboard on a control, as the Tab key does. */
+function takeKeyboardTo(name: string): HTMLElement {
+  const control = screen.getByRole("button", { name });
+  control.focus();
+  expect(document.activeElement).toBe(control);
+  return control;
+}
+
+/** The keyboard is on the title of the chapter now shown, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
+function expectKeyboardOnTitle(chapter: number): void {
+  const title = document.getElementById(`demo-title-${String(chapter - 1)}`);
+  expect(title?.closest("[data-slide]")?.hasAttribute("hidden")).toBe(false);
+  expect(document.activeElement).toBe(title);
+  expect(title?.getAttribute("tabindex")).toBe("-1");
+}
+
+/** What a screen reader is given of an element: its text without the parts that are hidden from it. */
+function heardIn(element: HTMLElement): string | undefined {
+  const copy = element.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy.textContent?.trim();
+}
+
+/** An element's own opacity; the test environment says nothing where no rule sets one. */
+function opacityOf(element: HTMLElement): number {
+  const declared = getComputedStyle(element).opacity;
+  return declared === "" ? 1 : Number(declared);
 }
 
 describe("Elaine's display-only showcase", () => {
@@ -32,6 +69,91 @@ describe("Elaine's display-only showcase", () => {
     expectChapter("Chapter 8: Built around you");
     fireEvent.keyDown(document, { key: "Home" });
     expectChapter("Chapter 1: The welcome");
+  });
+
+  it("gives the keyboard to the next title when the button that was pressed leaves with its slide", () => {
+    render(<DemoShowcasePage />);
+    const takesFocus = vi.spyOn(HTMLElement.prototype, "focus");
+    fireEvent.click(takeKeyboardTo("Begin showcase"));
+    expectKeyboardOnTitle(2);
+    expect(takesFocus).toHaveBeenLastCalledWith({ preventScroll: true });
+
+    // The title leaves with its slide too, and hands the keyboard on.
+    for (let chapter = 3; chapter <= 8; chapter += 1) {
+      fireEvent.keyDown(document.activeElement ?? document, { key: "ArrowRight" });
+      expectKeyboardOnTitle(chapter);
+    }
+  });
+
+  it("gives the keyboard to the next title when an arrow key leaves the slide that held it", () => {
+    render(<DemoShowcasePage />);
+    openChapter("Chapter 3: The possibilities");
+    fireEvent.keyDown(takeKeyboardTo("Conference"), { key: "ArrowRight" });
+    expectKeyboardOnTitle(4);
+  });
+
+  it("gives the keyboard to the title when the last or the first slide switches off the button that had it", () => {
+    render(<DemoShowcasePage />);
+    openChapter("Chapter 7: The opportunity");
+    fireEvent.click(takeKeyboardTo("Next chapter"));
+    expectKeyboardOnTitle(8);
+
+    fireEvent.click(screen.getByRole("button", { name: "Chapter 2: The place" }));
+    fireEvent.click(takeKeyboardTo("Previous chapter"));
+    expectKeyboardOnTitle(1);
+  });
+
+  it("leaves the keyboard on a control that stays where it is", () => {
+    render(<DemoShowcasePage />);
+    openChapter("Chapter 2: The place");
+    const next = takeKeyboardTo("Next chapter");
+    fireEvent.click(next);
+    expectChapter("Chapter 3: The possibilities");
+    expect(document.activeElement).toBe(next);
+  });
+
+  it("moves no focus for someone who presents with the keys and has it on nothing in particular", () => {
+    render(<DemoShowcasePage />);
+    expect(document.activeElement).toBe(document.body);
+    for (const key of [...Array.from({ length: 8 }, () => "ArrowRight"), "ArrowLeft", "Home", "End"]) {
+      fireEvent.keyDown(document.body, { key });
+      expect(document.activeElement).toBe(document.body);
+    }
+    expectChapter("Chapter 8: Built around you");
+  });
+
+  it("reads out which chapter is shown, and keeps the short count for the eye", () => {
+    render(<DemoShowcasePage />);
+    const count = screen.getByRole("status");
+    expect(heardIn(count)).toBe("Chapter 1 of 8: The welcome");
+
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    expect(screen.getByRole("status")).toBe(count);
+    expect(heardIn(count)).toBe("Chapter 2 of 8: The place");
+    const short = within(count).getByText(/^02/u);
+    expect(short.textContent).toBe("02 / 08");
+    expect(short.getAttribute("aria-hidden")).toBe("true");
+    expect(within(count).getByText("Chapter 2 of 8: The place").classList.contains("vv-sr-only")).toBe(true);
+  });
+
+  it("fades only the count's total, and rings no title", () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync("src/pages/demo/demo-showcase.css", "utf8");
+    document.head.append(sheet);
+    try {
+      render(<DemoShowcasePage />);
+      const short = within(screen.getByRole("status")).getByText(/^01/u);
+      expect(opacityOf(short)).toBe(1);
+      expect(opacityOf(within(short).getByText("/ 08"))).toBe(0.45);
+      const titles = document.querySelectorAll<HTMLElement>('[id^="demo-title-"]');
+      expect(titles).toHaveLength(8);
+      for (const title of titles) {
+        title.focus();
+        expect(getComputedStyle(title).outlineStyle).toBe("none");
+      }
+    } finally {
+      sheet.remove();
+    }
   });
 
   it("changes only the illustrative arrangement without requests or stored venue changes", () => {
