@@ -10,6 +10,8 @@ Source: four findings of the December review of the platform.
   minutes; 30 for someone under 18) are one stretch of work now, held to the same limit as one long shift (six hours; four
   and a half). It is a warning, as before, said once, on the shift that takes the stretch over the limit. A shift too long on
   its own still says so itself. One that overlaps another only says the double booking, until that is settled.
+  ([T-1038](T-1038-a-page-says-what-it-last-read.md) replaced the last two rules: the whole stretch is said on the last shift
+  that made it longer, one that overlaps another included.)
 - **On the eve of an 18th birthday a shift may run past midnight.** The bar on work between midnight and 04:00 went by the
   day the shift started, so it refused the first hours of the birthday, when the person is already 18. It still refuses the
   small hours of any day before it, and still warns about work from 22:00 to midnight.
