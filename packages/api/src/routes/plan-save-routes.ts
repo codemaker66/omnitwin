@@ -7,11 +7,13 @@ import { PLAN_CLAIM_SECRET_HEADER } from "../services/configuration-claim-secret
 import {
   PlanIdRefSchema,
   SWITCHES_CLOSED,
+  goingByTheSwitches,
   openPlanFor,
   planAccessOf,
   planNotOpenedAnswer,
   type PlanCaller,
   type PlanOpening,
+  type ReadPlanSwitches,
 } from "../services/plan-access.js";
 import { SAVING_NOT_OPEN, admitNewPlan, admitPlanSave, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
@@ -89,12 +91,12 @@ function refuse(reply: FastifyReply, refusal: { readonly status: number; readonl
 type PlanState = { readonly kind: "open"; readonly data: PlanStateAnswer["data"] } | Exclude<PlanOpening, { readonly kind: "open" }>;
 
 /** Where a plan stands, for a caller: one read-only transaction, so the answer is of one moment. */
-async function readPlanState(db: Database, saving: PlanSaving, planId: string, caller: PlanCaller): Promise<PlanState> {
+async function readPlanState(db: Database, planId: string, caller: PlanCaller, readSwitches: ReadPlanSwitches): Promise<PlanState> {
   return db.transaction(async (tx) => {
     const opening = await openPlanFor(tx, { id: planId }, caller);
     if (opening.kind !== "open") return opening;
     const { plan, reader } = opening;
-    const { access, reviewStatus } = await planAccessOf(tx, plan, caller, reader, await saving.switches(tx));
+    const { access, reviewStatus } = await planAccessOf(tx, plan, caller, reader, await readSwitches(tx));
     return {
       kind: "open",
       data: {
@@ -118,7 +120,7 @@ export function registerPlanSaveRoutes(server: FastifyInstance, opts: PlanSaveRo
 
   // "new" is neither an id nor a six-character code, and the router takes a
   // named path before a pattern: this is never read as a plan called "new".
-  server.get("/new", { onRequest: noStore }, async () => ({ data: { open: await saving.open() } }));
+  server.get("/new", { onRequest: noStore }, async (request) => ({ data: { open: await saving.open(request.log) } }));
 
   server.get("/:id/state", { onRequest: noStore }, async (request, reply) => {
     // An id only: a code can be guessed, and this address has no allowance for guesses.
@@ -134,7 +136,7 @@ export function registerPlanSaveRoutes(server: FastifyInstance, opts: PlanSaveRo
     const secret = request.headers[PLAN_CLAIM_SECRET_HEADER];
     const caller: PlanCaller = { user: signIn.kind === "somebody" ? signIn.user : null, claimSecret: typeof secret === "string" ? secret : null };
 
-    const state = await readPlanState(db, saving, planId.data, caller);
+    const state = await goingByTheSwitches(saving.switches, request.log, (switches) => readPlanState(db, planId.data, caller, switches));
     if (state.kind !== "open") return refuse(reply, planNotOpenedAnswer(state.kind, caller.user));
     return { data: state.data };
   });

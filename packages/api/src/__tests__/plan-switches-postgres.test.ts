@@ -86,6 +86,33 @@ describe.skipIf(target === undefined)("the switches that open saving, on the mig
     expect([await savedNow(plan), await makingNow()]).toEqual(["stored", [true, "made"]]);
   }));
 
+  it.each([
+    ["the table is not there", "42P01", "ALTER TABLE plan_save_switches RENAME TO test_only_away", "ALTER TABLE test_only_away RENAME TO plan_save_switches"],
+    ["a column of it is not", "42703", "ALTER TABLE plan_save_switches RENAME COLUMN save_route TO test_only_away", "ALTER TABLE plan_save_switches RENAME COLUMN test_only_away TO save_route"],
+  ] as const)("when they cannot be read, because %s, a plan opens to look at and nothing is saved or made; each request says so in the log once", async (_why, sqlState, away, back) => bench.whileOpen(async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
+    const mine = newPlan();
+    const headers = bench.them.headersFor(STAFF, plan);
+    const first = await bench.make(mine, headers);
+    expect(first.statusCode, first.body).toBe(200);
+    await bench.pool.query(away);
+    try {
+      const from = bench.lines.length;
+      expect((await bench.open(plan.id, headers)).access).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
+      expect([await stateOf(plan), await savedNow(plan), await makingNow()]).toEqual([["view", "saving-not-open"], "SAVING_NOT_OPEN", [false, "SAVING_NOT_OPEN"]]);
+      const said = bench.lines.slice(from).filter((line) => line.includes("plan.switches_unreadable"));
+      // The load, the state, the load and the save of a save, the question whether a plan can be made, and the making.
+      expect(said).toHaveLength(6);
+      for (const line of said) expect(line).toContain(sqlState);
+      // A plan that was made is there, and its answer needs no switch.
+      const again = await bench.make(mine, headers);
+      expect([again.statusCode, again.json(), bench.lines.slice(from).filter((line) => line.includes("plan.switches_unreadable")).length]).toEqual([200, first.json(), 6]);
+    } finally {
+      await bench.pool.query(back);
+    }
+    expect([await stateOf(plan), await savedNow(plan), await makingNow()]).toEqual([["edit", null], "stored", [true, "made"]]);
+  }));
+
   it("adoption reads as closed whatever the row holds, and closing it clears the plans it named", async () => {
     const named = bench.them.plan("a claimed plan").id;
     await bench.pool.query("UPDATE plan_save_switches SET adoption = 'named', adoption_plan_ids = ARRAY[$1::uuid]", [named]);

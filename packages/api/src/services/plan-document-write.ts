@@ -18,6 +18,7 @@ import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { sharedGuestSaveBudget, type GuestSaveBudget } from "./guest-save-budget.js";
 import { writeOrRefuse } from "./people-records.js";
 import {
+  goingByTheSwitches,
   openPlanFor,
   planClass,
   planNotOpenedAnswer,
@@ -409,7 +410,11 @@ async function storeUnderTheLock(db: Database, save: Admitted, deps: PlanWriteDe
 }
 
 /** The one writer of a document plan: steps 4 to 8 for a save that was admitted. */
-export async function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
+export function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
+  return goingByTheSwitches(deps.switches, deps.log, (switches) => judgeAndStore(db, save, { ...deps, switches }));
+}
+
+async function judgeAndStore(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
   const judged = await db.transaction(async (tx): Promise<GoesOn | PlanSaveOutcome> => {
     const early = await judgeSave(tx, save, deps, { hold: false });
     return early.kind === "goes-on" ? await unfit(tx, early.plan, save.request.document) ?? early : early;
@@ -458,7 +463,9 @@ export function documentSaving(db: Database, budget: Pick<GuestSaveBudget, "char
     save: (admitted, log) => writePlanDocument(db, admitted, { log, budget, switches: readPlanSwitches }),
     // How often plans are made is limited by the routes, which count today's way of making one with it (index.ts).
     make: (request, caller, _address, log) => makeDocumentPlan(db, { request, caller }, { log, switches: readPlanSwitches }),
-    open: () => db.transaction(async (tx) => (await readPlanSwitches(tx)).saveRoute === "open", { accessMode: "read only" }),
+    open: (log) => goingByTheSwitches(readPlanSwitches, log, (switches) => db.transaction(
+      async (tx) => (await switches(tx)).saveRoute === "open", { accessMode: "read only" },
+    )),
     switches: readPlanSwitches,
   };
 }

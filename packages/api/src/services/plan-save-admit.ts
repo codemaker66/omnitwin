@@ -80,7 +80,7 @@ export interface PlanSaving {
   save(admitted: Extract<AdmittedSave, { readonly kind: "admitted" }>, log: FastifyBaseLogger): Promise<PlanSaveOutcome>;
   make(request: PlanNewRequest, caller: PlanCaller, address: string, log: FastifyBaseLogger): Promise<PlanNewOutcome>;
   /** Whether a plan can be made and saved now. */
-  open(): Promise<boolean>;
+  open(log: FastifyBaseLogger): Promise<boolean>;
   switches: ReadPlanSwitches;
 }
 

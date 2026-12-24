@@ -9,7 +9,7 @@ import { configurationClaimSecrets, configurationLayoutRevisions, configurations
 import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { claimSecretMatches, couldBeClaimSecret, hashClaimSecret } from "./configuration-claim-secrets.js";
 import { writeOrRefuse } from "./people-records.js";
-import type { PlanCaller, ReadPlanSwitches, Transaction } from "./plan-access.js";
+import { goingByTheSwitches, type PlanCaller, type ReadPlanSwitches, type Transaction } from "./plan-access.js";
 import { SAVING_NOT_OPEN, refused, type PlanNewOutcome } from "./plan-save-admit.js";
 import { generateShortCode } from "./shortcode.js";
 
@@ -206,7 +206,11 @@ async function judgeMaking(tx: Transaction, making: PlanMaking, deps: PlanMakeDe
 }
 
 /** Makes the plan a request asks for, or answers with the one it made before, or says why there is none. */
-export async function makeDocumentPlan(db: Database, making: PlanMaking, deps: PlanMakeDeps): Promise<PlanNewOutcome> {
+export function makeDocumentPlan(db: Database, making: PlanMaking, deps: PlanMakeDeps): Promise<PlanNewOutcome> {
+  return goingByTheSwitches(deps.switches, deps.log, (switches) => judgeAndMake(db, making, { ...deps, switches }));
+}
+
+async function judgeAndMake(db: Database, making: PlanMaking, deps: PlanMakeDeps): Promise<PlanNewOutcome> {
   let judged: Judged;
   try {
     judged = await writeOrRefuse<Judged>(db, (tx, refuse) => judgeMaking(tx, making, deps, refuse));

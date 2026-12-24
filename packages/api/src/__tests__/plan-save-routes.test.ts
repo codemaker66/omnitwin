@@ -460,7 +460,7 @@ describe("what these files can store", () => {
 
   it("the closed saving refuses every save and every new plan, and reads both switches as closed", async () => {
     const log = Fastify().log;
-    expect(await closedSaving.open()).toBe(false);
+    expect(await closedSaving.open(log)).toBe(false);
     expect(await closedSaving.switches({} as never)).toBe(SWITCHES_CLOSED);
     expect(await closedSaving.make({ id: PLAN, venueSlug: "trades-hall-glasgow", spaceSlug: "grand-hall" }, { user: null, claimSecret: null }, "127.0.0.1", log))
       .toEqual({ kind: "refused", status: 409, body: NOT_OPEN });
