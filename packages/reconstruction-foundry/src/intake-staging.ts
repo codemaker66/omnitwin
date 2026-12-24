@@ -684,11 +684,10 @@ export async function verifyUniversalIntakeStage(
       .filter((file) => file.role === "staged_source")
       .map((file) => [file.path.slice(STAGED_SOURCE_PREFIX.length), file] as const),
   );
+  const admittedPaths = new Set(manifest.assets.map((asset) => asset.relativePath));
   if (
     sourceEntries.size !== manifest.assets.length ||
-    [...sourceEntries.keys()].some(
-      (path) => !manifest.assets.some((asset) => asset.relativePath === path),
-    )
+    [...sourceEntries.keys()].some((path) => !admittedPaths.has(path))
   ) {
     throw new FoundryIntegrityError(
       "INTAKE_STAGING_ASSET_SET_MISMATCH",

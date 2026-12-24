@@ -261,6 +261,39 @@ async function admittedScansFixture(names: readonly string[]): Promise<StagingFi
   );
 }
 
+/**
+ * How often a function handed to `Array.prototype.some` is called while `run`
+ * works. Replaced by hand: a spy records its calls in arrays of its own.
+ */
+async function countSomeCalls(run: () => Promise<unknown>): Promise<number> {
+  const original = Object.getOwnPropertyDescriptor(Array.prototype, "some");
+  if (original === undefined) throw new Error("Array.prototype.some is missing");
+  const originalSome = original.value as (
+    this: readonly unknown[],
+    predicate: (value: unknown, index: number, array: readonly unknown[]) => unknown,
+  ) => boolean;
+  let calls = 0;
+  Object.defineProperty(Array.prototype, "some", {
+    ...original,
+    value: function countingSome(
+      this: readonly unknown[],
+      predicate: (value: unknown, index: number, array: readonly unknown[]) => unknown,
+      thisArgument?: unknown,
+    ): boolean {
+      return originalSome.call(this, (value, index, array) => {
+        calls += 1;
+        return predicate.call(thisArgument, value, index, array);
+      });
+    },
+  });
+  try {
+    await run();
+  } finally {
+    Object.defineProperty(Array.prototype, "some", original);
+  }
+  return calls;
+}
+
 describe("universal intake local staging", () => {
   it("rehashes, copies, indexes, promotes, and re-verifies an admitted subset", async () => {
     const fixture = await stagingFixture();
@@ -360,6 +393,27 @@ describe("universal intake local staging", () => {
     expect(paths.filter((path) => path.startsWith("source/"))).toEqual(
       names.map((name) => `source/${name}`),
     );
+  });
+
+  it("checks twice the files with about twice the comparisons", async () => {
+    const comparisonsFor = async (fileCount: number): Promise<number> => {
+      const fixture = await admittedScansFixture(
+        Array.from({ length: fileCount }, (_, index) => `scan-${String(index).padStart(3, "0")}.e57`),
+      );
+      await stageUniversalIntakeDraft({
+        sourcePath: fixture.source,
+        outputDirectory: fixture.output,
+        receipt: fixture.receipt,
+        review: fixture.review,
+      });
+      return countSomeCalls(() => verifyUniversalIntakeStage(fixture.output));
+    };
+
+    const forForty = await comparisonsFor(40);
+    const forEighty = await comparisonsFor(80);
+
+    expect(forForty).toBeGreaterThan(0);
+    expect(forEighty / forForty).toBeLessThan(2.5);
   });
 
   it("rejects source-byte drift even when size and mtime are restored", async () => {
