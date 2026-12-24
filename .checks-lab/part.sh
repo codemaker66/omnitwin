@@ -86,7 +86,24 @@ whole_app() { # the verify skill's own scripts, as somebody would use them
   cp -r packages/web/test-results/look "$OUT/pictures" 2>/dev/null; kill -TERM "$hold"; wait "$hold"; say "stopped with $?"
   say "left behind: containers $(docker ps -aq | wc -l), listeners $(ss -ltnH '( sport = :3183 or sport = :3184 or sport = :5183 or sport = :55477 )' | wc -l)"
 }
+shard_built() { # the whole of CI's browser list, one of eight shards, against the built app; the cases that need a graphics card or the visitor's build left out
+  export CI=true E2E_CAPTURE_CACHE_DIR=/tmp/captures VITE_CLERK_PUBLISHABLE_KEY=
+  pnpm --filter @omnitwin/web e2e:stage-captures > "$OUT/stage.log" 2>&1 & local captures=$!
+  (cd packages/web && timed build-for-cases pnpm exec vite build --config e2e/vite.built.config.ts --mode development) & local building=$!
+  timed playwright-install pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+  wait "$building"; wait "$captures"; say "ready"
+  { cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu.txt
+  cd packages/web; [ -s node_modules/.cache/built-for-cases/index.html ] || { tail -30 "$OUT/build-for-cases.log" | sed 's/^/LAB  /'; exit 1; }
+  ls -R node_modules/.cache/built-for-cases/src | sed 's/^/LAB   /' | head -30
+  E2E_WEB_SERVER=built E2E_WARM_UP=1 PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27" timed "shard-$1" xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu.txt --shard="$1/8" --update-snapshots=none --retries=0
+  cases "shard-$1"; grep -E "^\s+[0-9]+ (passed|failed|flaky|skipped)|^  \[chromium\] ›" "$OUT/shard-$1.log" | sort -u | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"; cd ../..
+}
+check_code() {
+  timed types pnpm --filter @omnitwin/web exec tsc -p e2e --noEmit
+  timed lint-e2e pnpm --filter @omnitwin/web exec eslint e2e playwright.config.ts
+  tail -40 "$OUT/types.log" "$OUT/lint-e2e.log" | sed 's/^/LAB  /'
+}
 case "$1" in
-  api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser-built) browser_built ;; browser-two) browser_two ;; whole-app) whole_app ;; *) echo "no such part: $1"; exit 2 ;;
+  api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser-built) browser_built ;; browser-two) browser_two ;; whole-app) whole_app ;; built-*) shard_built "${1#built-}" ;; code) check_code ;; *) echo "no such part: $1"; exit 2 ;;
 esac
 echo; grep '^LAB' "$OUT/lab.txt" | tee -a "$GITHUB_STEP_SUMMARY" >/dev/null; rm -f "$OUT"/env-*.sh

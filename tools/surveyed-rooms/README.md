@@ -1188,8 +1188,11 @@ plan lists its three rectangles in the config's order, each with its offset and 
 CI runs T0, T1 and T4 in a job of their own ("Survey tools") whenever a change touches
 `tools/surveyed-rooms` or `tools/grand-hall-survey`, because the room build runs the hall's own
 scripts through seams and an edit to either folder can break the other, and whenever it touches
-the web reader's `survey-record.ts`, whose four tolerances `publish.py` copies and T0 compares
-(the step's other copies of the reader's rules are compared by nothing). There the cases that
+one of the six files of the web app that T0 reads: the web reader's `survey-record.ts`, whose four
+tolerances `publish.py` copies and T0 compares (the step's other copies of the reader's rules are
+compared by nothing), and the five Grand Hall modules that `prove-grand-hall.py` compares with the
+hall's settings. A CI test (`.github/scripts/record-only-scope.test.mjs`) fails when the proof reads
+a module that is not on that job's list. There the cases that
 need the twin's manifest skip themselves, and the run takes about half a minute (a hosted Linux
 runner starts a process far faster than the Windows machine the times above were taken on). T2
 and T3 are run by hand: they take about twenty-five and four minutes there.
