@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -18,7 +18,7 @@ import { promisify } from 'node:util';
 //   node .github/scripts/lanes.mjs --lanes 4 --job 1/3 --image <postgres image> --databases-from VENVIEWER_ --port 55476 \
 //     --logs <folder> [--merge-reports <file with {lane} in it>] [--beside "<command>"]... -- <command, with {shard} and {lane} in it>
 //
-// Job 1 of 3 with four lanes runs shards 1 to 4 of 12: {shard} becomes 1/12, {lane} 1. A command given with --beside has one
+// Job 1 of 3 with four lanes runs shards 1, 4, 7 and 10 of 12: {shard} becomes 1/12 in the first, {lane} 1. A command given with --beside has one
 // more lane, for itself. Each lane has every database that an address in the environment names, made before anything
 // starts. Every lane runs to its end; the exit code is 0 only when every one of them ended with 0. Each lane's output is
 // printed whole, one lane after another, under a heading of its own.
@@ -29,12 +29,12 @@ import { promisify } from 'node:util';
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 const wholeNumber = (text, name) => { requireThat(/^[1-9]\d?$/u.test(text ?? ''), `${name} must be a whole number, one or more`); return Number(text); };
 
-/** The shard each lane of a job runs, as Vitest's --shard counts them. */
+/** The shard each lane of a job runs, as Vitest's --shard counts them. The jobs take them in turn, so that neighbours, which
+ *  are dealt the slowest files, do not share a machine. */
 export function shardsOfJob(job, lanes) {
   const [, index, count] = /^([1-9]\d?)\/([1-9]\d?)$/u.exec(job ?? '') ?? [];
   requireThat(index !== undefined && Number(index) <= Number(count), '--job must be a place among the jobs, such as 1/3');
-  const first = (Number(index) - 1) * lanes;
-  return Array.from({ length: lanes }, (_, lane) => `${first + lane + 1}/${Number(count) * lanes}`);
+  return Array.from({ length: lanes }, (_, lane) => `${lane * Number(count) + Number(index)}/${Number(count) * lanes}`);
 }
 
 /**
@@ -165,8 +165,11 @@ export async function runLanes(options, environment = process.env) {
       if (passed) console.log('::endgroup::');
     }
     if (options.mergeInto !== null) {
-      const reports = Array.from({ length: options.lanes }, (_, index) => JSON.parse(readFileSync(options.mergeInto.replace('{lane}', String(index + 1)), 'utf8')));
-      writeFileSync(options.mergeInto.replace('-{lane}', ''), JSON.stringify(mergedReport(reports)));
+      const files = Array.from({ length: options.lanes }, (_, index) => options.mergeInto.replace('{lane}', String(index + 1)));
+      const missing = files.filter((file) => !existsSync(file));
+      // Without one joined report the check that reads it refuses, so a lane that never wrote its own cannot pass unseen.
+      if (missing.length > 0) { console.log(`::error::No report from ${missing.join(' and ')}, so none is joined.`); return 1; }
+      writeFileSync(options.mergeInto.replace('-{lane}', ''), JSON.stringify(mergedReport(files.map((file) => JSON.parse(readFileSync(file, 'utf8'))))));
     }
     return codes.every((code) => code === 0) ? 0 : 1;
   } finally {

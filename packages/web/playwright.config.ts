@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { captureLaunchOptions } from "./e2e/support/capture-launch.js";
 
 // ---------------------------------------------------------------------------
 // Playwright E2E configuration — OMNITWIN web package
@@ -104,7 +105,9 @@ export default defineConfig({
         // Venue-facing visual and date assertions must not depend on the CI
         // runner's host timezone. Trades Hall operates in Europe/London.
         timezoneId: "Europe/London",
-        launchOptions: { args: (process.env["E2E_BROWSER_ARGS"] ?? "").split(",").filter((one) => one !== "") },
+        // Against the built app the planner is drawn by the renderer the capture cases use (support/capture-launch.ts):
+        // it keeps the shaders it has built, where the browser's own software renderer builds them anew for every case.
+        ...(IS_BUILT_MODE ? { launchOptions: captureLaunchOptions } : {}),
         ...(BROWSER_CHANNEL === undefined ? {} : { channel: BROWSER_CHANNEL }),
       },
     },

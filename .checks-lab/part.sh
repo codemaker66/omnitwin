@@ -86,6 +86,15 @@ whole_app() { # the verify skill's own scripts, as somebody would use them
   cp -r packages/web/test-results/look "$OUT/pictures" 2>/dev/null; kill -TERM "$hold"; wait "$hold"; say "stopped with $?"
   say "left behind: containers $(docker ps -aq | wc -l), listeners $(ss -ltnH '( sport = :3183 or sport = :3184 or sport = :5183 or sport = :55477 )' | wc -l)"
 }
+shard_mesa() { # workers shard: one of six shards of CI's whole browser list, on the built app and Mesa
+  export CI=true E2E_CAPTURE_CACHE_DIR=/tmp/captures VITE_CLERK_PUBLISHABLE_KEY=
+  pnpm --filter @omnitwin/web e2e:stage-captures > "$OUT/stage.log" 2>&1 & local captures=$!
+  (cd packages/web && timed build-for-cases pnpm exec vite build --config e2e/vite.built.config.ts --mode development) & local building=$!
+  timed playwright-install pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+  wait "$building"; wait "$captures"; say "ready"; { cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu.txt; cd packages/web
+  E2E_WEB_SERVER=built E2E_WARM_UP=1 timed "mesa-$1-$2" xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu.txt --shard="$2/6" --workers="$1" --update-snapshots=none --retries=0
+  cases "mesa-$1-$2"; grep -E "^\s+[0-9]+ (passed|failed|flaky|skipped)|^  \[chromium\] ›" "$OUT/mesa-$1-$2.log" | sort -u | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"; cp -r test-results "$OUT/test-results" 2>/dev/null; cd ../..
+}
 shard_built() { # the whole of CI's browser list, one of eight shards, against the built app; the cases that need a graphics card or the visitor's build left out
   export CI=true E2E_CAPTURE_CACHE_DIR=/tmp/captures VITE_CLERK_PUBLISHABLE_KEY=
   pnpm --filter @omnitwin/web e2e:stage-captures > "$OUT/stage.log" 2>&1 & local captures=$!
@@ -118,10 +127,10 @@ LIST
 }
 lanes_api() { # job
   api_environment; mkdir -p packages/api/.test-results/api-vitest
-  timed "lanes-api-$1" node .github/scripts/lanes.mjs --lanes 5 --job "$1/2" --image "$IMG" --databases-from VENVIEWER_ --port 55476 --logs "$OUT/lanes" --merge-reports 'packages/api/.test-results/api-vitest/report-{lane}.json' \
+  timed "lanes-api-$1" node .github/scripts/lanes.mjs --lanes 4 --job "$1/3" --image "$IMG" --databases-from VENVIEWER_ --port 55476 --logs "$OUT/lanes" --merge-reports 'packages/api/.test-results/api-vitest/report-{lane}.json' \
     -- pnpm --filter @omnitwin/api run test --shard={shard} --reporter=default --reporter=github-actions --reporter=json --outputFile=.test-results/api-vitest/report-{lane}.json
-  grep -E "lanes, each|^Shard|^::error" "$OUT/lanes-api-$1.log" | sort -u | cut -c1-300 | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"; for i in 1 2 3 4 5; do totals "$OUT/lanes/lane-$i.log"; done
-  timed "required-$1" pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts --shard "$1/2" --receipt .test-results/api-vitest/required-suites.json .test-results/api-vitest/report.json; tail -2 "$OUT/required-$1.log" | sed 's/^/LAB    /'
+  grep -E "lanes, each|^Shard|^::error" "$OUT/lanes-api-$1.log" | sort -u | cut -c1-300 | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"; for i in 1 2 3 4; do totals "$OUT/lanes/lane-$i.log"; done
+  timed "required-$1" pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts --shard "$1/3" --receipt .test-results/api-vitest/required-suites.json .test-results/api-vitest/report.json; tail -2 "$OUT/required-$1.log" | sed 's/^/LAB    /'
   mkdir -p "$OUT/report"; cp packages/api/.test-results/api-vitest/report-*.json packages/api/.test-results/api-vitest/required-suites.json "$OUT/report/"; free -m | sed 's/^/LAB    /'; docker ps -aq | wc -l | sed 's/^/LAB left behind: /'
 }
 lanes_gates() {
@@ -145,7 +154,8 @@ lint_same() { # the files today's command lints, and the ones in the parts; then
 }
 packages_together() {
   python3 -m pip install -q numpy scipy Pillow pye57 > /dev/null 2>&1
-  timed packages-three pnpm -r --no-sort --workspace-concurrency=3 --no-bail --filter '!@omnitwin/api' --filter '!@omnitwin/web' run test; totals "$OUT/packages-three.log"; sed -E 's/\x1b\[[0-9;]*m//g' "$OUT/packages-three.log" | grep -E "Test Files|      Tests|Duration|FAIL" | cut -c1-200 | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"
+  (timed foundry-1 pnpm --filter @omnitwin/reconstruction-foundry run test --shard=1/2; totals "$OUT/foundry-1.log") & (timed foundry-2 pnpm --filter @omnitwin/reconstruction-foundry run test --shard=2/2; totals "$OUT/foundry-2.log") &
+  timed packages-three pnpm -r --no-sort --workspace-concurrency=2 --no-bail --filter '!@omnitwin/api' --filter '!@omnitwin/web' --filter '!@omnitwin/reconstruction-foundry' run test; wait; totals "$OUT/packages-three.log"; sed -E 's/\x1b\[[0-9;]*m//g' "$OUT/packages-three.log" | grep -E "Test Files|      Tests|Duration|FAIL" | cut -c1-200 | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"
 }
 check_code() {
   timed types pnpm --filter @omnitwin/web exec tsc -p e2e --noEmit
@@ -153,6 +163,7 @@ check_code() {
   tail -40 "$OUT/types.log" "$OUT/lint-e2e.log" | sed 's/^/LAB  /'
 }
 case "$1" in
+  mesa-*) IFS=- read -r _ workers shard <<<"$1"; shard_mesa "$workers" "$shard" ;;
   lanes-api-*) lanes_api "${1#lanes-api-}" ;; lanes-gates) lanes_gates ;; lint-parts) lint_parts ;; lint-same) lint_same ;; packages-together) packages_together ;;
   api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser-built) browser_built ;; browser-two) browser_two ;; whole-app) whole_app ;; built-*) shard_built "${1#built-}" ;; code) check_code ;; open-*) open_planner "${1#open-}" ;; *) echo "no such part: $1"; exit 2 ;;
 esac

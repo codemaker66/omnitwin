@@ -15,7 +15,8 @@ import { pathToFileURL } from 'node:url';
 //   node .github/scripts/lint-in-parts.mjs
 
 const CUT = 'packages/web';
-const PARTS = 6;
+// Every part reads the types of the whole app first, so more parts than cores to spare cost more than they save.
+const PARTS = 3;
 /** What eslint.config.js can lint: TypeScript, and the JavaScript that ESLint takes by itself. Its own ignores still count. */
 const LINTED = /\.(?:[cm]?ts|tsx|[cm]?js)$/u;
 /** Pages outside every package, which `pnpm -r` cannot see. */
@@ -25,7 +26,7 @@ const requireThat = (condition, message) => { if (!condition) throw new Error(me
 
 /** The folders a package's `lint` script hands to ESLint. */
 export function foldersOf(script) {
-  const folders = /\beslint(?:\.js)?((?: [\w-]+\/?)+)$/u.exec(script ?? '')?.[1].trim().split(' ');
+  const folders = /\beslint(?:\.js)?((?: \w[\w-]*\/?)+)$/u.exec(script ?? '')?.[1].trim().split(' ');
   requireThat(folders !== undefined, `the lint script is not "eslint <folders>": ${script}`);
   return folders.map((folder) => folder.replace(/\/$/u, ''));
 }
