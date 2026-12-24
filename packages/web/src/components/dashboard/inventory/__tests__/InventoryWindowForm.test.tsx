@@ -47,7 +47,8 @@ describe("InventoryWindowForm", () => {
     const { onAssess } = form(SEPTEMBER);
     type("From", "2026-10-25T01:30"); type("Until", "2026-10-25T04:00");
     const which = screen.getByLabelText<HTMLSelectElement>("Which 01:30, as the clocks go back");
-    expect(Array.from(which.options).map((option) => option.textContent)).toEqual([
+    // Winter's offset is written "GMT" by some engines and "GMT+0" by others.
+    expect(Array.from(which.options).map((option) => (option.textContent ?? "").replace(/GMT\+0$/u, "GMT"))).toEqual([
       "The first: 25 Oct 2026, 01:30 GMT+1", "The second: 25 Oct 2026, 01:30 GMT"]);
     assess();
     fireEvent.change(which, { target: { value: which.options[1]?.value } });
