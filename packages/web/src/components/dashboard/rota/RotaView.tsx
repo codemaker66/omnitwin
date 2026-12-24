@@ -13,7 +13,7 @@ import {
   type StaffRecord,
 } from "@omnitwin/types";
 import { getCalendar } from "../../../api/diary.js";
-import { getRotaWeek } from "../../../api/rota.js";
+import { getRotaWeek, publishRotaWeek } from "../../../api/rota.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { useMediaQuery } from "../../../hooks/use-media-query.js";
@@ -25,7 +25,8 @@ import { PublishControl } from "./PublishControl.js";
 import { RotaDayList, RotaWeekTable } from "./RotaWeekTable.js";
 import { ShiftEditor, type PanelMessage } from "./ShiftEditor.js";
 import { StaffDrawer } from "./StaffDrawer.js";
-import { carriedDrafts, functionsByDay, prefillShift, rotaWeekTitle, shiftDate, weekSummary, type ShiftDraft } from "./rota-format.js";
+import { carriedDrafts, functionsByDay, prefillShift, rotaWeekTitle, shiftDate, weekSummary, type PublishPlan, type ShiftDraft } from "./rota-format.js";
+import { publishedWords, publishFailure, publishTry, settlePublish, type PublishTry } from "./rota-publish.js";
 import {
   awayWords, draftOfRecord, newShiftRecord, newShiftTitle, settleShift, shiftTitle, type RotaEnd, type ShiftWords, type StaffEnd,
 } from "./rota-unsaved.js";
@@ -170,9 +171,8 @@ export function RotaView(): ReactElement {
     here.current = true;
     return () => { here.current = false; };
   }, []);
-  const sayAway = (name: string, message: PanelMessage, kept: boolean, end: RotaEnd): void => {
-    const alert = message.tone === "alert";
-    addToast(awayWords(name, message, kept), alert ? "error" : "success", { person: userId, stay: alert });
+  const sayAway = (name: string, message: PanelMessage, kept: boolean, end: RotaEnd, stay = message.tone === "alert"): void => {
+    addToast(awayWords(name, message, kept), message.tone === "alert" ? "error" : "success", { person: userId, stay });
     tellDeskOnScreen("rota", { person: userId, venueId }, end);
   };
 
@@ -200,9 +200,47 @@ export function RotaView(): ReactElement {
     if (!here.current) sayAway(name, message, hasUnsavedWords(userId, form, at), { form: "staff", saved });
     else if (!said) setPageMessage({ tone: message.tone, text: `${name}: ${message.text}` });
   };
+  // Weeks being published, by their Mondays, and the presses whose answers were
+  // lost, until their week has been read again.
+  const [publishing, setPublishing] = useState<readonly string[]>([]);
+  const unheardPublish = useRef(new Map<string, PublishTry>());
+  const weekOnScreen = useRef<string | null>(null);
+  weekOnScreen.current = requestedWeek ?? week?.weekStart ?? null;
+
+  const publish = async (weekStart: string, plan: PublishPlan): Promise<void> => {
+    if (venueId === null || publishing.includes(weekStart)) return;
+    const tried = publishTry(weekStart, plan);
+    setPageMessage(null);
+    setPublishing((weeks) => [...weeks, weekStart]);
+    let message: PanelMessage;
+    let toTell = false;
+    try {
+      const result = await publishRotaWeek(venueId, weekStart, plan.publishable);
+      unheardPublish.current.delete(weekStart);
+      message = { tone: "settled", text: publishedWords(result) };
+      toTell = result.notTold > 0;
+    } catch (error) {
+      const { words, outcome } = publishFailure(error, unheardPublish.current.has(weekStart));
+      if (outcome === "refused") unheardPublish.current.delete(weekStart);
+      else if (!unheardPublish.current.has(weekStart)) unheardPublish.current.set(weekStart, tried);
+      message = { tone: "alert", text: words };
+    }
+    setPublishing((weeks) => weeks.filter((one) => one !== weekStart));
+    const title = rotaWeekTitle(weekStart);
+    if (!here.current) {
+      // People who have to be told by hand are not left to a notice that goes by itself.
+      sayAway(title, message, false, { form: "publish", unheard: unheardPublish.current.get(weekStart) ?? null }, message.tone === "alert" || toTell);
+      return;
+    }
+    setPageMessage(weekOnScreen.current === weekStart ? message : { tone: message.tone, text: `${title}: ${message.text}` });
+    refresh();
+  };
+
   // Told of a save that an earlier rota sent, this one shows what came of it and reads its week again.
   useLeftSave("rota", venueId, (end) => {
-    if (end.form === "staff") {
+    if (end.form === "publish") {
+      if (end.unheard !== null) unheardPublish.current.set(end.unheard.weekStart, end.unheard);
+    } else if (end.form === "staff") {
       if (end.saved !== null) savedRecord(end.saved);
     } else {
       if (end.saved !== null) savedShift(end.saved);
@@ -226,6 +264,14 @@ export function RotaView(): ReactElement {
     for (const { record, words } of unsavedRecords(userId, "staff")) {
       const person = read.records.find((one) => one.id === record);
       if (person !== undefined && !words.sending && unsavedChanges(draftOfRecord(person), words.changes).length === 0) keepWords(userId, "staff", record, null);
+    }
+    const tried = unheardPublish.current.get(read.weekStart);
+    if (tried !== undefined && !publishing.includes(read.weekStart)) {
+      unheardPublish.current.delete(read.weekStart);
+      const outcome = settlePublish(tried, read);
+      // Beside what the same read has just said of a shift, never in its place.
+      setPageMessage((now) => now === null || now === pageMessage ? outcome
+        : { tone: now.tone === "alert" ? now.tone : outcome.tone, text: `${now.text} ${outcome.text}` });
     }
   };
   const weekReadRef = useRef(weekRead);
@@ -411,7 +457,7 @@ export function RotaView(): ReactElement {
             </div>
           </div>
           {manage && (
-            <PublishControl venueId={venueId} week={shown} onDone={(message) => { setPageMessage(message); refresh(); }}
+            <PublishControl week={shown} busy={publishing.includes(shown.weekStart)} onPublish={(plan) => publish(shown.weekStart, plan)}
               onEarlierWeek={() => { goToWeek(addRotaDays(shown.weekStart, -7)); }} />
           )}
         </header>

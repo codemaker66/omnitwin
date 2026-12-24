@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Venue, VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { forgetAllDeskWords, forgetDeskWords, unsavedWordsNamed } from "../desk-words.js";
 import { VenueSettings } from "../VenueSettings.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000005001";
@@ -63,7 +65,7 @@ vi.mock("../../../stores/auth-store.js", async (importOriginal) => {
     ...actual,
     useAuthStore: Object.assign(
       (selector: (state: typeof mocks.authState) => unknown): unknown => selector(mocks.authState),
-      { subscribe: actual.useAuthStore.subscribe, getState: actual.useAuthStore.getState },
+      { subscribe: actual.useAuthStore.subscribe, getState: actual.useAuthStore.getState, setState: actual.useAuthStore.setState },
     ),
   };
 });
@@ -71,6 +73,7 @@ vi.mock("../../../stores/auth-store.js", async (importOriginal) => {
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown =>
     selector({ addToast: mocks.addToast }),
+  noticesBelongTo: vi.fn(),
 }));
 
 function venueFixture(overrides: Partial<VenueDetail> = {}): VenueDetail {
@@ -134,6 +137,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
+  useAuthStore.setState({ accessStatus: "signed_out" });
 });
 
 describe("VenueSettings", () => {
@@ -437,5 +442,230 @@ describe("VenueSettings with somebody else at the same details", () => {
     await waitFor(() => { expect(box("Venue name").value).toBe("City Rooms"); });
     await act(async () => { first(venueFixture()); await Promise.resolve(); });
     expect(box("Venue name").value).toBe("City Rooms");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Another desk opened and come back from: what was typed stays the person's
+// until it is saved or undone, a colleague's change made meanwhile is asked
+// about, and a save that was on its way is neither lost nor sent twice.
+// ---------------------------------------------------------------------------
+describe("VenueSettings left and come back to", () => {
+  const LOST = new Error("Failed to fetch");
+  const PERSON = "00000000-0000-4000-8000-000000005002";
+  const SAVED_ADDRESS = "85 Glassford Street, Glasgow G1 1UH";
+  const MINE = "85 Glassford Street, Glasgow, by the side door";
+  const box = (label: string): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(label);
+  const type = (label: string, value: string): void => { fireEvent.change(box(label), { target: { value } }); };
+  const save = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" });
+  async function open(): Promise<() => void> {
+    const { unmount } = render(<VenueSettings />);
+    await screen.findByLabelText("Venue name");
+    return unmount;
+  }
+  /** A request whose answer the test gives. */
+  function held<T>(): { readonly promise: Promise<T>; readonly answer: (value: T) => Promise<void>; readonly refuse: (error: Error) => Promise<void> } {
+    let settle: (value: T) => void = () => undefined;
+    let fail: (error: Error) => void = () => undefined;
+    const promise = new Promise<T>((resolve, reject) => { settle = resolve; fail = reject; });
+    return {
+      promise,
+      answer: async (value) => { await act(async () => { settle(value); await Promise.resolve(); }); },
+      refuse: async (error) => { await act(async () => { fail(error); await Promise.resolve(); }); },
+    };
+  }
+  /** Whether the browser would ask before the page is reloaded or closed. */
+  const asksBeforeReload = (): boolean => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("has what was typed, beside what a colleague has changed in the other boxes since", async () => {
+    const leave = await open();
+    type("Address", MINE);
+    leave();
+    mocks.getVenue.mockResolvedValue(venueFixture({ name: "The Trades Hall" }));
+    await open();
+    expect(box("Address").value).toBe(MINE);
+    expect(box("Venue name").value).toBe("The Trades Hall");
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    fireEvent.click(save());
+    await waitFor(() => {
+      expect(mocks.updateVenue).toHaveBeenCalledWith(VENUE_ID, { address: MINE, expected: { address: SAVED_ADDRESS } });
+    });
+  });
+
+  it("asks which address stands when a colleague changed it meanwhile, and saves nothing until one is chosen", async () => {
+    const leave = await open();
+    type("Address", MINE);
+    leave();
+    mocks.getVenue.mockResolvedValue(venueFixture({ address: "By the front door" }));
+    await open();
+    const question = screen.getByTestId("saved-or-yours");
+    expect(within(question).getByText("By the front door")).toBeTruthy();
+    expect(within(question).getByText(MINE)).toBeTruthy();
+    expect(question.textContent).toContain("Someone changed these details before yours were saved. Choose what each is to say, then save.");
+    expect(save().disabled).toBe(true);
+  });
+
+  it("asks before a reload, is named at Sign Out, and is let go of only by Undo or at Sign Out", async () => {
+    // The browser asks only while somebody is, or may be, signed in, which it reads from the store itself.
+    useAuthStore.setState({ accessStatus: "checking" });
+    let leave = await open();
+    expect(asksBeforeReload()).toBe(false);
+    type("Address", MINE);
+    leave();
+    expect(asksBeforeReload()).toBe(true);
+    expect(unsavedWordsNamed(PERSON)).toEqual(["the venue's details"]);
+    leave = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Undo changes" }));
+    expect(asksBeforeReload()).toBe(false);
+    leave();
+    leave = await open();
+    expect(box("Address").value).toBe(SAVED_ADDRESS);
+    type("Address", MINE);
+    act(() => { forgetDeskWords(PERSON); });
+    // Signing out did not finish, say: the page still stands, on what is stored.
+    expect(box("Address").value).toBe(SAVED_ADDRESS);
+    expect(screen.getByText("Saved")).toBeTruthy();
+    type("Address", MINE);
+    expect(box("Address").value).toBe(MINE);
+  });
+
+  it("keeps it from whoever signs in next on the same page", async () => {
+    const leave = await open();
+    type("Address", MINE);
+    leave();
+    mocks.authState.user = { ...mocks.authState.user, id: "00000000-0000-4000-8000-000000005003" };
+    await open();
+    expect(box("Address").value).toBe(SAVED_ADDRESS);
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it("shows a save still on its way as one, does not offer it again, and is saved when the answer comes", async () => {
+    const sent = held<Venue>();
+    mocks.updateVenue.mockReturnValueOnce(sent.promise);
+    const leave = await open();
+    type("Address", MINE);
+    fireEvent.click(save());
+    leave();
+    await open();
+    expect(box("Address").value).toBe(MINE);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving" }).disabled).toBe(true);
+    await sent.answer({ ...venueFixture(), address: MINE });
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(box("Address").value).toBe(MINE);
+    expect(mocks.addToast.mock.calls).toEqual([["Venue settings saved", "success", { person: PERSON, stay: false }]]);
+    expect(mocks.updateVenue).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take its own save, met on the way back, for a colleague's under what is typed since", async () => {
+    const sent = held<Venue>();
+    mocks.updateVenue.mockReturnValueOnce(sent.promise);
+    const leave = await open();
+    type("Address", MINE);
+    fireEvent.click(save());
+    type("Address", `${MINE}, second bell`);
+    leave();
+    mocks.getVenue.mockResolvedValue(venueFixture({ address: MINE }));
+    await open();
+    expect(screen.queryByTestId("saved-or-yours")).toBeNull();
+    expect(box("Address").value).toBe(`${MINE}, second bell`);
+    await sent.answer({ ...venueFixture(), address: MINE });
+    expect(screen.queryByTestId("saved-or-yours")).toBeNull();
+    fireEvent.click(save());
+    await waitFor(() => {
+      expect(mocks.updateVenue).toHaveBeenLastCalledWith(VENUE_ID, { address: `${MINE}, second bell`, expected: { address: MINE } });
+    });
+  });
+
+  it("never shows as stored what was read before the save was", async () => {
+    const sent = held<Venue>();
+    mocks.updateVenue.mockReturnValueOnce(sent.promise);
+    const leave = await open();
+    type("Address", MINE);
+    fireEvent.click(save());
+    leave();
+    const early = held<VenueDetail>();
+    mocks.getVenue.mockReturnValueOnce(early.promise).mockResolvedValue(venueFixture({ address: MINE }));
+    render(<VenueSettings />);
+    await sent.answer({ ...venueFixture(), address: MINE });
+    await early.answer(venueFixture());
+    await screen.findByLabelText("Venue name");
+    expect(box("Address").value).toBe(MINE);
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it.each([
+    ["the venue refuses it", new ApiError(400, "The address is too long.", "VALIDATION_ERROR"),
+      "Venue settings not saved: The address is too long. What you typed is kept there."],
+    ["a colleague was first", new ApiError(409, "These details changed while you had them open.", "VENUE_CHANGED",
+      { name: "Trades Hall Glasgow", address: "By the front door", logoUrl: null, brandColour: "#c9a96a", changed: ["address"] }),
+      "Venue settings not saved yet: someone else changed them. What you typed is kept there."],
+  ])("says in a notice that stays that %s, and has the words there on return", async (_why, refusal, notice) => {
+    const sent = held<Venue>();
+    mocks.updateVenue.mockReturnValueOnce(sent.promise);
+    const leave = await open();
+    type("Address", MINE);
+    fireEvent.click(save());
+    leave();
+    await sent.refuse(refusal);
+    expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person: PERSON, stay: true }]]);
+    await open();
+    expect(box("Address").value).toBe(MINE);
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+  });
+
+  it("says beside the form come back to why the save was refused", async () => {
+    const sent = held<Venue>();
+    mocks.updateVenue.mockReturnValueOnce(sent.promise);
+    const leave = await open();
+    type("Address", MINE);
+    fireEvent.click(save());
+    leave();
+    await open();
+    await sent.refuse(new ApiError(400, "The address is too long.", "VALIDATION_ERROR"));
+    expect(screen.getByRole("alert").textContent).toBe("The address is too long.");
+    expect(save().disabled).toBe(false);
+  });
+
+  /** Saves the address, hears no answer, cannot read the venue either, and leaves. */
+  async function loseTheAnswer(): Promise<void> {
+    const leave = await open();
+    type("Address", MINE);
+    mocks.updateVenue.mockRejectedValueOnce(LOST);
+    mocks.getVenue.mockRejectedValueOnce(LOST);
+    fireEvent.click(save());
+    expect((await screen.findByRole("alert")).textContent).toContain("We cannot tell whether that was saved");
+    leave();
+  }
+
+  it("calls a save saved whose answer was lost, once the venue, read on the way back, has it", async () => {
+    await loseTheAnswer();
+    mocks.getVenue.mockResolvedValue(venueFixture({ address: MINE }));
+    await open();
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(asksBeforeReload()).toBe(false);
+  });
+
+  it("says that it is not there when the venue, read on the way back, does not have it", async () => {
+    await loseTheAnswer();
+    await open();
+    expect(box("Address").value).toBe(MINE);
+    expect(screen.getByRole("alert").textContent).toContain("does not have your changes. They are still here");
+    expect(save().disabled).toBe(false);
+  });
+
+  it("keeps what was typed when the venue cannot be read on the way back, until it can", async () => {
+    const leave = await open();
+    type("Address", MINE);
+    leave();
+    mocks.getVenue.mockRejectedValueOnce(LOST);
+    render(<VenueSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await screen.findByLabelText("Venue name");
+    expect(box("Address").value).toBe(MINE);
   });
 });

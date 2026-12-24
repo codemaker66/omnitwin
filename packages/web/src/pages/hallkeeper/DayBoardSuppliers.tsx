@@ -1,10 +1,16 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep } from "@omnitwin/types";
+import { SavedOrYours } from "../../components/dashboard/SavedOrYours.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { mintRequestKey } from "../../components/requests/requests-context.js";
+import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { formatInlineDay, formatWallTime, msToWallInput, wallInputToMs } from "../diary/lib/board-time.js";
 import { boardDayRange, type DayBoundary } from "./lib/board-day.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
+import {
+  DRAFT_LABELS, EMPTY_DRAFT, anythingTyped, boxesToSettle, changedBoxes, draftOf, meetSaved, settleBox, type Draft, type DraftField, type SupplierWords,
+} from "./lib/supplier-draft.js";
 import { ARRIVAL_LATE_AFTER_MS, isLateAtDoor } from "./lib/supplier-notices.js";
 import { boardDayOf, bookingOnBoardDay, supplierTimes, type SupplierTimes } from "./lib/supplier-times.js";
 import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arrivals.js";
@@ -24,12 +30,16 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // remove. Times are typed for the board's day: one before
 // the boundary hour is that night, so nothing is saved until the venue's
 // boundary hour is read. A change goes from the copy the form was opened on,
-// so a colleague's newer change is refused rather than overwritten; an add
+// so a colleague's newer change is refused rather than overwritten: the form
+// then takes what changed, keeps what was typed and asks about a box that both
+// changed, and the next Save goes from the newer copy. An add
 // carries one key however often it is saved, so it is made once. An open form
-// and what is typed in it, and who was tapped on the board's day, are kept
-// above the panel, so a panel drawn afresh (the day read again once the
-// venue's night hours arrive, or the slot closed and opened again) is as it
-// was left. A change form stays open while its supplier is read; once a read
+// and what is typed in it are kept for whoever typed it, at their venue, for as
+// long as the page lives, so a panel drawn afresh (the day read again once the
+// venue's night hours arrive, the slot closed and opened again, another page
+// looked at and the board come back to) is as it was left, still being saved
+// if it was; who was tapped on the board's day is kept as long as the board is
+// open. A change form stays open while its supplier is read; once a read
 // no longer holds them, it closes and says why. Each refusal says so in
 // words, beside the supplier it is about (or the booking, once the supplier
 // has gone from the board), and the keyboard's place is kept: on the control
@@ -37,25 +47,20 @@ import { newArrivalKey, type SupplierArrivalsApi } from "./lib/use-supplier-arri
 // ---------------------------------------------------------------------------
 
 type ArrivalsActions = Pick<SupplierArrivalsApi,
-  "status" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved" | "failedAbout" | "sayAgainstBooking">;
-
-interface Draft {
-  readonly supplierName: string;
-  readonly category: string;
-  readonly arrives: string;
-  readonly leaves: string;
-  readonly entrance: string;
-  readonly contact: string;
-  readonly note: string;
-}
-
-const EMPTY_DRAFT: Draft = { supplierName: "", category: "", arrives: "", leaves: "", entrance: "", contact: "", note: "" };
+  "status" | "reading" | "ofBooking" | "answered" | "busy" | "failures" | "step" | "undo" | "add" | "change" | "remove" | "refresh" | "noteUnsaved" | "failedAbout" | "sayAgainstBooking" | "forgetRefusal">;
 
 /** Where the keyboard goes back to after the add form closes, or a supplier goes. */
 const ADD_TARGET = "add";
 
 /** Said while the venue's night hours are unread; no longer true once they are. */
 const NIGHT_HOURS_UNREAD = "The venue’s night hours are not read yet, so these times cannot be placed. Save again in a moment.";
+
+/** Said while a box typed in here has also been changed there. */
+const CHOOSE_EACH = "Not saved yet: this supplier was changed since you opened it. Choose what each of these is to say, then save again.";
+/** Said once nothing is left to choose. */
+const CHECK_AND_SAVE = "Not saved yet: this supplier was changed since you opened it. The form has those changes now, with what you typed: check it, then save again.";
+/** Said to a Save pressed before the choice is made. */
+const CHOOSE_FIRST = "Choose what each of these is to say first.";
 
 /** A form open in a booking's panel: the add form, with the key its add
  *  carries, or a change, from the revision it was opened on, of the supplier
@@ -68,27 +73,78 @@ type OpenForm =
 /** An open form as it is kept, with the board day and booking it is for. */
 interface KeptForm {
   readonly form: OpenForm;
+  /** What the form opened with: the supplier as they stood, or nothing. */
+  readonly was: Draft;
+  /** What it holds now; null until it is first drawn. */
   readonly draft: Draft | null;
+  /** Each Save of a change not known to have gone in. */
+  readonly sent: readonly Draft[];
+  /** Boxes typed in here and changed there, waiting for the person's choice. */
+  readonly asked: readonly DraftField[];
+  /** It has taken in a change made since it was opened, and not been saved since. */
+  readonly met: boolean;
+  /** Its Save is on its way: said by the form, wherever it is drawn again. */
+  readonly saving: boolean;
   readonly boardDate: string;
   readonly bookingId: string;
   /** The booking's title, to say what left the day if it does. */
   readonly bookingTitle: string;
 }
 
-/**
- * The office's open forms, kept above the booking's panel by board day and
- * booking (formKey), each with what is typed in it once anything is. A panel
- * drawn afresh, as when the board reads its day again once the venue's night
- * hours arrive, or a slot closed and opened again, opens the same form as it
- * was left, an add with the key it is saved with. A form is let go when it is
- * cancelled or its change is made, or once its booking has left the day
- * (formsOffTheDay).
- */
-export type SupplierForms = Map<string, KeptForm>;
+/** Whose open forms, and at which venue. */
+export interface SupplierForms {
+  readonly person: string;
+  readonly venueId: string;
+}
 
-/** One store of open forms for as long as the board is open. */
-export function useSupplierForms(): SupplierForms {
-  const [forms] = useState<SupplierForms>(() => new Map());
+type KeptForms = ReadonlyMap<string, KeptForm>;
+const NO_FORMS: KeptForms = new Map();
+
+/** Whether it holds what a reload would lose: something typed, or a Save on its way. */
+function isWritten(kept: KeptForm): boolean {
+  return kept.saving || changedBoxes(wordsOf(kept)).length > 0;
+}
+
+function wordsOf({ was, draft, asked }: KeptForm): SupplierWords {
+  return { was, draft: draft ?? was, asked };
+}
+
+/**
+ * The office's open forms, kept under the person who opened them and their
+ * venue, by board day and booking (formKey), each with what is typed in it. A
+ * panel drawn afresh, as when the board reads its day again once the venue's
+ * night hours arrive, a slot closed and opened again, or the board left for
+ * another page and come back to, opens the same form as it was left, an add
+ * with the key it is saved with. A form is let go when it is cancelled or its
+ * change is made, once its booking has left the day (formsOffTheDay), or with
+ * the board when nothing was typed in it.
+ */
+export const supplierFormsKept = unsentWords<KeptForms>((forms) => [...forms.values()].some(isWritten));
+
+/** Changes one kept form, or lets it go when given null. */
+function keepForm({ person, venueId }: SupplierForms, key: string, next: (kept: KeptForm | null) => KeptForm | null): void {
+  supplierFormsKept.change(person, venueId, (held) => {
+    const before = held?.get(key) ?? null;
+    const after = next(before);
+    if (after === before) return held;
+    const forms = new Map(held ?? NO_FORMS);
+    if (after === null) forms.delete(key);
+    else forms.set(key, after);
+    return forms.size === 0 ? null : forms;
+  });
+}
+
+/** The open forms of the person signed in, at this venue. */
+export function useSupplierForms(venueId: string | null): SupplierForms {
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  const forms = useMemo(() => ({ person, venueId: venueId ?? "" }), [person, venueId]);
+  // The board gone, a form in which nothing was typed goes with it: opened
+  // again it starts from the supplier as they then stand.
+  useEffect(() => () => {
+    for (const [key, kept] of supplierFormsKept.recall(forms.person, forms.venueId) ?? NO_FORMS) {
+      if (!isWritten(kept)) keepForm(forms, key, () => null);
+    }
+  }, [forms]);
   return forms;
 }
 
@@ -97,10 +153,9 @@ function formKey(boardDate: string, bookingId: string): string {
   return `${boardDate}|${bookingId}`;
 }
 
-/** Whether anything but space was typed into a form. */
-function anythingTyped(draft: Draft): boolean {
-  return [draft.supplierName, draft.category, draft.arrives, draft.leaves, draft.entrance, draft.contact, draft.note]
-    .some((value) => value.trim().length > 0);
+/** The form open there as it stands this moment, drawn or not. */
+function formAt(forms: SupplierForms, key: string): KeptForm | null {
+  return supplierFormsKept.recall(forms.person, forms.venueId)?.get(key) ?? null;
 }
 
 /** What a form had not saved when its booking left the day, in the board's
@@ -130,9 +185,9 @@ export interface FormOffTheDay {
  */
 export function formsOffTheDay(forms: SupplierForms, boardDate: string, onTheDay: ReadonlySet<string>): readonly FormOffTheDay[] {
   const left: FormOffTheDay[] = [];
-  for (const [key, kept] of forms) {
+  for (const [key, kept] of supplierFormsKept.recall(forms.person, forms.venueId) ?? NO_FORMS) {
     if (kept.boardDate !== boardDate || onTheDay.has(kept.bookingId)) continue;
-    forms.delete(key);
+    keepForm(forms, key, () => null);
     const words = unsavedWords(kept);
     if (words !== null) left.push({ boardDate, words });
   }
@@ -142,14 +197,14 @@ export function formsOffTheDay(forms: SupplierForms, boardDate: string, onTheDay
 /** Whether a booking has a form open, typed in or not: drawn afresh with its
  *  panel, it takes the keyboard that the panel let go. */
 export function hasFormOpen(forms: SupplierForms, boardDate: string, bookingId: string): boolean {
-  return forms.has(formKey(boardDate, bookingId));
+  return formAt(forms, formKey(boardDate, bookingId)) !== null;
 }
 
 /** Whether a booking that leaves the day has a form to be said in a notice,
  *  which takes the keyboard as it arrives (FormLeftTheDay). */
 export function leavesAFormUnsaved(forms: SupplierForms, boardDate: string, bookingId: string): boolean {
-  const kept = forms.get(formKey(boardDate, bookingId));
-  return kept !== undefined && unsavedWords(kept) !== null;
+  const kept = formAt(forms, formKey(boardDate, bookingId));
+  return kept !== null && unsavedWords(kept) !== null;
 }
 
 /**
@@ -192,19 +247,6 @@ export function useSupplierTaps(): SupplierTaps {
   return taps;
 }
 
-function draftOf(arrival: SupplierArrival, timeZone: string): Draft {
-  const clock = (iso: string | null): string => (iso === null ? "" : msToWallInput(Date.parse(iso), timeZone).slice(11, 16));
-  return {
-    supplierName: arrival.supplierName,
-    category: arrival.category ?? "",
-    arrives: clock(arrival.arrivesAt),
-    leaves: clock(arrival.leavesBy),
-    entrance: arrival.entrance ?? "",
-    contact: arrival.contact ?? "",
-    note: arrival.note ?? "",
-  };
-}
-
 function blank(value: string): string | null {
   return value.trim().length === 0 ? null : value.trim();
 }
@@ -221,13 +263,13 @@ function dueWords(times: SupplierTimes, timeZone: string, nowMs: number): string
   return `${arrives}, leaving by ${sameDate ? "" : `${day(times.leavesMs)} at `}${clock(times.leavesMs)}.${twice}`;
 }
 
-function SupplierForm({ title, initial, restored, onDraft, boardDay, dayBoundaryHour, boundary, timeZone, nowMs, busy, submitLabel, onSubmit, onCancel }: {
+function SupplierForm({ title, kept, onType, onSettle, boardDay, dayBoundaryHour, boundary, timeZone, nowMs, busy, submitLabel, onSubmit, onCancel }: {
   readonly title: string;
-  readonly initial: Draft;
-  /** Drawn again as it was left, rather than opened just now. */
-  readonly restored: boolean;
-  /** Told what is typed as it is typed, to keep it above the panel. */
-  readonly onDraft: (draft: Draft) => void;
+  /** The form as it is kept above the panel, with what is typed in it. */
+  readonly kept: KeptForm;
+  readonly onType: (typed: (draft: Draft) => Draft) => void;
+  /** A box changed there and typed in here is to say this. */
+  readonly onSettle: (field: DraftField, choice: "saved" | "yours") => void;
   /** The board's day the times are typed for, YYYY-MM-DD on the venue's clock. */
   readonly boardDay: string;
   readonly dayBoundaryHour: number;
@@ -240,25 +282,43 @@ function SupplierForm({ title, initial, restored, onDraft, boardDay, dayBoundary
   readonly onSubmit: (fields: Omit<CreateSupplierArrival, "bookingId">) => void;
   readonly onCancel: () => void;
 }): ReactElement {
-  const [draft, setDraft] = useState<Draft>(initial);
+  const words = wordsOf(kept);
+  const { was, draft } = words;
+  // A box asked about stays in the question until it is chosen, also while it
+  // is typed in: the question takes the keyboard whenever its boxes change.
+  const { asked } = words;
+  const unsettled = boxesToSettle(words).length > 0;
   const [problem, setProblem] = useState("");
+  // Once the night hours are read, or each box settled, saying they are not goes.
+  const stands = problem !== "" && !(problem === NIGHT_HOURS_UNREAD && boundary === "known") && !(problem === CHOOSE_FIRST && !unsettled);
   const id = useId();
   // Opening the form takes the keyboard to its first field. A form drawn
   // again as it was left takes it only if the keyboard lost its place to the
   // document; a place held elsewhere, such as the day's arrows, stays. Decided
   // once, as the form appears.
   const firstRef = useRef<HTMLInputElement>(null);
-  const restoredOnOpen = useRef(restored);
+  const restoredOnOpen = useRef(kept.draft !== null);
   useEffect(() => {
     const active = document.activeElement;
     if (!restoredOnOpen.current || active === null || active === document.body) firstRef.current?.focus();
+    // Kept as drawn from here on, typed in or not.
+    onType((current) => current);
   }, []);
-  // What is typed is kept above the panel as it stands.
-  useEffect(() => { onDraft(draft); }, [draft, onDraft]);
-  const field = (name: keyof Draft) => ({
+  // The last box settled takes its buttons with it: the keyboard goes to Save.
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const settledHere = useRef(false);
+  useEffect(() => {
+    if (!settledHere.current || asked.length > 0) return;
+    settledHere.current = false;
+    saveRef.current?.focus();
+  });
+  const field = (name: DraftField) => ({
     id: `${id}-${name}`,
     value: draft[name],
-    onChange: (event: { readonly target: { readonly value: string } }) => { setDraft((current) => ({ ...current, [name]: event.target.value })); },
+    onChange: (event: { readonly target: { readonly value: string } }) => {
+      const { value } = event.target;
+      onType((current) => ({ ...current, [name]: value }));
+    },
   });
   const times = supplierTimes(draft.arrives, draft.leaves, boardDay, dayBoundaryHour, timeZone);
   const when = times === null
@@ -267,6 +327,10 @@ function SupplierForm({ title, initial, restored, onDraft, boardDay, dayBoundary
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (busy) return;
+    if (unsettled) {
+      setProblem(CHOOSE_FIRST);
+      return;
+    }
     if (blank(draft.supplierName) === null || times === null) {
       setProblem("Name the supplier and when they arrive.");
       return;
@@ -279,7 +343,7 @@ function SupplierForm({ title, initial, restored, onDraft, boardDay, dayBoundary
     if (times.skipped !== null) {
       // The night the clocks go forward has no 01:30: say what would be kept.
       const { field: which, typed, stored } = times.skipped;
-      setDraft((current) => ({ ...current, [which]: stored }));
+      onType((current) => ({ ...current, [which]: stored }));
       setProblem(`The clocks go forward that night, so there is no ${typed}. It reads ${stored} now; save again to keep it.`);
       return;
     }
@@ -310,11 +374,18 @@ function SupplierForm({ title, initial, restored, onDraft, boardDay, dayBoundary
         <label htmlFor={`${id}-contact`} className="is-wide">Contact on the day<input {...field("contact")} maxLength={160} autoComplete="off" /></label>
         <label htmlFor={`${id}-note`} className="is-wide">Note<textarea {...field("note")} maxLength={500} rows={2} /></label>
       </div>
-      {/* Mounted while empty, so a screen reader hears what is put in it.
-          Once the night hours are read, saying they are not goes. */}
-      <p className="dayboard-supplier-problem" role="status">{problem === NIGHT_HOURS_UNREAD && boundary === "known" ? "" : problem}</p>
+      {asked.length > 0 && (
+        <SavedOrYours
+          words={CHOOSE_EACH}
+          fields={asked.map((name) => ({ field: name, label: DRAFT_LABELS[name], saved: blank(was[name]) ?? "Nothing", yours: blank(draft[name]) ?? "Nothing" }))}
+          disabled={busy}
+          onChoose={(name, choice) => { settledHere.current = true; onSettle(name, choice); }}
+        />
+      )}
+      {/* Mounted while empty, so a screen reader hears what is put in it. */}
+      <p className="dayboard-supplier-problem" role="status">{stands ? problem : kept.met && asked.length === 0 ? CHECK_AND_SAVE : ""}</p>
       <div className="dayboard-supplier-form-actions">
-        <button type="submit" className="dayboard-seen-button" aria-busy={busy} aria-disabled={busy}>
+        <button ref={saveRef} type="submit" className="dayboard-seen-button" aria-busy={busy} aria-disabled={busy}>
           {busy && <ActivityIndicator size={14} />}
           {submitLabel}
         </button>
@@ -392,7 +463,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   /** The floor, on today's board: marks the door and undoes a mistaken tap. Never the wall. */
   readonly canMark: boolean;
   readonly actions: ArrivalsActions;
-  /** The open forms, kept above the panel: one drawn afresh opens its form as it was left. */
+  /** Whose open forms these are, kept above the panel: one drawn afresh opens its form as it was left. */
   readonly forms: SupplierForms;
   /** Who was tapped on each board day, kept above the panel: one drawn afresh keeps their rows. */
   readonly taps: SupplierTaps;
@@ -402,20 +473,34 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // The form open here is this board day's and booking's, kept above the
   // panel, so a panel drawn afresh opens it again with what was typed.
   const keptAt = formKey(boardDate, slot.bookingId);
-  const kept = forms.get(keptAt);
-  const [editing, setOpen] = useState<Editing>(() => kept?.form ?? null);
-  const keeping = (form: OpenForm, draft: Draft | null): KeptForm => ({ form, draft, boardDate, bookingId: slot.bookingId, bookingTitle: slot.title });
-  const setEditing = (next: Editing): void => {
-    if (next === null) forms.delete(keptAt);
-    else forms.set(keptAt, keeping(next, null));
-    setOpen(next);
+  const kept = useUnsentWords(supplierFormsKept, forms.person, forms.venueId)?.get(keptAt) ?? null;
+  const editing: Editing = kept?.form ?? null;
+  const open = (form: OpenForm, was: Draft): void => {
+    keepForm(forms, keptAt, () => ({
+      form, was, draft: null, sent: [], asked: [], met: false, saving: false, boardDate, bookingId: slot.bookingId, bookingTitle: slot.title,
+    }));
   };
-  /** What is typed in the open form, kept with it while it is the one open. */
-  const keepDraft = (form: OpenForm) => (draft: Draft): void => {
-    if (forms.get(keptAt)?.form === form) forms.set(keptAt, keeping(form, draft));
+  /** Changes a form while it is still the one open there: an answer may come
+   *  after it was cancelled and another opened, or after this panel has gone. */
+  const amend = (form: OpenForm, changes: (now: KeptForm) => Partial<Omit<KeptForm, "boardDate" | "bookingId" | "bookingTitle">>): void => {
+    keepForm(forms, keptAt, (now) => (now?.form === form ? { ...now, ...changes(now) } : now));
   };
-  /** What was typed in a form before the panel was drawn afresh, if anything. */
-  const typed = (form: OpenForm): Draft | null => (kept?.form === form ? kept.draft : null);
+  const letGo = (form: OpenForm): void => { keepForm(forms, keptAt, (now) => (now?.form === form ? null : now)); };
+  /** What is typed in the open form, kept with it. */
+  const typeIn = (form: OpenForm) => (typed: (draft: Draft) => Draft): void => {
+    amend(form, (now) => ({ draft: typed(now.draft ?? now.was) }));
+  };
+  const settle = (form: OpenForm) => (field: DraftField, choice: "saved" | "yours"): void => {
+    amend(form, (now) => settleBox(wordsOf(now), field, choice));
+  };
+  /** Its Save has set out; false when one is already on its way, so a second press sends nothing. */
+  const setsOut = (form: OpenForm): boolean => {
+    if (formAt(forms, keptAt)?.saving === true) return false;
+    amend(form, (now) => ({ saving: true, sent: [...now.sent, now.draft ?? now.was] }));
+    return true;
+  };
+  /** Its Save ended without going in, as far as is known. */
+  const notSaved = (form: OpenForm): void => { amend(form, () => ({ saving: false })); };
   const [removing, setRemoving] = useState<string | null>(null);
   // The supplier whose arrival the floor is asked about taking back, when the
   // Undo would move them with their booking (the move they held).
@@ -434,7 +519,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     setKeptToday(kept);
   };
   // The arrival whose change is on its way: its own answer closes the form.
-  const [saving, setSaving] = useState<string | null>(null);
+  const saving = kept !== null && kept.saving && kept.form.kind === "change" ? kept.form.id : null;
   const [retried, setRetried] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
   // A tapped button leaves with its step; if that dropped the keyboard's place
@@ -442,6 +527,15 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // control, else "Add a supplier", else the section. A place moved elsewhere stays.
   const focusTarget = useRef<string | null>(null);
   const [focusAsked, setFocusAsked] = useState(0);
+  const keepFocus = (target: string): void => { focusTarget.current = target; setFocusAsked((count) => count + 1); };
+  // A form whose Save was sent before this panel was drawn closes with that
+  // answer, not with anything pressed here: the keyboard's place is kept all the same.
+  const openBefore = useRef(editing);
+  useEffect(() => {
+    const before = openBefore.current;
+    openBefore.current = editing;
+    if (before !== null && editing === null && focusTarget.current === null) keepFocus(before.kind === "add" ? ADD_TARGET : `change:${before.id}`);
+  }, [editing]);
   useEffect(() => {
     const target = focusTarget.current;
     const section = sectionRef.current;
@@ -455,7 +549,6 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     const next = marked("data-focus") ?? item?.querySelector<HTMLButtonElement>(".dayboard-supplier-actions button") ?? item;
     (next ?? section.querySelector<HTMLElement>(`[data-focus="${ADD_TARGET}"]`) ?? section).focus();
   }, [focusAsked]);
-  const keepFocus = (target: string): void => { focusTarget.current = target; setFocusAsked((count) => count + 1); };
   const begin = (id: string, what: string): void => { setWorking((current) => new Map(current).set(id, what)); };
   const end = (id: string): void => { setWorking((current) => { const next = new Map(current); next.delete(id); return next; }); };
 
@@ -523,10 +616,32 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     && saving !== changing.id && !heldByDay && !elsewhere.some((arrival) => arrival.id === changing.id) ? changing : null;
   useEffect(() => {
     if (lost === null) return;
-    setEditing(null);
+    letGo(lost);
     actions.noteUnsaved(slot.bookingId, lost.name);
     keepFocus(ADD_TARGET);
   }, [lost]);
+
+  // A change that did not go in, or whose answer never came, and the supplier
+  // read since from a newer copy than the form saves from: the form takes in
+  // what changed, so what was typed is not lost, and saves from that copy next.
+  // When that leaves nothing to save (the Save had gone in after all, or the
+  // colleague put the same), the form closes on the supplier as they stand.
+  const newer = changing !== null && kept !== null && !kept.saving && kept.sent.length > 0
+    ? [...arrivals, ...elsewhere].find((arrival) => arrival.id === changing.id && arrival.revision > changing.revision) ?? null
+    : null;
+  useEffect(() => {
+    if (newer === null || changing === null || kept === null) return;
+    const met = meetSaved(wordsOf(kept), draftOf(newer, timeZone), kept.sent);
+    actions.forgetRefusal(newer.id);
+    // Due on a day the booking does not cover, the form is still to put them on the day shown.
+    if (changedBoxes(met).length === 0 && !elsewhere.includes(newer)) {
+      letGo(changing);
+      setSaid(`Nothing left to save: ${newer.supplierName} ${isWritten(kept) ? "stands as you typed it" : "now shows as it stands"}.`);
+      keepFocus(`change:${newer.id}`);
+      return;
+    }
+    amend(changing, () => ({ ...met, form: { ...changing, revision: newer.revision, name: newer.supplierName }, sent: [], met: true }));
+  }, [newer]);
 
   // A refusal kept against a supplier this panel no longer draws (a colleague
   // moved them to another of the booking's days meanwhile, or no rule keeps
@@ -599,12 +714,12 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
     const marks = canMark && !elsewhereDue;
     return (
       <li key={arrival.id} className={opened === null ? "dayboard-supplier" : undefined} data-arrival={arrival.id} tabIndex={-1}>
-        {opened !== null ? (
+        {opened !== null && kept !== null ? (
           <SupplierForm
             title={`Change ${arrival.supplierName}`}
-            initial={typed(opened) ?? draftOf(arrival, timeZone)}
-            restored={typed(opened) !== null}
-            onDraft={keepDraft(opened)}
+            kept={kept}
+            onType={typeIn(opened)}
+            onSettle={settle(opened)}
             // Due on a day the booking does not cover: the times are typed for
             // the day shown, as the form says back before anything is saved.
             boardDay={elsewhereDue ? boardDate : dueDay(arrival)}
@@ -612,24 +727,27 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
             boundary={boundary}
             timeZone={timeZone}
             nowMs={nowMs}
-            busy={busy}
+            busy={busy || saving === arrival.id}
             submitLabel="Save"
             onSubmit={(fields) => {
               // From the copy the form opened on: a colleague's change since is refused.
-              setSaving(arrival.id);
+              if (!setsOut(opened)) return;
               void actions.change(arrival, opened.revision, fields).then((outcome) => {
-                setSaving(null);
-                if (outcome === "failed") return;
-                // Refused as stale: the row stays, as it now stands, for its
-                // refusal to be said beside it, though only the form kept it.
-                if (outcome === "stale") keepRow(arrival.id);
-                setEditing(null);
+                if (outcome === "failed" || outcome === "stale") {
+                  // Refused as stale: the row stays for the rest of the day,
+                  // though only the form kept it, and the form until it has
+                  // taken in what changed (`newer`).
+                  if (outcome === "stale") keepRow(arrival.id);
+                  notSaved(opened);
+                  return;
+                }
+                letGo(opened);
                 if (outcome === "saved") setSaid(`${fields.supplierName} saved.`);
                 // Gone from the board: why is said against the booking, beside "Add a supplier".
                 keepFocus(outcome === "gone" ? ADD_TARGET : `change:${arrival.id}`);
               });
             }}
-            onCancel={() => { setEditing(null); keepFocus(`change:${arrival.id}`); }}
+            onCancel={() => { letGo(opened); keepFocus(`change:${arrival.id}`); }}
           />
         ) : (
           <>
@@ -702,7 +820,7 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
                     {/* Onto the day shown only while the booking, as read, is on it. */}
                     {(!elsewhereDue || coversShownDay) && (
                       <button type="button" className="dayboard-text-button" aria-label={`Change ${arrival.supplierName}`} data-focus={`change:${arrival.id}`}
-                        onClick={() => { setEditing({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }); }}>Change</button>
+                        onClick={() => { open({ kind: "change", id: arrival.id, revision: arrival.revision, name: arrival.supplierName }, draftOf(arrival, timeZone)); }}>Change</button>
                     )}
                     <button type="button" className="dayboard-text-button" aria-label={`Remove ${arrival.supplierName}`} data-focus={`remove:${arrival.id}`}
                       onClick={() => { setRemoving(arrival.id); keepFocus(`keep:${arrival.id}`); }}>Remove</button>
@@ -770,35 +888,36 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
           {elsewhere.map((arrival) => row(arrival, true))}
         </ul>
       )}
-      {canPlan && adding !== null && (
+      {canPlan && adding !== null && kept !== null && (
         <SupplierForm
           title="Add a supplier"
-          initial={typed(adding) ?? EMPTY_DRAFT}
-          restored={typed(adding) !== null}
-          onDraft={keepDraft(adding)}
+          kept={kept}
+          onType={typeIn(adding)}
+          onSettle={settle(adding)}
           boardDay={boardDate}
           dayBoundaryHour={dayBoundaryHour}
           boundary={boundary}
           timeZone={timeZone}
           nowMs={nowMs}
-          busy={actions.busy.has(bookingKey)}
+          busy={actions.busy.has(bookingKey) || kept.saving}
           submitLabel="Add"
           onSubmit={(fields) => {
+            if (!setsOut(adding)) return;
             // The same key however often this form is saved: a resend after a lost answer adds nothing twice.
             void actions.add({ bookingId: slot.bookingId, ...fields }, adding.key).then(({ outcome, arrival: made }) => {
-              if (outcome !== "saved") return;
-              setEditing(null);
+              if (outcome !== "saved") { notSaved(adding); return; }
+              letGo(adding);
               // Said as the server keeps them: a resend answers with the first add, whatever was typed since.
               setSaid(`${made?.supplierName ?? fields.supplierName} added.`);
               keepFocus(ADD_TARGET);
             });
           }}
-          onCancel={() => { setEditing(null); keepFocus(ADD_TARGET); }}
+          onCancel={() => { letGo(adding); keepFocus(ADD_TARGET); }}
         />
       )}
       {canPlan && adding === null && (
         <button type="button" className="dayboard-text-button dayboard-supplier-add" data-focus={ADD_TARGET}
-          onClick={() => { setEditing({ kind: "add", key: mintRequestKey() }); }}>Add a supplier</button>
+          onClick={() => { open({ kind: "add", key: mintRequestKey() }, EMPTY_DRAFT); }}>Add a supplier</button>
       )}
       <p className="dayboard-supplier-problem" role="status">{actions.failures.get(bookingKey) ?? ""}</p>
       <p className="dayboard-sr" role="status">{said}</p>

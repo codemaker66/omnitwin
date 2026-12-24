@@ -3,7 +3,8 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SupplierArrival } from "@omnitwin/types";
-import { SuppliersSection, formsOffTheDay, type SupplierForms, type SupplierTaps } from "../DayBoardSuppliers.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
+import { SuppliersSection, formsOffTheDay, supplierFormsKept, type SupplierForms, type SupplierTaps } from "../DayBoardSuppliers.js";
 import type { DayBoundary } from "../lib/board-day.js";
 import type { DayBoardSlot } from "../lib/day-board-state.js";
 import { newArrivalKey, type AddOutcome, type ArrivalOutcome, type SupplierArrivalsApi } from "../lib/use-supplier-arrivals.js";
@@ -20,7 +21,7 @@ import { newArrivalKey, type AddOutcome, type ArrivalOutcome, type SupplierArriv
 // November is on GMT, so the venue's clock reads these UTC times as written.
 // ---------------------------------------------------------------------------
 
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); forgetUnsentWords(); });
 
 const TZ = "Europe/London";
 const at = (time: string, day = "14"): string => `2026-11-${day}T${time}:00.000Z`;
@@ -50,7 +51,7 @@ function actions(overrides: Partial<SupplierArrivalsApi> = {}): SupplierArrivals
   return {
     status: "ready", reading: false, arrivals: [], earlier: [], byBooking: new Map(), ofBooking: null, answered: new Map(), busy: new Set(), failures: new Map(), refresh: vi.fn(),
     step: vi.fn(saved), undo: vi.fn(saved), add: vi.fn(added), change: vi.fn(saved), remove: vi.fn(saved), noteUnsaved: vi.fn(),
-    failedAbout: new Map(), sayAgainstBooking: vi.fn(), ...overrides,
+    failedAbout: new Map(), sayAgainstBooking: vi.fn(), forgetRefusal: vi.fn(), ...overrides,
   };
 }
 
@@ -77,6 +78,13 @@ interface Shown {
   readonly taps?: SupplierTaps;
 }
 
+/** The open forms of somebody who has none yet. */
+let people = 0;
+function nobodysForms(): SupplierForms {
+  people += 1;
+  return { person: `person ${String(people)}`, venueId: "venue" };
+}
+
 function show(shown: Shown) {
   const props = {
     slot: shown.slot ?? SLOT,
@@ -90,7 +98,7 @@ function show(shown: Shown) {
     canPlan: shown.canPlan ?? false,
     canMark: shown.canMark ?? false,
     actions: shown.api ?? actions(),
-    forms: shown.forms ?? new Map(),
+    forms: shown.forms ?? nobodysForms(),
     taps: shown.taps ?? new Map(),
   };
   const view = render(<SuppliersSection {...props} />);
@@ -331,7 +339,7 @@ describe("SuppliersSection", () => {
     }, expect.stringMatching(/^[0-9a-f-]{36}$/u));
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Add a supplier" })).toBeNull(); });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a supplier" }));
-    expect(document.querySelector(".dayboard-sr")?.textContent).toBe("DJ Morven added.");
+    await waitFor(() => { expect(document.querySelector(".dayboard-sr")?.textContent).toBe("DJ Morven added."); });
   });
 
   it("sends one key with every Save of one add form, so a resend adds once, and a new key with the next form", async () => {
@@ -368,11 +376,11 @@ describe("SuppliersSection", () => {
     fillAdd(form, "DJ Morven and band", "00:30");
     fireEvent.click(within(form).getByRole("button", { name: "Add" }));
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Add a supplier" })).toBeNull(); });
-    expect(document.querySelector(".dayboard-sr")?.textContent).toBe("DJ Morven added.");
+    await waitFor(() => { expect(document.querySelector(".dayboard-sr")?.textContent).toBe("DJ Morven added."); });
   });
 
   it("keeps an open form and what is typed in it above the panel, so a panel drawn again opens it as it was, for its own day and booking", async () => {
-    const forms: SupplierForms = new Map();
+    const forms = nobodysForms();
     const add = vi.fn((_body: unknown, _key: string): Promise<AddOutcome> => Promise.resolve({ outcome: "failed", arrival: null }));
     const first = show({ canPlan: true, api: actions({ add }), forms });
     fireEvent.click(screen.getByRole("button", { name: "Add a supplier" }));
@@ -518,7 +526,7 @@ describe("SuppliersSection", () => {
     // Revision 1, the one the form showed: the server refuses it rather than undo the colleague.
     expect(api.change).toHaveBeenCalledWith(expect.objectContaining({ id: BAND }), 1, expect.objectContaining({ arrivesAt: at("21:00"), leavesBy: at("00:45", "15") }));
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Change The Kelvin Reelers" })).toBeNull(); });
-    expect(document.querySelector(".dayboard-sr")?.textContent).toBe("The Kelvin Reelers saved.");
+    await waitFor(() => { expect(document.querySelector(".dayboard-sr")?.textContent).toBe("The Kelvin Reelers saved."); });
   });
 
   it("changes a supplier due after midnight on their own night", async () => {
@@ -531,12 +539,20 @@ describe("SuppliersSection", () => {
     await waitFor(() => { expect(api.change).toHaveBeenCalledWith(expect.anything(), 1, expect.objectContaining({ arrivesAt: at("23:45"), leavesBy: at("02:00", "15") })); });
   });
 
-  it("closes the form when someone changed the supplier first, and keeps it when the change did not go", async () => {
+  it("closes the form when someone changed the supplier first and nothing was typed, and keeps it when the change did not go", async () => {
     const stale = show({ arrivals: [arrival()], canPlan: true, api: actions({ change: vi.fn(() => Promise.resolve<ArrivalOutcome>("stale")) }) });
     fireEvent.click(screen.getByRole("button", { name: "Change The Kelvin Reelers" }));
     fireEvent.click(within(screen.getByRole("form", { name: "Change The Kelvin Reelers" })).getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(stale.api.change).toHaveBeenCalled(); });
+    // Until the supplier is read again there is nothing newer to show.
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole("form", { name: "Change The Kelvin Reelers" })).toBeTruthy();
+    stale.view.rerender(<SuppliersSection {...stale.props} arrivals={[arrival({ revision: 2, note: "Four players" })]} />);
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Change The Kelvin Reelers" })).toBeNull(); });
+    expect(stale.api.forgetRefusal).toHaveBeenCalledWith(BAND);
+    expect(screen.getByText("Nothing left to save: The Kelvin Reelers now shows as it stands.")).toBeTruthy();
+    expect(screen.getByText("Siobhan · Four players")).toBeTruthy();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change The Kelvin Reelers" })); });
     cleanup();
 
     const failed = show({ arrivals: [arrival()], canPlan: true, api: actions({ change: vi.fn(() => Promise.resolve<ArrivalOutcome>("failed")) }) });
@@ -545,6 +561,87 @@ describe("SuppliersSection", () => {
     await waitFor(() => { expect(failed.api.change).toHaveBeenCalled(); });
     await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole("form", { name: "Change The Kelvin Reelers" })).toBeTruthy();
+  });
+
+  it("asks about each box that both changed before it saves again, and saves what was chosen from the newer copy", async () => {
+    const change = vi.fn(saved);
+    change.mockResolvedValueOnce("stale");
+    const { props, view } = show({ arrivals: [arrival()], canPlan: true, api: actions({ change }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change The Kelvin Reelers" }));
+    const form = screen.getByRole("form", { name: "Change The Kelvin Reelers" });
+    const save = within(form).getByRole("button", { name: "Save" });
+    fireEvent.change(within(form).getByLabelText("Arrives"), { target: { value: "21:00" } });
+    fireEvent.change(within(form).getByLabelText("Contact on the day"), { target: { value: "" } });
+    save.focus();
+    fireEvent.click(save);
+    await waitFor(() => { expect(change).toHaveBeenCalledTimes(1); });
+    await act(async () => { await Promise.resolve(); });
+    view.rerender(<SuppliersSection {...props} arrivals={[arrival({ revision: 4, arrivesAt: at("20:00"), contact: "Ewan", entrance: "the Hutcheson Street door" })]} />);
+
+    const question = await within(form).findByRole("group", { name: "Not saved yet: this supplier was changed since you opened it. Choose what each of these is to say, then save again." });
+    await waitFor(() => { expect(document.activeElement).toBe(question); });
+    expect(question.textContent).toContain("ArrivesSaved now20:00Yours21:00");
+    expect(question.textContent).toContain("Contact on the daySaved nowEwanYoursNothing");
+    expect(within(form).getByLabelText<HTMLInputElement>("Door").value).toBe("the Hutcheson Street door");
+    // Neither is saved over the other unread.
+    fireEvent.click(save);
+    expect(within(form).getByText("Choose what each of these is to say first.")).toBeTruthy();
+    expect(change).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(question).getByRole("button", { name: "Use what is saved: Contact on the day" }));
+    expect(within(form).getByLabelText<HTMLInputElement>("Contact on the day").value).toBe("Ewan");
+    fireEvent.click(within(question).getByRole("button", { name: "Keep mine: Arrives" }));
+    expect(within(form).queryByRole("group")).toBeNull();
+    expect(within(form).queryByText("Choose what each of these is to say first.")).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(save); });
+    fireEvent.click(save);
+    await waitFor(() => { expect(change).toHaveBeenCalledTimes(2); });
+    expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ id: BAND }), 4,
+      expect.objectContaining({ arrivesAt: at("21:00"), contact: "Ewan", entrance: "the Hutcheson Street door" }));
+    await waitFor(() => { expect(screen.queryByRole("form", { name: "Change The Kelvin Reelers" })).toBeNull(); });
+  });
+
+  it("lets a box it asks about be typed in without taking the keyboard, and saves once it says what is saved", async () => {
+    const change = vi.fn(saved);
+    change.mockResolvedValueOnce("stale");
+    const { props, view } = show({ arrivals: [arrival()], canPlan: true, api: actions({ change }) });
+    fireEvent.click(screen.getByRole("button", { name: "Change The Kelvin Reelers" }));
+    const form = screen.getByRole("form", { name: "Change The Kelvin Reelers" });
+    const note = within(form).getByLabelText<HTMLTextAreaElement>("Note");
+    fireEvent.change(note, { target: { value: "Seven players" } });
+    fireEvent.change(within(form).getByLabelText("Contact on the day"), { target: { value: "Morag" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(change).toHaveBeenCalledTimes(1); });
+    await act(async () => { await Promise.resolve(); });
+    view.rerender(<SuppliersSection {...props} arrivals={[arrival({ revision: 2, note: "Six", contact: "Ewan" })]} />);
+    const question = await within(form).findByRole("group");
+    await waitFor(() => { expect(document.activeElement).toBe(question); });
+
+    // Letter by letter through what is saved, and past it.
+    note.focus();
+    for (const value of ["Si", "Six", "Six p"]) {
+      fireEvent.change(note, { target: { value } });
+      await act(async () => { await Promise.resolve(); });
+      expect(document.activeElement).toBe(note);
+    }
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(change).toHaveBeenCalledTimes(1);
+    fireEvent.change(note, { target: { value: "Six" } });
+    fireEvent.change(within(form).getByLabelText("Contact on the day"), { target: { value: "Ewan" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(change).toHaveBeenCalledTimes(2); });
+    expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ id: BAND }), 2, expect.objectContaining({ note: "Six", contact: "Ewan" }));
+  });
+
+  it("leaves a form alone when its supplier is read again and no Save from it was refused", async () => {
+    const { props, view } = show({ arrivals: [arrival()], canPlan: true });
+    fireEvent.click(screen.getByRole("button", { name: "Change The Kelvin Reelers" }));
+    const form = screen.getByRole("form", { name: "Change The Kelvin Reelers" });
+    fireEvent.change(within(form).getByLabelText("Note"), { target: { value: "Six players" } });
+    view.rerender(<SuppliersSection {...props} arrivals={[arrival({ revision: 2, note: "Four players" })]} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(within(form).queryByRole("group")).toBeNull();
+    expect(within(form).getByLabelText<HTMLTextAreaElement>("Note").value).toBe("Six players");
   });
 
   it("closes a change whose supplier a colleague removed, and keeps the keyboard and the reason with the booking", async () => {
@@ -634,7 +731,7 @@ describe("SuppliersSection", () => {
     expect(screen.queryByText("Night porter")).toBeNull();
   });
 
-  it("keeps the row of a supplier whose change is refused as stale when only its form was keeping it, with the refusal beside it, that board day", async () => {
+  it("keeps the form of a supplier whose change is refused as stale, and their row that board day when only the form was keeping it", async () => {
     // Last night's porter, due on Saturday at 03:00 and never marked in, is
     // late until 06:00; the office opens their Change at 05:59.
     const porter = arrival({ id: FLOWERS, supplierName: "Night porter", arrivesAt: at("03:00"), leavesBy: null, entrance: null });
@@ -646,11 +743,15 @@ describe("SuppliersSection", () => {
     // 06:02: no longer late; a colleague changed the porter at another desk meanwhile, so Save is refused.
     view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:02"))} />);
     fireEvent.click(within(screen.getByRole("form", { name: "Change Night porter" })).getByRole("button", { name: "Save" }));
-    const refusal = "Couldn’t save that: someone else changed it meanwhile, so it now shows as it stands.";
+    const refusal = "Couldn’t save that: it has changed since you opened it.";
     await act(async () => { answer.resolve("stale"); await answer.promise; });
     view.rerender(<SuppliersSection {...props} nowMs={Date.parse(at("06:02"))} actions={{ ...props.actions, failures: new Map([[FLOWERS, refusal]]) }} />);
-    // The row stays, as it now stands, with why beside it, and the keyboard on its Change.
-    expect(screen.queryByRole("form", { name: "Change Night porter" })).toBeNull();
+    // The form stays with what was typed, and why beneath it.
+    const form = screen.getByRole("form", { name: "Change Night porter" });
+    expect(within(form).getByLabelText<HTMLTextAreaElement>("Note").value).toBe("Keys at the desk");
+    expect(screen.getByText(refusal)).toBeTruthy();
+    // Let go, the row stays, as it now stands, and the keyboard on its Change.
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     expect(within(itemOf("Night porter")).getByRole("status").textContent).toBe(refusal);
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change Night porter" })); });
     cleanup();
@@ -784,21 +885,23 @@ describe("SuppliersSection", () => {
 describe("formsOffTheDay", () => {
   it("lets go of the forms of a booking no longer on the day, saying what a change or a typed add held, and keeps the rest", () => {
     const empty = { supplierName: "", category: "", arrives: "", leaves: "", entrance: "", contact: "", note: "" };
-    const forms: SupplierForms = new Map([
-      ["2026-11-14|a", { form: { kind: "change", id: BAND, revision: 1, name: "Govan Hire" }, draft: null, boardDate: "2026-11-14", bookingId: "a", bookingTitle: "Wedding" }],
-      ["2026-11-14|b", { form: { kind: "add", key: "k1" }, draft: { ...empty, supplierName: "Ferry Road Cakes" }, boardDate: "2026-11-14", bookingId: "b", bookingTitle: "Lunch" }],
-      ["2026-11-14|c", { form: { kind: "add", key: "k2" }, draft: { ...empty, note: "  " }, boardDate: "2026-11-14", bookingId: "c", bookingTitle: "Supper" }],
-      ["2026-11-14|d", { form: { kind: "add", key: "k3" }, draft: { ...empty, note: "Side door" }, boardDate: "2026-11-14", bookingId: "d", bookingTitle: "Talk" }],
-      ["2026-11-14|e", { form: { kind: "change", id: FLOWERS, revision: 2, name: "Thistle & Fern" }, draft: null, boardDate: "2026-11-14", bookingId: "e", bookingTitle: "Ball" }],
-      ["2026-11-15|a", { form: { kind: "change", id: BAND, revision: 1, name: "Govan Hire" }, draft: null, boardDate: "2026-11-15", bookingId: "a", bookingTitle: "Wedding" }],
-    ]);
+    const forms = nobodysForms();
+    const kept = { was: empty, sent: [], asked: [], met: false, saving: false };
+    supplierFormsKept.change(forms.person, forms.venueId, () => new Map([
+      ["2026-11-14|a", { ...kept, form: { kind: "change", id: BAND, revision: 1, name: "Govan Hire" }, draft: null, boardDate: "2026-11-14", bookingId: "a", bookingTitle: "Wedding" }],
+      ["2026-11-14|b", { ...kept, form: { kind: "add", key: "k1" }, draft: { ...empty, supplierName: "Ferry Road Cakes" }, boardDate: "2026-11-14", bookingId: "b", bookingTitle: "Lunch" }],
+      ["2026-11-14|c", { ...kept, form: { kind: "add", key: "k2" }, draft: { ...empty, note: "  " }, boardDate: "2026-11-14", bookingId: "c", bookingTitle: "Supper" }],
+      ["2026-11-14|d", { ...kept, form: { kind: "add", key: "k3" }, draft: { ...empty, note: "Side door" }, boardDate: "2026-11-14", bookingId: "d", bookingTitle: "Talk" }],
+      ["2026-11-14|e", { ...kept, form: { kind: "change", id: FLOWERS, revision: 2, name: "Thistle & Fern" }, draft: null, boardDate: "2026-11-14", bookingId: "e", bookingTitle: "Ball" }],
+      ["2026-11-15|a", { ...kept, form: { kind: "change", id: BAND, revision: 1, name: "Govan Hire" }, draft: null, boardDate: "2026-11-15", bookingId: "a", bookingTitle: "Wedding" }],
+    ]));
     expect(formsOffTheDay(forms, "2026-11-14", new Set(["e"]))).toEqual([
       { boardDate: "2026-11-14", words: "Wedding is no longer on this day, so the change to Govan Hire was not saved." },
       { boardDate: "2026-11-14", words: "Lunch is no longer on this day, so Ferry Road Cakes was not added." },
       { boardDate: "2026-11-14", words: "Talk is no longer on this day, so the supplier being added was not added." },
     ]);
     // Nothing typed was lost with the supper; the ball is still on the day; Sunday's form is Sunday's.
-    expect([...forms.keys()]).toEqual(["2026-11-14|e", "2026-11-15|a"]);
+    expect([...supplierFormsKept.recall(forms.person, forms.venueId)?.keys() ?? []]).toEqual(["2026-11-14|e", "2026-11-15|a"]);
   });
 });
 

@@ -180,10 +180,21 @@ arrival is the floor's record of the door.
   them, with no door to mark. Anyone marked in is a fact of the day they came
   and is not named there.
 - **Open forms.** The office's open add or change form, with what is typed in
-  it and an add's key, is kept above the panel for its board day and booking
-  (`useSupplierForms`, held by the page). A panel drawn afresh, as when the
-  day is read again once a late boundary hour arrives, opens it as it was
-  left; Cancel, or a change made, lets it go. A supplier whose change form is
+  it and an add's key, is kept above the panel under the person, the venue,
+  the board day and the booking (`supplierFormsKept` through
+  `useSupplierForms`, in `lib/unsent-words.ts`). A panel drawn afresh, as when
+  the day is read again once a late boundary hour arrives, or the board come
+  back to from another page, opens it as it was left; Cancel, or a change
+  made, lets it go, and leaving the board lets one go in which nothing was
+  typed. A Save that fails once the board has been left, or another day or
+  booking opened, is said over the page to the person who pressed it.
+  **A change refused because the supplier has changed since the form opened
+  keeps what was typed** (`lib/supplier-draft.ts`): once they are read again
+  the form takes what changed in the boxes nobody typed in, asks about each
+  box that both changed (`components/dashboard/SavedOrYours.tsx`), and the
+  next Save goes from the newer copy. The same holds after a Save whose answer
+  never came, where what stands now may be that very Save: when nothing is
+  left to save, the form closes and says so. A supplier whose change form is
   open stays listed while the day's read holds them, even past the rules above
   (a late window that ends meanwhile). Once a read that stands no longer holds
   them (a colleague removed them, a move took them off the day while the
@@ -198,8 +209,9 @@ arrival is the floor's record of the door.
   says so among the left-the-day notices ("Dinner is no longer on this day, so
   the change to Govan Hire was not saved", or for an add with anything typed,
   "... was not added"), until its OK puts it away; the keyboard comes to that
-  OK if the closing panel dropped it. The forms and these notices last as long
-  as the page.
+  OK if the closing panel dropped it. These notices last as long as the board
+  is open, the forms as long as the page is not loaded again; the browser asks
+  before a reload that would lose something typed or a Save on its way.
 
 ## Limits in this release
 
@@ -231,12 +243,12 @@ back by the planned time and across every booking, is #365's: it holds all
 of these, as a mark keeps the plan on the day the supplier came. Until it is
 live, the floor's lock-up does not learn of them from the board.
 
-What the board keeps above a panel (the office's open forms and what is typed
-in them, who was tapped or refused on a board day, and the notices of forms
-whose booking left the day) lasts as long as the page: a reload, or the board
-drawn afresh as the screen becomes the wall or stops being it, starts with
-none, so a supplier from another day that only a tap kept listed leaves the
-panel again.
+What the board keeps above a panel of who was tapped or refused on a board
+day, and the notices of forms whose booking left the day, lasts as long as
+the board is open: a reload, or the board drawn afresh as the screen becomes
+the wall or stops being it, starts with none, so a supplier from another day
+that only a tap kept listed leaves the panel again. The office's open forms
+outlast the board but not a reload.
 
 ## Retention (Blake, 12 November 2026)
 
