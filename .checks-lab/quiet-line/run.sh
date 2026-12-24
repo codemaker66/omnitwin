@@ -22,9 +22,9 @@ serve() {
 if [ "$where" = mac ]; then
   sudo security authorizationdb write com.apple.trust-settings.admin allow || true
   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/ca.pem"
+  export SHOT="screencapture -x"
   serve "safari-mac"
   open -a Safari "https://localhost:24000/hub"
-  sleep 34; screencapture -x "$work/screen.png" || true
 else
   udid="$(xcrun simctl list devices available -j | node -e '
     const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
@@ -33,9 +33,9 @@ else
     const phone = d[best].find((x) => /iPhone/.test(x.name)); console.error(best, phone.name); console.log(phone.udid);')"
   xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
   xcrun simctl keychain "$udid" add-root-cert "$work/ca.pem"
+  export SHOT="xcrun simctl io $udid screenshot"
   serve "safari-iphone"
   for n in 1 2 3 4 5; do xcrun simctl openurl "$udid" "https://localhost:24000/hub" && break; echo "try $n"; sleep 5; done
-  sleep 34; xcrun simctl io "$udid" screenshot "$work/screen.png" || true
 fi
 wait "$server"
 rm -f "$work/ca.key" "$work/key.pem"

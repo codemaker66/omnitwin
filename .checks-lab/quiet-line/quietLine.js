@@ -7,12 +7,14 @@ const BEAT=1e3,BEAT_MOST=3e3         // milliseconds, like all that follow
 const LOST=11e3,REFUSED=3e3          // once somebody is leaving: when to ask again, after silence and after a no
 const PATIENCE=12e3                  // and when to say that nothing has come
 const JUST=2e3                       // a link pressed this short before the planner opened still counts
+const WORK=60e3                      // the longest that a device at work holds "Try again" back
 const SIGNS=['beforeunload','pagehide']
 
 export function quietLine(host){
   let busy,again,why                    // the waiting screen, the button "Try again", the words before it
   let clock,last,quiet=0,due=ASK        // the beat, the time of the last one, the silent seconds, at how many of them to ask
   let offered=false,opened=false        // "Try again" is on the screen; the planner has been open
+  const jobs=new Set                    // what this device is at work on, see atWork
   let left=false,stage=''               // this page is being left; how far leave() is with it: 'asking', 'gone' or, see leaving, 'overtaken'
   let by=null,presses=0,pressed         // the control that was pressed, how often, and when last
   let asked=0,refused=false,askAt       // the newest question, whether the line said no to it, when to ask again
@@ -28,13 +30,18 @@ export function quietLine(host){
   const wait=()=>{late=false;tellAt=now()+PATIENCE}
   /** Something arrived. A large file says so with every piece. */
   const came=()=>{quiet=0;due=ASK}
-  /** Every file is there and only this device is at work: an old one can take half a minute to get its graphics card ready for a room, and
-   *  to start afresh would throw that work away. So it isn't silence, for a minute at most. */
+  /** A room has all its files and only this device is at work: an old one can take half a minute to get its graphics card ready, and to
+   *  start afresh would throw that work away. So "Try again" waits, for a minute at most. The questions go on: another room's files may
+   *  still be on their way. */
   const atWork=job=>{
-    let most=60
-    const life=host.setInterval(()=>{came();if(!--most)done()},BEAT)
-    const done=()=>host.clearInterval(life)
-    came()
+    const rest=()=>jobs.delete(job)
+    const most=host.setTimeout(rest,WORK)
+    const done=()=>{
+      host.clearTimeout(most)
+      rest()
+      if(!left)came()
+    }
+    jobs.add(job)
     job.then(done,done)
     return job
   }
@@ -67,7 +74,7 @@ export function quietLine(host){
     if(!host.document.hidden&&label()){
       quiet+=step
       if(quiet>=due){due=due===ASK?ASK_AGAIN:due+ASK;nudge()}
-      if(!opened&&(late||quiet>=(offline()?ASK:OFFER)))offered=true
+      if(!opened&&(late||!jobs.size&&quiet>=(offline()?ASK:OFFER)))offered=true
     }
     if(offered||by)tell()
   }
