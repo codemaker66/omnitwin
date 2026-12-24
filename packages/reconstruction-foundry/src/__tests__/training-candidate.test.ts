@@ -164,6 +164,16 @@ async function validBundle(options: { readonly bilateralGrid?: boolean } = {}): 
   return root;
 }
 
+async function bundleWithMetrics(rows: readonly object[]): Promise<string> {
+  const root = await validBundle();
+  await writeFile(
+    join(root, "training_metrics.jsonl"),
+    rows.map((row) => `${JSON.stringify(row)}\n`).join(""),
+  );
+  await writeManifest(root);
+  return root;
+}
+
 describe("D-014 training-candidate verification", () => {
   it("deterministically verifies an exact extracted bundle without granting authority", async () => {
     const root = await validBundle();
@@ -371,6 +381,51 @@ describe("D-014 training-candidate verification", () => {
       expectedVenueId: VENUE_ID,
       expectedRunId: RUN_ID,
     })).rejects.toThrow("duplicate object key");
+  });
+
+  it("compares the last evaluation, though training went on after it", async () => {
+    const root = await bundleWithMetrics([
+      { step: 900, eval_psnr: 20, eval_ssim: 0.85, eval_lpips: 0.18 },
+      { step: 1000, loss: 0.02 },
+    ]);
+
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).rejects.toThrow("The final eval_psnr metric must agree with eval_holdout.json.");
+  });
+
+  it("accepts it when that evaluation agrees", async () => {
+    const root = await bundleWithMetrics([
+      { step: 900, eval_psnr: 23.5, eval_ssim: 0.85, eval_lpips: 0.18 },
+      { step: 1000, loss: 0.02 },
+    ]);
+
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).resolves.toMatchObject({ metricRows: 2, finalMetricStep: 1000 });
+  });
+
+  // eval_holdout.py takes the last row with any key that begins with "eval_",
+  // so an older eval_psnr is not carried into a later row that has none.
+  it.each([
+    { lastEvaluation: "one metric", row: { step: 900, eval_ssim: 0.85 } },
+    { lastEvaluation: "only another eval_ key", row: { step: 900, loss: 0.03, eval_fps: 60 } },
+  ])("takes the last evaluation as one row: $lastEvaluation", async ({ row }) => {
+    const root = await bundleWithMetrics([
+      { step: 800, eval_psnr: 20, eval_ssim: 0.85, eval_lpips: 0.18 },
+      row,
+      { step: 1000, loss: 0.02 },
+    ]);
+
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).resolves.toMatchObject({ metricRows: 3, finalMetricStep: 1000 });
   });
 
   it("rejects a merely PLY-looking scene that is not a gsplat binary artifact", async () => {

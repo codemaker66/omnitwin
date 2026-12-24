@@ -872,11 +872,15 @@ function parseTrainingMetrics(bytes: Buffer, maxSteps: number): {
       );
     }
     priorStep = row.data.step;
-    finalEvaluation = {
-      ...(row.data.eval_psnr === undefined ? {} : { psnr: row.data.eval_psnr }),
-      ...(row.data.eval_ssim === undefined ? {} : { ssim: row.data.eval_ssim }),
-      ...(row.data.eval_lpips === undefined ? {} : { lpips: row.data.eval_lpips }),
-    };
+    // The same row that eval_holdout.py reads: the last one with any eval_ key,
+    // taken whole. Training may write further rows after it.
+    if (Object.keys(row.data).some((key) => key.startsWith("eval_"))) {
+      finalEvaluation = {
+        ...(row.data.eval_psnr === undefined ? {} : { psnr: row.data.eval_psnr }),
+        ...(row.data.eval_ssim === undefined ? {} : { ssim: row.data.eval_ssim }),
+        ...(row.data.eval_lpips === undefined ? {} : { lpips: row.data.eval_lpips }),
+      };
+    }
   }
   if (priorStep !== maxSteps) {
     throw new FoundryIntegrityError(
