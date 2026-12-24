@@ -808,6 +808,17 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
     ]);
   });
 
+  it("leaves out what was still owed on a deal that has been archived, from the list and from its count", async () => {
+    const owe = (deal: number, title: string) => pool.query(
+      "INSERT INTO follow_up_tasks (opportunity_id, title, due_at, status) VALUES ($1, $2, '2026-09-18T09:00:00.000Z', 'open')", [opportunityId(deal), title]);
+    await owe(1, "Chase a deal put away");
+    await owe(2, "Call the client");
+    await pool.query("UPDATE opportunities SET stage = 'archived' WHERE id = $1", [opportunityId(1)]);
+    const page = await pipeline();
+    expect(page.data.todayTasks.map((task) => task.title)).toEqual(["Call the client"]);
+    expect(page.data.page.taskTotal).toBe(1);
+  });
+
   it("serves a venue's own admin, who used to be 403'd on their own pipeline", async () => {
     const board = await server.inject({ method: "GET", url: "/crm/pipeline", headers: headers("admin") });
     expect(board.statusCode).toBe(200);

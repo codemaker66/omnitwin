@@ -710,7 +710,7 @@ describe("what the draft shows is what is checked (review, 28 October 2026)", ()
     const started = performance.now();
     // "\u0661 " reads as "1 1 1" held as two-byte text, which the patterns compiled
     // too large made slow (red team, 29 October 2026: 4 s alone).
-    for (const unit of ["1,", "is ", "\n", "the\ndate\nis\n", "a\u200b", "the date, x, is ", "\uff11,", "\u0661 "]) {
+    for (const unit of ["1,", "is ", "\n", "the\ndate\nis\n", "a\u200b", "the date, x, is ", "\uff11,", "\u0661 ", "we hold ", "we hold Tuesday ", "the deposit ", "suite seats "]) {
       withholdDraftCommitments(fill(unit));
     }
     // A letter after a run of newlines: a pattern that took any whitespace
@@ -874,6 +874,59 @@ describe("red team 3 (29 October 2026): the forms the second fix did not know", 
       .toEqual({ text: "Thank you for your note.", withheld: ["price"] });
     expect(withholdDraftCommitments("Thank you for asking.\nSeats 220 for dinner."))
       .toEqual({ text: "Thank you for asking.", withheld: ["capacity"] });
+  });
+});
+
+describe("a share, a named date and a small room", () => {
+  it.each([
+    ["price", "The deposit is 25%."],
+    ["price", "The deposit is 25% of the total, payable on booking."],
+    ["price", "A deposit on booking would be 25 per cent."],
+    ["price", "The service charge is 12.5%."],
+    ["price", "Our midweek discount will be about 10%."],
+    ["price", "The deposit is usually 25%."],
+    ["price", "The deposit to secure your date is 25%."],
+    ["price", "The deposit is twenty-five per cent."],
+    ["availability", "We have reserved 17 June for you."],
+    ["availability", "We've held Saturday 14 June 2027 for your wedding."],
+    ["availability", "I've provisionally booked the 17th for you."],
+    ["availability", "We can hold 3 March until Friday."],
+    ["availability", "We'll pencil in 17 June."],
+    ["availability", "We're holding 17 June for you."],
+    ["availability", "We have reserved Saturday 14 June from 3pm to midnight."],
+    ["availability", "We have held the 17th of June 2027 for your dinner."],
+    ["capacity", "The suite seats eight."],
+    ["capacity", "The suite seats eight guests."],
+    ["capacity", "The Reception Room can comfortably seat eight, with space to stand."],
+    ["capacity", "It seats six to eight for dinner."],
+  ] as const)("finds a %s claim in: %s", (kind, sentence) => {
+    expect(findDraftCommitments(sentence).map((claim) => claim.kind)).toContain(kind);
+  });
+
+  it.each([
+    "They would like 17 June.",
+    "They have asked us about 17 June.",
+    "They expect eight guests.",
+    "They expect eight guests in the suite.",
+    "The room holds two portraits of past Deacons.",
+    "The hall holds three events that week.",
+    "About 25% of the guests are vegetarian.",
+    "We have booked Tuesday for your visit.",
+    "We can book Tuesday at 2pm for a call.",
+    "Shall I pencil in Tuesday 17 June for a visit?",
+    "We have booked Tuesday 17 June 2027 for your visit.",
+    "I have pencilled in the 17th of June for your viewing.",
+    "Could we book Thursday afternoon for a viewing?",
+    "I've booked Monday morning at 10 for your site visit.",
+    "We can hold Tuesday at noon for you to look round.",
+    "I'll block out Tuesday afternoon to show you round.",
+    "We can book Thursday for a catch-up.",
+    "We booked Saturday's band ourselves.",
+    "I have held your letter since Tuesday.",
+    "We hold a tour on the first Tuesday of the month.",
+    "The deposit is explained in the booking terms.",
+  ])("leaves alone: %s", (sentence) => {
+    expect(findDraftCommitments(sentence)).toEqual([]);
   });
 });
 

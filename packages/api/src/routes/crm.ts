@@ -348,9 +348,12 @@ export async function crmRoutes(
     // the current page, so paging the board never hides a due task. They stay
     // in due-date order — this strip is the urgency queue, not a feed — with
     // createdAt/id as the tiebreak so its own paging is a total order too.
-    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(where);
+    // A deal that was archived has been put away, and what was owed on it with
+    // it: the board does not list it, so neither does this strip.
+    const listedVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities)
+      .where(and(where, ne(opportunities.stage, "archived")));
     const taskWhere = and(
-      inArray(followUpTasks.opportunityId, openVenueOpportunityIds),
+      inArray(followUpTasks.opportunityId, listedVenueOpportunityIds),
       eq(followUpTasks.status, "open"),
     );
     const [taskTotalRow] = await db.select({ count: sql<number>`count(*)::int` }).from(followUpTasks).where(taskWhere);

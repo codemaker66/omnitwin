@@ -57,6 +57,20 @@ describe("remembered allergy notes", () => {
     expect(consequence?.textContent).toContain(`keeps it until ${String(DIETARY_NOTE_RETENTION.daysAfterEvent)} days`);
   });
 
+  it("dates a note by the venue's own clock", async () => {
+    // Half past midnight in Glasgow on 18 July; a venue in New York is still on the 17th.
+    const late = "2026-07-17T23:30:00.000Z";
+    listMock.mockResolvedValue([
+      note({ consentedAt: late, updatedAt: late, venueTimeZone: "Europe/London" }),
+      note({ id: "00000000-0000-4000-8000-0000000000f2", venueName: "Harbour House", consentedAt: late, updatedAt: late, venueTimeZone: "America/New_York" }),
+    ]);
+    renderPage();
+    const cards = await screen.findAllByRole("listitem");
+    const of = (venue: string): string => cards.map((card) => card.textContent ?? "").find((words) => words.includes(venue)) ?? "";
+    expect(of("Trades Hall")).toContain("Remembered on 18 July 2026");
+    expect(of("Harbour House")).toContain("Remembered on 17 July 2026");
+  });
+
   it("removes a note at once and says what that means for the next layout", async () => {
     listMock.mockResolvedValue([note()]);
     removeMock.mockResolvedValue(undefined);
@@ -66,6 +80,21 @@ describe("remembered allergy notes", () => {
     const status = await screen.findByRole("status");
     expect(status.textContent).toMatch(/^Removed from your account on .+\. Your next layout at Trades Hall will not be filled in\.$/u);
     expect(screen.queryByText("Two guests: sesame, severe.")).toBeNull();
+  });
+
+  it("says the day a note was removed by the venue's own clock", async () => {
+    // The 18th already in Glasgow and on a device that keeps UTC; Harbour House, in New York, is still on the 17th.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-18T01:30:00.000Z") });
+    try {
+      listMock.mockResolvedValue([note({ venueName: "Harbour House", venueTimeZone: "America/New_York" })]);
+      removeMock.mockResolvedValue(undefined);
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
+      expect((await screen.findByRole("status")).textContent)
+        .toBe("Removed from your account on 17 July 2026. Your next layout at Harbour House will not be filled in.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the note, does not say that it was not removed, and offers a way forward when no answer comes", async () => {
