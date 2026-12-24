@@ -738,7 +738,8 @@ describe("EnquiriesView decisions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
     const approve = screen.getByRole("group", { name: "Approve Sarah Jones’s enquiry?" });
-    expect(within(approve).getByText("No email is sent: they gave no address. Ring 07700 900123 to say you would like to take the enquiry "
+    // The room's name comes with the venue's own read.
+    expect(await within(approve).findByText("No email is sent: they gave no address. Ring 07700 900123 to say you would like to take the enquiry "
       + "for the Grand Hall on Monday 14 June 2027 further. It does not book or hold a date.")).toBeDefined();
     fireEvent.click(within(approve).getByRole("button", { name: "Approve" }));
     await waitFor(() => {
