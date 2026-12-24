@@ -204,11 +204,11 @@ interface TextFieldProps {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly onLeave?: () => void;
+  readonly inputMode?: "decimal";
   /** Whether the clock or number is only partly typed (the browser's
    *  `badInput`): its value reads as empty while it is. Told on every change
    *  and on blur, since an empty value that stays empty raises no change. */
-  readonly onLeave?: () => void;
-  readonly inputMode?: "decimal";
   readonly onPartial?: (partial: boolean) => void;
   readonly placeholder?: string;
   readonly type?: "text" | "number" | "time";

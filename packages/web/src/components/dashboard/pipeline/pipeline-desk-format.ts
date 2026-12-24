@@ -99,8 +99,6 @@ export function dueKey(deal: Pick<Opportunity, "stage" | "nextActionDueAt">, now
   return days < 7 ? "week" : "later";
 }
 
-/** "Due today", "Due yesterday", "Overdue by 3 days", "Due tomorrow",
- *  "Due Thursday", "Due 14 Oct", "No date set", or when a closed deal closed. */
 /** What a person typed into a new deal's form that the deal, opened by an earlier press of it, does not hold. */
 export function typedBesideOpened(
   typed: { readonly title: string; readonly estimatedValueMinor: number; readonly guestCount: number | null; readonly preferredDate: string | null },
@@ -117,6 +115,8 @@ export function typedBesideOpened(
   ].filter((words) => words !== null);
 }
 
+/** "Due today", "Due yesterday", "Overdue by 3 days", "Due tomorrow",
+ *  "Due Thursday", "Due 14 Oct", "No date set", or when a closed deal closed. */
 export function dueWords(deal: Pick<Opportunity, "stage" | "nextActionDueAt" | "closedAt" | "updatedAt">, nowMs: number): string {
   if (deal.stage === "won" || deal.stage === "lost") {
     const age = relativeAge(deal.closedAt ?? deal.updatedAt, nowMs);
