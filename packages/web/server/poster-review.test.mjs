@@ -109,6 +109,24 @@ test('unknown posters, fields and excessive text fail',async()=>{
   }
   assert.equal(records.size, 0);
 });
+// PostgreSQL holds neither of these: the NUL character, and half an emoji, which is left when a text is cut in the middle of one.
+for (const [name, character] of [['a NUL character', '\u0000'], ['half an emoji', '\ud83d']]) {
+  for (const [label, put] of [['Your name', text=>({reviewerName:text})], ['Comment on w04', text=>({comments:{'w02':'Good.','w04':text}})], ['Overall comment', text=>({generalComment:text})]]) {
+    test(`${name} in "${label}" is refused with the name of the field, and nothing is saved`,async()=>{
+      const response=await request({method:'POST', body:valid(put(`Lovely ${character}gold`))});
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), {error:`${label} contains a character that cannot be saved. Delete it and type it again.`, code:'VALIDATION_ERROR'});
+      assert.equal(records.size, 0);
+    });
+  }
+}
+test('whole emoji, accents, line breaks and tabs are saved exactly as they were sent',async()=>{
+  const text='Très élégant 👏🏽\r\nThe family 👨\u200d👩\u200d👧 will like it:\n\tkeep the gold.';
+  const sent=valid({reviewerName:'Zoë 🌹 Müller', comments:{'w04':text}, generalComment:text});
+  assert.equal((await request({method:'POST', body:sent})).status, 200);
+  const {reviewerName, comments, generalComment}=records.get(key('wedding', tokenHash(sessionToken)));
+  assert.deepEqual({reviewerName, comments, generalComment}, {reviewerName:'Zoë 🌹 Müller', comments:{'w04':text}, generalComment:text});
+});
 test('comments-only response is accepted while an empty response is rejected',async()=>{
   assert.equal((await request({method:'POST', body:valid({favourites:[], top:null, comments:{}, generalComment:'Warmer gold, please.'})})).status, 200);
   assert.equal((await request({method:'POST', token:otherToken, body:valid({favourites:[], top:null, comments:{}, generalComment:'  '})})).status, 400);
