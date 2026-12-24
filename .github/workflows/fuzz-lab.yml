@@ -1,0 +1,162 @@
+name: "Fuzz: lab"
+# A measuring run of T-1057's own branch: nothing to merge, no secret read, nothing sent anywhere. The fuzzers run
+# against a database and a server inside the runner. What they find is uploaded only encrypted.
+on:
+  push:
+    branches: ["claude/t1057-fuzz-lab*"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    name: API fuzz (seed ${{ matrix.seed }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2, 3]
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_fuzz_test
+        ports:
+          - 127.0.0.1:55476:5432
+        options: >-
+          --init
+          --health-cmd "pg_isready -U postgres -d venviewer_fuzz_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - name: Fuzz
+        env:
+          VENVIEWER_FUZZ_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_fuzz_test
+        run: bash .github/fuzz-lab/api.sh ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-seed-${{ matrix.seed }}
+          path: sealed/
+          retention-days: 3
+  check:
+    name: Types and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - run: bash .github/fuzz-lab/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: sealed/
+          retention-days: 3
+  text:
+    name: Typed text, web types and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - run: bash .github/fuzz-lab/web.sh text
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: text
+          path: sealed/
+          retention-days: 3
+  monkey:
+    name: Monkey (${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { group: "the front door", id: 1 }
+          - { group: "public pages", id: 2 }
+          - { group: "links people are sent", id: 3 }
+          - { group: "the planner", id: 4 }
+          - { group: "the tour", id: 5 }
+          - { group: "the office, first half", id: 6 }
+          - { group: "the office, second half", id: 7 }
+          - { group: "the Diary", id: 8 }
+          - { group: "the hallkeeper", id: 9 }
+          - { group: "someone in the wrong place", id: 10 }
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_journeys_test
+        ports:
+          - 127.0.0.1:55477:5432
+        options: >-
+          --init
+          --health-cmd "pg_isready -U postgres -d venviewer_journeys_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      VENVIEWER_JOURNEYS_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - run: timeout 150 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium || pnpm --filter @omnitwin/web exec playwright install chromium
+      - run: bash .github/fuzz-lab/web.sh monkey "${{ matrix.group }}" ${{ matrix.id }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monkey-${{ matrix.id }}
+          path: sealed/
+          retention-days: 3

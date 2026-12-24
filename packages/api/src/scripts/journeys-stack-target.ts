@@ -90,6 +90,15 @@ const KEPT_FROM_THE_MACHINE = new Set([
   "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LC_ALL", "CI",
 ]);
 
+/** The few names above, as the machine has them. The API's fuzzer keeps the same ones (fuzz/target.ts). */
+export function keptFromTheMachine(inherited: NodeJS.ProcessEnv): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const [name, value] of Object.entries(inherited)) {
+    if (value !== undefined && KEPT_FROM_THE_MACHINE.has(name.toUpperCase())) environment[name] = value;
+  }
+  return environment;
+}
+
 /**
  * The whole environment of the stack's API: the few names kept from the
  * machine, and the stack's own settings. Nothing else passes, so a database
@@ -98,12 +107,8 @@ const KEPT_FROM_THE_MACHINE = new Set([
  * loads an env file by that name and finds none.
  */
 export function stackEnvironment(target: string, inherited: NodeJS.ProcessEnv, noEnvFile: string): Record<string, string> {
-  const environment: Record<string, string> = {};
-  for (const [name, value] of Object.entries(inherited)) {
-    if (value !== undefined && KEPT_FROM_THE_MACHINE.has(name.toUpperCase())) environment[name] = value;
-  }
   return {
-    ...environment,
+    ...keptFromTheMachine(inherited),
     NODE_ENV: "test",
     DATABASE_URL: journeysDatabaseUrl(target),
     PORT: String(JOURNEYS_API_PORT),

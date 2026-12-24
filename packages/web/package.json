@@ -16,6 +16,8 @@
     "lint": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
+    "fuzz": "playwright test -c playwright.fuzz.config.ts",
+    "fuzz:text": "vitest run --config vitest.fuzz.config.ts",
     "e2e:stage-captures": "node --experimental-strip-types scripts/stage-e2e-captures.mjs",
     "frame-budget": "node scripts/frame-budget-pass.mjs",
     "visual-check": "node scripts/visual-check.mjs",
