@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 478 union requires 472 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 479 union requires 473 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 478, cpu: 472, builtSite: 1, gpu: 5, ordinaryPasses: 420,
+  assert.deepEqual(result.totals, { inventory: 479, cpu: 473, builtSite: 1, gpu: 5, ordinaryPasses: 421,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 472);
+  assert.equal(result.totals.cpu, 473);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 415);
+  assert.equal(result.totals.ordinaryPasses, 416);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 79);
+  assert.equal(baseline.inventoryAdmissions.length, 80);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2248,6 +2248,27 @@ test('the enquiry letter admission adds four ordinary cases in a spec of their o
   }
   // Every case of a new spec.
   assert.equal(baseline.cases.filter((entry) => entry.file === 'enquiry-letter.spec.ts').length, 4);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const firstFileCase = ['5d2868f7d23420c27cca-cb01fa8b35d119db553e', 'a page whose first file will not load opens again by itself, and says so when it still will not'];
+test('the first-file admission adds one ordinary case to the navigation spec', () => {
+  const admission = baseline.inventoryAdmissions[79];
+  assert.equal(admission.date, '2026-12-24');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/navigation.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [firstFileCase[0]]);
+  const row = baseline.cases.find((entry) => entry.id === firstFileCase[0]);
+  assert.equal(row?.file, 'navigation.spec.ts');
+  assert.equal(row?.title, firstFileCase[1]);
+  assert.deepEqual(row?.suitePath, ['navigation.spec.ts', 'Navigation']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
