@@ -208,7 +208,10 @@ async function tryPage(browser: Browser, who: JourneyPerson | null, path: string
     await setWeather(context, now, roll);
     if (who !== null) await signIn(context, who, { metTheDiaryBefore: roll.chance(0.5) });
     // What the app itself reports and goes on without (a floor that could not be fetched) is no crash: it is listed beside the console's errors.
-    await context.addInitScript(() => { window.reportError = (error: unknown) => { console.error("The app reported and went on:", String(error)); }; });
+    const list = (text: string): void => {
+      if (!consoleErrors.has(text.slice(0, 160))) consoleErrors.set(text.slice(0, 160), `${path} in ${weather} weather after ${steps.slice(-3).join("; ")}\n${text.slice(0, 1_200)}`);
+    };
+    await context.exposeFunction("reportError", (error: unknown) => { list(`The app reported and went on: ${String(error)}`); });
     const page = await context.newPage();
     const keep = (kind: Find["kind"], words: string): void => { finds.push({ kind, words: words.slice(0, 1_500), page: path, at: page.url().replace(WEB_ORIGIN, ""), weather, steps: steps.slice(-25) }); };
     page.on("pageerror", (error) => { if (!error.message.includes(NO_CLERK)) keep("error nobody caught", `${error.name}: ${error.message}\n${error.stack ?? ""}`); });
@@ -216,7 +219,7 @@ async function tryPage(browser: Browser, who: JourneyPerson | null, path: string
     page.on("popup", (popup) => { void popup.close().catch(() => undefined); });
     page.on("console", (message) => {
       const text = message.text();
-      if (message.type() === "error" && !text.startsWith("Failed to load resource") && !text.includes(NO_CLERK) && !text.includes("LoginPage") && !consoleErrors.has(text.slice(0, 160))) consoleErrors.set(text.slice(0, 160), `${path} in ${weather} weather after ${steps.slice(-3).join("; ")}\n${text.slice(0, 1_200)}`);
+      if (message.type() === "error" && !text.startsWith("Failed to load resource") && !text.includes(NO_CLERK) && !text.includes("LoginPage")) list(text);
     });
     const open = async (): Promise<void> => {
       await page.goto(path, { waitUntil: "domcontentloaded", timeout: 60_000 });

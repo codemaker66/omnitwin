@@ -3,20 +3,32 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { keepGoingWhenTranslated } from "../translated-page.js";
 
-/** What a browser's translation does: each text is taken out, and a <font> with other words is put where it stood. */
-function translate(root: Node): void {
-  for (const child of [...root.childNodes]) {
-    if (!(child instanceof Text)) { translate(child); continue; }
-    const tag: string = "font";
-    const words = document.createElement(tag);
-    words.textContent = `(${child.data})`;
-    child.replaceWith(words);
-  }
+/** What a browser's translation does: each text is taken out, and a <font> with other words is put where it stood, or beside it first. */
+async function translate(root: Node, beside = false): Promise<void> {
+  const swap = (parent: Node): void => {
+    for (const child of [...parent.childNodes]) {
+      if (!(child instanceof Text)) { swap(child); continue; }
+      const tag: string = "font";
+      const words = document.createElement(tag);
+      words.textContent = `(${child.data})`;
+      if (beside) { child.after(words); child.remove(); } else child.replaceWith(words);
+    }
+  };
+  swap(root);
+  await seen();
 }
 
-/** A line with a word that comes and goes, and one that is put in front of a text. */
-function Status({ sending, late }: { readonly sending: boolean; readonly late: boolean }): ReactNode {
-  return <p data-testid="status">{late && <b>Late.</b>}{sending ? "Sending" : null} your enquiry</p>;
+/** A page hears of its own changes once the script that made them has ended. */
+async function seen(): Promise<void> {
+  await Promise.resolve();
+}
+
+interface Line { readonly sending: boolean; readonly late: boolean; readonly guests: number }
+const FIRST: Line = { sending: true, late: false, guests: 80 };
+
+/** A line with a word that comes and goes, one that is put in front of a text, and a number that changes. */
+function Status({ sending, late, guests }: Line): ReactNode {
+  return <p data-testid="status">{late && <b>Late.</b>}{sending ? "Sending" : null} your enquiry for {guests} guests</p>;
 }
 
 const own: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(Node.prototype);
@@ -29,18 +41,43 @@ afterEach(() => {
 // That such a page is lost without this, recovery screen and all, only a real browser shows: e2e/day-board.spec.ts.
 describe("a page the browser has translated", () => {
   it.each([
-    ["takes a word away", { sending: false, late: false }],
-    ["puts something in front of a word", { sending: true, late: true }],
-  ])("stays in use when React %s", (_what, next) => {
+    ["takes a word away", { ...FIRST, sending: false }, "( your enquiry for )(80)( guests)"],
+    ["puts something in front of a word", { ...FIRST, late: true }, "Late.(Sending)( your enquiry for )(80)( guests)"],
+    ["changes a number", { ...FIRST, guests: 95 }, "(Sending)( your enquiry for )95( guests)"],
+  ])("says what it now says when React %s", async (_what, next, line) => {
     keepGoingWhenTranslated();
-    const view = render(<Status sending late={false} />);
-    translate(screen.getByTestId("status"));
+    const view = render(<Status {...FIRST} />);
+    await translate(screen.getByTestId("status"));
     view.rerender(<Status {...next} />);
-    const line = screen.getByTestId("status").textContent ?? "";
-    expect(line).toContain("( your enquiry)");
-    expect(line.includes("Late.")).toBe(next.late);
+    await seen();
+    expect(screen.getByTestId("status").textContent).toBe(line);
     cleanup();
     expect(screen.queryByTestId("status")).toBeNull();
+  });
+
+  it("knows a text's own words from its neighbour's when they are put beside it first", async () => {
+    keepGoingWhenTranslated();
+    const view = render(<Status {...FIRST} />);
+    const line = screen.getByTestId("status");
+    await translate(line, true);
+    view.rerender(<Status {...FIRST} sending={false} guests={95} />);
+    await seen();
+    expect(line.textContent).toBe("( your enquiry for )95( guests)");
+  });
+
+  it("translates a changed number again, and changes it again", async () => {
+    keepGoingWhenTranslated();
+    const view = render(<Status {...FIRST} />);
+    const line = screen.getByTestId("status");
+    await translate(line);
+    view.rerender(<Status {...FIRST} guests={95} />);
+    await seen();
+    await translate(line);
+    expect(line.textContent).toContain("(95)");
+    view.rerender(<Status {...FIRST} guests={110} />);
+    await seen();
+    expect(line.textContent).toContain("110");
+    expect(line.textContent).not.toMatch(/80|95/u);
   });
 
   it("changes nothing in a page nobody translated", () => {
