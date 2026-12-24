@@ -406,6 +406,26 @@ describe("HallkeeperWorkspace other rooms", () => {
     ]);
   });
 
+  it.each([
+    ["trades-hall-glasgow", 2],
+    ["another-hall", 0],
+  ])("draws the pictures of Trades Hall's rooms for that venue alone: %s", (venueSlug, pictures) => {
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "ready", error: null, retry: vi.fn(), context: {
+      configId: CONFIG_ID,
+      venue: { id: VENUE_ID, slug: venueSlug, name: "Test venue" },
+      room: { id: ROOM_ID, slug: "grand-hall", name: "Grand Hall" },
+      graph: null, board: null, unavailableLayoutCount: 0, opsError: null,
+      layouts: [
+        { configurationId: CONFIG_ID, name: "Trust dinner", spaceId: ROOM_ID, spaceName: "Grand Hall", spaceSlug: "grand-hall" },
+        { configurationId: "00000000-0000-4000-8000-000000000009", name: "Drinks reception", spaceId: "00000000-0000-4000-8000-00000000000a", spaceName: "Saloon", spaceSlug: "saloon" },
+      ],
+    } });
+    const { container } = mount();
+    const posters = Array.from(container.querySelectorAll("img")).filter((image) => /grand-hall|saloon/u.test(`${image.getAttribute("src") ?? ""} ${image.getAttribute("srcset") ?? ""}`));
+    expect(posters).toHaveLength(pictures);
+    expect(screen.getAllByRole("link", { name: /Saloon/u }).length).toBeGreaterThan(0);
+  });
+
   it("offers no switcher when the event has no other room", () => {
     const { container } = mount();
     expect(container.querySelector("details.hkf-room-switch")).toBeNull();

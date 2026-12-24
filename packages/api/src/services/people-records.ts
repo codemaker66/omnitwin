@@ -170,7 +170,7 @@ export async function insertPerson(tx: PeopleTx, input: NewPerson): Promise<stri
   if (row === undefined) throw new Error("The person insert returned no row");
   const person = { id: row.id, venueId: input.venueId };
   for (const point of input.contactPoints) {
-    await upsertContactPoint(tx, person, point);
+    await writeContactPoint(tx, person, point);
   }
   await refreshContactMirror(tx, row.id);
   return row.id;
@@ -231,9 +231,9 @@ async function promotePoint(tx: PeopleTx, person: { id: string; venueId: string 
  * person already holds, however it was typed, answers with that point
  * (`created: false`), made primary first when asked. A new point is primary
  * when asked or when the person has no primary of that kind yet. The mirrors
- * follow.
+ * are the caller's to bring up, once, after the last point it writes.
  */
-export async function upsertContactPoint(
+async function writeContactPoint(
   tx: PeopleTx,
   person: { id: string; venueId: string },
   input: ContactPointInput,
@@ -268,8 +268,18 @@ export async function upsertContactPoint(
     ? input.isPrimary || !(await holdsPrimary(tx, person, input.kind))
     : input.isPrimary && !held.isPrimary;
   if (promote) await promotePoint(tx, person, input.kind, held.id);
-  await refreshContactMirror(tx, person.id);
   return { pointId: held.id, created };
+}
+
+/** writeContactPoint for one point on its own; the mirrors follow. */
+export async function upsertContactPoint(
+  tx: PeopleTx,
+  person: { id: string; venueId: string },
+  input: ContactPointInput,
+): Promise<{ pointId: string; created: boolean }> {
+  const written = await writeContactPoint(tx, person, input);
+  await refreshContactMirror(tx, person.id);
+  return written;
 }
 
 /** Removes one of this person's points; false when the point is not theirs. */
@@ -294,8 +304,8 @@ export async function setPersonMemberships(
   person: { id: string; venueId: string },
   input: SetMemberships,
 ): Promise<"ok" | "organisation_not_found"> {
-  // One entry per organisation, its id as the database writes it (the schema
-  // refuses repeats, but not one id typed in two cases).
+  // One entry per organisation, its id as the database writes it. The route's
+  // schema refuses repeats, in capitals or not; a caller without it is held here.
   const wanted = [...new Map(input.memberships.map((membership) => {
     const organisationId = membership.organisationId.toLowerCase();
     return [organisationId, { ...membership, organisationId }] as const;

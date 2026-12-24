@@ -81,6 +81,13 @@ describe("alerts on this device", () => {
     expect(await readPushAlertsState(browser)).toBe("on");
   });
 
+  it("tells a question that was put away from one that was refused", async () => {
+    const putAway = fakeBrowser({ askAnswer: "default" });
+    expect(await subscribeThisDevice(VENUE, "phone", putAway.browser)).toBe("not-chosen");
+    expect(putAway.subscribe).not.toHaveBeenCalled();
+    expect(await subscribeThisDevice(VENUE, "phone", fakeBrowser({ askAnswer: "denied" }).browser)).toBe("denied");
+  });
+
   it("signing out forgets the device on both sides, and never holds the sign-out up for long", async () => {
     const unsubscribe = vi.fn().mockResolvedValue(true);
     await forgetPushAlertsOnSignOut(fakeBrowser({ existing: subscriptionFixture(unsubscribe) }).browser);

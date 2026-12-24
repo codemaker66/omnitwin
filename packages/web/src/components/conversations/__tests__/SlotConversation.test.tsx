@@ -1,11 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Message, Thread, VenueRequest } from "@omnitwin/types";
+import type { Message, MessageReceipt, Thread, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { forgetUnsentWords } from "../../../lib/unsent-words.js";
-import { SlotConversation, receiptLine } from "../SlotConversation.js";
+import { RECEIPTS_READ_EVERY_MS, SlotConversation, receiptLine } from "../SlotConversation.js";
 
 // ---------------------------------------------------------------------------
 // The slot's conversation (goal 19 S4). What it promises the person holding
@@ -759,6 +759,135 @@ describe("receipts", () => {
     fireEvent.click(within(items[1] as HTMLElement).getByRole("button", { name: "Noted" }));
     await waitFor(() => { expect(mocks.markReceipt).toHaveBeenCalledWith(theirs.id, { mark: "acknowledged" }); });
     expect(within(items[1] as HTMLElement).queryByRole("button", { name: "Noted" })).toBeNull();
+  });
+
+  describe("while a message of your own is among the last", () => {
+    const OWN = "00000000-0000-4000-8000-00000000e013";
+    const receipt: MessageReceipt = { messageId: OWN, recipientUserId: FIONA, recipientName: "Fiona", deliveredAt: "2026-10-10T13:01:00.000Z", readAt: null, acknowledgedAt: null };
+    const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+    const before = message({ id: "00000000-0000-4000-8000-00000000e012", threadId: FLOOR_THREAD, cursor: 4, authorUserId: FIONA, authorName: "Fiona", authorRole: "staff", body: "Doors at six." });
+    const own = (stamps: Partial<MessageReceipt>): Message => message({
+      id: OWN, threadId: FLOOR_THREAD, cursor: 5, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body: "Chairs are out.",
+      receipts: [{ ...receipt, ...stamps }],
+    });
+    const settle = async (): Promise<void> => { await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); }); };
+    const pass = async (): Promise<void> => { act(() => { vi.advanceTimersByTime(RECEIPTS_READ_EVERY_MS); }); await settle(); };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      mocks.threads.mockResolvedValue([floor]);
+      mocks.messages.mockResolvedValue(page(floor, [before, own({})]));
+    });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    it("follows what its reader does, reads from that message on, says nothing new, and hears the next colleague once the first has noted it", async () => {
+      renderSlot();
+      await settle();
+      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
+      const opened = mocks.messages.mock.calls.length;
+
+      mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z" })]));
+      await pass();
+      expect(mocks.messages.mock.calls.slice(opened)).toEqual([[FLOOR_THREAD, expect.objectContaining({ after: 4 })]]);
+      expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      expect(screen.getByRole("status").textContent).toBe("");
+
+      mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" })]));
+      await pass();
+      expect(screen.getByText("Noted by Fiona")).toBeTruthy();
+
+      // Callum opens the slot only now: until then there was nobody else to wait for.
+      const stamps = { readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" };
+      mocks.messages.mockResolvedValue(page(floor, [{ ...own({}), receipts: [
+        { ...receipt, ...stamps },
+        { ...receipt, ...stamps, recipientUserId: "00000000-0000-4000-8000-0000000000ca", recipientName: "Callum" },
+      ] }]));
+      await pass();
+      expect(screen.getByText("Noted by Fiona, Callum")).toBeTruthy();
+    });
+
+    it("asks about a message that nobody has opened yet, as the server answers a send, and asks nothing while no message is yours", async () => {
+      const unopened: Message = { ...own({}), receipts: [] };
+      mocks.messages.mockResolvedValue(page(floor, [before]));
+      mocks.sendMessage.mockResolvedValue(unopened);
+      renderSlot();
+      await settle();
+      const opened = mocks.messages.mock.calls.length;
+      await pass();
+      expect(mocks.messages).toHaveBeenCalledTimes(opened);
+
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Chairs are out." } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await settle();
+      expect(within(screen.getByRole("list", { name: "Messages" })).getByText("Chairs are out.")).toBeTruthy();
+      mocks.messages.mockResolvedValue(page(floor, [unopened]));
+      await pass();
+      expect(screen.queryByText(/Delivered to|Seen by|Noted by/u)).toBeNull();
+
+      mocks.messages.mockResolvedValue(page(floor, [own({})]));
+      await pass();
+      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
+    });
+
+    it("passes over no message a colleague saved just before yours", async () => {
+      mocks.messages.mockResolvedValue(page(floor, [before]));
+      // Elaine's note is the sixth: Fiona's fifth has not reached this screen.
+      const sixth = { ...own({}), cursor: 6 };
+      mocks.sendMessage.mockResolvedValue({ ...sixth, receipts: [] });
+      renderSlot();
+      await settle();
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Chairs are out." } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await settle();
+      const fifth = message({ id: "00000000-0000-4000-8000-00000000e014", threadId: FLOOR_THREAD, cursor: 5, authorUserId: FIONA, authorName: "Fiona", authorRole: "staff", body: "Lift is back." });
+      mocks.messages.mockImplementation((_threadId: string, { after }: { after: number }) => Promise.resolve(page(floor, [fifth, sixth].filter((row) => row.cursor > after))));
+      await pass();
+      expect(screen.getByText("Lift is back.")).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toBe("New message from Fiona");
+    });
+
+    it("asks again beside a read that is never answered, and never takes back who has seen a message when the older answer comes last", async () => {
+      renderSlot();
+      await settle();
+      let answerLate: (value: ReturnType<typeof page>) => void = () => undefined;
+      mocks.messages.mockReturnValueOnce(new Promise<ReturnType<typeof page>>((done) => { answerLate = done; }));
+      mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z" })]));
+      await pass();
+      const asked = mocks.messages.mock.calls.length;
+      await pass();
+      await pass();
+      await pass();
+      expect(mocks.messages).toHaveBeenCalledTimes(asked);
+      await pass();
+      expect(mocks.messages).toHaveBeenCalledTimes(asked + 1);
+      expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
+
+      answerLate(page(floor, [own({})]));
+      await settle();
+      expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
+    });
+
+    it("keeps what it last read when later reads fail, says that it may be behind once two in a row have, and asks nothing while the page is out of sight", async () => {
+      renderSlot();
+      await settle();
+      mocks.messages.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      await pass();
+      // One read lost on a hall's Wi-Fi: nothing comes and goes above the box somebody may be typing in.
+      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await pass();
+      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
+      expect(screen.getByRole("alert").textContent).toBe("This conversation could not be read just now, so what is here may be out of date.");
+      mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z" })]));
+      await pass();
+      expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      const asked = mocks.messages.mock.calls.length;
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await pass();
+      expect(mocks.messages).toHaveBeenCalledTimes(asked);
+    });
   });
 
   it("words a receipt by its strongest fact", () => {

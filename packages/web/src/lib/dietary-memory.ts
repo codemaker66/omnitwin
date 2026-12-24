@@ -91,10 +91,28 @@ export function memoryChoiceChanged(memory: DietaryMemoryState, note: string): b
   return note.trim().length > 0 && memory.ticked !== memory.initiallyTicked;
 }
 
-const LONG_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
+/** The clock a venue is given when none is set, as the API stores it: used
+ *  where an answer does not say the venue's own. */
+const HOUSE_TIME_ZONE = "Europe/London";
+const longDates = new Map<string, Intl.DateTimeFormat>();
 
-/** "17 October 2026". */
-export function longDate(iso: string): string {
+function longDateIn(timeZone: string): Intl.DateTimeFormat {
+  const known = longDates.get(timeZone);
+  if (known !== undefined) return known;
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone });
+  } catch {
+    // A zone this browser does not know.
+    format = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: HOUSE_TIME_ZONE });
+  }
+  longDates.set(timeZone, format);
+  return format;
+}
+
+/** "17 October 2026", by the venue's clock and never the device's: half past
+ *  midnight in Glasgow is still the day before on a phone further west. */
+export function longDate(iso: string, venueTimeZone: string = HOUSE_TIME_ZONE): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : LONG_DATE.format(date);
+  return Number.isNaN(date.getTime()) ? "" : longDateIn(venueTimeZone).format(date);
 }
