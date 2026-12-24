@@ -170,8 +170,9 @@ Steps 1–6 are built on `claude/t635-enquiry-day`. Where the build settled what
   there covers its hours;
   a phase of no length uses nothing; the night before's phase ending by 06:00 leaves the room free from
   then.
-- **A hold behind a confirmed booking** (the Diary leaves it out of the day's lines) still leads:
-  "2nd option for this enquiry, behind Confirmed, …".
+- **A hold behind a confirmed booking** still leads: "2nd option for this enquiry, behind Confirmed, …". It is behind
+  one that has any of its time. The day's lines leave a hold out when confirmed bookings have all of its time, and
+  list it beside one that has part (T-1031). Another booking of the enquiry's own with nothing ahead of it leads first.
 - **Either read failing** (the day or the enquiry's own bookings) is a failure; only 401 and 403 hide
   the Diary. An undated enquiry's failure reads "The Diary could not be read."
 - **Approve's consequence** names the room and date as the email does: "…to say the enquiry for the
