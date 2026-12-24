@@ -765,6 +765,8 @@ describe("a name whose answer came after the proposal was left, or changed elsew
     expect(await screen.findByRole("heading", { level: 2, name: "Harvest gala" })).toBeDefined();
     expect(panel.getByTestId<HTMLInputElement>("rename-input").value).toBe("Spring gala");
     view.unmount();
+    // Another day, with nothing typed before.
+    forgetProposalMemory();
     existing = [proposal({ currentVersion: 1 })];
     mocks.updateProposalTitle.mockImplementationOnce(() => { change("p1", { status: "sent", sentVersion: 1, linkOpen: true }); return Promise.reject(lost()); });
     render(<ProposalsDesk />);
@@ -772,6 +774,139 @@ describe("a name whose answer came after the proposal was left, or changed elsew
     await rename(again, "Spring gala");
     expect(words(await again.findByTestId("rename-error"))).toBe(said);
     expect(await chip(again, "With the client")).toBeDefined();
+    expect(within(await again.findByTestId("name-left")).getByText("Spring gala")).toBeDefined();
+  });
+});
+
+describe("how they told you, and a new name, while they are typed", () => {
+  const both = (first: Row): void => { existing = [first, proposal({ id: "p2", title: "Winter dinner" })]; };
+  const NOTE = "Rang on Friday morning.";
+  const typeNote = async (panel: Panel): Promise<void> => {
+    fireEvent.click(panel.getByTestId("answer-open"));
+    fireEvent.change(await panel.findByTestId("answer-note"), { target: { value: NOTE } });
+  };
+  const typeName = async (panel: Panel): Promise<void> => {
+    fireEvent.click(panel.getByTestId("rename-open"));
+    fireEvent.change(await panel.findByTestId("rename-input"), { target: { value: "Spring gala" } });
+  };
+  const noteIn = (panel: Panel): string => panel.getByTestId<HTMLTextAreaElement>("answer-note").value;
+  const nameIn = (panel: Panel): string => panel.getByTestId<HTMLInputElement>("rename-input").value;
+
+  it("keeps the note whatever is pressed or opened meanwhile, and records it once the answer is given", async () => {
+    both(sent());
+    mocks.transitionProposal.mockImplementation(() => Promise.resolve(change("p1", { status: "declined" })));
+    const view = render(<ProposalsDesk />);
+    const panel = await open();
+    await typeNote(panel);
+    // Another question takes the form's place, and Not yet puts it away.
+    fireEvent.click(panel.getByTestId("withdraw-button"));
+    expect(panel.queryByTestId("answer-form")).toBeNull();
+    fireEvent.click(panel.getByTestId("answer-open"));
+    expect(noteIn(panel)).toBe(NOTE);
+    fireEvent.click(panel.getByRole("button", { name: "Not yet" }));
+    await open("p2", "Winter dinner");
+    // Back on the proposal the question is there with it, and the focus is not taken into it.
+    expect(noteIn(await open())).toBe(NOTE);
+    view.unmount();
+    render(<ProposalsDesk />);
+    const again = await open();
+    expect(noteIn(again)).toBe(NOTE);
+    fireEvent.click(again.getByLabelText("They decline it"));
+    fireEvent.click(again.getByTestId("answer-save"));
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "declined", NOTE, 2); });
+    expect(await chip(again, "Declined")).toBeDefined();
+    expect(again.queryByTestId("note-left")).toBeNull();
+  });
+
+  it("keeps the note after a refusal was read and the proposal left", async () => {
+    both(sent());
+    mocks.transitionProposal.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await typeNote(panel);
+    fireEvent.click(panel.getByLabelText("They accept it"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+    await panel.findByRole("alert");
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(back.queryByRole("alert")).toBeNull();
+    expect(noteIn(back)).toBe(NOTE);
+  });
+
+  it("leaves the note in sight to copy once the client has answered themselves, until it is cleared", async () => {
+    both(sent());
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await typeNote(panel);
+    change("p1", { status: "accepted" });
+    comeBack();
+    const left = await panel.findByTestId("note-left");
+    expect(within(left).getByText(NOTE)).toBeDefined();
+    expect(words(left)).toContain("The proposal is no longer with the client, so an answer cannot be recorded now.");
+    expect(panel.queryByTestId("answer-form")).toBeNull();
+    await open("p2", "Winter dinner");
+    const back = await open();
+    fireEvent.click(within(back.getByTestId("note-left")).getByRole("button", { name: "Clear this copy" }));
+    expect(back.queryByTestId("note-left")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" }));
+    await open("p2", "Winter dinner");
+    expect((await open()).queryByTestId("note-left")).toBeNull();
+  });
+
+  it("keeps a new name when another proposal is opened or the desk is left, until it is let go of", async () => {
+    both(proposal());
+    const view = render(<ProposalsDesk />);
+    await typeName(await open());
+    await open("p2", "Winter dinner");
+    expect(nameIn(await open())).toBe("Spring gala");
+    view.unmount();
+    render(<ProposalsDesk />);
+    const again = await open();
+    expect(nameIn(again)).toBe("Spring gala");
+    fireEvent.click(again.getByRole("button", { name: "Keep it as it is" }));
+    await open("p2", "Winter dinner");
+    expect((await open()).queryByTestId("rename-form")).toBeNull();
+  });
+
+  it("leaves a new name in sight to copy once a colleague has sent the proposal, until it is cleared", async () => {
+    both(proposal({ currentVersion: 1 }));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await typeName(panel);
+    change("p1", { status: "sent", sentVersion: 1, linkOpen: true });
+    comeBack();
+    const left = await panel.findByTestId("name-left");
+    expect(within(left).getByText("Spring gala")).toBeDefined();
+    expect(panel.queryByTestId("rename-form")).toBeNull();
+    fireEvent.click(within(left).getByRole("button", { name: "Clear this copy" }));
+    expect(panel.queryByTestId("name-left")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" }));
+    await open("p2", "Winter dinner");
+    expect((await open()).queryByTestId("name-left")).toBeNull();
+  });
+
+  it("forgets them once recorded or saved, though the desk was left before the answer came", async () => {
+    both(sent());
+    const answered = deferred<Row>();
+    mocks.transitionProposal.mockReturnValue(answered.promise);
+    const view = render(<ProposalsDesk />);
+    const panel = await open();
+    await typeNote(panel);
+    fireEvent.click(panel.getByLabelText("They want changes"));
+    fireEvent.click(panel.getByTestId("answer-save"));
+    view.unmount();
+    await act(async () => { answered.resolve(change("p1", { status: "changes_requested" })); await answered.promise; });
+    const second = render(<ProposalsDesk />);
+    const again = await open();
+    expect(again.queryByTestId("note-left")).toBeNull();
+    const named = deferred<Row>();
+    mocks.updateProposalTitle.mockReturnValue(named.promise);
+    await typeName(again);
+    fireEvent.click(again.getByTestId("rename-save"));
+    second.unmount();
+    await act(async () => { named.resolve(change("p1", { title: "Spring gala" })); await named.promise; });
+    render(<ProposalsDesk />);
+    expect((await open("p1", "Spring gala")).queryByTestId("rename-form")).toBeNull();
   });
 });
 

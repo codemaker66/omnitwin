@@ -4,7 +4,7 @@ import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import {
   forgetProposalMemory, forgetWords, markStep, proposalsWithWords, recallDraft, recallFailures, recallKept, recallLinks, recallReply, recallSteps, recallTerms, rememberDraft,
   rememberFailure, rememberLink, rememberReply,
-  rememberTerms, subscribeKept, updateKept,
+  rememberTerms, subscribeKept, typedMemory, updateKept,
 } from "../proposal-memory.js";
 
 // ---------------------------------------------------------------------------
@@ -49,7 +49,7 @@ describe("a step on its way, and what did not go through", () => {
   });
 
   it("holds no reload, and what did not go through is forgotten at sign-out", () => {
-    rememberFailure("u1", "p1", { where: "title", message: "The name did not change.", typed: "Spring gala" });
+    rememberFailure("u1", "p1", { where: "title", message: "The name did not change." });
     rememberFailure("u2", "p1", { where: "step", message: "That did not go through." });
     expect(reloadHeld()).toBe(false);
     forgetWords("u1");
@@ -161,6 +161,44 @@ describe("a reply not yet posted, and contract terms not yet saved", () => {
     rememberTerms("u1", "p1", { start: 1, words: "1. Deposit 30%." });
     expect(reloadHeld()).toBe(true);
     rememberTerms("u1", "p1", null);
+    expect(reloadHeld()).toBe(false);
+  });
+});
+
+describe.each(["answer-note", "name"] as const)("what is typed in a field of its own (%s)", (field) => {
+  it("is each person's and each proposal's own, told to any desk, until it is saved", () => {
+    const told = vi.fn();
+    const typed = typedMemory(field, "u1", "p1");
+    const stop = typed.subscribe(told);
+    typed.remember("Rang on Friday.");
+    typed.remember("Rang on Friday.");
+    expect(told).toHaveBeenCalledOnce();
+    expect(typedMemory(field, "u1", "p1").recall()).toBe("Rang on Friday.");
+    for (const other of [typedMemory(field, "u2", "p1"), typedMemory(field, "u1", "p2"), typedMemory(field === "name" ? "answer-note" : "name", "u1", "p1")]) {
+      expect(other.recall()).toBe("");
+    }
+    // Others typed there since are not what was saved.
+    typed.saved("Rang on Thursday.");
+    expect(typed.recall()).toBe("Rang on Friday.");
+    typed.saved("Rang on Friday.");
+    expect(typed.recall()).toBe("");
+    stop();
+  });
+
+  it("holds a reload and counts its proposal, though not for spaces alone, and goes at its writer's sign-out", () => {
+    useAuthStore.getState().setUser(person);
+    typedMemory(field, "u1", "p1").remember("   ");
+    expect(reloadHeld()).toBe(false);
+    expect(proposalsWithWords("u1")).toBe(0);
+    typedMemory(field, "u1", "p1").remember("Rang on Friday.");
+    typedMemory(field, "u2", "p1").remember("By letter.");
+    expect(reloadHeld()).toBe(true);
+    expect(proposalsWithWords("u1")).toBe(1);
+    forgetWords("u1");
+    expect(typedMemory(field, "u1", "p1").recall()).toBe("");
+    expect(typedMemory(field, "u2", "p1").recall()).toBe("By letter.");
+    expect(reloadHeld()).toBe(true);
+    forgetWords("u2");
     expect(reloadHeld()).toBe(false);
   });
 });

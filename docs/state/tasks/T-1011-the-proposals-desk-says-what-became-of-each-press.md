@@ -1,4 +1,4 @@
-# T-1011: the Proposals desk says what happened, and loses nothing unsaid
+# T-1011: the Proposals desk says what became of each press, and records a client's answer
 
 - Status: In review.
 - Impact: 4. Effort: three days. Dependencies: T-1010 (it stands on that change).
@@ -31,6 +31,9 @@
   by a notice that stays until it is put away anywhere else in the dashboard.
 - A proposal, or the whole desk, left and opened again while a step is on its way shows the step as it stands, offers no
   second press, and still holds the name or the answer that was typed if it is then refused.
+- How the client told the venue, and a new name for the proposal, stay as typed whatever is pressed or opened meanwhile,
+  until they are recorded or saved, or let go of. The browser asks before a reload, and Sign Out asks first. Once the
+  proposal has moved on, so that neither can be used, they stay in sight to copy until they are cleared.
 - An answer is about one version. When another has gone to the client since, the note stays and the answer is asked again.
 - Work on one proposal no longer shows on the next one opened.
 
@@ -59,3 +62,5 @@
 
 - The quote says nothing of VAT. What it should say is the venue's to decide.
 - A quote's quantity is a whole number in the database. Part hours as a quantity of their own need a migration.
+- The name typed for a proposal not yet started, a deposit's amount and a template's name go when their form is left, with
+  nothing said.

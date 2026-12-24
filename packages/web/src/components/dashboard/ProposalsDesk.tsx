@@ -27,7 +27,7 @@ import {
 } from "./proposals/ProposalPanel.js";
 import {
   markReplySending, markStep, openOnDesk, recallDraft, recallEndedAway, recallFailures, recallKept, recallLinks, recallReply, recallSteps, rememberDraft, rememberFailure,
-  rememberLink, rememberReply, replyPosted, replySending, showsOnDesk, stepEndedAway, subscribeKept, updateKept,
+  rememberLink, rememberReply, replyPosted, replySending, showsOnDesk, stepEndedAway, subscribeKept, typedMemory, updateKept,
   type KeptCopies,
 } from "./proposals/proposal-memory.js";
 import { quoteName, readQuoteLines, type QuoteLineRead } from "./proposals/quote-lines.js";
@@ -408,6 +408,10 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     markSending: (sending) => { markReplySending(person, openId, sending); },
   }, [person, openId]);
 
+  // How the client gave their answer, and a new name, while they are typed.
+  const noteMemory = useMemo(() => typedMemory("answer-note", person, openId ?? ""), [person, openId]);
+  const nameMemory = useMemo(() => typedMemory("name", person, openId ?? ""), [person, openId]);
+
   /** Reads the list from its start; `keep` rows keeps as many as are shown.
    *  A read started later wins, and drops a next page still on its way. */
   const readList = useCallback((keep = PAGE): void => {
@@ -672,18 +676,17 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   };
 
   /** `composer` names the composer a version's failure belongs to, `unsigned`
-   *  the contract version a press to archive without it named, and `typed` the
-   *  name a rename sent, or `given` the answer recorded, there again should
-   *  the proposal have been left. */
+   *  the contract version a press to archive without it named, and `given` the
+   *  answer recorded, there again should the proposal have been left. */
   const attempt = async (where: ProposalFailure["where"], work: ProposalPending["work"], action: (id: string) => Promise<string | null>,
-    about: { readonly composer?: number; readonly unsigned?: string; readonly typed?: string; readonly given?: GivenAnswer } = {}): Promise<boolean> => {
+    about: { readonly composer?: number; readonly unsigned?: string; readonly given?: GivenAnswer } = {}): Promise<boolean> => {
     if (proposal === null || working !== null || recallSteps(person)[proposal.id] !== undefined) return false;
     const { id, title } = proposal;
     const { composer } = about;
-    const typed = { ...(about.typed === undefined ? {} : { typed: about.typed }), ...(about.given === undefined ? {} : { given: about.given }) };
+    const given = about.given === undefined ? {} : { given: about.given };
     const own = where === "version" || where === "reply";
     if (own) setWorkingOn((current) => ({ ...current, [id]: { work } }));
-    else markStep(person, id, { work, ...typed });
+    else markStep(person, id, { work, ...given });
     setFailure(id, null);
     stepClosedRef.current = null;
     try {
@@ -706,7 +709,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
         where,
         message: here !== null ? here.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
         ...(composer === undefined ? {} : { composer }), moved,
-        ...typed,
+        ...given,
         ...(due === null ? {} : { due }),
         ...(unsigned === null ? {} : { unsignedVersion: unsigned.id, unsignedNumber: unsigned.version }),
         ...(preparedSince === null ? {} : { preparedSince }),
@@ -837,8 +840,9 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     const version = proposal.sentVersion ?? proposal.currentVersion;
     const words = note.trim();
     const moved = await settled(id, answer, () => transitionProposal(id, answer, words === "" ? undefined : words, version));
+    noteMemory.saved(note);
     return madeMove(id, moved, answer);
-  }, proposal === null ? {} : { given: { answer, note, version: proposal.sentVersion ?? proposal.currentVersion } });
+  }, proposal === null ? {} : { given: { answer, version: proposal.sentVersion ?? proposal.currentVersion } });
 
   // Its name, while it is in hand: the desk's, and the client's page from the
   // next version saved.
@@ -857,11 +861,12 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (now.title !== named || now.status !== status) throw new RefusedHere(TITLE_ELSEWHERE, "moved");
       throw new RefusedHere(TITLE_ABSENT, "absent");
     });
+    nameMemory.saved(name);
     applyProposal({ id, title: renamed.title, updatedAt: renamed.updatedAt });
     readAgain(id);
     readList(Math.max(PAGE, rows.length));
     return "The name is changed.";
-  }, { typed: name });
+  });
 
   // The second step after a refusal for the signature alone: the API archives
   // it only while the version named is still the one unsigned and no money is
@@ -1136,6 +1141,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     },
     memory,
     replyMemory,
+    noteMemory,
+    nameMemory,
     keptNote,
     history,
     comments,

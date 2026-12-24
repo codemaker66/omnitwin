@@ -6,7 +6,7 @@ import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, oc
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
-import type { WrittenDraft } from "./proposal-memory.js";
+import type { TypedMemory, WrittenDraft } from "./proposal-memory.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { buildProposalCapacityGuidance, CAPACITY_STYLE_LABELS, roomFloorAreaM2 } from "../../../lib/proposal-capacity-note.js";
 import { GENERIC_ESTIMATE_LABEL, publishedCapacityFor, publishedCapacityNote, publishedFormatForStyle } from "../../../lib/planner-truth.js";
@@ -59,19 +59,17 @@ export interface PanelNavigation {
 /** What the panel is doing, so only that control waits. */
 export type ProposalWork = "link" | "withdraw" | "archive" | "archive-unsigned" | "answer" | "title" | "version" | "reply" | "layout" | null;
 
-/** The client's answer as the booker gave it, with how they were told, for
- *  the version it was about. */
+/** The client's answer as the booker gave it, for the version it was about.
+ *  How they were told is kept as it is typed (proposal-memory.ts). */
 export interface GivenAnswer {
   readonly answer: ClientAnswer;
-  readonly note: string;
   readonly version: number;
 }
 
-/** Work on its way, and what was typed for it: a proposal left and opened
+/** Work on its way, and the answer given for it: a proposal left and opened
  *  again meanwhile shows its form as it stands. */
 export interface ProposalPending {
   readonly work: NonNullable<ProposalWork>;
-  readonly typed?: string;
   readonly given?: GivenAnswer;
 }
 
@@ -88,10 +86,8 @@ export interface ProposalFailure {
   /** That version's number when it was prepared since the second step was
    *  offered: said before the step is offered again. */
   readonly preparedSince?: number;
-  /** For a name: what was typed, so it is still there if the proposal was
-   *  left before the answer and opened again. */
-  readonly typed?: string;
-  /** For the client's answer: what was given, kept the same way. */
+  /** For the client's answer: what was given, so it is still there if the
+   *  proposal was left before it was recorded and opened again. */
   readonly given?: GivenAnswer;
   /** For a version: the composer whose save failed. */
   readonly composer?: number;
@@ -148,6 +144,9 @@ export interface ProposalPanelProps {
   readonly onRetryCheck: () => void;
   readonly memory: DraftMemory | null;
   readonly replyMemory: ReplyMemory | null;
+  /** How the client gave their answer, and a new name, as they are typed. */
+  readonly noteMemory: TypedMemory;
+  readonly nameMemory: TypedMemory;
   /** Said when words are kept to copy, apart from what a step says. */
   readonly keptNote: Said | null;
   readonly history: PartRead<readonly ProposalHistoryEntry[]>;
@@ -506,16 +505,17 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
 /** Rename, while the proposal is in hand. A version keeps the name it was
  *  saved under, which is the one its client reads, so the form says when the
  *  new one reaches them. */
-function Rename({ proposal, working, pending, failure, onRename, templateWork, children }: ProposalPanelProps & {
+function Rename({ proposal, headingRef, working, failure, nameMemory, onRename, templateWork, children }: ProposalPanelProps & {
   readonly templateWork: boolean;
   readonly children: ReactNode;
 }): ReactElement | null {
   const formId = useId();
   const hintId = useId();
-  // A name still being saved, or one that did not change, while the proposal
-  // was left is there as typed when it is opened again.
-  const [name, setName] = useState<string | null>(() => working === "title" ? pending?.typed ?? null
-    : failure?.where === "title" ? failure.typed ?? null : null);
+  // A name typed and not yet saved is there as typed when the proposal is
+  // opened again, until it is saved or let go of.
+  const [name, setName] = useState<string | null>(() => nameMemory.recall() === "" ? null : nameMemory.recall());
+  const unsaved = name !== null && name.trim() !== "" && name.trim() !== proposal.title ? name : "";
+  useEffect(() => { nameMemory.remember(unsaved); }, [nameMemory, unsaved]);
   // The form was opened again over a save pressed before the proposal was
   // left: nothing here waits on that press, so the form goes once it is made.
   const resumedRef = useRef(name !== null && working === "title");
@@ -537,7 +537,8 @@ function Rename({ proposal, working, pending, failure, onRename, templateWork, c
     pressedRef.current = false;
   }, [open]);
   const failed = failure?.where === "title" && failure !== letGo ? failure.message : null;
-  if (!can && children === false && failed === null) return null;
+  const left = !can && working !== "title" ? unsaved : "";
+  if (!can && children === false && failed === null && left === "") return null;
   const busy = working !== null || templateWork;
   const typed = name ?? "";
   const close = (): void => {
@@ -594,7 +595,30 @@ function Rename({ proposal, working, pending, failure, onRename, templateWork, c
         </form>
       )}
       {failed !== null && <p className="enq-confirm__error" role="alert" data-testid="rename-error">{failed}</p>}
+      {left !== "" && (
+        <WordsLeft testId="name-left" said="The new name you typed is kept here to copy. The proposal has moved on, so its name cannot be changed now."
+          words={left} onClear={() => { setName(null); headingRef.current?.focus(); }} />
+      )}
     </>
+  );
+}
+
+/** Words typed for something the proposal, moved on since, no longer offers:
+ *  in sight to copy until they are cleared. */
+function WordsLeft({ said, words, testId, onClear }: {
+  readonly said: string;
+  readonly words: string;
+  readonly testId: string;
+  readonly onClear: () => void;
+}): ReactElement {
+  return (
+    <div className="pr-left" data-testid={testId}>
+      <p className="enq-next__hint">{said}</p>
+      <p className="pr-kept">{words}</p>
+      <div className="enq-actions">
+        <button type="button" className="enq-quiet" onClick={onClear}>Clear this copy</button>
+      </div>
+    </div>
   );
 }
 
@@ -603,7 +627,8 @@ function Rename({ proposal, working, pending, failure, onRename, templateWork, c
 // ---------------------------------------------------------------------------
 
 function NextStep({
-  proposal, headingRef, shareUrl, working, pending, failure, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, templateWork, unsaved, recordsRead, depositRead, contractRead,
+  proposal, headingRef, shareUrl, working, pending, failure, noteMemory, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, templateWork, unsaved, recordsRead, depositRead,
+  contractRead,
 }: ProposalPanelProps & {
   readonly templateWork: boolean;
   /** The composer holds words no version has yet. */
@@ -615,10 +640,14 @@ function NextStep({
   const questionId = useId();
   // The answer being recorded, or the one that was not, as the booker gave it.
   const given = working === "answer" ? pending?.given ?? null : failure?.where === "step" ? failure.given ?? null : null;
-  // Opened again over a step still on its way, or an answer not recorded
-  // meanwhile, the question it was asked in is there as it stands.
+  const sent = proposal.status === "sent";
+  // How the client gave their answer, typed and not yet recorded.
+  const note = useSyncExternalStore(noteMemory.subscribe, noteMemory.recall);
+  // Opened again over a step still on its way, an answer not recorded
+  // meanwhile, or a note typed for one, the question it was asked in is there
+  // as it stands.
   const [asking, setAsking] = useState<"link" | "withdraw" | "answer" | null>(() =>
-    working === "link" || working === "withdraw" ? working : given === null ? null : "answer");
+    working === "link" || working === "withdraw" ? working : given !== null || (sent && note.trim() !== "") ? "answer" : null);
   const resumedRef = useRef(working !== null && asking === working);
   useEffect(() => {
     if (!resumedRef.current || working !== null) return;
@@ -628,7 +657,6 @@ function NextStep({
   // Focus goes into the answer's question only for the person who opened it.
   const askedRef = useRef(false);
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
-  const sent = proposal.status === "sent";
   // Answered: a new link opens what the client accepted, and sends nothing.
   const accepted = proposal.status === "accepted";
   // A version saved since the one the client's link shows goes with the link.
@@ -773,7 +801,7 @@ function NextStep({
         </div>
       )}
       {asking === "answer" && sent && (
-        <AnswerForm proposal={proposal} given={given} takesFocus={askedRef.current} busy={busy} saving={working === "answer"} onAnswer={onAnswer}
+        <AnswerForm proposal={proposal} given={given} note={note} onNote={noteMemory.remember} takesFocus={askedRef.current} busy={busy} saving={working === "answer"} onAnswer={onAnswer}
           onClose={() => { setAsking(null); answerRef.current?.focus(); }}
           onRecorded={() => {
             // The question has gone with its button, so focus goes to the
@@ -829,6 +857,10 @@ function NextStep({
           </button>
         </div>
       )}
+      {!sent && working !== "answer" && note.trim() !== "" && (
+        <WordsLeft testId="note-left" said="Your note of how they told you is kept here to copy. The proposal is no longer with the client, so an answer cannot be recorded now."
+          words={note} onClear={() => { noteMemory.remember(""); headingRef.current?.focus(); }} />
+      )}
     </section>
   );
 }
@@ -836,10 +868,13 @@ function NextStep({
 /** The client's answer, given by phone, in a letter or face to face, for the
  *  version they were sent. Each choice says what it does before it is made:
  *  an answer recorded cannot be taken back here. */
-function AnswerForm({ proposal, given, takesFocus, busy, saving, onAnswer, onClose, onRecorded }: {
+function AnswerForm({ proposal, given, note, onNote, takesFocus, busy, saving, onAnswer, onClose, onRecorded }: {
   readonly proposal: DeskProposal;
   /** What was given already, when the proposal was left before it was recorded. */
   readonly given: GivenAnswer | null;
+  /** How they told the venue: kept with the proposal, whatever becomes of this form. */
+  readonly note: string;
+  readonly onNote: (words: string) => void;
   readonly takesFocus: boolean;
   readonly busy: boolean;
   readonly saving: boolean;
@@ -856,7 +891,6 @@ function AnswerForm({ proposal, given, takesFocus, busy, saving, onAnswer, onClo
   // client has not answered.
   const [chosen, setChosen] = useState<{ readonly answer: ClientAnswer; readonly version: number } | null>(given);
   const answer = chosen !== null && chosen.version === version ? chosen.answer : null;
-  const [note, setNote] = useState(given?.note ?? "");
   const headingRef = useRef<HTMLParagraphElement>(null);
   const takesFocusRef = useRef(takesFocus);
   useEffect(() => { if (takesFocusRef.current) headingRef.current?.focus(); }, []);
@@ -889,7 +923,7 @@ function AnswerForm({ proposal, given, takesFocus, busy, saving, onAnswer, onClo
       <label>
         How they told you (optional)
         <textarea data-testid="answer-note" rows={2} maxLength={ANSWER_NOTE_LIMIT} value={note} disabled={saving}
-          onChange={(event) => { setNote(event.target.value); }} />
+          onChange={(event) => { onNote(event.target.value); }} />
       </label>
       <p className="enq-next__hint">Kept in the history here. The client does not see it.</p>
       <div className="enq-actions">

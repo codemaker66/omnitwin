@@ -5,7 +5,8 @@ import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 // ---------------------------------------------------------------------------
 // What a booker has written on the Proposals desk this visit, per person and
 // proposal: the words in a composer not yet saved, the copies kept of words
-// that did not save, a reply to the client not yet posted, and a contract's
+// that did not save, a reply to the client not yet posted, how a client gave
+// the answer not yet recorded, a new name not yet saved, and a contract's
 // terms not yet saved; and the client's link made this visit, which the API
 // keeps hashed and can never give again; and a step on its way, with what did
 // not go through. It lives as long as the page does, so moving to
@@ -57,6 +58,12 @@ const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
 const replies = new Map<string, string>();
 const replySends = new Set<string>();
+/** The other fields whose words are kept as a reply's are: how the client
+ *  gave the answer being recorded, and a new name for the proposal. */
+export type TypedField = "answer-note" | "name";
+const typedIn: Readonly<Record<TypedField, Map<string, string>>> = { "answer-note": new Map(), name: new Map() };
+/** Every field whose words are held against a reload, counted and forgotten alike. */
+const fields: readonly Map<string, string>[] = [replies, ...Object.values(typedIn)];
 // A contract's terms being written, while they differ from the version on record.
 const contractTerms = new Map<string, WrittenTerms>();
 const listeners = new Set<() => void>();
@@ -74,7 +81,7 @@ function protect(event: BeforeUnloadEvent): void {
 }
 function guardUnload(): void {
   const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0
-    || [...replies.values()].some((words) => words.trim() !== "");
+    || fields.some((field) => [...field.values()].some((words) => words.trim() !== ""));
   if (unsaved === guarding) return;
   guarding = unsaved;
   if (unsaved) window.addEventListener("beforeunload", protect);
@@ -213,6 +220,29 @@ export function replyPosted(person: string, proposalId: string, posted: string):
   if (recallReply(person, proposalId) === posted) rememberReply(person, proposalId, "");
 }
 
+/** What is typed in one field of a proposal, kept until it is saved or let go of. */
+export interface TypedMemory {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly recall: () => string;
+  readonly remember: (words: string) => void;
+  /** Saved: forgets the words, unless others were typed there since. */
+  readonly saved: (words: string) => void;
+}
+
+export function typedMemory(field: TypedField, person: string, proposalId: string): TypedMemory {
+  const words = typedIn[field];
+  const at = key(person, proposalId);
+  const recall = (): string => words.get(at) ?? "";
+  const remember = (next: string): void => {
+    if (recall() === next) return;
+    if (next === "") words.delete(at);
+    else words.set(at, next);
+    guardUnload();
+    for (const listener of listeners) listener();
+  };
+  return { subscribe: subscribeKept, recall, remember, saved: (done) => { if (recall() === done) remember(""); } };
+}
+
 /** A contract's terms being written on this proposal and not yet saved, with
  *  the version they were started from, or null. */
 export function recallTerms(person: string, proposalId: string): WrittenTerms | null {
@@ -235,12 +265,15 @@ export function subscribeKept(listener: () => void): () => void {
 }
 
 /** How many proposals hold words of the person's not yet saved, in a
- *  composer, kept to copy, or in a reply not yet posted. */
+ *  composer, kept to copy, in a reply not yet posted, or typed for an answer
+ *  or a new name. */
 export function proposalsWithWords(person: string): number {
   const prefix = key(person, "");
   const ids = new Set(Object.keys(recallKept(person)));
   for (const written of drafts.keys()) if (written.startsWith(prefix)) ids.add(written.slice(prefix.length));
-  for (const [written, words] of replies) if (written.startsWith(prefix) && words.trim() !== "") ids.add(written.slice(prefix.length));
+  for (const field of fields) {
+    for (const [written, words] of field) if (written.startsWith(prefix) && words.trim() !== "") ids.add(written.slice(prefix.length));
+  }
   for (const written of contractTerms.keys()) if (written.startsWith(prefix)) ids.add(written.slice(prefix.length));
   return ids.size;
 }
@@ -250,7 +283,9 @@ export function proposalsWithWords(person: string): number {
 export function forgetWords(person: string): void {
   const prefix = key(person, "");
   for (const written of [...drafts.keys()]) if (written.startsWith(prefix)) drafts.delete(written);
-  for (const written of [...replies.keys()]) if (written.startsWith(prefix)) replies.delete(written);
+  for (const field of fields) {
+    for (const written of [...field.keys()]) if (written.startsWith(prefix)) field.delete(written);
+  }
   for (const written of [...contractTerms.keys()]) if (written.startsWith(prefix)) contractTerms.delete(written);
   kept.delete(person);
   links.delete(person);
@@ -263,7 +298,7 @@ export function forgetWords(person: string): void {
 export function forgetProposalMemory(): void {
   drafts.clear();
   kept.clear();
-  replies.clear();
+  for (const field of fields) field.clear();
   replySends.clear();
   contractTerms.clear();
   links.clear();
