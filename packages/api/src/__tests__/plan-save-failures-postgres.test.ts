@@ -157,4 +157,26 @@ describe.skipIf(target === undefined)("a save that fails halfway, on the migrate
     }
     expect(await settled(plan, headers, save, table)).toMatchObject({ replayed: false });
   }));
+
+  it("a conflict that cannot read who changed a public preview does not name it in the line that says so", async () => bench.whileOpen(async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { preview: true });
+    const headers = bench.them.headersFor(PLAN_ASKERS["a link"], plan);
+    const copy = copyOf(await bench.open(plan.id, headers));
+    const stale = composeSave({ ...copy, revision: 9 }, nudged(copy.document));
+    const from = said.length;
+    // The connection ended before each statement in turn, so before that reading too.
+    for (let at = 1, met = "?"; met !== ""; at += 1) {
+      met = "";
+      bench.nextMinute();
+      watched.follow({ at, before: async (text, serverProcess) => {
+        met = text;
+        await bench.pool.query("SELECT pg_terminate_backend($1, 5000)", [serverProcess]);
+      } });
+      await bench.send(plan.id, stale, headers, failing);
+      watched.follow(null);
+    }
+    const about = said.slice(from).filter((line) => line.includes("could not read who made the newer revision"));
+    expect(about.length).toBeGreaterThan(0);
+    expect(about.join("\n")).not.toContain(plan.id);
+  }));
 });

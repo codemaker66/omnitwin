@@ -145,6 +145,7 @@ async function revisionConflict(tx: Transaction, plan: PlanRecord, save: Admitte
     ),
     callerUserId: user?.id ?? null,
     log,
+    publicPreview: plan.isPublicPreview,
   });
   return refused(409, "REVISION_CONFLICT", "This plan was changed elsewhere after this copy was opened. Your changes stay on this device.", {
     expectedRevision: save.request.expectedRevision,
