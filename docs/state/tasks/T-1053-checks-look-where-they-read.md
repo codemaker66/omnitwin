@@ -21,4 +21,16 @@ on 24 December. Which files the tests open was then measured, not only read: wit
 static tests opened those five and `survey-record.ts` outside their own two folders, and the unit and gate tests none.
 
 **The time.** Hosted runs of 24 December, with T-926 part 2 in: 331 and 356 seconds on one set of machines, 294 and 292 on
-another, against a limit of 480 in the script.
+another, against a limit of 480 in the script. A third of the list each, as it stood, would have been 242, 300 and 145 seconds
+by the first set's times, because one suite alone takes 108 of them. One short suite now stands before the two longest, which
+gives 212, 223 and 252. The two smaller gates stay with the second part and add half a minute to it.
+
+## How it was tried
+
+- The list: a tooling test reads the proof and asks that every module it opens is on the job's list and that every path on the
+  list exists; it was red before the list grew. A second runs the job's own step on a small repository: the tests are wanted
+  for each path on the list, not for another file, and when there is no earlier version to compare with.
+- Nine mistakes planted in the workflow or the proof, each caught: a module left off, a name that is no file, a step that never
+  finds a change, one that says "unchanged" when it cannot compare, one that looks at the whole web app, two jobs for three
+  parts, a part told the wrong count, a smaller gate in a part that does not exist, a sixth module read by the proof.
+- The three parts have run only in this pull request's own checks.
