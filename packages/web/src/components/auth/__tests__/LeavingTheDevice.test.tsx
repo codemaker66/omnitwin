@@ -30,8 +30,9 @@ import type { PushBrowser, PushSubscriptionLike } from "../../../lib/push-worker
 const mocks = vi.hoisted(() => ({
   /** What happened, in the order it happened. */
   order: [] as string[],
-  /** The provider's request that ends every session of this browser. */
-  endSessions: vi.fn<() => Promise<void>>(),
+  /** The provider's request that ends every session of this browser. Answered
+   *  "never sent" when there was no connection: its script then says nothing. */
+  endSessions: vi.fn<() => Promise<"never sent" | undefined>>(),
   /** Where a full page load takes the page. */
   goesTo: vi.fn<(address: string) => void>(),
   /** The API's answer about whoever is signed in. */
@@ -48,8 +49,9 @@ const mocks = vi.hoisted(() => ({
 // (clerk-js 6.50.6). Its own `signOut` empties its user and tells the page
 // before it asks, and puts nothing back when the request fails; from then on
 // `useUser` answers "not loaded". `client.removeSessions` is the request alone:
-// it leaves the user as it is, before and after. `setActive({ session: null })`
-// lets go of the user and asks nobody.
+// it leaves the user as it is, before and after, and without a connection it
+// resolves like any other, with the sessions still listed.
+// `setActive({ session: null })` lets go of the user and asks nobody.
 const provider = vi.hoisted(() => {
   interface Person { readonly id: string; readonly primaryEmailAddress: { readonly emailAddress: string; readonly verification: { readonly status: string } } }
   const ida: Person = { id: "clerk_ida", primaryEmailAddress: { emailAddress: "ida@example.test", verification: { status: "verified" } } };
@@ -58,7 +60,7 @@ const provider = vi.hoisted(() => {
   const say = (user: Person | null | undefined): void => { held.user = user; for (const listener of [...listeners]) listener(); };
   const client = {
     get signedInSessions(): readonly string[] { return held.sessions; },
-    removeSessions: async (): Promise<void> => { await mocks.endSessions(); held.sessions = []; },
+    removeSessions: async (): Promise<void> => { if (await mocks.endSessions() !== "never sent") held.sessions = []; },
   };
   return {
     signedIn: (): void => { held.sessions = ["session_ida"]; say(ida); },
@@ -180,7 +182,7 @@ beforeEach(() => {
   mocks.order.length = 0;
   mocks.device.current = deskWithAlertsOn();
   mocks.removePushSubscription.mockImplementation((endpoint) => { mocks.order.push(`the server forgets ${endpoint}`); return Promise.resolve(); });
-  mocks.endSessions.mockImplementation(() => { mocks.order.push(SIGNS_OUT); return Promise.resolve(); });
+  mocks.endSessions.mockImplementation(() => { mocks.order.push(SIGNS_OUT); return Promise.resolve(undefined); });
   provider.signedIn();
   // The page is left through location.assign, which jsdom does not carry out.
   vi.stubGlobal("location", { href: "http://localhost/", origin: "http://localhost", pathname: "/", search: "", hash: "", assign: mocks.goesTo });
@@ -370,11 +372,11 @@ describe("leaving a shared device forgets its alerts before the account signs ou
   });
 });
 
-// The provider refuses the sign-out, or never answers (a dropped connection, an
-// outage). The session is still there, so the page must not behave as if the
-// person had gone: it says so, where they pressed, and offers the way out again.
-// Forgotten on the page first, they were sent to the sign-in page and let
-// straight back in, with nothing said.
+// The provider refuses the sign-out, never answers (an outage), or was never
+// asked (no connection). The session is still there, so the page must not behave
+// as if the person had gone: it says so, where they pressed, and offers the way
+// out again. Forgotten on the page first, they were sent to the sign-in page and
+// let straight back in, with nothing said.
 //
 // The ways out stand on the page as the router draws it, with the real bridge
 // and the access card round them: a script that lets go of its user before it
@@ -383,7 +385,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
 describe("a sign-out the provider did not finish", () => {
   /** The shared step alone, with a provider that answers the request like this. */
   function stepWith(removeSessions: () => Promise<unknown>, onThisPage: () => void = () => undefined): Promise<boolean> {
-    return signOutHere({ next: "/login", onThisPage, provider: { client: { removeSessions }, setActive: () => Promise.resolve() } });
+    return signOutHere({ next: "/login", onThisPage, provider: { client: { removeSessions, signedInSessions: [] }, setActive: () => Promise.resolve() } });
   }
   /** The first press fails; the next one signs out. */
   function failsOnce(): void {
@@ -462,6 +464,19 @@ describe("a sign-out the provider did not finish", () => {
     await signedOutTo("/");
     // Gone with them: the next person at the desk is told nothing of it.
     expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it("is said without a connection, when the provider's script answers as if it had asked and the session is still there", async () => {
+    mocks.endSessions.mockImplementationOnce(() => Promise.resolve("never sent"));
+    mocks.clientHome.mockResolvedValue({ events: [], plans: [], planTotal: 0 });
+    await showSite(client, "/events", <ProtectedRoute allowedRoles={["client"]}><ClientHomePage /></ProtectedRoute>);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(SIGN_OUT_UNFINISHED);
+    expect(useAuthStore.getState().user).toEqual(client);
+    expect(mocks.goesTo).not.toHaveBeenCalled();
+    // The connection is back: the same button signs out.
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await signedOutTo("/login");
   });
 
   it("is given up on once the provider has said nothing for as long as anybody would wait, and the page holds again", async () => {

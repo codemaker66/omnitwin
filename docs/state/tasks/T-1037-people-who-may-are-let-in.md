@@ -28,9 +28,11 @@
   answer for fifteen seconds, or cannot be made because the script has not loaded, the page says "Sign out did not finish, so
   you may still be signed in here. Please try again." where the person pressed. On the staff pages it is said over the page and
   stays until it is dismissed, since the menu may have been closed. The person stays on the page as it was and the way out is
-  offered again. The button keeps the keyboard's place while it works. Once it is done, the person goes from the page, the
-  browser's other tabs are told, and the next page is loaded afresh; an answer that comes after the fifteen seconds does the
-  same. If another person has signed in by the time the provider answers, they are left alone.
+  offered again. The button keeps the keyboard's place while it works. Without a connection the script answers as if it had
+  asked, so the sessions are counted afterwards: while one is still listed, the page says that the sign-out did not finish.
+  Once it is done, the person goes from the page, the browser's other tabs are told, and the next page is loaded afresh; an
+  answer that comes after the fifteen seconds does the same. If another person has signed in by the time the provider
+  answers, they are left alone.
 - **The search says of each layout whether the planner opens it for whoever searched** (`opens`), by the rule of the planner's
   own two reads: the floor opens every layout of its venue, an owner their own, and anybody a guest's plan that nobody has
   claimed. One that would be refused stands on the Clients desk without a link and says "a manager or hallkeeper can open it";

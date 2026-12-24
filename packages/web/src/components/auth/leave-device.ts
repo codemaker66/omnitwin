@@ -81,7 +81,11 @@ export const SIGN_OUT_WAIT_MS = 15_000;
  *  and it is handed over whole: what it answers changes as it goes. */
 export interface SignInProvider {
   /** This browser's sessions there; nothing until the provider's script has loaded. */
-  readonly client: { readonly removeSessions: () => Promise<unknown> } | undefined;
+  readonly client: {
+    readonly removeSessions: () => Promise<unknown>;
+    /** Those that still stand, as the provider last answered. */
+    readonly signedInSessions: readonly unknown[];
+  } | undefined;
   readonly setActive: (nobody: { readonly session: null }) => Promise<unknown>;
 }
 
@@ -94,10 +98,13 @@ interface SigningOutHere {
   readonly onThisPage?: () => void;
 }
 
-/** Asks the provider to end this browser's sessions, and does nothing else. */
+/** Asks the provider to end this browser's sessions, and does nothing else.
+ *  Without a connection its script answers as if it had asked, and leaves its
+ *  list of sessions as it was: any answer from the provider empties that list. */
 async function endSessions({ client }: SignInProvider): Promise<void> {
   if (client === undefined) throw new Error("The sign-in provider has not loaded.");
   await client.removeSessions();
+  if (client.signedInSessions.length > 0) throw new Error("The provider was not asked: the session still stands.");
 }
 
 /** The provider's script tells the browser's other tabs of a sign-out only from
