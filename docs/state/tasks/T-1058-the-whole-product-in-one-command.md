@@ -2,7 +2,7 @@
 
 - Status: in review, in the pull request that adds this file. T-1058 has a second part, dead code and download size, with a
   record of its own.
-- Impact: 4. Effort: half a day. Dependencies: T-1056, whose scripts and built browser cases the skills name. No product code.
+- Impact: 4. Effort: half a day. Dependencies: none. No product code. T-1056 adds to two of these skills what it changes in CI.
 - Source: the owner, 24 December 2026, who asked for a skill with which an agent can check its own work, and for CI to be tuned every week.
 
 ## What was missing

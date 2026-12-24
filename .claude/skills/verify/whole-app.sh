@@ -54,12 +54,19 @@ installed() {
   return 1
 }
 
+# The ports are fixed, so one stack runs at a time on a machine.
+if curl --silent --max-time 2 http://127.0.0.1:3184/journeys/ready >/dev/null 2>&1; then
+  echo "Another run is up on this machine (port 3184 answers): wait for it to end, and leave its servers alone."; exit 3
+fi
 taken="If port 55477 is taken, another session is testing: wait for it, and leave its server alone."
 if [ -n "${VENVIEWER_JOURNEYS_DATABASE_URL:-}" ]; then
   address=$VENVIEWER_JOURNEYS_DATABASE_URL
 elif docker info >/dev/null 2>&1; then
-  # A container of this name is this worktree's own, left by a run that was killed.
-  docker rm -f "$box" >/dev/null 2>&1 || true
+  # A container of this name is this worktree's own: of a run that is still starting, or of one that was killed.
+  if [ -n "$(docker ps --quiet --filter "name=^${box}\$")" ]; then
+    echo "This worktree has a database up already. If no other whole-app.sh is running here, one was killed: take it away with 'docker rm -f $box' and start again."; exit 3
+  fi
+  docker rm "$box" >/dev/null 2>&1 || true
   docker run -d --name "$box" --init -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=venviewer_journeys_test -p 127.0.0.1:55477:5432 "$image" > "$logs/postgres.log" 2>&1 \
     || { cat "$logs/postgres.log"; docker rm -f "$box" >/dev/null 2>&1 || true; echo "PostgreSQL did not start. $taken"; exit 3; }
   made_box=yes
