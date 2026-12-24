@@ -664,44 +664,44 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
     }
 
     it("for a deadlock is asked to try again: nothing of it is kept or announced, and sent again it lands", async () => {
-      const save = await waitingSave();
+      const waiting = await waitingSave();
       try {
-        await save.waits();
+        await waiting.waits();
         // The save holds the plan and waits for the piece; the other holds the piece and now waits for the plan.
-        const asking = save.other.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [save.configId]);
-        const [ended] = await Promise.all([save.saving, asking]);
+        const asking = waiting.other.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [waiting.configId]);
+        const [ended] = await Promise.all([waiting.saving, asking]);
         expect(ended.statusCode, ended.body).toBe(409);
         expect(ended.json()).toEqual(RETRY_ANSWER);
-        await save.letGo();
-        const { x, revision } = save.before;
-        expect(await save.kept()).toEqual({ pieces: [[true, x]], revision, history: [revision] });
-        expect(save.announced).toEqual([]);
+        await waiting.letGo();
+        const { x, revision } = waiting.before;
+        expect(await waiting.kept()).toEqual({ pieces: [[true, x]], revision, history: [revision] });
+        expect(waiting.announced).toEqual([]);
 
         // The very same save, sent again: nothing of the first try stands in its way.
-        const again = await save.send();
+        const again = await waiting.send();
         expect(again.statusCode, again.body).toBe(200);
-        expect(await save.kept()).toEqual({ pieces: [[true, "5.000"]], revision: revision + 1, history: [revision, revision + 1] });
-        expect(save.announced).toEqual([revision + 1]);
+        expect(await waiting.kept()).toEqual({ pieces: [[true, "5.000"]], revision: revision + 1, history: [revision, revision + 1] });
+        expect(waiting.announced).toEqual([revision + 1]);
       } finally {
-        await save.close();
+        await waiting.close();
       }
     }, 30_000);
 
     it("for any other reason is not told that a second try may land", async () => {
-      const save = await waitingSave();
+      const waiting = await waitingSave();
       try {
-        await save.waits();
+        await waiting.waits();
         await pool.query("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
           [applicationName]);
-        const ended = await save.saving;
+        const ended = await waiting.saving;
         expect(ended.statusCode, ended.body).toBe(500);
         expect(ended.body).not.toContain(RETRY_ANSWER.code);
-        await save.letGo();
-        const { x, revision } = save.before;
-        expect(await save.kept()).toEqual({ pieces: [[true, x]], revision, history: [revision] });
-        expect(save.announced).toEqual([]);
+        await waiting.letGo();
+        const { x, revision } = waiting.before;
+        expect(await waiting.kept()).toEqual({ pieces: [[true, x]], revision, history: [revision] });
+        expect(waiting.announced).toEqual([]);
       } finally {
-        await save.close();
+        await waiting.close();
       }
     }, 30_000);
   });

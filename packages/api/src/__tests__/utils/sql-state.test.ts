@@ -6,7 +6,7 @@ import { isUniqueViolation } from "../../utils/sql-state.js";
 // Where the code of a refused duplicate is looked for, and what is not one.
 // That PostgreSQL's own refusal arrives in this shape is shown by the suites
 // of the routes that ask, on a real database: contract-signatures,
-// forward-book, proposal-templates, turnaround-rules and
+// forward-book, proposal-templates, turnaround-rules, rota and
 // configuration-review-loop.
 // ---------------------------------------------------------------------------
 

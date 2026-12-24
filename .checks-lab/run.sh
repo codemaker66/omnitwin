@@ -39,6 +39,7 @@ SIGN="keeps the first signature when the same version is signed twice"
 BOOK="lets exactly one of two simultaneous records for a room stand"
 NAME="keeps one of two templates given the same name at the same moment"
 RULE="allows one live rule per scope"
+TEAM="links only an account of the venue's own team, once"
 SNAP="tells the second of two callers that write one version"
 RATE="shows each rate its own last five changes"
 LOCK="for a deadlock is asked to try again"
@@ -52,7 +53,7 @@ case "$1" in
     command_ok lint bash -c "cd packages/api && pnpm exec eslint $(echo $changed)"
     databases
     tests unit green -- $S/utils/sql-state.test.ts $S/services/sheet-snapshot.test.ts
-    tests routes green -- $S/pricing-desk-postgres.test.ts $S/turnaround-rules-postgres.test.ts $S/proposal-templates-postgres.test.ts $S/forward-book-postgres.test.ts $S/contract-signatures-postgres.test.ts
+    tests routes green -- $S/pricing-desk-postgres.test.ts $S/turnaround-rules-postgres.test.ts $S/proposal-templates-postgres.test.ts $S/forward-book-postgres.test.ts $S/contract-signatures-postgres.test.ts $S/rota-postgres.test.ts
     tests platform green -- $S/configuration-review-loop-postgres.test.ts $S/placed-object-batch-postgres.test.ts $S/guest-save-limits-postgres.test.ts $S/plan-save-races-postgres.test.ts
     # The new cases again and again beside processes that keep the machine busy: they wait for one another, so a slow one must not turn red.
     for i in 1 2 3; do (while :; do :; done) & busy+=($!); done
@@ -70,7 +71,7 @@ case "$1" in
 
     # Planted faults, one at a time.
     f=utils/sql-state.ts; keep $f; plant $f 'return sqlStateOf(error) === "23505";' 'return codeOn(error) === "23505";'
-    tests planted-check-reads-only-the-error red "$SIGN" "$BOOK" "$NAME" "$RULE" -- $S/turnaround-rules-postgres.test.ts $S/proposal-templates-postgres.test.ts $S/forward-book-postgres.test.ts $S/contract-signatures-postgres.test.ts
+    tests planted-check-reads-only-the-error red "$SIGN" "$BOOK" "$NAME" "$RULE" "$TEAM" -- $S/rota-postgres.test.ts $S/turnaround-rules-postgres.test.ts $S/proposal-templates-postgres.test.ts $S/forward-book-postgres.test.ts $S/contract-signatures-postgres.test.ts
     tests planted-check-snapshot red "$SNAP" -- $S/configuration-review-loop-postgres.test.ts; back $f
     f=services/pricing-rule-audit.ts
     keep $f; plant $f 'order by ${generalAuditLog.createdAt} desc, ${generalAuditLog.id} desc)' 'order by ${generalAuditLog.createdAt} desc, ${generalAuditLog.id} asc)'
