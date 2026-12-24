@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
@@ -16,11 +16,13 @@ import {
 import { planHoldsOpaqueGroup } from "@omnitwin/types/plan-held";
 import { tableNumbering } from "@omnitwin/types/plan-projection";
 import type { Database } from "../db/client.js";
+import { planDocuments } from "../db/plan-schema.js";
 import { configurationClaimSecrets, configurations, placedObjects, spaces, venues } from "../db/schema.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { lockHolds } from "../middleware/require-editable-config.js";
 import { captureBackgroundError } from "../observability/sentry.js";
 import { canTransition } from "../state-machines/config-review.js";
+import { outerColumn } from "../utils/outer-column.js";
 import { canManageVenue } from "../utils/query.js";
 import { claimSecretMatches, couldBeClaimSecret } from "./configuration-claim-secrets.js";
 
@@ -76,8 +78,15 @@ export interface PlanRecord {
   readonly notesRemovedAt: number;
   readonly guestCount: number;
   readonly reviewStatus: string;
+  /** The last note of its review, whoever wrote it: services/plan-review-facts.ts says whether it is the venue's. */
   readonly reviewNote: string | null;
+  /** When the plan last went to the venue. Nothing takes it off again, so by itself it does not say the venue has the plan. */
+  readonly submittedAt: Date | null;
+  /** The plan's own time of change. A save moves it, and so do most moves of its review and a new name. */
   readonly updatedAt: Date;
+  /** When the plan's stored document was last saved; null for a plan that has none. Of the statement's own snapshot,
+   *  and not held with the plan's row: under `forUpdate` it can be older than the row, and no save goes by it. */
+  readonly documentSavedAt: Date | null;
   readonly venue: { readonly id: string; readonly slug: string; readonly name: string };
   readonly space: {
     readonly id: string; readonly venueId: string; readonly slug: string; readonly name: string;
@@ -101,6 +110,16 @@ export function storedPlanFormat(value: number): 1 | 2 {
   throw new Error("A plan's format cannot be read");
 }
 
+/**
+ * When the plan was last saved, as the load and the state read both answer it. A plan kept as a document was saved when
+ * its document was: the plan's own time is moved by a review too, and being sent is no save. A plan kept as rows has no
+ * other time than that, and a plan kept as a document that has none stored is given it as well.
+ */
+export function planSavedAt(plan: Pick<PlanRecord, "planFormat" | "updatedAt" | "documentSavedAt">): string {
+  const ofDocument = plan.planFormat === 2 ? plan.documentSavedAt : null;
+  return (ofDocument ?? plan.updatedAt).toISOString();
+}
+
 /** A plan's row as it is read, before its format is judged. */
 type PlanRowRead = Omit<PlanRecord, "planFormat"> & { readonly planFormat: number };
 
@@ -122,7 +141,10 @@ async function readPlan(tx: Transaction, ref: PlanRef, options?: { readonly forU
     guestCount: configurations.guestCount,
     reviewStatus: configurations.reviewStatus,
     reviewNote: configurations.reviewNote,
+    submittedAt: configurations.submittedAt,
     updatedAt: configurations.updatedAt,
+    documentSavedAt: sql<Date | null>`(select ${planDocuments.updatedAt} from ${planDocuments} where ${planDocuments.configurationId} = ${outerColumn(configurations.id)})`
+      .mapWith(planDocuments.updatedAt),
     venue: { id: venues.id, slug: venues.slug, name: venues.name },
     space: {
       id: spaces.id,

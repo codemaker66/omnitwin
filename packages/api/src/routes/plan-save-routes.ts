@@ -11,10 +11,12 @@ import {
   openPlanFor,
   planAccessOf,
   planNotOpenedAnswer,
+  planSavedAt,
   type PlanCaller,
   type PlanOpening,
   type ReadPlanSwitches,
 } from "../services/plan-access.js";
+import { sentAtOf } from "../services/plan-review-facts.js";
 import { SAVING_NOT_OPEN, admitNewPlan, admitPlanSave, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
 
@@ -104,8 +106,11 @@ async function readPlanState(db: Database, planId: string, caller: PlanCaller, r
         removals: plan.removals,
         notesRemovedAt: plan.notesRemovedAt,
         reviewStatus,
+        // As the load answers both (services/plan-load.ts).
+        sentAt: reader === "link" ? null : sentAtOf(reviewStatus, plan.submittedAt),
+        savedSinceSent: null,
         access: { mode: access.mode, viewReason: access.viewReason, withheld: [...access.withheld] },
-        savedAt: plan.updatedAt.toISOString(),
+        savedAt: planSavedAt(plan),
         // The guest list has no revision of its own until it is kept on the platform.
         guests: null,
         serverNow: new Date().toISOString(),
