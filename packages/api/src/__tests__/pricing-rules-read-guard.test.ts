@@ -236,7 +236,7 @@ describe("an estimate for a day and times that exist", () => {
   }
 
   const NOT_ON_THE_CALENDAR = ["2027-02-30", "2027-02-29", "2027-13-01", "2027-00-10", "0000-06-12"];
-  const NOT_ON_THE_CLOCK = ["24:01", "24:30", "25:00", "19:60", "10:75", "99:99", "00:60"];
+  const NOT_ON_THE_CLOCK = ["24:01", "24:30", "25:00", "19:60", "10:75", "99:99", "00:60", "124:00", "24:000"];
 
   it.each(NOT_ON_THE_CALENDAR)("refuses a day that is not on the calendar, naming the field, before any lookup: %s", async (eventDate) => {
     expectRefused(await ask(refusing, { eventDate }), "eventDate");
