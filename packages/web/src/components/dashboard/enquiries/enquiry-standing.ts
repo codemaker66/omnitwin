@@ -7,6 +7,7 @@ import { freeRoomsSaid, type DayAnswerLine, type DayAnswerRoom } from "../../../
 import { HOLDABLE_ENQUIRY_STATES } from "../../../pages/diary/lib/enquiry-link.js";
 import { ENQUIRY_EVENT_TYPES } from "../../../pages/fresh/enquiry-fit.js";
 import { theRoom } from "../proposals/template-format.js";
+import { enquiryAddress } from "./enquiry-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // Where an enquiry stands in the Diary, in the panel's words (T-635, roadmap
@@ -39,7 +40,7 @@ const FIGURE_WORDS: Readonly<Record<Format, (count: number) => string>> = {
 const LIST = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
 
 export interface StandingInput {
-  readonly enquiry: Pick<Enquiry, "state" | "spaceId" | "roomChosen" | "estimatedGuests" | "eventType">;
+  readonly enquiry: Pick<Enquiry, "state" | "spaceId" | "roomChosen" | "estimatedGuests" | "eventType" | "guestEmail" | "email">;
   /** The day asked for, room by room in the Diary's words, with its bounds;
    *  null when no day is read (no date asked, or a closed enquiry). */
   readonly day: { readonly rooms: readonly DayAnswerRoom[]; readonly startMs: number; readonly endMs: number } | null;
@@ -121,6 +122,10 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const guests = enquiry.estimatedGuests !== null && enquiry.estimatedGuests > 0 ? enquiry.estimatedGuests : null;
   const format = occasionFormat(enquiry.eventType);
   const nameOf = (roomId: string): string | null => input.rooms.get(roomId)?.name ?? null;
+  // What Approve says of the email, only where one is sent: a caller who gave
+  // no address is rung instead.
+  const emailed = enquiryAddress(enquiry) !== null;
+  const unsaid = emailed ? " The email does not mention it." : "";
   const figureOf = (roomId: string): number | null => {
     const slug = input.rooms.get(roomId)?.slug;
     if (!input.published || format === null || slug === undefined) return null;
@@ -213,20 +218,20 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
       }
       if (askedRoom.free) {
         return standing(`${place(lead)} for this enquiry · ${roomSays(askedRoom, ": ")}${more}`, "own",
-          `${sentenceStart(askedPhrase)} is free that day; this enquiry has ${place(lead).toLowerCase()} there. The email does not mention it.`);
+          `${sentenceStart(askedPhrase)} is free that day; this enquiry has ${place(lead).toLowerCase()} there.${unsaid}`);
       }
       const ahead = askedRoom.lines[0]?.text ?? "";
       return standing(`${place(lead)} for this enquiry, behind ${ahead}${more}`, "own",
-        `That day the Diary has ${askedPhrase}: ${ahead}. This enquiry is held behind it (${place(lead)}). The email does not mention it.`);
+        `That day the Diary has ${askedPhrase}: ${ahead}. This enquiry is held behind it (${place(lead)}).${unsaid}`);
     }
     const sameDay = day !== null && (shownAnywhere(lead.id) || startsOnDay(lead));
     const approve = sameDay
       ? askedId === null
         ? `The Diary holds ${leadRoom} for this enquiry that day: ${place(lead)}${decision(lead)}.`
-        : `The Diary holds ${leadRoom} for this enquiry that day (${place(lead)}), not ${roomPhrase(nameOf(askedId))}, which the email names.`
+        : `The Diary holds ${leadRoom} for this enquiry that day (${place(lead)}), not ${roomPhrase(nameOf(askedId))}, ${emailed ? "which the email names" : "which they asked for"}.`
       : day === null
         ? `The Diary holds ${leadRoom} on ${dayOf(lead)} for this enquiry: ${place(lead)}${decision(lead)}.`
-        : `The Diary holds ${leadRoom} on ${dayOf(lead)} for this enquiry (${place(lead)}), not the date the email names.`;
+        : `The Diary holds ${leadRoom} on ${dayOf(lead)} for this enquiry (${place(lead)}), not the date ${emailed ? "the email names" : "they asked for"}.`;
     return standing(`${ownElsewhere(lead)}${more}`, "own", approve);
   }
 
@@ -246,7 +251,7 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
         `${sentenceStart(askedPhrase)} is free that day${small === null ? "" : ` and ${small}`}. Nothing holds it for this enquiry yet.`);
     }
     return standing(roomSays(askedRoom, ": "), "taken",
-      `That day the Diary has ${askedPhrase}: ${roomSays(askedRoom, ", ")}. The email does not mention it.`);
+      `That day the Diary has ${askedPhrase}: ${roomSays(askedRoom, ", ")}.${unsaid}`);
   }
 
   // No room chosen: the rooms that hold the guests and are free, or, without
@@ -256,11 +261,11 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
     const fitting = day.rooms.filter((room) => holdsGuests(room.id));
     const free = fitting.filter((room) => room.free).map((room) => room.name);
     if (fitting.length === 0) {
-      return standing(`No room ${seats}`, "taken", `No room was chosen, and no room ${seats}. The email does not mention it.`);
+      return standing(`No room ${seats}`, "taken", `No room was chosen, and no room ${seats}.${unsaid}`);
     }
     if (free.length === 0) {
       return standing(`No room that ${seats} is free`, "taken",
-        `No room was chosen. No room that ${seats} is free that day. The email does not mention it.`);
+        `No room was chosen. No room that ${seats} is free that day.${unsaid}`);
     }
     return standing(`Free and ${seats}: ${LIST.format(free)}`, "free",
       `No room was chosen. Free that day and ${seats}: ${LIST.format(free)}.`);

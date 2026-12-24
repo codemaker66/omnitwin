@@ -181,6 +181,18 @@ describe("the conversation command envelope", () => {
     }).success).toBe(true);
   });
 
+  it("carries the round a request step was pressed in, whichever step it is", () => {
+    const round = "2026-10-10T12:00:00.000Z";
+    for (const step of [
+      { kind: "request.acknowledge", payload: {} }, { kind: "request.accept", payload: {} }, { kind: "request.underway", payload: {} },
+      { kind: "request.handover", payload: { toUserId: KEY } }, { kind: "request.resolve", payload: { outcome: "done" } },
+      { kind: "request.reopen", payload: {} },
+    ]) {
+      expect(ConversationCommandSchema.parse({ ...step, commandId: KEY, requestId: BOOKING, expectedRoundStartedAt: round }))
+        .toMatchObject({ kind: step.kind, expectedRoundStartedAt: round });
+    }
+  });
+
   it("carries the state and owner a replayed request step was pressed against", () => {
     const kept = ConversationCommandSchema.safeParse({
       kind: "request.resolve", commandId: KEY, requestId: BOOKING, expectedState: "accepted", expectedOwnerUserId: KEY,

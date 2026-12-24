@@ -212,14 +212,21 @@ function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedR
     const anyOpen = lanes.some((lane) => lane.slots.some((slot) => slot.attention !== null));
     return anyOpen ? ["Every request is in hand."] : [];
   }
-  const oldest = Math.min(...unowned.map((request) => request.createdAtMs));
+  const oldest = Math.min(...unowned.map((request) => request.waitingSinceMs));
   const waited = formatMinutes(Math.max(0, Math.floor((nowMs - oldest) / 60_000)));
+  // Handed on and not taken yet is somebody's to take: never "no one on it".
+  const handedOn = unowned.some((request) => request.state === "handed-over");
   if (unowned.length === 1) {
-    return [{ strong: "One request", tone: "copper" }, " has no one on it, waiting ", { strong: waited }, "."];
+    return [
+      { strong: "One request", tone: "copper" },
+      handedOn ? " was handed on and is not taken yet, waiting " : " has no one on it, waiting ",
+      { strong: waited }, ".",
+    ];
   }
   return [
     { strong: `${countWord(unowned.length)} requests`, tone: "copper" },
-    " have no one on them; the longest has waited ", { strong: waited }, ".",
+    handedOn ? " are not taken yet; the longest has waited " : " have no one on them; the longest has waited ",
+    { strong: waited }, ".",
   ];
 }
 

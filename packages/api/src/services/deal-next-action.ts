@@ -22,3 +22,17 @@ export function nextActionForStage(stage: OpportunityStage): string {
       return "No next action.";
   }
 }
+
+/** The longest title a follow-up task holds (follow_up_tasks.title). */
+const FOLLOW_UP_TITLE_LIMIT = 200;
+
+/** A deal's next step as the title of its first follow-up. The step may run to
+ *  500 characters and a follow-up's title to 200: a longer one is cut at a
+ *  word and marked as cut, the deal keeping every word of it. */
+export function followUpTitle(nextAction: string): string {
+  if (nextAction.length <= FOLLOW_UP_TITLE_LIMIT) return nextAction;
+  const cut = nextAction.slice(0, FOLLOW_UP_TITLE_LIMIT - 1);
+  const word = cut.lastIndexOf(" ");
+  const kept = word > FOLLOW_UP_TITLE_LIMIT / 2 ? cut.slice(0, word) : cut.replace(/[\uD800-\uDBFF]$/u, "");
+  return `${kept.trimEnd()}…`;
+}

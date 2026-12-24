@@ -48,6 +48,7 @@ import {
   type EventMissionActor,
 } from "../services/event-mission-control.js";
 import { canAccessInternalEvent, canManageVenue } from "../utils/query.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 const EventParamSchema = z.object({ eventId: z.uuid() }).strict();
 const MissionParamSchema = z.object({ missionId: z.uuid() }).strict();
@@ -156,11 +157,6 @@ async function requireMissionWrite(
   return scope.mission;
 }
 
-function postgresUniqueViolation(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) return false;
-  return (error as { readonly code?: unknown }).code === "23505";
-}
-
 function missionError(reply: FastifyReply, error: unknown): FastifyReply | null {
   if (
     error instanceof EventMissionNotFoundError ||
@@ -181,7 +177,7 @@ function missionError(reply: FastifyReply, error: unknown): FastifyReply | null 
     error instanceof EventMissionClosedError ||
     error instanceof EventMissionActivePhaseConflictError ||
     error instanceof EventMissionAlreadyAcknowledgedError ||
-    postgresUniqueViolation(error)
+    sqlStateOf(error) === "23505"
   ) {
     return reply.status(409).send({ error: "Mission command conflicts with current state", code: "MISSION_CONFLICT" });
   }

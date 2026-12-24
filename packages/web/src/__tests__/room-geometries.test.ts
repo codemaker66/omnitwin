@@ -30,6 +30,17 @@ import { plannerInteractionFloorShape } from "../lib/planner-interaction-floor.j
 
 const ROOM_NAMES = ["Grand Hall", "Saloon", "Reception Room", "Robert Adam Room"] as const;
 
+describe("a room named like something else", () => {
+  // The names every JavaScript object already answers to.
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty"])("draws a room called %s from its own walls and height", (name) => {
+    const outline = [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 8, y: 6 }, { x: 0, y: 6 }];
+    const room = resolveRoomGeometry({ name, heightM: "4", floorPlanOutline: outline }, null);
+    expect(room).toMatchObject({
+      wallPolygon: [[0, 0], [8, 0], [8, 6], [0, 6]], ceilingHeight: 4, features: [], hasDome: false, domeRadius: 0,
+    });
+  });
+});
+
 describe("room geometries — all rooms", () => {
   it("defines all 4 Trades Hall rooms", () => {
     for (const name of ROOM_NAMES) {

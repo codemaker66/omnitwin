@@ -231,8 +231,6 @@ Found by running both pages through random orders of events (22 December 2026):
   the clearing's own send then fails, it is lost. It takes a lock between tabs; not built here.
 - A sheet or board left while a send is out, on a device that could not keep the work, loses it without a word if the
   send fails. On the live version too. No page is left to say it.
-- On a phone the board says that an issue could not be saved near the top of the page, out of sight of the form it is
-  about, and does not announce it. It is to be said beside the form, in the next change.
-- The board's "Issue saved on this device and will sync when the connection returns." stays on the page after the sync was refused,
-  above the line that says so. As before this change; it goes with saying the board's words beside the form.
+- On a phone the board said that an issue could not be saved near the top of the page, out of sight of the form, and did not
+  announce it; and "will sync when the connection returns" stayed after the sync was refused. Closed by T-1022.
 - The sheet that cannot load, with a line that names a refused tick, was not looked at on a screen.
