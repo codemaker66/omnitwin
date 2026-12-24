@@ -421,6 +421,9 @@ describe("FreshEnquiry — nothing is chosen for the visitor", () => {
       "Published 2027/28 wedding room hire runs £650–£2,900 by package.",
       "Published wedding packages cover up to 180 guests — beyond that, talk to the team.",
     ]);
+    choose("Drinks reception");
+    expect(answer()).not.toEqual([]);
+    expect(answer().join(" "), "200 at a reception on the same day").not.toMatch(/wedding/iu);
   });
 });
 
@@ -444,6 +447,13 @@ describe("FreshEnquiry — the room they came from", () => {
     choose("Dinner");
     expect(answer()).toEqual(["The Saloon is published for 60 seated for dinner."]);
     expect(letter()).toContain("We've been looking at a plan of the Saloon.\n");
+    // A wedding's rates are said once there is a day, before there is a number.
+    choose("Wedding");
+    fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value: "2028-03-14" } });
+    expect(answer()).toEqual([
+      "The Saloon is published for 60 seated for the wedding breakfast.",
+      "Published 2027/28 wedding room hire runs £650–£2,900 by package.",
+    ]);
   });
 
   it("names the room nowhere while it is taken off, and names it again when it is put back", () => {
@@ -632,7 +642,7 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
     held.arrive();
     await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(CHANGED)).toBeTruthy();
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
     for (const later of ["", "120", "1"]) {
       giveGuests(later);
       expect([subject(), letter(), ...answer()], `"${later}" typed after it was sent`).toEqual(asSent);
@@ -672,7 +682,7 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
     ];
     for (const [field, change, putBack] of changes) {
       change();
-      expect(screen.queryByText(CHANGED), `after a change to ${field}`).not.toBeNull();
+      await waitFor(() => { expect(screen.queryByText(CHANGED), `after a change to ${field}`).not.toBeNull(); });
       expect([subject(), letter()], field).toEqual(asSent);
       putBack();
       expect(screen.queryByText(CHANGED), `with ${field} as it was`).toBeNull();
@@ -694,12 +704,35 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
     // Outside the confirmation, so that its words do not have it read again.
     expect(said.contains(later)).toBe(false);
     giveGuests("120");
-    expect(later.textContent, "the same element, now with the words").toBe(CHANGED);
+    await waitFor(() => { expect(later.textContent, "the same element, now with the words").toBe(CHANGED); });
     expect(later.querySelector(".fr-enq-sent-line")).not.toBeNull();
     const telephone = box?.querySelector('a[href^="tel:"]') ?? null;
     if (telephone === null) throw new Error("No telephone beside the confirmation");
     expect(said.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(later.compareDocumentPosition(telephone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("brings that status empty also when the change was made on the way, and says the words a moment later", async () => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    giveGuests("80");
+    send();
+    giveGuests("120");
+    // What the status holds each time the page changes, from its first drawing on.
+    const held120: string[] = [];
+    const watch = new MutationObserver(() => {
+      const status = document.querySelectorAll<HTMLElement>(".fr-enq-sent [role='status']")[1];
+      if (status !== undefined) held120.push(status.textContent ?? "");
+    });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    try {
+      held.arrive();
+      await screen.findByText(CHANGED);
+    } finally {
+      watch.disconnect();
+    }
+    expect(held120[0], "as the confirmation comes").toBe("");
+    expect(document.activeElement).toBe(confirmation());
   });
 
   it("follows the fields again when a Send fails, and the next Send posts them as they are then", async () => {
@@ -774,6 +807,17 @@ describe("FreshEnquiry — Copy says when it was refused", () => {
     allow();
     expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
     expect(place().textContent).toBe("");
+  });
+
+  it("does not go on saying Copied beside a refusal that follows it at once", async () => {
+    clipboard(() => Promise.resolve());
+    render(<FreshEnquiry />);
+    copy();
+    await screen.findByRole("button", { name: "Copied" });
+    clipboard(refuses);
+    copy();
+    await screen.findByText(REFUSED);
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
   });
 
   it("drops it when any of the fields changes", async () => {
@@ -913,7 +957,7 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     giveGuests("120");
     expect(subject()).toBe("Enquiry — 80 guests");
     expect(letter()).toContain("80 guests, date still open.");
-    expect(screen.getByText("Your later changes were not sent.")).toBeTruthy();
+    expect(await screen.findByText("Your later changes were not sent.")).toBeTruthy();
   });
 
   it.each([

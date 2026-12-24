@@ -358,7 +358,8 @@ describe("Ask about this room", () => {
   }
   function ask(name: string): void {
     openRoom(name);
-    fireEvent.click(screen.getByRole("link", { name: "Ask about this room" }));
+    // The link's own jump, which knows no room, is held back.
+    expect(fireEvent.click(screen.getByRole("link", { name: "Ask about this room" }))).toBe(false);
   }
   const pill = (name: string): HTMLElement =>
     within(screen.getByRole("group", { name: "The room" })).getByRole("button", { name });
@@ -372,6 +373,7 @@ describe("Ask about this room", () => {
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-saloon" });
     render(<FreshPage />);
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    const visited = window.history.length;
     ask("The Saloon");
     expect(document.querySelector("dialog.fr-dossier")?.hasAttribute("open")).toBe(false);
     expect(pill("The Saloon").getAttribute("aria-pressed")).toBe("true");
@@ -382,6 +384,8 @@ describe("Ask about this room", () => {
     expect(scrolled).toHaveBeenCalledWith(document.getElementById("enquire"), { behavior: "smooth", block: "start" });
     // The address is what the link would have made of it, and the router's own state stays.
     expect([window.location.pathname, window.location.hash, window.history.state]).toEqual(["/fresh", "#enquire", { idx: 3 }]);
+    // A step of its own, as the link's was: Back returns to the rooms, not to the page before.
+    expect(window.history.length).toBe(visited + 1);
     expect(letter()).toContain("We'd like to ask about the Saloon.");
     expect(letter()).not.toContain("a plan of");
     const read = letter();

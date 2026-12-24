@@ -254,6 +254,12 @@ function sameFields(a: EnquiryFields, b: EnquiryFields): boolean {
  *  (.fr-enq-sent), whose gap this takes. */
 const CONFIRMATION_LINES: CSSProperties = { display: "grid", gap: "inherit" };
 
+/** How long the confirmation stands before the page says beside it that a later
+ *  change was not sent. A screen reader reads what comes into a status that it
+ *  already knows, and not one that arrives with its words in it, as it would
+ *  when the change was made while the enquiry was on its way. */
+const LATER_CHANGES_SAID_AFTER_MS = 150;
+
 /** What Send knows of a field that it checks before the email: the guests, and
  *  the date. The form sets noValidate, so it does the browser's part itself. */
 interface FieldCheck {
@@ -360,6 +366,8 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
   const emailRef = useRef<HTMLInputElement>(null);
   const sentRef = useRef<HTMLDivElement>(null);
+  /** Whether the confirmation has stood long enough for LATER_CHANGES_SAID_AFTER_MS. */
+  const [confirmationStands, setConfirmationStands] = useState(false);
   const guestsCheck = useFieldCheck();
   const dateCheck = useFieldCheck();
   /** The hidden field no person reaches, and how long the form is open. */
@@ -377,7 +385,14 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   // confirmation, which is named by its own title, rather than falling to the
   // page with nothing said.
   useEffect(() => {
-    if (sendState === "sent") sentRef.current?.focus();
+    if (sendState !== "sent") return;
+    sentRef.current?.focus();
+    const timer = window.setTimeout(() => {
+      setConfirmationStands(true);
+    }, LATER_CHANGES_SAID_AFTER_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [sendState]);
 
   /**
@@ -437,7 +452,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const shown = sentCopy ?? written;
   const answer = useMemo(() => answerFor(shown.fields), [shown]);
   /** Said only once it is sent: before that, nobody knows whether it was. */
-  const changedSinceSent = sendState === "sent" && sentCopy !== null && !sameFields(sentCopy.fields, written.fields);
+  const changedSinceSent = confirmationStands && sentCopy !== null && !sameFields(sentCopy.fields, written.fields);
   // The guest's own day, read at each drawing (and again at Send), never the
   // UTC date: the picker's earliest day, and the day a checked date is read against.
   const today = guestToday();
