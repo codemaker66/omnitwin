@@ -124,6 +124,25 @@ describe("useReviewViewers", () => {
     expect(result.current.viewers).toEqual([CATHERINE]);
   });
 
+  it("goes on loading when the list of a review that was left fails late", async () => {
+    let failLate: (error: Error) => void = () => undefined;
+    seams.list.mockReturnValueOnce(new Promise((_resolve, reject) => { failLate = reject; }))
+      .mockReturnValue(new Promise(() => { /* never answered */ }));
+    const { result, rerender } = renderHook(({ id }) => useReviewViewers(id), { initialProps: { id: REVIEW } });
+    rerender({ id: OTHER_REVIEW });
+    failLate(new Error("offline"));
+    await pass(0);
+    expect(result.current).toEqual({ viewers: [], loading: true });
+  });
+
+  it("names nobody once no review is open", async () => {
+    const { result, rerender } = renderHook(({ id }: { readonly id: string | null }) => useReviewViewers(id), { initialProps: { id: REVIEW as string | null } });
+    await pass(0);
+    expect(result.current.viewers).toEqual([CATHERINE]);
+    rerender({ id: null });
+    expect(result.current).toEqual({ viewers: [], loading: false });
+  });
+
   it("asks nothing and is not loading without a review", async () => {
     const { result, unmount } = renderHook(() => useReviewViewers(null));
     expect(result.current).toEqual({ viewers: [], loading: false });

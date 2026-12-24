@@ -21,9 +21,9 @@ import {
 // this caller from their badge immediately rather than waiting for
 // the 30s active-window to expire.
 //
-// Errors during heartbeat / poll are deliberately swallowed — the
-// presence UX gracefully degrades to "nobody is viewing" when the
-// network is flaky. Nothing about the approval flow depends on it.
+// Errors during heartbeat / poll are deliberately swallowed: the names
+// of the last answer stay until the next one comes, and before a first
+// answer nobody is named. Nothing about the approval flow depends on it.
 // ---------------------------------------------------------------------------
 
 const HEARTBEAT_MS = 10_000;

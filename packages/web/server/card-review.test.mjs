@@ -69,7 +69,7 @@ test('unknown designs, fields and excessive text fail',async()=>{
   assert.equal(records.size,0);
 });
 // PostgreSQL holds neither of these: the NUL character, and half an emoji, which is left when a text is cut in the middle of one.
-for(const [name,character] of [['a NUL character','\u0000'],['half an emoji','\ud83d']]) {
+for(const [name,character] of [['a NUL character','\u0000'],['half an emoji','\ud83d'],['the other half of an emoji','\udc4f']]) {
   for(const [label,put] of [['Your name',text=>({reviewerName:text})],['Comment on 43',text=>({comments:{'38':'Good.','43':text}})],['Overall comment',text=>({generalComment:text})]]) {
     test(`${name} in "${label}" is refused with the name of the field, and nothing is saved`,async()=>{
       const response=await request({method:'POST',body:valid(put(`Lovely ${character}gold`))});
@@ -79,8 +79,12 @@ for(const [name,character] of [['a NUL character','\u0000'],['half an emoji','\u
     });
   }
 }
+test('a NUL character is refused at the very start of a text as well',async()=>{
+  assert.equal((await request({method:'POST',body:valid({generalComment:'\u0000Lovely'})})).status,400);
+  assert.equal(records.size,0);
+});
 test('whole emoji, accents, line breaks and tabs are saved exactly as they were sent',async()=>{
-  const text='Très élégant 👏🏽\r\nThe family 👨\u200d👩\u200d👧 will like it:\n\tkeep the gold.';
+  const text='Très élégant, tre\u0300s 👏🏽\r\nThe family 👨\u200d👩\u200d👧 will like it:\n\tkeep the gold.';
   const sent=valid({reviewerName:'Zoë 🌹 Müller',comments:{'43':text},generalComment:text});
   assert.equal((await request({method:'POST',body:sent})).status,200);
   const {reviewerName,comments,generalComment}=records.get(tokenHash(sessionToken));
