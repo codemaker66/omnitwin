@@ -1,0 +1,145 @@
+// Safari keeps a script that was asked for ahead (<link rel=modulepreload>) and broke off half way, and hands it to every later page. Does the small
+// script in safari-line.html make "Try again" work? A small page built like the planner's: a first sheet with a plain link of its own, a first script
+// with its own few files, then many later ones, a waiting screen with "Try again" and "Back to planning", and the real quietLine.js.
+//
+// Each case is a page of its own. On its first load something breaks off half way: by the server, or because the line under it goes dead without a
+// word. Then a person's press is played, up to four loads. From the second load on the server gives everything whole. The server writes down who asked.
+//
+//   node remedy.mjs <name for the results> <seconds at the most> <first port> <folder with key.pem and cert.pem>
+//
+// Open https://localhost:<first port>/hub in the browser under test.
+import { createSecureServer } from "node:http2";
+import https from "node:https";
+import net from "node:net";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const [name = "browser", most = "420", first = "24000", folder = "."] = process.argv.slice(2), CTL = Number(first), here = dirname(fileURLToPath(import.meta.url));
+const key = readFileSync(join(folder, "key.pem")), cert = readFileSync(join(folder, "cert.pem"));
+const LINE = readFileSync(join(here, "safari-line.html"), "utf8"), quiet = readFileSync(join(here, "quietLine.js")), font = readFileSync(join(here, "lab.ttf"));
+
+// line: the small script is in the page's head. cut: this file is cut off by the server on the first load. dead: the line dies while this file is on
+// its way. later: so many later scripts. slow: they take 20 s. press: "sheet" is the first sheet's own link, "again" the button on the end screen or in
+// the line of words, "back" the link to the other page. at: when it is pressed, otherwise as soon as it is there.
+const CASES = {
+  "control, with the line: everything comes whole, then a reload": { line: true, press: "reload" },
+  "a script of the first sheet's is cut off, its own link is pressed": { cut: "a.js", press: "sheet" },
+  "WITH THE LINE: a script of the first sheet's is cut off, its own link is pressed": { line: true, cut: "a.js", press: "sheet" },
+  "a later script is cut off, Try again is pressed": { cut: "l2.js", press: "again" },
+  "WITH THE LINE: a later script is cut off, Try again is pressed": { line: true, cut: "l2.js", press: "again" },
+  "WITH THE LINE: the line dies under a later script, Try again is pressed": { line: true, dead: "l2.js", press: "again" },
+  "WITH THE LINE: the line dies under a script of the first sheet's, its own link is pressed after 13 s": { line: true, dead: "a.js", press: "sheet", at: 13 },
+  "a hundred scripts are on their way, Back to planning is pressed": { later: 100, slow: true, press: "back", at: 2 },
+  "WITH THE LINE: a hundred scripts are on their way, Back to planning is pressed": { line: true, later: 100, slow: true, press: "back", at: 2 },
+  "a font is cut off, then a reload": { cut: "lab.ttf", press: "reload" },
+  "WITH THE LINE, fonts too: a font is cut off, then a reload": { line: "fonts", cut: "lab.ttf", press: "reload" },
+};
+const kinds = Object.keys(CASES), lines = [], start = Date.now(), now = () => Math.round((Date.now() - start) / 100) / 10;
+const note = (i, who, what) => { lines.push({ t: now(), i, who, what }); console.log(`${String(now()).padStart(6)} ${String(i).padStart(2)} ${who}: ${what}`); };
+const LIVE = "public, max-age=0, must-revalidate"; // as the live host says it
+const lates = (c) => Array.from({ length: c.later ?? 3 }, (_, n) => `l${n + 1}.js`);
+
+const page = (i, n) => { const c = CASES[kinds[i]]; return `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${kinds[i]}</title>
+${c.line ? (c.line === "fonts" ? LINE.replace("rel!=='modulepreload'", "!/preload$/.test(rel)") : LINE) : ""}
+<script>
+const from=performance.now(),after=()=>Math.round(performance.now()-from)+" ms",N=${n},C=${JSON.stringify(c)},LATER=${JSON.stringify([...lates(c), "app.js"])};
+const say=what=>fetch("https://localhost:${CTL}/say?"+new URLSearchParams({i:${i},n:N,what}),{mode:"no-cors",keepalive:true}).catch(()=>{}),wait=ms=>new Promise(r=>setTimeout(r,ms));
+let broke=0,opened=false,started=false;
+addEventListener("error",e=>{if(e.target.rel&&!opened){broke++;if(broke<4)say("the link for "+e.target.href.split("/s/")[1]+" says error, after "+after());if(broke===4)say("and more of them")}},true);
+</script>
+<style>@font-face{font-family:Lab;src:url(/s/lab.ttf)}</style>
+<link rel=modulepreload href="/s/quietLine.js"><link rel=modulepreload href="/s/a.js"><link rel=modulepreload href="/s/b.js"><link rel=preload href="/s/lab.ttf" as=font type="font/ttf" crossorigin>
+<body>
+<div id=paper><p>This is taking longer than it should. <a href="">Try again</a></p></div>
+<div id=busy data-opening><span role=status><span class=vv-activity-status__label>Preparing the room…</span></span> <a href="/other">Back to planning</a></div>
+<p><span id=wide style="font:20px Lab,monospace">AAAA</span></p>
+<script type=module src="/s/entry.js"></script>
+<script>
+const next=()=>location.replace("https://localhost:${CTL}/next?i=${i}"),visible=q=>[...document.querySelectorAll(q)].at(-1);
+const width=()=>Math.round(document.getElementById("wide").getBoundingClientRect().width);
+setTimeout(()=>{say("GIVEN UP on this load after 60 s, the page says: "+document.body.innerText.replace(/\\s+/g," ").slice(0,120));next()},60000);
+(async()=>{
+ const pressed=(what,el)=>{say("pressed: "+what);el.click()};
+ for(;;){
+  await wait(100);
+  if(opened){await wait(700);
+   if(C.cut==="lab.ttf"||N===1){await document.fonts.load("20px Lab").catch(()=>{});say("the word in the test font is "+width()+" wide, "+(width()>200?"the font is there":"THE FONT IS MISSING"))}
+   if(N===1&&C.press==="reload"){await wait(300);location.reload()}else next();return}
+  if(N>=4){if(performance.now()-from>3000){next();return}continue}
+  if(C.press==="sheet"&&(C.at&&N===1?performance.now()-from>C.at*1000:broke&&!started&&performance.now()-from>1800)){pressed("Try again on the first sheet",visible("#paper a"));return}
+  if(C.press==="again"&&visible("#busy button")){await wait(400);pressed("Try again, the page says: "+visible("#busy").innerText.replace(/\\s+/g," "),visible("#busy button"));return}
+  if(C.press==="back"&&N===1&&performance.now()-from>C.at*1000){pressed("Back to planning",visible("#busy a"));return}
+ }
+})();
+</script></html>`; };
+
+const SCRIPTS = (c) => ({
+  "entry.js": `import {a} from "./a.js";import {b} from "./b.js";import {watch,leave,beingLeft} from "./quietLine.js";
+started=true;const busy=document.getElementById("busy");watch(busy);document.getElementById("paper").remove();
+for(const f of LATER){const l=document.createElement("link");l.rel="modulepreload";l.href="/s/"+f;document.head.append(l)}
+import("./app.js").then(m=>{opened=true;busy.hidden=true;say("OPENED after "+after()+", with "+a+", "+b+" and "+m.all+" later ones")},error=>{
+ say("it couldn't open: "+error.message);if(beingLeft())return;
+ const retry=document.createElement("button");retry.textContent="Try again";retry.addEventListener("click",()=>leave(retry));
+ busy.replaceChildren("The room couldn’t open. ",retry," ",busy.querySelector("a"))});`,
+  "a.js": `/*${"x".repeat(60000)}*/export const a="a";`, "b.js": `export const b="b";`, "quietLine.js": quiet, "lab.ttf": Buffer.concat([font]),
+  "app.js": lates(c).map((f, n) => `import {n as n${n}} from "./${f}";`).join("") + `export const all=[${lates(c).map((_, n) => "n" + n).join(",")}].length;`,
+  ...Object.fromEntries(lates(c).map((f) => [f, `/*${"x".repeat(c.slow ? 3000 : 60000)}*/export const n=1;`])),
+});
+
+const pages = kinds.map((kind, i) => {
+  const c = CASES[kind], inner = CTL + 20 + i, outer = CTL + 60 + i, files = SCRIPTS(c), got = {}; let loads = 0, frozen = false, heads = 0, late = 0;
+  const s = createSecureServer({ key, cert, allowHTTP1: true, settings: { maxConcurrentStreams: 160 } }, (q, r) => {
+    const path = q.url.split("?")[0];
+    if (path === "/") { if (q.method === "HEAD") { note(i, "server", "the tiny question"); r.writeHead(200, { "cache-control": LIVE }); r.end(); return; } loads++; note(i, "server", `load ${loads} of the page${heads ? `, after ${heads} HEAD(s)` : ""}`); r.writeHead(200, { "content-type": "text/html", "cache-control": LIVE }); r.end(page(i, loads)); return; }
+    if (path === "/other") { note(i, "server", `the other page is asked for, after ${heads} HEAD(s)`); r.writeHead(200, { "content-type": "text/html", "cache-control": LIVE }); r.end(`<!doctype html><title>other</title><a href="/">back to the planner</a><script>setTimeout(()=>document.querySelector("a").click(),1500)</script>`); return; }
+    if (path.startsWith("/s/")) {
+      const f = path.slice(3), text = files[f]; if (text === undefined) { r.writeHead(404); r.end(); return; }
+      const h = { "content-type": f.endsWith("ttf") ? "font/ttf" : "text/javascript", "cache-control": LIVE, etag: `"${f}"`, "access-control-allow-origin": "*" }, body = Buffer.from(text);
+      if (q.method === "HEAD") { heads++; if (heads <= 3) note(i, "server", `HEAD ${f}`); r.writeHead(200, h); r.end(); return; }
+      const times = got[f] = (got[f] ?? 0) + 1; if (/^(a|l2)\.js$|ttf/.test(f)) note(i, "server", `GET ${f} (time ${times})`);
+      if (loads === 1 && times === 1 && (f === c.cut || f === c.dead)) {
+        r.writeHead(200, { ...h, "content-length": String(body.length) }); r.write(body.subarray(0, body.length >> 1));
+        if (f === c.cut) setTimeout(() => (r.stream ? r.stream.close(2) : q.socket.destroy()), 900);
+        else setTimeout(() => { frozen = true; let k = 0; for (const p of open) if (!p.dead) { p.dead = true; k++; } note(i, "line", `${k} connection(s) dead from here`); }, 900);
+        return;
+      }
+      if (q.headers["if-none-match"] === h.etag) { r.writeHead(304, h); r.end(); return; }
+      if (c.slow && loads === 1 && /^l\d/.test(f)) { late++; r.writeHead(200, { ...h, "content-length": String(body.length) }); r.write(body.subarray(0, 1000)); const t = setTimeout(() => r.end(body.subarray(1000)), 20000); r.on("close", () => clearTimeout(t)); return; }
+      r.writeHead(200, h); r.end(body); return;
+    }
+    r.writeHead(404); r.end();
+  });
+  s.on("sessionError", () => {}); s.on("error", (e) => note(i, "server", String(e))); s.listen(inner);
+  const open = new Set();
+  net.createServer((a) => {
+    const b = net.connect(inner, "localhost"), pair = { dead: false }; open.add(pair); if (frozen) note(i, "line", "a new connection");
+    a.on("data", (d) => { if (!pair.dead) b.write(d); }); b.on("data", (d) => { if (!pair.dead) a.write(d); });
+    const end = (who) => () => { if (!pair.dead) { a.destroy(); b.destroy(); } else if (who === "browser") note(i, "line", "the browser dropped a dead connection"); open.delete(pair); };
+    a.on("close", end("browser")); b.on("close", end("server")); a.on("error", () => {}); b.on("error", () => {});
+  }).listen(outer);
+  return { outer };
+});
+
+let agent = "never came", done = false, at = 0;
+const go = (r, i) => { at = i; r.writeHead(302, { location: i < pages.length ? `https://localhost:${pages[i].outer}/` : "/done", "cache-control": "no-store" }); r.end(); };
+https.createServer({ key, cert }, (q, r) => {
+  const u = new URL(q.url, "https://x");
+  if (u.pathname === "/hub") { agent = q.headers["user-agent"]; go(r, 0); return; }
+  if (u.pathname === "/next") { go(r, Math.max(at, Number(u.searchParams.get("i")) + 1)); return; }
+  if (u.pathname === "/say") note(Number(u.searchParams.get("i")), "page", `load ${u.searchParams.get("n")}: ${u.searchParams.get("what")}`);
+  if (u.pathname === "/done") done = true;
+  r.writeHead(200, { "cache-control": "no-store", "access-control-allow-origin": "*", "content-type": "text/html" }); r.end("ok");
+}).listen(CTL);
+
+console.log(`open https://localhost:${CTL}/hub`);
+while (!done && now() < Number(most) && !(agent === "never came" && now() > 150)) await new Promise((r) => setTimeout(r, 300));
+console.log(`\nRESULTS ${name}\n${agent}\n${done ? "every case was played" : "STOPPED by the clock in case " + at}`);
+const cases = {};
+kinds.forEach((kind, i) => {
+  const mine = lines.filter((l) => l.i === i), zero = mine[0]?.t ?? 0, opened = mine.filter((l) => /OPENED/.test(l.what)).map((l) => l.what.match(/load \d+/)[0]);
+  const said = cases[kind] = [opened.length ? "opened at " + opened.join(" and ") : "NEVER OPENED", ...mine.map((l) => `${String(Math.round((l.t - zero) * 10) / 10).padStart(6)}  ${l.who}: ${l.what}`)];
+  console.log(`== ${i} ${kind}`); for (const l of said) console.log("  " + l.slice(0, 230));
+});
+writeFileSync(join(folder, `results-${name}.json`), JSON.stringify({ name, agent, done, when: new Date().toISOString(), cases }, null, 1));
+process.exit(0);
