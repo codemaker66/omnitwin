@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "CHECK_SECONDS=2000 bash scripts/check.sh"
+    }
+   ]
+  }
+ }
+}

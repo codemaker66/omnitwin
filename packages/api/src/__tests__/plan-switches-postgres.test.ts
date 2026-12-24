@@ -1,0 +1,123 @@
+import { PlanStateAnswerSchema } from "@omnitwin/types/plan-save";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { runSwitchOperator } from "../scripts/set-plan-switches.js";
+import { SWITCHES_CLOSED } from "../services/plan-access.js";
+import { readPlanSwitches, setPlanSwitches, storedPlanSwitches } from "../services/plan-switches.js";
+import { sqlStateOf } from "../utils/sql-state.js";
+import { PLAN_ASKERS, disposablePlatformDatabase, type PlantedPlan } from "./helpers/plan-readers.js";
+import { composeSave, copyOf, nudged, savingBench, type SavingBench } from "./helpers/plan-saving.js";
+import { storedPlan } from "./helpers/stored-plans.js";
+
+// ---------------------------------------------------------------------------
+// The two switches that open saving a plan as one document, in their one row
+// of the migrated database, and the operator's command that turns them
+// (T-926). What a save waiting for its plan finds when the route is closed
+// meanwhile is in plan-save-races-postgres.test.ts.
+//
+// Opt-in, disposable PostgreSQL only.
+// ---------------------------------------------------------------------------
+
+process.env["NODE_ENV"] = "test";
+const target = disposablePlatformDatabase("Plan switch tests");
+
+// No sign-in library is asked anything: a token that is no test user is refused here.
+vi.mock("@clerk/backend", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  verifyToken: () => Promise.reject(new Error("not a token of this suite")),
+}));
+
+describe.skipIf(target === undefined)("the switches that open saving, on the migrated database", { timeout: 30_000 }, () => {
+  let bench: SavingBench;
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    bench = await savingBench(target, "plan_switches");
+  }, 180_000);
+  beforeEach(() => { bench.nextMinute(); });
+  afterAll(async () => { await bench?.close(); });
+
+  const STAFF = PLAN_ASKERS["the venue's staff"];
+  const read = () => bench.db.transaction((tx) => readPlanSwitches(tx as never));
+  const stateOf = async (plan: PlantedPlan) => {
+    const answer = await bench.server.inject({ method: "GET", url: `/plans/${plan.id}/state`, headers: bench.them.headersFor(STAFF, plan) });
+    const { mode, viewReason } = PlanStateAnswerSchema.parse(answer.json()).data.access;
+    return [mode, viewReason];
+  };
+  /** What a save of the plan as it stands is answered. */
+  const savedNow = async (plan: PlantedPlan): Promise<string> => {
+    const headers = bench.them.headersFor(STAFF, plan);
+    const copy = copyOf(await bench.open(plan.id, headers));
+    const answer = await bench.send(plan.id, composeSave(copy, nudged(copy.document)), headers);
+    return answer.statusCode === 200 ? "stored" : answer.json<{ code: string }>().code;
+  };
+
+  it("both stand closed, and no route of this release makes a plan", async () => {
+    expect(await storedPlanSwitches(bench.db as never)).toMatchObject({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: [] });
+    expect(await read()).toEqual(SWITCHES_CLOSED);
+    const make = await bench.server.inject({ method: "GET", url: "/plans/new" });
+    expect([make.statusCode, make.json()]).toEqual([200, { data: { open: false } }]);
+  });
+
+  it("every request goes by the row as it stands: opened, closed and opened again with no restart", async () => bench.whileOpen(async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
+    const turn = (saveRoute: "open" | "closed") => setPlanSwitches(bench.db as never, { saveRoute }, "TEST ONLY switches");
+    expect([await stateOf(plan), await savedNow(plan)]).toEqual([["edit", null], "stored"]);
+    await turn("closed");
+    // What was saved while it was open stays, and can be looked at.
+    expect([await stateOf(plan), await savedNow(plan)]).toEqual([["view", "saving-not-open"], "SAVING_NOT_OPEN"]);
+    await turn("open");
+    expect([await stateOf(plan), await savedNow(plan)]).toEqual([["edit", null], "stored"]);
+  }));
+
+  it("a row that is missing reads as closed, and turning a switch makes it again", async () => bench.whileOpen(async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: bench.them.readers.owner.id });
+    await bench.pool.query("DELETE FROM plan_save_switches");
+    expect(await storedPlanSwitches(bench.db as never)).toBeNull();
+    expect(await read()).toEqual(SWITCHES_CLOSED);
+    expect([await stateOf(plan), await savedNow(plan)]).toEqual([["view", "saving-not-open"], "SAVING_NOT_OPEN"]);
+    expect(await setPlanSwitches(bench.db as never, { saveRoute: "open" }, "TEST ONLY switches"))
+      .toMatchObject({ saveRoute: "open", adoption: "closed", adoptionPlanIds: [], changedBy: "TEST ONLY switches" });
+    expect(await savedNow(plan)).toBe("stored");
+  }));
+
+  it("adoption reads as closed whatever the row holds, and closing it clears the plans it named", async () => {
+    const named = bench.them.plan("a claimed plan").id;
+    await bench.pool.query("UPDATE plan_save_switches SET adoption = 'named', adoption_plan_ids = ARRAY[$1::uuid]", [named]);
+    expect(await read()).toEqual(SWITCHES_CLOSED);
+    expect(await storedPlanSwitches(bench.db as never)).toMatchObject({ adoption: "named", adoptionPlanIds: [named] });
+    expect(await setPlanSwitches(bench.db as never, { adoption: "closed" }, "TEST ONLY switches")).toMatchObject({ saveRoute: "closed", adoption: "closed", adoptionPlanIds: [] });
+  });
+
+  it("the database holds one row, and no word it does not know", async () => {
+    const state = (statement: string) => bench.pool.query(statement).then(() => "taken", (error: unknown) => sqlStateOf(error));
+    expect(await state("INSERT INTO plan_save_switches DEFAULT VALUES")).toBe("23505");
+    expect(await state("INSERT INTO plan_save_switches (id) VALUES (false)")).toBe("23514");
+    expect(await state("UPDATE plan_save_switches SET save_route = 'ajar'")).toBe("23514");
+    expect(await state("UPDATE plan_save_switches SET adoption = 'some'")).toBe("23514");
+    expect((await bench.pool.query("SELECT count(*)::int AS n FROM plan_save_switches")).rows).toEqual([{ n: 1 }]);
+  });
+
+  it("the operator's command shows the row, says what it would change, and changes it only with --apply", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const { createDbConnection } = await import("../db/client.js");
+    const run = async (...argv: readonly string[]) => {
+      const said: string[] = [];
+      const code = await runSwitchOperator(["--host", "127.0.0.1", ...argv], { DATABASE_URL: target }, (url) => createDbConnection(url), {
+        log: (line) => { said.push(line); }, error: (line) => { said.push(line); },
+      });
+      return { code, said: JSON.parse(said.join("")) as Readonly<Record<string, unknown>> };
+    };
+    const open = ["--save", "open", "--by", "TEST ONLY operator"] as const;
+    expect(await run()).toMatchObject({ code: 0, said: { status: "as they stand", switches: { saveRoute: "closed" } } });
+    expect(await run(...open)).toMatchObject({ code: 0, said: { change: { saveRoute: "open" }, switches: { saveRoute: "closed" } } });
+    expect((await read()).saveRoute).toBe("closed");
+    try {
+      expect(await run(...open, "--apply")).toMatchObject({
+        code: 0, said: { status: "changed", before: { saveRoute: "closed" }, switches: { saveRoute: "open", adoption: "closed", changedBy: "TEST ONLY operator" } },
+      });
+      expect((await read()).saveRoute).toBe("open");
+    } finally {
+      expect(await run("--save", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { saveRoute: "closed" } } });
+    }
+    expect((await read()).saveRoute).toBe("closed");
+  });
+});

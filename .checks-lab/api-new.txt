@@ -1,0 +1,8 @@
+src/__tests__/placed-object-writers.inventory.test.ts
+src/__tests__/plan-access.test.ts
+src/__tests__/plan-document-writers.inventory.test.ts
+src/__tests__/plan-documents-migration.test.ts
+src/__tests__/plan-save-admit.test.ts
+src/__tests__/plan-save-routes.test.ts
+src/__tests__/run-plan-nightly.test.ts
+src/__tests__/set-plan-switches.test.ts

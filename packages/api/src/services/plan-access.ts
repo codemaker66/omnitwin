@@ -99,8 +99,11 @@ export function storedPlanFormat(value: number): 1 | 2 {
   throw new Error("A plan's format cannot be read");
 }
 
+/** A plan's row as it is read, before its format is judged. */
+type PlanRowRead = Omit<PlanRecord, "planFormat"> & { readonly planFormat: number };
+
 /** `forUpdate` holds the plan's own row to the end of the transaction, and no other table's. */
-export async function readPlan(tx: Transaction, ref: PlanRef, options?: { readonly forUpdate: boolean }): Promise<PlanRecord | undefined> {
+async function readPlan(tx: Transaction, ref: PlanRef, options?: { readonly forUpdate: boolean }): Promise<PlanRowRead | undefined> {
   const named: SQL = "id" in ref ? eq(configurations.id, ref.id) : eq(configurations.shortCode, ref.code);
   // Named columns: the row also holds the plan's picture, hundreds of
   // kilobytes of it, and the event's instructions, which this never answers.
@@ -140,7 +143,7 @@ export async function readPlan(tx: Transaction, ref: PlanRef, options?: { readon
     .where(and(named, isNull(configurations.deletedAt)))
     .limit(1);
   const [plan] = options?.forUpdate === true ? await found.for("update", { of: configurations }) : await found;
-  return plan === undefined ? undefined : { ...plan, planFormat: storedPlanFormat(plan.planFormat) };
+  return plan;
 }
 
 /** A plan's pieces as its rows hold them, in the order a document reads them. */
@@ -180,7 +183,7 @@ export function planClass(plan: Pick<PlanRecord, "isPublicPreview" | "ownerId">)
 }
 
 /** Who a signed-in caller is to this plan, the first that fits; null for anybody else. */
-function accountReader(user: JwtUser | null, plan: PlanRecord): "venue" | "platform" | "owner" | null {
+function accountReader(user: JwtUser | null, plan: Pick<PlanRecord, "venue" | "ownerId">): "venue" | "platform" | "owner" | null {
   if (user === null) return null;
   // canManageVenue also admits a platform administrator, who is told apart from
   // the venue's own floor here: they are shown the same plan, and not always
@@ -191,7 +194,9 @@ function accountReader(user: JwtUser | null, plan: PlanRecord): "venue" | "platf
 }
 
 /** Who this caller is to the plan, or null for whoever may not open it. */
-export async function readerOf(tx: Transaction, plan: PlanRecord, caller: PlanCaller): Promise<PlanReader | null> {
+export async function readerOf(
+  tx: Transaction, plan: Pick<PlanRecord, "id" | "venue" | "ownerId" | "isPublicPreview">, caller: PlanCaller,
+): Promise<PlanReader | null> {
   const account = accountReader(caller.user, plan);
   if (account !== null) return account;
   if (!plan.isPublicPreview) return null;
@@ -214,19 +219,24 @@ export function notOpenTo(caller: PlanCaller): Exclude<PlanOpening, { readonly k
 }
 
 /**
- * Finds a plan for a caller, or says why not. The load, the state read and a save's admission all come this way.
+ * Finds a plan for a caller, or says why not. The load, the state read, a save's admission and the save itself all
+ * come this way; the save holds the plan's row from here to its end.
  *
  * Who may open a plan is decided by its venue, so its room must be one of that venue's, as every writer of a plan
- * makes it: the database does not hold the two together. A plan whose room is another venue's opens for nobody. That
- * is the server's failure, and the room is named in it; whoever could not have opened the plan is told only that.
+ * makes it: the database does not hold the two together. A plan whose room is another venue's opens for nobody, and
+ * neither does one whose format this version does not know, which a later one may write while this one still answers
+ * beside it. Each is the server's failure, and the room is named in it. Both are judged after the reader: whoever could
+ * not have opened the plan is told only that, and never by a failure that the plan is there.
  */
-export async function openPlanFor(tx: Transaction, ref: PlanRef, caller: PlanCaller): Promise<PlanOpening> {
-  const plan = await readPlan(tx, ref);
+export async function openPlanFor(
+  tx: Transaction, ref: PlanRef, caller: PlanCaller, options?: { readonly forUpdate: boolean },
+): Promise<PlanOpening> {
+  const plan = await readPlan(tx, ref, options);
   if (plan === undefined) return { kind: "not-found" };
   const reader = await readerOf(tx, plan, caller);
   if (reader === null) return notOpenTo(caller);
   if (plan.space.venueId !== plan.venue.id) throw new Error(`Room ${plan.space.id} is not one of venue ${plan.venue.id}'s rooms`);
-  return { kind: "open", plan, reader };
+  return { kind: "open", plan: { ...plan, planFormat: storedPlanFormat(plan.planFormat) }, reader };
 }
 
 const NOT_YOURS = { error: "This plan is not open to your account.", code: "PLAN_NOT_YOURS" } as const;
