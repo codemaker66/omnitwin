@@ -162,18 +162,19 @@ describe("the enquiry composer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
     const guests = screen.getByLabelText("Guests (optional)");
     fireEvent.change(guests, { target: { value: "100" } });
-    expect(screen.getByText(/The Grand Hall is the right scale/)).toBeTruthy();
+    const fit = (): string | null | undefined => document.querySelector(".fr-enq-fit")?.textContent;
+    expect(fit()).toContain("The Grand Hall is the right scale");
     fireEvent.change(guests, { target: { value: "40" } });
-    expect(screen.getByText(/The North Gallery holds exactly/)).toBeTruthy();
+    expect(fit()).toContain("The North Gallery holds exactly");
   });
 
   it("composes the visible enquiry from the draft, and offers no way out by mail", () => {
     render(<FreshPage />);
     fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
     fireEvent.change(screen.getByLabelText("Guests (optional)"), { target: { value: "100" } });
-    expect(screen.getByText("Enquiry — Wedding for 100")).toBeTruthy();
+    expect(document.querySelector(".fr-enq-subject")?.textContent).toBe("Enquiry — Wedding for 100");
     fireEvent.click(screen.getByRole("button", { name: "Conference" }));
-    expect(screen.getByText("Enquiry — Conference for 100")).toBeTruthy();
+    expect(document.querySelector(".fr-enq-subject")?.textContent).toBe("Enquiry — Conference for 100");
     // T-616 gate line 4: the mailto is gone. It reached a person but wrote no
     // row in `enquiries`, so nothing could be chased and no acknowledgement
     // could be sent. The telephone number is the fallback when the POST fails,
