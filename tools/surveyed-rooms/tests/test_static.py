@@ -1971,6 +1971,13 @@ class SurveyScripts(unittest.TestCase):
                 skyline.read_openings(path)
             self.assertEqual(str(caught.exception), f"{path}: expected {what}, found no match for {pattern}")
         self.assertEqual(len(skyline.read_openings()), 5)       # the repository's own hall-spec.ts
+        # And a made-up hall whose numbers can be checked by hand: the centre's x less the window's own place.
+        made_up = os.path.join(T0, "made-up-hall.ts")
+        with open(made_up, "w", encoding="utf-8") as f:
+            f.write("export const HALL_LENGTH = 20;\ncentre: [3, -4] as const\n")
+            for i in range(5):
+                f.write(f'{{ id: "w-{i}", kind: "window", wall: "window", centre: windowU({i}), width: 1, sill: 1, head: 2 }}\n')
+        self.assertEqual([round(o["centreX"], 9) for o in skyline.read_openings(made_up)], [3, 2, 1, 0, -1])
 
     @unittest.skipUnless(os.path.exists(os.path.join(ROOMS, "..", "..", ".git")), "not a git checkout: nothing to ask")
     def test_every_shell_script_is_checked_out_with_line_ends_bash_can_read(self):
