@@ -30,7 +30,8 @@ whatever `at` is asked.
 | 503 | `SKY_UNAVAILABLE` | No forecast could be served and no normals cover the venue; `details.forecast` names why |
 
 `Cache-Control`: a forecast is `public, max-age` up to 900 s, never past the
-cached forecast's refresh; normals after an upstream failure 300 s; normals
+cached forecast's refresh, or 300 s once a refresh has failed; normals after an
+upstream failure 300 s; normals
 because of the date or configuration 3600 s; 503 `no-store`.
 
 ## Contract rules
@@ -53,6 +54,10 @@ normals always carry `degraded.reason`, one of:
 - `precipitation.probability` says what it is in `probabilityDefinition`:
   forecast `rate_at_least_0_1_mm_per_hour`; normals
   `share_of_days_with_at_least_1_mm` (days of rain ≥ 1 mm ÷ days in the month).
+- A forecast probability that its own median contradicts is `null`: a median
+  rate of at least 0.1 mm/h (or a median visibility below 1000 m) means at least
+  an even chance, and one short of it at most an even chance. The medians and
+  the probabilities are two collections, issued apart.
 - `precipitation.type` comes from the Met Office weather code (published table at
   <https://datahub.metoffice.gov.uk/definition-of-codes>): showers and thunder
   are rain unless sleet, hail or snow is named; mist and fog are `none`; code 4
@@ -159,9 +164,13 @@ Read 8 October 2026 from datahub.metoffice.gov.uk.
   `forecast_not_configured`.
 - Quota: free plan "up to 55 calls per day, one site". The API refetches every
   fourth hourly issue (4 h): 4 calls per refresh, 24 a day, plus one collection
-  list. A process cap of 40 calls per UTC day protects the plan against restart
-  loops. Failures are held: 30 min (unavailable), 1 h (key refused), to 00:00
-  UTC (quota). Concurrent requests share one fetch.
+  list. A process cap of 40 calls per UTC day keeps a burst of new locations
+  inside the plan; the count is in memory, so a restart begins it again. Failures
+  are held: 30 min (unavailable), 1 h (key refused), to 00:00 UTC (quota).
+  Concurrent requests share one fetch.
+- A failed refresh keeps the forecast it could not replace, as far as that one
+  reaches, and `provenance` states when it was requested. Later dates get normals
+  with the failure as the reason.
 - Attribution (FAQ): "Powered by Met Office data"; licence: the Weather DataHub
   terms and conditions.
 - Data bodies are CoverageJSON (the OpenAPI position query: "Provides data

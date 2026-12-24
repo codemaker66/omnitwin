@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { VenueDashboardAnalytics } from "@omnitwin/types";
 
-const { getVenueDashboardAnalyticsMock, listVenuesMock, authState } = vi.hoisted(() => ({
+const { getVenueDashboardAnalyticsMock, getPipelineSummaryMock, listVenuesMock, authState } = vi.hoisted(() => ({
   getVenueDashboardAnalyticsMock: vi.fn(),
+  getPipelineSummaryMock: vi.fn(),
   listVenuesMock: vi.fn(),
   authState: {
     user: {
@@ -19,6 +20,7 @@ const { getVenueDashboardAnalyticsMock, listVenuesMock, authState } = vi.hoisted
 
 vi.mock("../../../api/revenue-analytics.js", () => ({
   getVenueDashboardAnalytics: getVenueDashboardAnalyticsMock,
+  getPipelineSummary: getPipelineSummaryMock,
 }));
 
 vi.mock("../../../api/spaces.js", () => ({
@@ -45,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   getVenueDashboardAnalyticsMock.mockReset();
+  getPipelineSummaryMock.mockReset();
   listVenuesMock.mockReset();
 });
 
@@ -125,6 +128,60 @@ describe("ExecutiveAnalyticsView", () => {
     expect(screen.getByText("Tight in places · 2 review gates")).toBeDefined();
     const bodyText = document.body.textContent ?? "";
     expect(bodyText).not.toMatch(/GBP \d|Comfort status|review gate\(s\)/u);
+  });
+
+  it.each([
+    { percent: 100, accepted: 2, enquiries: 1, value: "200%", note: "2 accepted proposals, 1 enquiry" },
+    { percent: 100, accepted: 3, enquiries: 3, value: "100%", note: "3 accepted proposals, 3 enquiries" },
+    { percent: 0, accepted: 0, enquiries: 4, value: "0%", note: "0 accepted proposals, 4 enquiries" },
+    { percent: 0, accepted: 2, enquiries: 0, value: "No enquiries", note: "2 accepted proposals, and no enquiry to set beside them" },
+  ])("shows $accepted accepted for $enquiries enquiries as $value", async ({ percent, accepted, enquiries, value, note }) => {
+    getVenueDashboardAnalyticsMock.mockResolvedValue({ ...dashboardData(), enquiryConversionPercent: percent });
+    getPipelineSummaryMock.mockResolvedValue({ enquiryCount: enquiries, acceptedProposalCount: accepted });
+    render(<ExecutiveAnalyticsView />);
+    const tile = (await screen.findByText("Accepted per enquiry")).parentElement;
+    expect(tile?.textContent).toBe(`Accepted per enquiry${value}${note}`);
+  });
+
+  it("claims no rate at either end when the counts cannot be read, and keeps the rest of the page", async () => {
+    getVenueDashboardAnalyticsMock.mockResolvedValue({ ...dashboardData(), enquiryConversionPercent: 100 });
+    getPipelineSummaryMock.mockRejectedValue(new Error("offline"));
+    render(<ExecutiveAnalyticsView />);
+    const tile = (await screen.findByText("Accepted per enquiry")).parentElement;
+    expect(tile?.textContent).toBe("Accepted per enquiryNot knownThe number of enquiries could not be read. Refresh to try again.");
+    expect(screen.getByText("£12,500")).toBeDefined();
+  });
+
+  it("asks for no counts where the percentage already says it", async () => {
+    getVenueDashboardAnalyticsMock.mockResolvedValue(dashboardData());
+    render(<ExecutiveAnalyticsView />);
+    expect(await screen.findByText("42%")).toBeDefined();
+    expect(getPipelineSummaryMock).not.toHaveBeenCalled();
+  });
+
+  it("reads the list of venues again after it failed, without leaving the page", async () => {
+    authState.user = { ...authState.user, platformRole: "admin", venueId: null };
+    listVenuesMock.mockReset();
+    listVenuesMock.mockRejectedValueOnce(new Error("offline"));
+    listVenuesMock.mockResolvedValue([{ id: "00000000-0000-4000-8000-000000004004", name: "Second venue" }]);
+    render(<ExecutiveAnalyticsView />);
+    expect((await screen.findByRole("alert")).textContent).toContain("The list of venues could not be read.");
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    expect(await screen.findByRole("option", { name: "Second venue" })).toBeDefined();
+    expect(screen.queryByText("The list of venues could not be read.")).toBeNull();
+  });
+
+  it("lets another venue be chosen where one venue's figures cannot be read", async () => {
+    authState.user = { ...authState.user, platformRole: "admin", venueId: null };
+    getVenueDashboardAnalyticsMock.mockRejectedValueOnce(new Error("That venue's figures are unavailable."));
+    getVenueDashboardAnalyticsMock.mockResolvedValue({ ...dashboardData(), pipelineValueMinor: 300_000 });
+    render(<ExecutiveAnalyticsView />);
+    await screen.findByRole("option", { name: "Second venue" });
+    fireEvent.change(screen.getByTestId("analytics-venue-picker"), { target: { value: "00000000-0000-4000-8000-000000004003" } });
+    await screen.findByText("That venue's figures are unavailable.");
+    fireEvent.change(screen.getByTestId("analytics-venue-picker"), { target: { value: "00000000-0000-4000-8000-000000004004" } });
+    expect(await screen.findByText("£3,000")).toBeDefined();
+    expect(getVenueDashboardAnalyticsMock).toHaveBeenLastCalledWith("00000000-0000-4000-8000-000000004004", expect.any(AbortSignal));
   });
 
   it("keeps dashboard copy inside safe planning language", async () => {

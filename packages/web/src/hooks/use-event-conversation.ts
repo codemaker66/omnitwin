@@ -47,6 +47,10 @@ function visible(): boolean {
   return typeof document === "undefined" || document.visibilityState === "visible";
 }
 
+/** The timer waits for a read that is still on its way: on a slow line, asking again every
+ *  five seconds would drop each answer just before it came. One this old is given up. */
+export const UNANSWERED_READ_MS = 30_000;
+
 export function useEventConversation(
   eventId: string | null,
   options: { readonly pollMs?: number } = {},
@@ -61,6 +65,8 @@ export function useEventConversation(
   const cursorRef = useRef(0);
   const closedRef = useRef(false);
   const inFlight = useRef<AbortController | null>(null);
+  /** When the read on its way was sent; null while there is none. */
+  const sentAt = useRef<number | null>(null);
   const sequence = useRef(0);
 
   const ask = useCallback((): void => {
@@ -68,6 +74,7 @@ export function useEventConversation(
     inFlight.current?.abort();
     const controller = new AbortController();
     inFlight.current = controller;
+    sentAt.current = Date.now();
     sequence.current += 1;
     const mine = sequence.current;
     const after = cursorRef.current;
@@ -100,7 +107,8 @@ export function useEventConversation(
         // A network wobble keeps what is on screen; the next tick asks again.
         setStatus((current) => (current === "loading" ? "error" : current));
         setError(caught instanceof Error && caught.message !== "" ? caught.message : "The conversation could not be read.");
-      });
+      })
+      .finally(() => { if (mine === sequence.current) sentAt.current = null; });
   }, [eventId]);
 
   // A new event starts from nothing.
@@ -122,7 +130,10 @@ export function useEventConversation(
   // becomes visible again.
   useEffect(() => {
     if (eventId === null) return;
-    const timer = window.setInterval(() => { if (visible()) ask(); }, pollMs);
+    const timer = window.setInterval(() => {
+      const waiting = sentAt.current !== null && Date.now() - sentAt.current < UNANSWERED_READ_MS;
+      if (visible() && !waiting) ask();
+    }, pollMs);
     const onVisible = (): void => { if (visible()) ask(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
