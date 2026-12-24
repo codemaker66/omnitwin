@@ -162,10 +162,20 @@ export const RevisionConflictDetailsSchema: z.ZodType<RevisionConflictDetails> =
   ]),
 });
 export const WordsRemovedDetailsSchema: z.ZodType<WordsRemovedDetails> = z.strictObject({ removals: CountSchema, notesRemovedAt: CountSchema });
+export const IdentityTakenDetailsSchema: z.ZodType<IdentityTakenDetails> = z.strictObject({ identities: z.array(PlanIdSchema).min(1) });
 
 const ISSUES_TOLD = 50;
 /** A key is told by its first characters: a key nobody named may be of any length. */
 const KEY_TOLD = 80;
+export const DocumentInvalidDetailsSchema: z.ZodType<DocumentInvalidDetails> = z.strictObject({
+  issues: z.array(z.strictObject({
+    path: z.array(z.union([z.string().max(KEY_TOLD), z.number().int().nonnegative()])),
+    // One of a closed list of words, which planSaveIssues names: nothing that was sent can stand here.
+    rule: z.string().regex(/^[a-z_]{1,40}$/u, "Not a rule"),
+  })).min(1).max(ISSUES_TOLD),
+});
+/** Whole seconds, one or more. */
+export const RateLimitedDetailsSchema: z.ZodType<RateLimitedDetails> = z.strictObject({ retryAfterSeconds: z.number().int().min(1) });
 
 /**
  * The issues of a refused save as the answer names them: path and rule, never the value.

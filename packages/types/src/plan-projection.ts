@@ -152,7 +152,8 @@ function settingOf(token: TableSettingToken | null): [string, unknown][] {
 
 /**
  * The details of one row: what the server kept for the piece, with the document's own fields over it.
- * `label` is what the rule for table names writes, or null. `stack` is the base and level of a stack member.
+ * `label` is what the rule for table names writes, or null. `stack` is what a stack member's row says of its stack: its
+ * base and its level, and no group, since a stack is in its base's.
  */
 function detailsOf(piece: Dressed, label: string | null, stack: readonly [string, unknown][]): Readonly<Record<string, unknown>> | null {
   const carried = Object.entries(piece.carried ?? {}).filter(([key]) => !NEVER_CARRIED_KEYS.includes(key));
@@ -192,7 +193,7 @@ export function projectPlanDocument(stored: StoredPlanDocumentV1): readonly Proj
       const label = member.label !== undefined && numberWorn(member.label) === null ? member.label : null;
       rows.push({
         id: member.id, assetDefinitionId: member.assetDefinitionId, ...place, scale: held(member.scale, SCALE_LEAST, SCALE_MOST),
-        sortOrder: rows.length, metadata: detailsOf(member, label, [["stackBaseId", piece.id], ["stackLevel", index + 1]]),
+        sortOrder: rows.length, metadata: detailsOf(member, label, [["groupId", LEFT_OUT], ["stackBaseId", piece.id], ["stackLevel", index + 1]]),
       });
     }
   }
@@ -311,7 +312,10 @@ export function projectionDifferences(rows: readonly PlanRow[], stored: StoredPl
   return differences;
 }
 
-/** Contract 1.9, "added, removed or moved": the set of top-level ids differs, or a top-level piece's place or yaw differs as stored. Stack members and dressing do not count. */
+/**
+ * Contract 1.9, "added, removed or moved": the set of top-level ids differs, or what a top-level piece covers of the
+ * floor does, as stored: its place, its angles, its scale or its kind. Stack members and dressing do not count.
+ */
 export function layoutMoved(before: readonly ProjectedPlanRow[], after: readonly ProjectedPlanRow[]): boolean {
   const standing = (rows: readonly ProjectedPlanRow[]): Map<string, ProjectedPlanRow> =>
     new Map(rows.filter((row) => row.metadata?.["stackBaseId"] === undefined).map((row) => [row.id.toLowerCase(), rowAsStored(row)]));
@@ -321,7 +325,7 @@ export function layoutMoved(before: readonly ProjectedPlanRow[], after: readonly
   for (const [id, row] of is) {
     const earlier = was.get(id);
     if (earlier === undefined) return true;
-    if (earlier.positionX !== row.positionX || earlier.positionY !== row.positionY || earlier.positionZ !== row.positionZ || earlier.rotationY !== row.rotationY) return true;
+    if (earlier.assetDefinitionId.toLowerCase() !== row.assetDefinitionId.toLowerCase() || PLAN_NUMBER_FIELDS.some((field) => earlier[field] !== row[field])) return true;
   }
   return false;
 }

@@ -13,6 +13,8 @@ import {
 } from "../plan-document.js";
 import { planSaveId, planSaveIdStands } from "../plan-save-id.js";
 import {
+  DocumentInvalidDetailsSchema,
+  IdentityTakenDetailsSchema,
   PLAN_FIELD_HELD_KEYS,
   PLAN_SAVE_LIMITS,
   PlanNewAnswerSchema,
@@ -22,9 +24,11 @@ import {
   PlanSaveRequestSchema,
   PlanSentDocumentV1Schema,
   PlanStateAnswerSchema,
+  RateLimitedDetailsSchema,
   RevisionConflictDetailsSchema,
   WordsRemovedDetailsSchema,
   planSaveIssues,
+  type DocumentInvalidDetails,
   type PlanNewAnswer,
   type PlanNewRequest,
   type PlanSaveAnswer,
@@ -342,6 +346,8 @@ describe("the save request", () => {
     }
     expect(JSON.stringify(everything)).not.toContain("Morag");
     expect(JSON.stringify(everything)).not.toContain("allergic");
+    // The device reads every one of them by the schema of these details.
+    expect(DocumentInvalidDetailsSchema.parse(everything.details)).toEqual(everything.details);
 
     // A place in a list is told by its number; a key of any length by its first eighty characters.
     const long = `k${"e".repeat(400)}y`;
@@ -353,6 +359,7 @@ describe("the save request", () => {
     const crowded = refusalOf({ ...SAVE, document: { ...DOCUMENT, room: { pieces: crowd, tableSets: null } } });
     expect(crowded.code).toBe("PLAN_DOCUMENT_INVALID");
     expect(crowded.details.issues).toHaveLength(50);
+    expect(DocumentInvalidDetailsSchema.parse(crowded.details)).toEqual(crowded.details);
     expect(crowded.details.issues[49]).toEqual({ path: ["document", "room", "pieces", 49, "colour"], rule: "unknown_key" });
     const last = [...crowd.slice(0, 59), { ...standing(159), colour: SECRET, guestName: SECRET }];
     const heldLast = refusalOf({ ...SAVE, document: { ...DOCUMENT, room: { pieces: last, tableSets: null } } });
@@ -555,6 +562,24 @@ describe("the answers and the refusals' details", () => {
     strictBothWays(WordsRemovedDetailsSchema, removed);
     strictBothWays(WordsRemovedDetailsSchema, { removals: 0, notesRemovedAt: 0 });
     refuses(WordsRemovedDetailsSchema, removed, [...each(["removals"], notCounts), ...each(["notesRemovedAt"], notCounts)]);
+
+    strictBothWays(IdentityTakenDetailsSchema, { identities: [id(1)] });
+    strictBothWays(IdentityTakenDetailsSchema, { identities: [id(1), id(2)] });
+    refuses(IdentityTakenDetailsSchema, { identities: [id(1)] }, each(["identities"], [[], [PLAN.toUpperCase()], ["table-1"], [null], id(1), null]));
+
+    const invalid: DocumentInvalidDetails = { issues: [{ path: ["document", "room", "pieces", 0, "label"], rule: "too_big" }, { path: [], rule: "custom" }] };
+    strictBothWays(DocumentInvalidDetailsSchema, invalid);
+    const fifty = Array.from({ length: 50 }, (_, n) => ({ path: ["document", "room", "pieces", n], rule: "unknown_key" }));
+    strictBothWays(DocumentInvalidDetailsSchema, { issues: fifty });
+    refuses(DocumentInvalidDetailsSchema, invalid, [
+      ...each(["issues"], [[], [...fifty, ...fifty.slice(0, 1)], "too_big", null]),
+      ...each(["issues", 0, "path"], ["document.room", [null], [1.5], [-1], ["k".repeat(81)], null]),
+      // A rule is a word of the house's, never what stood there.
+      ...each(["issues", 0, "rule"], ["", "A name, and an allergy", "Name", 7, null]),
+    ]);
+
+    strictBothWays(RateLimitedDetailsSchema, { retryAfterSeconds: 60 });
+    refuses(RateLimitedDetailsSchema, { retryAfterSeconds: 60 }, each(["retryAfterSeconds"], [0, -1, 1.5, "60", null]));
   });
 
   it("a travelling document that carries a note may be sent, and its digest is the one the request names", () => {

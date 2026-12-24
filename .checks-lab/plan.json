@@ -1,0 +1,199 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-gate-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/2"
+    },
+    {
+     "name": "types-new-cases",
+     "tests": "types-new.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/plan-projection.test.ts src/__tests__/plan-save-id.test.ts src/__tests__/plan-save.test.ts src/plan-projection.ts src/plan-save-id.ts src/plan-save.ts"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/erasure-plan-document-postgres.test.ts src/__tests__/helpers/document-plan.ts src/__tests__/helpers/plan-race.ts src/__tests__/helpers/plan-readers.ts src/__tests__/helpers/plan-saving.ts src/__tests__/helpers/plan-writers.inventory.ts src/__tests__/older-routes-held-postgres.test.ts src/__tests__/older-routes-refuse-postgres.test.ts src/__tests__/piece-note-removals-postgres.test.ts src/__tests__/placed-object-writers.inventory.test.ts src/__tests__/plan-access.test.ts src/__tests__/plan-document-writers.inventory.test.ts src/__tests__/plan-documents-migration.test.ts src/__tests__/plan-rows-guard-postgres.test.ts src/__tests__/plan-save-admit.test.ts src/__tests__/plan-save-failures-postgres.test.ts src/__tests__/plan-save-mode-postgres.test.ts src/__tests__/plan-save-postgres.test.ts src/__tests__/plan-save-races-postgres.test.ts src/__tests__/plan-save-routes.test.ts src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-verify-postgres.test.ts src/__tests__/run-plan-nightly.test.ts src/__tests__/set-plan-switches.test.ts src/db/plan-schema.ts src/db/schema.ts src/index.ts src/lib/configuration-revision.ts src/routes/configurations.ts src/routes/plan-save-routes.ts src/scripts/run-plan-nightly.ts src/scripts/run-platform-postgres-tests.ts src/scripts/set-plan-switches.ts src/services/people-erasure.ts src/services/piece-note-retention.ts src/services/plan-access.ts src/services/plan-document-write.ts src/services/plan-load.ts src/services/plan-save-admit.ts src/services/plan-switches.ts src/services/plan-verify.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-new-cases-without-a-database",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-database-client-s-own-guard",
+     "dir": "packages/api",
+     "run": "env -u VENVIEWER_PLATFORM_TEST_DATABASE_URL node node_modules/vitest/vitest.mjs run src/__tests__/db-client-local.test.ts --reporter=default"
+    },
+    {
+     "name": "web-cases-that-read-the-api-s-files",
+     "tests": "web-readers.txt",
+     "pkg": "web",
+     "workers": 1
+    },
+    {
+     "name": "which-package-a-change-reaches",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "erasure-plan-document-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh erasure-plan-document-postgres 1 0 src/__tests__/erasure-plan-document-postgres.test.ts"
+    },
+    {
+     "name": "older-routes-held-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh older-routes-held-postgres 1 0 src/__tests__/older-routes-held-postgres.test.ts"
+    },
+    {
+     "name": "older-routes-refuse-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh older-routes-refuse-postgres 1 0 src/__tests__/older-routes-refuse-postgres.test.ts"
+    },
+    {
+     "name": "piece-note-removals-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh piece-note-removals-postgres 1 0 src/__tests__/piece-note-removals-postgres.test.ts"
+    },
+    {
+     "name": "plan-rows-guard-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-rows-guard-postgres 1 0 src/__tests__/plan-rows-guard-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-failures-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-failures-postgres 1 0 src/__tests__/plan-save-failures-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-mode-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-mode-postgres 1 0 src/__tests__/plan-save-mode-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-postgres 1 0 src/__tests__/plan-save-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-races-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-races-postgres 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "plan-switches-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-switches-postgres 1 0 src/__tests__/plan-switches-postgres.test.ts"
+    },
+    {
+     "name": "plan-verify-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-verify-postgres 1 0 src/__tests__/plan-verify-postgres.test.ts"
+    },
+    {
+     "name": "the-races-under-load-1-to-5",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-races-under-load-1-to-5 5 3 src/__tests__/plan-save-races-postgres.test.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/2"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "the-version-before-on-the-new-tables",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-version-before-on-the-new-tables 1 0 src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-closed-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/older-routes-answers-postgres.test.ts src/__tests__/older-routes-held-postgres.test.ts",
+     "old": {
+      "commit": "d5f987ea5a098ce331f8186fa108e2fc2f7c3daa",
+      "paths": [
+       "packages/api/src"
+      ]
+     }
+    },
+    {
+     "name": "every-place-of-every-race",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh every-place-of-every-race 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "the-plan-is-not-held",
+     "run": "bash .checks-lab/fault.sh the-plan-is-not-held fresh src/__tests__/plan-save-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-removal-from-the-team-shuts-the-saver-out",
+     "run": "bash .checks-lab/fault.sh a-removal-from-the-team-shuts-the-saver-out fresh src/__tests__/plan-save-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-races-under-load-6-to-10",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-races-under-load-6-to-10 5 3 src/__tests__/plan-save-races-postgres.test.ts"
+    }
+   ]
+  }
+ }
+}
