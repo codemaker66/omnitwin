@@ -12,9 +12,11 @@
 // with no penny created or destroyed. That invariant (Σ parts ≡ total) is the
 // thing floating-point money silently violates (e.g. £100 split three ways).
 //
-// Pure, deterministic, dependency-free. All amounts are assumed to sit within
+// Pure and deterministic. All amounts are assumed to sit within
 // Number.MAX_SAFE_INTEGER, which holds for any realistic venue quote.
 // ---------------------------------------------------------------------------
+
+import { settledOnHalf } from "@omnitwin/types";
 
 /** An integer count of minor units (e.g. pence). Exact under +, −, × integer. */
 export type Minor = number;
@@ -27,11 +29,16 @@ export type Minor = number;
  */
 export type RoundingMode = "half-even" | "half-up" | "half-down" | "ceil" | "floor";
 
-/** Round a real number to an integer under the given mode. Total function. */
+/**
+ * Round a real number to an integer under the given mode. Total function. A
+ * value that only the computer's own fractions keep off a whole or a half is
+ * taken as standing on it, so an exact tie is rounded as one.
+ */
 export function roundToInt(value: number, mode: RoundingMode = "half-even"): number {
   if (!Number.isFinite(value)) return 0;
-  const floor = Math.floor(value);
-  const frac = value - floor;
+  const settled = settledOnHalf(value);
+  const floor = Math.floor(settled);
+  const frac = settled - floor;
 
   if (frac === 0) return floor;
   switch (mode) {
