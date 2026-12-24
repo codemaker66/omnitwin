@@ -94,6 +94,89 @@ describe("SheetCheckPage answers one question", () => {
   });
 });
 
+describe("SheetCheckPage left open", () => {
+  const CURRENT = "This is the current sheet.";
+  let shown = "visible";
+
+  beforeEach(() => {
+    shown = "visible";
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(Date.parse("2026-10-17T09:40:00.000Z"));
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown === "visible" ? "visible" : "hidden");
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  async function putAwayFor(ms: number): Promise<void> {
+    shown = "hidden";
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await Promise.resolve(); });
+    const asked = vi.mocked(checkSheetPaper).mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    // No call is made from a pocket, however long it stays there.
+    expect(checkSheetPaper).toHaveBeenCalledTimes(asked);
+    shown = "visible";
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await Promise.resolve(); });
+  }
+
+  it("asks again when the phone comes out of a pocket, and says when it asked", async () => {
+    vi.mocked(checkSheetPaper).mockResolvedValueOnce({ state: "current", version: 7 }).mockResolvedValueOnce({ state: "superseded", currentVersion: 8 });
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
+    const checkedAt = (): string => screen.getByText(/Checked at/u).textContent ?? "";
+    const first = checkedAt();
+    expect(first).toMatch(/^Checked at \d\d:40\. This check says only/u);
+
+    // Version 8 is issued while the phone is away.
+    await putAwayFor(9 * 60_000);
+    expect(await screen.findByRole("heading", { name: "Superseded." })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: CURRENT })).toBeNull();
+    expect(checkSheetPaper).toHaveBeenCalledTimes(2);
+    expect(checkedAt()).toMatch(/^Checked at \d\d:49\. /u);
+  });
+
+  it("does not ask again for a glance away", async () => {
+    answer({ state: "current", version: 7 });
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
+    await putAwayFor(5_000);
+    expect(checkSheetPaper).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks now and then while it stays in view, without a word until the answer changes", async () => {
+    vi.mocked(checkSheetPaper).mockResolvedValueOnce({ state: "current", version: 7 });
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
+    let resolve: (result: SheetPaperCheckResult) => void = () => undefined;
+    vi.mocked(checkSheetPaper).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+    expect(checkSheetPaper).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("heading", { name: CURRENT })).toBeTruthy();
+    expect(screen.queryByText("Checking this copy…")).toBeNull();
+    await act(async () => { resolve({ state: "superseded", currentVersion: 8 }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { name: "Superseded." })).toBeTruthy();
+  });
+
+  it("stops saying the copy is current when it can no longer ask", async () => {
+    vi.mocked(checkSheetPaper).mockResolvedValueOnce({ state: "current", version: 7 })
+      .mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+    expect(await screen.findByRole("heading", { name: "Can't check: no signal." })).toBeTruthy();
+    expect(screen.queryByText(/Checked at/u)).toBeNull();
+  });
+
+  it("stops saying the copy is current when a later ask is never answered", async () => {
+    vi.mocked(checkSheetPaper).mockResolvedValueOnce({ state: "current", version: 7 }).mockReturnValue(new Promise(() => undefined));
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+    expect(screen.getByRole("heading", { name: CURRENT })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+    expect(await screen.findByText("Checking this copy…")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: CURRENT })).toBeNull();
+  });
+});
+
 describe("SheetCheckPage without signal", () => {
   it("says it cannot check, repeats the paper's own version, and asks again when signal returns", async () => {
     vi.mocked(checkSheetPaper)

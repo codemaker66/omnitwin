@@ -1,0 +1,112 @@
+{
+ "an-unread-queue-is-empty": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "const counts = queue.status !== \"ready\" && entries.length === 0 ? null : countStages(entries);",
+  "to": "const counts = queue.status === \"loading\" && entries.length === 0 ? null : countStages(entries);"
+ },
+ "a-failed-quiet-read-is-silent": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "reload.quiet ? notRead(previous, message) : {",
+  "to": "reload.quiet ? previous : {"
+ },
+ "a-first-read-goes-on-for-ever": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "return queue.status === \"loading\" ? { ...queue, status: \"error\", message } : queue;",
+  "to": "return queue;"
+ },
+ "a-lost-choice-changed-nothing": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "saveMayHaveLanded(error) || unheardRef",
+  "to": "unheardRef"
+ },
+ "a-lost-choice-is-forgotten": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "const notice = unheardRef.current.has(entry.id) ? ",
+  "to": "const notice = unheardRef.current.has(\"\") ? "
+ },
+ "a-refusal-answers-for-the-lost-choice": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": " || unheardRef.current.get(entry.id) === \"unread\"",
+  "to": ""
+ },
+ "the-next-persons-sign-in-reads-it": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "if ((useAuthStore.getState().user?.id ?? null) === person) status",
+  "to": "status"
+ },
+ "who-has-gone-on-is-not-told": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "    if (selectedIdRef.current !== entry.id) addToast(notice, \"info\", { person });\n    else if (PENDING",
+  "to": "    if (PENDING"
+ },
+ "a-lost-choice-does-not-read-the-queue": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "      say(UNHEARD_AND_UNREAD);\n      setReload((previous) => ({ count: previous.count + 1, quiet: true }));\n",
+  "to": "      say(UNHEARD_AND_UNREAD);\n"
+ },
+ "an-unanswered-quiet-read-is-silent": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "else if (unanswered) setQueue(",
+  "to": "else if (unanswered && reload.count < 0) setQueue("
+ },
+ "a-moments-wait-is-said": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "const QUIET_READ_PATIENCE_MS = 20_000;",
+  "to": "const QUIET_READ_PATIENCE_MS = 1_000;"
+ },
+ "asking-again-hides-the-wait": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "if (!reload.quiet || askedAtRef.current === null) askedAtRef.current = Date.now();",
+  "to": "askedAtRef.current = Date.now() + 100_000;"
+ },
+ "an-old-empty-queue-is-all-done": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "{unread && entries.length === 0 ? \"No layout was waiting",
+  "to": "{unread && entries.length < 0 ? \"No layout was waiting"
+ },
+ "live-is-said-of-a-dead-read": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "{isLiveEdge ? behind ? ",
+  "to": "{isLiveEdge ? behind && readAt === \"\" ? "
+ },
+ "a-dead-read-turns-nothing-off": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "data-live={isLiveEdge && !behind}",
+  "to": "data-live={isLiveEdge}"
+ },
+ "a-failed-poll-is-silent": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "      if (silent) setBehind(true);\n      else setLoadState(\"error\");",
+  "to": "      if (!silent) setLoadState(\"error\");"
+ },
+ "a-good-poll-does-not-clear-it": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "      setBehind(false);\n    } catch",
+  "to": "    } catch"
+ },
+ "a-poll-without-an-answer-is-waited-for": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "const POLL_PATIENCE_MS = 15_000;",
+  "to": "const POLL_PATIENCE_MS = 15_000_000;"
+ },
+ "an-unanswered-poll-is-silent": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "AT_MOST_MS);\n        setBehind(true);",
+  "to": "AT_MOST_MS);"
+ },
+ "an-unanswered-poll-is-left-open": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "        asked.controller.abort();\n        patience",
+  "to": "        patience"
+ },
+ "every-slow-poll-is-given-up": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "        patience = Math.min(patience * 2, POLL_PATIENCE_AT_MOST_MS);\n",
+  "to": ""
+ },
+ "patience-never-comes-back": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "        asked = null;\n        patience = POLL_PATIENCE_MS;\n",
+  "to": "        asked = null;\n"
+ }
+}

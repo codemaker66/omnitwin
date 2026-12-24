@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/ReviewsView.test.tsx
+src/components/mission-control/__tests__/EventMissionControl.test.tsx

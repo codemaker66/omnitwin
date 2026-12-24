@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   describePaperClaim,
@@ -93,9 +93,16 @@ export function describeSheetCheck(result: SheetPaperCheckResult, claim: PaperCo
   }
 }
 
+/** An answer older than this is asked for again when the page is looked at again. */
+const ANSWER_STANDS_MS = 30_000;
+/** How often a page left in view asks again. */
+const ASK_AGAIN_MS = 2 * 60_000;
+
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 type CheckState =
   | { readonly kind: "checking" }
-  | { readonly kind: "answered"; readonly result: SheetPaperCheckResult }
+  | { readonly kind: "answered"; readonly result: SheetPaperCheckResult; readonly at: number }
   | { readonly kind: "offline" }
   | { readonly kind: "failed" };
 
@@ -130,21 +137,30 @@ export function SheetCheckPage(): ReactElement {
 
 function SheetCheck({ query, claim }: { readonly query: SheetPaperCheckQuery; readonly claim: PaperCopyClaim }): ReactElement {
   const [state, setState] = useState<CheckState>({ kind: "checking" });
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => { setAttempt((n) => n + 1); }, []);
+  // A quiet ask keeps the answer on screen until the next one; it is made
+  // while the page stays in view, so nothing is read aloud for no news.
+  const [ask, setAsk] = useState<{ readonly count: number; readonly quiet: boolean }>({ count: 0, quiet: false });
+  const retry = useCallback(() => { setAsk((last) => ({ count: last.count + 1, quiet: false })); }, []);
+  const quietAskOut = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    setState({ kind: "checking" });
+    quietAskOut.current = ask.quiet;
+    if (!ask.quiet) setState({ kind: "checking" });
     checkSheetPaper(query, controller.signal).then(
-      (result) => { if (!controller.signal.aborted) setState({ kind: "answered", result }); },
+      (result) => {
+        if (controller.signal.aborted) return;
+        quietAskOut.current = false;
+        setState({ kind: "answered", result, at: Date.now() });
+      },
       (error: unknown) => {
         if (controller.signal.aborted) return;
+        quietAskOut.current = false;
         setState({ kind: isOffline(error) ? "offline" : "failed" });
       },
     );
     return () => { controller.abort(); };
-  }, [query, attempt]);
+  }, [query, ask]);
 
   // When signal returns, ask again without a tap. Listen from the commit that
   // shows "no signal", before anything can see it: a passive effect runs after
@@ -155,6 +171,29 @@ function SheetCheck({ query, claim }: { readonly query: SheetPaperCheckQuery; re
     window.addEventListener("online", retry);
     return () => { window.removeEventListener("online", retry); };
   }, [state.kind, retry]);
+
+  // A newer version may be issued while the phone is in a pocket. An answer is
+  // asked for again when the page is looked at again, and now and then while
+  // it stays in view, so "current" is never an old answer.
+  const answeredAt = state.kind === "answered" ? state.at : null;
+  useEffect(() => {
+    if (answeredAt === null) return undefined;
+    const onShown = (): void => {
+      if (document.visibilityState === "visible" && Date.now() - answeredAt >= ANSWER_STANDS_MS) retry();
+    };
+    const whileInView = (): void => {
+      if (document.visibilityState !== "visible") return;
+      // The last quiet ask has had no answer: the old one no longer stands.
+      if (quietAskOut.current) retry();
+      else setAsk((last) => ({ count: last.count + 1, quiet: true }));
+    };
+    const timer = window.setInterval(whileInView, ASK_AGAIN_MS);
+    document.addEventListener("visibilitychange", onShown);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShown);
+    };
+  }, [answeredAt, retry]);
 
   const claimLine = describePaperClaim(claim);
 
@@ -176,7 +215,7 @@ function SheetCheck({ query, claim }: { readonly query: SheetPaperCheckQuery; re
   }
 
   const answer = describeSheetCheck(state.result, claim);
-  return <SheetCheckFrame tone={answer.tone}>
+  return <SheetCheckFrame tone={answer.tone} checkedAt={state.at}>
     {answer.numeral !== null && <p className="sheet-check__numeral">
       <span className="sheet-check__numeral-value">{answer.numeral.value}</span>
       <span className="sheet-check__numeral-caption">{answer.numeral.caption}</span>
@@ -189,9 +228,11 @@ function SheetCheck({ query, claim }: { readonly query: SheetPaperCheckQuery; re
 
 /** One sheet on the sage ground. The answer sits in one polite live region,
  *  held busy while checking so a screen reader hears the answer, not the wait. */
-function SheetCheckFrame({ tone, busy = false, children }: {
+function SheetCheckFrame({ tone, busy = false, checkedAt = null, children }: {
   readonly tone: Tone;
   readonly busy?: boolean;
+  /** When the answer on screen was given. It stands outside the live region. */
+  readonly checkedAt?: number | null;
   readonly children: ReactNode;
 }): ReactElement {
   return <main className="sheet-check" data-register="ivory">
@@ -199,7 +240,7 @@ function SheetCheckFrame({ tone, busy = false, children }: {
       aria-labelledby="sheet-check-overline">
       <p id="sheet-check-overline" className="sheet-check__overline">Hallkeeper sheet check</p>
       <div className="sheet-check__answer" aria-live="polite" aria-busy={busy}>{children}</div>
-      <p className="sheet-check__note">This check says only whether a printed copy is current. It shows nothing from the sheet itself.</p>
+      <p className="sheet-check__note">{checkedAt === null ? "" : `Checked at ${CLOCK.format(checkedAt)}. `}This check says only whether a printed copy is current. It shows nothing from the sheet itself.</p>
     </article>
   </main>;
 }
