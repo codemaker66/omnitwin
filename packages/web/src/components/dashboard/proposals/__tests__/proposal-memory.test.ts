@@ -49,6 +49,7 @@ describe("a step on its way, and what did not go through", () => {
   });
 
   it("holds no reload, and what did not go through is forgotten at sign-out", () => {
+    useAuthStore.getState().setUser(person);
     rememberFailure("u1", "p1", { where: "title", message: "The name did not change." });
     rememberFailure("u2", "p1", { where: "step", message: "That did not go through." });
     expect(reloadHeld()).toBe(false);
