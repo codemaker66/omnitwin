@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/dashboard/__tests__/PolygonEditor.test.tsx

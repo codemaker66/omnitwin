@@ -109,3 +109,19 @@ describe("dates", () => {
     expect(longDate("not a date")).toBe("");
   });
 });
+
+describe("the day a note is dated by", () => {
+  // Half past midnight in Glasgow on 18 July: still the 17th by a clock that keeps UTC.
+  const LATE = "2026-07-17T23:30:00.000Z";
+
+  it("is the venue's day, whatever clock the device keeps", () => {
+    expect(longDate(LATE, "Europe/London")).toBe("18 July 2026");
+    expect(longDate(LATE, "America/New_York")).toBe("17 July 2026");
+  });
+
+  it("is the house's own where the answer does not say the venue's, or names one this browser does not know", () => {
+    expect(longDate(LATE)).toBe("18 July 2026");
+    expect(longDate(LATE, "Mars/Olympus_Mons")).toBe("18 July 2026");
+    expect(longDate("not a time", "Europe/London")).toBe("");
+  });
+});

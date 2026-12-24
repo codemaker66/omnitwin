@@ -1,0 +1,5 @@
+floorPlanOutlineFault > passes a triangle, a box, and every floor and room this repository keeps for Trades Hall
+floorPlanOutlineFault > names the two walls that cross, by the corners they start from
+floorPlanOutlineFault > finds no floor in corners that stand in one line, or in one place
+floorPlanOutlineFault > looks at no outline of more corners than a room is drawn with
+floorPlanOutlineFault > lets walls touch: a corner given twice, an alcove that meets a wall, a hall round a courtyard

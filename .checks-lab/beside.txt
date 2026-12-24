@@ -1,0 +1,17 @@
+src/__tests__/client-surface-contrast.test.ts
+src/__tests__/dashboard.test.ts
+src/__tests__/planner-keyboard-owner.test.ts
+src/components/conversations/__tests__/SlotConversation.lost-answer.test.tsx
+src/components/dashboard/__tests__/LoadoutsView.test.tsx
+src/components/editor/__tests__/CockpitSceneOverlays.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.concurrent-save.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
+src/components/editor/cockpit/__tests__/CockpitMinimap.test.tsx
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx
+src/hooks/__tests__/use-cockpit-replay.test.tsx
+src/pages/__tests__/DashboardPage.clients-link.test.tsx
+src/pages/__tests__/DashboardPage.clients-search.test.tsx
+src/pages/__tests__/DashboardPage.enquiry-link.test.tsx
+src/pages/__tests__/DashboardPage.venue.test.tsx

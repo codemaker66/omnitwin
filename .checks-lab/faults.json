@@ -1,0 +1,312 @@
+{
+ "an-outline-may-cross-itself": {
+  "file": "packages/types/src/space.ts",
+  "from": "        return { kind: \"walls-cross\", first: wall.corner, second: other.corner };",
+  "to": "        return null;"
+ },
+ "corners-in-one-line-are-a-room": {
+  "file": "packages/types/src/space.ts",
+  "from": "return polygonAreaM2(outline) < LEAST_FLOOR_M2 ? { kind: \"no-floor\" } : null;",
+  "to": "return polygonAreaM2(outline) < -LEAST_FLOOR_M2 ? { kind: \"no-floor\" } : null;"
+ },
+ "two-corners-are-a-room": {
+  "file": "packages/types/src/space.ts",
+  "from": "if (outline.length < MIN_POLYGON_POINTS) return { kind: \"no-floor\" };",
+  "to": "if (outline.length < MIN_POLYGON_POINTS) return null;"
+ },
+ "any-number-of-corners-is-looked-at": {
+  "file": "packages/types/src/space.ts",
+  "from": "  if (outline.length > MAX_OUTLINE_CORNERS) return { kind: \"too-many-corners\", corners: outline.length };\n",
+  "to": ""
+ },
+ "the-last-corner-allowed-is-refused": {
+  "file": "packages/types/src/space.ts",
+  "from": "if (outline.length > MAX_OUTLINE_CORNERS)",
+  "to": "if (outline.length >= MAX_OUTLINE_CORNERS)"
+ },
+ "walls-that-only-touch-are-refused": {
+  "file": "packages/types/src/space.ts",
+  "from": "  if (Math.abs(turn) < 1e-9) return 0;\n  return turn > 0 ? 1 : -1;",
+  "to": "  return turn >= 0 ? 1 : -1;"
+ },
+ "a-wall-is-named-by-the-corner-before-it": {
+  "file": "packages/types/src/space.ts",
+  "from": "corner: index + 1 }));",
+  "to": "corner: index }));"
+ },
+ "one-id-in-capitals-is-two-organisations": {
+  "file": "packages/types/src/people.ts",
+  "from": "membership.organisationId.toLowerCase())).size",
+  "to": "membership.organisationId)).size"
+ },
+ "a-share-said-after-the-deposit-is-no-price": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?:is|are|would(?:\\s+normally|\\s+usually)?\\s+be|will\\s+be|stands\\s+at|comes?\\s+to)",
+  "to": "(?:zzz)"
+ },
+ "a-named-date-kept-is-no-claim": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?:hold|holding|held|reserve|reserved|secure|secured|block|blocked|book|booked|pencil|pencilled|penciled)",
+  "to": "(?:zzz)"
+ },
+ "a-date-in-full-is-tried-by-its-first-word": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?=(${DATED}))\\1(?![a-z0-9]",
+  "to": "${DATED}(?![a-z0-9]"
+ },
+ "a-part-of-the-day-hides-the-visit": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?:morning|lunchtime|afternoon|evening|(?:at|from)",
+  "to": "(?:(?:at|from)"
+ },
+ "a-day-to-visit-is-a-date-kept": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?:visit|viewing|call|tour|meeting|tasting|walk|chat|catch[\\s-]?up|coffee|look|see|show|talk|meet|speak)",
+  "to": "(?:zzz)"
+ },
+ "a-small-number-in-words-is-no-capacity": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?:seats|sleeps))\\s+${ABOUT}${UNIT_WORD}",
+  "to": "(?:seats|sleeps))\\s+zzz${ABOUT}${UNIT_WORD}"
+ },
+ "two-portraits-are-a-capacity": {
+  "file": "packages/types/src/ai-draft-commitments.ts",
+  "from": "(?=\\s*(?:$|[.,;:!?)\\u2014\\u2013])|\\s+(?:${PEOPLE}|comfortably|easily|or\\s+so)\\b)`, \"giu\"),\n    // A capacity given",
+  "to": "(?=\\s|$|[.,;:!?)])`, \"giu\"),\n    // A capacity given"
+ },
+ "the-api-stores-a-room-whose-walls-cross": {
+  "file": "packages/api/src/routes/spaces.ts",
+  "from": "if (fault !== null) context.addIssue(",
+  "to": "if (fault !== null && outline.length < 0) context.addIssue("
+ },
+ "a-budget-below-nothing-fails-the-reading": {
+  "file": "packages/api/src/services/event-brief-draft.ts",
+  "from": "const DIGITS = /^-?\\d+",
+  "to": "const DIGITS = /^\\d+"
+ },
+ "an-archived-deals-follow-up-is-listed": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "      .where(and(where, ne(opportunities.stage, \"archived\")));",
+  "to": "      .where(where);"
+ },
+ "who-read-first-stands-anywhere": {
+  "file": "packages/api/src/services/conversations.ts",
+  "from": "    .orderBy(asc(messageReceipts.readAt), asc(messageReceipts.deliveredAt), asc(messageReceipts.recipientUserId));",
+  "to": "    .orderBy(asc(messageReceipts.deliveredAt));"
+ },
+ "the-note-does-not-say-its-venues-clock": {
+  "file": "packages/api/src/services/dietary-memory.ts",
+  "from": "      venueTimeZone: row.venueTimeZone,\n",
+  "to": ""
+ },
+ "a-new-person-is-written-once-for-each-number": {
+  "file": "packages/api/src/services/people-records.ts",
+  "from": "    await writeContactPoint(tx, person, point);",
+  "to": "    await upsertContactPoint(tx, person, point);"
+ },
+ "a-new-persons-mirrors-are-left-empty": {
+  "file": "packages/api/src/services/people-records.ts",
+  "from": "  await refreshContactMirror(tx, row.id);\n  return row.id;",
+  "to": "  return row.id;"
+ },
+ "a-further-number-does-not-reach-the-record": {
+  "file": "packages/api/src/services/people-records.ts",
+  "from": "  const written = await writeContactPoint(tx, person, input);\n  await refreshContactMirror(tx, person.id);",
+  "to": "  const written = await writeContactPoint(tx, person, input);"
+ },
+ "a-date-goes-by-the-devices-clock": {
+  "file": "packages/web/src/lib/dietary-memory.ts",
+  "from": "year: \"numeric\", timeZone });",
+  "to": "year: \"numeric\" });"
+ },
+ "a-clock-the-browser-does-not-know-breaks-the-page": {
+  "file": "packages/web/src/lib/dietary-memory.ts",
+  "from": "timeZone: HOUSE_TIME_ZONE });",
+  "to": "timeZone });"
+ },
+ "the-notes-page-forgets-the-venues-clock": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "        Remembered on {longDate(note.consentedAt, note.venueTimeZone)}",
+  "to": "        Remembered on {longDate(note.consentedAt)}"
+ },
+ "the-day-a-note-went-is-glasgows": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "longDate(new Date().toISOString(), note.venueTimeZone)",
+  "to": "longDate(new Date().toISOString())"
+ },
+ "a-question-put-away-is-said-to-be-blocked": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "  if (permission === \"default\") return \"not-chosen\";\n",
+  "to": ""
+ },
+ "the-switch-goes-when-nothing-was-chosen": {
+  "file": "packages/web/src/components/requests/PushAlertsToggle.tsx",
+  "from": "{(state === \"off\" || state === \"not-chosen\") && (",
+  "to": "{state === \"off\" && ("
+ },
+ "nobody-says-that-nothing-was-chosen": {
+  "file": "packages/web/src/components/requests/PushAlertsToggle.tsx",
+  "from": "      {state === \"not-chosen\" && !busy && note(PUSH_ALERTS_COPY.notChosen)}\n",
+  "to": ""
+ },
+ "the-keyboard-goes-to-a-field-that-is-held": {
+  "file": "packages/web/src/lib/use-focus-trap.ts",
+  "from": "    .filter((node) => !isSwitchedOff(node))",
+  "to": "    .filter((node) => !node.hasAttribute(\"disabled\"))"
+ },
+ "a-held-forms-own-legend-is-passed-over": {
+  "file": "packages/web/src/lib/use-focus-trap.ts",
+  "from": "if (legend?.contains(node) !== true) return true;",
+  "to": "return true;"
+ },
+ "another-venues-room-has-trades-halls-picture": {
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "from": "const roomsPictured = context?.venue.slug === HALLKEEPER_PLAN_VENUE_SLUG;",
+  "to": "const roomsPictured = true;"
+ },
+ "the-supplier-can-type-into-a-question-on-its-way": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "                  readOnly={sending === \"needs_clarification\"}\n",
+  "to": ""
+ },
+ "what-is-left-out-of-an-upload-goes-unsaid": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "    if (otherKinds.length > 0) addToast(`Skipped ${named(otherKinds)}: use JPEG, PNG or WebP photographs.`, \"error\", { person });\n",
+  "to": ""
+ },
+ "a-photograph-that-is-too-large-goes-unsaid": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "    if (tooLarge.length > 0) addToast(",
+  "to": "    if (tooLarge.length > 99) addToast("
+ },
+ "a-drop-that-held-no-file-goes-unsaid": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "    if (given.length === 0) {",
+  "to": "    if (given.length < 0) {"
+ },
+ "a-photograph-that-is-too-large-is-sent": {
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "from": "photographs.filter((photograph) => photograph.size <= MAX_FILE_SIZE)",
+  "to": "photographs.filter((photograph) => photograph.size > 0)"
+ },
+ "a-new-room-may-have-no-floor": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "    floorPlanOutlineFault(spaceOutline) !== null;",
+  "to": "    spaceOutline.length < 3;"
+ },
+ "an-old-rooms-shape-holds-its-new-name": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "(editSpaceChanges.includes(\"floorPlanOutline\") && floorPlanOutlineFault(editSpaceOutline) !== null)",
+  "to": "floorPlanOutlineFault(editSpaceOutline) !== null"
+ },
+ "a-rooms-new-shape-may-cross-itself": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "(editSpaceChanges.includes(\"floorPlanOutline\") && floorPlanOutlineFault(editSpaceOutline) !== null)",
+  "to": "editSpaceOutline.length < 3"
+ },
+ "the-drawing-does-not-say-what-is-wrong": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "    ...(fault === null ? [] : [floorPlanOutlineFaultWords(fault)]),\n",
+  "to": ""
+ },
+ "the-drawing-complains-while-a-distance-is-typed": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "value.length < MIN_POLYGON_POINTS || onItsWay ? null",
+  "to": "value.length < MIN_POLYGON_POINTS ? null"
+ },
+ "nobody-asks-who-has-seen-it": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "    if (selectedThreadId === null || askReceiptsFrom === null) return;",
+  "to": "    if (selectedThreadId === null || askReceiptsFrom === null || askReceiptsFrom >= 0) return;"
+ },
+ "a-message-read-again-stays-as-it-was": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "withLaterStamps(message, again.get(message.id)));",
+  "to": "message);"
+ },
+ "asking-stops-once-one-colleague-has-noted-it": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "message.authorUserId !== null && message.authorUserId === meId);",
+  "to": "message.authorUserId !== null && message.authorUserId === meId && !message.receipts.some((receipt) => receipt.acknowledgedAt !== null));"
+ },
+ "a-message-nobody-has-opened-is-not-asked-about": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "message.authorUserId !== null && message.authorUserId === meId);",
+  "to": "message.authorUserId !== null && message.authorUserId === meId && message.receipts.length > 0);"
+ },
+ "a-colleagues-message-saved-just-before-is-passed-over": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "Math.min(page.cursor, own.cursor - 1);",
+  "to": "own.cursor - 1;"
+ },
+ "a-page-out-of-sight-goes-on-asking": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      if (document.visibilityState !== \"visible\") return;\n      if (waited !== null) {",
+  "to": "      if (waited !== null) {"
+ },
+ "a-read-never-answered-ends-the-asking": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (waited < RECEIPTS_READ_GIVEN_MS) return;",
+  "to": "if (waited > 0) return;"
+ },
+ "each-read-is-asked-beside-the-last": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (waited < RECEIPTS_READ_GIVEN_MS) return;",
+  "to": "if (waited < 0) return;"
+ },
+ "an-older-answer-takes-back-who-has-seen-it": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "readAt: receipt.readAt ?? before?.readAt ?? null,",
+  "to": "readAt: receipt.readAt,"
+ },
+ "one-lost-read-moves-the-box": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (failedPasses.current < 2) return;",
+  "to": "if (failedPasses.current < 1) return;"
+ },
+ "a-day-stands-for-as-long-as-find-is-open": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "Date.now() - known.atMs < DAY_STANDS_MS",
+  "to": "Date.now() - known.atMs < Infinity"
+ },
+ "a-change-in-the-diary-leaves-the-old-day-standing": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "    daysRead.current.clear();\n",
+  "to": ""
+ },
+ "a-change-in-the-diary-does-not-reach-the-day-shown": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "  }, [diaryVenueId, sought, pageChanged, dayAsked]);",
+  "to": "  }, [diaryVenueId, sought, dayAsked]);"
+ },
+ "the-day-goes-from-the-screen-while-it-is-read-again": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "setDay((current) => current?.iso === sought && current.status === \"ready\" && Date.now()",
+  "to": "setDay((current) => current?.iso === \"\" && current.status === \"ready\" && Date.now()"
+ },
+ "a-day-on-the-screen-is-never-read-again": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "const timer = window.setInterval(askAgain, DAY_STANDS_MS);",
+  "to": "const timer = window.setInterval(() => undefined, DAY_STANDS_MS);"
+ },
+ "a-page-out-of-sight-asks-for-the-day": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "      if (document.visibilityState !== \"visible\") return;\n      if (dayReadAtMs",
+  "to": "      if (dayReadAtMs"
+ },
+ "coming-back-does-not-ask-for-the-day": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "    document.addEventListener(\"visibilitychange\", askAgain);\n",
+  "to": ""
+ },
+ "an-unanswered-day-stands-for-ever": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "Date.now() - current.atMs < 2 * DAY_STANDS_MS",
+  "to": "Date.now() - current.atMs < Infinity"
+ },
+ "an-answer-older-than-the-change-is-kept": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "if (changesAtRead === pageChanges.current) daysRead",
+  "to": "if (changesAtRead >= 0) daysRead"
+ }
+}

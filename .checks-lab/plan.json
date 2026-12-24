@@ -1,0 +1,506 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/SupplierPortalPage.test.tsx src/components/conversations/SlotConversation.tsx src/components/conversations/__tests__/SlotConversation.test.tsx src/components/dashboard/AdminPanel.tsx src/components/dashboard/PolygonEditor.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PolygonEditor.test.tsx src/components/dashboard/find/FindPalette.tsx src/components/dashboard/find/__tests__/FindPalette.day-read-again.test.tsx src/components/editor/RememberDietaryNote.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/requests/PushAlertsToggle.tsx src/components/requests/__tests__/PushAlertsToggle.test.tsx src/components/shared/FileUploader.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/dietary-memory.test.ts src/lib/__tests__/push-alerts.test.ts src/lib/__tests__/use-focus-trap.test.tsx src/lib/dietary-memory.ts src/lib/push-alerts.ts src/lib/trades-hall-visual-demo-state.ts src/lib/use-focus-trap.ts src/pages/RememberedNotesPage.tsx src/pages/SupplierPortalPage.tsx src/pages/__tests__/RememberedNotesPage.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/ai-draft-commitments.test.ts src/__tests__/people.test.ts src/__tests__/space.test.ts src/ai-draft-commitments.ts src/dietary-memory.ts src/index.ts src/people.ts src/space.ts"
+    },
+    {
+     "name": "types-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/types/src/ai-draft-commitments.ts",
+       "packages/types/src/dietary-memory.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/people.ts",
+       "packages/types/src/space.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "faults-in-the-shared-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/types/src/ai-draft-commitments.ts",
+       "packages/types/src/dietary-memory.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/people.ts",
+       "packages/types/src/space.ts"
+      ]
+     }
+    },
+    {
+     "name": "api-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/spaces.ts",
+       "packages/api/src/services/conversations.ts",
+       "packages/api/src/services/dietary-memory.ts",
+       "packages/api/src/services/event-brief-draft.ts",
+       "packages/api/src/services/people-records.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/api-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-api.txt"
+    },
+    {
+     "name": "faults-in-the-api-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-small.spec.ts packages/web/e2e/look-small.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-small.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-small.spec.ts; exit $c"
+    },
+    {
+     "name": "the-pages-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/hallkeeper.spec.ts e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "faults-in-the-rooms-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/types/src/ai-draft-commitments.ts",
+       "packages/types/src/dietary-memory.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/people.ts",
+       "packages/types/src/space.ts"
+      ]
+     }
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/web/src/components/conversations/SlotConversation.tsx",
+       "packages/web/src/components/dashboard/AdminPanel.tsx",
+       "packages/web/src/components/dashboard/PolygonEditor.tsx",
+       "packages/web/src/components/dashboard/find/FindPalette.tsx",
+       "packages/web/src/components/editor/RememberDietaryNote.tsx",
+       "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+       "packages/web/src/components/requests/PushAlertsToggle.tsx",
+       "packages/web/src/components/shared/FileUploader.tsx",
+       "packages/web/src/lib/dietary-memory.ts",
+       "packages/web/src/lib/push-alerts.ts",
+       "packages/web/src/lib/trades-hall-visual-demo-state.ts",
+       "packages/web/src/lib/use-focus-trap.ts",
+       "packages/web/src/pages/RememberedNotesPage.tsx",
+       "packages/web/src/pages/SupplierPortalPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-on-the-pages-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-talk-and-find-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "an-outline-may-cross-itself",
+     "corners-in-one-line-are-a-room",
+     "two-corners-are-a-room",
+     "any-number-of-corners-is-looked-at",
+     "the-last-corner-allowed-is-refused",
+     "walls-that-only-touch-are-refused",
+     "a-wall-is-named-by-the-corner-before-it",
+     "one-id-in-capitals-is-two-organisations",
+     "a-share-said-after-the-deposit-is-no-price",
+     "a-named-date-kept-is-no-claim",
+     "a-date-in-full-is-tried-by-its-first-word",
+     "a-part-of-the-day-hides-the-visit",
+     "a-day-to-visit-is-a-date-kept",
+     "a-small-number-in-words-is-no-capacity",
+     "two-portraits-are-a-capacity"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "the-api-stores-a-room-whose-walls-cross",
+     "a-budget-below-nothing-fails-the-reading"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "crm",
+     "tests": "crm.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "crm-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^crm exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "talkdb",
+     "tests": "talkdb.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "talkdb-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^talkdb exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^platform exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/types/src/ai-draft-commitments.ts",
+       "packages/types/src/dietary-memory.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/people.ts",
+       "packages/types/src/space.ts"
+      ]
+     }
+    },
+    {
+     "name": "crm-on-old-code",
+     "tests": "crm.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/spaces.ts",
+       "packages/api/src/services/conversations.ts",
+       "packages/api/src/services/dietary-memory.ts",
+       "packages/api/src/services/event-brief-draft.ts",
+       "packages/api/src/services/people-records.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "talkdb-on-old-code",
+     "tests": "talkdb.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/spaces.ts",
+       "packages/api/src/services/conversations.ts",
+       "packages/api/src/services/dietary-memory.ts",
+       "packages/api/src/services/event-brief-draft.ts",
+       "packages/api/src/services/people-records.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "platform-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/spaces.ts",
+       "packages/api/src/services/conversations.ts",
+       "packages/api/src/services/dietary-memory.ts",
+       "packages/api/src/services/event-brief-draft.ts",
+       "packages/api/src/services/people-records.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "crm-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/crm-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-crm.txt"
+    },
+    {
+     "name": "talkdb-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/talkdb-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-talkdb.txt"
+    },
+    {
+     "name": "platform-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/platform-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-platform.txt"
+    },
+    {
+     "name": "faults-on-the-deals-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-on-the-people-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "faults-in-the-receipts-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "crm.txt",
+    "pkg": "api",
+    "names": [
+     "an-archived-deals-follow-up-is-listed"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "platform.txt",
+    "pkg": "api",
+    "names": [
+     "the-note-does-not-say-its-venues-clock",
+     "a-new-person-is-written-once-for-each-number",
+     "a-new-persons-mirrors-are-left-empty",
+     "a-further-number-does-not-reach-the-record"
+    ]
+   }
+  },
+  "i": {
+   "faults": {
+    "against": "talkdb.txt",
+    "pkg": "api",
+    "names": [
+     "who-read-first-stands-anywhere"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "rooms.txt",
+    "pkg": "web",
+    "names": [
+     "a-new-room-may-have-no-floor",
+     "an-old-rooms-shape-holds-its-new-name",
+     "a-rooms-new-shape-may-cross-itself",
+     "the-drawing-does-not-say-what-is-wrong",
+     "the-drawing-complains-while-a-distance-is-typed"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "pages.txt",
+    "pkg": "web",
+    "names": [
+     "a-date-goes-by-the-devices-clock",
+     "a-clock-the-browser-does-not-know-breaks-the-page",
+     "the-notes-page-forgets-the-venues-clock",
+     "the-day-a-note-went-is-glasgows",
+     "a-question-put-away-is-said-to-be-blocked",
+     "the-switch-goes-when-nothing-was-chosen",
+     "nobody-says-that-nothing-was-chosen",
+     "the-keyboard-goes-to-a-field-that-is-held",
+     "a-held-forms-own-legend-is-passed-over",
+     "another-venues-room-has-trades-halls-picture",
+     "the-supplier-can-type-into-a-question-on-its-way",
+     "what-is-left-out-of-an-upload-goes-unsaid",
+     "a-photograph-that-is-too-large-goes-unsaid",
+     "a-drop-that-held-no-file-goes-unsaid",
+     "a-photograph-that-is-too-large-is-sent"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "talk.txt",
+    "pkg": "web",
+    "names": [
+     "nobody-asks-who-has-seen-it",
+     "a-message-read-again-stays-as-it-was",
+     "asking-stops-once-one-colleague-has-noted-it",
+     "a-message-nobody-has-opened-is-not-asked-about",
+     "a-colleagues-message-saved-just-before-is-passed-over",
+     "a-page-out-of-sight-goes-on-asking",
+     "a-read-never-answered-ends-the-asking",
+     "each-read-is-asked-beside-the-last",
+     "an-older-answer-takes-back-who-has-seen-it",
+     "one-lost-read-moves-the-box",
+     "a-day-stands-for-as-long-as-find-is-open",
+     "a-change-in-the-diary-leaves-the-old-day-standing",
+     "a-change-in-the-diary-does-not-reach-the-day-shown",
+     "the-day-goes-from-the-screen-while-it-is-read-again",
+     "a-day-on-the-screen-is-never-read-again",
+     "a-page-out-of-sight-asks-for-the-day",
+     "coming-back-does-not-ask-for-the-day",
+     "an-unanswered-day-stands-for-ever",
+     "an-answer-older-than-the-change-is-kept"
+    ]
+   }
+  }
+ }
+}

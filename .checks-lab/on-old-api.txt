@@ -1,0 +1,3 @@
+POST /venues/:venueId/spaces > returns 400, with the words for it, for corners that make no room
+POST /venues/:venueId/spaces > returns 400 for tens of thousands of corners, without holding each wall against every other
+an answer as the schema sends it > reads a number below nothing as one, for the interpretation to say why it is held back

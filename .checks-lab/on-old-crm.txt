@@ -1,0 +1,1 @@
+CRM pipeline on isolated PostgreSQL > leaves out what was still owed on a deal that has been archived, from the list and from its count

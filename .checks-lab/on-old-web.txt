@@ -1,0 +1,29 @@
+the day a note is dated by > is the venue's day, whatever clock the device keeps
+the day a note is dated by > is the house's own where the answer does not say the venue's, or names one this browser does not know
+alerts on this device > tells a question that was put away from one that was refused
+useFocusTrap > opens past the fields a fieldset holds, and Tab does not go back to them
+useFocusTrap > does not step back with Shift+Tab to a button that a fieldset holds
+useFocusTrap > goes to the first field again once the fieldset lets it go
+useFocusTrap > does not pass over the button in a held fieldset's legend, which the browser leaves on
+remembered allergy notes > dates a note by the venue's own clock
+remembered allergy notes > says the day a note was removed by the venue's own clock
+PushAlertsToggle > keeps the switch, and says that alerts are off, when the browser's question was put away
+HallkeeperWorkspace other rooms > draws the pictures of Trades Hall's rooms for that venue alone: trades-hall-glasgow
+HallkeeperWorkspace other rooms > draws the pictures of Trades Hall's rooms for that venue alone: another-hall
+shared operation feedback > names what it skips, once for each reason, and uploads the rest
+shared operation feedback > says that nothing was added when what was dropped is no file
+SupplierPortalPage > holds the question while it is on its way, so nothing typed meanwhile goes with it when it closes
+AdminPanel > holds a new space whose corners enclose no floor, says why, and lets it go once they do
+AdminPanel > lets a room be renamed whose old outline crosses itself, and holds only a change to its shape
+PolygonEditor > says which walls cross once the box is left, and nothing while the distance is being typed
+PolygonEditor > says that corners in one line enclose no floor
+receipts > while a message of your own is among the last > follows what its reader does, reads from that message on, says nothing new, and hears the next colleague once the first has noted it
+receipts > while a message of your own is among the last > asks about a message that nobody has opened yet, as the server answers a send, and asks nothing while no message is yours
+receipts > while a message of your own is among the last > passes over no message a colleague saved just before yours
+receipts > while a message of your own is among the last > asks again beside a read that is never answered, and never takes back who has seen a message when the older answer comes last
+receipts > while a message of your own is among the last > keeps what it last read when later reads fail, says that it may be behind once two in a row have, and asks nothing while the page is out of sight
+a day that Find has read > stands for a minute, then is read again when it is asked for again
+a day that Find has read > is read again at once when the board beneath changes, and stays on the screen meanwhile
+a day that Find has read > is read again each minute it stays on the screen, and not while the page is out of sight
+a day that Find has read > is no longer said of a room once two reads have had no answer
+a day that Find has read > is not kept when the board changed while it was being read

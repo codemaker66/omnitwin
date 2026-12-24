@@ -479,7 +479,8 @@ export async function sendMessageCore(
   };
 }
 
-/** The receipts of these messages, named: what the author is shown. */
+/** The receipts of these messages, named: what the author is shown. The first
+ *  to read a message stands first, whenever it is asked. */
 async function receiptsFor(conn: Conn, messageIds: readonly string[]): Promise<ReadonlyMap<string, readonly MessageReceipt[]>> {
   const map = new Map<string, MessageReceipt[]>();
   if (messageIds.length === 0) return map;
@@ -487,7 +488,8 @@ async function receiptsFor(conn: Conn, messageIds: readonly string[]): Promise<R
     .select({ receipt: messageReceipts, name: users.name })
     .from(messageReceipts)
     .innerJoin(users, eq(users.id, messageReceipts.recipientUserId))
-    .where(inArray(messageReceipts.messageId, [...messageIds]));
+    .where(inArray(messageReceipts.messageId, [...messageIds]))
+    .orderBy(asc(messageReceipts.readAt), asc(messageReceipts.deliveredAt), asc(messageReceipts.recipientUserId));
   for (const { receipt, name } of rows) {
     const list = map.get(receipt.messageId) ?? [];
     list.push({

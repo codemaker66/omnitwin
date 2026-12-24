@@ -103,7 +103,9 @@ const TEXT_OR_EMPTY: JsonSchema = { type: "string" };
 const choiceOrEmpty = (values: readonly string[]): JsonSchema => ({ type: "string", enum: ["", ...values] });
 /** The fields whose values are numbers, sent written in digits. */
 const NUMBER_FIELDS: ReadonlySet<string> = new Set(["guestCount", "budgetGbp"]);
-const DIGITS = /^\d+(?:\.\d+)?$/u;
+/** Below nothing too, so that the interpretation says why it is held back
+ *  instead of the whole reading being refused. */
+const DIGITS = /^-?\d+(?:\.\d+)?$/u;
 
 /** How many parameters of `schema` are union-typed (an anyOf, or a type
  *  array such as ["string", "null"]), counted as the provider counts them. */

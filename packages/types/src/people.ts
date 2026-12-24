@@ -332,7 +332,8 @@ export const SetMembershipsSchema = z.object({
   ({ memberships }) => memberships.filter((membership) => membership.isPrimary).length <= 1,
   "Only one organisation can be primary",
 ).refine(
-  ({ memberships }) => new Set(memberships.map((membership) => membership.organisationId)).size === memberships.length,
+  // An id is one id in capitals or not, as the database compares it.
+  ({ memberships }) => new Set(memberships.map((membership) => membership.organisationId.toLowerCase())).size === memberships.length,
   "Each organisation can be listed once",
 );
 export type SetMemberships = z.infer<typeof SetMembershipsSchema>;
