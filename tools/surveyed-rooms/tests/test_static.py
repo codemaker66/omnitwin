@@ -1972,6 +1972,14 @@ class SurveyScripts(unittest.TestCase):
             self.assertEqual(str(caught.exception), f"{path}: expected {what}, found no match for {pattern}")
         self.assertEqual(len(skyline.read_openings()), 5)       # the repository's own hall-spec.ts
 
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOMS, "..", "..", ".git")), "not a git checkout: nothing to ask")
+    def test_every_shell_script_is_checked_out_with_line_ends_bash_can_read(self):
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=os.path.dirname(os.path.dirname(ROOMS)), capture_output=True, text=True, check=True).stdout.splitlines()
+        scripts = git("ls-files", "tools/grand-hall-survey/*.sh", "tools/surveyed-rooms/*.sh")
+        self.assertIn("tools/grand-hall-survey/build.sh", scripts)
+        self.assertEqual(git("check-attr", "eol", "--", *scripts), [f"{script}: eol: lf" for script in scripts])
+
     def test_the_saloons_first_check_runs_without_a_second_dump(self):
         work = os.path.join(T0, "saloon-check")
         shutil.rmtree(work, ignore_errors=True)
