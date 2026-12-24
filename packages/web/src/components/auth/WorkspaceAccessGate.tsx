@@ -12,7 +12,7 @@ import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
 import { personConfirmedHere } from "./confirmed-here.js";
-import { leaveThisDevice } from "./leave-device.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "./leave-device.js";
 import { useSignOutLayouts } from "./sign-out-layouts.js";
 import "./WorkspaceAccessGate.css";
 
@@ -256,8 +256,8 @@ function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signO
   const keptWork = useSignOutLayouts(personConfirmedHere(identity), () => undefined);
   return (
     <>
-      <button type="button" className="workspace-access__secondary" disabled={signingOut}
-        aria-busy={signingOut} onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
+      <button type="button" className="workspace-access__secondary" aria-disabled={signingOut} aria-busy={signingOut}
+        onClick={() => { if (!signingOut) leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}
       </button>
@@ -269,40 +269,43 @@ function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signO
 /** Keep a signed-in account out of operational pages until access is resolved. */
 export function WorkspaceAccessGate({ children }: { readonly children: ReactNode }): React.ReactElement {
   const { accessStatus, accessEmail, accessIdentity, error, retryAccess } = useAuthStore();
-  const { signOut, openUserProfile } = useClerk();
+  const clerk = useClerk();
   const { isLoaded, isSignedIn, user } = useUser();
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  // Whose sign-out is on its way from this card, or did not finish.
+  const [wayOut, setWayOut] = useState<{ readonly signIn: string | null; readonly state: "going" | "unfinished" } | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [requests, setRequests] = useState<RequestsOfSignIn>({ signIn: "", byVenue: {} });
   const desk = accessDeskFor(addressVenueSlug(useParams<{ venueSlug?: string }>().venueSlug));
 
-  if (accessStatus !== "checking" && accessStatus !== "pending" && accessStatus !== "error") {
+  // An access check that was under way at the press can be granted while the sign-out goes, or before it is
+  // known to have failed. The card stands until the person has seen how it ended: nobody who asked to leave is
+  // shown the workspace instead, and one that did not finish is said here and nowhere else.
+  const letIn = accessStatus === "ready";
+  const leaving = wayOut !== null && wayOut.signIn === accessIdentity ? wayOut.state : null;
+  const signingOut = leaving === "going";
+  if (accessStatus === "signed_out" || (letIn && leaving === null)) {
     return <>{children}</>;
   }
 
   const checking = accessStatus === "checking";
   const pending = accessStatus === "pending";
   const primaryEmail = user?.primaryEmailAddress;
-  const needsVerification = isLoaded && isSignedIn && primaryEmail !== undefined && primaryEmail !== null
+  const needsVerification = !letIn && isLoaded && isSignedIn && primaryEmail !== undefined && primaryEmail !== null
     && primaryEmail.verification.status !== "verified";
   const handleOpenProfile = (): void => {
     setProfileError(null);
     try {
-      openUserProfile();
+      clerk.openUserProfile();
     } catch {
       setProfileError("Account settings did not open. Please try again.");
     }
   };
   const finishSignOut = async (): Promise<void> => {
-    try {
-      await signOut({ redirectUrl: "/login" });
-    } catch {
-      letPageGo(false);
-      setSignOutError("Sign out did not finish. Please try again.");
-    } finally {
-      setSigningOut(false);
-    }
+    // The card stands in front of the page until the next one is there, so there is nobody to forget on it.
+    const out = await signOutHere({ provider: clerk, next: "/login" });
+    if (!out) setWayOut({ signIn: accessIdentity, state: "unfinished" });
+    // Gone, or somebody else has signed in meanwhile: this sign-out has nothing left to say.
+    else if (useAuthStore.getState().accessIdentity !== accessIdentity) setWayOut(null);
   };
   const signIn = signInAt({ accessIdentity, accessEmail });
   const remember: RememberRequest = (forSignIn, venueSlug, change) => {
@@ -312,15 +315,19 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
     });
   };
   const handleLeaving = (): void => {
-    setSigningOut(true);
-    setSignOutError(null);
-    // The sign-in provider signs out, then leaves the page: nothing on it should hold that.
+    setWayOut({ signIn: accessIdentity, state: "going" });
+    // The account is signed out, then the page is left: nothing on it should hold that.
     letPageGo(true);
   };
   // Another sign-in took the tab before this one was gone: the page holds again, and the way out is offered again.
   const handleOvertaken = (): void => {
     letPageGo(false);
-    setSigningOut(false);
+    setWayOut(null);
+  };
+  // Staying after all: what was said of the sign-out goes with it.
+  const handleCheck = (): void => {
+    setWayOut(null);
+    retryAccess();
   };
 
   return (
@@ -332,10 +339,11 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
           the room begins one when it mounts onto a layout already open (registerSceneMount). */}
       {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
-        <a className="workspace-access__brand" href="/plan">Venviewer</a>
-        <h1>{checking ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
+        <a className="workspace-access__brand" href="/">Venviewer</a>
+        <h1>{checking || letIn ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
         {accessEmail !== null && accessEmail !== "" && <p className="workspace-access__email"><strong>{accessEmail}</strong></p>}
-        {checking ? <ActivityStatus variant="panel">Checking access…</ActivityStatus> : (
+        {checking && <ActivityStatus variant="panel">Checking access…</ActivityStatus>}
+        {!checking && !letIn && (
           <>
             {needsVerification ? <p role="status">In account settings, open your email menu under Email addresses and choose Complete verification. Then return here and choose Check my access.</p> : <>
               <p role={pending ? "status" : "alert"}>{pending
@@ -356,7 +364,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
         )}
         <div className="workspace-access__actions">
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}
-          {!checking && <button type="button" onClick={retryAccess} disabled={signingOut}>Check my access</button>}
+          {!checking && <button type="button" onClick={handleCheck} disabled={signingOut}>Check my access</button>}
           {/* Keyed by the sign-in: a question about one person's kept layouts goes when another sign-in takes
               the card, so nobody else can discard them. */}
           <UseAnotherAccount key={accessIdentity ?? ""} identity={accessIdentity} signingOut={signingOut}
@@ -364,7 +372,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
           <a className="workspace-access__secondary" href="/">Back to Venviewer</a>
         </div>
         {profileError !== null && profileError !== "" && <p role="alert">{profileError}</p>}
-        {signOutError !== null && signOutError !== "" && <p role="alert">{signOutError}</p>}
+        {leaving === "unfinished" && <p role="alert">{SIGN_OUT_UNFINISHED}</p>}
       </section>
     </main>
   );

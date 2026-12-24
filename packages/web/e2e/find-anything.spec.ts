@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { LiveClientFile } from "@omnitwin/types";
 import type { SearchResults } from "../src/api/clients.js";
 import {
@@ -43,6 +43,12 @@ const HENDERSON: SearchResults = {
   people: [{ ref: { kind: "contact", id: AILSA_ID }, name: "Ailsa Henderson", email: "ailsa.henderson@example.test", phone: "0141 555 0142", rank: 1,
     records: [{ kind: "contact", id: AILSA_ID }] }],
   deals: [{ id: DEAL_ID, title: "Wedding reception, 5 June", stage: "proposal_sent", preferredDate: "2027-06-05", guestCount: 160, contactName: "Ailsa Henderson" }],
+};
+/** A colleague's layout that the planner would refuse whoever searched. */
+const TOP_TABLE: SearchResults = {
+  ...NOTHING,
+  configurations: [{ id: "00000000-0000-4000-8000-000000009751", name: "Henderson top table", spaceName: "Grand Hall", userName: "Ailsa Henderson",
+    createdAt: "2026-10-01T09:00:00.000Z", opens: false }],
 };
 
 const AILSA_FILE: LiveClientFile = {
@@ -98,7 +104,7 @@ async function openWorkspace(page: Page, { role, path, width = 1440, height = 90
     if (at === "/clients/search") {
       const q = url.searchParams.get("q") ?? "";
       emulator.searches.push(q);
-      void route.fulfill({ json: { data: q.toLowerCase().startsWith("hender") ? HENDERSON : NOTHING } });
+      void route.fulfill({ json: { data: q === "top table" ? TOP_TABLE : q.toLowerCase().startsWith("hender") ? HENDERSON : NOTHING } });
     } else if (at === "/clients/upcoming" || at === "/clients/recent") {
       void route.fulfill({ json: { data: [] } });
     } else if (at === `/clients/file/contact/${AILSA_ID}`) {
@@ -144,6 +150,14 @@ async function openWorkspace(page: Page, { role, path, width = 1440, height = 90
   await expect(page.locator("header.dashboard-layout-header .dashboard-layout-title"))
     .toHaveText("Trades Hall Glasgow", { timeout: 20_000 });
   return emulator;
+}
+
+/** A layout that is found and cannot be opened says who can open it, whole. */
+async function expectWhoCanOpenIt(find: Locator, field: Locator): Promise<void> {
+  await field.fill("top table");
+  const detail = find.getByRole("option", { name: /^Henderson top table, layout/u }).locator(".find__detail");
+  await expect(detail).toHaveText("Grand Hall · Ailsa Henderson · a manager or hallkeeper can open it");
+  expect(await detail.evaluate((line) => line.scrollWidth <= line.clientWidth && line.scrollHeight <= line.clientHeight)).toBe(true);
 }
 
 /** The row Enter would open, as it is read out. */
@@ -236,6 +250,7 @@ test.describe("Find", () => {
     await field.fill("14 nov");
     await expect(find.locator(".find__answer")).toContainText("Confirmed, Fraser wedding, 13:00–23:00");
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
+    await expectWhoCanOpenIt(find, field);
     await field.fill("pipe");
     await find.getByRole("option", { name: /^Pipeline, page/u }).click();
     await expect(page).toHaveURL(/\/dashboard\?view=pipeline$/u);
@@ -250,6 +265,7 @@ test.describe("Find", () => {
     expect(await sidewaysScroll(page)).toBeLessThanOrEqual(0);
     const sheet = await find.boundingBox();
     expect((sheet?.x ?? -1) >= 0 && (sheet?.x ?? 0) + (sheet?.width ?? 999) <= 320).toBe(true);
+    await expectWhoCanOpenIt(find, field);
     await find.getByRole("button", { name: "Close Find" }).click();
     await expect(find).toHaveCount(0);
 
