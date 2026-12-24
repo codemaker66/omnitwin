@@ -11,18 +11,21 @@
 // env: BASE_URL (default https://venviewer.com), API_URL (default
 //      https://api.venviewer.com), THROTTLE_MBPS (default 20, the venue's
 //      likely worst case; 0 disables), FIRST_VIEW_BUDGET_MS (default 15000),
-//      OUT_DIR (default D:/claude/demo-smoke), HEADLESS (default 1).
+//      OUT_DIR (default the folder demo-smoke in the system's own temporary
+//      folder), HEADLESS (default 1).
 //
-// Run it from packages/web: a script outside that package cannot resolve
-// @playwright/test, which is why the import below is an absolute file URL.
-import { chromium } from "file:///C:/Users/blake/omnitwin2/packages/web/node_modules/@playwright/test/index.mjs";
+// Run it from anywhere: Node looks @playwright/test up from the folder this
+// file is in, not from the folder it is started in.
+import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const baseUrl = (process.env.BASE_URL ?? "https://venviewer.com").replace(/\/$/u, "");
 const apiUrl = (process.env.API_URL ?? "https://api.venviewer.com").replace(/\/$/u, "");
 const mbps = Number(process.env.THROTTLE_MBPS ?? "20");
 const firstViewBudgetMs = Number(process.env.FIRST_VIEW_BUDGET_MS ?? "15000");
-const outDir = process.env.OUT_DIR ?? "D:/claude/demo-smoke";
+const outDir = process.env.OUT_DIR ?? join(tmpdir(), "demo-smoke");
 const headless = process.env.HEADLESS !== "0";
 
 const checks = [];
@@ -166,11 +169,13 @@ const result = {
   checks,
 };
 mkdirSync(outDir, { recursive: true });
-writeFileSync(`${outDir}/${result.startedIso.replace(/[:.]/gu, "-")}.json`, JSON.stringify(result, null, 1));
+const resultFile = join(outDir, `${result.startedIso.replace(/[:.]/gu, "-")}.json`);
+writeFileSync(resultFile, JSON.stringify(result, null, 1));
 
 process.stdout.write(
   failed.length === 0
     ? `\nDEMO PATH OK against ${baseUrl}\n`
     : `\nDEMO PATH BROKEN against ${baseUrl}: ${failed.map((check) => check.name).join(", ")}\n`,
 );
+console.log(`written to ${resultFile}`);
 process.exit(failed.length === 0 ? 0 : 1);

@@ -141,6 +141,31 @@ describe("the venue's acknowledgement copy", () => {
     expect(html).toContain("Saloon");
   });
 
+  /** The reply to a guest who gave these of the four facts, and nothing else. */
+  async function replyTo(given: { readonly roomName?: string; readonly eventType?: string; readonly eventDate?: string; readonly guestCount?: number }): Promise<string> {
+    const { html } = await enquiryAcknowledgement({
+      venueName: "Trades Hall Glasgow", organiserName: null, replyToEmail: null,
+      roomName: null, eventType: null, eventDate: null, guestCount: null, ...given,
+    });
+    return readableText(html);
+  }
+
+  // An address alone is enough to ask with: there is then nothing to list.
+  it("lists nothing back to a guest who gave only an address", async () => {
+    const text = await replyTo({});
+    expect(text).not.toContain("Here is what you told us");
+    expect(text).not.toContain("If anything above is wrong");
+    expect(text).toContain("If you would like to add to it, simply reply to this message.");
+  });
+
+  it.each([
+    { roomName: "Saloon" }, { eventType: "Wedding" }, { eventDate: "2027-05-14" }, { guestCount: 80 },
+  ])("lists back the one thing a guest gave: %o", async (given) => {
+    const text = await replyTo(given);
+    expect(text).toContain("Here is what you told us:");
+    expect(text).toContain("If anything above is wrong, or you would like to add to it, simply reply to this message.");
+  });
+
   // "Here is what you told us" must be what they told us: a guest who named
   // no room is never told they asked for the room the enquiry is filed under.
   it("names no room to a guest who chose none", async () => {

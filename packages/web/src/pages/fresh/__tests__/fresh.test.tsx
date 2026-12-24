@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+const mocks = vi.hoisted(() => ({
+  submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
+}));
+vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.submitGuestEnquiry }));
 
 // If the captured-room viewer is accidentally restored, expose that mount
 // without creating a WebGL context in the test environment.
@@ -153,15 +158,19 @@ describe("responsive delivery — nobody downloads the originals", () => {
 describe("the enquiry composer", () => {
   it("answers with the snuggest published room and updates as numbers change", () => {
     render(<FreshPage />);
-    // Default draft: wedding for 100 — only the Grand Hall's 180 covers it.
+    // A wedding for 100: only the Grand Hall's 180 covers it.
+    fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
+    const guests = screen.getByLabelText("Guests (optional)");
+    fireEvent.change(guests, { target: { value: "100" } });
     expect(screen.getByText(/The Grand Hall is the right scale/)).toBeTruthy();
-    const guests = screen.getByLabelText("Guests");
     fireEvent.change(guests, { target: { value: "40" } });
     expect(screen.getByText(/The North Gallery holds exactly/)).toBeTruthy();
   });
 
   it("composes the visible enquiry from the draft, and offers no way out by mail", () => {
     render(<FreshPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
+    fireEvent.change(screen.getByLabelText("Guests (optional)"), { target: { value: "100" } });
     expect(screen.getByText("Enquiry — Wedding for 100")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Conference" }));
     expect(screen.getByText("Enquiry — Conference for 100")).toBeTruthy();
@@ -305,6 +314,174 @@ describe("the room dossiers", () => {
   });
 });
 
+// "Ask about this room" was a plain link to the form, which dropped the room:
+// the enquiry never said which one the visitor had been looking at.
+describe("Ask about this room", () => {
+  const scrolled = vi.fn<(target: Element, options: unknown) => void>();
+  let opener: Element | null = null;
+
+  // happy-dom's dialog holds no focus. A browser's closing dialog gives the
+  // focus back to the button that opened it, inside close() itself.
+  beforeEach(() => {
+    window.history.replaceState({ idx: 3 }, "", "/fresh");
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function showModal(this: HTMLDialogElement) {
+      opener = document.activeElement;
+      this.open = true;
+    });
+    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function close(this: HTMLDialogElement) {
+      if (!this.open) return;
+      this.open = false;
+      if (opener instanceof HTMLElement) opener.focus();
+      this.dispatchEvent(new Event("close"));
+    });
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function scrollIntoView(this: Element, options?: unknown) {
+      scrolled(this, options);
+    });
+  });
+  afterEach(async () => {
+    // A case that did not wait for its scroll leaves it behind for the next.
+    await new Promise((passed) => { requestAnimationFrame(passed); });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    scrolled.mockReset();
+    mocks.submitGuestEnquiry.mockReset();
+    window.history.replaceState({}, "", "/");
+  });
+
+  /** Open a room's window from its card, as the keyboard does. */
+  function openRoom(name: string): void {
+    const card = screen.getByRole("heading", { level: 3, name }).closest("article");
+    if (card === null) throw new Error(`${name} has no card`);
+    const open = within(card).getByRole("button", { name: "Open the room" });
+    open.focus();
+    fireEvent.click(open);
+  }
+  function ask(name: string): void {
+    openRoom(name);
+    // The link's own jump, which knows no room, is held back.
+    expect(fireEvent.click(screen.getByRole("link", { name: "Ask about this room" }))).toBe(false);
+  }
+  const pill = (name: string): HTMLElement =>
+    within(screen.getByRole("group", { name: "The room" })).getByRole("button", { name });
+  const letter = (): string => document.querySelector(".fr-enq-body")?.textContent ?? "no letter";
+  function send(): void {
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "couple@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
+  }
+
+  it("closes the window, brings the form into view with the room in it, and sends the enquiry about that room", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-saloon" });
+    render(<FreshPage />);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    const visited = window.history.length;
+    ask("The Saloon");
+    expect(document.querySelector("dialog.fr-dossier")?.hasAttribute("open")).toBe(false);
+    expect(pill("The Saloon").getAttribute("aria-pressed")).toBe("true");
+    // The keyboard is on the room, not back on the card nor at the top of the page.
+    await waitFor(() => { expect(document.activeElement).toBe(pill("The Saloon")); });
+    expect(focus.mock.calls[focus.mock.contexts.indexOf(pill("The Saloon"))]).toEqual([{ preventScroll: true }]);
+    await waitFor(() => { expect(scrolled).toHaveBeenCalledTimes(1); });
+    expect(scrolled).toHaveBeenCalledWith(document.getElementById("enquire"), { behavior: "smooth", block: "start" });
+    // The address is what the link would have made of it, and the router's own state stays.
+    expect([window.location.pathname, window.location.hash, window.history.state]).toEqual(["/fresh", "#enquire", { idx: 3 }]);
+    // A step of its own, as the link's was: Back returns to the rooms, not to the page before.
+    expect(window.history.length).toBe(visited + 1);
+    expect(letter()).toContain("We'd like to ask about the Saloon.");
+    expect(letter()).not.toContain("a plan of");
+    const read = letter();
+    send();
+    await waitFor(() => { expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1); });
+    expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ roomSlug: "saloon", message: read });
+  });
+
+  it("jumps to the form where the visitor asks for less motion", async () => {
+    render(<FreshPage />);
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(prefers-reduced-motion: reduce)" }));
+    ask("The Saloon");
+    await waitFor(() => { expect(scrolled).toHaveBeenCalledWith(document.getElementById("enquire"), { behavior: "auto", block: "start" }); });
+  });
+
+  it("brings a shared /fresh#enquire link to the form in the same way", async () => {
+    window.history.replaceState({}, "", "/fresh#enquire");
+    render(<FreshPage />);
+    await waitFor(() => { expect(scrolled).toHaveBeenCalledWith(document.getElementById("enquire"), { behavior: "smooth", block: "start" }); });
+  });
+
+  it.each([
+    ["taken off", 1, undefined],
+    ["taken off and put back", 2, "saloon"],
+  ] as const)("sends the room asked about only while it is kept: %s", async (_case, presses, roomSlug) => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-kept" });
+    render(<FreshPage />);
+    ask("The Saloon");
+    for (let press = 0; press < presses; press += 1) fireEvent.click(pill("The Saloon"));
+    expect(letter().includes("We'd like to ask about the Saloon.")).toBe(roomSlug !== undefined);
+    send();
+    await waitFor(() => { expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1); });
+    const sent = mocks.submitGuestEnquiry.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(sent.roomSlug).toBe(roomSlug);
+    expect(sent.message).toBe(letter());
+  });
+
+  it("says that the room is published for fewer than 90 at a wedding, and calls no other room theirs", () => {
+    render(<FreshPage />);
+    ask("The Saloon");
+    fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
+    fireEvent.change(screen.getByLabelText("Guests (optional)"), { target: { value: "90" } });
+    const answer = document.querySelector(".fr-enq-answer");
+    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 90 seated for the wedding breakfast, the Saloon is published for 60, fewer than your number.");
+    expect(answer?.textContent).not.toMatch(/right scale|would also hold you/u);
+    expect(letter()).toContain("We'd like to ask about the Saloon. We know we're beyond its published capacity and would value your advice.");
+    expect(letter()).not.toMatch(/Grand Hall|right scale/u);
+  });
+
+  it("puts the room asked about in place of the one in the address, and of one asked about before", () => {
+    window.history.replaceState({}, "", "/fresh?room=robert-adam-room");
+    render(<FreshPage />);
+    expect(pill("The Robert Adam Room").getAttribute("aria-pressed")).toBe("true");
+    ask("The Saloon");
+    expect(within(screen.getByRole("group", { name: "The room" })).getAllByRole("button").map((button) => button.textContent)).toEqual(["The Saloon"]);
+    expect(letter()).toContain("We'd like to ask about the Saloon.");
+    expect(letter()).not.toContain("Robert Adam Room");
+    ask("The Grand Hall");
+    expect(pill("The Grand Hall").getAttribute("aria-pressed")).toBe("true");
+    expect(letter()).toContain("We'd like to ask about the Grand Hall.");
+    expect(letter()).not.toContain("Saloon");
+  });
+
+  it("puts a room that was taken off back when it is asked about again, and gives it the keyboard again", async () => {
+    render(<FreshPage />);
+    ask("The Saloon");
+    await waitFor(() => { expect(document.activeElement).toBe(pill("The Saloon")); });
+    fireEvent.click(pill("The Saloon"));
+    expect(pill("The Saloon").getAttribute("aria-pressed")).toBe("false");
+    ask("The Saloon");
+    expect(pill("The Saloon").getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => { expect(document.activeElement).toBe(pill("The Saloon")); });
+    await waitFor(() => { expect(scrolled).toHaveBeenCalledTimes(2); });
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])(
+    "leaves a press that asks for a new tab or window to the browser: %o", (press) => {
+      render(<FreshPage />);
+      openRoom("The Saloon");
+      const link = screen.getByRole("link", { name: "Ask about this room" });
+      expect(link.getAttribute("href")).toBe("#enquire");
+      // What the page left for the browser to do, seen after it has had the press.
+      const taken: boolean[] = [];
+      const watch = (event: Event): void => { taken.push(event.defaultPrevented); event.preventDefault(); };
+      window.addEventListener("click", watch);
+      try {
+        fireEvent.click(link, press);
+      } finally {
+        window.removeEventListener("click", watch);
+      }
+      expect(taken).toEqual([false]);
+      expect(document.querySelector("dialog.fr-dossier")?.hasAttribute("open")).toBe(true);
+      expect(screen.queryByRole("group", { name: "The room" })).toBeNull();
+    });
+});
+
 describe("the 3D room — held back, so not mentioned", () => {
   it("offers the panorama tour and the photographs, with no way to mount the captured-room viewer", () => {
     render(<FreshPage />);
@@ -410,6 +587,14 @@ describe("theme — the compact cycle control", () => {
 });
 
 describe("claim safety", () => {
+  it("reads every sentence of the enquiry form in that sweep", async () => {
+    const swept = allFreshCopy();
+    const words = Object.entries(await import("../fresh-copy.js"))
+      .filter(([name]) => name.startsWith("FRESH_ENQUIRY_") && !name.endsWith("_HREF"));
+    expect(words.length).toBeGreaterThan(20);
+    for (const [name, sentence] of words) expect(swept, name).toContain(sentence);
+  });
+
   it("every string passes the proposal claim guard", () => {
     for (const s of allFreshCopy()) {
       expect(findUnsupportedProposalClaim(s), `claim guard tripped on: ${s}`).toBeNull();

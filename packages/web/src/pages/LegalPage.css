@@ -454,7 +454,22 @@
 
 /* Legal documents get printed and filed. Let them print well. */
 @media print {
-  .lg-root {
+  /* Dark on white, whichever theme the screen is in: the light theme's colours
+     again, on white paper. The second and third selectors are the two ways
+     into the dark theme, word for word: `.lg-root` alone is lighter than
+     either and would lose, and these are as heavy and come later. */
+  .lg-root,
+  .lg-root:not([data-theme="light"]),
+  .lg-root[data-theme="dark"] {
+    --lg-paper: #fff;
+    --lg-paper-2: #e4dccb;
+    --lg-ink: #262016;
+    --lg-ink-2: #5a5244;
+    --lg-green: #1f4a38;
+    --lg-green-soft: rgba(31, 74, 56, 0.14);
+    --lg-ochre: #c98a5b;
+    --lg-rule: #d5cbb6;
+    color-scheme: light;
     background: #fff;
     color: #000;
   }

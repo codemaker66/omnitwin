@@ -621,14 +621,24 @@ function canonicalLaneIds(
   return FOUNDRY_SOURCE_READINESS_LANE_IDS.filter((id) => present.has(id));
 }
 
+function contentKey(file: ReadinessFile): string {
+  return `${file.sha256}:${String(file.sizeBytes)}`;
+}
+
+function fileCountsByContent(files: readonly ReadinessFile[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const file of files) {
+    const key = contentKey(file);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function expectedDuplicateForFile(
-  files: readonly ReadinessFile[],
+  countsByContent: ReadonlyMap<string, number>,
   file: ReadinessFile,
 ): z.infer<typeof DuplicateSchema> {
-  const matchingContentCount = files.filter(
-    (candidate) =>
-      candidate.sha256 === file.sha256 && candidate.sizeBytes === file.sizeBytes,
-  ).length;
+  const matchingContentCount = countsByContent.get(contentKey(file)) ?? 0;
   return matchingContentCount > 1
     ? { status: "exact_content_duplicate", groupSha256: file.sha256 }
     : { status: "unique", groupSha256: null };
@@ -1074,8 +1084,9 @@ function validateArtifact(
         message: "files must be unique and canonically ordered",
       });
     }
+    const countsByContent = fileCountsByContent(value.files);
     for (const [index, file] of value.files.entries()) {
-      const expectedDuplicate = expectedDuplicateForFile(value.files, file);
+      const expectedDuplicate = expectedDuplicateForFile(countsByContent, file);
       if (JSON.stringify(file.duplicate) !== JSON.stringify(expectedDuplicate)) {
         ctx.addIssue({
           code: "custom",

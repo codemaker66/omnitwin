@@ -58,6 +58,10 @@ Chunked --scans, resumable, gc per sweep; run a fresh process per ~12 sweeps
 (Windows commit-exhaustion trap - kill leftover python before rerunning if a
 MemoryError killed a run).
 
+A run that skipped any sweep it was asked for, because its six photos or its
+lidar pano are missing, names those sweeps on an INCOMPLETE last line in place
+of "done" and exits with status 1.
+
 --fullshift: development diagnostic - search the winning candidate's azimuth
 shift over the whole circle and report it, to verify AZ_SHIFT0.
 
@@ -430,6 +434,14 @@ def require_report_provenance(value, source, truth, label):
             f"{label} is not anchored to this staged E57 and regenerated truth manifest")
 
 
+def skipped_targets(sweeps, targets):
+    """(key, reason) of each targeted scan whose report entry is a string: the
+    reason it was skipped, where a finished sweep has its fit. Skips that an
+    earlier run left in the report and this run was not asked for don't count."""
+    entries = [(key, sweeps.get(key)) for key in (f"scan_{scan:03d}" for scan in targets)]
+    return [(key, entry) for key, entry in entries if isinstance(entry, str)]
+
+
 def write_json_atomic(path, value):
     partial = f"{path}.partial"
     if os.path.exists(partial):
@@ -700,6 +712,12 @@ def main():
 
     save_report()
     n_amb = len(report["ambiguous_photos"])
+    skipped = skipped_targets(report["sweeps"], targets)
+    if skipped:
+        reasons = ", ".join(f"{key} {reason}" for key, reason in skipped)
+        print(f"INCOMPLETE: {len(skipped)} of {len(targets)} targeted sweeps have no panorama "
+              f"({reasons}); {n_amb} ambiguous photos")
+        return 1
     print(f"done: {len(targets)} targeted, {n_amb} ambiguous photos")
     return 0
 

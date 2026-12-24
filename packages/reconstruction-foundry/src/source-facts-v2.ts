@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { E57_PHYSICAL_HEADER_BYTES, FoundryRelativePathSchema } from "@omnitwin/types";
 import { z } from "zod";
 import { domainSeparatedSha256, stableCanonicalJson, toCanonicalJson } from "./canonical-json.js";
@@ -13,6 +12,7 @@ import {
   FOUNDRY_SOG_ZIP_MAX_ENTRIES,
   type FoundrySogSourceFactsOutcome,
 } from "./sog-source-facts.js";
+import { SourceFactsStreamDigest } from "./source-facts-stream-digest.js";
 import {
   FOUNDRY_SOURCE_FACTS_GLB_JSON_MAX_BYTES,
   FOUNDRY_SOURCE_FACTS_GLB_JSON_MAX_DEPTH,
@@ -554,15 +554,20 @@ function spzResult(
 
 class UniversalSourceFactsV2StreamCollectorImpl implements UniversalSourceFactsV2StreamCollector {
   private readonly v1Collector;
-  private readonly hash = createHash("sha256");
   private readonly prefix = Buffer.alloc(8);
   private prefixBytes = 0;
   private observedBytes = 0;
   private finalized = false;
 
-  constructor(private readonly relativePath: string) {
+  constructor(
+    private readonly relativePath: string,
+    private readonly digest = new SourceFactsStreamDigest(),
+  ) {
     this.relativePath = FoundryRelativePathSchema.parse(relativePath);
-    this.v1Collector = createUniversalSourceFactsStreamCollector(this.relativePath);
+    this.v1Collector = createUniversalSourceFactsStreamCollector(
+      this.relativePath,
+      this.digest,
+    );
   }
 
   observe(chunk: Uint8Array, absoluteOffset: number): void {
@@ -571,7 +576,7 @@ class UniversalSourceFactsV2StreamCollectorImpl implements UniversalSourceFactsV
       throw new FoundryIntegrityError("SOURCE_FACTS_V2_NONCONTIGUOUS_STREAM", "Source Facts V2 byte chunks must be contiguous and start at offset zero.");
     }
     this.v1Collector.observe(chunk, absoluteOffset);
-    this.hash.update(chunk);
+    this.digest.update(chunk, absoluteOffset);
     if (this.prefixBytes < this.prefix.length) {
       const copyBytes = Math.min(this.prefix.length - this.prefixBytes, chunk.length);
       this.prefix.set(chunk.subarray(0, copyBytes), this.prefixBytes);
@@ -590,7 +595,7 @@ class UniversalSourceFactsV2StreamCollectorImpl implements UniversalSourceFactsV
     if (identity.path !== this.relativePath || identity.sizeBytes !== this.observedBytes) {
       throw new FoundryIntegrityError("SOURCE_FACTS_V2_IDENTITY_MISMATCH", "Source Facts V2 bytes do not match their receipt identity.");
     }
-    const observedSha256 = this.hash.digest("hex");
+    const observedSha256 = this.digest.hex();
     if (observedSha256 !== identity.sha256) {
       throw new FoundryIntegrityError("SOURCE_FACTS_V2_SHA256_MISMATCH", "Source Facts V2 bytes do not match the receipt SHA-256.");
     }
@@ -626,8 +631,9 @@ class UniversalSourceFactsV2StreamCollectorImpl implements UniversalSourceFactsV
 
 export function createUniversalSourceFactsV2StreamCollector(
   relativePath: string,
+  digest = new SourceFactsStreamDigest(),
 ): UniversalSourceFactsV2StreamCollector {
-  return new UniversalSourceFactsV2StreamCollectorImpl(relativePath);
+  return new UniversalSourceFactsV2StreamCollectorImpl(relativePath, digest);
 }
 
 const LIMITS: z.infer<typeof LimitsSchema> = {

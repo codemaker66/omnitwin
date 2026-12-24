@@ -9,6 +9,7 @@ import {
   verifyTrainingCandidateBundle,
 } from "../training-candidate.js";
 import { domainSeparatedSha256, toCanonicalJson } from "../canonical-json.js";
+import { FoundryIntegrityError } from "../errors.js";
 
 const roots: string[] = [];
 const VENUE_ID = "trades-hall";
@@ -160,6 +161,28 @@ async function validBundle(options: { readonly bilateralGrid?: boolean } = {}): 
     })),
     ...(bilateralGrid ? [writeFile(join(root, "bilateral_grid.bin"), Buffer.alloc(2 * 2 * 2 * 4))] : []),
   ]);
+  await writeManifest(root);
+  return root;
+}
+
+async function bundleWithMetrics(rows: readonly object[]): Promise<string> {
+  const root = await validBundle();
+  await writeFile(
+    join(root, "training_metrics.jsonl"),
+    rows.map((row) => `${JSON.stringify(row)}\n`).join(""),
+  );
+  await writeManifest(root);
+  return root;
+}
+
+async function bundleWithRemote(remote: string): Promise<string> {
+  const root = await validBundle();
+  await writeFile(join(root, "git_state.json"), JSON.stringify({
+    sha: "a".repeat(40),
+    branch: "main",
+    remote,
+    dirty: false,
+  }));
   await writeManifest(root);
   return root;
 }
@@ -371,6 +394,98 @@ describe("D-014 training-candidate verification", () => {
       expectedVenueId: VENUE_ID,
       expectedRunId: RUN_ID,
     })).rejects.toThrow("duplicate object key");
+  });
+
+  it("compares the last evaluation, though training went on after it", async () => {
+    const root = await bundleWithMetrics([
+      { step: 900, eval_psnr: 20, eval_ssim: 0.85, eval_lpips: 0.18 },
+      // Only a key that begins with "eval_" makes a row an evaluation.
+      { step: 1000, loss: 0.02, evaluations: 1 },
+    ]);
+
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).rejects.toThrow("The final eval_psnr metric must agree with eval_holdout.json.");
+  });
+
+  it("accepts it when that evaluation agrees", async () => {
+    const root = await bundleWithMetrics([
+      { step: 900, eval_psnr: 23.5, eval_ssim: 0.85, eval_lpips: 0.18 },
+      { step: 1000, loss: 0.02 },
+    ]);
+
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).resolves.toMatchObject({ metricRows: 2, finalMetricStep: 1000 });
+  });
+
+  // eval_holdout.py takes the last row with any key that begins with "eval_",
+  // so an older eval_psnr is not carried into a later row that has none.
+  it.each([
+    { lastEvaluation: "one metric", row: { step: 900, eval_ssim: 0.85 } },
+    { lastEvaluation: "only another eval_ key", row: { step: 900, loss: 0.03, eval_fps: 60 } },
+  ])("takes the last evaluation as one row: $lastEvaluation", async ({ row }) => {
+    const root = await bundleWithMetrics([
+      { step: 800, eval_psnr: 20, eval_ssim: 0.85, eval_lpips: 0.18 },
+      row,
+      { step: 1000, loss: 0.02 },
+    ]);
+
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: root,
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).resolves.toMatchObject({ metricRows: 3, finalMetricStep: 1000 });
+  });
+
+  // Every name, password and token here is made up.
+  it.each([
+    { remote: "https://made-up-token@git.example/org/repo.git", secret: "made-up-token" },
+    { remote: "https://user:secret@host/org/repo", secret: "secret" },
+    { remote: "https://:secret@host/org/repo", secret: "secret" },
+    { remote: "https://user:se@cret@host/org/repo", secret: "cret" },
+    { remote: "ssh://user:secret@host/org/repo.git", secret: "secret" },
+    { remote: "ssh://user%3Asecret@host/org/repo.git", secret: "secret" },
+    { remote: "ssh://user@corp%3asecret@host/org/repo.git", secret: "secret" },
+    { remote: "https://token@host", secret: "token" },
+    { remote: "https://user:pa#cret@host/org/repo", secret: "cret" },
+    { remote: "ssh://user:pa?cret@host/org/repo.git", secret: "cret" },
+  ])(
+    "refuses an address that carries a secret, and does not repeat it: $remote",
+    async ({ remote, secret }) => {
+      const refusal: unknown = await verifyTrainingCandidateBundle({
+        bundleRoot: await bundleWithRemote(remote),
+        expectedVenueId: VENUE_ID,
+        expectedRunId: RUN_ID,
+      }).catch((error: unknown) => error);
+
+      if (!(refusal instanceof FoundryIntegrityError)) {
+        throw new Error("the address was accepted");
+      }
+      expect(refusal.code).toBe("TRAINING_CANDIDATE_SCHEMA_INVALID");
+      expect(refusal.message).toContain("git remote must not embed credentials");
+      expect(refusal.message).not.toContain(secret);
+      expect(refusal.cause instanceof Error ? refusal.cause.message : "").not.toContain(secret);
+    },
+  );
+
+  it.each([
+    "ssh://git.example/omnitwin.git",
+    "ssh://git@host/org/repo.git",
+    "ssh://git@host:22/org/repo.git",
+    "git@git.example:org/repo.git",
+    "https://github.com/org/repo",
+    "https://host/org/a@b",
+  ])("accepts an address that carries none: %s", async (remote) => {
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: await bundleWithRemote(remote),
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).resolves.toMatchObject({ outcome: "valid_untrusted_training_candidate" });
   });
 
   it("rejects a merely PLY-looking scene that is not a gsplat binary artifact", async () => {
