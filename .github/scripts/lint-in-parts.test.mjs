@@ -6,12 +6,13 @@ import { foldersOf, lintTasks, partsOf } from './lint-in-parts.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
-test('every file is in exactly one part, and no part has more than one file more than another', () => {
-  const files = Array.from({ length: 200 }, (_, index) => `f${index}`);
-  const parts = partsOf(files, 3);
-  assert.deepEqual(parts.map((part) => part.length), [67, 67, 66]);
-  assert.deepEqual(parts.flat().sort(), [...files].sort());
-  assert.deepEqual(partsOf(['a'], 3), [['a']], 'fewer files than parts');
+test('every file is in exactly one part, neighbours together, and each part has about its share', () => {
+  const files = Array.from({ length: 200 }, (_, index) => ({ path: `f${index}`, size: 10 }));
+  const parts = partsOf(files, [0.26, 0.35, 0.39]);
+  assert.deepEqual(parts.map((part) => part.length), [52, 70, 78]);
+  assert.deepEqual(parts.flat(), files.map((file) => file.path), 'all of them, once, in their order');
+  assert.deepEqual(partsOf([{ path: 'a', size: 1 }], [0.5, 0.5]), [['a']], 'fewer files than parts');
+  assert.deepEqual(partsOf([{ path: 'a', size: 0 }, { path: 'b', size: 3 }], [0.1, 0.9]).flat(), ['a', 'b'], 'an empty file is linted too');
 });
 
 test('the folders come from the package\'s own lint script, and a script this cannot read is refused', () => {

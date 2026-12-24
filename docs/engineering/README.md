@@ -120,8 +120,8 @@ writes a receipt, and a job then requires every suite named in
 (`.github/scripts/api-required-suites.mjs`). The last job, named Test, passes only when
 all of those did and the browser gate tooling job did too.
 
-Lint and the smaller packages also use a whole machine each: `lint-in-parts.mjs` deals the
-web app's files out into three parts beside every other package's own `lint` script, and
+Lint and the smaller packages also use a whole machine each: `lint-in-parts.mjs` cuts the
+web app's files into three parts beside every other package's own `lint` script, and
 `side-by-side.mjs` runs commands together and prints each one's output whole.
 
 A pull request into the default branch that changes nothing but the task list,

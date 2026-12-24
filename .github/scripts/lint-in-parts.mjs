@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runTasks } from './side-by-side.mjs';
@@ -6,7 +6,7 @@ import { runTasks } from './side-by-side.mjs';
 // Lints the whole repository on every core of one machine, for CI. On your own computer use `pnpm lint`.
 //
 // ESLint works through its files on one core, and the web app has more of them than everything else together: `pnpm -r lint`
-// spent six minutes on it with three cores idle. This deals the web app's files out into parts, puts every other
+// spent six minutes on it with three cores idle. This cuts the web app's files into parts, puts every other
 // package's own `lint` script beside them, and keeps as many running as the machine has cores.
 //
 // Nothing is left out: the web app's folders are read from its own `lint` script, every file in them that ESLint can lint
@@ -15,8 +15,11 @@ import { runTasks } from './side-by-side.mjs';
 //   node .github/scripts/lint-in-parts.mjs
 
 const CUT = 'packages/web';
-// Every part reads the types of the whole app first, so more parts than cores to spare cost more than they save.
-const PARTS = 3;
+// How much of the web app's source, by size, each part gets. Every part reads the types its files need, so there are no more
+// parts than cores to spare, and neighbours stay together: dealt out in turn, all three parts read nearly every type and took
+// half as long again. The shares are uneven because the first files cost more: when one part in CI's log takes far longer than
+// the others, move its share.
+const SHARES = [0.26, 0.35, 0.39];
 /** What eslint.config.js can lint: TypeScript, and the JavaScript that ESLint takes by itself. Its own ignores still count. */
 const LINTED = /\.(?:[cm]?ts|tsx|[cm]?js)$/u;
 /** Pages outside every package, which `pnpm -r` cannot see. */
@@ -31,9 +34,19 @@ export function foldersOf(script) {
   return folders.map((folder) => folder.replace(/\/$/u, ''));
 }
 
-/** Deals files out in turn into at most `count` parts, each file in exactly one. In turn, because neighbours cost alike. */
-export function partsOf(files, count) {
-  return Array.from({ length: Math.min(count, files.length) }, (_, part) => files.filter((_file, index) => index % count === part));
+/** Cuts files, in order, into one run of neighbours for each share of their whole size, every file in exactly one. */
+export function partsOf(files, shares) {
+  const whole = files.reduce((sum, file) => sum + file.size, 0);
+  const ends = shares.map((_, part) => shares.slice(0, part + 1).reduce((sum, share) => sum + share, 0) * whole);
+  const parts = shares.map(() => []);
+  let before = 0;
+  for (const { path, size } of files) {
+    // A file goes where its middle lies; the last part takes whatever rounding leaves over.
+    const part = ends.findIndex((end) => before + size / 2 <= end);
+    parts[part === -1 ? parts.length - 1 : part].push(path);
+    before += size;
+  }
+  return parts.filter((part) => part.length > 0);
 }
 
 /** Every task of a full lint: `{ name, cwd, command }`, the longest first. */
@@ -45,10 +58,10 @@ export function lintTasks(root) {
   const cut = packages.find(({ folder }) => folder === CUT);
   requireThat(cut !== undefined, `${CUT} has no lint script`);
   const files = foldersOf(cut.script).flatMap((folder) => readdirSync(join(root, CUT, folder), { recursive: true, encoding: 'utf8' }).map((file) => `${folder}/${file.replaceAll('\\', '/')}`))
-    .filter((file) => LINTED.test(file)).sort();
+    .filter((file) => LINTED.test(file)).sort().map((path) => ({ path, size: statSync(join(root, CUT, path)).size }));
   requireThat(files.length > 0, `${CUT} has no file to lint`);
   const eslint = join(root, CUT, 'node_modules/eslint/bin/eslint.js');
-  const parts = partsOf(files, PARTS);
+  const parts = partsOf(files, SHARES);
   return [
     ...parts.map((part, index) => ({ name: `${CUT}, part ${index + 1} of ${parts.length} (${part.length} files)`, cwd: join(root, CUT),
       // A file named on the command line that the rules leave out is a warning, where one found in a folder is passed over.
