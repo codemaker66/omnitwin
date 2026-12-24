@@ -273,8 +273,8 @@ describe("an estimate for a day and times that exist", () => {
     expect(res.json()).toEqual(REFUSAL);
   });
 
-  it("still says when the start is not before the end", async () => {
-    const res = await ask(stockedServer, { startTime: "20:00", endTime: "19:00" });
+  it.each(["19:00", "20:00"])("still says when the start is not before the end: 20:00 to %s", async (endTime) => {
+    const res = await ask(stockedServer, { startTime: "20:00", endTime });
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: "startTime must be before endTime", code: "VALIDATION_ERROR" });
   });
