@@ -1,0 +1,423 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
+import { canJoinLayoutLive, planContentDigest, planDocumentDigest, type PlanDocumentV1, type StoredPlanDocumentV1 } from "@omnitwin/types";
+import { planHeldIds, planStoredContentDigest, storedFromSent, travelFromStored } from "@omnitwin/types/plan-held";
+import { isPlanOpaqueGroupId, layoutMoved, projectPlanDocument } from "@omnitwin/types/plan-projection";
+import type { DocumentInvalidDetails, PlanSentDocumentV1, PreviousSaveLanded } from "@omnitwin/types/plan-save";
+import { planSaveIdKind } from "@omnitwin/types/plan-save-id";
+import type { Database } from "../db/client.js";
+import { planDocuments, planDocumentSaves } from "../db/plan-schema.js";
+import { assetDefinitions, configurationLayoutRevisions, configurations } from "../db/schema.js";
+import { loadRevisionChange } from "../lib/configuration-revision.js";
+import { HELD_PIECE_OMITTED_REFUSAL, NOTE_HELD_REFUSAL } from "../lib/guest-plan-notes.js";
+import { identityTakenRefusal, syncPlacedObjectBatch, type PlacedObjectBatchItem } from "../lib/placed-object-batch.js";
+import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
+import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
+import { emit } from "../observability/event-bus.js";
+import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
+import { sharedGuestSaveBudget, type GuestSaveBudget } from "./guest-save-budget.js";
+import { writeOrRefuse } from "./people-records.js";
+import {
+  openPlanFor,
+  planClass,
+  planNotOpenedAnswer,
+  planSaveFactsOf,
+  planSaveVerdict,
+  withheldFor,
+  type PlanRecord,
+  type ReadPlanSwitches,
+  type Transaction,
+} from "./plan-access.js";
+import { StoredPlanUnreadable, readHeldDocument, storedDocument } from "./plan-load.js";
+import { SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
+import { readPlanSwitches } from "./plan-switches.js";
+
+// ---------------------------------------------------------------------------
+// Storing a save of a plan kept as one document (T-926): steps 4 to 8 of the
+// contract's order of work (docs/engineering/studio-bridge.md, 4.3). The
+// request has passed steps 1 to 3 (services/plan-save-admit.ts).
+//
+// A save is judged twice by the same function. First in a read-only
+// transaction, so that one that will be refused holds nothing and costs its
+// address nothing. Then under the plan's lock, by the plan as it is once
+// nobody else can change it: only this second judgement lets anything be
+// stored, and everything a save stores is one transaction. Its document, its
+// rows, its record and its entry in the history stand together or not at all.
+//
+// The order of the locks. A save takes the plan's own row (configurations)
+// FOR UPDATE before it reads or writes anything else, and so does everything
+// that changes a plan: the note-keeping pass and an erasure (FOR NO KEY
+// UPDATE, an erasure's plans in the order of their ids), a claim, a submit, a
+// decision, a withdrawal, the older routes' saves, and the sweep, which passes
+// over a plan that is held. A freeze holds it FOR SHARE. So two of them on one
+// plan wait one behind the other, and neither holds what the other still
+// needs. What a save takes after it:
+//   - the foundry's root lock, shared, by the trigger on that row (migration
+//     0058), as every change of the row does. Whoever takes that one alone
+//     never locks a plan's row (routes/placed-objects.ts, the batch);
+//   - the plan's own rows in the plan's other tables, which nothing touches
+//     without the plan's row;
+//   - new pieces' ids, in one order whatever the document's
+//     (lib/placed-object-batch.ts), and shared holds on the catalogue and on
+//     the saver's account, by their foreign keys.
+// Two cycles are left, and in both PostgreSQL ends one of the two whole: two
+// plans whose saves each take over ids the other is giving up, and an account
+// deleted, with its plans, while its owner saves. The save is then answered
+// RETRY and nothing of it is stored.
+//
+// Nothing here logs a word of a document, and a public preview is named in no
+// log line, because its id opens it.
+// ---------------------------------------------------------------------------
+
+type Admitted = Extract<AdmittedSave, { readonly kind: "admitted" }>;
+type Refusal = Extract<PlanSaveOutcome, { readonly kind: "refused" }>;
+
+/** What a save needs beside its plan. A test gives an allowance of its own. */
+export interface PlanWriteDeps {
+  readonly log: FastifyBaseLogger;
+  readonly budget: Pick<GuestSaveBudget, "charge">;
+  readonly switches: ReadPlanSwitches;
+}
+
+const RETRY = refused(409, RETRY_ANSWER.code, RETRY_ANSWER.error);
+const ROOM_NOT_FURNISHED = refused(409, "ROOM_NOT_FURNISHED", "This room is arranged in the other planner. Your changes stay on this device.");
+const HELD_PIECE_OMITTED = refused(409, HELD_PIECE_OMITTED_REFUSAL.code, HELD_PIECE_OMITTED_REFUSAL.error);
+const NOTE_HELD = refused(409, NOTE_HELD_REFUSAL.code, NOTE_HELD_REFUSAL.error);
+/** A document plan whose own stored document cannot be read: not the sender's fault, and nothing they can send would mend it. */
+const PLAN_UNREADABLE = refused(409, SAVING_NOT_OPEN.body.code, "This plan cannot be saved at the moment. Your changes stay on this device.");
+
+/** Every piece of a document and every member of its stacks: each has a row and an id of its own. */
+function everyPiece<Piece, Member>(
+  document: { readonly room: { readonly pieces: readonly (Piece & { readonly stacked?: readonly Member[] | undefined })[] } },
+): readonly (Piece | Member)[] {
+  return document.room.pieces.flatMap((piece) => [piece, ...(piece.stacked ?? [])]);
+}
+
+/**
+ * Whether this save is judged and answered with the plan's notes: its caller is shown them now, and the copy it was
+ * made from was read with them. What the request says can only take away from what the caller may read (contract 4.6).
+ */
+function withItsNotes({ reader, request }: Pick<Admitted, "reader" | "request">): boolean {
+  return !withheldFor(reader).includes("notes") && !request.withheld.includes("notes");
+}
+
+/** A document's digest as this save's copy is given it. */
+function digestFor(save: Admitted, document: PlanDocumentV1): string {
+  return withItsNotes(save) ? planDocumentDigest(document) : planContentDigest(document);
+}
+
+// --- Judging a save --------------------------------------------------------
+
+/**
+ * Whether one of the saves this device had no answer to was stored. They all named the revision this one names, so one
+ * that was stored made the next, and that revision's own record says which save it was.
+ *
+ * A save whose id was worked out from a note is spoken of to nobody who is not shown notes, whichever ids they name:
+ * an answer that differed when a guessed id was right would tell them the guess was.
+ */
+async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, request }: Admitted): Promise<PreviousSaveLanded> {
+  if (plan.revision <= request.expectedRevision) return { state: "none" };
+  const revision = request.expectedRevision + 1;
+  const [record] = await tx.select({ saveId: planDocumentSaves.saveId, notesInId: planDocumentSaves.notesInId })
+    .from(planDocumentSaves)
+    .where(and(eq(planDocumentSaves.configurationId, plan.id), eq(planDocumentSaves.revision, revision)))
+    .limit(1);
+  if (record !== undefined) {
+    if (record.notesInId && withheldFor(reader).includes("notes")) return { state: "cannot-say" };
+    return request.previousSaveIds.includes(record.saveId) ? { state: "landed", saveId: record.saveId, revision } : { state: "none" };
+  }
+  // No record: either nothing that writes one made that revision, or its record was removed after its thirty days.
+  const [entry] = await tx.select({ source: configurationLayoutRevisions.source })
+    .from(configurationLayoutRevisions)
+    .where(and(eq(configurationLayoutRevisions.configurationId, plan.id), eq(configurationLayoutRevisions.revision, revision)))
+    .limit(1);
+  return { state: entry !== undefined && entry.source !== "plan_document" ? "none" : "cannot-say" };
+}
+
+/** The refusal of a save made from another version than the one that stands: which stands, since when, and who changed it when this caller may be told. */
+async function revisionConflict(tx: Transaction, plan: PlanRecord, save: Admitted, log: FastifyBaseLogger): Promise<Refusal> {
+  const { user } = save.caller;
+  const landed = await previousSaveLanded(tx, plan, save);
+  const { changedAt, changedBy } = await loadRevisionChange(tx, plan.id, plan.revision, {
+    discloseActor: user !== null && canJoinLayoutLive(
+      { userId: user.id, role: user.role, venueId: user.venueId, platformRole: user.platformRole },
+      { ownerUserId: plan.ownerId, venueId: plan.venue.id },
+    ),
+    callerUserId: user?.id ?? null,
+    log,
+  });
+  return refused(409, "REVISION_CONFLICT", "This plan was changed elsewhere after this copy was opened. Your changes stay on this device.", {
+    expectedRevision: save.request.expectedRevision,
+    currentRevision: plan.revision,
+    changedAt,
+    changedBy,
+    previousSaveLanded: landed,
+  });
+}
+
+/** A save that goes on, with the plan it was judged against. */
+interface GoesOn { readonly kind: "goes-on"; readonly plan: PlanRecord }
+
+/**
+ * Judges a save against its plan as this transaction sees it: the plan and the caller, whether it was stored already,
+ * whether the plan can be saved at all and by this caller, and the revision. With `hold`, the plan's row is held from
+ * here to the transaction's end.
+ */
+async function judgeSave(tx: Transaction, save: Admitted, deps: PlanWriteDeps, options: { readonly hold: boolean }): Promise<GoesOn | PlanSaveOutcome> {
+  const { caller, request } = save;
+  const opening = await openPlanFor(tx, { id: save.planId }, caller, { forUpdate: options.hold });
+  if (opening.kind !== "open") return { kind: "refused", ...planNotOpenedAnswer(opening.kind, caller.user) };
+  const { plan, reader } = opening;
+  // How large the save may be, whose allowance it draws on and which notes it may touch all went by who the caller was
+  // to the plan. That has changed since, as when the plan was claimed: sent again, the save is judged whole.
+  if (reader !== save.reader) return RETRY;
+
+  const [record] = await tx.select({ revision: planDocumentSaves.revision, notesInId: planDocumentSaves.notesInId, savedAt: planDocumentSaves.savedAt })
+    .from(planDocumentSaves)
+    .where(and(eq(planDocumentSaves.configurationId, plan.id), eq(planDocumentSaves.saveId, save.saveId)))
+    .limit(1);
+  if (record !== undefined && !(record.notesInId && withheldFor(reader).includes("notes"))) {
+    // A worked-out id is this save's and no other's. A random one is the device's word, and it is not taken for a save
+    // made from another revision: that work would be called saved and be nowhere.
+    if (record.revision !== request.expectedRevision + 1) return refused(400, "DIGEST_MISMATCH", "The save's id is not that of the save received");
+    return {
+      kind: "saved",
+      answer: {
+        revision: record.revision, currentRevision: plan.revision,
+        digest: digestFor(save, request.document), savedAt: record.savedAt.toISOString(), replayed: true,
+      },
+    };
+  }
+
+  const facts = await planSaveFactsOf(tx, plan, caller, reader, await deps.switches(tx));
+  const verdict = planSaveVerdict(facts);
+  if (!verdict.accept) {
+    if (verdict.code === "ROOM_NOT_FURNISHED") return ROOM_NOT_FURNISHED;
+    if (verdict.code === "SAVING_NOT_OPEN") return SAVING_NOT_OPEN;
+    return refused(409, "CONFIG_LOCKED", "This plan is closed to changes at the moment. Your changes stay on this device.", { reviewStatus: facts.reviewStatus });
+  }
+  // Nothing in this version turns a row plan into a document plan, and its switch reads as closed.
+  if (plan.planFormat !== 2) return SAVING_NOT_OPEN;
+  if (plan.revision !== request.expectedRevision) return revisionConflict(tx, plan, save, deps.log);
+  return { kind: "goes-on", plan };
+}
+
+// --- What a document asks for ----------------------------------------------
+
+/** Where a document names a group under an opaque id, which no copy the server keeps may hold yet (contract section 10); null when nowhere. */
+function opaqueGroups(document: PlanSentDocumentV1): Refusal | null {
+  const { pieces, tableSets } = document.room;
+  const opaque = (list: "pieces" | "tableSets") => (named: { readonly groupId?: string | null | undefined }, index: number): DocumentInvalidDetails["issues"][number][] =>
+    typeof named.groupId === "string" && isPlanOpaqueGroupId(named.groupId) ? [{ path: ["document", "room", list, index, "groupId"], rule: "opaque_group" }] : [];
+  const issues = [...pieces.flatMap(opaque("pieces")), ...(tableSets ?? []).flatMap(opaque("tableSets"))].slice(0, 50);
+  return issues.length === 0 ? null : refused(422, "PLAN_DOCUMENT_INVALID", "This plan document cannot be saved as it is", { issues });
+}
+
+/**
+ * Why a document that is well formed cannot stand in this plan's room, or null. Judged before the save is charged, and
+ * not again under the lock: the pieces it is compared with cannot have changed while the revision is the same.
+ *
+ * Only what stands on the floor is held to it: a stack member has its base's place.
+ */
+async function unfit(tx: Transaction, plan: PlanRecord, document: PlanSentDocumentV1): Promise<Refusal | null> {
+  const opaque = opaqueGroups(document);
+  if (opaque !== null) return opaque;
+
+  const kinds = [...new Set(everyPiece(document).map((piece) => piece.assetDefinitionId))];
+  const known = kinds.length === 0 ? [] : await tx.select({ id: assetDefinitions.id }).from(assetDefinitions).where(inArray(assetDefinitions.id, kinds));
+  if (known.length !== kinds.length) {
+    const found = new Set(known.map(({ id }) => id));
+    return refused(422, "ASSET_NOT_FOUND", "A piece of this plan is not in the catalogue. Your changes stay on this device.", {
+      assetDefinitionIds: kinds.filter((id) => !found.has(id)),
+    });
+  }
+
+  const outside = await refusedPlacements(tx, plan.space.id, plan.id, document.room.pieces);
+  if (outside === null) throw new Error(`Room ${plan.space.id} has no outline`);
+  if (outside.length === 0) return null;
+  const { code, error, details } = placementOutOfBoundsBody(outside);
+  return refused(422, code, error, details);
+}
+
+// --- Storing it ------------------------------------------------------------
+
+/**
+ * The note each piece's row is given, by id, against what the rows hold now (contract 4.6). A held note is one this
+ * copy was not shown: every note when they are withheld, and otherwise one its schema cannot hold. A piece that holds
+ * one must be in the document, and keeps it unless the document gives the piece a note. That note is taken in place of
+ * one nobody can read, and refused in place of one that was withheld, unless it is the same. Every other note is as sent.
+ */
+function settleNotes(save: Admitted, stored: ReadonlyMap<string, unknown>): ReadonlyMap<string, unknown> | Refusal {
+  const shown = withItsNotes(save);
+  const sent = new Map(everyPiece(save.request.document).map((piece) => [piece.id, piece.notes ?? ""]));
+  const held = new Set(planHeldIds([...stored].map(([id, notes]) => ({ id, metadata: { notes } })), shown));
+  for (const id of held) if (!sent.has(id)) return HELD_PIECE_OMITTED;
+
+  const settled = new Map<string, unknown>();
+  for (const [id, note] of sent) {
+    if (held.has(id) && (note === "" || (!shown && note === stored.get(id)))) settled.set(id, stored.get(id));
+    else if (held.has(id) && !shown) return NOTE_HELD;
+    else if (note !== "") settled.set(id, note);
+  }
+  return settled;
+}
+
+/** What the plan's own row says of a layout and a move makes untrue: how the room is arranged, and the venue's review of its gangways. */
+async function earlierLayout(tx: Transaction, planId: string): Promise<Readonly<Record<string, unknown>>> {
+  const [row] = await tx.select({ layoutStyle: configurations.layoutStyle, gangwayReview: sql<unknown>`${configurations.metadata} -> 'gangwayReview'` })
+    .from(configurations)
+    .where(eq(configurations.id, planId));
+  if (row === undefined) return {};
+  const { layoutStyle, gangwayReview } = row;
+  return { ...(layoutStyle === "custom" ? {} : { layoutStyle }), ...(gangwayReview === null ? {} : { gangwayReview }) };
+}
+
+/** What stands once the plan is held and the save has been judged against it: the version it stores, and what was saved for the log. */
+interface Stored { readonly kind: "stored"; readonly plan: PlanRecord; readonly revision: number; readonly savedAt: Date; readonly pieces: number }
+
+/**
+ * Stores a save of a document plan whose row this transaction holds and which was judged under that hold. What is
+ * refused here before the first write leaves nothing to undo; `refuse` undoes the rest.
+ */
+async function storeDocument(
+  tx: Transaction, plan: PlanRecord, save: Admitted, deps: PlanWriteDeps, refuse: (refusal: Refusal) => never,
+): Promise<Stored | Refusal> {
+  const { request, saveId, caller } = save;
+  // Before the digest: a copy that holds words since removed is told that, and never that a colleague changed the plan.
+  if (request.removals !== plan.removals) {
+    return refused(409, "WORDS_REMOVED", "Some words were removed from this plan for privacy. Your changes stay on this device.", {
+      removals: plan.removals, notesRemovedAt: plan.notesRemovedAt,
+    });
+  }
+  const held = await readHeldDocument(tx, plan);
+  const before = storedDocument(plan, held.document);
+  // The revision says that a version is the latest. This says that the copy was made from it.
+  if (digestFor(save, travelFromStored(before, (id) => held.notes.get(id))) !== request.baseDigest) return revisionConflict(tx, plan, save, deps.log);
+
+  const notes = settleNotes(save, held.notes);
+  if ("kind" in notes) return notes;
+  // What the server alone keeps for a piece follows it by its id, into a stack and out again.
+  const carried = new Map(everyPiece(before).map((piece) => [piece.id, piece.carried]));
+  const after: StoredPlanDocumentV1 = storedFromSent(request.document, (id) => carried.get(id));
+  const rows = projectPlanDocument(after);
+  const moved = layoutMoved(projectPlanDocument(before), rows);
+  const earlier = moved ? await earlierLayout(tx, plan.id) : {};
+
+  const revision = plan.revision + 1;
+  const savedAt = new Date();
+  const { plannedGuests } = request.document.counts;
+  await tx.update(configurations)
+    .set({
+      revision,
+      updatedAt: savedAt,
+      ...(plannedGuests === null ? {} : { guestCount: plannedGuests }),
+      ...(moved ? { layoutStyle: "custom" as const } : {}),
+      ...("gangwayReview" in earlier ? { metadata: sql`${configurations.metadata} - 'gangwayReview'` } : {}),
+    })
+    .where(eq(configurations.id, plan.id));
+  await tx.insert(planDocumentSaves).values({
+    configurationId: plan.id,
+    saveId,
+    revision,
+    notesInId: planSaveIdKind(saveId) === "worked-out" && planCarriesNote(request.document),
+    savedAt,
+  });
+  const kept = await tx.update(planDocuments)
+    .set({ schema: after.schema, document: after, contentDigest: planStoredContentDigest(after), updatedAt: savedAt, updatedBy: caller.user?.id ?? null })
+    .where(eq(planDocuments.configurationId, plan.id))
+    .returning({ id: planDocuments.configurationId });
+  if (kept.length !== 1) throw new Error("A plan's document was not stored");
+
+  await declarePlanRowsWriter(tx, "document");
+  const written = await syncPlacedObjectBatch(tx, plan.id, rows.map(({ id, metadata, ...row }): PlacedObjectBatchItem => ({
+    ...row,
+    // By its row's id only where it has one here: another plan's row is then refused by name, not passed over.
+    ...(held.notes.has(id) ? { id } : { newId: id }),
+    metadata: notes.has(id) ? { ...metadata, notes: notes.get(id) } : metadata,
+  })), (identities) => {
+    const taken = identityTakenRefusal(identities);
+    return refuse(refused(409, taken.code, taken.error, taken.details));
+  });
+  if (written.length !== rows.length) throw new Error("A plan's rows were not all stored");
+
+  await tx.insert(configurationLayoutRevisions).values({
+    configurationId: plan.id,
+    revision,
+    source: "plan_document",
+    actorUserId: caller.user?.id ?? null,
+    payload: {
+      document: after,
+      // Where the note-keeping pass looks for a note in the history. One that is not text is copied nowhere.
+      objects: [...notes].flatMap(([id, note]) => (typeof note === "string" ? [{ id, metadata: { notes: note } }] : [])),
+      ...(Object.keys(earlier).length === 0 ? {} : { earlier }),
+    },
+  });
+  return { kind: "stored", plan, revision, savedAt, pieces: rows.length };
+}
+
+/** Judges a save under the plan's lock and stores it, in one transaction that any refusal undoes whole. */
+async function storeUnderTheLock(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<Stored | PlanSaveOutcome> {
+  try {
+    return await writeOrRefuse<Stored | PlanSaveOutcome>(db, async (tx, refuse) => {
+      const judged = await judgeSave(tx, save, deps, { hold: true });
+      return judged.kind === "goes-on" ? storeDocument(tx, judged.plan, save, deps, refuse) : judged;
+    });
+  } catch (error) {
+    if (lockConflictOf(error) !== null) return RETRY;
+    if (!(error instanceof StoredPlanUnreadable)) throw error;
+    deps.log.error({ event: "plan.document_unreadable" }, error.message);
+    return PLAN_UNREADABLE;
+  }
+}
+
+/** The one writer of a document plan: steps 4 to 8 for a save that was admitted. */
+export async function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
+  const judged = await db.transaction(async (tx): Promise<GoesOn | PlanSaveOutcome> => {
+    const early = await judgeSave(tx, save, deps, { hold: false });
+    return early.kind === "goes-on" ? await unfit(tx, early.plan, save.request.document) ?? early : early;
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  if (judged.kind !== "goes-on") return judged;
+
+  // By who the caller is to the plan, signed in or not, as today's save of a public preview is charged. A save refused
+  // above costs nothing, and one refused below has been charged.
+  if (save.reader === "maker" || save.reader === "link") {
+    const allowance = deps.budget.charge(save.address, save.bytes, Date.now());
+    if (!allowance.ok) {
+      return refused(429, "RATE_LIMITED", "Saving is paused for a moment. Your changes stay on this device.", { retryAfterSeconds: allowance.retryAfterSeconds });
+    }
+  }
+
+  const outcome = await storeUnderTheLock(db, save, deps);
+  if (outcome.kind !== "stored") return outcome;
+
+  const { plan, revision, savedAt, pieces } = outcome;
+  const actorUserId = save.caller.user?.id ?? null;
+  deps.log.info({
+    event: "plan.saved",
+    ...(plan.isPublicPreview ? {} : { configId: plan.id }),
+    venueId: plan.venue.id, class: planClass(plan), revision, pieces, client: save.request.client,
+  }, "a plan document was saved");
+  // Only now, when it stands: an open planner reads the plan again when it is told of this.
+  emit(deps.log, "layout.changed", {
+    configId: plan.id,
+    revision,
+    actorUserId,
+    source: actorUserId === null ? "public_batch" : "authenticated_batch",
+    at: savedAt.toISOString(),
+  });
+  return {
+    kind: "saved",
+    answer: { revision, currentRevision: revision, digest: digestFor(save, save.request.document), savedAt: savedAt.toISOString(), replayed: false },
+  };
+}
+
+/**
+ * What the plan routes are given in place of the closed release's save: a save is stored when the switches say so, and
+ * the load and the state read are told the same switches.
+ */
+export function documentSaving(db: Database, budget: Pick<GuestSaveBudget, "charge"> = sharedGuestSaveBudget): Pick<PlanSaving, "save" | "switches"> {
+  return {
+    save: (admitted, log) => writePlanDocument(db, admitted, { log, budget, switches: readPlanSwitches }),
+    switches: readPlanSwitches,
+  };
+}

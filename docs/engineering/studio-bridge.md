@@ -227,7 +227,7 @@ A document save also keeps these true, in the same transaction:
 | Fact | What a document save does |
 |---|---|
 | `guest_count` | Takes `counts.plannedGuests`, the room's own count; if null, the stored brief's `guests`; if that is empty, stays as it is. |
-| `metadata.gangwayReview` | When a piece is added, removed or moved it is taken out, because it describes another layout and carries the venue's decisions on it (E20). The history entry keeps it. |
+| `metadata.gangwayReview` | When a piece is added, removed or moved it is taken out, because it describes another layout and carries the venue's decisions on it (E20). The history entry keeps it. **The build's note (T-926, 24 December 2026).** A piece of another size, or of another kind under the same id, counts as moved: a larger table narrows a gangway. |
 | `layout_style` | Set when a plan is made, and by no screen after that (E20). When a document save adds, removes or moves a piece it becomes `custom`, and the history entry keeps the earlier word. A plan made through the bridge starts as `custom`, as a public plan does today. |
 | `updated_at` | Advances, as at every save today: the sweep and the keeping periods go by it. |
 | Instructions, kind of event, name, visibility, picture | Left alone. |
@@ -516,6 +516,14 @@ The save id is a UUID worked out from the plan's id, `expectedRevision`, `digest
 8. After the commit, announce `layout.changed` as today, and answer.
 
 **The history entry** holds the stored document once, and under `objects` only the pieces that hold a note, as `{ id, metadata: { notes } }`: the place and shape the note-retention pass already searches (E12). It is about the size of today's entry. The entry written at adoption holds the plan's whole rows under `objects` as they stood, so one plan can be put back by hand. A note that is not text is copied to no entry.
+
+**The build's note (T-926, 24 December 2026).** What the writer settles where the steps above say nothing:
+
+- **Step 4.** A replay answers the digest of the document received, less its notes for a caller who is not given them, whatever the plan is now; `currentRevision` says when it has moved on. A random id that was recorded for another revision than this save would make is 400 `DIGEST_MISMATCH`, because a new piece of work would otherwise be called saved. A worked-out id over a note this copy was not shown is 400 `DIGEST_MISMATCH` too (4.2).
+- **What a conflict says of an earlier save.** `cannot-say` for every caller who is not shown notes when the save that made that revision had its id worked out from a note, whichever ids they name: an answer that differed when a guessed id was right would say so. Also when the record is gone and the history says that a document save made the revision, or says nothing.
+- **Step 5.** An opaque group id is refused in a piece and in a table set, 422 `PLAN_DOCUMENT_INVALID` with the rule `opaque_group`, until section 10 is settled.
+- **Step 7.** A caller whose class has changed since step 3, as when the plan was claimed meanwhile, is answered 409 `RETRY`, and the request sent again is judged whole. So is a save that PostgreSQL ends to undo a deadlock. A document plan whose own stored document cannot be read is 409 `SAVING_NOT_OPEN`, logged for whoever has to put it right, and nothing of it is written.
+- **The history entry** holds the document under `document` and, when a move made them untrue, the earlier layout style and gangway review under `earlier`.
 
 ### 4.4 The lost answer
 
@@ -830,7 +838,7 @@ An early answer may stand beside it for speed, and nothing relies on one. The fo
 **Services**:
 
 - `writePlanDocument`, the one writer of a document plan, an empty new one included.
-- The verifier of I1. The nightly job prints a count only; the audit log names the plan. It repairs nothing.
+- The verifier of I1. The nightly job prints a count only; the audit log names the plan. It repairs nothing. **The build's note (T-926, 24 December 2026).** It also holds the content digest kept beside a document to the document, names a row plan that has a stored document, and names a plan it could not compare and goes on to the next.
 - The note-retention pass and the erasure service advance `configurations.removals` whenever they take words out of any copy of a plan, a row plan's included. The pass also writes the new count to `configurations.notes_removed_at`. It takes the plan's row FOR NO KEY UPDATE at its start, in place of FOR KEY SHARE, so it never strengthens a lock it holds. The erasure service also rewrites `plan_documents.document`, and clips every rewritten text to its bound in the schema, there and in a frozen `plan`, so a rewritten plan still opens. Saving does not open before both have landed. Those files belong to the lanes that own them.
 - Snapshot pruning keeps every version a send or an enquiry names (S3).
 
@@ -926,6 +934,7 @@ A deploy migrates inside the new image before traffic switches, and the earlier 
    - the deploy refuses an image without this migration, and every image with it has the refusals, which came before it;
    - a guard in the database (E17) refuses any insert, change or deletion of a document plan's rows, unless the transaction has declared itself as one of three: the document writer, the note-retention pass or the erasure service. The last two change in the first release anyway, to advance `removals`. A plan's own deletion takes its rows with it and passes. A test on PostgreSQL shows each;
    - the deploy-flow document gains a standing rule: never roll the API back past this release, by the provider's own rollback or otherwise.
+   **The build's note (T-926, 24 December 2026).** This release is two. Its migration and the writer ship with the save route closed, and what opens the route is a row in the database and no deploy: `plan_save_switches`, turned by an operator (`packages/api/src/scripts/set-plan-switches.ts`), read in the transaction that acts on it, and closed when the row is missing. The writer that ships first saves a plan that is already a document plan. `POST /plans` and adoption come in the next release; until then the first answers 409 `SAVING_NOT_OPEN` whatever the switch says, and adoption reads as closed whatever the row holds, so no plan can become a document plan and opening the route changes nothing yet.
 4. **Adoption** happens at a row plan's first accepted save through the bridge, in that save's transaction. After it only Studio can change the plan, and anyone who may change the plan can cause it, so it has a switch of its own, apart from the route's, with three positions: closed; open for plans named in the setting, which is how the team tries it; open.
    - It opens to all only when the bridged planner is what everyone who can open a plan in a furnished room is given, and the guard on opening above holds.
    - Until then a save of any other row plan is refused, 409 `SAVING_NOT_OPEN`, and the plan stays as it is, for the older planner to change.

@@ -119,6 +119,25 @@ dashboards before a release.
     The API rolled back on its own breaks no page, but until it is forward
     again two people's saves of Event details overwrite each other silently,
     allergy notes included, as they did before T-935.
+  - Standing rule, from the day the switch that opens saving a plan as one
+    document is first turned on (T-926, `src/scripts/set-plan-switches.ts` in
+    `packages/api`): never roll the API back past the release that brought
+    migration `plan_format_two`, by the provider's own rollback or
+    otherwise. From that day a plan can be stored whose pieces are written from
+    its document. An API from before that release cannot save one, and the
+    note-keeping pass and the erasure of one from before T-993 do not reach its
+    document. Saving is taken back by the same script,
+    `--save closed`: every such plan is then look only, with nothing lost, until
+    it is opened again. Until the switch has been turned on once, a revert that
+    goes forward is safe; it keeps the migration's file and its journal entry.
+- A data migration that changes pieces is a writer like any other. From migration
+  `plan_format_two` on it changes the stored documents of the plans it
+  touches in the same file, the digest beside each included, and declares itself
+  to the row guard first (`SELECT set_config('venviewer.plan_rows_writer',
+  'document', true)`). Without that the guard refuses it on the first plan kept as
+  one document, and the deploy stops there with the database as it was. The
+  lists that `packages/api/src/__tests__/helpers/plan-writers.inventory.ts`
+  holds fail for a migration that nobody has classified.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 

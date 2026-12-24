@@ -1,0 +1,355 @@
+{
+ "the-revision-is-compared-outside-the-lock-only": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (plan.revision !== request.expectedRevision) return revisionConflict(tx, plan, save, deps.log);\n  return { kind: \"goes-on\", plan };",
+  "to": "  if (!options.hold && plan.revision !== request.expectedRevision) return revisionConflict(tx, plan, save, deps.log);\n  return { kind: \"goes-on\", plan };"
+ },
+ "rows-are-written-without-the-document": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": ".set({ schema: after.schema, document: after, contentDigest: planStoredContentDigest(after), updatedAt: savedAt,",
+  "to": ".set({ updatedAt: savedAt,"
+ },
+ "the-document-is-written-without-its-rows": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "syncPlacedObjectBatch(tx, plan.id, rows.map((",
+  "to": "syncPlacedObjectBatch(tx, plan.id, projectPlanDocument(before).map(("
+ },
+ "a-replayed-save-is-stored-again": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  if (record !== undefined && !(record.notesInId && withheldFor(reader).includes(\"notes\"))) {",
+    "to": "  if (record !== undefined && plan.revision < 0) {"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  if (plan.revision !== request.expectedRevision) return revisionConflict(tx, plan, save, deps.log);\n  return { kind: \"goes-on\", plan };",
+    "to": "  return { kind: \"goes-on\", plan };"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "!== request.baseDigest) return revisionConflict",
+    "to": "=== \"\") return revisionConflict"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "    savedAt,\n  });\n  const kept",
+    "to": "    savedAt,\n  }).onConflictDoNothing();\n  const kept"
+   }
+  ]
+ },
+ "a-withheld-note-is-lost": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (held.has(id) && (note === \"\" || (!shown && note === stored.get(id)))) settled.set(id, stored.get(id));",
+  "to": "    if (held.has(id) && (note === \"\" || (!shown && note === stored.get(id)))) continue;"
+ },
+ "a-missing-switch-row-reads-as-open": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "row?.saveRoute === \"open\"",
+  "to": "row?.saveRoute !== \"closed\""
+ },
+ "another-venues-room-is-taken": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  if (plan.space.venueId !== plan.venue.id) throw",
+  "to": "  if (plan.space.venueId === \"\") throw"
+ },
+ "a-save-is-announced-before-the-commit": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  return { kind: \"stored\", plan, revision, savedAt, pieces: rows.length };",
+    "to": "  emit(deps.log, \"layout.changed\", { configId: plan.id, revision, actorUserId: caller.user?.id ?? null, source: caller.user === null ? \"public_batch\" : \"authenticated_batch\", at: savedAt.toISOString() });\n  return { kind: \"stored\", plan, revision, savedAt, pieces: rows.length };"
+   },
+   {
+    "file": "packages/api/src/services/plan-document-write.ts",
+    "from": "  // Only now, when it stands: an open planner reads the plan again when it is told of this.\n  emit(deps.log,",
+    "to": "  if (revision < 0) emit(deps.log,"
+   }
+  ]
+ },
+ "the-plan-is-not-held": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "{ forUpdate: options.hold }",
+  "to": "{ forUpdate: false }"
+ },
+ "the-save-id-is-not-looked-up-under-the-lock": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (record !== undefined && !(record.notesInId",
+  "to": "  if (!options.hold && record !== undefined && !(record.notesInId"
+ },
+ "the-class-is-not-judged-again-under-the-lock": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (reader !== save.reader) return RETRY;",
+  "to": "  if (!options.hold && reader !== save.reader) return RETRY;"
+ },
+ "the-review-is-not-judged-again-under-the-lock": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (!verdict.accept) {",
+  "to": "  if (!verdict.accept && !(options.hold && verdict.code === \"CONFIG_LOCKED\")) {"
+ },
+ "the-switch-is-read-before-the-lock-only": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "await deps.switches(tx));\n  const verdict",
+  "to": "options.hold ? { saveRoute: \"open\", adoption: \"closed\", adoptionPlanIds: new Set() } : await deps.switches(tx));\n  const verdict"
+ },
+ "a-lock-conflict-is-a-crash": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (lockConflictOf(error) !== null) return RETRY;\n",
+  "to": ""
+ },
+ "removed-words-are-not-looked-for": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (request.removals !== plan.removals) {",
+  "to": "  if (request.removals !== plan.removals && request.removals < 0) {"
+ },
+ "the-base-is-the-revision-only": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "!== request.baseDigest) return revisionConflict",
+  "to": "=== \"\") return revisionConflict"
+ },
+ "a-held-piece-may-be-left-out": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  for (const id of held) if (!sent.has(id)) return HELD_PIECE_OMITTED;\n",
+  "to": ""
+ },
+ "a-withheld-note-may-be-changed": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    else if (held.has(id) && !shown) return NOTE_HELD;\n",
+  "to": ""
+ },
+ "a-note-that-is-not-text-is-lost": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  const held = new Set(planHeldIds([...stored]",
+  "to": "  const held = new Set(shown ? [] : planHeldIds([...stored]"
+ },
+ "the-notes-are-judged-on-the-requests-word": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  return !withheldFor(reader).includes(\"notes\") && !request.withheld",
+  "to": "  return reader !== null && !request.withheld"
+ },
+ "an-opaque-group-is-stored": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (opaque !== null) return opaque;\n",
+  "to": "  if (opaque !== null && document.room.pieces.length === 0) return opaque;\n"
+ },
+ "an-unknown-kind-is-not-looked-up": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (known.length !== kinds.length) {",
+  "to": "  if (known.length > kinds.length) {"
+ },
+ "the-floor-is-not-looked-at": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (outside.length === 0) return null;",
+  "to": "  if (outside.length >= 0) return null;"
+ },
+ "an-unreadable-document-is-a-crash": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (!(error instanceof StoredPlanUnreadable)) throw error;",
+  "to": "    if (error instanceof Error) throw error;"
+ },
+ "a-plan-with-no-document-is-an-empty-one": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "  if (stored === undefined) throw new StoredPlanUnreadable(`${planInLog(plan)} is kept as a document and has none stored`);",
+  "to": "  if (stored === undefined) return { document: { schema: \"plan-document.v1\", frame: \"studio-hall.v1\", room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null }, notes: new Map() };"
+ },
+ "the-replay-ignores-who-asks": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (record !== undefined && !(record.notesInId && withheldFor(reader).includes(\"notes\"))) {",
+  "to": "  if (record !== undefined) {"
+ },
+ "a-guessed-id-is-told-of": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (record.notesInId && withheldFor(reader).includes(\"notes\")) return { state: \"cannot-say\" };\n",
+  "to": ""
+ },
+ "a-missing-record-means-none-landed": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "entry !== undefined && entry.source !== \"plan_document\" ? \"none\" : \"cannot-say\"",
+  "to": "entry === undefined || entry.source !== \"\" ? \"none\" : \"cannot-say\""
+ },
+ "a-random-id-answers-for-another-revision": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (record.revision !== request.expectedRevision + 1) return refused(",
+  "to": "    if (record.revision < 0) return refused("
+ },
+ "the-conflict-names-the-colleague-to-a-client": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    discloseActor: user !== null && canJoinLayoutLive(",
+  "to": "    discloseActor: user === null || user.id !== \"\" || canJoinLayoutLive("
+ },
+ "the-answer-is-digested-with-a-withheld-note": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  return withItsNotes(save) ? planDocumentDigest(document) : planContentDigest(document);",
+  "to": "  return withItsNotes(save) || document === save.request.document ? planDocumentDigest(document) : planContentDigest(document);"
+ },
+ "the-save-record-is-not-written": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  await tx.insert(planDocumentSaves).values({",
+  "to": "  if (revision < 0) await tx.insert(planDocumentSaves).values({"
+ },
+ "the-history-entry-is-not-written": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  await tx.insert(configurationLayoutRevisions).values({",
+  "to": "  if (revision < 0) await tx.insert(configurationLayoutRevisions).values({"
+ },
+ "the-history-says-nothing-of-the-notes": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      objects: [...notes].flatMap(([id, note]) => (typeof note === \"string\" ? [{ id, metadata: { notes: note } }] : [])),",
+  "to": "      objects: [],"
+ },
+ "a-note-is-stored-in-the-document": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "document: after, contentDigest",
+  "to": "document: request.document as never, contentDigest"
+ },
+ "carried-keys-are-dropped": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "storedFromSent(request.document, (id) => carried.get(id))",
+  "to": "storedFromSent(request.document, (id) => (carried.size < 0 ? carried.get(id) : undefined))"
+ },
+ "a-save-leaves-the-last-change": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      revision,\n      updatedAt: savedAt,\n",
+  "to": "      revision,\n"
+ },
+ "the-guest-count-is-not-taken": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(plannedGuests === null ? {} : { guestCount: plannedGuests }),",
+  "to": ""
+ },
+ "a-move-keeps-the-gangway-review": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "      ...(\"gangwayReview\" in earlier ? { metadata: sql`${configurations.metadata} - 'gangwayReview'` } : {}),\n",
+  "to": ""
+ },
+ "every-save-ends-the-review-and-the-style": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  const moved = layoutMoved(projectPlanDocument(before), rows);",
+  "to": "  const moved = layoutMoved(projectPlanDocument(before), rows) || rows.length > 0;"
+ },
+ "pieces-are-named-by-id-only": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    ...(held.notes.has(id) ? { id } : { newId: id }),",
+  "to": "    id,"
+ },
+ "the-writer-does-not-declare-itself": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  await declarePlanRowsWriter(tx, \"document\");\n",
+  "to": ""
+ },
+ "a-refused-save-is-charged": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (judged.kind !== \"goes-on\") return judged;\n",
+  "to": "  if (judged.kind !== \"goes-on\") {\n    deps.budget.charge(save.address, save.bytes, Date.now());\n    return judged;\n  }\n"
+ },
+ "a-link-is-not-charged": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (save.reader === \"maker\" || save.reader === \"link\") {",
+  "to": "  if (save.reader === \"maker\") {"
+ },
+ "a-save-is-not-announced": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  emit(deps.log, \"layout.changed\", {",
+  "to": "  if (revision < 0) emit(deps.log, \"layout.changed\", {"
+ },
+ "a-preview-is-named-in-the-log": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "...(plan.isPublicPreview ? {} : { configId: plan.id }),",
+  "to": "configId: plan.id,"
+ },
+ "the-writer-is-not-wired-in": {
+  "file": "packages/api/src/index.ts",
+  "from": "{ ...closedSaving, ...documentSaving(db) }",
+  "to": "{ ...closedSaving }"
+ },
+ "the-load-is-told-the-route-is-open": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "row?.saveRoute === \"open\" ? { ...SWITCHES_CLOSED, saveRoute: \"open\" } : SWITCHES_CLOSED;",
+  "to": "({ ...SWITCHES_CLOSED, saveRoute: \"open\" });"
+ },
+ "the-save-is-two-transactions": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  await tx.insert(configurationLayoutRevisions).values({",
+  "to": "  await tx.execute(sql`commit`);\n  await tx.execute(sql`begin`);\n  await tx.insert(configurationLayoutRevisions).values({"
+ },
+ "the-switches-start-open": {
+  "file": "packages/api/drizzle/0122_plan_format_two.sql",
+  "from": "VALUES (true, 'closed', 'closed');",
+  "to": "VALUES (true, 'open', 'closed');"
+ },
+ "a-second-row-of-switches": {
+  "file": "packages/api/drizzle/0122_plan_format_two.sql",
+  "from": "  CONSTRAINT \"plan_save_switches_one_row\" CHECK (\"id\"),\n",
+  "to": ""
+ },
+ "the-switch-takes-any-word": {
+  "file": "packages/api/drizzle/0122_plan_format_two.sql",
+  "from": "CHECK (\"save_route\" IN ('closed', 'open'))",
+  "to": "CHECK (\"save_route\" IS NOT NULL)"
+ },
+ "the-check-admits-three": {
+  "file": "packages/api/drizzle/0122_plan_format_two.sql",
+  "from": "CHECK (\"plan_format\" IN (1, 2))",
+  "to": "CHECK (\"plan_format\" IN (1, 2, 3))"
+ },
+ "adoption-goes-by-the-row": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "{ ...SWITCHES_CLOSED, saveRoute: \"open\" } : SWITCHES_CLOSED;",
+  "to": "{ ...SWITCHES_CLOSED, saveRoute: \"open\" } : { ...SWITCHES_CLOSED, adoption: \"open\" };"
+ },
+ "a-change-is-made-without-apply": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "  if (!args.apply) return {",
+  "to": "  if (!args.apply && args.host === \"\") return {"
+ },
+ "one-failing-plan-ends-the-check": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "    } catch {\n",
+  "to": "    } catch (error) {\n      if (error instanceof Error) throw error;\n"
+ },
+ "the-digest-is-not-compared": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "planStoredContentDigest(stored.data) === plan.contentDigest ?",
+  "to": "plan.contentDigest !== \"\" ?"
+ },
+ "a-row-plan-with-a-document-is-passed-over": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "or(not(rowPlanAtWrite()), isNotNull(planDocuments.configurationId))",
+  "to": "or(not(rowPlanAtWrite()))"
+ },
+ "the-opening-copy-is-asked-for-before-the-format": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "    if (!isRowPlanFormat(config.planFormat)) {\n      if (parsed.data.guestCount !== undefined)",
+  "to": "    if (!isRowPlanFormat(config.planFormat) && (sentInstructions === undefined || instructionsBase !== undefined)) {\n      if (parsed.data.guestCount !== undefined)"
+ },
+ "the-review-is-not-named-before-the-opening-copy": {
+  "file": "packages/api/src/routes/configurations.ts",
+  "from": "      if (lockHolds(request.user, config.venueId, config.reviewStatus)) return reply.status(409).send(configLockedBody(config.reviewStatus));\n    }\n    if (sentInstructions",
+  "to": "    }\n    if (sentInstructions"
+ },
+ "the-format-is-judged-before-the-reader": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "  const reader = await readerOf(tx, plan, caller);\n  if (reader === null) return notOpenTo(caller);",
+  "to": "  storedPlanFormat(plan.planFormat);\n  const reader = await readerOf(tx, plan, caller);\n  if (reader === null) return notOpenTo(caller);"
+ },
+ "a-change-of-scale-is-no-move": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "PLAN_NUMBER_FIELDS.some((field) => earlier[field] !== row[field])",
+  "to": "PLAN_NUMBER_FIELDS.some((field) => field !== \"scale\" && earlier[field] !== row[field])"
+ },
+ "a-member-is-written-with-its-group": {
+  "file": "packages/types/src/plan-projection.ts",
+  "from": "[[\"groupId\", LEFT_OUT], [\"stackBaseId\", piece.id]",
+  "to": "[[\"stackBaseId\", piece.id]"
+ },
+ "a-worked-out-id-stands-over-a-withheld-note": {
+  "file": "packages/types/src/plan-save-id.ts",
+  "from": "  if (hiddenNote) return planSaveIdKind(id) === \"random\";",
+  "to": "  if (hiddenNote && planSaveIdKind(id) === \"random\") return true;"
+ },
+ "the-refusals-details-take-a-stranger-key": {
+  "file": "packages/types/src/plan-save.ts",
+  "from": "IdentityTakenDetails> = z.strictObject(",
+  "to": "IdentityTakenDetails> = z.looseObject("
+ }
+}
