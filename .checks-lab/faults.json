@@ -1,0 +1,22 @@
+{
+ "the-list-is-read-for-the-next-person": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "{ if (stillThem()) onListChanged(); }",
+  "to": "{ onListChanged(); }"
+ },
+ "the-deal-is-opened-for-the-next-person": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "standingRef.current && stillThem()",
+  "to": "standingRef.current"
+ },
+ "begun-moves-on-while-writing": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "(begun === null || !differs)",
+  "to": "(begun === null || begun !== known)"
+ },
+ "a-second-press-is-a-failure": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "    if (await answerEarlier()) return reply;\n\n    type Created",
+  "to": "    type Created"
+ }
+}

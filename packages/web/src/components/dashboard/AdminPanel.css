@@ -558,6 +558,10 @@
   text-transform: none;
 }
 
+.admin-panel-field input[aria-invalid="true"] {
+  border-color: #ffd89a;
+}
+
 .admin-panel-field select {
   cursor: pointer;
 }

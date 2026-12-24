@@ -483,6 +483,26 @@ describe("the open deal", () => {
     expect(mocks.createProposal).toHaveBeenCalledTimes(1);
   });
 
+  it("names the currency a deal is kept in where its value is typed, so euros are never asked for as pounds", async () => {
+    const euros = { currency: "EUR", estimatedValueMinor: 1_200_000 };
+    mocks.getOpportunity.mockResolvedValue(detail({ latestQuote: quote() }, euros));
+    mocks.updateOpportunity.mockResolvedValue(deal({ ...euros, estimatedValueMinor: 1_300_000 }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    // A quote in pounds is no value for it.
+    expect(panel.queryByRole("button", { name: /^Use /u })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    expect(panel.queryByLabelText("Estimated value, in pounds")).toBeNull();
+    const input = panel.getByLabelText("Estimated value, in EUR");
+    fireEvent.change(input, { target: { value: "lots" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    expect(describedBy(input)).toBe("Enter an amount, like 18,400 or 18,400.50.");
+    fireEvent.change(input, { target: { value: "13,000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await waitFor(() => { expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1); });
+    expect(mocks.updateOpportunity.mock.calls[0]?.[1]).toMatchObject({ estimatedValueMinor: 1_300_000 });
+  });
+
   it("saves the value in exact pence, and refuses one it cannot read without coercing it", async () => {
     mocks.updateOpportunity.mockResolvedValue(deal({ estimatedValueMinor: 12_050 }));
     // Read again after the save, the deal is as the server now holds it.
@@ -493,7 +513,7 @@ describe("the open deal", () => {
     const input = panel.getByLabelText("Estimated value, in pounds");
     fireEvent.change(input, { target: { value: "-10" } });
     fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
-    expect(panel.getByText("Enter pounds, like 18400 or 18400.50.")).toBeDefined();
+    expect(panel.getByText("Enter pounds, like 18,400 or 18,400.50.")).toBeDefined();
     expect(mocks.updateOpportunity).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: "120.50" } });
@@ -690,13 +710,16 @@ describe("a new deal", () => {
     fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
     fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value: "-10" } });
     fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
-    expect(screen.getByTestId("manual-opportunity-error").textContent).toBe("Enter the value in pounds, like 18400 or 18400.50.");
+    expect(screen.getByTestId("manual-opportunity-error").textContent).toBe("Enter the value in pounds, like 18,400 or 18,400.50.");
     expect(mocks.createOpportunity).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value: "120.50" } });
     fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
     await waitFor(() => {
-      expect(mocks.createOpportunity).toHaveBeenCalledWith({ venueId: "v1", title: "Winter dinner", estimatedValueMinor: 12_050, guestCount: null, preferredDate: null });
+      expect(mocks.createOpportunity).toHaveBeenCalledWith({
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string,
+        venueId: "v1", title: "Winter dinner", estimatedValueMinor: 12_050, guestCount: null, preferredDate: null,
+      });
     });
     expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
     cleanup();
@@ -707,6 +730,254 @@ describe("a new deal", () => {
     fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
     fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
     expect(screen.getByTestId("manual-opportunity-error").textContent).toBe("Your account is not linked to a venue, so a deal cannot be opened here.");
+  });
+});
+
+describe("a new deal whose answer never came", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const UNHEARD = "No answer came, so the deal may have been opened. Press again: if it was, you are taken to it, and no second one is opened.";
+  const opened = deal({ id: "opp9", title: "Winter dinner", estimatedValueMinor: 1_840_000, guestCount: null, preferredDate: null });
+
+  async function typeDeal(value = "18,400"): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
+    fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value } });
+  }
+  const press = (): void => { fireEvent.click(screen.getByRole("button", { name: "Open the deal" })); };
+  const notices = (): readonly unknown[] => useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays, toast.person]);
+  beforeEach(() => { useToastStore.setState({ toasts: [] }); });
+  afterEach(() => { useToastStore.setState({ toasts: [] }); });
+  const sentIds = (): readonly unknown[] => mocks.createOpportunity.mock.calls.map((call) => (call[0] as { readonly id?: string }).id);
+
+  it("asks for the same deal again, is taken to it, and reads the list meanwhile", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(LOST).mockResolvedValueOnce({ opportunity: opened, task: null, alreadyOpened: true });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    render(<PipelineDesk />);
+    await typeDeal();
+    const reads = mocks.getPipeline.mock.calls.length;
+    press();
+    expect((await screen.findByTestId("manual-opportunity-error")).textContent).toBe(UNHEARD);
+    await waitFor(() => { expect(mocks.getPipeline.mock.calls.length).toBe(reads + 1); });
+    press();
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+    const [first, second] = sentIds();
+    expect(first).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(second).toBe(first);
+    // Nothing they typed is missing from it, so nothing more is said.
+    expect(notices()).toEqual([]);
+  });
+
+  it("names what was typed since that the deal opened by the first press does not hold", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(LOST).mockResolvedValueOnce({ opportunity: opened, task: null, alreadyOpened: true });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await screen.findByTestId("manual-opportunity-error");
+    fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value: "19,000" } });
+    fireEvent.change(screen.getByLabelText("Guests"), { target: { value: "180" } });
+    press();
+    await waitFor(() => {
+      expect(notices()).toEqual([[
+        "Winter dinner: an earlier press had opened this deal, and it is shown as it stands. What you typed since is not in it: 180 guests, the value £19,000.00.",
+        "info", true, STAFF.id]]);
+    });
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+  });
+
+  it("does not call the deal unmade when only the second press was refused", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(LOST).mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await screen.findByTestId("manual-opportunity-error");
+    press();
+    await waitFor(() => {
+      expect(screen.getByTestId("manual-opportunity-error").textContent)
+        .toBe("This press was refused, and no answer came to the one before it, so the deal may be open already. Look for it in the pipeline before you open it again.");
+    });
+  });
+
+  it("says a refused first press opened nothing, and asks for another deal once its id is found taken", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"))
+      .mockRejectedValueOnce(new ApiError(409, "Taken", "OPPORTUNITY_ID_TAKEN")).mockResolvedValueOnce({ opportunity: opened, task: null });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    render(<PipelineDesk />);
+    await typeDeal();
+    for (const presses of [1, 2]) {
+      press();
+      await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(presses); });
+      expect((await screen.findByTestId("manual-opportunity-error")).textContent).toBe("The deal was not opened. Nothing was saved; try again.");
+    }
+    press();
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+    const [first, second, third] = sentIds();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("opens a second deal of the same name from a second form", async () => {
+    mocks.createOpportunity.mockResolvedValue({ opportunity: opened, task: null });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    for (const forms of [1, 2]) {
+      render(<PipelineDesk />);
+      await typeDeal();
+      press();
+      await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(forms); });
+      cleanup();
+    }
+    const [first, second] = sentIds();
+    expect(second).not.toBe(first);
+  });
+
+  it("leaves a second form alone when the first one, closed meanwhile, is answered", async () => {
+    let answer: (created: unknown) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    // Escape does not take the form away while its press is out; "New deal" itself does.
+    fireEvent.keyDown(screen.getByTestId("manual-opportunity-title"), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Opening…" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "New deal" }));
+    expect(screen.queryByTestId("manual-opportunity-title")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Burns supper" } });
+    // The list is read again as it is shown by then, under the stage chosen since.
+    fireEvent.click(screen.getByRole("button", { name: /^Qualified, 4/u }));
+    await waitFor(() => { expect(mocks.getPipeline.mock.lastCall?.[0]).toMatchObject({ stage: "qualified" }); });
+    const reads = mocks.getPipeline.mock.calls.length;
+    await act(async () => { answer({ opportunity: opened, task: null }); await Promise.resolve(); });
+    await waitFor(() => { expect(notices()).toEqual([["Winter dinner: the deal is open, in the pipeline.", "info", undefined, STAFF.id]]); });
+    expect(screen.getByTestId<HTMLInputElement>("manual-opportunity-title").value).toBe("Burns supper");
+    expect(screen.queryByRole("heading", { level: 2, name: "Winter dinner" })).toBeNull();
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads + 1);
+    expect(mocks.getPipeline.mock.lastCall?.[0]).toMatchObject({ stage: "qualified" });
+  });
+
+  it("says so, and reads nothing, when the desk was left before the deal was opened", async () => {
+    let answer: (created: unknown) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const desk = render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    const reads = mocks.getPipeline.mock.calls.length;
+    desk.unmount();
+    await act(async () => { answer({ opportunity: opened, task: null }); await Promise.resolve(); });
+    await waitFor(() => { expect(notices()).toEqual([["Winter dinner: the deal is open, in the pipeline.", "info", undefined, STAFF.id]]); });
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads);
+    expect(mocks.getOpportunity).not.toHaveBeenCalled();
+  });
+
+  it("tells somebody who has left the desk, by the deal's name", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const desk = render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    desk.unmount();
+    await act(async () => { fail(LOST); await Promise.resolve(); });
+    await waitFor(() => {
+      expect(notices()).toEqual([[
+        "Winter dinner: No answer came, so the deal may have been opened. Look for it in the pipeline before you open it again.",
+        "error", true, STAFF.id]]);
+    });
+  });
+
+  it.each([
+    ["the deal was made", (): Promise<unknown> => Promise.resolve({ opportunity: opened, task: null })],
+    ["no answer came", (): Promise<unknown> => Promise.reject(LOST)],
+  ])("does not read the list as the next person who signs in when %s only after the first had gone", async (_what, answered) => {
+    let settle: (answer: Promise<unknown>) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(1); });
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser({ ...STAFF, id: "u2", name: "" }); });
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    const reads = mocks.getPipeline.mock.calls.length;
+    await act(async () => { settle(answered()); await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads);
+    expect(mocks.getOpportunity).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
+});
+
+// "18,400" is what people write. "42,50" is neither £42.50 nor £4,250, so it is marked and sent as neither.
+describe("an amount with a comma", () => {
+  const COMMA = "A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.";
+  /** The words the field itself points at, as a screen reader hears them. */
+  const saidOf = (field: HTMLElement): string | null => document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+
+  it("opens a new deal at 18,400 pounds, and marks 42,50 once the field is left", async () => {
+    mocks.createOpportunity.mockResolvedValue({ opportunity: deal({ id: "opp9", title: "Winter dinner" }), task: null });
+    mocks.getOpportunity.mockResolvedValue(detail({}, { id: "opp9", title: "Winter dinner" }));
+    render(<PipelineDesk />);
+    fireEvent.click(await screen.findByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
+    const value = screen.getByTestId("manual-opportunity-value");
+    fireEvent.change(value, { target: { value: "42,50" } });
+    // Not while it is being typed: "42,5" is also the beginning of 42,500.
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(value);
+    expect(value.getAttribute("aria-invalid")).toBe("true");
+    expect(saidOf(value)).toBe(`Enter the value in pounds, like 18,400 or 18,400.50. ${COMMA}`);
+    fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
+    expect(mocks.createOpportunity).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(value);
+
+    fireEvent.change(value, { target: { value: "18,400" } });
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByTestId("manual-opportunity-error")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
+    await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(1); });
+    expect(mocks.createOpportunity.mock.calls[0]?.[0]).toMatchObject({ estimatedValueMinor: 1_840_000 });
+  });
+
+  it("saves a deal's value of 18,400.50, and an emptied box is refused on the press", async () => {
+    mocks.updateOpportunity.mockResolvedValue(deal({ estimatedValueMinor: 1_840_050 }));
+    mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, { estimatedValueMinor: 1_840_050 }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    const input = panel.getByLabelText("Estimated value, in pounds");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    expect(saidOf(input)).toBe("Enter pounds, like 18,400 or 18,400.50.");
+    fireEvent.change(input, { target: { value: "42,50" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(saidOf(input)).toBe(`Enter pounds, like 18,400 or 18,400.50. ${COMMA}`);
+    expect(mocks.updateOpportunity).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "£18,400.50" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await waitFor(() => { expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1); });
+    expect(mocks.updateOpportunity.mock.calls[0]?.[1]).toMatchObject({ estimatedValueMinor: 1_840_050 });
+  });
+
+  it("marks the client's figure for a lost deal, and holds the closing until it can be read", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: /Mark lost/u }));
+    const confirm = within(await panel.findByTestId("deal-confirm-lost"));
+    fireEvent.change(confirm.getByLabelText("Why it was lost"), { target: { value: "Price" } });
+    fireEvent.click(await confirm.findByRole("button", { name: "Another venue" }));
+    fireEvent.change(confirm.getByLabelText("The venue's name"), { target: { value: "The Old Fruitmarket" } });
+    const figure = confirm.getByLabelText("Their figure, if the client gave one (optional)");
+    fireEvent.change(figure, { target: { value: "95,00" } });
+    expect(figure.getAttribute("aria-invalid")).toBe("false");
+    expect(confirm.queryByRole("alert")).toBeNull();
+    expect(confirm.getByRole("button", { name: "Mark lost" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.blur(figure);
+    expect(figure.getAttribute("aria-invalid")).toBe("true");
+    expect(saidOf(figure)).toBe(`Give the client's figure in pounds, such as 9,500, or leave it blank. ${COMMA}`);
+    fireEvent.change(figure, { target: { value: "9,500" } });
+    expect(confirm.queryByRole("alert")).toBeNull();
+    expect(confirm.getByRole("button", { name: "Mark lost" }).hasAttribute("disabled")).toBe(false);
   });
 });
 

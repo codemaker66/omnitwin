@@ -39,6 +39,12 @@ describe("a line of the quote", () => {
     expect(problem(line({ description: " " }))).toBe("needs a description.");
     for (const quantity of ["", "0", "-1", "1.5", "two"]) expect(problem(line({ quantity }))).toBe("needs a whole-number quantity of at least 1.");
     expect(problem(line({ pounds: "a lot" }))).toBe("needs a price like 120 or 120.50.");
+    expect(problem(line({ pounds: "42,50" }))).toBe("needs a price like 120 or 120.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+  });
+
+  it("reads a price with its thousands comma", () => {
+    expect(readQuoteLine(line({ description: "Hall hire", quantity: "2", pounds: "2,800.50" })))
+      .toEqual({ ok: true, line: { description: "Hall hire", quantity: 2, unitAmountMinor: 280_050 } });
   });
 
   it("says each limit the API holds it to, at the limit and one past it", () => {
