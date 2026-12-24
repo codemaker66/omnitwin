@@ -585,7 +585,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
         )}
 
       {/* Goal 19 S4: the slot's threads, one tab per audience. */}
-      <SlotConversation bookingId={props.bookingId} roomName={props.roomName} requests={requests} />
+      <SlotConversation bookingId={props.bookingId} roomName={props.roomName} requests={requests} nowMs={nowMs} />
     </section>
   );
 }

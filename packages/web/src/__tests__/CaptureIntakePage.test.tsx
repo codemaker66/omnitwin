@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Profiler } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureIntakeOperatorStatus } from "@omnitwin/types";
@@ -112,6 +113,24 @@ async function pressFromTheKeyboard(name: string): Promise<void> {
   button.focus();
   expect(document.activeElement).toBe(button);
   fireEvent.click(button);
+}
+
+/** The page, with a button pressed as soon as it is drawn: the effects of that drawing are still to come. */
+function mountAndPressAsDrawn(name: string): void {
+  let pressed = false;
+  render(
+    <MemoryRouter>
+      <Profiler id="page" onRender={() => {
+        const button = pressed ? null : screen.queryByRole("button", { name });
+        if (button === null) return;
+        pressed = true;
+        button.focus();
+        button.click();
+      }}>
+        <CaptureIntakePage />
+      </Profiler>
+    </MemoryRouter>,
+  );
 }
 
 /** The keyboard is on this element, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
@@ -244,6 +263,22 @@ describe("CaptureIntakePage", () => {
     expect(screen.getByRole("heading", { name: "Reading sealed ledgers" })).toBeTruthy();
     expectKeyboardOn(pageHeading());
 
+    await second.arrive(status);
+    expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
+  });
+
+  it.each([
+    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
+    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
+  ])("does the same though $button was pressed in the moment it was drawn", async ({ button, first }) => {
+    first();
+    const second = holdNextAnswer();
+    mountAndPressAsDrawn(button);
+
+    // The page reads when it opens too: this is the reading that the press asked for.
+    await waitFor(() => { expect(mocks.getStatus).toHaveBeenCalledTimes(2); });
+    expect(await screen.findByRole("heading", { name: "Reading sealed ledgers" })).toBeTruthy();
+    expectKeyboardOn(pageHeading());
     await second.arrive(status);
     expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
   });
