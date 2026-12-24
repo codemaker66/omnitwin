@@ -73,9 +73,9 @@ browser-after)
   cd packages/web; rm -rf dist; cp -r "$ROOT/../dist-planted" dist; step "PLANT the release in each script of the real site" 1 env REQUIRE_WEB_DIST=1 pnpm exec vitest run src/__tests__/hud-chunk-isolation.test.ts; why "PLANT the release in each script of the real site";;
 browser-site)
   # The site as CI builds it, with the test sign-in, and the pages a signed-in person opens.
+  # Left out: three cases that open a captured room, which a built site outside a preview keeps closed.
   cd packages/web; VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck VITE_ENABLE_E2E_AUTH_BYPASS=true pnpm exec vite build > "$OUT/build-site.log" 2>&1; say "built the site: exit $?"
   sed 's/screenshot: "only-on-failure"/screenshot: "on"/' playwright.config.ts > playwright.lab.config.ts
-  # Left out: three cases that open a captured room, which a built site outside a preview keeps closed.
   export E2E_WEB_SERVER=preview VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck
   xvfb-run --auto-servernum timeout 1000 pnpm exec playwright test --config playwright.lab.config.ts e2e/performance.spec.ts e2e/sspp-hardening.spec.ts --grep-invert 'visual route screenshot|room showcase|public room selector' --update-snapshots=none --retries=0 > "$OUT/site-cases.log" 2>&1; code=$?; say "cases on the built site: exit $code"; grep -aE "^\s+[0-9]+ (passed|failed|skipped|flaky)|^\s+\[chromium\]" "$OUT/site-cases.log" | sort -u | cut -c1-220 | sed 's/^/LAB   /'; [ $code = 0 ] || rc=1
   mkdir -p "$OUT/pictures"; find test-results -name '*.png' | while read -r f; do cp "$f" "$OUT/pictures/$(echo "$f" | tr '/' '_' | cut -c14-160)"; done;;

@@ -88,6 +88,13 @@ installed on a phone's first check, gives the same answer when the phone cannot
 reach the site at all. It caches nothing. A phone that has never opened a
 check gets its browser's own offline page.
 
+An answer is only as good as the moment it was given. The page prints that
+moment ("Checked at 09:40"), asks again when it is looked at again after half
+a minute or more, and every two minutes while it stays in view. The asking in
+view is silent: the answer stands until the next one, and nothing is read
+aloud unless it changes. When a later ask fails, or two minutes pass with no
+answer to it, the page stops saying what it said before.
+
 ## Scope and limits
 
 - Versions belong to one room's layout (one configuration), not yet to the

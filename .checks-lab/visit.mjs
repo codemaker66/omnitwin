@@ -32,6 +32,7 @@ for (const [page, address] of [["landing", "/"], ["plan", "/plan"], ["sign-in", 
     const code = sent.filter((s) => /^\/assets\/.*\.(js|css)$/.test(s.path)); const missing = sent.filter((s) => s.status === 404 && s.path.startsWith("/assets/"));
     const release = await tab.evaluate(() => document.querySelector('meta[name="venviewer-release"]')?.getAttribute("content") ?? "not named");
     console.log(`LAB ${label} visit ${i + 1} to ${page} (${name}): ${code.length} scripts and styles sent, ${Math.round(code.reduce((t, s) => t + s.bytes, 0) / 1024)} KiB; missing ${missing.length}; page errors ${faults.length}; release ${release.slice(0, 7)}`);
+    if (i === 0) console.log(`LAB ${label}   styles in the page's order: ${(await tab.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.getAttribute("href").split("/").pop()))).join(" ")}`);
     for (const f of faults.slice(0, 3)) console.log(`LAB ${label}   ${f}`);
     rows.push({ page, visit: i + 1, build: name, bytes: code.reduce((t, s) => t + s.bytes, 0), code, missing, faults });
     if (i === 0) { await tab.screenshot({ path: join(OUT, `${label}-${page}-desk.png`) }); await tab.setViewportSize({ width: 390, height: 844 }); await tab.waitForTimeout(1500); await tab.screenshot({ path: join(OUT, `${label}-${page}-phone.png`) }); }
