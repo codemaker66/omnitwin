@@ -88,7 +88,9 @@ for (const [name, viewport] of SIZES) {
     const list = page.getByRole("list", { name: "Messages" });
     await expect(list).toContainText("Doors at six.");
     console.log(`LAB ${name} times: ${JSON.stringify(await list.locator("time").allTextContents())}; seen: ${JSON.stringify(await list.locator(".vv-message-receipt").allTextContents())}`);
-    console.log(`LAB ${name} rows taller than one line: ${String(await list.locator(".vv-message-who").evaluateAll((rows) => rows.filter((row) => row.getBoundingClientRect().height > 24).length))}`);
+    const broken = await list.locator("time").evaluateAll((times) => times.filter((time) => time.getBoundingClientRect().height > 24).length);
+    console.log(`LAB ${name} times on two lines: ${String(broken)}`);
+    expect(broken).toBe(0);
     await list.scrollIntoViewIfNeeded();
     await list.screenshot({ path: `../../lab-out/${name}-messages.png` });
     await page.screenshot({ path: `../../lab-out/${name}-slot.png` });

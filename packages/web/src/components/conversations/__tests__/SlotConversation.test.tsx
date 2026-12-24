@@ -897,13 +897,13 @@ describe("receipts", () => {
     const receipt = { messageId: base.id, recipientUserId: FIONA, recipientName: "Fiona", deliveredAt: "2026-10-10T13:01:00.000Z", readAt: null, acknowledgedAt: null };
     expect(receiptLine({ ...base, receipts: [receipt] }, elaine.id, NOW_MS)).toBe("Delivered to Fiona");
     expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona 14:02");
-    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-08T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona Thu 8 Oct · 14:02");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-08T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona Thu\u00a08\u00a0Oct\u00a0·\u00a014:02");
     expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Noted by Fiona");
     expect(receiptLine({ ...base, receipts: [receipt] }, FIONA, NOW_MS)).toBeNull();
     expect(receiptLine({ ...base, receipts: [] }, elaine.id, NOW_MS)).toBeNull();
   });
 
-  it("says which day a message was sent when it was not today, by the venue's days", async () => {
+  it("says which day a message was sent when it was not today, by the venue's days, and never breaks that over two lines", async () => {
     const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
     const said = (cursor: number, body: string, createdAt: string): Message =>
       message({ id: `00000000-0000-4000-8000-00000000d00${String(cursor)}`, threadId: FLOOR_THREAD, cursor, body, createdAt });
@@ -916,8 +916,11 @@ describe("receipts", () => {
       said(4, "Chairs are out.", "2026-10-10T13:02:00.000Z"),
     ]));
     const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS} />);
-    const whenOf = (words: string): string | null | undefined =>
-      screen.getByText(words).closest("li")?.querySelector("time")?.textContent;
+    const whenOf = (words: string): string => {
+      const said = screen.getByText(words).closest("li")?.querySelector("time")?.textContent ?? "";
+      expect(said).not.toContain(" ");
+      return said.replace(/\u00a0/gu, " ");
+    };
     await screen.findByText("Chairs are out.");
     expect(whenOf("Last year's plan is in the folder.")).toBe("Thu 4 Dec 2025 · 14:02");
     expect(whenOf("The client rang.")).toBe("Thu 8 Oct · 14:02");
