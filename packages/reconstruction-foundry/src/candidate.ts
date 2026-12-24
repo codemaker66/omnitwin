@@ -11,7 +11,7 @@ import {
 } from "@omnitwin/types";
 import { stableCanonicalJson, toCanonicalJson } from "./canonical-json.js";
 import { FoundryIntegrityError } from "./errors.js";
-import { parseGlbHeader, type GlbInspection } from "./glb.js";
+import { FOUNDRY_GLB_MAX_BYTES, parseGlbHeader, type GlbInspection } from "./glb.js";
 import { sha256Bytes } from "./hash.js";
 import {
   FOUNDRY_MAX_BUNDLE_BYTES,
@@ -49,7 +49,7 @@ import {
   parseTwinManifestText,
 } from "./qa.js";
 import { buildPreparedReleaseEvidence } from "./release.js";
-import { inspectWebpBytes, type WebpDimensions } from "./webp.js";
+import { FOUNDRY_WEBP_MAX_BYTES, inspectWebpBytes, type WebpDimensions } from "./webp.js";
 
 const MAX_JSON_SIDECAR_BYTES = 4 * 1024 * 1024;
 
@@ -256,6 +256,18 @@ export async function verifyRemoteCandidateRelease(input: {
     const mediaKind = mediaKindForReleaseFile(file);
     if (mediaKind === "manifest" && file.sizeBytes > MAX_JSON_SIDECAR_BYTES) {
       throw new FoundryIntegrityError("MANIFEST_TOO_LARGE", "Twin source manifest exceeds the Foundry size limit.");
+    }
+    if (mediaKind === "webp" && file.sizeBytes > FOUNDRY_WEBP_MAX_BYTES) {
+      throw new FoundryIntegrityError(
+        "WEBP_SIZE_OUT_OF_BOUNDS",
+        `WebP must be no larger than ${String(FOUNDRY_WEBP_MAX_BYTES)} bytes.`,
+      );
+    }
+    if (mediaKind === "glb" && file.sizeBytes > FOUNDRY_GLB_MAX_BYTES) {
+      throw new FoundryIntegrityError(
+        "GLB_SIZE_OUT_OF_BOUNDS",
+        `GLB must be no larger than ${String(FOUNDRY_GLB_MAX_BYTES)} bytes.`,
+      );
     }
     const key = `${input.candidatePrefix}/${file.path}`;
     const captured = await readVerifiedCandidateObject(
