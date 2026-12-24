@@ -254,8 +254,10 @@ export function TradesHallAssetStatusPage(): ReactElement {
     if (loadState === "loading" || !answersPress.current) return;
     answersPress.current = false;
     // A failure is an alert and is read out by itself. Someone who has moved on
-    // meanwhile stays where they are.
-    if (loadState === "loaded" && document.activeElement === headingRef.current) arrivedRef.current?.focus();
+    // meanwhile stays where they are. The page does not move: the list starts
+    // under the heading and is taller than a screen, and the browser would show
+    // its middle.
+    if (loadState === "loaded" && document.activeElement === headingRef.current) arrivedRef.current?.focus({ preventScroll: true });
   }, [loadState]);
 
   const unsafeClaimDetected = useMemo(() => hasUnsafeClaim(rooms), [rooms]);

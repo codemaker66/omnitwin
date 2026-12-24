@@ -17,7 +17,11 @@
 .capture-intake-kicker svg { height: 18px; width: 18px; }
 .capture-intake-hero h1 { font-family: var(--house-serif); font-size: clamp(2.3rem, 6vw, 5.7rem); font-weight: 500; letter-spacing: -.05em; line-height: .93; margin: 0; max-width: 980px; }
 /* These two headings take the keyboard while the ledgers are read again and when the
-   answer comes; a pointer's press shows no ring there. */
+   answer comes; a pointer's press shows no ring there. A heading under the staff
+   header, 166 px tall on a phone, counts as seen to the browser: the margin has it
+   brought out from there. */
+.capture-intake-hero h1[tabindex="-1"],
+.capture-intake-command h2[tabindex="-1"] { scroll-margin-top: 190px; }
 .capture-intake-hero h1[tabindex="-1"]:focus-visible,
 .capture-intake-command h2[tabindex="-1"]:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 .capture-intake-hero h1[tabindex="-1"]:focus:not(:focus-visible),

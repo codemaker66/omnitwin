@@ -154,6 +154,11 @@ function expectHouseRing(element: HTMLElement): void {
   expect(ringRound(element)).toEqual(house);
 }
 
+/** The browser counts a heading under the staff header as seen, and brings it out only for this margin. */
+function expectClearOfTheHeader(element: HTMLElement): void {
+  expect(Number.parseFloat(getComputedStyle(element).getPropertyValue("scroll-margin-top"))).toBeGreaterThan(166);
+}
+
 describe("CaptureIntakePage", () => {
   beforeEach(() => { mocks.getStatus.mockReset(); });
   afterEach(cleanup);
@@ -259,7 +264,7 @@ describe("CaptureIntakePage", () => {
     expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
   });
 
-  it("draws the house ring round each heading that takes the keyboard", async () => {
+  it("draws the house ring round each heading that takes the keyboard, clear of the staff header", async () => {
     mocks.getStatus.mockResolvedValueOnce(status);
     const second = holdNextAnswer();
     const undress = wearStyles();
@@ -267,8 +272,11 @@ describe("CaptureIntakePage", () => {
       render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
       await pressFromTheKeyboard("Re-read ledgers");
       expectHouseRing(pageHeading());
+      expectClearOfTheHeader(pageHeading());
       await second.arrive(status);
-      expectHouseRing(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
+      const result = screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" });
+      expectHouseRing(result);
+      expectClearOfTheHeader(result);
     } finally {
       undress();
     }

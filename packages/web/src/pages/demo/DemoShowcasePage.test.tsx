@@ -35,6 +35,13 @@ function expectKeyboardOnTitle(chapter: number): void {
   expect(title?.getAttribute("tabindex")).toBe("-1");
 }
 
+/** The arrow says that it goes no further and is not switched off: a browser drops the keyboard from a button the moment it is, and the test environment does not. */
+function expectGoesNoFurther(name: string): void {
+  const arrow = screen.getByRole("button", { name });
+  expect(arrow.getAttribute("aria-disabled")).toBe("true");
+  expect(arrow.hasAttribute("disabled")).toBe(false);
+}
+
 /** What a screen reader is given of an element: its text without the parts that are hidden from it. */
 function heardIn(element: HTMLElement): string | undefined {
   const copy = element.cloneNode(true) as HTMLElement;
@@ -52,7 +59,8 @@ describe("Elaine's display-only showcase", () => {
   it("navigates by controls and keyboard without leaving the first or last chapter", () => {
     render(<DemoShowcasePage />);
     expectChapter("Chapter 1: The welcome");
-    expect(screen.getByRole("button", { name: "Previous chapter" }).hasAttribute("disabled")).toBe(true);
+    expectGoesNoFurther("Previous chapter");
+    fireEvent.click(screen.getByRole("button", { name: "Previous chapter" }));
     fireEvent.keyDown(document, { key: "ArrowLeft" });
     expectChapter("Chapter 1: The welcome");
 
@@ -64,7 +72,8 @@ describe("Elaine's display-only showcase", () => {
     expectChapter("Chapter 2: The place");
     fireEvent.keyDown(document, { key: "End" });
     expectChapter("Chapter 8: Built around you");
-    expect(screen.getByRole("button", { name: "Next chapter" }).hasAttribute("disabled")).toBe(true);
+    expectGoesNoFurther("Next chapter");
+    fireEvent.click(screen.getByRole("button", { name: "Next chapter" }));
     fireEvent.keyDown(document, { key: "ArrowRight" });
     expectChapter("Chapter 8: Built around you");
     fireEvent.keyDown(document, { key: "Home" });
@@ -92,15 +101,23 @@ describe("Elaine's display-only showcase", () => {
     expectKeyboardOnTitle(4);
   });
 
-  it("gives the keyboard to the title when the last or the first slide switches off the button that had it", () => {
+  it("leaves the keyboard on the arrow that reached the last or the first slide, and says it goes no further", () => {
     render(<DemoShowcasePage />);
     openChapter("Chapter 7: The opportunity");
-    fireEvent.click(takeKeyboardTo("Next chapter"));
-    expectKeyboardOnTitle(8);
+    const next = takeKeyboardTo("Next chapter");
+    expect(next.hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(next);
+    expectChapter("Chapter 8: Built around you");
+    expect(document.activeElement).toBe(next);
+    expectGoesNoFurther("Next chapter");
 
     fireEvent.click(screen.getByRole("button", { name: "Chapter 2: The place" }));
-    fireEvent.click(takeKeyboardTo("Previous chapter"));
-    expectKeyboardOnTitle(1);
+    const previous = takeKeyboardTo("Previous chapter");
+    expect(previous.hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(previous);
+    expectChapter("Chapter 1: The welcome");
+    expect(document.activeElement).toBe(previous);
+    expectGoesNoFurther("Previous chapter");
   });
 
   it("leaves the keyboard on a control that stays where it is", () => {

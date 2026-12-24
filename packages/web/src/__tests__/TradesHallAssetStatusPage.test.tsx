@@ -274,6 +274,11 @@ function expectHouseRing(element: HTMLElement): void {
   expect(ringRound(element)).toEqual(house);
 }
 
+/** The browser counts a heading under the staff header as seen, and brings it out only for this margin. */
+function expectClearOfTheHeader(element: HTMLElement): void {
+  expect(Number.parseFloat(getComputedStyle(element).getPropertyValue("scroll-margin-top"))).toBeGreaterThan(166);
+}
+
 describe("TradesHallAssetStatusPage", () => {
   it("renders room registry status from the admin asset API", async () => {
     mount();
@@ -384,8 +389,15 @@ describe("TradesHallAssetStatusPage", () => {
     expect(screen.getByText(/Loading room runtime status/i)).toBeTruthy();
     expectKeyboardOn(pageHeading());
 
-    await second.arrive(rooms);
-    expectKeyboardOn(arrived());
+    const takesFocus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      await second.arrive(rooms);
+      expectKeyboardOn(arrived());
+      // What arrived starts under the heading and may be taller than a screen: the page does not jump to its middle.
+      expect(takesFocus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    } finally {
+      takesFocus.mockRestore();
+    }
   });
 
   it("leaves the keyboard on the page's heading when the second reading fails too, and moves it once one succeeds", async () => {
@@ -415,6 +427,7 @@ describe("TradesHallAssetStatusPage", () => {
       mount();
       await retryFromTheKeyboard();
       expectHouseRing(pageHeading());
+      expectClearOfTheHeader(pageHeading());
       await second.arrive(rooms);
       expectHouseRing(arrived());
     } finally {

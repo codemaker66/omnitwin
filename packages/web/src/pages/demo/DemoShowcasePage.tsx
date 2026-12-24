@@ -45,13 +45,15 @@ export function DemoShowcasePage(): ReactElement {
     document.addEventListener("fullscreenchange", onFullscreen);
     return () => { document.title = previousTitle; document.removeEventListener("keydown", onKey); document.removeEventListener("fullscreenchange", onFullscreen); };
   }, [move]);
-  // A control that had the keyboard can leave with its slide, or be switched off
-  // on the first or the last one: the title now shown takes the keyboard. Before
-  // the browser draws, because it then drops the focus of what is hidden by itself.
+  // A control that had the keyboard can leave with its slide: the title now shown
+  // takes the keyboard. Before the browser draws, because it then drops the focus
+  // of what is hidden by itself. The arrows at the foot say on the first and the
+  // last slide that they go no further, but are never switched off: the browser
+  // drops the focus of a button in the moment it is, too early for this to see.
   useLayoutEffect(() => {
     const focused = document.activeElement;
     if (focused === null || root.current?.contains(focused) !== true) return;
-    if (focused.closest("[hidden]") === null && !focused.matches(":disabled")) return;
+    if (focused.closest("[hidden]") === null) return;
     root.current.querySelector<HTMLElement>(`#demo-title-${String(active)}`)?.focus({ preventScroll: true });
   }, [active]);
   useEffect(() => { root.current?.querySelector<HTMLElement>(`[data-slide="${String(active)}"]`)?.scrollTo(0, 0); }, [active]);
@@ -111,6 +113,6 @@ export function DemoShowcasePage(): ReactElement {
 
       <section data-slide="7" hidden={active !== 7} className="demo-slide demo-hero demo-finale" aria-labelledby="demo-title-7"><img className="demo-cover" src="/images/venue/grand-hall-room.jpg" alt="The architecture and chandeliers of the Grand Hall" /><div className="demo-hero-shade"/><div className="demo-hero-content"><h2 id="demo-title-7" tabIndex={-1}>Explore<br /><em>Trades Hall.</em></h2><div className="demo-finale-actions"><a className="demo-cream-button" href="/venues/trades-hall/twin" target="_blank" rel="noreferrer">Explore the venue <MoveUpRight size={18}/></a><a className="demo-outline-button" href="/demo/venviewer-elaine-showcase.pdf" download>Keep the presentation <ArrowDownToLine size={17}/></a></div><p className="demo-finale-note">Illustrative showcase · future ambitions identified.</p></div></section>
     </main>
-    <footer className="demo-footer"><span className="demo-display-note">DISPLAY ONLY <span> / </span> SEPTEMBER 2026</span><nav className="demo-chapters" aria-label="Presentation chapters">{chapters.map((chapter, index) => <button key={chapter} onClick={() => { move(index); }} aria-label={`Chapter ${String(index + 1)}: ${chapter}`} aria-current={active === index ? "step" : undefined}><span /></button>)}</nav><div className="demo-navigation"><span className="demo-chapter-count" role="status"><span aria-hidden="true">{String(active + 1).padStart(2,"0")} <span>/ 08</span></span><span className="vv-sr-only">{`Chapter ${String(active + 1)} of 8: ${chapters[active] ?? ""}`}</span></span><button onClick={() => { move(active - 1); }} disabled={active === 0} aria-label="Previous chapter"><ArrowLeft size={19}/></button><button onClick={() => { move(active + 1); }} disabled={active === 7} aria-label="Next chapter"><ArrowRight size={19}/></button></div></footer>
+    <footer className="demo-footer"><span className="demo-display-note">DISPLAY ONLY <span> / </span> SEPTEMBER 2026</span><nav className="demo-chapters" aria-label="Presentation chapters">{chapters.map((chapter, index) => <button key={chapter} onClick={() => { move(index); }} aria-label={`Chapter ${String(index + 1)}: ${chapter}`} aria-current={active === index ? "step" : undefined}><span /></button>)}</nav><div className="demo-navigation"><span className="demo-chapter-count" role="status"><span aria-hidden="true">{String(active + 1).padStart(2,"0")} <span>/ 08</span></span><span className="vv-sr-only">{`Chapter ${String(active + 1)} of 8: ${chapters[active] ?? ""}`}</span></span><button onClick={() => { move(active - 1); }} aria-disabled={active === 0 || undefined} aria-label="Previous chapter"><ArrowLeft size={19}/></button><button onClick={() => { move(active + 1); }} aria-disabled={active === 7 || undefined} aria-label="Next chapter"><ArrowRight size={19}/></button></div></footer>
   </div>;
 }
