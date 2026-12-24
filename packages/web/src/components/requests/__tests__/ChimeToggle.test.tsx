@@ -10,7 +10,7 @@ import { ChimeToggle } from "../ChimeToggle.js";
 class PageSound {
   static started = 0;
   readonly currentTime = 0;
-  readonly state = "running";
+  state = "running";
   readonly destination = {};
   resume(): Promise<void> { return Promise.resolve(); }
   createGain() {
@@ -18,6 +18,25 @@ class PageSound {
   }
   createOscillator() {
     return { type: "sine", frequency: { setValueAtTime() {} }, connect() {}, start() { PageSound.started += 1; }, stop() {} };
+  }
+}
+
+/** The same as a browser starts it, even inside a press: shut, until it answers the page. */
+class NewPageSound extends PageSound {
+  static made: NewPageSound[] = [];
+  private readonly asks: (() => void)[] = [];
+  constructor() {
+    super();
+    this.state = "suspended";
+    NewPageSound.made.push(this);
+  }
+  override resume(): Promise<void> {
+    return new Promise((allow) => { this.asks.push(allow); });
+  }
+  async letItSound(): Promise<void> {
+    this.state = "running";
+    for (const allow of this.asks.splice(0)) allow();
+    await new Promise((settle) => { setTimeout(settle, 0); });
   }
 }
 
@@ -29,6 +48,7 @@ beforeEach(() => {
   localStorage.clear();
   __resetChimeForTests();
   PageSound.started = 0;
+  NewPageSound.made = [];
   vi.stubGlobal("AudioContext", PageSound);
 });
 
@@ -53,5 +73,16 @@ describe("the switch for the arrival bell", () => {
     expect(theSwitch().getAttribute("aria-pressed")).toBe("false");
     expect(playArrivalChime()).toBe(false);
     expect(PageSound.started).toBe(0);
+  });
+
+  it("rings once when it is turned on, though the sound of a new page starts shut", async () => {
+    vi.stubGlobal("AudioContext", NewPageSound);
+    render(<ChimeToggle />);
+    fireEvent.click(theSwitch());
+    expect(theSwitch().getAttribute("aria-pressed")).toBe("true");
+    expect(NewPageSound.made).toHaveLength(1);
+    expect(PageSound.started).toBe(0);
+    await NewPageSound.made[0]?.letItSound();
+    expect(PageSound.started).toBe(2);
   });
 });

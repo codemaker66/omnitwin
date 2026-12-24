@@ -8,6 +8,7 @@ import {
   playArrivalChime,
   rememberForChime,
   setChimeEnabled,
+  unlockChime,
 } from "../../../lib/sound-registry.js";
 
 // ---------------------------------------------------------------------------
@@ -133,6 +134,143 @@ describe("the chime setting", () => {
     expect(store.kept.get(CHIME_STORAGE_KEY)).toBe("true");
     store.kept.set(CHIME_STORAGE_KEY, "false");
     expect(isChimeEnabled()).toBe(false);
+  });
+});
+
+/** A page's sound as a browser starts it: shut, until a resume that the case lets through. */
+class ShutAudioContext {
+  static made: ShutAudioContext[] = [];
+  static started = 0;
+  readonly currentTime = 0;
+  readonly destination = {};
+  state = "suspended";
+  /** How often this page asked to sound, and the asks that have no answer yet. */
+  asked = 0;
+  private readonly open: { allow(): void; refuse(cause: Error): void }[] = [];
+  constructor() { ShutAudioContext.made.push(this); }
+  resume(): Promise<void> {
+    this.asked += 1;
+    return new Promise((allow, refuse) => { this.open.push({ allow, refuse }); });
+  }
+  createGain() {
+    return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+  }
+  createOscillator() {
+    return { type: "sine", frequency: { setValueAtTime() {} }, connect() {}, start() { ShutAudioContext.started += 1; }, stop() {} };
+  }
+  /** The browser lets the page sound, and answers everyone who asked. */
+  async letItSound(): Promise<void> {
+    this.state = "running";
+    for (const ask of this.open.splice(0)) ask.allow();
+    await everythingLanded();
+  }
+  async refuseIt(): Promise<void> {
+    for (const ask of this.open.splice(0)) ask.refuse(new DOMException("Nobody has pressed anything here.", "NotAllowedError"));
+    await everythingLanded();
+  }
+}
+
+function everythingLanded(): Promise<void> {
+  return new Promise((settle) => { setTimeout(settle, 0); });
+}
+
+/** The one context that the page made. */
+function pageSound(): ShutAudioContext {
+  const [sound, ...more] = ShutAudioContext.made;
+  if (sound === undefined || more.length > 0) throw new Error(`The page made ${String(ShutAudioContext.made.length)} audio contexts, not one`);
+  return sound;
+}
+
+describe("a page that may not sound yet", () => {
+  const HOUR_MS = 3_600_000;
+  let nowMs = 0;
+
+  beforeEach(() => {
+    ShutAudioContext.made = [];
+    ShutAudioContext.started = 0;
+    nowMs = 60_000;
+    vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+    vi.stubGlobal("AudioContext", ShutAudioContext);
+    // Turned on before the page was reloaded.
+    localStorage.setItem(CHIME_STORAGE_KEY, "true");
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("asks the browser to let it sound, and rings once it may", async () => {
+    const struckNow = playArrivalChime();
+    expect(ShutAudioContext.started).toBe(0);
+    expect(struckNow).toBe(false);
+    expect(pageSound().asked).toBe(1);
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it("rings one bell for many requests that came in silence", async () => {
+    for (let i = 0; i < 5; i += 1) {
+      playArrivalChime();
+      nowMs += 400;
+    }
+    unlockChime();
+    expect(ShutAudioContext.started).toBe(0);
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it("does not ring for a request of an hour ago when somebody first touches the page", async () => {
+    playArrivalChime();
+    nowMs += HOUR_MS;
+    unlockChime();
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(0);
+    expect(playArrivalChime()).toBe(true);
+    expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it.each([
+    [2_000, "still rings", 2],
+    [2_001, "is silent", 0],
+  ])("after %i ms of waiting %s", async (ago, _answer, partials) => {
+    playArrivalChime();
+    nowMs += ago;
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(partials);
+  });
+
+  it("stays silent when it is turned off while it waits", async () => {
+    playArrivalChime();
+    setChimeEnabled(false);
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(0);
+  });
+
+  it("is not upset by a browser that refuses", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      expect(playArrivalChime()).toBe(false);
+      await pageSound().refuseIt();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+    nowMs += HOUR_MS;
+    expect(playArrivalChime()).toBe(false);
+    expect(pageSound().asked).toBe(2);
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it("asks at a press whenever its sound is not running, whatever stopped it, and leaves it alone while it runs", async () => {
+    unlockChime();
+    expect(pageSound().asked).toBe(1);
+    await pageSound().letItSound();
+    unlockChime();
+    expect(pageSound().asked).toBe(1);
+    pageSound().state = "held by a phone call";
+    unlockChime();
+    expect(pageSound().asked).toBe(2);
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(0);
   });
 });
 
