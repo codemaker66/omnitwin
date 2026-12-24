@@ -16,8 +16,8 @@ import {
   type ConfigurationReviewStatus,
 } from "@omnitwin/types";
 import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
-import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { canAccessResource, canManageVenue } from "../utils/query.js";
+import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
+import { canAccessResource } from "../utils/query.js";
 import { sendEmailAsync } from "../services/email.js";
 import {
   configApproved,
@@ -38,6 +38,7 @@ import {
   SnapshotNotFoundError,
 } from "../services/sheet-snapshot.js";
 import { pendingReviewFacts } from "../services/pending-review-facts.js";
+import { reviewRole } from "../services/plan-send-verdict.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
@@ -71,15 +72,6 @@ import {
 // structural + role legality, for the role the user holds at the
 // layout's venue (reviewRole).
 // ---------------------------------------------------------------------------
-
-/** The role a user takes in a layout's review: their own on the venue's
- *  floor, and otherwise its planner's. canAccessResource admits only the
- *  venue's floor and the layout's owner, and anyone may plan in a venue's room
- *  (another venue's team, sales, a caterer), so whoever is not on this venue's
- *  floor is the owner: they submit and withdraw it, and the venue reviews it. */
-function reviewRole(user: JwtUser, venueId: string): string {
-  return canManageVenue(user, venueId) ? user.role : "client";
-}
 
 const ConfigIdParam = z.object({ configId: z.uuid() });
 
