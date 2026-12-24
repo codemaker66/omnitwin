@@ -7,6 +7,7 @@ import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
+import { forgetUnsentWords, unsentWords } from "../../../lib/unsent-words.js";
 import { forgetAllDeskWords, keepWords, recallWords } from "../desk-words.js";
 import { forgetProposalMemory, proposalsWithWords, recallDraft, rememberDraft, updateKept } from "../proposals/proposal-memory.js";
 import { PLATFORM_ROLES, USER_ROLES } from "@omnitwin/types";
@@ -388,6 +389,32 @@ describe("DashboardLayout navigation", () => {
     await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(recallWords("admin-1", "email", "h1")).toBeNull();
     expect(proposalsWithWords("admin-1")).toBe(0);
+  });
+
+  it("asks at sign-out about a message written and not sent, keeps it on Cancel, and forgets it on Discard", async () => {
+    const messages = unsentWords<string>((words) => words === "" ? 0 : 1, () => "a message about a slot");
+    messages.change("admin-1", "slot", () => "Yes, ten more is fine.");
+    messages.change("someone-else", "slot", () => "Theirs.");
+    try {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      const ask = async (): Promise<HTMLElement> => {
+        fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+        fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+        return screen.findByRole("dialog", { name: "Sign out with words not saved?" });
+      };
+      const question = await ask();
+      expect(question.textContent).toContain("You have not finished with a message about a slot. Signing out loses what you wrote.");
+      fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+      expect(messages.recall("admin-1", "slot")).toBe("Yes, ten more is fine.");
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      fireEvent.click(within(await ask()).getByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
+      expect(messages.recall("admin-1", "slot")).toBeNull();
+      expect(messages.recall("someone-else", "slot")).toBe("Theirs.");
+    } finally {
+      forgetUnsentWords();
+    }
   });
 
   it("asks before signing out with layout changes kept on this device, and takes them off it on Discard", async () => {
