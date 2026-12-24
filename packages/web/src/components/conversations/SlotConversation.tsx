@@ -337,14 +337,16 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
     void fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
   }, [selectedThreadId, fetchThread]);
 
-  // Your own message not yet noted by everyone it went to: the thread is read
-  // again from there, so "Delivered", "Seen" and "Noted" follow what they do.
+  // A message of your own among the last: the thread is read again from there,
+  // so "Delivered", "Seen" and "Noted" follow what others do. One that nobody
+  // has opened has no receipt to go by, and one that a colleague has noted may
+  // be noted by the next, so neither ends the asking.
   // Never from further on than reading has reached: a colleague's message saved
   // just before yours may still be unread here, and would be passed over.
   const askReceiptsFrom = useMemo<number | null>(() => {
-    const waiting = (page?.messages ?? []).slice(-RECEIPTS_FOLLOWED).find((message) =>
-      message.authorUserId !== null && message.authorUserId === meId && message.receipts.some((receipt) => receipt.acknowledgedAt === null));
-    return page === undefined || waiting === undefined ? null : Math.min(page.cursor, waiting.cursor - 1);
+    const own = (page?.messages ?? []).slice(-RECEIPTS_FOLLOWED).find((message) =>
+      message.authorUserId !== null && message.authorUserId === meId);
+    return page === undefined || own === undefined ? null : Math.min(page.cursor, own.cursor - 1);
   }, [page, meId]);
   useEffect(() => {
     if (selectedThreadId === null || askReceiptsFrom === null) return;

@@ -761,7 +761,7 @@ describe("receipts", () => {
     expect(within(items[1] as HTMLElement).queryByRole("button", { name: "Noted" })).toBeNull();
   });
 
-  describe("while a message of your own is waiting to be seen", () => {
+  describe("while a message of your own is among the last", () => {
     const OWN = "00000000-0000-4000-8000-00000000e013";
     const receipt: MessageReceipt = { messageId: OWN, recipientUserId: FIONA, recipientName: "Fiona", deliveredAt: "2026-10-10T13:01:00.000Z", readAt: null, acknowledgedAt: null };
     const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
@@ -780,7 +780,7 @@ describe("receipts", () => {
     });
     afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-    it("follows what its reader does, reads from that message on, says nothing new, and stops once it is noted", async () => {
+    it("follows what its reader does, reads from that message on, says nothing new, and hears the next colleague once the first has noted it", async () => {
       renderSlot();
       await settle();
       expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
@@ -796,23 +796,50 @@ describe("receipts", () => {
       mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" })]));
       await pass();
       expect(screen.getByText("Noted by Fiona")).toBeTruthy();
-      const asked = mocks.messages.mock.calls.length;
+
+      // Callum opens the slot only now: until then there was nobody else to wait for.
+      const stamps = { readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" };
+      mocks.messages.mockResolvedValue(page(floor, [{ ...own({}), receipts: [
+        { ...receipt, ...stamps },
+        { ...receipt, ...stamps, recipientUserId: "00000000-0000-4000-8000-0000000000ca", recipientName: "Callum" },
+      ] }]));
       await pass();
+      expect(screen.getByText("Noted by Fiona, Callum")).toBeTruthy();
+    });
+
+    it("asks about a message that nobody has opened yet, as the server answers a send, and asks nothing while no message is yours", async () => {
+      const unopened: Message = { ...own({}), receipts: [] };
+      mocks.messages.mockResolvedValue(page(floor, [before]));
+      mocks.sendMessage.mockResolvedValue(unopened);
+      renderSlot();
+      await settle();
+      const opened = mocks.messages.mock.calls.length;
       await pass();
-      expect(mocks.messages).toHaveBeenCalledTimes(asked);
+      expect(mocks.messages).toHaveBeenCalledTimes(opened);
+
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "Chairs are out." } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await settle();
+      expect(within(screen.getByRole("list", { name: "Messages" })).getByText("Chairs are out.")).toBeTruthy();
+      mocks.messages.mockResolvedValue(page(floor, [unopened]));
+      await pass();
+      expect(screen.queryByText(/Delivered to|Seen by|Noted by/u)).toBeNull();
+
+      mocks.messages.mockResolvedValue(page(floor, [own({})]));
+      await pass();
+      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
     });
 
     it("passes over no message a colleague saved just before yours", async () => {
       mocks.messages.mockResolvedValue(page(floor, [before]));
       // Elaine's note is the sixth: Fiona's fifth has not reached this screen.
       const sixth = { ...own({}), cursor: 6 };
-      mocks.sendMessage.mockResolvedValue(sixth);
+      mocks.sendMessage.mockResolvedValue({ ...sixth, receipts: [] });
       renderSlot();
       await settle();
       fireEvent.change(screen.getByRole("textbox"), { target: { value: "Chairs are out." } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await settle();
-      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
       const fifth = message({ id: "00000000-0000-4000-8000-00000000e014", threadId: FLOOR_THREAD, cursor: 5, authorUserId: FIONA, authorName: "Fiona", authorRole: "staff", body: "Lift is back." });
       mocks.messages.mockImplementation((_threadId: string, { after }: { after: number }) => Promise.resolve(page(floor, [fifth, sixth].filter((row) => row.cursor > after))));
       await pass();

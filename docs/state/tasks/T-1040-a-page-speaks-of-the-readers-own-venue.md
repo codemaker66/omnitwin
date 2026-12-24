@@ -19,8 +19,9 @@
   is stored so already still opens, and can be renamed. An outline has 500 corners at most, because each wall is held against
   every other.
 - **Photographs left out of an upload** went without a word when others were taken. Each reason is said once, with the names.
-- **Who has seen a message:** "Delivered", "Seen" and "Noted" under one's own message changed only when somebody wrote. An
-  open conversation asks again every fifteen seconds while the page is in view.
+- **Who has seen a message:** "Delivered", "Seen" and "Noted" under one's own message changed only when somebody wrote. While
+  one of your own messages is among its last twenty, an open conversation asks again every fifteen seconds, as long as the
+  page is in view: also for a message that nobody has opened yet, and after the first colleague has noted it.
 - **Find answers for a day** from one reading for as long as it stands open. A day is read again after a minute, also
   while it stays on the screen, or at once when the Diary beneath it changes.
 - **A supplier's question** could be added to while it was on its way, and what was added went when the question closed.
