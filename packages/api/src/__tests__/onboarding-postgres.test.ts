@@ -15,8 +15,9 @@ import { venueRoutes } from "../routes/venues.js";
 // explicitly provisioned disposable loopback PostgreSQL database. A fresh schema
 // contains all fixture writes; cleanup removes only this invocation's schema.
 // Real SQL, CHECK/FK constraints and transactions run through the production
-// handlers. Clerk's external identity proof and the Neon transport are outside
-// this fixture; getUserByClerkId receives an already-verified identity.
+// handlers. The Neon transport is outside this fixture, and so is Clerk's own
+// service: getUserByClerkId receives an already-verified identity. Only "who
+// signs in, and as what" signs real tokens, with a key pair of its own.
 const databaseUrl = process.env["VENVIEWER_ONBOARDING_TEST_DATABASE_URL"];
 if (databaseUrl !== undefined) {
   const target = new URL(databaseUrl);
@@ -597,6 +598,10 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     { label: "suspended workspace", statement: "UPDATE workspaces SET status = 'suspended'" },
     { label: "suspended membership", statement: "UPDATE workspace_memberships SET status = 'suspended'" },
     { label: "deleted venue", statement: "UPDATE venues SET deleted_at = now()" },
+    { label: "deleted workspace", statement: "UPDATE workspaces SET deleted_at = now()" },
+    { label: "archived workspace", statement: "UPDATE workspaces SET status = 'archived'" },
+    { label: "workspace that now belongs to another venue", statement: `UPDATE workspaces SET primary_venue_id = '${OTHER_VENUE}'` },
+    { label: "membership whose role is not the invitation's", statement: "UPDATE workspace_memberships SET venue_role = 'staff'" },
   ])("does not grant account access through a $label", async ({ statement }) => {
     const created = await createWorkspace();
     await pool.query(statement);
@@ -646,6 +651,186 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect((await pool.query("SELECT id FROM workspaces WHERE primary_venue_id = $1", [VENUE])).rowCount).toBe(1);
       expect((await pool.query("SELECT id FROM organisations")).rowCount).toBe(1);
       expect((await pool.query("SELECT id FROM user_invitations")).rowCount).toBe(1);
+    });
+  });
+
+  // Here the identity is proved too: the tokens are really signed and the real
+  // verifier judges them. What only these cases need is imported beside them.
+  describe("who signs in, and as what", async () => {
+    const { setAuthDb, verifySignIn } = await import("../middleware/auth.js");
+    const { currentClaims, sessionKeys, sessionToken } = await import("./helpers/clerk-session-token.js");
+    const keys = sessionKeys();
+
+    // The outer afterAll puts every stubbed setting back.
+    beforeAll(() => {
+      setAuthDb(db);
+      vi.stubEnv("CLERK_SECRET_KEY", "sk_test_dummy");
+      vi.stubEnv("CLERK_JWT_KEY", keys.publicPem);
+    });
+
+    function signedIn(claims: Readonly<Record<string, unknown>>): { authorization: string } {
+      return { authorization: `Bearer ${sessionToken(keys.privatePem, currentClaims(claims))}` };
+    }
+
+    async function venueName(id: string): Promise<string | undefined> {
+      return (await pool.query<{ name: string }>("SELECT name FROM venues WHERE id = $1", [id])).rows[0]?.name;
+    }
+
+    /** Who the row belongs to and what it lets them do. */
+    async function accountRow(id: string): Promise<unknown> {
+      return (await pool.query("SELECT clerk_id, email, name, role, platform_role, venue_id FROM users WHERE id = $1", [id])).rows[0];
+    }
+
+    /** An invitation made apart from any workspace, waiting until tomorrow. */
+    async function inviteSeparately(email: string, role: string, venueId: string): Promise<string> {
+      const invitation = await pool.query<{ id: string }>(
+        "INSERT INTO user_invitations(email, role, venue_id, status, expires_at) VALUES ($1, $2, $3, 'pending', now() + interval '1 day') RETURNING id",
+        [email, role, venueId]);
+      const id = invitation.rows[0]?.id;
+      if (id === undefined) throw new Error("Expected invitation fixture");
+      return id;
+    }
+
+    it("takes role, venue and platform authority from the person's record, whatever the sign-in claims", async () => {
+      const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
+      const claimingMore = signedIn({ sub: CLERK_ID, email: EMAIL, role: "admin", platformRole: "admin", venueId: OTHER_VENUE });
+
+      expect(await verifySignIn({ headers: claimingMore })).toEqual({ ok: true, user: {
+        id, email: EMAIL, name: "Existing fixture user", role: "staff", platformRole: "none", venueId: VENUE } });
+
+      const made = await server.inject({ method: "POST", url: "/venues", headers: claimingMore,
+        payload: { name: "Claimed venue", slug: "claimed-venue", address: "Claimed address" } });
+      expect(made.statusCode, made.body).toBe(403);
+      expect(made.json()).toEqual({ error: "Venviewer platform administrator access required", code: "FORBIDDEN" });
+      expect((await pool.query("SELECT id FROM venues")).rowCount).toBe(2);
+
+      const renamed = await server.inject({ method: "PATCH", url: `/venues/${OTHER_VENUE}`, headers: claimingMore,
+        payload: { name: "Claimed venue" } });
+      expect(renamed.statusCode, renamed.body).toBe(403);
+      expect(renamed.json()).toEqual({ error: "Insufficient permissions", code: "FORBIDDEN" });
+      expect(await venueName(OTHER_VENUE)).toBe("Other venue fixture");
+    });
+
+    it("refuses somebody nobody invited, and keeps no account for them", async () => {
+      const response = await server.inject({ method: "PATCH", url: `/venues/${VENUE}`,
+        headers: signedIn({ sub: "user_uninvited_fixture", email: "uninvited@example.test" }), payload: { name: "Claimed venue" } });
+      expect(response.statusCode, response.body).toBe(403);
+      expect(response.json()).toEqual({ error: "Invitation required", code: "INVITATION_REQUIRED" });
+      expect((await pool.query("SELECT id FROM users WHERE email = $1", ["uninvited@example.test"])).rowCount).toBe(0);
+      expect(await venueName(VENUE)).toBe("Existing venue fixture");
+    });
+
+    // No invitation waits, unlike in the outer suite's case of this kind, so the
+    // lock-free read could answer: it must not find the other person's row.
+    it("gives nobody another person's account because they share its address", async () => {
+      const id = await insertExistingUser({ clerkId: "user_original_fixture", venueId: VENUE, role: "admin" });
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+      expect(await accountRow(id)).toEqual({ clerk_id: "user_original_fixture", email: EMAIL, name: "Existing fixture user",
+        role: "admin", platform_role: "none", venue_id: VENUE });
+    });
+
+    it("keeps one account for a person whose address has changed", async () => {
+      const newAddress = "new-address@example.test";
+      const id = await insertExistingUser({ role: "client" });
+      const invitationId = await inviteSeparately(newAddress, "staff", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, newAddress)).toMatchObject({ id, role: "staff", venueId: VENUE });
+      expect((await pool.query("SELECT id FROM users WHERE clerk_id = $1", [CLERK_ID])).rows).toEqual([{ id }]);
+      expect((await pool.query("SELECT id FROM users WHERE email = $1", [newAddress])).rowCount).toBe(0);
+      expect(await invitationState(invitationId)).toMatchObject({ status: "accepted", accepted_by: id });
+    });
+
+    // The words of the record are written out on purpose: were the constant in
+    // auth.ts renamed, every deletion already recorded would be forgotten.
+    it("never admits a deleted sign-in account, even where no person's row is left", async () => {
+      await pool.query("INSERT INTO general_audit_log(action, target_type, target_id, summary) VALUES ('clerk.user_deleted', 'clerk_user', $1, 'Sign-in account deleted')", [CLERK_ID]);
+      const created = await createWorkspace();
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+      expect((await pool.query("SELECT id FROM users WHERE email = $1", [EMAIL])).rowCount).toBe(0);
+      expect((await invitationState(created.ownerMembership.invitationId))?.status).toBe("pending");
+
+      expect(await getUserByClerkId(db, "user_new_account_fixture", EMAIL)).toMatchObject({ role: "admin", venueId: VENUE });
+    });
+
+    // Deleting a sign-in account takes it off the person's row, which keeps the
+    // address. A token made just before the deletion must not put it back.
+    it("never links a deleted sign-in account to the row that still holds its address", async () => {
+      await pool.query("INSERT INTO general_audit_log(action, target_type, target_id, summary) VALUES ('clerk.user_deleted', 'clerk_user', $1, 'Sign-in account deleted')", [CLERK_ID]);
+      const id = await insertExistingUser({ clerkId: null, venueId: VENUE, role: "staff" });
+      const before = await accountRow(id);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+      expect(await accountRow(id)).toEqual(before);
+
+      expect(await getUserByClerkId(db, "user_new_account_fixture", EMAIL)).toMatchObject({ id, role: "staff", venueId: VENUE });
+    });
+
+    it("a person whose account was made for them keeps their venue and role at the first sign-in", async () => {
+      const id = await insertExistingUser({ clerkId: null, venueId: VENUE, role: "staff" });
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platformRole: "none", venueId: VENUE });
+      expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platform_role: "none", venue_id: VENUE });
+    });
+
+    // A person's address can change to one that was invited separately. The
+    // invitation then waits for somebody who already has access.
+    it("an administrator stays one when a lesser invitation waits at the same venue", async () => {
+      const id = await insertExistingUser({ venueId: VENUE, role: "admin" });
+      const before = await accountRow(id);
+      await inviteSeparately(EMAIL, "staff", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "admin", platformRole: "none", venueId: VENUE });
+      expect(await accountRow(id)).toEqual(before);
+    });
+
+    // Deliberate: granting the other role in the office is refused as well
+    // (ROLE_CHANGE_CONFLICT in services/workspace-invitations.ts).
+    it("a member of staff keeps their role when an invitation names a different one", async () => {
+      const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
+      const before = await accountRow(id);
+      const invitationId = await inviteSeparately(EMAIL, "hallkeeper", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platformRole: "none", venueId: VENUE });
+      expect(await accountRow(id)).toEqual(before);
+      expect(await invitationState(invitationId)).toEqual({ status: "pending", accepted_by: null, accepted_at: null });
+    });
+
+    it("a person at one venue signs in to it as before while another venue's invitation waits", async () => {
+      const id = await insertExistingUser({ venueId: OTHER_VENUE, role: "staff" });
+      const before = await accountRow(id);
+      const invitationId = await inviteSeparately(EMAIL, "admin", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platformRole: "none", venueId: OTHER_VENUE });
+      expect(await accountRow(id)).toEqual(before);
+      expect(await invitationState(invitationId)).toEqual({ status: "pending", accepted_by: null, accepted_at: null });
+    });
+
+    // The approved-domain setting is for new people only.
+    it("a customer on an approved domain stays a customer", async () => {
+      const id = await insertExistingUser({ clerkId: null, role: "client" });
+      vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "example.test");
+      vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAIN_ROLE", "staff");
+      vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAIN_VENUE_ID", VENUE);
+      try {
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+          role: "client", platformRole: "none", venueId: null });
+        expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
+          role: "client", platform_role: "none", venue_id: null });
+      } finally {
+        vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "");
+      }
+    });
+
+    it("records once who took up access, and at which client", async () => {
+      const created = await createWorkspace();
+      const user = await getUserByClerkId(db, CLERK_ID, EMAIL);
+      if (user === null) throw new Error("Expected invited user");
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual(user);
+      const recorded = await pool.query<{ workspace_id: string; actor_user_id: string | null; summary: string }>(
+        "SELECT workspace_id, actor_user_id, summary FROM onboarding_audit_events WHERE event_type = 'member_access_accepted'");
+      expect(recorded.rows).toHaveLength(1);
+      expect(recorded.rows[0]).toMatchObject({ workspace_id: created.workspace.id, actor_user_id: user.id });
+      expect(recorded.rows[0]?.summary).toContain(EMAIL);
+      expect(recorded.rows[0]?.summary).toContain("admin");
     });
   });
 });

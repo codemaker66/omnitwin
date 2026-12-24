@@ -4,6 +4,7 @@ import {
 } from "@omnitwin/types";
 import {
   ApprovedSnapshotUnavailableError,
+  bookingForSheet,
   bookingTiming,
   buildSheetApproval,
   deriveSheetTiming,
@@ -469,5 +470,40 @@ describe("bookingTiming: a booking's start is the hire window, and guests come i
   it("gives the real minutes from setup to the doors", () => {
     expect(doorsTiming({ guestsIn: "2026-09-19T12:00:00.000Z", setupFrom: "2026-09-18T19:00:00.000Z" }))
       .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-18T19:00:00.000Z", bufferMinutes: 1020 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("bookingForSheet", () => {
+  const booking = (name: string, startsAt: string, endsAt: string) => ({ name, startsAt: new Date(startsAt), endsAt: new Date(endsAt) });
+  const FRIDAY = booking("Friday", "2026-09-18T13:00:00.000Z", "2026-09-18T21:00:00.000Z");
+  const SATURDAY = booking("Saturday", "2026-09-19T08:00:00.000Z", "2026-09-20T01:00:00.000Z");
+  const SUNDAY = booking("Sunday", "2026-09-20T10:00:00.000Z", "2026-09-20T14:00:00.000Z");
+
+  it("gives nothing where no booking holds the room", () => {
+    expect(bookingForSheet([], new Date("2026-09-18T13:00:00.000Z"))).toBeNull();
+  });
+
+  it("keeps the only booking, before, during and after it", () => {
+    for (const now of ["2026-09-01T09:00:00.000Z", "2026-09-18T15:00:00.000Z", "2026-10-01T09:00:00.000Z"]) {
+      expect(bookingForSheet([FRIDAY], new Date(now)), now).toBe(FRIDAY);
+    }
+  });
+
+  it.each([
+    ["before all", "2026-09-01T09:00:00.000Z", FRIDAY],
+    ["during the first", "2026-09-18T20:59:00.000Z", FRIDAY],
+    ["at the very minute the first ends", "2026-09-18T21:00:00.000Z", SATURDAY],
+    ["between the second and the third", "2026-09-20T05:00:00.000Z", SUNDAY],
+    ["after all", "2026-10-01T09:00:00.000Z", SUNDAY],
+  ])("gives the first booking not yet over, and the last one once all are over: %s", (_when, now, expected) => {
+    expect(bookingForSheet([FRIDAY, SATURDAY, SUNDAY], new Date(now))).toBe(expected);
+  });
+
+  it("keeps a long booking that is still running, though a shorter one inside it is over", () => {
+    const long = booking("long", "2026-09-19T09:00:00.000Z", "2026-09-19T23:00:00.000Z");
+    const short = booking("short", "2026-09-19T12:00:00.000Z", "2026-09-19T14:00:00.000Z");
+    expect(bookingForSheet([long, short], new Date("2026-09-19T15:00:00.000Z"))).toBe(long);
   });
 });

@@ -1,0 +1,48 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "every-changed-web-test",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run src/__tests__/CaptureIntakePage.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/api-client.test.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/hallkeeper/__tests__/InstructionsBanner.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/ChimeToggle.test.tsx src/components/requests/__tests__/RequestsProvider.chime.test.tsx src/components/requests/__tests__/arrival-chime.test.ts src/hooks/__tests__/use-review-viewers.test.tsx src/lib/__tests__/perf.test.ts src/lib/__tests__/progress-tick-identity.test.ts src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/demo/DemoShowcasePage.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "changed-web-files-linted",
+     "dir": "packages/web",
+     "run": "pnpm exec eslint src/__tests__/CaptureIntakePage.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/api-client.test.ts src/api/client.ts src/api/configuration-reviews.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/hallkeeper/InstructionsBanner.tsx src/components/hallkeeper/__tests__/InstructionsBanner.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/hallkeeper/sheet-facts.ts src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/ChimeToggle.test.tsx src/components/requests/__tests__/RequestsProvider.chime.test.tsx src/components/requests/__tests__/arrival-chime.test.ts src/hooks/__tests__/use-review-viewers.test.tsx src/hooks/use-review-viewers.ts src/lib/__tests__/perf.test.ts src/lib/__tests__/progress-tick-identity.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/perf.ts src/lib/progress-sync-queue.ts src/lib/role-capabilities.ts src/lib/sound-registry.ts src/pages/CaptureIntakePage.tsx src/pages/HallkeeperPage.tsx src/pages/TradesHallAssetStatusPage.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/demo/DemoShowcasePage.test.tsx src/pages/demo/DemoShowcasePage.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx src/pages/hallkeeper/lib/use-slot-observations.ts src/router.tsx"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "look-where-mended",
+     "dir": ".",
+     "run": "cp .checks-lab/look-where.spec.ts packages/web/e2e/look-where.spec.ts; (cd packages/web && LOOK=mended E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-where.spec.ts --reporter=list --retries=0 --repeat-each=4); c=$?; rm -f packages/web/e2e/look-where.spec.ts; exit $c"
+    },
+    {
+     "name": "look-admin",
+     "dir": ".",
+     "run": "cp .checks-lab/look-admin.spec.ts packages/web/e2e/look-admin.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-admin.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-admin.spec.ts; exit $c"
+    },
+    {
+     "name": "look-board",
+     "dir": ".",
+     "run": "cp .checks-lab/look-board.spec.ts packages/web/e2e/look-board.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-board.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-board.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}

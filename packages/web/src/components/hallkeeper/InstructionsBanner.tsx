@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { EventInstructions } from "@omnitwin/types";
 import { PHASE_METADATA } from "@omnitwin/types";
+import { telHref } from "./sheet-facts.js";
+
 const GOLD = "#986246";
 const BORDER = "#e4dcd0";
 const TEXT_MUT = "#726c61";
@@ -148,7 +150,7 @@ function ContactCard({ contact }: { contact: { name: string; role: string; phone
       </div>
       {contact.phone.length > 0 && (
         <a
-          href={`tel:${contact.phone.replace(/\s/g, "")}`}
+          href={telHref(contact.phone)}
           style={{ display: "inline-block", fontSize: 13, color: GOLD, marginTop: 2, textDecoration: "none" }}
         >
           {contact.phone}

@@ -29,7 +29,7 @@ import { correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { SlotRequests } from "./SlotRequests.js";
 import { useAuthStore } from "../../stores/auth-store.js";
-import { chimeWorthy, playArrivalChime, rememberForChime, type ChimeMemory } from "../../lib/sound-registry.js";
+import { chimeWorthy, playArrivalChime, rememberForChime, useChimeArming, type ChimeMemory } from "../../lib/sound-registry.js";
 import {
   ASK_NOT_CONFIRMED,
   SLOT_REQUESTS_UNAVAILABLE,
@@ -153,6 +153,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const userRole = user?.role ?? null;
   const isStaff = listensForFloorRequests(user);
   const enabled = venueId !== null && isStaff;
+  useChimeArming(enabled);
 
   const [requests, setRequests] = useState<readonly VenueRequest[]>([]);
   const [status, setStatus] = useState<SlotRequestsApi["status"]>("loading");

@@ -70,7 +70,8 @@ export function nextPhaseDeadline(deadlines: readonly PhaseDeadline[], nowMs: nu
 }
 
 /** A deadline's time on the venue's clock, with its day when that is not
- *  `day` (the event's day, or today's when the sheet has no event date). */
+ *  `day` (the event's day, or today's when the sheet has no event date); used
+ *  too for when the sheet last read the shared checks, against today. */
 export function deadlineWhen(iso: string, timeZone: string, day: string): string {
   const ms = Date.parse(iso);
   const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
@@ -83,10 +84,18 @@ export function deadlineWhen(iso: string, timeZone: string, day: string): string
 // printed sheet and this screen say the same thing.
 export { accessNeeds, allergyFacts, type AllergyFacts } from "@omnitwin/types";
 
+/** The number in what a person typed: from its first digit, or the plus before
+ *  it, with the bracket just before that, up to the first letter, slash, comma,
+ *  semicolon or hash. A name in front, an extension and a second number are not
+ *  part of it. */
+const TYPED_NUMBER = /\(?(?:\+[^\p{L}\d/,;#]*)?\d[^\p{L}/,;#]*/u;
+
 /** A phone number as a `tel:` target: digits and a leading plus only. The
- *  British "(0)" is the trunk digit a caller from abroad leaves out, so it
- *  never reaches the number dialled. */
+ *  British "(0)" is the trunk digit a caller from abroad leaves out: it never
+ *  reaches a number dialled with its country code (+ or 00), and a number
+ *  typed without one is dialled with it. */
 export function telHref(phone: string): string {
-  const trimmed = phone.trim().replace(/\(0\)/gu, "");
-  return `tel:${trimmed.startsWith("+") ? "+" : ""}${trimmed.replace(/\D/gu, "")}`;
+  const typed = TYPED_NUMBER.exec(phone)?.[0] ?? "";
+  const number = /^\(?(?:\+|00)/u.test(typed) ? typed.replace(/\(0\)/gu, "") : typed;
+  return `tel:${/^\(?\+/u.test(number) ? "+" : ""}${number.replace(/\D/gu, "")}`;
 }

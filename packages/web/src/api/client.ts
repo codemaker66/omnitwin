@@ -264,6 +264,10 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
   try {
     res = await fetch(`${API_URL}${opts.path}`, fetchOpts);
   } catch (err) {
+    // A reading that its page stopped fails as it did: the connection is fine.
+    // A change is left out: stopping it does not call it back, so the API may
+    // have made it, and a screen reads this error as "may have arrived".
+    if (opts.signal?.aborted === true && READ_METHODS.has(opts.method)) throw err;
     throw new ApiError(0, "Network error — check your connection", "NETWORK_ERROR", err);
   }
 
