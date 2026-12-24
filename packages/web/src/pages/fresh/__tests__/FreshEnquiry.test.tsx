@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.submitGuestEnquiry }));
 
-const { FreshEnquiry, eventDateRefusal } = await import("../FreshEnquiry.js");
+const { FreshEnquiry, eventDateRefusal, guestCountFrom } = await import("../FreshEnquiry.js");
 const {
   FRESH_ENQUIRY_CRAFT_PREFIX,
   FRESH_ENQUIRY_DATE_AFTER_LAST,
@@ -39,6 +39,42 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
+/** Press an occasion's pill. */
+function choose(occasion: string): void {
+  fireEvent.click(screen.getByRole("button", { name: occasion }));
+}
+
+function guestsField(): HTMLInputElement {
+  return screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Guests \(optional\)/u });
+}
+
+function giveGuests(typed: string): void {
+  fireEvent.change(guestsField(), { target: { value: typed } });
+}
+
+/** The subject, the letter and the answer's lines, as the visitor reads them. */
+function subject(): string {
+  return document.querySelector(".fr-enq-subject")?.textContent ?? "no subject";
+}
+function letter(): string {
+  return document.querySelector(".fr-enq-body")?.textContent ?? "no letter";
+}
+function answer(): readonly (string | null)[] {
+  return [...document.querySelectorAll(".fr-enq-answer p")].map((line) => line.textContent);
+}
+
+/** A date or number control as a browser leaves it when it holds something it
+ *  cannot read (`unreadable`): an empty value, and its validity's badInput. */
+function controlHolds(field: HTMLInputElement, unreadable: boolean): void {
+  Object.defineProperty(field, "validity", { configurable: true, get: () => ({ badInput: unreadable, valid: !unreadable }) });
+}
+
+/** What the page posted, once it has posted exactly once. */
+async function posted(): Promise<Record<string, unknown>> {
+  await waitFor(() => { expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1); });
+  return mocks.submitGuestEnquiry.mock.calls[0]?.[0] as Record<string, unknown>;
+}
+
 function send(email = "couple@example.test"): void {
   const field = screen.getByLabelText("Your email");
   fireEvent.change(field, { target: { value: email } });
@@ -49,6 +85,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
   it("posts the drafted enquiry on the venue path as a website enquiry, then confirms it", async () => {
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-1" });
     render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("100");
     const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
     send();
     expect(await screen.findByText("Enquiry sent")).toBeTruthy();
@@ -80,11 +118,47 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ message: draft });
   });
 
+  it("asks for the introduction, and names no event, when somebody comes from the quiz and gives only an email", async () => {
+    window.history.replaceState({}, "", "/?craft=THE%20MALTMEN#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-craft" });
+    render(<FreshEnquiry />);
+    expect(subject()).toBe("Enquiry — an introduction");
+    expect(letter()).toBe("Hello,\n\nCould you introduce me to the Maltmen?\n\nThank you,\n\nFrom the Discover Your Craft quiz, my Craft was The Maltmen.");
+    const read = letter();
+    send();
+    const sent = await posted();
+    expect(sent.message).toBe(read);
+    expect([sent.eventType, sent.guestCount]).toEqual([undefined, undefined]);
+  });
+
+  it("asks for the introduction first and for the event after it when both are wanted, and for the introduction alone again when the event is taken back", () => {
+    window.history.replaceState({}, "", "/?craft=THE%20MALTMEN&room=saloon#enquire");
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    giveGuests("40");
+    expect(subject()).toBe("Enquiry — Dinner for 40");
+    expect(letter()).toBe([
+      "Hello,", "",
+      "Could you introduce me to the Maltmen?", "",
+      "We're also considering Trades Hall for a dinner — 40 guests, date still open.",
+      "We've been looking at a plan of the Saloon.", "",
+      "Could you tell us about availability and next steps?", "",
+      "Thank you,", "",
+      "From the Discover Your Craft quiz, my Craft was The Maltmen.",
+    ].join("\n"));
+    choose("Dinner");
+    giveGuests("");
+    choose("The Saloon");
+    expect(subject()).toBe("Enquiry — an introduction");
+    expect(letter()).not.toMatch(/considering|availability|Saloon/u);
+  });
+
   it("answers for the room of the plan they were sent, on screen and in the letter, and files the enquiry under it", async () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
     render(<FreshEnquiry />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "90" } });
+    choose("Wedding");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests (optional)" }), { target: { value: "90" } });
     // For 90 at a wedding the plan's room is too small: said above the letter
     // and in it, and no other room is called theirs.
     const answer = document.querySelector(".fr-enq-answer");
@@ -104,6 +178,7 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     render(<FreshEnquiry />);
     const fit = (): string | null | undefined => document.querySelector(".fr-enq-answer .fr-enq-fit")?.textContent;
     const draft = (): string => document.querySelector(".fr-enq-body")?.textContent ?? "";
+    choose("Wedding");
     expect(fit()).toBe("The Robert Adam Room is published for 60 seated for the wedding breakfast.");
     expect(document.querySelector(".fr-enq-answer")?.textContent).not.toMatch(/your number|hold you/u);
     expect(draft()).toContain("We've been looking at a plan of the Robert Adam Room.\n");
@@ -111,8 +186,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     // Another kind of event is no number either.
     fireEvent.click(screen.getByRole("button", { name: "Drinks reception" }));
     expect(fit()).toBe("The Robert Adam Room is published for 150 standing with drinks.");
-    // The form's own 100, typed by them, is theirs.
-    const guests = screen.getByRole("spinbutton", { name: "Guests" });
+    // A number, once they type one, is theirs.
+    const guests = screen.getByRole("spinbutton", { name: "Guests (optional)" });
     fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
     fireEvent.change(guests, { target: { value: "10" } });
     fireEvent.change(guests, { target: { value: "100" } });
@@ -123,7 +198,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
   it("says the plan's room holds them when it does, and the others that would as well", () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     render(<FreshEnquiry />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "40" } });
+    choose("Wedding");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests (optional)" }), { target: { value: "40" } });
     const answer = document.querySelector(".fr-enq-answer");
     expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 40 seated for the wedding breakfast, the Robert Adam Room holds your number — published capacity 60.");
     expect(answer?.textContent).toContain("The North Gallery (40), The South Gallery (40), The Saloon (60), The Reception Room (60) and The Grand Hall (180) would also hold you.");
@@ -242,6 +318,586 @@ describe("FreshEnquiry — the enquiry it posts", () => {
   });
 });
 
+// The form opened on "Wedding" and 100 guests, so somebody who typed only an
+// email address asked the hall for a wedding for 100. Nothing is chosen for
+// the visitor now: what they did not give is not sent, and not shown as given.
+describe("FreshEnquiry — nothing is chosen for the visitor", () => {
+  const OCCASIONS = ["Wedding", "Dinner", "Conference", "Drinks reception"] as const;
+  const pressed = (): readonly (string | null)[] =>
+    OCCASIONS.map((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed"));
+
+  /** What stands under the fields from the start, whatever they hold. */
+  function expectTheLetterAndItsButtons(): void {
+    expect(letter()).toMatch(/^Hello,\n\nWe're considering Trades Hall for /u);
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the enquiry" })).toBeTruthy();
+    expect(document.querySelector('.fr-enq-compose a[href^="tel:"]')).toBeTruthy();
+    expect(document.querySelector('.fr-enq-privacy a[href="/privacy"]')).toBeTruthy();
+  }
+
+  it("opens with no occasion pressed and no number, and says in the letter that both are open", () => {
+    render(<FreshEnquiry />);
+    expect(pressed()).toEqual(["false", "false", "false", "false"]);
+    expect(guestsField().value).toBe("");
+    expect(screen.getByRole("group", { name: "The occasion (optional)" })).toBeTruthy();
+    expect(subject()).toBe("Enquiry");
+    expect(letter()).toBe("Hello,\n\nWe're considering Trades Hall for an event — guest numbers and date still open.\n\nCould you tell us about availability and next steps?\n\nThank you,");
+    expect(answer()).toEqual(["Enter a guest count to see suitable rooms."]);
+    expectTheLetterAndItsButtons();
+  });
+
+  it("sends an email address alone as an email address alone: no occasion, no number, no date and no room, in the fields or in the letter", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-email" });
+    render(<FreshEnquiry />);
+    const read = letter();
+    send();
+    const sent = await posted();
+    expect([sent.eventType, sent.guestCount, sent.eventDate, sent.roomSlug]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(sent.message).toBe(read);
+    expect(sent.message).not.toMatch(/wedding|\d/iu);
+    expect(await screen.findByText("Enquiry sent")).toBeTruthy();
+  });
+
+  it("takes an occasion off again when it is pressed a second time, and does not send it", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-off" });
+    render(<FreshEnquiry />);
+    choose("Conference");
+    expect(pressed()).toEqual(["false", "false", "true", "false"]);
+    expect(subject()).toBe("Enquiry — Conference");
+    choose("Conference");
+    expect(pressed()).toEqual(["false", "false", "false", "false"]);
+    expect(subject()).toBe("Enquiry");
+    send();
+    const sent = await posted();
+    expect(sent.eventType).toBeUndefined();
+    expect(sent.message).not.toMatch(/conference/iu);
+  });
+
+  it("sends an occasion without a number, and a number without an occasion, each as the only thing given", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValue({ enquiryId: "enq-one" });
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    send();
+    expect(await posted()).toMatchObject({ eventType: "dinner", message: letter() });
+    expect((await posted()).guestCount).toBeUndefined();
+    cleanup();
+    mocks.submitGuestEnquiry.mockClear();
+    render(<FreshEnquiry />);
+    giveGuests("120");
+    expect(subject()).toBe("Enquiry — 120 guests");
+    send();
+    expect(await posted()).toMatchObject({ guestCount: 120, message: letter() });
+    expect((await posted()).eventType).toBeUndefined();
+  });
+
+  it("keeps the letter, Send, Copy, the telephone and the privacy line when the guest field is emptied, or holds no count", () => {
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("80");
+    expect(subject()).toBe("Enquiry — Wedding for 80");
+    for (const typed of ["", "1", "5000"]) {
+      giveGuests(typed);
+      expectTheLetterAndItsButtons();
+      expect(subject(), `with "${typed}" in the guest field`).toBe("Enquiry — Wedding");
+    }
+  });
+
+  it("answers for what was given, and asks for the one thing that is missing", () => {
+    render(<FreshEnquiry />);
+    giveGuests("60");
+    expect(answer(), "a number and no occasion").toEqual(["Choose an occasion to see suitable rooms."]);
+    choose("Dinner");
+    expect(answer(), "both").toEqual([
+      "For 60 seated for dinner, The Saloon holds exactly your number — published capacity 60.",
+      "The Robert Adam Room (60), The Reception Room (60) and The Grand Hall (180) would also hold you.",
+    ]);
+    giveGuests("");
+    expect(answer(), "an occasion and no number").toEqual(["Enter a guest count to see suitable rooms."]);
+    // The rates and their scope are said of a wedding, and only of one.
+    choose("Wedding");
+    giveGuests("200");
+    fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value: "2028-03-14" } });
+    expect(answer().slice(-2)).toEqual([
+      "Published 2027/28 wedding room hire runs £650–£2,900 by package.",
+      "Published wedding packages cover up to 180 guests — beyond that, talk to the team.",
+    ]);
+    choose("Drinks reception");
+    expect(answer()).not.toEqual([]);
+    expect(answer().join(" "), "200 at a reception on the same day").not.toMatch(/wedding/iu);
+  });
+});
+
+// The room somebody came from stands in the form, as the occasion does: they
+// see that it is part of the enquiry, and can take it off and put it back.
+describe("FreshEnquiry — the room they came from", () => {
+  it("draws no room where none is known", () => {
+    render(<FreshEnquiry />);
+    expect(screen.queryByRole("group", { name: "The room" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "The Saloon" })).toBeNull();
+  });
+
+  it("draws the room of the plan they were sent first in the form, pressed, by its published name", () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    render(<FreshEnquiry />);
+    const room = screen.getByRole("group", { name: "The room" });
+    expect(document.querySelector(".fr-enq-controls")?.firstElementChild).toBe(room);
+    expect(room.className).toBe("fr-enq-types");
+    expect([...room.querySelectorAll(".fr-enq-pills button")].map((pill) => [pill.textContent, pill.getAttribute("aria-pressed")]))
+      .toEqual([["The Saloon", "true"]]);
+    choose("Dinner");
+    expect(answer()).toEqual(["The Saloon is published for 60 seated for dinner."]);
+    expect(letter()).toContain("We've been looking at a plan of the Saloon.\n");
+    // A wedding's rates are said once there is a day, before there is a number.
+    choose("Wedding");
+    fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value: "2028-03-14" } });
+    expect(answer()).toEqual([
+      "The Saloon is published for 60 seated for the wedding breakfast.",
+      "Published 2027/28 wedding room hire runs £650–£2,900 by package.",
+    ]);
+  });
+
+  it("names the room nowhere while it is taken off, and names it again when it is put back", () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("40");
+    const pill = screen.getByRole("button", { name: "The Saloon" });
+    const [withRoom, answerWithRoom] = [letter(), answer()];
+    fireEvent.click(pill);
+    expect(pill.getAttribute("aria-pressed")).toBe("false");
+    expect(letter()).not.toContain("Saloon");
+    expect(letter()).toContain("The North Gallery looks the right scale for our numbers.");
+    expect(answer()[0]).toBe("For 40 seated for the wedding breakfast, The North Gallery holds exactly your number — published capacity 40.");
+    fireEvent.click(pill);
+    expect(pill.getAttribute("aria-pressed")).toBe("true");
+    expect([letter(), answer()]).toEqual([withRoom, answerWithRoom]);
+  });
+
+  it.each([
+    ["taken off", 1, undefined],
+    ["taken off and put back", 2, "saloon"],
+  ] as const)("posts the room only while it is kept: %s", async (_case, presses, roomSlug) => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-pill" });
+    render(<FreshEnquiry />);
+    for (let press = 0; press < presses; press += 1) fireEvent.click(screen.getByRole("button", { name: "The Saloon" }));
+    send();
+    const sent = await posted();
+    expect(sent.roomSlug).toBe(roomSlug);
+    expect(String(sent.message).includes("Saloon")).toBe(roomSlug !== undefined);
+  });
+});
+
+// "2e2" used to be read as 2 and sent as 2. A count is a whole number from 2
+// to 999, as the field's own limits say, or it is no count: it is never turned
+// into another number, and Send says so beside the field, as it does of a date.
+describe("FreshEnquiry — a guest count is a whole number from 2 to 999", () => {
+  const REFUSED = "Enter a whole number from 2 to 999, or leave it empty.";
+
+  /** Send held on the guest field: nothing posted, focus in the field, which
+   *  is marked invalid with the reason beside it, said once as Send finds it. */
+  function expectHeldOnTheGuests(): void {
+    const field = guestsField();
+    expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
+    expect(document.activeElement, "focus after Send").toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toBe(REFUSED);
+    expect(screen.getByRole("alert").textContent, "the reason said once, at Send").toBe(REFUSED);
+  }
+  function expectNothingSaid(): void {
+    expect(guestsField().getAttribute("aria-invalid")).not.toBe("true");
+    expect(guestsField().hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(REFUSED)).toBeNull();
+  }
+
+  it.each([
+    ["2", 2], ["61", 61], ["999", 999], [" 61 ", 61],
+    ["", null], ["2e2", null], ["60.9", null], ["-5", null], ["+5", null], ["1", null], ["0", null], ["1000", null], ["12e", null],
+  ] as const)("reads %j as %s", (typed, count) => {
+    expect(guestCountFrom(typed)).toBe(count);
+  });
+
+  it.each(["2e2", "60.9", "-5", "1", "0", "1000"])("holds Send for %s, which is no count, says why beside the field, and then sends the 61 that takes its place", async (typed) => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-61" });
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests(typed);
+    expect(guestsField().value).toBe(typed);
+    // Not said while they type; until it is a count it is not given.
+    expectNothingSaid();
+    expect(subject()).toBe("Enquiry — Wedding");
+    expect(letter()).toContain("guest numbers and date still open.");
+    expect(answer()).toEqual(["Enter a guest count to see suitable rooms."]);
+    send();
+    expectHeldOnTheGuests();
+    giveGuests("61");
+    expectNothingSaid();
+    send();
+    expect(await posted()).toMatchObject({ guestCount: 61, message: letter() });
+    expect(letter()).toContain("61 guests, date still open.");
+  });
+
+  it("holds Send for a field the browser cannot read (12e), until it holds a count", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-unreadable" });
+    render(<FreshEnquiry />);
+    controlHolds(guestsField(), true);
+    expect(guestsField().value, "the control gives the page no value for it").toBe("");
+    send();
+    expectHeldOnTheGuests();
+    // The release of the Enter that sent the form quietens nothing.
+    fireEvent.keyUp(guestsField(), { key: "Enter", code: "Enter" });
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED);
+    controlHolds(guestsField(), false);
+    giveGuests("61");
+    expectNothingSaid();
+    send();
+    expect((await posted()).guestCount).toBe(61);
+  });
+
+  it.each([
+    ["with the keyboard", (field: HTMLInputElement): void => { fireEvent.keyUp(field, { key: "Backspace", code: "Backspace" }); }],
+    ["and leaves the field", (field: HTMLInputElement): void => { fireEvent.blur(field); }],
+  ] as const)("takes an emptied field as no number given (%s): the reason goes, and the enquiry is sent without one", async (_how, emptied) => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-emptied" });
+    render(<FreshEnquiry />);
+    controlHolds(guestsField(), true);
+    send();
+    expectHeldOnTheGuests();
+    // Emptied, the control reports no change: its value was empty before.
+    controlHolds(guestsField(), false);
+    emptied(guestsField());
+    expectNothingSaid();
+    send();
+    expect((await posted()).guestCount).toBeUndefined();
+  });
+
+  it("says it anew at each Send, and quietly once the visitor changes the field", () => {
+    render(<FreshEnquiry />);
+    giveGuests("1");
+    send();
+    const first = screen.getByRole("alert");
+    send();
+    expectHeldOnTheGuests();
+    expect(screen.getByRole("alert"), "a new alert, so a screen reader hears it again").not.toBe(first);
+    giveGuests("1000");
+    expect(screen.queryByRole("alert"), "no alert while they type").toBeNull();
+    expect(screen.getByText(REFUSED)).toBeTruthy();
+    expect(guestsField().getAttribute("aria-invalid")).toBe("true");
+    giveGuests("100");
+    expectNothingSaid();
+  });
+
+  it("names the fields in the order they stand in: the guests, then the date, then the email", () => {
+    render(<FreshEnquiry />);
+    const date = screen.getByLabelText<HTMLInputElement>(FRESH_ENQUIRY_DATE_LABEL);
+    giveGuests("1");
+    fireEvent.change(date, { target: { value: "2020-01-01" } });
+    send("not an address");
+    expectHeldOnTheGuests();
+    expect(screen.queryByText(FRESH_ENQUIRY_DATE_BEFORE_TODAY)).toBeNull();
+    giveGuests("61");
+    send("not an address");
+    expect(document.activeElement).toBe(date);
+    expect(screen.getByRole("alert").textContent).toBe(FRESH_ENQUIRY_DATE_BEFORE_TODAY);
+    fireEvent.change(date, { target: { value: "" } });
+    send("not an address");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /^Your email/u }));
+    expect(screen.getByRole("alert").textContent).toBe(FRESH_ENQUIRY_EMAIL_INVALID);
+    expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
+  });
+});
+
+// A number changed after Send used to stand above "Enquiry sent", though the
+// hall never received it. From the press of Send the page shows what it sent;
+// the fields stay open, and what is changed in them later is said not to be.
+describe("FreshEnquiry — after Send the page shows what was sent", () => {
+  const CHANGED = "Your later changes were not sent.";
+
+  /** An answer the test holds back, and gives when it is ready. */
+  function heldAnswer(): { readonly arrive: () => void; readonly fail: (error: Error) => void } {
+    let arrive: (answer: unknown) => void = () => undefined;
+    let fail: (error: Error) => void = () => undefined;
+    mocks.submitGuestEnquiry.mockImplementationOnce(() => new Promise((resolve, reject) => { arrive = resolve; fail = reject; }));
+    return { arrive: () => { arrive({ enquiryId: "enq-held" }); }, fail: (error) => { fail(error); } };
+  }
+  const confirmation = (): HTMLElement => screen.getByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
+
+  it("goes on showing the 80 that was sent while the field is changed and emptied, before the answer and after it", async () => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("80");
+    const asSent = [subject(), letter(), ...answer()];
+    expect(asSent[1]).toContain("80 guests, date still open.");
+    send();
+    expect(await posted()).toMatchObject({ guestCount: 80, message: asSent[1] });
+    for (const later of ["120", ""]) {
+      giveGuests(later);
+      expect([subject(), letter(), ...answer()], `"${later}" typed while it is on its way`).toEqual(asSent);
+      expect(screen.queryByText(CHANGED), "nobody knows yet whether it was sent").toBeNull();
+    }
+    giveGuests("120");
+    // Pressed again on its way, with the new number in the field: nothing more is sent.
+    fireEvent.click(screen.getByRole("button", { name: FRESH_ENQUIRY_SENDING }));
+    held.arrive();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    for (const later of ["", "120", "1"]) {
+      giveGuests(later);
+      expect([subject(), letter(), ...answer()], `"${later}" typed after it was sent`).toEqual(asSent);
+      expect(confirmation().textContent).toContain(FRESH_ENQUIRY_SENT_LINE);
+      expect(screen.getByText(CHANGED)).toBeTruthy();
+    }
+    giveGuests("80");
+    expect(screen.queryByText(CHANGED), "the fields are as they were sent").toBeNull();
+    expect(confirmation()).toBeTruthy();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that a later change to any of the fields was not sent, until the field is as it was", async () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-fields" });
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    giveGuests("40");
+    const text = (name: RegExp, value: string) => (): void => { fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } }); };
+    const date = (value: string) => (): void => { fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value } }); };
+    text(/^Your name/u, "Ailsa")();
+    text(/^Phone/u, "0141 000 0000")();
+    date("2099-03-14")();
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    const asSent = [subject(), letter()];
+    const changes: readonly (readonly [string, () => void, () => void])[] = [
+      ["the room", () => { choose("The Saloon"); }, () => { choose("The Saloon"); }],
+      ["the occasion", () => { choose("Wedding"); }, () => { choose("Dinner"); }],
+      ["the occasion, taken off", () => { choose("Dinner"); }, () => { choose("Dinner"); }],
+      ["the guests", () => { giveGuests("41"); }, () => { giveGuests("40"); }],
+      ["the date", date(""), date("2099-03-14")],
+      ["the name", text(/^Your name/u, ""), text(/^Your name/u, "Ailsa")],
+      ["the email", text(/^Your email/u, "other@example.test"), text(/^Your email/u, "couple@example.test")],
+      ["the telephone", text(/^Phone/u, "0141 000 0001"), text(/^Phone/u, "0141 000 0000")],
+    ];
+    for (const [field, change, putBack] of changes) {
+      change();
+      await waitFor(() => { expect(screen.queryByText(CHANGED), `after a change to ${field}`).not.toBeNull(); });
+      expect([subject(), letter()], field).toEqual(asSent);
+      putBack();
+      expect(screen.queryByText(CHANGED), `with ${field} as it was`).toBeNull();
+    }
+  });
+
+  it("says so in a status of its own, there and empty from the moment the confirmation is, under its line and above the telephone", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-status" });
+    render(<FreshEnquiry />);
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    const box = document.querySelector(".fr-enq-sent");
+    const statuses = [...(box?.querySelectorAll<HTMLElement>("[role='status']") ?? [])];
+    expect(statuses).toHaveLength(2);
+    const [said, later] = statuses;
+    if (said === undefined || later === undefined) throw new Error("The confirmation and the later changes are two statuses");
+    expect(said).toBe(confirmation());
+    expect(later.textContent).toBe("");
+    // Outside the confirmation, so that its words do not have it read again.
+    expect(said.contains(later)).toBe(false);
+    giveGuests("120");
+    await waitFor(() => { expect(later.textContent, "the same element, now with the words").toBe(CHANGED); });
+    expect(later.querySelector(".fr-enq-sent-line")).not.toBeNull();
+    const telephone = box?.querySelector('a[href^="tel:"]') ?? null;
+    if (telephone === null) throw new Error("No telephone beside the confirmation");
+    expect(said.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(later.compareDocumentPosition(telephone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("brings that status empty also when the change was made on the way, and says the words a moment later", async () => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    giveGuests("80");
+    send();
+    giveGuests("120");
+    // What the status holds each time the page changes, from its first drawing on.
+    const held120: string[] = [];
+    const watch = new MutationObserver(() => {
+      const status = document.querySelectorAll<HTMLElement>(".fr-enq-sent [role='status']")[1];
+      if (status !== undefined) held120.push(status.textContent ?? "");
+    });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    try {
+      held.arrive();
+      await screen.findByText(CHANGED);
+    } finally {
+      watch.disconnect();
+    }
+    expect(held120[0], "as the confirmation comes").toBe("");
+    expect(document.activeElement).toBe(confirmation());
+  });
+
+  it("follows the fields again when a Send fails, and the next Send posts them as they are then", async () => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("80");
+    send();
+    giveGuests("120");
+    expect(letter()).toContain("80 guests");
+    held.fail(new ApiError(500, "Internal server error.", "INTERNAL_ERROR"));
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
+    expect(subject()).toBe("Enquiry — Wedding for 120");
+    expect(letter()).toContain("120 guests");
+    expect(answer()[0]).toMatch(/^For 120 /u);
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-second" });
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(2);
+    expect(mocks.submitGuestEnquiry.mock.calls[1]?.[0]).toMatchObject({ guestCount: 120, message: letter() });
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+});
+
+// A browser may have no clipboard (an address without https) or may refuse it,
+// and Copy then did nothing and said nothing.
+describe("FreshEnquiry — Copy says when it was refused", () => {
+  const REFUSED = "The browser did not allow copying. Select the message above to copy it.";
+  afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); });
+
+  /** The browser's clipboard as this visitor has it: none, or one that takes or refuses the words. */
+  function clipboard(writeText: ((words: string) => Promise<void>) | null): void {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: writeText === null ? undefined : { writeText } });
+  }
+  const refuses = (): Promise<void> => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError"));
+  const copy = (): void => { fireEvent.click(screen.getByRole("button", { name: /^(?:Copy the enquiry|Copied)$/u })); };
+  /** The words' own place, under the buttons. */
+  const place = (): HTMLElement => {
+    const element = document.querySelector<HTMLElement>(".fr-enq-actions + [role='status']");
+    if (element === null) throw new Error("No status under the buttons");
+    return element;
+  };
+
+  it.each([
+    ["there is no clipboard", null],
+    ["the clipboard refuses", refuses],
+  ] as const)("says so, and what to do, under the buttons when %s", async (_case, writeText) => {
+    clipboard(writeText);
+    render(<FreshEnquiry />);
+    const status = place();
+    expect(status.textContent, "there from the start, and empty").toBe("");
+    copy();
+    await waitFor(() => { expect(status.textContent).toBe(REFUSED); });
+    expect(place()).toBe(status);
+    expect(screen.getByRole("button", { name: "Copy the enquiry" }), "it does not say Copied").toBeTruthy();
+    // Pressed again and refused again: new words in the same place, so that they are heard again.
+    const first = screen.getByText(REFUSED);
+    copy();
+    await waitFor(() => { expect(screen.getByText(REFUSED)).not.toBe(first); });
+  });
+
+  it("drops it at the next press of Copy, once the browser allows it", async () => {
+    clipboard(refuses);
+    render(<FreshEnquiry />);
+    copy();
+    await screen.findByText(REFUSED);
+    let allow: () => void = () => undefined;
+    clipboard(() => new Promise((resolve) => { allow = resolve; }));
+    copy();
+    expect(place().textContent, "at the press, before the browser has answered").toBe("");
+    allow();
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(place().textContent).toBe("");
+  });
+
+  it("does not go on saying Copied beside a refusal that follows it at once", async () => {
+    clipboard(() => Promise.resolve());
+    render(<FreshEnquiry />);
+    copy();
+    await screen.findByRole("button", { name: "Copied" });
+    clipboard(refuses);
+    copy();
+    await screen.findByText(REFUSED);
+    expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
+  });
+
+  it("drops it when any of the fields changes", async () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    clipboard(refuses);
+    render(<FreshEnquiry />);
+    const changes: readonly (() => void)[] = [
+      () => { choose("The Saloon"); },
+      () => { choose("Dinner"); },
+      () => { giveGuests("40"); },
+      () => { fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value: "2099-03-14" } }); },
+      ...[/^Your name/u, /^Your email/u, /^Phone/u].map((name) => (): void => {
+        fireEvent.change(screen.getByRole("textbox", { name }), { target: { value: "changed" } });
+      }),
+    ];
+    for (const change of changes) {
+      copy();
+      await screen.findByText(REFUSED);
+      change();
+      expect(place().textContent).toBe("");
+    }
+  });
+
+  it("copies exactly the subject, the letter and the Craft's note, as they are shown", async () => {
+    window.history.replaceState({}, "", "/?craft=THE%20MALTMEN#enquire");
+    const copied = vi.fn<(words: string) => Promise<void>>().mockResolvedValue(undefined);
+    clipboard(copied);
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    copy();
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(copied.mock.calls).toEqual([[[
+      "Enquiry — Dinner", "",
+      "Hello,", "",
+      "Could you introduce me to the Maltmen?", "",
+      "We're also considering Trades Hall for a dinner — guest numbers and date still open.", "",
+      "Could you tell us about availability and next steps?", "",
+      "Thank you,", "",
+      "From the Discover Your Craft quiz, my Craft was The Maltmen.",
+    ].join("\n")]]);
+    expect(copied.mock.calls[0]?.[0]).toBe(`${subject()}\n\n${letter()}`);
+    expect(place().textContent).toBe("");
+  });
+
+  it("copies what was sent, not what was changed since, while the enquiry is on its way", () => {
+    const copied = vi.fn<(words: string) => Promise<void>>().mockResolvedValue(undefined);
+    clipboard(copied);
+    mocks.submitGuestEnquiry.mockImplementationOnce(() => new Promise(() => undefined));
+    render(<FreshEnquiry />);
+    giveGuests("80");
+    send();
+    giveGuests("120");
+    copy();
+    expect(copied.mock.calls[0]?.[0]).toMatch(/^Enquiry — 80 guests\n\nHello,/u);
+  });
+});
+
+// The privacy page opened in the form's own tab, in place of the form. What is
+// typed is kept nowhere, so the way back could come to an empty form.
+describe("FreshEnquiry — reading how the data is handled keeps the form", () => {
+  it("opens the privacy page in a new tab, and says so to a screen reader", () => {
+    render(<FreshEnquiry />);
+    const link = screen.getByRole("link", { name: "How we handle your data (opens in a new tab)" });
+    expect(["href", "target", "rel"].map((name) => link.getAttribute(name))).toEqual(["/privacy", "_blank", "noopener"]);
+    expect(link.querySelector(".vv-sr-only")?.textContent).toBe(" (opens in a new tab)");
+  });
+
+  it("puts nothing that is typed into the browser's storage or the address", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-private" });
+    render(<FreshEnquiry />);
+    const address = window.location.href;
+    choose("Wedding");
+    giveGuests("80");
+    fireEvent.change(screen.getByRole("textbox", { name: /^Your name/u }), { target: { value: "Ailsa" } });
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect([window.localStorage.length, window.sessionStorage.length, window.location.href]).toEqual([0, 0, address]);
+  });
+});
+
 // What a guest is told when Send does not go, or goes and its answer cannot be
 // read. Each answer is the one the API's enquiry route, or a proxy in front of
 // it, sends, taken by the real client and the real enquiry call; only the
@@ -290,6 +946,18 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(screen.queryByRole("button", { name: "Send enquiry" })).toBeNull();
     await waitFor(() => { expect(document.activeElement).toBe(confirmation); });
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what was sent after an answer it could not read, as after one it could", async () => {
+    await answeredWith(json({ data: { enquiryId: "00000000-0000-4000-8000-0000000000e8" } }, 201));
+    render(<FreshEnquiry />);
+    giveGuests("80");
+    send();
+    await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
+    giveGuests("120");
+    expect(subject()).toBe("Enquiry — 80 guests");
+    expect(letter()).toContain("80 guests, date still open.");
+    expect(await screen.findByText("Your later changes were not sent.")).toBeTruthy();
   });
 
   it.each([
@@ -373,12 +1041,13 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(/^\.fr-cta \{[^}]*\}/mu.exec(css)?.[0]).toMatch(/^ {2}border: 0;/mu);
   });
 
-  it("keeps the shape of Send, and of Copy beside it, while the keyboard is on them", () => {
+  it("keeps the shape of Send, of Copy beside it, and of a room or an occasion, while the keyboard is on them", () => {
     const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
     // The page's focus outline squares the corners of what it is drawn round. Send keeps the keyboard after a failure,
     // so without a rule of its own, after the page's and as strong, it would stay a square block beside a round one.
+    // "Ask about this room" puts the keyboard on the room's button, which was drawn square beside the round occasions.
     const page = css.search(/^\.fr-root :focus-visible \{[^}]*border-radius: 2px;/mu);
-    const own = css.search(/^\.fr-cta:focus-visible,\s*\.fr-enq-copy:focus-visible \{\s*border-radius: 999px;\s*\}/mu);
+    const own = css.search(/^\.fr-cta:focus-visible,\s*\.fr-enq-copy:focus-visible,\s*\.fr-enq-pills button:focus-visible \{\s*border-radius: 999px;\s*\}/mu);
     expect(page, "the page's own rule").toBeGreaterThan(-1);
     expect(own, "after it").toBeGreaterThan(page);
   });
@@ -531,11 +1200,7 @@ describe("FreshEnquiry — a date from today", () => {
   // or a date typed in part, the control's value is empty and it reports no
   // change; only its validity says so (badInput). The form checks its own
   // fields, so until it read that, such an enquiry went with no date at all.
-  /** The control as that browser leaves it: an empty value, and whether what
-   *  it holds is no date (`unreadable`), which is its validity's badInput. */
-  function controlHolds(field: HTMLInputElement, unreadable: boolean): void {
-    Object.defineProperty(field, "validity", { configurable: true, get: () => ({ badInput: unreadable, valid: !unreadable }) });
-  }
+  // controlHolds leaves the control so.
 
   it("holds Send for a date the browser's own control could not read (30 February, or a date typed in part): \"Choose a date from the calendar.\"", () => {
     vi.setSystemTime(new Date("2027-05-01T05:30:00Z"));
@@ -760,7 +1425,7 @@ describe("FreshEnquiry — what a keyboard and a screen reader are told", () => 
     const sendButton = screen.getByRole("button", { name: "Send enquiry" });
     sendButton.focus();
     fireEvent.click(sendButton);
-    const confirmation = await screen.findByRole("status");
+    const confirmation = await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
     await waitFor(() => {
       expect(document.activeElement, "focus after sending").toBe(confirmation);
     });
