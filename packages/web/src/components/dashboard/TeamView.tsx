@@ -253,7 +253,9 @@ function InviteForm({ venueId, team, onInvited, onUncertain }: InviteFormProps):
     if (lock.current) return;
     const parsed = EmailSchema.safeParse(email);
     const nextEmailError = typed === "" ? "Enter the email address they will sign up with."
-      : parsed.success ? null : "Enter a whole email address, such as name@example.com.";
+      : parsed.success ? null
+        : parsed.error.issues.some((issue) => issue.code === "too_big") ? "This address is longer than the 255 characters that can be kept."
+          : "Enter a whole email address, such as name@example.com.";
     const nextRoleError = role === null ? "Choose what they can open at the venue." : null;
     setEmailError(nextEmailError);
     setRoleError(nextRoleError);

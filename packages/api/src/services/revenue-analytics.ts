@@ -195,6 +195,19 @@ export function buildRoomUtilisationRows(input: {
   });
 }
 
+/** The most characters one line of the dashboard may hold (VenueDashboardAnalyticsSchema). */
+const COMMERCIAL_LINE_MAX = 500;
+
+/** "Dinner upsell: 2 review gates". A name may be as long as a whole line, so the
+ *  longest is shortened here; the scenario itself carries it in full. */
+function bottleneckLine(name: string, gates: number): string {
+  const tail = `: ${String(gates)} review gate${gates === 1 ? "" : "s"}`;
+  const room = COMMERCIAL_LINE_MAX - tail.length;
+  // Never leaves half of a letter that takes two places.
+  const shown = name.length <= room ? name : `${name.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/u, "").trimEnd()}…`;
+  return `${shown}${tail}`;
+}
+
 export function buildVenueDashboardAnalytics(input: {
   readonly generatedAt: string;
   readonly pipeline: PipelineSummary;
@@ -209,7 +222,7 @@ export function buildVenueDashboardAnalytics(input: {
   const reviewBottlenecks = [
     ...input.revenueScenarios
       .filter((scenario) => scenario.reviewGateCount > 0)
-      .map((scenario) => `${scenario.name}: ${String(scenario.reviewGateCount)} review gate${scenario.reviewGateCount === 1 ? "" : "s"}`),
+      .map((scenario) => bottleneckLine(scenario.name, scenario.reviewGateCount)),
     ...input.comfortConstraints
       .filter((constraint) => constraint.reviewRequired)
       .map((constraint) => constraint.label),
