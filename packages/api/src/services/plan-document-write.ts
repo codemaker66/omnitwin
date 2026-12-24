@@ -4,7 +4,7 @@ import { canJoinLayoutLive, planContentDigest, planDocumentDigest, type PlanDocu
 import { planHeldIds, planStoredContentDigest, storedFromSent, travelFromStored } from "@omnitwin/types/plan-held";
 import { isPlanOpaqueGroupId, layoutMoved, projectPlanDocument } from "@omnitwin/types/plan-projection";
 import type { DocumentInvalidDetails, PlanSentDocumentV1, PreviousSaveLanded } from "@omnitwin/types/plan-save";
-import { planSaveIdKind } from "@omnitwin/types/plan-save-id";
+import { planSaveId, planSaveIdKind } from "@omnitwin/types/plan-save-id";
 import type { Database } from "../db/client.js";
 import { planDocuments, planDocumentSaves } from "../db/plan-schema.js";
 import { assetDefinitions, configurationLayoutRevisions, configurations } from "../db/schema.js";
@@ -56,7 +56,8 @@ import { readPlanSwitches } from "./plan-switches.js";
 //     0058), as every change of the row does. Whoever takes that one alone
 //     never locks a plan's row (routes/placed-objects.ts, the batch);
 //   - the plan's own rows in the plan's other tables, which nothing touches
-//     without the plan's row;
+//     without the plan's row but the nightly deletion of old save records, which
+//     takes nothing else;
 //   - new pieces' ids, in one order whatever the document's
 //     (lib/placed-object-batch.ts), and shared holds on the catalogue and on
 //     the saver's account, by their foreign keys.
@@ -64,6 +65,10 @@ import { readPlanSwitches } from "./plan-switches.js";
 // plans whose saves each take over ids the other is giving up, and an account
 // deleted, with its plans, while its owner saves. The save is then answered
 // RETRY and nothing of it is stored.
+//
+// "Saved" is said of what is there. A save sent again is answered so only for
+// the very save its record stands for (savedAs), and each insert and update of
+// a save is held to the rows it had to write (allWritten).
 //
 // Nothing here logs a word of a document, and a public preview is named in no
 // log line, because its id opens it.
@@ -106,6 +111,18 @@ function digestFor(save: Admitted, document: PlanDocumentV1): string {
   return withItsNotes(save) ? planDocumentDigest(document) : planContentDigest(document);
 }
 
+/**
+ * What a save is, whatever id it came under: the plan, the version it was made from, the document received, and every
+ * section its caller is not shown, by the request's word or by the server's. It is said as the id those four give, and
+ * kept in the save's record, because the id itself does not always say it:
+ *   - a random id is only the device's word, and names nothing of what it was sent with;
+ *   - a worked-out id takes the request's word for what the copy was read without. Somebody by the link who says that
+ *     nothing was withheld has their save stored with the notes kept, under the id by which the maker clears them.
+ */
+function savedAs({ planId, reader, request }: Admitted): string {
+  return planSaveId({ planId, expectedRevision: request.expectedRevision, digest: request.digest, withheld: [...request.withheld, ...withheldFor(reader)] });
+}
+
 // --- Judging a save --------------------------------------------------------
 
 /**
@@ -113,18 +130,21 @@ function digestFor(save: Admitted, document: PlanDocumentV1): string {
  * that was stored made the next, and that revision's own record says which save it was.
  *
  * A save whose id was worked out from a note is spoken of to nobody who is not shown notes, whichever ids they name:
- * an answer that differed when a guessed id was right would tell them the guess was.
+ * an answer that differed when a guessed id was right would tell them the guess was. Nor can it be said whose a save
+ * was that was stored otherwise than its worked-out id says (savedAs): two people may have sent that id.
  */
 async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, request }: Admitted): Promise<PreviousSaveLanded> {
   if (plan.revision <= request.expectedRevision) return { state: "none" };
   const revision = request.expectedRevision + 1;
-  const [record] = await tx.select({ saveId: planDocumentSaves.saveId, notesInId: planDocumentSaves.notesInId })
+  const [record] = await tx.select({ saveId: planDocumentSaves.saveId, notesInId: planDocumentSaves.notesInId, standsFor: planDocumentSaves.standsFor })
     .from(planDocumentSaves)
     .where(and(eq(planDocumentSaves.configurationId, plan.id), eq(planDocumentSaves.revision, revision)))
     .limit(1);
   if (record !== undefined) {
     if (record.notesInId && withheldFor(reader).includes("notes")) return { state: "cannot-say" };
-    return request.previousSaveIds.includes(record.saveId) ? { state: "landed", saveId: record.saveId, revision } : { state: "none" };
+    if (!request.previousSaveIds.includes(record.saveId)) return { state: "none" };
+    if (planSaveIdKind(record.saveId) === "worked-out" && record.standsFor !== record.saveId) return { state: "cannot-say" };
+    return { state: "landed", saveId: record.saveId, revision };
   }
   // No record: either nothing that writes one made that revision, or its record was removed after its thirty days.
   const [entry] = await tx.select({ source: configurationLayoutRevisions.source })
@@ -145,6 +165,7 @@ async function revisionConflict(tx: Transaction, plan: PlanRecord, save: Admitte
     ),
     callerUserId: user?.id ?? null,
     log,
+    publicPreview: plan.isPublicPreview,
   });
   return refused(409, "REVISION_CONFLICT", "This plan was changed elsewhere after this copy was opened. Your changes stay on this device.", {
     expectedRevision: save.request.expectedRevision,
@@ -172,14 +193,20 @@ async function judgeSave(tx: Transaction, save: Admitted, deps: PlanWriteDeps, o
   // to the plan. That has changed since, as when the plan was claimed: sent again, the save is judged whole.
   if (reader !== save.reader) return RETRY;
 
-  const [record] = await tx.select({ revision: planDocumentSaves.revision, notesInId: planDocumentSaves.notesInId, savedAt: planDocumentSaves.savedAt })
+  const [record] = await tx.select({
+    revision: planDocumentSaves.revision, notesInId: planDocumentSaves.notesInId, savedAt: planDocumentSaves.savedAt, standsFor: planDocumentSaves.standsFor,
+  })
     .from(planDocumentSaves)
     .where(and(eq(planDocumentSaves.configurationId, plan.id), eq(planDocumentSaves.saveId, save.saveId)))
     .limit(1);
-  if (record !== undefined && !(record.notesInId && withheldFor(reader).includes("notes"))) {
-    // A worked-out id is this save's and no other's. A random one is the device's word, and it is not taken for a save
-    // made from another revision: that work would be called saved and be nowhere.
-    if (record.revision !== request.expectedRevision + 1) return refused(400, "DIGEST_MISMATCH", "The save's id is not that of the save received");
+  const isThatSave = record !== undefined && record.standsFor === savedAs(save);
+  // A random id that was given to another save, made from another version or of another document: this work would be
+  // called saved and be nowhere. A worked-out one was stored for somebody else, on top of the version this save was made
+  // from, so below it is the conflict it is.
+  if (record !== undefined && !isThatSave && planSaveIdKind(save.saveId) === "random") {
+    return refused(400, "DIGEST_MISMATCH", "The save's id is not that of the save received");
+  }
+  if (isThatSave && !(record.notesInId && withheldFor(reader).includes("notes"))) {
     return {
       kind: "saved",
       answer: {
@@ -240,6 +267,11 @@ async function unfit(tx: Transaction, plan: PlanRecord, document: PlanSentDocume
 }
 
 // --- Storing it ------------------------------------------------------------
+
+/** Holds a write to the rows it had to write. A trigger can pass over a row with no error, and a save that lost one is not a save: thrown, so that nothing of it stands. */
+function allWritten(what: string, written: readonly unknown[], due: number): void {
+  if (written.length !== due) throw new Error(`Of a save's ${what}, ${String(written.length)} of ${String(due)} were stored`);
+}
 
 /**
  * The note each piece's row is given, by id, against what the rows hold now (contract 4.6). A held note is one this
@@ -306,7 +338,7 @@ async function storeDocument(
   const revision = plan.revision + 1;
   const savedAt = new Date();
   const { plannedGuests } = request.document.counts;
-  await tx.update(configurations)
+  allWritten("changes to its plan", await tx.update(configurations)
     .set({
       revision,
       updatedAt: savedAt,
@@ -314,19 +346,20 @@ async function storeDocument(
       ...(moved ? { layoutStyle: "custom" as const } : {}),
       ...("gangwayReview" in earlier ? { metadata: sql`${configurations.metadata} - 'gangwayReview'` } : {}),
     })
-    .where(eq(configurations.id, plan.id));
-  await tx.insert(planDocumentSaves).values({
+    .where(eq(configurations.id, plan.id))
+    .returning({ id: configurations.id }), 1);
+  allWritten("records", await tx.insert(planDocumentSaves).values({
     configurationId: plan.id,
     saveId,
     revision,
     notesInId: planSaveIdKind(saveId) === "worked-out" && planCarriesNote(request.document),
     savedAt,
-  });
-  const kept = await tx.update(planDocuments)
+    standsFor: savedAs(save),
+  }).returning({ id: planDocumentSaves.saveId }), 1);
+  allWritten("documents", await tx.update(planDocuments)
     .set({ schema: after.schema, document: after, contentDigest: planStoredContentDigest(after), updatedAt: savedAt, updatedBy: caller.user?.id ?? null })
     .where(eq(planDocuments.configurationId, plan.id))
-    .returning({ id: planDocuments.configurationId });
-  if (kept.length !== 1) throw new Error("A plan's document was not stored");
+    .returning({ id: planDocuments.configurationId }), 1);
 
   await declarePlanRowsWriter(tx, "document");
   const written = await syncPlacedObjectBatch(tx, plan.id, rows.map(({ id, metadata, ...row }): PlacedObjectBatchItem => ({
@@ -338,9 +371,9 @@ async function storeDocument(
     const taken = identityTakenRefusal(identities);
     return refuse(refused(409, taken.code, taken.error, taken.details));
   });
-  if (written.length !== rows.length) throw new Error("A plan's rows were not all stored");
+  allWritten("rows", written, rows.length);
 
-  await tx.insert(configurationLayoutRevisions).values({
+  allWritten("history entries", await tx.insert(configurationLayoutRevisions).values({
     configurationId: plan.id,
     revision,
     source: "plan_document",
@@ -351,7 +384,7 @@ async function storeDocument(
       objects: [...notes].flatMap(([id, note]) => (typeof note === "string" ? [{ id, metadata: { notes: note } }] : [])),
       ...(Object.keys(earlier).length === 0 ? {} : { earlier }),
     },
-  });
+  }).returning({ revision: configurationLayoutRevisions.revision }), 1);
   return { kind: "stored", plan, revision, savedAt, pieces: rows.length };
 }
 

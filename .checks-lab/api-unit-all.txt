@@ -51,6 +51,7 @@ src/__tests__/cut-text.test.ts
 src/__tests__/db-client-connection-wait-model.test.ts
 src/__tests__/db-client-refused-begin-model.test.ts
 src/__tests__/db-connection-wait.test.ts
+src/__tests__/deal-next-action.test.ts
 src/__tests__/decisions.test.ts
 src/__tests__/deposit-events.test.ts
 src/__tests__/diary-schema.test.ts
@@ -60,6 +61,7 @@ src/__tests__/email-integration.test.ts
 src/__tests__/email-palette.test.ts
 src/__tests__/email.test.ts
 src/__tests__/enquiries.test.ts
+src/__tests__/enquiry-contact.test.ts
 src/__tests__/enquiry-inbox-authority.test.ts
 src/__tests__/enquiry-limits.test.ts
 src/__tests__/enquiry-list-order-indexes-migration.test.ts

@@ -144,7 +144,8 @@ export const CreateSupplierCoordinationPackInputSchema = z.object({
   handoffPackId: HandoffPackIdSchema,
   supplierInstructionIds: z.array(SupplierInstructionIdSchema).min(1).max(40),
   supplierId: SupplierIdSchema.nullable().optional(),
-  title: SupplierCoordinationTextSchema.optional(),
+  // 200 is what the column holds (supplier_coordination_packs.title).
+  title: SupplierCoordinationTextSchema.max(200).optional(),
   contactName: z.string().trim().min(1).max(160).nullable().optional(),
   contactEmail: z.email().max(255).nullable().optional(),
   contactPhone: z.string().trim().min(1).max(40).nullable().optional(),

@@ -269,6 +269,10 @@ describe("TeamView: inviting someone", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     expect(screen.getByText("Enter a whole email address, such as name@example.com.")).toBeTruthy();
 
+    fireEvent.change(emailField(), { target: { value: `${"a".repeat(240)}@tradeshall.test` } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    expect(screen.getByText("This address is longer than the 255 characters that can be kept.")).toBeTruthy();
+
     fireEvent.change(emailField(), { target: { value: "new@tradeshall.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     expect(screen.getAllByRole("alert").map((node) => node.textContent)).toEqual(["Choose what they can open at the venue."]);

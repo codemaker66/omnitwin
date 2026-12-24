@@ -15,7 +15,7 @@ import {
   PLAN_ASKERS, PLAN_CHAIR, PLAN_TABLE, disposablePlatformDatabase, watchedPlanRoutes, type PlanAsker, type PlantedPlan,
 } from "./helpers/plan-readers.js";
 import {
-  asSent, composeSave, copyOf, everythingStoredOf, nudged, savingBench, withPieces, type Answered, type DeviceCopy, type PlantOptions, type SavingBench,
+  asSent, composeSave, copyOf, everythingStoredOf, nudged, savingBench, withPieces, type Answered, type ComposedSave, type DeviceCopy, type PlantOptions, type SavingBench,
 } from "./helpers/plan-saving.js";
 import { STORED_CARRIED, STORED_NOTE, STORED_PLAN_NAMES, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
@@ -157,7 +157,7 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     const user = asker.user === undefined ? null : bench.them.readers[asker.user].id;
     const now = await held(plan.id);
     expect(now.document).toMatchObject({ document: bareOf(sent), updated_by: user });
-    expect(now.saves).toEqual([expect.objectContaining({ save_id: save.saveId, revision: 2, notes_in_id: reader !== "link" })]);
+    expect(now.saves).toEqual([expect.objectContaining({ save_id: save.saveId, stands_for: save.saveId, revision: 2, notes_in_id: reader !== "link" })]);
     expect(now.history).toEqual([expect.objectContaining({ revision: 2, source: "plan_document", actor_user_id: user })]);
     const { document, objects } = now.history?.[0]?.payload ?? {};
     expect(document).toEqual(bareOf(sent));
@@ -232,8 +232,48 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     const noted = adding(copy.document, { ...newPiece(3, 3), notes: "CANARYNEW for the band" });
     const first = composeSave(copy, noted);
     const { revision, digest } = saved(await bench.send(plan.id, first, headers));
-    const next = composeSave({ ...copy, revision, digest }, adding(noted, newPiece(4, 3)));
-    await refusedWith(plan, 400, "DIGEST_MISMATCH", () => bench.send(plan.id, { ...next, saveId: first.saveId }, headers));
+    for (const document of [adding(noted, newPiece(4, 3)), noted]) {
+      const next = composeSave({ ...copy, revision, digest }, document);
+      await refusedWith(plan, 400, "DIGEST_MISMATCH", () => bench.send(plan.id, { ...next, saveId: first.saveId }, headers));
+    }
+  }));
+
+  it("a random id already taken by a save of another document is not that save again", async () => bench.whileOpen(async () => {
+    const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), LINK, { preview: true });
+    const piece = { ...newPiece(3, 3), notes: "CANARYNEW for the band" };
+    const first = composeSave(copy, adding(copy.document, piece));
+    const answer = saved(await bench.send(plan.id, first, headers));
+    // Another document from the same version: the piece stands somewhere else, or its note is worded otherwise.
+    for (const other of [{ ...piece, positionX: 4 }, { ...piece, notes: `${piece.notes}, by the door` }]) {
+      await refusedWith(plan, 400, "DIGEST_MISMATCH", () => bench.send(plan.id, { ...composeSave(copy, adding(copy.document, other)), saveId: first.saveId }, headers));
+    }
+    // The very save is still answered as saved, to whoever sends it: here somebody who may read the notes by now.
+    expect(saved(await bench.send(plan.id, first, headers))).toEqual({ ...answer, replayed: true });
+    expect(saved(await bench.send(plan.id, first, as(MAKER, plan)))).toMatchObject({ revision: 2, replayed: true });
+    expect(notesIn((await bench.open(plan.id, as(MAKER, plan))).document)[piece.id]).toBe(piece.notes);
+  }));
+
+  it("a save stored with the notes kept is not the save that clears them, though both have one id", async () => bench.whileOpen(async () => {
+    const description = storedPlan("stack-of-ten");
+    const { plan, headers, copy } = await opened(description, MAKER, { preview: true });
+    const link = as(LINK, plan);
+    // Somebody by the link who says that nothing was withheld from their copy. No page does.
+    const unsaid = composeSave({ ...copyOf(await bench.open(plan.id, link)), withheld: [] });
+    const clearing = composeSave(copy, bareOf(copy.document));
+    expect(unsaid.saveId).toBe(clearing.saveId);
+    const first = saved(await bench.send(plan.id, unsaid, link));
+    expect(saved(await bench.send(plan.id, unsaid, link))).toEqual({ ...first, replayed: true });
+
+    // The maker is not told that their notes went when they did not, and nobody can say whose that save was.
+    const conflict = async (save: ComposedSave) => RevisionConflictDetailsSchema.parse((await refusedWith(plan, 409, "REVISION_CONFLICT", () => bench.send(plan.id, save, headers))).details);
+    expect(await conflict(clearing)).toMatchObject({ expectedRevision: 1, currentRevision: 2 });
+    expect((await conflict(composeSave(copy, nudged(copy.document), { previousSaveIds: [clearing.saveId] }))).previousSaveLanded).toEqual({ state: "cannot-say" });
+    const now = await bench.open(plan.id, headers);
+    expect(notesIn(now.document)).toEqual(Object.fromEntries(description.notes));
+
+    // Made from the version that stands, the same change is stored.
+    saved(await bench.send(plan.id, composeSave(copyOf(now), bareOf(asSent(now.document))), headers));
+    expect(notesIn((await bench.open(plan.id, headers)).document)).toEqual({});
   }));
 
   // --- A conflict ----------------------------------------------------------
@@ -402,6 +442,16 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     expect(await all(plan.id)).not.toBe(before);
     // The maker is shown the notes, and is told.
     expect(saved(await bench.send(plan.id, composeSave(whole, nudged(whole.document)), as(MAKER, plan)))).toMatchObject({ revision: 2, replayed: true });
+  }));
+
+  it("nor can they try a note that somebody else by the link has written, who said that nothing was withheld", async () => bench.whileOpen(async () => {
+    const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), LINK, { preview: true });
+    const piece = newPiece(3, 3);
+    const saying = (notes: string): ComposedSave => composeSave({ ...copy, withheld: [] }, adding(copy.document, { ...piece, notes }));
+    expect(saved(await bench.send(plan.id, saying("CANARYNEW for the band"), headers)).revision).toBe(2);
+    const [right, wrong] = [refusal(await bench.send(plan.id, saying("CANARYNEW for the band"), headers)), refusal(await bench.send(plan.id, saying("a wrong guess at it"), headers))];
+    expect(right).toMatchObject({ status: 409, code: "REVISION_CONFLICT", details: { previousSaveLanded: { state: "cannot-say" } } });
+    expect(right).toEqual(wrong);
   }));
 
   it("a copy read before words were removed is told that, and not that a colleague changed the plan", async () => bench.whileOpen(async () => {

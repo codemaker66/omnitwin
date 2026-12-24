@@ -15,7 +15,8 @@ import { storedPlan } from "./helpers/stored-plans.js";
 // ---------------------------------------------------------------------------
 // A save of a plan kept as one document that fails halfway, on the migrated
 // database (T-926): the connection ends before one of its statements, the
-// answer to its last one is lost, or the database refuses one of its writes.
+// answer to its last one is lost, or the database refuses one of its writes or
+// passes it over.
 //
 // What stands afterwards is the plan as it was or the save whole, never a
 // part of it. The device was told nothing it can go by, so it sends the same
@@ -139,15 +140,16 @@ describe.skipIf(target === undefined)("a save that fails halfway, on the migrate
     expect(await verifyPlanProjections(bench.db as never)).toMatchObject({ mismatched: 0, unread: 0 });
   }));
 
-  it.each(Object.entries(TABLES))("a write the database refuses in %s leaves nothing of the save behind, and no word of it in the log", async (table, column) => bench.whileOpen(async () => {
+  /** A save while the database does one thing to every row of the plan that is written in one table: it fails, nothing of it stands, and sent again it is stored. */
+  async function whileTheDatabase(does: string, events: string, table: keyof typeof TABLES): Promise<void> {
     const { plan, headers, save, before } = await aSave();
-    const name = `test_only_refuses_${randomUUID().replaceAll("-", "")}`;
-    await bench.pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'TEST ONLY refused'; END $$`);
+    const name = `test_only_${randomUUID().replaceAll("-", "")}`;
+    await bench.pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${does}; END $$`);
     try {
-      await bench.pool.query(`CREATE TRIGGER ${name} BEFORE INSERT OR UPDATE ON ${table} FOR EACH ROW WHEN (NEW.${column} = '${plan.id}') EXECUTE FUNCTION ${name}()`);
+      await bench.pool.query(`CREATE TRIGGER ${name} BEFORE ${events} ON ${table} FOR EACH ROW WHEN (NEW.${TABLES[table]} = '${plan.id}') EXECUTE FUNCTION ${name}()`);
       const from = said.length;
       const answer = await bench.send(plan.id, save, headers, failing);
-      expect(answer.statusCode).toBe(500);
+      expect(answer.statusCode, answer.body).toBe(500);
       expect(await everythingStoredOf(bench.pool, plan.id)).toBe(before);
       const words = said.slice(from).join("\n");
       expect(words).toContain("request errored");
@@ -156,5 +158,39 @@ describe.skipIf(target === undefined)("a save that fails halfway, on the migrate
       await bench.pool.query(`DROP FUNCTION ${name}() CASCADE`);
     }
     expect(await settled(plan, headers, save, table)).toMatchObject({ replayed: false });
+  }
+
+  it.each(Object.keys(TABLES) as (keyof typeof TABLES)[])("a write the database refuses in %s leaves nothing of the save behind, and no word of it in the log", async (table) => bench.whileOpen(async () => {
+    await whileTheDatabase("RAISE EXCEPTION 'TEST ONLY refused'", "INSERT OR UPDATE", table);
+  }));
+
+  // A trigger that answers with no row passes the write over, and the statement ends without an error. A new piece's row
+  // that is passed over is told as an id that is taken, which is no "saved" either; so the pieces are met as they change.
+  it.each([
+    ["configurations", "UPDATE"], ["plan_documents", "UPDATE"], ["plan_document_saves", "INSERT"], ["placed_objects", "UPDATE"], ["configuration_layout_revisions", "INSERT"],
+  ] as const)("a write the database passes over in %s with no error is not answered as saved", async (table, event) => bench.whileOpen(async () => {
+    await whileTheDatabase("RETURN NULL", event, table);
+  }));
+
+  it("a conflict that cannot read who changed a public preview does not name it in the line that says so", async () => bench.whileOpen(async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { preview: true });
+    const headers = bench.them.headersFor(PLAN_ASKERS["a link"], plan);
+    const copy = copyOf(await bench.open(plan.id, headers));
+    const stale = composeSave({ ...copy, revision: 9 }, nudged(copy.document));
+    const from = said.length;
+    // The connection ended before each statement in turn, so before that reading too.
+    for (let at = 1, met = "?"; met !== ""; at += 1) {
+      met = "";
+      bench.nextMinute();
+      watched.follow({ at, before: async (text, serverProcess) => {
+        met = text;
+        await bench.pool.query("SELECT pg_terminate_backend($1, 5000)", [serverProcess]);
+      } });
+      await bench.send(plan.id, stale, headers, failing);
+      watched.follow(null);
+    }
+    const about = said.slice(from).filter((line) => line.includes("could not read who made the newer revision"));
+    expect(about.length).toBeGreaterThan(0);
+    expect(about.join("\n")).not.toContain(plan.id);
   }));
 });

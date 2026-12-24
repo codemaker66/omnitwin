@@ -22,10 +22,11 @@ import { checkListValues, migrationText, sqlWithoutComments, tagEndingWith } fro
 // plan-rows-guard-postgres.test.ts. The migration is found through the
 // journal by the stable half of its tag, so a renumber does not touch it.
 //
-// The second release's migration lets a plan be a document plan and makes the
-// table of the two switches. The earlier version of the API goes on serving
-// beside it for some minutes, so it is held to what that version can live
-// with: one check widened, one table made with everything closed.
+// The second release's migration lets a plan be a document plan, gives the
+// record of a save one more column and makes the table of the two switches. The
+// earlier version of the API goes on serving beside it for some minutes, so it
+// is held to what that version can live with: one check widened, one column
+// that may be empty, one table made with everything closed.
 // ---------------------------------------------------------------------------
 
 const MIGRATION = "_plan_documents";
@@ -132,6 +133,15 @@ function migratedTable(all: readonly string[], table: string): TableShape {
   // Nothing in the list was passed over: every constraint line is one of the three kinds.
   expect(shape.primaryKeys.length + shape.uniques.length + shape.checks.length, `${table}'s constraints`).toBe(constraints.length);
   return shape;
+}
+
+/** The columns a migration adds to a table that was there before it, in its one ALTER of that table. */
+function addedColumns(all: readonly string[], table: string): ColumnShape[] {
+  const alter = only(all.filter((statement) => statement.startsWith(`ALTER TABLE "${table}"`)), `one ALTER of ${table}`);
+  return alterClauses(alter, table).map((clause) => {
+    expect(clause).toMatch(/^ADD COLUMN "/u);
+    return columnOf(clause.slice("ADD COLUMN ".length));
+  });
 }
 
 /** A check's text as the schema declares it, with the table's own name taken off its columns. */
@@ -328,7 +338,9 @@ describe("migration plan_documents", () => {
     expect(all.filter((statement) => statement.startsWith("CREATE TABLE")).map((statement) => /^CREATE TABLE "(\w+)"/u.exec(statement)?.[1]))
       .toEqual([planDocuments, planDocumentSaves].map((table) => getTableName(table)));
     expect(migratedTable(all, "plan_documents")).toEqual(declaredTable(planDocuments));
-    expect(migratedTable(all, "plan_document_saves")).toEqual(declaredTable(planDocumentSaves));
+    // The record of a save has its last column from the second release's migration.
+    const saves = migratedTable(all, "plan_document_saves");
+    expect({ ...saves, columns: [...saves.columns, ...addedColumns(await statements(SECOND_MIGRATION), "plan_document_saves")] }).toEqual(declaredTable(planDocumentSaves));
     expect(all.filter((statement) => /^CREATE (?:UNIQUE )?INDEX\b/u.test(statement))).toHaveLength(
       [planDocuments, planDocumentSaves].reduce((count, table) => count + getTableConfig(table).indexes.length, 0));
     expect(all.join("\n")).not.toMatch(/\bON UPDATE\b/iu);
@@ -512,18 +524,20 @@ describe("migration plan_documents", () => {
 });
 
 describe("migration plan_format_two", () => {
-  it("widens the format's check in place, makes the switches' one row, closed, and does nothing else", async () => {
+  it("widens the format's check in place, adds one column that may be empty, makes the switches' one row, closed, and does nothing else", async () => {
     const all = await statements(SECOND_MIGRATION);
     // Every statement, in order: there is no other.
     expect(all.map((statement) => oneLine(statement).slice(0, 60).replace(/ [("].*$/u, ""))).toEqual([
-      "SET LOCAL lock_timeout = '5s'", "ALTER TABLE", "CREATE TABLE", "INSERT INTO", "SET LOCAL lock_timeout TO DEFAULT",
+      "SET LOCAL lock_timeout = '5s'", "ALTER TABLE", "ALTER TABLE", "CREATE TABLE", "INSERT INTO", "SET LOCAL lock_timeout TO DEFAULT",
     ]);
     expect(alterClauses(all[1] ?? "", "configurations"))
       .toEqual([`DROP CONSTRAINT "${FORMAT_CHECK}"`, `ADD CONSTRAINT "${FORMAT_CHECK}" CHECK ("plan_format" IN (1, 2))`]);
+    // Neither required nor filled in, so what writes or deletes a record without knowing of it goes on as before, and no row is rewritten.
+    expect(alterClauses(all[2] ?? "", "plan_document_saves")).toEqual(['ADD COLUMN "stands_for" uuid']);
     // The row says so itself, so a changed default cannot open it.
-    expect(oneLine(all[3] ?? "")).toBe(`INSERT INTO "plan_save_switches" ("id", "save_route", "adoption") VALUES (true, 'closed', 'closed')`);
+    expect(oneLine(all[4] ?? "")).toBe(`INSERT INTO "plan_save_switches" ("id", "save_route", "adoption") VALUES (true, 'closed', 'closed')`);
     // Nothing that the version still serving beside it reads or writes is changed, and no plan is touched.
-    expect(all.join("\n")).not.toMatch(/\b(?:DELETE\s+FROM|TRUNCATE|RENAME|ALTER\s+COLUMN|ADD\s+COLUMN|OR\s+REPLACE|EXISTS|REFERENCES|TRIGGER|FUNCTION)\b|\bUPDATE\b/iu);
+    expect(all.join("\n")).not.toMatch(/\b(?:DELETE\s+FROM|TRUNCATE|RENAME|ALTER\s+COLUMN|OR\s+REPLACE|EXISTS|REFERENCES|TRIGGER|FUNCTION)\b|\bUPDATE\b/iu);
     expect(all.join("\n").match(/\bDROP\b/giu) ?? []).toHaveLength(1);
     expect(all.join("\n")).not.toContain("placed_objects");
   });

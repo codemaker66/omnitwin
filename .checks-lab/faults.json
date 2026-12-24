@@ -18,8 +18,8 @@
   "edits": [
    {
     "file": "packages/api/src/services/plan-document-write.ts",
-    "from": "  if (record !== undefined && !(record.notesInId && withheldFor(reader).includes(\"notes\"))) {",
-    "to": "  if (record !== undefined && plan.revision < 0) {"
+    "from": "  if (isThatSave && !(record.notesInId && withheldFor(reader).includes(\"notes\"))) {",
+    "to": "  if (isThatSave && plan.revision < 0) {"
    },
    {
     "file": "packages/api/src/services/plan-document-write.ts",
@@ -33,8 +33,8 @@
    },
    {
     "file": "packages/api/src/services/plan-document-write.ts",
-    "from": "    savedAt,\n  });\n  const kept",
-    "to": "    savedAt,\n  }).onConflictDoNothing();\n  const kept"
+    "from": "  }).returning({ id: planDocumentSaves.saveId }), 1);",
+    "to": "  }).onConflictDoNothing().returning({ id: planDocumentSaves.saveId }), plan.revision === request.expectedRevision ? 1 : 0);"
    }
   ]
  },
@@ -74,8 +74,8 @@
  },
  "the-save-id-is-not-looked-up-under-the-lock": {
   "file": "packages/api/src/services/plan-document-write.ts",
-  "from": "  if (record !== undefined && !(record.notesInId",
-  "to": "  if (!options.hold && record !== undefined && !(record.notesInId"
+  "from": "  const isThatSave = record !== undefined && record.standsFor",
+  "to": "  const isThatSave = !options.hold && record !== undefined && record.standsFor"
  },
  "the-class-is-not-judged-again-under-the-lock": {
   "file": "packages/api/src/services/plan-document-write.ts",
@@ -154,8 +154,8 @@
  },
  "the-replay-ignores-who-asks": {
   "file": "packages/api/src/services/plan-document-write.ts",
-  "from": "  if (record !== undefined && !(record.notesInId && withheldFor(reader).includes(\"notes\"))) {",
-  "to": "  if (record !== undefined) {"
+  "from": "  if (isThatSave && !(record.notesInId && withheldFor(reader).includes(\"notes\"))) {",
+  "to": "  if (isThatSave) {"
  },
  "a-guessed-id-is-told-of": {
   "file": "packages/api/src/services/plan-document-write.ts",
@@ -167,10 +167,30 @@
   "from": "entry !== undefined && entry.source !== \"plan_document\" ? \"none\" : \"cannot-say\"",
   "to": "entry === undefined || entry.source !== \"\" ? \"none\" : \"cannot-say\""
  },
+ "a-random-id-answers-for-another-save": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "record !== undefined && record.standsFor === savedAs(save);",
+  "to": "record !== undefined && (planSaveIdKind(save.saveId) === \"random\" || record.standsFor === savedAs(save));"
+ },
  "a-random-id-answers-for-another-revision": {
   "file": "packages/api/src/services/plan-document-write.ts",
-  "from": "    if (record.revision !== request.expectedRevision + 1) return refused(",
-  "to": "    if (record.revision < 0) return refused("
+  "from": "function savedAs({ planId, reader, request }: Admitted): string {\n  return planSaveId({ planId, expectedRevision: request.expectedRevision, digest: request.digest,",
+  "to": "function savedAs({ planId, reader, request, saveId }: Admitted): string {\n  return planSaveId({ planId, expectedRevision: planSaveIdKind(saveId) === \"random\" ? 0 : request.expectedRevision, digest: request.digest,"
+ },
+ "a-random-id-answers-for-another-document": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "function savedAs({ planId, reader, request }: Admitted): string {\n  return planSaveId({ planId, expectedRevision: request.expectedRevision, digest: request.digest,",
+  "to": "function savedAs({ planId, reader, request, saveId }: Admitted): string {\n  return planSaveId({ planId, expectedRevision: request.expectedRevision, digest: planSaveIdKind(saveId) === \"random\" ? \"\" : request.digest,"
+ },
+ "what-was-withheld-is-taken-on-the-requests-word": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "withheld: [...request.withheld, ...withheldFor(reader)] });",
+  "to": "withheld: reader === null ? withheldFor(reader) : request.withheld });"
+ },
+ "an-id-two-people-may-have-sent-has-landed": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    if (planSaveIdKind(record.saveId) === \"worked-out\" && record.standsFor !== record.saveId) return { state: \"cannot-say\" };\n",
+  "to": ""
  },
  "the-conflict-names-the-colleague-to-a-client": {
   "file": "packages/api/src/services/plan-document-write.ts",
@@ -184,13 +204,18 @@
  },
  "the-save-record-is-not-written": {
   "file": "packages/api/src/services/plan-document-write.ts",
-  "from": "  await tx.insert(planDocumentSaves).values({",
-  "to": "  if (revision < 0) await tx.insert(planDocumentSaves).values({"
+  "from": "  allWritten(\"records\", await",
+  "to": "  if (revision < 0) allWritten(\"records\", await"
+ },
+ "the-record-does-not-say-what-was-stored": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    standsFor: savedAs(save),\n",
+  "to": ""
  },
  "the-history-entry-is-not-written": {
   "file": "packages/api/src/services/plan-document-write.ts",
-  "from": "  await tx.insert(configurationLayoutRevisions).values({",
-  "to": "  if (revision < 0) await tx.insert(configurationLayoutRevisions).values({"
+  "from": "  allWritten(\"history entries\", await",
+  "to": "  if (revision < 0) allWritten(\"history entries\", await"
  },
  "the-history-says-nothing-of-the-notes": {
   "file": "packages/api/src/services/plan-document-write.ts",
@@ -269,8 +294,18 @@
  },
  "the-save-is-two-transactions": {
   "file": "packages/api/src/services/plan-document-write.ts",
-  "from": "  await tx.insert(configurationLayoutRevisions).values({",
-  "to": "  await tx.execute(sql`commit`);\n  await tx.execute(sql`begin`);\n  await tx.insert(configurationLayoutRevisions).values({"
+  "from": "  allWritten(\"history entries\", await",
+  "to": "  await tx.execute(sql`commit`);\n  await tx.execute(sql`begin`);\n  allWritten(\"history entries\", await"
+ },
+ "a-row-passed-over-is-not-noticed": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (written.length !== due) throw",
+  "to": "  if (written.length > due) throw"
+ },
+ "a-conflict-names-a-preview-in-the-log": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "    publicPreview: plan.isPublicPreview,\n",
+  "to": ""
  },
  "the-switches-start-open": {
   "file": "packages/api/drizzle/0122_plan_format_two.sql",

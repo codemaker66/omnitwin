@@ -38,6 +38,8 @@ export const planDocuments = pgTable("plan_documents", {
  * 4.4): a save sent again after a lost answer finds its record and is
  * answered with that save's revision. One accepted save for each revision.
  * Records older than thirty days are deleted nightly, found by `saved_at`.
+ * `stands_for` came with migration plan_format_two, before any save could be
+ * stored.
  */
 export const planDocumentSaves = pgTable("plan_document_saves", {
   configurationId: uuid("configuration_id").notNull().references(() => configurations.id, { onDelete: "cascade" }),
@@ -46,6 +48,11 @@ export const planDocumentSaves = pgTable("plan_document_saves", {
   /** Whether the save id was worked out from a document that held notes (contract 4.3, step 4). */
   notesInId: boolean("notes_in_id").notNull(),
   savedAt: timestamp("saved_at", { withTimezone: true }).defaultNow().notNull(),
+  /**
+   * What was stored under the save's id, as an id worked out from it (services/plan-document-write.ts, savedAs): an id
+   * alone does not always say. Never answered and never logged, because a note may be among what it is worked out from.
+   */
+  standsFor: uuid("stands_for"),
 }, (table) => [
   primaryKey({ name: "plan_document_saves_pkey", columns: [table.configurationId, table.saveId] }),
   unique("plan_document_saves_revision_unique").on(table.configurationId, table.revision),

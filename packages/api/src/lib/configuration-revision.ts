@@ -67,7 +67,9 @@ export function revisionConflictBody(
  * and is named only in their own revision (`callerUserId`, so a client can be
  * told "You changed this layout in another tab"): a customer is never told
  * who on the venue's side edited, and an anonymous guest (null) never anyone.
- * A failed read costs the conflict its explanation, never the 409 itself.
+ * A failed read costs the conflict its explanation, never the 409 itself. It is
+ * logged with the layout's id, unless the caller says that the layout is a
+ * public preview, whose id opens it.
  */
 export async function loadRevisionChange(
   db: Pick<Database, "select">,
@@ -78,6 +80,8 @@ export async function loadRevisionChange(
     /** The signed-in caller; null for an anonymous guest. */
     readonly callerUserId: string | null;
     readonly log: FastifyBaseLogger;
+    /** The layout is a public preview: its id stays out of the log. */
+    readonly publicPreview?: boolean;
   },
 ): Promise<RevisionChange> {
   try {
@@ -101,7 +105,7 @@ export async function loadRevisionChange(
     const name = row.name === null || row.name.trim() === "" ? null : row.name;
     return { changedBy: { userId: row.actorUserId, name }, changedAt };
   } catch (err) {
-    options.log.warn({ err, configurationId, revision }, "revision conflict: could not read who made the newer revision");
+    options.log.warn({ err, ...(options.publicPreview === true ? {} : { configurationId }), revision }, "revision conflict: could not read who made the newer revision");
     return UNKNOWN_REVISION_CHANGE;
   }
 }

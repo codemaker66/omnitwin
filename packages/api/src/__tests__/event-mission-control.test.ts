@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
-import { getTableColumns, getTableName } from "drizzle-orm";
+import { DrizzleQueryError, getTableColumns, getTableName } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Database } from "../db/client.js";
 import {
@@ -242,6 +242,48 @@ describe("event mission route boundaries", () => {
       expect(write.statusCode).toBe(404);
       expect(read.json()).toMatchObject({ code: "NOT_FOUND" });
       expect(write.json()).toMatchObject({ code: "NOT_FOUND" });
+    } finally {
+      await isolated.close();
+    }
+  });
+
+  it.each([
+    { sqlState: "23505", why: "it met another write", status: 409 },
+    { sqlState: "40P01", why: "of anything else", status: 500 },
+  ])("answers $status when the database refuses a command because $why", async ({ sqlState, status }) => {
+    const eventRow = {
+      id: EVENT_ID,
+      venueId: "00000000-0000-4000-8000-000000020005",
+      createdBy: "00000000-0000-4000-8000-000000020004",
+      deletedAt: null,
+    };
+    const missionRow = { id: MISSION_ID, eventId: EVENT_ID, venueId: eventRow.venueId };
+    const refusingDb = createDb("postgresql://mock:mock@localhost/mock");
+    Object.defineProperty(refusingDb, "select", { value: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: () => ({ limit: () => Promise.resolve([{ mission: missionRow, event: eventRow }]) }),
+          }),
+          // No event is recorded under this command's key yet.
+          where: () => ({ limit: () => Promise.resolve([]) }),
+        }),
+      }) });
+    Object.defineProperty(refusingDb, "transaction", { value: () => Promise.reject(new DrizzleQueryError(
+      "update event_missions", [], Object.assign(new Error("PostgreSQL refused the write"), { code: sqlState }),
+    )) });
+    const isolated = Fastify();
+    await isolated.register(eventMissionRoutes, { db: refusingDb, prefix: "/event-missions" });
+    await isolated.ready();
+    try {
+      const write = await isolated.inject({
+        method: "PATCH",
+        url: `/event-missions/${MISSION_ID}`,
+        headers: { authorization: `Bearer ${staffToken()}` },
+        payload: { status: "completed", idempotencyKey: "mission-operation-refused" },
+      });
+      // The page reads the conflict as "somebody has done this already", so no other failure may say it.
+      expect(write.statusCode).toBe(status);
+      expect(write.json<{ code?: string }>().code === "MISSION_CONFLICT").toBe(status === 409);
     } finally {
       await isolated.close();
     }
