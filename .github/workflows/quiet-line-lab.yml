@@ -1,4 +1,4 @@
-# Measuring only, never merged: what real browsers do when a line goes dead, and what a page can do about it (T-1059).
+# Measuring only, never merged: what Safari does with a page that looks after its own quiet line (T-1059).
 name: Quiet line lab
 
 on:
@@ -22,15 +22,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: ubuntu-24.04, where: chrome }
-          - { image: ubuntu-24.04, where: chrome-nc }
+          - { image: macos-26, where: mac }
+          - { image: macos-26, where: iphone }
     steps:
       - uses: actions/checkout@v5
         with:
           sparse-checkout: .checks-lab
           persist-credentials: false
       - name: Measure
-        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 65 100
+        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 95 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
