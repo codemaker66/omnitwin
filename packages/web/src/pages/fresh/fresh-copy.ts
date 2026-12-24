@@ -56,15 +56,6 @@ export const FRESH_TOUR_GROUND_ALT =
 export const FRESH_TWIN_BASE = "/venues/trades-hall/twin";
 export const FRESH_DOSSIER_TWIN_CTA = "See this room in the panorama tour";
 
-/** Section kickers — the page's running heads: small letterspaced marks
- *  above each heading. Written sentence case; CSS sets them uppercase. */
-export const FRESH_KICKER_ROOMS = "The house";
-export const FRESH_KICKER_WALK = "The capture";
-export const FRESH_KICKER_RATES = "The rates";
-export const FRESH_KICKER_ENQUIRE = "The first word";
-export const FRESH_KICKER_HERITAGE = "The story";
-export const FRESH_KICKER_CONTACT = "The people";
-
 // The rooms with published capacities, not every room in the house (the front
 // door shows eight): the title names no count it cannot stand behind.
 export const FRESH_ROOMS_TITLE = "Rooms of one house";
@@ -326,12 +317,6 @@ export function allFreshCopy(): readonly string[] {
     FRESH_TOUR_CTA,
     FRESH_TOUR_GROUND_ALT,
     FRESH_DOSSIER_TWIN_CTA,
-    FRESH_KICKER_ROOMS,
-    FRESH_KICKER_WALK,
-    FRESH_KICKER_RATES,
-    FRESH_KICKER_ENQUIRE,
-    FRESH_KICKER_HERITAGE,
-    FRESH_KICKER_CONTACT,
     FRESH_ROOMS_TITLE,
     FRESH_ROOMS_LEDE,
     FRESH_HERO_ALT,

@@ -375,13 +375,6 @@
   font-size: 17.5px;
   color: var(--fr-ink-2);
 }
-.fr-hero-caps {
-  margin: 0 0 1.6em;
-}
-.fr-hero-caps b {
-  color: var(--fr-ink);
-  font-weight: 600;
-}
 .fr-hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -488,26 +481,6 @@
 }
 .fr-arch.is-flipped {
   transform: scaleX(-1);
-}
-/* The running heads: a small letterspaced mark with a short ochre rule —
-   the page keeping its own index. */
-.fr-kicker {
-  margin: 0 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--fr-ui);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--fr-ink-2);
-}
-.fr-kicker::before {
-  content: "";
-  width: 22px;
-  height: 1px;
-  background: var(--fr-ochre);
 }
 
 .fr-rooms h2,
@@ -1472,19 +1445,6 @@
 }
 .fr-enq-field input[aria-invalid="true"] {
   border-bottom-color: var(--fr-alert);
-}
-/* The mailto is no longer the primary action — it is the fallback, and it
-   should read as one without becoming hard to find. */
-.fr-enq-quiet {
-  font-family: var(--fr-ui);
-  font-size: 14px;
-  color: var(--fr-ink-2);
-  text-decoration: underline;
-  text-decoration-color: var(--fr-rule);
-  text-underline-offset: 4px;
-}
-.fr-enq-quiet:hover {
-  color: var(--fr-ink);
 }
 .fr-enq-sent {
   display: grid;
