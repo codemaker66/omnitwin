@@ -1,0 +1,6 @@
+src/__tests__/client-file-postgres.test.ts
+src/__tests__/event-spine-proposal-writers-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/proposal-next-version-postgres.test.ts
+src/__tests__/proposal-permissions-postgres.test.ts
+src/__tests__/people-erasure-spine-links-postgres.test.ts

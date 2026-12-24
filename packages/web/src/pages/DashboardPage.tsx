@@ -235,6 +235,9 @@ export function DashboardPage(): React.ReactElement {
     () => opportunityIdFromSearchValue(searchParams.get("proposal")),
     [searchParams],
   );
+  // The accepted proposals with no whole deposit on record:
+  // /dashboard?view=proposals&deposit=to_come.
+  const depositsAsked = searchParams.get("deposit") === "to_come";
   // The enquiry the team's email about it opens, behind their sign-in:
   // /dashboard?view=enquiries&enquiry=:id (the API's enquiryDeskUrl). The
   // enquiry carries the layout a guest sent with it.
@@ -280,7 +283,7 @@ export function DashboardPage(): React.ReactElement {
     nextParams.set("view", newView);
     if (newView !== "pipeline") nextParams.delete("opportunity");
     if (newView !== "reviews") { nextParams.delete("review"); nextParams.delete("config"); }
-    if (newView !== "proposals") nextParams.delete("proposal");
+    if (newView !== "proposals") { nextParams.delete("proposal"); nextParams.delete("deposit"); }
     if (newView !== "search") { nextParams.delete("q"); nextParams.delete("client"); }
     nextParams.delete("enquiry");
     setSearchParams(nextParams);
@@ -291,7 +294,7 @@ export function DashboardPage(): React.ReactElement {
     setView(target);
     setEnquiryReturnContext(null);
     const nextParams = new URLSearchParams(searchParams);
-    for (const stale of ["opportunity", "proposal", "q", "client", "enquiry"]) nextParams.delete(stale);
+    for (const stale of ["opportunity", "proposal", "deposit", "q", "client", "enquiry"]) nextParams.delete(stale);
     nextParams.set("view", target);
     nextParams.set(param, id);
     setSearchParams(nextParams);
@@ -309,6 +312,16 @@ export function DashboardPage(): React.ReactElement {
       const nextParams = new URLSearchParams(previous);
       if (proposalId === null) nextParams.delete("proposal");
       else nextParams.set("proposal", proposalId);
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const handleDepositsShown = useCallback((shown: boolean): void => {
+    setSearchParams((previous) => {
+      if ((previous.get("deposit") === "to_come") === shown) return previous;
+      const nextParams = new URLSearchParams(previous);
+      if (shown) nextParams.set("deposit", "to_come");
+      else nextParams.delete("deposit");
       return nextParams;
     }, { replace: true });
   }, [setSearchParams]);
@@ -434,7 +447,10 @@ export function DashboardPage(): React.ReactElement {
       case "analytics":
         return <ExecutiveAnalyticsView />;
       case "proposals":
-        return <ProposalsDesk proposalId={requestedProposalId} onProposalShown={handleProposalShown} onOpenDeal={handleOpenOpportunity} />;
+        return (
+          <ProposalsDesk proposalId={requestedProposalId} onProposalShown={handleProposalShown} onOpenDeal={handleOpenOpportunity}
+            depositsAsked={depositsAsked} onDepositsShown={handleDepositsShown} />
+        );
       case "pricing":
         return <PricingDesk />;
       case "search":

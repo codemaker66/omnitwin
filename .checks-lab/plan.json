@@ -1,0 +1,110 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts src/__tests__/EventArchitectPage.test.tsx src/__tests__/ProposalPage.test.tsx src/api/crm.ts src/api/payments.ts src/api/proposals.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/clients/__tests__/client-file-format.test.ts src/components/dashboard/clients/client-file-format.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pipeline/pipeline-desk-format.ts src/components/dashboard/pricing/CompetitorPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/competitor-watch-format.test.ts src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/competitor-watch-format.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsStages.tsx src/components/dashboard/proposals/QuotePrice.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx src/components/dashboard/proposals/__tests__/deposit-format.test.ts src/components/dashboard/proposals/__tests__/payment-format.test.ts src/components/dashboard/proposals/__tests__/payment-press.test.ts src/components/dashboard/proposals/__tests__/price-list-format.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/quote-lines.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/deposit-format.ts src/components/dashboard/proposals/payment-format.ts src/components/dashboard/proposals/payment-press.ts src/components/dashboard/proposals/price-list-format.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/quote-lines.ts src/components/dashboard/proposals/template-format.ts src/components/event-architect/EventBriefReader.tsx src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/__tests__/ClientPayments.test.tsx src/hooks/use-figure-fault.ts src/lib/__tests__/money-input.test.ts src/lib/money-input.ts src/lib/payment-words.ts src/pages/DashboardPage.tsx src/pages/EventArchitectPage.tsx src/pages/ProposalPage.tsx src/pages/__tests__/DashboardPage.deposits-link.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-file-postgres.test.ts src/__tests__/competitor-watch-postgres.test.ts src/__tests__/crm-postgres.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/event-spine-proposal-writers-postgres.test.ts src/__tests__/hand-payments-postgres.test.ts src/__tests__/helpers/event-writer-tables.ts src/__tests__/money.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/payments-table-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/__tests__/price-calculator.test.ts src/__tests__/pricing-advice.test.ts src/__tests__/proposal-next-version-postgres.test.ts src/__tests__/proposals-desk-postgres.test.ts src/__tests__/stripe-webhook-postgres.test.ts src/db/schema.ts src/index.ts src/routes/deposits.ts src/routes/opportunities.ts src/routes/payments.ts src/routes/people.ts src/routes/proposals.ts src/routes/stripe-webhook.ts src/scripts/check-required-postgres-suites.ts src/services/accepted-due.ts src/services/client-file.ts src/services/competitor-watch-data.ts src/services/deposits.ts src/services/desk-deposits.ts src/services/money.ts src/services/payments/hand-payments.ts src/services/payments/recorded-payments.ts src/services/people-erasure-text.ts src/services/people-erasure.ts src/services/people-retention.ts src/services/pricing-advice.ts src/services/proposal-event.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine.test.ts src/__tests__/payments.test.ts src/__tests__/pricing-desk.test.ts src/__tests__/whole-minor.test.ts src/client-file.ts src/commercial-spine.ts src/index.ts src/payments.ts src/pricing-desk.ts src/proposal.ts src/whole-minor.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-pay-desk.spec.ts .checks-lab/look-pay-client.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-pay-desk.spec.ts e2e/look-pay-client.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-pay-desk.spec.ts packages/web/e2e/look-pay-client.spec.ts; exit $c"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-share-link.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

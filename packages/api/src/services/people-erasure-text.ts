@@ -78,6 +78,15 @@ export function isOnlyName(text: string | null, names: readonly string[]): boole
   return typed.length > 0 && names.some((name) => !isAddress(name) && name.toLowerCase() === typed);
 }
 
+/** Whether the text names them, in any case: a bank prints a payer's reference
+ *  in capitals ("JANE SMITH DEPOSIT"), and a client types it as they like.
+ *  For words that are taken out whole, where a name is never put back into a
+ *  sentence; the names are full ones, so "will call" is nobody's. */
+export function namesThem(text: string | null, names: readonly string[]): boolean {
+  if (text === null) return false;
+  return withoutNames(text, names) !== text || wholeWords(names.filter((name) => !isAddress(name)), "iu")?.test(text) === true;
+}
+
 /** LIKE patterns for a cheap SQL-side test before the exact one: does the
  *  text hold any of the names, anywhere? The caller lowers both sides in the
  *  database (`lower(column) like lower(pattern)`), so one case mapping applies

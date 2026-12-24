@@ -175,7 +175,9 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits on migrated PostgreSQL:
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await client.query(`DROP TABLE IF EXISTS "proposal_contract_signatures";
+        // A payment recorded by hand (0122) can name a deposit request, so its table goes first.
+        await client.query(`DROP TABLE IF EXISTS "payments";
+          DROP TABLE IF EXISTS "proposal_contract_signatures";
           DROP TABLE IF EXISTS "proposal_contract_versions";
           DROP TABLE IF EXISTS "deposit_payments";
           DROP TABLE IF EXISTS "proposal_deposit_requests";

@@ -201,6 +201,29 @@ describe("for someone who sets prices", () => {
     expect(await screen.findByText("Saved “Grand Hall — Evening”.")).toBeTruthy();
   });
 
+  it("says a comma used for pence under the price, once it has been typed, and what stands in the way at the foot", async () => {
+    await openDesk();
+    fireEvent.click(screen.getByRole("button", { name: /^Grand Hall — Evening, £2,800/u }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change this rate" }));
+    const form = await screen.findByRole("form", { name: "Grand Hall — Evening" });
+    const price = within(form).getByLabelText<HTMLInputElement>("Price, £");
+    // On the way to 2,900 it is not called wrong under the field.
+    fireEvent.change(price, { target: { value: "2,9" } });
+    expect(within(form).queryByRole("alert")).toBeNull();
+    fireEvent.change(price, { target: { value: "42,50" } });
+    fireEvent.blur(price);
+    const said = within(form).getByRole("alert");
+    expect(said.textContent).toBe("Enter the price in pounds, as 2,800 or 45.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    expect(price.getAttribute("aria-invalid")).toBe("true");
+    expect(price.getAttribute("aria-describedby")).toBe(said.id);
+    expect(within(form).getByText("Put the price right, above, to save this.")).toBeTruthy();
+    expect(within(form).getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+    fireEvent.change(price, { target: { value: "2,900" } });
+    expect(within(form).queryByRole("alert")).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Save change" }));
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2900 }); });
+  });
+
   it("keeps the form open with the reason when a save is refused", async () => {
     mocks.updatePricingRule.mockRejectedValueOnce(new Error("Prices are set by an administrator or a manager at the venue. Ask them to make this change."));
     await openDesk();

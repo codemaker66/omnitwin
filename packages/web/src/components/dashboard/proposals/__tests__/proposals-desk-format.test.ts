@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
-  takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
+  awaitsRecord, emptyFilterWords, filterQuery, rowDeposit, takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
 } from "../proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -76,6 +76,48 @@ describe("a row", () => {
     expect(rowDetails(row())).toEqual([]);
     expect(rowDetails(row({ clientName: "Elaine Crawford", eventType: "wedding", guestCount: 1, latestTotalMinor: 1_840_000, latestCurrency: "GBP" })))
       .toEqual(["Elaine Crawford", "Wedding", "1 guest", "£18,400"]);
+  });
+});
+
+describe("where an accepted proposal's deposit stands, on its row", () => {
+  const due = { state: "requested", amountMinor: 62_500, heldMinor: 0, currency: "GBP", toCome: true };
+  const none = { state: "not_asked", amountMinor: null, heldMinor: 0, currency: "GBP", toCome: true };
+
+  it("says what is due, what came of it, and what was never asked for as no more than that", () => {
+    expect(rowDeposit(due)).toBe("£625 deposit due");
+    expect(rowDeposit({ ...due, heldMinor: 20_000 })).toBe("£200 of £625 deposit received");
+    expect(rowDeposit({ ...due, state: "processing" })).toBe("£625 deposit on its way");
+    expect(rowDeposit({ ...due, state: "mismatch" })).toBe("deposit paid does not match");
+    expect(rowDeposit({ ...due, state: "paid", heldMinor: 62_500, toCome: false })).toBe("£625 deposit paid");
+    expect(rowDeposit({ ...due, state: "partially_refunded", toCome: false })).toBe("deposit paid, part given back");
+    expect(rowDeposit({ ...due, state: "refunded", toCome: false })).toBe("deposit given back");
+    expect(rowDeposit(none)).toBe("no payment on record");
+    expect(rowDeposit({ ...none, heldMinor: 50_050, toCome: false })).toBe("£500.50 received");
+  });
+
+  it("says nothing where the list does not, or in a word this page does not know", () => {
+    expect(rowDeposit(null)).toBeNull();
+    expect(rowDeposit({ ...due, state: "disputed" })).toBeNull();
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford" }))).toEqual(["Elaine Crawford"]);
+    expect(rowDetails(row({ status: "accepted", clientName: "Elaine Crawford", deposit: due }))).toEqual(["Elaine Crawford", "£625 deposit due"]);
+  });
+
+  it("opens the form only for a payment that can be written down now", () => {
+    expect(awaitsRecord({ deposit: due })).toBe(true);
+    expect(awaitsRecord({ deposit: none })).toBe(true);
+    // One on its way or not matching is the deposit panel's to settle first.
+    expect(awaitsRecord({ deposit: { ...due, state: "processing" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "mismatch" } })).toBe(false);
+    expect(awaitsRecord({ deposit: { ...due, state: "paid", toCome: false } })).toBe(false);
+    expect(awaitsRecord({})).toBe(false);
+  });
+
+  it("asks the list for those alone, and says so when there are none", () => {
+    expect(filterQuery("deposit_to_come")).toEqual({ deposit: "to_come" });
+    expect(filterQuery("accepted")).toEqual({ group: "accepted" });
+    expect(filterQuery("all")).toEqual({});
+    expect(emptyFilterWords("deposit_to_come").title).toBe("No deposit is missing");
+    expect(emptyFilterWords("closed").title).toBe("Nothing under Closed");
   });
 });
 
@@ -185,8 +227,6 @@ describe("the next version", () => {
   it("says where it starts and what the person has changed, and only that, until the check is back", () => {
     const failed = { status: "failed" } as const;
     const waiting = { status: "waiting" } as const;
-    expect(composerStartWords(null, [], failed, [])).toBe("The first version.");
-    expect(composerStartWords(null, [], waiting, [])).toBe("The first version.");
     expect(composerStartWords(2, [], waiting, [])).toBe("Starts from version 2.");
     expect(composerStartWords(2, ["the message", "the quote from £4,400 to £4,600"], waiting, []))
       .toBe("Starts from version 2. You have changed the message and the quote from £4,400 to £4,600.");
@@ -201,6 +241,17 @@ describe("the next version", () => {
   function next(overrides: Partial<ProposalNextVersion> = {}, now: Partial<ProposalFacts> = {}): ProposalNextVersion {
     return { basedOn: 2, layout: "same", facts: { saved: FACTS, now: { ...FACTS, ...now } }, basis: "a".repeat(64), ...overrides };
   }
+
+  it("says of a first version only how the event has moved since it was begun", () => {
+    const none = (now: Partial<ProposalFacts> = {}): ProposalNextVersion => ({ ...next({ basedOn: 0, layout: "added" }, now), facts: { saved: null, now: { ...FACTS, ...now } } });
+    expect(firstVersionWords(FACTS, { status: "waiting" })).toBe("The first version.");
+    expect(firstVersionWords(null, { status: "ready", next: none() })).toBe("The first version.");
+    // The drawing is new to it, as everything is: that is no change.
+    expect(firstVersionWords(FACTS, { status: "ready", next: none() })).toBe("The first version.");
+    expect(firstVersionWords(FACTS, { status: "ready", next: none({ guestCount: 180, eventDate: "2027-06-12" }) }))
+      .toBe("The first version. The event has changed since you began: the date from Saturday 5 June 2027 to Saturday 12 June 2027 and the guest count from 160 to 180. Check what you have written against it.");
+    expect(firstVersionWords(FACTS, { status: "failed" })).toBe("The first version. Whether the event's details have changed could not be checked.");
+  });
 
   it("says, once the check is back, what the version changes: the words first, then what it takes", () => {
     expect(composerStartWords(2, [], { status: "ready", next: next() }, [])).toBe("Starts from version 2. Nothing is changed from it yet.");

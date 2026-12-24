@@ -1,4 +1,4 @@
-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type DeskDeposit, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -13,7 +13,25 @@ import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js
 // as what happened rather than as status codes.
 // ---------------------------------------------------------------------------
 
-export type ProposalFilter = ProposalDeskGroup | "all";
+/** What the list shows: a group, every proposal, or the accepted ones with no
+ *  whole deposit on record: one asked for and still to come, or none asked for
+ *  here and no payment written down. */
+export type ProposalFilter = ProposalDeskGroup | "all" | "deposit_to_come";
+
+/** What a filter asks the API for. */
+export function filterQuery(filter: ProposalFilter): { readonly group?: ProposalDeskGroup; readonly deposit?: "to_come" } {
+  if (filter === "all") return {};
+  return filter === "deposit_to_come" ? { deposit: "to_come" } : { group: filter };
+}
+
+/** What the list says when a filter finds none. */
+export function emptyFilterWords(filter: ProposalFilter): { readonly title: string; readonly hint: string } {
+  if (filter === "all") return { title: "No proposals yet", hint: "A proposal is drafted from a deal in the pipeline, or with New proposal." };
+  if (filter === "deposit_to_come") {
+    return { title: "No deposit is missing", hint: "Each accepted proposal has had its deposit, or a payment, on record. Choose All to see every proposal." };
+  }
+  return { title: `Nothing under ${groupWords(filter)}`, hint: "Choose All to see every proposal." };
+}
 
 /** Each group's statuses, as the API groups them (GET /proposals/desk). */
 export const GROUP_STATUSES: Readonly<Record<ProposalDeskGroup, readonly string[]>> = {
@@ -91,7 +109,34 @@ export function rowDetails(row: DeskProposal): string[] {
     occasionLabel(row.eventType),
     row.guestCount === null ? null : `${row.guestCount.toLocaleString("en-GB")} ${row.guestCount === 1 ? "guest" : "guests"}`,
     row.latestTotalMinor === null ? null : money(row.latestTotalMinor, row.latestCurrency ?? "GBP"),
+    rowDeposit(row.deposit ?? null),
   ].filter((part): part is string => part !== null);
+}
+
+/** Where an accepted proposal's deposit stands, in a few words; null where the
+ *  list does not say, or says it in a way this page does not know. */
+export function rowDeposit(deposit: DeskDeposit | null): string | null {
+  if (deposit === null) return null;
+  const held = money(deposit.heldMinor, deposit.currency);
+  if (deposit.state === "not_asked") return deposit.heldMinor > 0 ? `${held} received` : "no payment on record";
+  if (deposit.amountMinor === null) return null;
+  const amount = money(deposit.amountMinor, deposit.currency);
+  switch (deposit.state) {
+    case "requested": return deposit.heldMinor > 0 ? `${held} of ${amount} deposit received` : `${amount} deposit due`;
+    case "processing": return `${amount} deposit on its way`;
+    case "mismatch": return "deposit paid does not match";
+    case "paid": return `${amount} deposit paid`;
+    case "partially_refunded": return "deposit paid, part given back";
+    case "refunded": return "deposit given back";
+    default: return null;
+  }
+}
+
+/** Whether a payment can be written down against it now: asked for or never
+ *  asked for, and none on its way that the page would have to wait for. */
+export function awaitsRecord(row: Pick<DeskProposal, "deposit">): boolean {
+  const deposit = row.deposit ?? null;
+  return deposit !== null && deposit.toCome && (deposit.state === "requested" || deposit.state === "not_asked");
 }
 
 /** Whether the client's link has been opened since the proposal was last
@@ -573,16 +618,24 @@ const FACT_NOUNS: readonly (readonly [string, string])[] = [
  *  facts, then the drawing. What the page does not show (no guests against
  *  none, an occasion of "other") is not said. */
 export function takenChanges(next: ProposalNextVersion): readonly string[] {
-  const saved = next.facts.saved ?? next.facts.now;
-  const was = documentFacts(saved);
-  const now = documentFacts(next.facts.now);
+  const changes = [...eventChanges(next.facts.saved ?? next.facts.now, next.facts.now)];
+  if (next.layout === "changed") changes.push("the layout drawing");
+  else if (next.layout === "added") changes.push("the layout drawing (now included)");
+  else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
+  return changes;
+}
+
+/** How the event's facts have moved between two readings, in those words. */
+function eventChanges(from: ProposalFacts, to: ProposalFacts): readonly string[] {
+  const was = documentFacts(from);
+  const now = documentFacts(to);
   const changes: string[] = [];
   for (const [label, noun] of FACT_NOUNS) {
     const before = was.find((fact) => fact.label === label)?.value ?? null;
     const after = now.find((fact) => fact.label === label)?.value ?? null;
     if (before === after) {
       // Another room of the same name: its photograph may not be the same.
-      if (label === "Room" && after !== null && saved.roomSlug !== next.facts.now.roomSlug) changes.push(`${noun} (another room named ${after})`);
+      if (label === "Room" && after !== null && from.roomSlug !== to.roomSlug) changes.push(`${noun} (another room named ${after})`);
     } else if (before !== null && after !== null) {
       changes.push(`${noun} from ${before} to ${after}`);
     } else if (after !== null) {
@@ -591,10 +644,18 @@ export function takenChanges(next: ProposalNextVersion): readonly string[] {
       changes.push(`${noun} (now left out)`);
     }
   }
-  if (next.layout === "changed") changes.push("the layout drawing");
-  else if (next.layout === "added") changes.push("the layout drawing (now included)");
-  else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
   return changes;
+}
+
+/** Where a first version starts: from nothing, so what is said is how the
+ *  event has moved since these words were begun (`begun`), which nothing
+ *  saved could show. A quote for 100 guests is not saved for 120 unseen. */
+export function firstVersionWords(begun: ProposalFacts | null, check: TakenCheck): string {
+  const start = "The first version.";
+  if (check.status === "failed") return `${start} Whether the event's details have changed could not be checked.`;
+  if (check.status !== "ready" || begun === null) return start;
+  const changes = eventChanges(begun, check.next.facts.now);
+  return changes.length === 0 ? start : `${start} The event has changed since you began: ${listWords(changes)}. Check what you have written against it.`;
 }
 
 /** What the version started from shows its client that a new one leaves
@@ -617,14 +678,13 @@ export function checkIsFor(check: TakenCheck, fromVersion: number | null): check
   return check.status === "ready" && fromVersion !== null && check.next.basedOn === fromVersion;
 }
 
-/** Where the composer starts, and what the version will change from it.
+/** Where the composer starts, once there is a version, and what the next will change from it.
  *  Until the check is back it speaks only of what is typed here, as the
  *  drawing and the event's facts are taken when the version is saved; once
  *  back, of those too, and of what the new version leaves out. A check for
  *  another version is not yet this one's; one that could not be made says
  *  so, rather than leave the rest unknown without a word. */
-export function composerStartWords(fromVersion: number | null, typed: readonly string[], check: TakenCheck, dropped: readonly string[]): string {
-  if (fromVersion === null) return "The first version.";
+export function composerStartWords(fromVersion: number, typed: readonly string[], check: TakenCheck, dropped: readonly string[]): string {
   const start = `Starts from version ${String(fromVersion)}.`;
   if (checkIsFor(check, fromVersion)) {
     const changes = [...typed, ...takenChanges(check.next), ...dropped];

@@ -57,7 +57,7 @@ const VERSION_PAYLOAD = {
 };
 
 const PROPOSAL_EVENT_FIXED = {
-  error: "This proposal has an agreement or a deposit request, so it stays with its event.",
+  error: "This proposal has an agreement, a deposit request or a payment on record, so it stays with its event.",
   code: "PROPOSAL_EVENT_FIXED",
 };
 

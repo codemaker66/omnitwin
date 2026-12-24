@@ -44,9 +44,14 @@ const attempt = (state: string, extra: Record<string, unknown> = {}) => ({
   amountRefundedMinor: 0, failureMessage: null, createdAt: "2026-10-27T11:00:00.000Z", paidAt: null, lastEventAt: null, ...extra,
 });
 
-async function serve(page: Page, deposit: unknown, onCheckout?: (body: unknown) => void): Promise<void> {
+async function serve(page: Page, deposit: unknown, onCheckout?: (body: unknown) => void, payments: readonly Record<string, unknown>[] = [], payable = true): Promise<void> {
   await page.route(`${API}/proposal-share/${TOKEN}`, (route) => { void route.fulfill({ json: { data: ACCEPTED } }); });
-  await page.route(`${API}/proposal-share/${TOKEN}/deposit`, (route) => { void route.fulfill({ json: { data: { mode: "test", request: deposit, payable: true } } }); });
+  await page.route(`${API}/proposal-share/${TOKEN}/deposit`, (route) => { void route.fulfill({ json: { data: { mode: "test", request: deposit, payable } } }); });
+  // What the venue wrote down itself: a bank transfer, cash, a cheque.
+  const received = payments.reduce((sum, payment) => sum + (payment["correctedOn"] === null ? Number(payment["amountMinor"]) : 0), 0);
+  await page.route(`${API}/proposal-share/${TOKEN}/payments`, (route) => {
+    void route.fulfill({ json: { data: { currency: "GBP", receivedMinor: received, givenBackMinor: 0, payments } } });
+  });
   // No contract prepared here (proposal-contract.spec.ts signs one).
   await page.route(`${API}/proposal-share/${TOKEN}/contract`, (route) => { void route.fulfill({ json: { data: { consentStatement: "I agree.", contract: null } } }); });
   await page.route(`${API}/proposal-share/${TOKEN}/deposit/checkout`, (route) => {
@@ -100,6 +105,7 @@ test.describe("the deposit on an accepted proposal", () => {
   });
 
   test("keeps the deposit readable on a phone", async ({ page }) => {
+    // Also once the venue has it by bank transfer, beside a payment it put right.
     await page.setViewportSize({ width: 390, height: 844 });
     await serve(page, REQUEST);
     await page.goto(`/proposal-share/${TOKEN}`);
@@ -107,7 +113,15 @@ test.describe("the deposit on an accepted proposal", () => {
     await expect(pay).toBeVisible();
     const box = await pay.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
+    const overflow = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+
+    const paid = { direction: "received", amountMinor: 62500, currency: "GBP", method: "bank_transfer", paidOn: "2026-10-27", depositRequestId: REQUEST.id, correctedOn: null };
+    await serve(page, { ...REQUEST, state: "paid" }, undefined, [paid, { ...paid, amountMinor: 6250, method: "cash", correctedOn: "2026-10-27" }], false);
+    await page.reload();
+    await expect(page.getByTestId("deposit-standing")).toContainText("£625.00");
+    await expect(page.getByRole("button", { name: /^Pay/u })).toHaveCount(0);
+    await expect(page.getByTestId("client-payments").getByRole("listitem")).toHaveCount(2);
+    expect(await overflow()).toBeLessThanOrEqual(0);
   });
 });
