@@ -1080,7 +1080,7 @@ test('the API shards are one number in the job, the run, each job\'s check and t
   const name = `Test (Vitest, API with its PostgreSQL suites, job \${{ matrix.shard }} of ${count})`, run = commandOf(job, name);
   const lanes = Number(/^node \.github\/scripts\/lanes\.mjs --lanes ([1-9]) --job/u.exec(run[0])?.[1]);
   assert.deepEqual(run, [`node .github/scripts/lanes.mjs --lanes ${lanes} --job \${{ matrix.shard }}/${count}`,
-    '--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --logs "$RUNNER_TEMP/lanes"',
+    '--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --minutes 15 --logs "$RUNNER_TEMP/lanes"',
     '--merge-reports packages/api/.test-results/api-vitest/report-{lane}.json',
     '-- pnpm --filter @omnitwin/api run test --shard={shard}',
     '--reporter=default --reporter=github-actions --reporter=json', '--outputFile=.test-results/api-vitest/report-{lane}.json']);
@@ -1150,7 +1150,7 @@ test('the three database gates run whole, side by side in one job, each command 
   // refuses a run that misses a file of its shard, so its lanes together are every file once.
   const run = commandOf(job, GATES_STEP), lanes = Number(/^node \.github\/scripts\/lanes\.mjs --lanes ([1-9]) --job 1\/1$/u.exec(run[0])?.[1]);
   assert.ok(lanes >= 1);
-  assert.deepEqual(run.slice(1), ['--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --logs "$RUNNER_TEMP/lanes"',
+  assert.deepEqual(run.slice(1), ['--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --minutes 12 --logs "$RUNNER_TEMP/lanes"',
     '--beside "pnpm --filter @omnitwin/api run test:event-access-db"', '--beside "pnpm --filter @omnitwin/api run test:integration-db"',
     '-- pnpm --filter @omnitwin/api run test:platform-db --shard {shard}']);
   assert.deepEqual(shardsOfJob('1/1', lanes), upTo(lanes).map((shard) => `${shard}/${lanes}`));

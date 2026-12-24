@@ -2,7 +2,7 @@
 
 - Status: in review, in the pull request that adds this file.
 - Impact: 4. Effort: one day. Dependencies: none. No product code, no migration.
-- Source: the owner, 24 December 2026: "optimize 90th percentile ci time to be <5 mins, and keep tuning it weekly".
+- Source: the owner, 24 December 2026, who asked for nine checks in ten to answer in under five minutes, and for a look at it every week.
 
 ## Where the time went
 
