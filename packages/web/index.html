@@ -8,14 +8,17 @@
          furniture. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script>
-      // When one of the page's own files will not load (T-1066). This stands before the first link that asks for a file,
-      // so it hears them all. src/route-error-boundary.tsx answers for a page's parts, but only once the app runs.
+      // The page's own watch over its files until the app runs (T-1066; its tests: src/__tests__/first-file-fails.test.tsx).
+      // It stands before the first link that asks for a file, so it hears them all. Once the app runs,
+      // src/route-error-boundary.tsx answers for a page's parts, by the same rules and in the same words.
       (function () {
         var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, failed = false;
 
-        // Safari keeps a file that was asked for ahead and broke off, and gives the broken one to the next page too: a
-        // reload would lead back to the same error. It lets go of it once the file is asked for in another way. Nobody
-        // needs the answer, so the question is called off at once.
+        // The opening screen: there until the app has started.
+        function opening() { return document.getElementById("vv-bootstrap"); }
+
+        // Safari keeps a file that was asked for ahead and broke off, and hands the broken one to the next page as well. It
+        // lets go once the file is asked for in another way. Nobody needs that answer.
         function free(address) {
           if (!apple || !address || freed[address]) return;
           freed[address] = true;
@@ -24,20 +27,26 @@
           question.abort();
         }
 
-        // The recovery screen's own words (src/error-boundary.tsx), for a page that never came as far as showing it.
-        function say() {
-          var opening = document.getElementById("vv-bootstrap");
-          if (!opening) return;
-          opening.innerHTML = '<div class="vv-boot-failed" role="alert"><h1>Couldn\'t reach the server</h1><p>Check your internet connection, then try again.</p><button type="button">Try again</button></div>';
-          opening.querySelector("button").onclick = function () { location.reload(); };
+        // Words and a way on. A browser gives up a dead line only for a page that has stopped waiting for it, and Firefox
+        // only for a reload past its cache.
+        function say(kind, words) {
+          var place = opening(), note = document.createElement("div");
+          if (!place) return;
+          if (kind === "failed") place.textContent = "";
+          note.className = "vv-boot-" + kind;
+          note.setAttribute("role", "alert");
+          note.innerHTML = words + '<button type="button">Try again</button>';
+          note.lastChild.onclick = function () { failed = true; stop(); location.reload(true); };
+          place.appendChild(note);
         }
+        function sayFailed() { say("failed", "<h1>Couldn't reach the server</h1><p>Check your internet connection, then try again.</p>"); }
 
-        // As the app does for a page's part: one reload a minute for this tab, and only where it would be served.
+        // One reload a minute for this tab, and only where it would be served.
         function reopen() {
           var last = 0, question = new AbortController(), limit;
-          if (!document.getElementById("vv-bootstrap")) return;
+          if (!opening()) return;
           try { last = Number(sessionStorage.getItem(RELOADED)); } catch (_e) { last = Date.now(); }
-          if (navigator.onLine === false || (last > 0 && Date.now() - last < 60000)) { say(); return; }
+          if (navigator.onLine === false || (last > 0 && Date.now() - last < 60000)) { sayFailed(); return; }
           limit = setTimeout(function () { question.abort(); }, 5000);
           fetch(location.pathname + location.search, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: question.signal })
             .then(function (answer) {
@@ -46,7 +55,7 @@
               sessionStorage.setItem(RELOADED, String(Date.now()));
               location.reload();
             })
-            .catch(say);
+            .catch(sayFailed);
         }
 
         addEventListener("error", function (event) {
@@ -58,6 +67,15 @@
           free(part.src);
           if (document.readyState === "loading") addEventListener("DOMContentLoaded", reopen); else reopen();
         }, true);
+
+        // Nothing has failed, but the app has not started. A line can die without a word, and Chrome and Edge never notice by
+        // themselves: a new question, ten seconds after the last byte or later, makes them look and ask for every file again.
+        // Whoever still waits after 25 seconds is offered a way on, while the files may still come.
+        function later(seconds, then) { setTimeout(function () { if (opening() && !failed) then(); }, seconds * 1000); }
+        function look() { fetch(location.pathname, { method: "HEAD", cache: "no-store" }).catch(function () {}); }
+        later(12, look);
+        later(24, look);
+        later(25, function () { say("slow", "<p>This is taking longer than usual.</p>"); });
       })();
     </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -227,15 +245,23 @@
         color: #fbf5e9;
       }
 
-      /* The opening screen when the app's first file would not load. */
+      /* The opening screen when the app's first file would not load, and when it is long in coming: then the words stand
+         beside the opening, and nothing moves. */
+      #vv-bootstrap { position: relative; }
       .vv-boot-failed { max-width: 25rem; text-align: center; }
       .vv-boot-failed h1 { font: 600 24px/1.25 system-ui, sans-serif; }
       .vv-boot-failed p { margin: 10px 0 20px; font-size: 16px; }
-      .vv-boot-failed button {
+      .vv-boot-slow { position: absolute; top: calc(50% + 72px); right: 24px; left: 24px; text-align: center; }
+      .vv-boot-slow p { margin: 0 0 14px; font-size: 16px; }
+      .vv-boot-failed button, .vv-boot-slow button {
         min-height: 44px; padding: 10px 24px; border: 1px solid currentColor; border-radius: 8px;
         background: transparent; color: inherit; font: 600 16px/1.4 system-ui, sans-serif; cursor: pointer;
       }
       html[data-route-boot="planner"] .vv-boot-failed { text-align: left; }
+      html[data-route-boot="planner"] .vv-boot-slow {
+        top: auto; right: clamp(24px, 3.6vw, 48px); bottom: calc(clamp(24px, 3.6vw, 48px) + 64px); left: clamp(24px, 3.6vw, 48px);
+        text-align: left;
+      }
 
       /* Scrollbar: register furniture, not decoration — a sage thumb that
          darkens to forest on hover, over the surface's own ground. Dark

@@ -329,6 +329,18 @@ describe("a chunk that cannot load for want of a network", () => {
     expect(captureWarningMock).not.toHaveBeenCalled();
   });
 
+  it.each(failures)("with the tab's reload spent (%s): the same words in every browser, never the browser's own", async (_source, failure) => {
+    window.sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now() - 5_000));
+    open("/failing", underRouteErrorBoundary(failingRoutes(failure)));
+
+    expect(await screen.findByRole("heading", { name: "Couldn't reach the server" }, LOAD_WAIT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(failure().message)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    // A part that will not load a second time is a fault worth hearing of.
+    await vi.waitFor(() => { expect(captureBoundaryErrorMock).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+  });
+
   it("offline, Vite's preload failure lets the import fail on, without a reload, and leaves the guard unspent", async () => {
     onLine.mockReturnValue(false);
     const target = new EventTarget() as Window;
