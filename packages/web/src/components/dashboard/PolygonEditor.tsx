@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement } from "react";
-import { polygonBoundingBox, type FloorPlanPoint } from "@omnitwin/types";
+import { floorPlanOutlineFault, floorPlanOutlineFaultWords, polygonBoundingBox, type FloorPlanPoint } from "@omnitwin/types";
 import "./PolygonEditor.css";
 
 // ---------------------------------------------------------------------------
@@ -430,10 +430,15 @@ export function PolygonEditor({ value, onChange, onPartial, disabled = false }: 
   };
   const zero = worldToCanvas({ x: 0, y: 0 }, viewport);
   const zeroDrawn = zero.cx >= 0 && zero.cx <= CANVAS_PX && zero.cy >= 0 && zero.cy <= CANVAS_PX;
+  // Said once a corner is let go, or its box is left: on its way to its place
+  // it may cross a wall.
+  const onItsWay = draggingIndex !== null || standing.some((one) => !one.left);
+  const fault = value.length < MIN_POLYGON_POINTS || onItsWay ? null : floorPlanOutlineFault(value);
   const said = [
     ...unreadable.filter((one) => one.left).map((one) =>
       `“${one.text.trim()}” is not a distance in metres, so ${staysAt(one)}. Type it in metres, or empty the box, and then save.`),
     ...(note === null ? [] : [note]),
+    ...(fault === null ? [] : [floorPlanOutlineFaultWords(fault)]),
   ].join(" ");
 
   return (

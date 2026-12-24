@@ -149,8 +149,8 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const scoped = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, second);
     expect(scoped?.eventStart).toBe("2026-09-19T16:00:00.000Z");
 
-    // Without an event the union still applies — and takes the earliest.
-    const unscoped = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, null);
+    // Without an event the union still applies — and takes the first of its bookings not yet over.
+    const unscoped = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, null, new Date("2026-09-01T09:00:00.000Z"));
     expect(unscoped?.eventStart).toBe("2026-09-19T08:00:00.000Z");
   });
 
@@ -567,7 +567,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const friday = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" });
     await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" });
     await addPhase({ eventId, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-    expect(await resolveTiming(db, config, eventId))
+    expect(await resolveTiming(db, config, eventId, new Date("2026-09-01T09:00:00.000Z")))
       .toEqual({ eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T12:00:00.000Z", bufferMinutes: 60 });
 
     await db.update(schema.bookings).set({ status: "released" }).where(eq(schema.bookings.id, friday));
@@ -586,7 +586,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     // The second event's arrival, at an hour inside the first event's booking.
     await addPhase({ eventId: second, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
 
-    expect(await resolveTiming(db, config))
+    expect(await resolveTiming(db, config, null, new Date("2026-09-01T09:00:00.000Z")))
       .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
     expect(await resolveTiming(db, config, first))
       .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
@@ -617,5 +617,120 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     expect(page).toMatch(/SETUP FROM 09:00 4 h to set the room/u);
     expect(page).toMatch(/READY BY 13:00 when guests come in/u);
     expect(page).toMatch(/GUESTS IN 13:00/u);
+  });
+
+  // -------------------------------------------------------------------------
+  // Which of several live bookings: the sheet's address names an event and
+  // never a day, so the clock chooses (bookingForSheet, T-1045).
+  // -------------------------------------------------------------------------
+
+  it("gives each day of an event its own hours: Friday's until Friday ends, then Saturday's, then Sunday's", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 60 });
+    // Written out of their order, so the order is the query's own.
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" });
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T14:00:00.000Z" });
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" });
+    const friday = { eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T12:00:00.000Z", bufferMinutes: 60 };
+    const saturday = { eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 };
+    const sunday = { eventStart: "2026-09-20T10:00:00.000Z", setupBy: "2026-09-20T09:00:00.000Z", bufferMinutes: 60 };
+
+    for (const [now, expected] of [
+      ["2026-09-01T09:00:00.000Z", friday],
+      ["2026-09-18T20:59:00.000Z", friday],
+      ["2026-09-18T21:00:00.000Z", saturday],
+      ["2026-09-20T00:30:00.000Z", saturday],
+      ["2026-09-20T01:00:00.000Z", sunday],
+      ["2026-10-01T09:00:00.000Z", sunday],
+    ] as const) {
+      expect(await resolveTiming(db, config, eventId, new Date(now)), now).toEqual(expected);
+    }
+  });
+
+  it("opens a later day's set-up by that day alone: not by a phase of the visit before, nor by its clear-down", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    await db.insert(schema.turnaroundRules).values([
+      { venueId, spaceId: null, eventType: null, name: "House default", minutes: 60 },
+      { venueId, spaceId: null, eventType: "wedding", name: "Wedding", minutes: 180 },
+    ]);
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z", eventType: "wedding" });
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "ceilidh" });
+    await addPhase({ eventId, roomId, name: "Dinner", templateKey: "dinner", startsAt: "2026-09-18T13:30:00.000Z", minutes: 90 });
+    await addPhase({ eventId, roomId, name: "Clear-down", templateKey: "breakdown", startsAt: "2026-09-18T21:00:00.000Z", minutes: 45 });
+    const friday = new Date("2026-09-18T20:00:00.000Z");
+    const saturday = new Date("2026-09-18T21:00:00.000Z");
+
+    expect(await resolveTiming(db, config, eventId, friday))
+      .toEqual({ eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T10:00:00.000Z", bufferMinutes: 180 });
+    // By the house's hour before a ceilidh: Friday's guests had the room at 13:30, and at 21:00 it was being cleared.
+    expect(await resolveTiming(db, config, eventId, saturday))
+      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
+
+    // With doors of its own, Saturday's set-up opens with Saturday's hire.
+    await addPhase({ eventId, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
+    expect(await resolveTiming(db, config, eventId, saturday))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
+
+    // A set-up planned for the night between the two is Saturday's.
+    await addPhase({ eventId, roomId, name: "Setup", startsAt: "2026-09-18T21:45:00.000Z", minutes: 120 });
+    expect(await resolveTiming(db, config, eventId, saturday))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-18T21:45:00.000Z", bufferMinutes: 855 });
+  });
+
+  it("reads a layout two events share for the one still to come, and for the one that is named", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed(2);
+    const [first, second] = eventIds;
+    if (first === undefined || second === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    await addBooking({ venueId, roomId, eventId: first, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-19T12:00:00.000Z" });
+    await addBooking({ venueId, roomId, eventId: second, startsAt: "2026-10-03T16:00:00.000Z", endsAt: "2026-10-03T20:00:00.000Z" });
+    const now = new Date("2026-09-25T09:00:00.000Z");
+
+    expect((await resolveTiming(db, config, null, now))?.eventStart).toBe("2026-10-03T16:00:00.000Z");
+    // The event that is named gives its own hours, though it is over.
+    expect((await resolveTiming(db, config, first, now))?.eventStart).toBe("2026-09-19T08:00:00.000Z");
+  });
+
+  it("goes by the clock when the sheet itself is opened", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const hoursFromNow = (hours: number): string => new Date(Date.now() + hours * 60 * 60_000).toISOString();
+    const later = hoursFromNow(3);
+    await addBooking({ venueId, roomId, eventId, startsAt: hoursFromNow(-5), endsAt: hoursFromNow(-1) });
+    await addBooking({ venueId, roomId, eventId, startsAt: later, endsAt: hoursFromNow(7) });
+
+    const sheet = await assembleSheetDataV2(db, configId, "https://venviewer.test", eventId);
+    expect(sheet?.payload.timing?.eventStart).toBe(later);
+  });
+
+  it("dresses each piece by its own catalogue entry when two share a name", async () => {
+    const { configId } = await seed();
+    const name = `DEMO ONLY round table ${randomUUID()}`;
+    const oldRound = randomUUID(); const newRound = randomUUID();
+    const table = { name, category: "table", widthM: "1.8", depthM: "1.8", heightM: ".75" };
+    await db.insert(schema.assetDefinitions).values([{ id: oldRound, ...table }, { id: newRound, ...table }]);
+    const cloth = { category: "decor", quantityPerParent: 1, phase: "dress" };
+    await db.insert(schema.assetAccessories).values([
+      { parentAssetId: oldRound, name: "DEMO ONLY ivory cloth", ...cloth },
+      { parentAssetId: newRound, name: "DEMO ONLY black cloth", ...cloth },
+    ]);
+    await db.insert(schema.placedObjects).values([oldRound, oldRound, newRound].map((assetDefinitionId, index) => ({
+      configurationId: configId, assetDefinitionId, positionX: String(index * 2 - 2), positionY: "0", positionZ: "1", coordinateWriteToken: randomUUID(),
+    })));
+
+    const sheet = await assembleSheetDataV2(db, configId, "https://venviewer.test");
+    if (sheet === null) throw new Error("the sheet must assemble");
+    const dressing = new Map<string, number>();
+    for (const row of sheet.payload.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows))) {
+      if (row.isAccessory) dressing.set(row.name, (dressing.get(row.name) ?? 0) + row.qty);
+    }
+    expect(Object.fromEntries(dressing)).toEqual({ "DEMO ONLY ivory cloth": 2, "DEMO ONLY black cloth": 1 });
   });
 });

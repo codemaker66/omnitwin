@@ -31,7 +31,7 @@ import { newOperationId } from "./operation-id.js";
 // the queue entry being written or cleared) takes its turn through
 // `inRowOrder`. A tap the server takes retires whatever is still queued
 // for its row, and a replay first checks its tick is still the one
-// queued (`isSameQueuedTick`), so an older tick is never sent, or
+// queued (`isStillQueued`), so an older tick is never sent, or
 // cleared, in place of a newer one.
 // ---------------------------------------------------------------------------
 
@@ -86,6 +86,14 @@ export const QUEUE_RETRY_MS = 30_000;
  * for the same sheet ("12 of 43 checked") is read on the same beat.
  */
 export const SHARED_CHECKS_REFRESH_MS = 60_000;
+
+/**
+ * How long a read of the shared checks may go unanswered before it counts as
+ * failed, and the sheet says from when the checks on screen are: a half-open
+ * connection never answers. An answer that comes after all still lands. The
+ * Day Board gives its rota the same time (`ROTA_READ_TIMEOUT_MS`).
+ */
+export const SHARED_CHECKS_READ_TIMEOUT_MS = 25_000;
 
 /** The IndexedDB key of a queued tick. A tick with no event keeps the key ops
  *  were stored under before ticks belonged to events, so an op already queued
@@ -157,6 +165,17 @@ export function ackProgressIf(op: QueuedProgressOp): Promise<boolean> {
   return queueCache().deleteIf(keyFor(op.configId, op.rowKey, op.eventId), (stored) => isSameQueuedTick(stored.value, op));
 }
 
+/** Is this very tick still the one waiting for its row? Read by the tick's own
+ *  key, one entry of the store and never the whole list: a sync asks it of
+ *  every tick it is about to send. The key is made from the tick's own address,
+ *  also an absent one, which is what ticks from before they carried an event
+ *  were stored under. Not once a newer tap on the row has replaced it, or it
+ *  was cleared; rejects when the store cannot be read. */
+export async function isStillQueued(op: QueuedProgressOp): Promise<boolean> {
+  const stored = await queueCache().get(keyFor(op.configId, op.rowKey, op.eventId));
+  return stored !== null && isSameQueuedTick(stored.value, op);
+}
+
 /** Puts back the tick a row held before `replaced` was written over it, only
  *  while the row still holds `replaced`: compared and written in one step of
  *  the store, so a newer tap (here or in another tab) written over it
@@ -170,7 +189,8 @@ export function restoreProgressIf(replaced: QueuedProgressOp, previous: QueuedPr
 /**
  * Is `now` the very tick `then` was when it was read from the queue? False
  * once a newer tap on the row has replaced it: the queue holds one tick per
- * row, so a replay asks this of a fresh listing before it sends or clears.
+ * row, so a replay asks this of what the row holds now (`isStillQueued`)
+ * before it sends or clears.
  * A tick is known by its own id (opId); only two ticks from before ticks
  * carried one are compared by their time and desired state.
  */

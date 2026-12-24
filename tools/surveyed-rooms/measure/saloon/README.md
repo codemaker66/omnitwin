@@ -6,8 +6,11 @@ were run; a general measuring tool for every room replaces them in the generalis
 
 Inputs, in a work directory named by `ROOMS_SURVEY_WORK` (default `work`):
 
-- `manifest.json`, `mesh/dollhouse.glb` and `pano512/scan_NNN.webp` from the twin
-  (`tools/grand-hall-survey/fetch_inputs.py` fetches the manifest and mesh);
+- `manifest.json` and `dollhouse.glb` from the twin, directly in the work directory.
+  `tools/grand-hall-survey/fetch_inputs.py` writes both into its `data` folder, and that folder
+  can be the work directory;
+- `pano512/scan_NNN.webp`, the twin's `tiles/scan_NNN/equirect_512.webp` saved under its station's
+  name. No script fetches these: `fetch_inputs.py` fetches only the 8192 px panoramas;
 - the decoded mesh as `mesh/positions.f32`, `mesh/indices.u32`, `mesh/chunks.u16`
   (`tools/grand-hall-survey/dump-mesh.mjs`).
 

@@ -26,7 +26,9 @@ export { PUSH_WORKER_PATH, browserPush, registerPushWorker, type PushBrowser, ty
 // once, within a short limit; none is confirmed.
 // ---------------------------------------------------------------------------
 
-export type PushAlertsState = "unsupported" | "off-server" | "denied" | "off" | "on";
+/** "not-chosen": the browser's question was put away without an answer, so
+ *  alerts are off and nothing is blocked. */
+export type PushAlertsState = "unsupported" | "off-server" | "denied" | "not-chosen" | "off" | "on";
 
 function keyBytes(base64Url: string): Uint8Array {
   const padded = `${base64Url}${"=".repeat((4 - (base64Url.length % 4)) % 4)}`.replace(/-/gu, "+").replace(/_/gu, "/");
@@ -131,6 +133,7 @@ export async function subscribeThisDevice(
   const publicKey = await getVapidPublicKey();
   if (publicKey === null) return "off-server";
   const permission = browser.permission() === "granted" ? "granted" : await browser.requestPermission();
+  if (permission === "default") return "not-chosen";
   if (permission !== "granted") return "denied";
   const registration = await browser.serviceWorker.ready;
   const subscription = (await registration.pushManager.getSubscription())

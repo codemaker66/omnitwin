@@ -73,8 +73,11 @@ layout's own approval time.
 the sheet's times (Setup from, Ready by, Guests in) are read from the Diary
 booking and the event's phases at every read (`resolveTiming` in
 `services/hallkeeper-sheet-v2-data.ts`), so a printed copy can be current and
-still carry hours the Diary has since moved. Nothing on the check, the sheet or
-the reviews desk says that the hours have moved since a copy was printed.
+still carry hours the Diary has since moved. For an event booked on several
+days, or a layout that serves several events, these are the hours of the
+booking not yet over when the sheet is opened, so a copy printed on the first
+day carries the first day's. Nothing on the check, the sheet or the reviews
+desk says that the hours have moved since a copy was printed.
 
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").
