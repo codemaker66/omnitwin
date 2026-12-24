@@ -125,6 +125,46 @@ describe("RuntimeProfileVerifiedByteCache", () => {
     }
   });
 
+  it("refuses a request that was cancelled before it asked, even when the bytes are at hand", async () => {
+    const bytes = Buffer.from("already-here", "utf8");
+    const loader = vi.fn().mockResolvedValue(bytes);
+    const controller = new AbortController();
+    const store = cache();
+    await store.load(identity(bytes), undefined, loader);
+    controller.abort(new DOMException("left before asking", "AbortError"));
+
+    await expect(store.load(identity(bytes), controller.signal, loader)).rejects.toThrow(
+      "left before asking",
+    );
+    await expect(store.load(identity(bytes), undefined, loader)).resolves.toEqual(bytes);
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a third person join a download that one of two has left", async () => {
+    const bytes = Buffer.from("still-wanted", "utf8");
+    let finish: ((value: Buffer) => void) | undefined;
+    const loader = vi.fn(() => new Promise<Buffer>((resolve) => {
+      finish = resolve;
+    }));
+    const thirdLoader = vi.fn().mockResolvedValue(bytes);
+    const firstController = new AbortController();
+    const store = cache();
+
+    const first = store.load(identity(bytes), firstController.signal, loader);
+    const second = store.load(identity(bytes), undefined, loader);
+    await Promise.resolve();
+    firstController.abort(new DOMException("first left", "AbortError"));
+    const third = store.load(identity(bytes), undefined, thirdLoader);
+    await expect(first).rejects.toThrow("first left");
+    expect(store.snapshot().activeFlights).toBe(1);
+
+    finish?.(bytes);
+    await expect(second).resolves.toEqual(bytes);
+    await expect(third).resolves.toEqual(bytes);
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(thirdLoader).not.toHaveBeenCalled();
+  });
+
   it("does not hand a cancelled download to the next person", async () => {
     const bytes = Buffer.from("asked-for-again", "utf8");
     const firstLoader = vi.fn((signal: AbortSignal) => new Promise<Buffer>((_resolve, reject) => {

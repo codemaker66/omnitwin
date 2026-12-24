@@ -782,6 +782,27 @@ describe("Foundry provider-neutral local sandbox command adapter", () => {
     expect(totalBackendCalls(backend)).toBe(0);
   });
 
+  it.each([
+    ["local_cpu", "provider_poll"],
+    ["local_cpu", "provider_checkpoint"],
+    ["local_cpu", "provider_stop"],
+    ["local_cuda", "provider_submit"],
+    ["local_cuda", "provider_poll"],
+  ] as const)("refuses the same folder on %s for %s", (providerKind, commandKind) => {
+    const backend = backendHarness(() => {
+      throw new Error("backend must remain unreachable");
+    });
+    const adapter = providerKind === "local_cpu"
+      ? createFoundryLocalCpuCommandAdapter(adapterOptions(backend))
+      : createFoundryLocalCudaCommandAdapter(adapterOptions(backend));
+    expect(adapter.validateClaimedCommand(
+      claim(providerKind, commandKind, { outputPrefix: outputPrefixOfLength(943) }),
+    )).toEqual({ valid: false, reasonCode: "local_output_prefix_too_long" });
+    expect(adapter.validateClaimedCommand(
+      claim(providerKind, commandKind, { outputPrefix: outputPrefixOfLength(942) }),
+    )).toEqual({ valid: true });
+  });
+
   it("still asks the backend for the longest output folder whose isolated name fits", async () => {
     const backend = backendHarness((_operation, request) =>
       observedResult(request, "queued"));

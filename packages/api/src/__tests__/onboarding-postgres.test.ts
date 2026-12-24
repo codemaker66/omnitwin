@@ -15,8 +15,9 @@ import { venueRoutes } from "../routes/venues.js";
 // explicitly provisioned disposable loopback PostgreSQL database. A fresh schema
 // contains all fixture writes; cleanup removes only this invocation's schema.
 // Real SQL, CHECK/FK constraints and transactions run through the production
-// handlers. Clerk's external identity proof and the Neon transport are outside
-// this fixture; getUserByClerkId receives an already-verified identity.
+// handlers. The Neon transport is outside this fixture, and so is Clerk's own
+// service: getUserByClerkId receives an already-verified identity. Only "who
+// signs in, and as what" signs real tokens, with a key pair of its own.
 const databaseUrl = process.env["VENVIEWER_ONBOARDING_TEST_DATABASE_URL"];
 if (databaseUrl !== undefined) {
   const target = new URL(databaseUrl);
@@ -748,6 +749,26 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect((await invitationState(created.ownerMembership.invitationId))?.status).toBe("pending");
 
       expect(await getUserByClerkId(db, "user_new_account_fixture", EMAIL)).toMatchObject({ role: "admin", venueId: VENUE });
+    });
+
+    // Deleting a sign-in account takes it off the person's row, which keeps the
+    // address. A token made just before the deletion must not put it back.
+    it("never links a deleted sign-in account to the row that still holds its address", async () => {
+      await pool.query("INSERT INTO general_audit_log(action, target_type, target_id, summary) VALUES ('clerk.user_deleted', 'clerk_user', $1, 'Sign-in account deleted')", [CLERK_ID]);
+      const id = await insertExistingUser({ clerkId: null, venueId: VENUE, role: "staff" });
+      const before = await accountRow(id);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+      expect(await accountRow(id)).toEqual(before);
+
+      expect(await getUserByClerkId(db, "user_new_account_fixture", EMAIL)).toMatchObject({ id, role: "staff", venueId: VENUE });
+    });
+
+    it("a person whose account was made for them keeps their venue and role at the first sign-in", async () => {
+      const id = await insertExistingUser({ clerkId: null, venueId: VENUE, role: "staff" });
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platformRole: "none", venueId: VENUE });
+      expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platform_role: "none", venue_id: VENUE });
     });
 
     // A person's address can change to one that was invited separately. The

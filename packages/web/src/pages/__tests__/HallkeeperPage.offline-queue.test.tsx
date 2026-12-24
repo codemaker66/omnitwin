@@ -4,12 +4,14 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
-import type { CacheHandle } from "../../lib/idb-cache.js";
+import { openCache, type CacheHandle } from "../../lib/idb-cache.js";
 import { deviceStoreRows, emptyDeviceStores } from "../../test/device-store.js";
 import {
   ackProgress,
   enqueueProgress,
   listPendingProgress,
+  progressQueueKey,
+  type QueuedProgressOp,
   QUEUE_RETRY_MS,
   SHARED_CHECKS_READ_TIMEOUT_MS,
   SHARED_CHECKS_REFRESH_MS,
@@ -138,8 +140,9 @@ function serve(handlers: {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const configId = /\/hallkeeper\/([0-9a-f-]{36})\//u.exec(url)?.[1];
     if (configId === undefined) throw new Error(`Unexpected request: ${url}`);
-    if (url.endsWith("/v2")) return json(sheet(configId, configId === CONFIG_A ? "First dinner" : "Second dinner"));
-    if (!url.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
+    const path = url.split("?", 1)[0] ?? url;
+    if (path.endsWith("/v2")) return json(sheet(configId, configId === CONFIG_A ? "First dinner" : "Second dinner"));
+    if (!path.endsWith("/progress")) throw new Error(`Unexpected request: ${url}`);
     const authorization = new Headers(init?.headers).get("Authorization");
     if (init?.method === "PATCH") {
       const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as { rowKey: string; checked: boolean };
@@ -446,6 +449,44 @@ describe("ticks that are waiting get sent", () => {
 // Audit hallkeeper-web-7: the checks are shared, so an open sheet reads them
 // again (on a timer while in view, when shown again, when back online, after
 // a sync) and never lets a read undo what this hallkeeper has just done.
+describe("a waiting tick is looked up as it was stored, at the moment it is dealt with", () => {
+  it("does not name a tick as refused that a later one has replaced, when its layout turns out to be gone", async () => {
+    const held = deferred<Answer>();
+    const server = serve({ onRead: (configId) => (configId === CONFIG_B ? held.promise : "take") });
+    await enqueueProgress(CONFIG_B, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_B, OTHER_ROW_KEY, true, null);
+    mount();
+    await row(false);
+    // The sync has listed both and asks what the server holds. Meanwhile one is changed on this device.
+    await waitFor(() => { expect(server.reads()).toBeGreaterThanOrEqual(2); });
+    const later = await enqueueProgress(CONFIG_B, ROW_KEY, false, null);
+    await act(async () => { held.resolve(new Response(null, { status: 404 })); await held.promise; });
+
+    const setAside = async (): Promise<readonly string[]> => (await deviceStoreRows("omnitwin-hallkeeper-refused/refused")).map((kept) => kept.key);
+    const theOther = progressQueueKey(CONFIG_B, OTHER_ROW_KEY, null);
+    await waitFor(async () => { expect(await setAside()).toEqual([theOther]); });
+    await settle();
+    expect(await setAside()).toEqual([theOther]);
+    expect(await listPendingProgress()).toEqual([later]);
+    expect(server.writes).toEqual([]);
+  });
+
+  it("sends a tick kept before ticks carried an event from the sheet opened for one, found by the key it was stored by", async () => {
+    const event = "00000000-0000-4000-8000-0000000000e1";
+    const { configId, rowKey, desiredChecked, queuedAt } = await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await ackProgress(CONFIG_A, ROW_KEY, null);
+    const older = openCache<QueuedProgressOp>({ dbName: "omnitwin-hallkeeper", storeName: "progress-queue" });
+    await older.put(progressQueueKey(configId, rowKey, undefined), { configId, rowKey, desiredChecked, queuedAt });
+    const server = serve();
+    render(<MemoryRouter initialEntries={[`/hallkeeper/${CONFIG_A}?eventId=${event}`]}>
+      <Routes><Route path="/hallkeeper/:configId" element={<HallkeeperPage />} /></Routes>
+    </MemoryRouter>);
+
+    await queueIsEmpty();
+    expect(server.writes).toEqual([{ configId: CONFIG_A, rowKey: ROW_KEY, checked: true }]);
+  });
+});
+
 describe("an open sheet keeps up with the shared checks", () => {
   const printedCount = (): string => document.querySelector(".hk-print-only")?.textContent ?? "";
 
@@ -679,6 +720,31 @@ describe("an open sheet keeps up with the shared checks", () => {
       await settle();
       expect(said()).toBeNull();
       expect(paperLine()).toBe("0 of 2 setup rows checked");
+    });
+
+    it("says so when there is no signal at all", async () => {
+      startClock();
+      serve({ onRead: (_configId, nth) => (nth > 1 ? Promise.reject(new TypeError("Failed to fetch")) : "take") });
+      mount();
+      await row(false);
+      await minute();
+      await says(words("09:00"));
+      expect(paperLine()).toBe("0 of 2 setup rows checked; other people's checks as read at 09:00");
+    });
+
+    it("does not carry one sheet's words onto another whose checks cannot be read either", async () => {
+      startClock();
+      serve({ onRead: (_configId, nth) => (nth > 1 ? unavailable() : "take") });
+      mount();
+      await row(false);
+      await minute();
+      await says(words("09:00"));
+
+      fireEvent.click(screen.getByRole("link", { name: "Open second sheet" }));
+      await screen.findByText("Second dinner", { exact: true, selector: "p" });
+      await screen.findByText(/Shared checks could not be loaded\./u);
+      expect(said()).toBeNull();
+      expect(paperLine()).not.toContain("as read at");
     });
 
     it("lets a read that a newer one has overtaken say nothing and take nothing away", async () => {
