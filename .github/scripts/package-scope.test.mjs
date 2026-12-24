@@ -112,9 +112,9 @@ test('what the other side\'s jobs read is on neither side, in any letter case, a
 
 test('a change is on one side only when every changed file is a plain file of that one package', () => {
   const web = packageScope([modified('packages/web/src/App.tsx'), added('packages/web/src/New.tsx'), deleted('packages/web/src/Old.tsx')]);
-  assert.deepEqual(web, { scope: 'web', reason: 'every changed file is a plain file of the web app', outside: [] });
+  assert.deepEqual(web, { scope: 'web', reason: 'every changed file is a plain file of the web app, or a record beside it', outside: [] });
   const api = packageScope([modified('packages/api/src/server.ts'), added('packages/api/drizzle/0200_new.sql'), deleted('packages/api/src/old.ts')]);
-  assert.deepEqual(api, { scope: 'api', reason: 'every changed file is a plain file of the API', outside: [] });
+  assert.deepEqual(api, { scope: 'api', reason: 'every changed file is a plain file of the API, or a record beside it', outside: [] });
   // Both sides at once is neither path.
   const both = packageScope([modified('packages/web/src/App.tsx'), modified('packages/api/src/server.ts')]);
   assert.deepEqual(both, { scope: 'full', reason: 'the change touches both the web app and the API', outside: [] });
@@ -127,6 +127,29 @@ test('a change is on one side only when every changed file is a plain file of th
         { scope: 'full', reason: 'the change reaches beyond the plain files of one package', outside: [modified(elsewhere)] }, `${own} + ${elsewhere}`);
     }
   }
+});
+
+test('a plain record file beside a change is passed over; a record alone, one that is not plain and any other file are not', () => {
+  const RECORD = 'docs/state/tasks/T-1-a-short-name.md';
+  for (const [own, scope] of [['packages/web/src/App.tsx', 'web'], ['packages/api/src/server.ts', 'api']]) {
+    for (const record of [added(RECORD), modified('docs/state/tasks.md'), deleted('docs/sessions/2026-12-01.md'), modified('docs/state/tasks/older/T-2.md')]) {
+      assert.equal(packageScope([record, modified(own)]).scope, scope, `${record.path} before ${own}`);
+      assert.equal(packageScope([modified(own), record]).scope, scope, `${record.path} after ${own}`);
+    }
+    // A record that is a link, a submodule, an executable or badly named, and a page beside the records, keep the change in full scope.
+    for (const beside of [added(RECORD, '120000'), added(RECORD, '160000'), added(RECORD, '100755'), modified(RECORD, '100644', '120000'),
+      { status: 'T', path: RECORD, oldMode: '100644', newMode: '100644' }, added('docs/state/tasks/con.md'), added('docs/state/tasks/T 1.md'),
+      added('docs/state/tasks/T-1.json'), added('docs/state/T-1.md'), added('docs/engineering/T-1.md'), added(`packages/types/${RECORD}`)])
+      assert.deepEqual(packageScope([modified(own), beside]).outside, [beside], `${own} + ${JSON.stringify(beside)}`);
+    // Beside a record, what the other side's jobs read still counts.
+    assert.equal(packageScope([added(RECORD), modified(own), modified(own.replace(/src.*/u, 'package.json'))]).scope, 'full');
+  }
+  // One inside a package is a file of that package, as it was.
+  assert.equal(packageScope([added(`packages/web/${RECORD}`)]).scope, 'web');
+  assert.deepEqual(packageScope([modified('packages/web/src/App.tsx'), added(RECORD), modified('packages/api/src/server.ts')]),
+    { scope: 'full', reason: 'the change touches both the web app and the API', outside: [] });
+  assert.deepEqual(packageScope([added(RECORD), modified('docs/state/tasks.md')]),
+    { scope: 'full', reason: 'only record files changed, which is for the record rule to answer', outside: [] });
 });
 
 test('a file that is a symlink, a submodule or an executable, or that changes its mode, is full scope on either side', () => {
@@ -194,9 +217,19 @@ test('git comparison: a change inside one package is on its side; a change in bo
   assert.equal(decideFromGit(types, removed, repo.root).scope, 'web');
   const locked = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 3;\n', 'pnpm-lock.yaml': 'lockfileVersion: 10\n' }, 'web and the lockfile');
   assert.deepEqual(decideFromGit(removed, locked, repo.root).outside, [modified('pnpm-lock.yaml')]);
+  // A task's record beside the change keeps it on its side, and is counted; alone it is on neither.
+  const RECORD = 'docs/state/tasks/T-1-a-short-name.md';
+  const recorded = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 4;\n', [RECORD]: '# T-1\n' }, 'web and its record');
+  const besideWeb = decideFromGit(locked, recorded, repo.root);
+  assert.deepEqual({ scope: besideWeb.scope, changedFiles: besideWeb.changedFiles }, { scope: 'web', changedFiles: 2 });
+  const recordedApi = repo.commit({ 'packages/api/src/server.ts': 'export const port = 4;\n', [RECORD]: '# T-1, done\n' }, 'api and its record');
+  const besideApi = decideFromGit(recorded, recordedApi, repo.root);
+  assert.deepEqual({ scope: besideApi.scope, changedFiles: besideApi.changedFiles, gpu: besideApi.gpu.required }, { scope: 'api', changedFiles: 2, gpu: false });
+  const recordAlone = repo.commit({ [RECORD]: '# T-1, closed\n' }, 'the record alone');
+  assert.equal(decideFromGit(recordedApi, recordAlone, repo.root).scope, 'full');
   // Each package's manifest is read by every job's install, so a change to it alone is full scope.
   const manifest = repo.commit({ 'packages/web/package.json': '{ "name": "web", "scripts": {} }\n' }, 'the web manifest');
-  assert.deepEqual(decideFromGit(locked, manifest, repo.root).outside, [modified('packages/web/package.json')]);
+  assert.deepEqual(decideFromGit(recordAlone, manifest, repo.root).outside, [modified('packages/web/package.json')]);
 });
 
 test('git comparison: a file moved across the line, or into a package from outside, keeps the change in full scope', (t) => {
