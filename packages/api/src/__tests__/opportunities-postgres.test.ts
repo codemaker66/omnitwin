@@ -70,6 +70,8 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     schema.users, schema.contacts, schema.clientAccounts, schema.enquiries, schema.spaces, schema.quotes,
     // A deal timeline reads who won a lost deal (the competitor watch).
     schema.competitorVenues, schema.competitorLosses,
+    // A new deal is given its event as it is made.
+    schema.venues, schema.events, schema.eventPhases,
   ];
 
   beforeAll(async () => {
@@ -98,7 +100,8 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
   }, 120_000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, proposals, users, contacts, client_accounts, enquiries, spaces, quotes, competitor_venues, competitor_losses");
+    await pool.query("TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, proposals, users, contacts, client_accounts, enquiries, spaces, quotes, competitor_venues, competitor_losses, venues, events, event_phases");
+    await pool.query("INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'The hall', 'the-hall', '1 Hall Street', 'Europe/London')", [VENUE]);
     for (let index = 1; index <= 4; index += 1) {
       await pool.query(
         `INSERT INTO opportunities (id, venue_id, title, stage, estimated_value_minor, currency, next_action, created_at, updated_at)
@@ -458,6 +461,40 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect(changed.statusCode, changed.body).toBe(400);
     expect(changed.json<{ details: readonly unknown[] }>().details).toEqual([expect.objectContaining(poundsOnly)]);
     expect((await deal()).rows).toEqual(before);
+  });
+
+  // A next step holds 500 characters and a follow-up's title 200, so a long
+  // one used to end in a server error with neither the deal nor its follow-up.
+  it("makes a deal and its first follow-up from any next step the deal may hold, and the stage's own from a blank one", async () => {
+    const make = async (title: string, nextAction: string): Promise<{ next_action: string; title: string }> => {
+      const made = await server.inject({ method: "POST", url: "/opportunities", headers: headers(), payload: { venueId: VENUE, title, nextAction } });
+      expect(made.statusCode, made.body).toBe(201);
+      const kept = (await pool.query<{ next_action: string; title: string }>(
+        "SELECT o.next_action, f.title FROM opportunities o JOIN follow_up_tasks f ON f.opportunity_id = o.id WHERE o.title = $1", [title])).rows;
+      expect(kept).toHaveLength(1);
+      return kept[0] ?? { next_action: "", title: "" };
+    };
+    const long = "Ring Elaine about the ceilidh band ".repeat(20).slice(0, 499).trimEnd() + ".";
+    expect(long.length).toBeGreaterThan(480);
+    const deal = await make("A long next step", long);
+    expect(deal.next_action).toBe(long);
+    expect(deal.title.length).toBeLessThanOrEqual(200);
+    expect(deal.title.endsWith("…")).toBe(true);
+    expect(long.startsWith(deal.title.slice(0, -1))).toBe(true);
+
+    const own = nextActionForStage("new");
+    expect(await make("A blank next step", "   ")).toEqual({ next_action: own, title: own });
+    expect(await make("A short next step", "Ring Elaine on Monday")).toEqual({ next_action: "Ring Elaine on Monday", title: "Ring Elaine on Monday" });
+  });
+
+  it("refuses a date the calendar does not have, new or changed, before the database meets it", async () => {
+    const made = await server.inject({ method: "POST", url: "/opportunities", headers: headers(),
+      payload: { venueId: VENUE, title: "A day that is not", preferredDate: "2027-02-30" } });
+    expect(made.statusCode, made.body).toBe(400);
+    expect((await pool.query("SELECT 1 FROM opportunities WHERE title = 'A day that is not'")).rowCount).toBe(0);
+    const changed = await change({ preferredDate: "2027-02-29" });
+    expect(changed.statusCode, changed.body).toBe(400);
+    expect((await change({ preferredDate: "2028-02-29" })).statusCode).toBe(200);
   });
 
   it("rejects a role the commercial API does not serve", async () => {
