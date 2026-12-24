@@ -29,6 +29,7 @@ function code(file: string): string {
 describe("the scripts that are run by hand", () => {
   it.each([
     ["the drag check's verdict", "phone-drag-verdict.test.mjs"],
+    ["the names of a room's pictures", "room-capture-name.test.mjs"],
   ])("%s (%s)", (_name, file) => {
     const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(SCRIPTS, file)], {
       encoding: "utf8",
@@ -43,6 +44,10 @@ describe("the scripts that are run by hand", () => {
     expect(source).toContain("result.verdict = phoneDragVerdict(");
     expect(source.match(/\bresult\.verdict\s*=[^=]/gu)).toHaveLength(1);
     expect(source).not.toContain("unmeasured:");
+  });
+
+  it("names every picture of a room with the tested function", () => {
+    expect(code("surveyed-room-lab.mjs")).toContain("join(OUT, roomCaptureName(PROFILE, pose))");
   });
 
   it("names no drive, so each one reads and writes where anybody can", () => {
