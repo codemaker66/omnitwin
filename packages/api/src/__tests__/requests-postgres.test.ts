@@ -840,6 +840,29 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
     expect(emailed?.escalationEmailedAt).not.toBeNull();
   });
 
+  it("the escalation email opens the Day Board on the site the other emails link to (T-1050)", async () => {
+    const f = await fixture(180);
+    const made = await createRequestCore(db, f.hallkeeper, f.venueId, press(f));
+    if (!("request" in made)) throw new Error("expected a request");
+    const noon = new Date("2026-01-23T13:00:00.000Z");
+    await db.update(schema.requests).set({ escalationDueAt: new Date(noon.getTime() - 1000) }).where(eq(schema.requests.id, made.request.id));
+    const kept = { site: process.env["FRONTEND_URL"], old: process.env["APP_URL"] };
+    process.env["FRONTEND_URL"] = "https://staging.example.test/";
+    process.env["APP_URL"] = "https://nobody-sets-this.example.test";
+    try {
+      const letters: { readonly to: string; readonly html: string }[] = [];
+      await runRequestEscalationPass(db, { now: noon, send: ({ to, html }) => { letters.push({ to, html }); return Promise.resolve(true); } });
+      const letter = letters.find(({ to }) => to === f.adminEmail);
+      expect(letter?.html).toContain('href="https://staging.example.test/hallkeeper/today"');
+      expect(letter?.html).not.toContain("nobody-sets-this");
+    } finally {
+      if (kept.site === undefined) delete process.env["FRONTEND_URL"];
+      else process.env["FRONTEND_URL"] = kept.site;
+      if (kept.old === undefined) delete process.env["APP_URL"];
+      else process.env["APP_URL"] = kept.old;
+    }
+  });
+
   it("two replicas sweeping at once escalate a request once: the second's claim waits on the first's transaction, then finds it taken (T-768)", async () => {
     if (target === undefined) throw new Error("Explicit test database required");
     const f = await fixture(180);

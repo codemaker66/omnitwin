@@ -92,7 +92,7 @@ type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unr
  *    trying again cannot help;
  *  - any other refusal: nothing was recorded, and trying again may work;
  *  - no answer, a server failure, or an answer that could not be read: the
- *    request may have been recorded, so sending again may record it twice. */
+ *    request may have been recorded, so it is sent again as it is, and goes once. */
 function failedRequestState(error: unknown): RequestState {
   if (!(error instanceof ApiError)) return "unconfirmed";
   if (error.status === 404 && error.code === "NOT_FOUND") return "unreachable";
@@ -223,7 +223,7 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
         <p role="alert">That request did not send. {limitWords ?? "Please try again."}{unanswered && ` ${EARLIER_MAY_HAVE_ARRIVED}`}</p>
       )}
       {state === "unconfirmed" && (
-        <p role="alert">We could not confirm that this request arrived. Sending it again may record it twice.</p>
+        <p role="alert">We could not confirm that this request arrived. Send it again: unchanged, it goes once.</p>
       )}
       {state === "unreachable" && (
         <p role="alert">

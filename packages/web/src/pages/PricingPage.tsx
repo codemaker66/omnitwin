@@ -253,7 +253,7 @@ function VenueEnquiryForm(): React.ReactElement {
   /** Gives those words; it remembers a send with no answer, which a later refusal must not call unsent. */
   const failureWords = useRef(enquiryFailureTeller({
     refused: "That enquiry did not send. Please try again.",
-    unanswered: "We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+    unanswered: "We could not confirm that this enquiry arrived. Send it again: unchanged, it goes once.",
   }));
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {

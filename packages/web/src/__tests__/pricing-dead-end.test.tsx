@@ -91,14 +91,14 @@ describe("PricingPage", () => {
     ["no answer came", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")],
     ["the server failed", new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR")],
     ["the answer could not be read", new SyntaxError("Unexpected end of JSON input")],
-  ])("says that an enquiry may have arrived when %s, since sending it again may send it twice (T-963)", async (_case, failure) => {
+  ])("says that an enquiry may have arrived when %s, and that sent again unchanged it goes once (T-963, T-1050)", async (_case, failure) => {
     submitGuestEnquiry.mockRejectedValueOnce(failure);
     show();
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
 
     expect((await screen.findByRole("alert")).textContent?.trim())
-      .toBe("We could not confirm that this enquiry arrived. Sending it again may send it twice.");
+      .toBe("We could not confirm that this enquiry arrived. Send it again: unchanged, it goes once.");
     expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeDefined();
   });
@@ -109,7 +109,7 @@ describe("PricingPage", () => {
       { limit: "posts", max: 100, retryAfterSeconds: 40 }));
     show();
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
-    for (const words of ["We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+    for (const words of ["We could not confirm that this enquiry arrived. Send it again: unchanged, it goes once.",
       "This enquiry was not sent. Too many enquiries are coming from this network just now. You can send it again in a minute. An earlier one you sent may have arrived."]) {
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
       await waitFor(() => { expect(screen.getByRole("alert").textContent?.trim()).toBe(words); });

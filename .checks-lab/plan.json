@@ -1,0 +1,206 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/web/src/api/configurations.ts",
+       "packages/web/src/api/enquiry-limit-words.ts",
+       "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+       "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+       "packages/web/src/pages/PricingPage.tsx",
+       "packages/web/src/pages/SupplierPortalPage.tsx",
+       "packages/web/src/twin/twin-copy.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/db/client.ts",
+       "packages/api/src/db/migration-readiness.ts",
+       "packages/api/src/env.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/observability/redact.ts",
+       "packages/api/src/routes/admin-jobs.ts",
+       "packages/api/src/routes/admin.ts",
+       "packages/api/src/routes/ai-assistant.ts",
+       "packages/api/src/routes/enquiry-summary-draft.ts",
+       "packages/api/src/routes/event-architect.ts",
+       "packages/api/src/routes/integrations.ts",
+       "packages/api/src/routes/proposal-message-draft.ts",
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/routes/public-mcp.ts",
+       "packages/api/src/routes/supplier-coordination.ts",
+       "packages/api/src/scripts/run-cleanup.ts",
+       "packages/api/src/scripts/run-plan-nightly.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/event-rules-check.ts",
+       "packages/api/src/services/jobs/kinds.ts",
+       "packages/api/src/services/jobs/store.ts",
+       "packages/api/src/services/public-mcp-budget.ts",
+       "packages/api/src/services/requests.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/api-on-old-code.json\" \"$LAB_OUT/results-3.txt\" on-old-api.txt"
+    },
+    {
+     "name": "route-on-old-code",
+     "tests": "route.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/db/client.ts",
+       "packages/api/src/db/migration-readiness.ts",
+       "packages/api/src/env.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/observability/redact.ts",
+       "packages/api/src/routes/admin-jobs.ts",
+       "packages/api/src/routes/admin.ts",
+       "packages/api/src/routes/ai-assistant.ts",
+       "packages/api/src/routes/enquiry-summary-draft.ts",
+       "packages/api/src/routes/event-architect.ts",
+       "packages/api/src/routes/integrations.ts",
+       "packages/api/src/routes/proposal-message-draft.ts",
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/routes/public-mcp.ts",
+       "packages/api/src/routes/supplier-coordination.ts",
+       "packages/api/src/scripts/run-cleanup.ts",
+       "packages/api/src/scripts/run-plan-nightly.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/event-rules-check.ts",
+       "packages/api/src/services/jobs/kinds.ts",
+       "packages/api/src/services/jobs/store.ts",
+       "packages/api/src/services/public-mcp-budget.ts",
+       "packages/api/src/services/requests.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "route-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/route-on-old-code.json\" \"$LAB_OUT/results-3.txt\" on-old-route.txt"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "a29b3a20e3c03a3f1c53dac45c3781fcae6df857",
+      "paths": [
+       "packages/api/src/db/client.ts",
+       "packages/api/src/db/migration-readiness.ts",
+       "packages/api/src/env.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/observability/redact.ts",
+       "packages/api/src/routes/admin-jobs.ts",
+       "packages/api/src/routes/admin.ts",
+       "packages/api/src/routes/ai-assistant.ts",
+       "packages/api/src/routes/enquiry-summary-draft.ts",
+       "packages/api/src/routes/event-architect.ts",
+       "packages/api/src/routes/integrations.ts",
+       "packages/api/src/routes/proposal-message-draft.ts",
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/routes/public-mcp.ts",
+       "packages/api/src/routes/supplier-coordination.ts",
+       "packages/api/src/scripts/run-cleanup.ts",
+       "packages/api/src/scripts/run-plan-nightly.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/event-rules-check.ts",
+       "packages/api/src/services/jobs/kinds.ts",
+       "packages/api/src/services/jobs/store.ts",
+       "packages/api/src/services/public-mcp-budget.ts",
+       "packages/api/src/services/requests.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "platform-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/platform-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-platform.txt"
+    }
+   ]
+  }
+ }
+}

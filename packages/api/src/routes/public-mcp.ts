@@ -462,7 +462,6 @@ export async function publicMcpRoutes(server: FastifyInstance, opts: PublicMcpRo
       const budgetKey = budget.keyFor({
         sessionId: headerValue(request.headers["mcp-session-id"]),
         ip: request.ip,
-        userAgent: headerValue(request.headers["user-agent"]),
       }, now());
       const webRequest = toWebRequest(request, abort.signal, budgetKey);
 

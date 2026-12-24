@@ -1,0 +1,11 @@
+GET /health/ready on migrated PostgreSQL > answers 503 and says that the record of migrations cannot be read, not a server error, while the database itself answers
+GET /health/ready on migrated PostgreSQL > answers fifty asked at once with one reading of the record
+an open evening: many guests on one network, through the app's own limiter > counts a Send repeated after a lost answer once, and still answers it when the hour is full
+requests on migrated PostgreSQL > the escalation email opens the Day Board on the site the other emails link to (T-1050)
+supplier responses reach the venue on isolated PostgreSQL > answers the same reply sent again with the one it has, and tells the venue once
+supplier responses reach the venue on isolated PostgreSQL > takes another question, another name and a change of mind as replies of their own
+supplier responses reach the venue on isolated PostgreSQL > tells the venue again of a question still open an hour later
+supplier responses reach the venue on isolated PostgreSQL > tells the venue again when it has issued the pass anew since
+supplier responses reach the venue on isolated PostgreSQL > keeps one of two that arrive at the same moment, and answers both with it
+supplier responses reach the venue on isolated PostgreSQL > takes no reply to a pass withdrawn while it was on its way, and leaves the pass withdrawn
+a request waiting for a database connection, with pg's pool > a health check while ten connections are held answers pool-full within its limit however often it is asked, adds one waiter to the pool's queue at most, and is no person's refusal; once the ten let go, ten checks at once take one connection between them

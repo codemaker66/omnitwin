@@ -1163,7 +1163,9 @@ async function sendEscalationEmails(
   deps: EscalationPassDeps,
   send: (payload: EmailPayload, options: SendOptions) => Promise<boolean>,
 ): Promise<number> {
-  const dayBoardUrl = `${deps.appUrl ?? process.env["APP_URL"] ?? "https://venviewer.com"}${DAY_BOARD_PATH}`;
+  // The site every other email links to.
+  const site = (deps.appUrl ?? process.env["FRONTEND_URL"] ?? "http://localhost:5173").replace(/\/+$/u, "");
+  const dayBoardUrl = `${site}${DAY_BOARD_PATH}`;
   let emailedAdmins = 0;
   for (const admin of target.admins) {
     const { subject, html } = await requestEscalation({

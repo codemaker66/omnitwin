@@ -1,0 +1,15 @@
+SupplierPortalPage > says that nobody can tell whether a reply arrived when no answer came, and names who to ring
+SupplierPortalPage > says that a reply the venue's page refused did not reach the venue
+SupplierPortalPage > claims neither, and keeps the brief, when the venue answers a reply with a server failure
+PricingPage > says that an enquiry may have arrived when no answer came, and that sent again unchanged it goes once (T-963, T-1050)
+PricingPage > says that an enquiry may have arrived when the server failed, and that sent again unchanged it goes once (T-963, T-1050)
+PricingPage > says that an enquiry may have arrived when the answer could not be read, and that sent again unchanged it goes once (T-963, T-1050)
+the key a Send of a public enquiry carries > is the one it had when the same words are sent again after no answer, however long the form was open
+the key a Send of a public enquiry carries > is a new one for other words, and for the same words once they have arrived
+the key a Send of a public enquiry carries > is kept through a refusal when the Send before it had no answer, and not otherwise
+the key a Send of a public enquiry carries > is the same for one pressed again while the first is still on its way
+the key a Send of a public enquiry carries > is still the same when the page was loaded again, and the browser holds none of the person's words
+the key a Send of a public enquiry carries > is still the same on this page where the browser refuses its storage, and a broken store costs nobody their enquiry
+authoritative account access > says a request may have arrived when no answer came, and that sent again unchanged it goes once
+authoritative account access > says a request may have arrived when the server failed, and that sent again unchanged it goes once
+authoritative account access > says a request may have arrived when the answer could not be read, and that sent again unchanged it goes once

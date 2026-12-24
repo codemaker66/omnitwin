@@ -1,0 +1,37 @@
+POST /admin/cleanup when a pass cannot run > runs the five passes behind a first one that fails, and answers with a failure that says which it was and what the others did
+POST /admin/cleanup when a pass cannot run > names every pass that failed, and reports each
+POST /admin/cleanup when a pass cannot run > claims nothing for the others when none could run
+the API's settings > are found by this check
+the API's settings > are each checked at start-up when something reads them
+the API's settings > are each read by something when they are checked at start-up
+validateEnv > accepts an optional Clerk secret key
+a brief the provider takes its time over > is still read for the person who waits
+a brief the provider takes its time over > is stopped when the person stops waiting
+a database that refuses the connection > is named as that by both checks, without its address, its user or its name
+a request that works for longer than the server lets a socket stay silent > is cut off without the lift, and answered with it
+a request that works for longer than the server lets a socket stay silent > has the limit lifted for itself alone: the next request on the same connection has the server's own again
+a request that works for longer than the server lets a socket stay silent > is still cut off once its own, longer time has passed
+the administrator's passes over every venue > /admin/cleanup answers though it says nothing for longer than the socket's limit
+the administrator's passes over every venue > /admin/retention/supplier-contacts answers though it says nothing for longer than the socket's limit
+the administrator's passes over every venue > /admin/retention/dietary-notes answers though it says nothing for longer than the socket's limit
+the administrator's passes over every venue > /admin/retention/people answers though it says nothing for longer than the socket's limit
+the administrator's passes over every venue > /admin/prune-snapshots answers though it says nothing for longer than the socket's limit
+the administrator's passes over every venue > /admin/competitor-watch/page-checks answers though it says nothing for longer than the socket's limit
+the administrator's passes over every venue > /admin/diary/hold-reminders answers too (its rehearsal)
+a draft the AI provider takes its time over > reaches the person who asked for it
+a draft the AI provider takes its time over > is given that time by every route that asks for one
+readMigrationReadiness > knows the missing table behind the error drizzle wraps round the driver's own
+scrubErrorMessage > takes the email address and the telephone number an error's own words quote out of them
+scrubErrorMessage > leaves what only looks like one: a package's version, a record's id, a date, a time, a count, an amount
+scrubErrorMessage > reads a very long text without a space in it quickly
+an error whose own words quote a guest > names nobody in the log: neither in its message, nor its stack, nor its cause
+an error whose own words quote a guest > names nobody in an error report
+PublicMcpBudget > gives two addresses without a session an allowance each
+per-session budget, on top of the per-IP limit > budgets a caller with no recognised session by address alone, whatever ids and agents it makes up
+GET /integrations and GET /embed-configs — venue administration > returns 401 without an identity, and 403 for every venue role that may not change them
+GET /integrations and GET /embed-configs — venue administration > returns 403 for an admin naming another venue
+GET /integrations and GET /embed-configs — venue administration > lets an admin, a manager and the office through to the database, as the writes do
+unreachableWords > says what kind of failure it was, with its code
+unreachableWords > finds the code behind the driver's own error, wherever the driver keeps it
+unreachableWords > says no more than it knows: a code it has no words for, no code, and no answer at all
+unreachableWords > never fails itself, on an error that refers to itself or cannot be read
