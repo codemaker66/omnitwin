@@ -7,7 +7,6 @@ import {
 } from "@omnitwin/types/plan-save";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribe } from "../observability/event-bus.js";
-import { closedSaving } from "../routes/plan-save-routes.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
 import { documentSaving } from "../services/plan-document-write.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
@@ -678,7 +677,7 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
 
   it("the plan's row is held before anything of it is read to be written, and a save is announced once, after it stands", async () => bench.whileOpen(async () => {
     if (target === undefined) throw new Error("Explicit test database required");
-    const watched = await watchedPlanRoutes(target, `plan_save_watched_${randomUUID()}`, (db) => ({ ...closedSaving, ...documentSaving(db) }));
+    const watched = await watchedPlanRoutes(target, `plan_save_watched_${randomUUID()}`, (db) => documentSaving(db));
     const heard: { readonly payload: unknown; readonly after: string | undefined }[] = [];
     const unsubscribe = subscribe("layout.changed", { name: "saving tests", handle: (payload) => {
       heard.push({ payload, after: watched.statements.at(-1) });

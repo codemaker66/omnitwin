@@ -75,7 +75,7 @@ export type PlanNewOutcome =
   | { readonly kind: "made"; readonly answer: PlanNewAnswer["data"] }
   | Refused<400 | 401 | 403 | 409 | 429>;
 
-/** What the routes do once a request is admitted: `closedSaving` can only refuse, and services/plan-document-write.ts stores a save. */
+/** What the routes do once a request is admitted: `closedSaving` can only refuse, and services/plan-document-write.ts stores a save and makes a plan. */
 export interface PlanSaving {
   save(admitted: Extract<AdmittedSave, { readonly kind: "admitted" }>, log: FastifyBaseLogger): Promise<PlanSaveOutcome>;
   make(request: PlanNewRequest, caller: PlanCaller, address: string, log: FastifyBaseLogger): Promise<PlanNewOutcome>;

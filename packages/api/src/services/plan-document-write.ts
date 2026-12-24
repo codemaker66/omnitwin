@@ -28,6 +28,7 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
+import { makeDocumentPlan } from "./plan-document-make.js";
 import { StoredPlanUnreadable, readHeldDocument, storedDocument } from "./plan-load.js";
 import { SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
 import { readPlanSwitches } from "./plan-switches.js";
@@ -35,7 +36,8 @@ import { readPlanSwitches } from "./plan-switches.js";
 // ---------------------------------------------------------------------------
 // Storing a save of a plan kept as one document (T-926): steps 4 to 8 of the
 // contract's order of work (docs/engineering/studio-bridge.md, 4.3). The
-// request has passed steps 1 to 3 (services/plan-save-admit.ts).
+// request has passed steps 1 to 3 (services/plan-save-admit.ts). A new plan is
+// made in services/plan-document-make.ts; everything after that is a save.
 //
 // A save is judged twice by the same function. First in a read-only
 // transaction, so that one that will be refused holds nothing and costs its
@@ -445,12 +447,15 @@ export async function writePlanDocument(db: Database, save: Admitted, deps: Plan
 }
 
 /**
- * What the plan routes are given in place of the closed release's save: a save is stored when the switches say so, and
- * the load and the state read are told the same switches.
+ * What the plan routes are given in place of the closed saving: a plan is made and a save is stored when the switches say
+ * so, and the load, the state read and the question whether a plan can be made are told the same switches.
  */
-export function documentSaving(db: Database, budget: Pick<GuestSaveBudget, "charge"> = sharedGuestSaveBudget): Pick<PlanSaving, "save" | "switches"> {
+export function documentSaving(db: Database, budget: Pick<GuestSaveBudget, "charge"> = sharedGuestSaveBudget): PlanSaving {
   return {
     save: (admitted, log) => writePlanDocument(db, admitted, { log, budget, switches: readPlanSwitches }),
+    // How often plans are made is limited by the routes, which count today's way of making one with it (index.ts).
+    make: (request, caller, _address, log) => makeDocumentPlan(db, { request, caller }, { log, switches: readPlanSwitches }),
+    open: () => db.transaction(async (tx) => (await readPlanSwitches(tx)).saveRoute === "open", { accessMode: "read only" }),
     switches: readPlanSwitches,
   };
 }

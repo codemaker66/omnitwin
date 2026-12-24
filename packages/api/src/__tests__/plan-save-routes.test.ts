@@ -453,7 +453,7 @@ describe("what these files can store", () => {
     for (const file of ["routes/plans.ts", "routes/plan-save-routes.ts", "services/plan-save-admit.ts", "services/plan-access.ts", "services/plan-load.ts"]) {
       const text = source(file);
       expect(text, file).not.toMatch(/\.(insert|update|delete)\(/u);
-      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-write/u);
+      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-(?:write|make)/u);
       expect(text, file).not.toMatch(/\bINSERT\b|\bUPDATE\b|\bDELETE\b/u);
     }
   });

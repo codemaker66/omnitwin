@@ -28,21 +28,23 @@ import type { RequestLimiter } from "./layouts.js";
 // whose error handler answers what is refused before a route runs: a limiter's
 // refusal carries its seconds in `details`, and a body over the general limit
 // is refused in the words of one over the smaller. What a save and a new plan
-// do once they are admitted is handed in as `saving`. The API hands in the
-// writer's save and its switches (services/plan-document-write.ts) and, for
-// everything else, `closedSaving`, which can only refuse: 409 SAVING_NOT_OPEN
-// after every check a real one would make first (services/plan-save-admit.ts),
-// so somebody who may not open a plan learns here what the load already tells
-// them. Nothing in this file writes a plan, its pieces or a save record, and
-// it imports nothing that can. The sign-in it shares with every route may make
-// or link a person's account on their first signed-in request, as it does
-// wherever that request goes.
+// do once they are admitted is handed in as `saving`. The API hands in the one
+// that stores them (services/plan-document-write.ts), which goes by the
+// switches in the database. Where none is handed in it is `closedSaving`, which
+// can only refuse: 409 SAVING_NOT_OPEN after every check a real one would make
+// first (services/plan-save-admit.ts), so somebody who may not open a plan
+// learns here what the load already tells them. Nothing in this file writes a
+// plan, its pieces or a save record, and it imports nothing that can. The
+// sign-in it shares with every route may make or link a person's account on
+// their first signed-in request, as it does wherever that request goes.
 //
 // A save that will be refused still costs a parse, a schema and a digest of up
 // to two megabytes, so both writing routes have an allowance from their first
 // release: today's numbers for a public preview (routes/public-configs.ts).
-// Each is the route's own and is counted apart from the general one, so that
-// saves take nothing from the requests that only open plans.
+// Each is counted apart from the general one, so that saves take nothing from
+// the requests that only open plans. The API counts making a plan together
+// with today's way of making one (index.ts), so that there are sixty an hour
+// and not sixty of each.
 //
 // One address answers two readers differently, so no answer is kept by
 // anything in between. The contract is docs/engineering/studio-bridge.md,
@@ -59,8 +61,8 @@ export interface PlanSaveRoutesOptions {
 
 /** How often one person, or one address nobody is signed in at, may save. */
 const SAVE_ALLOWANCE = { max: 60, timeWindow: "1 minute" } as const;
-/** And make a plan, unless making one shares an allowance. */
-const MAKE_ALLOWANCE = { max: 60, timeWindow: "1 hour" } as const;
+/** And make a plan. One limiter made from this is given to every route that makes one (index.ts). */
+export const PLAN_MAKING_LIMIT = { max: 60, timeWindow: "1 hour" } as const;
 
 /** Saving with nothing behind it: every save and every new plan is refused, nothing can be made, and both switches read closed. */
 export const closedSaving: PlanSaving = {
@@ -154,7 +156,7 @@ export function registerPlanSaveRoutes(server: FastifyInstance, opts: PlanSaveRo
     // A shared allowance is counted ahead of the general one, as the limit on codes is (routes/plans.ts).
     onRequest: makeLimit === undefined ? noStore : [noStore, makeLimit],
     bodyLimit: PLAN_BODY_LIMIT_BYTES.general,
-    config: makeLimit === undefined ? { rateLimit: MAKE_ALLOWANCE } : {},
+    config: makeLimit === undefined ? { rateLimit: PLAN_MAKING_LIMIT } : {},
   }, async (request, reply) => {
     const admitted = await admitNewPlan(request);
     if (admitted.kind === "refused") return refuse(reply, admitted);

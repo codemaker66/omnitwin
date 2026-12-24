@@ -10,9 +10,10 @@ import { SWITCHES_CLOSED, type PlanSwitches, type ReadPlanSwitches, type Transac
 //
 // Read in the transaction that acts on them: the load and the state read see
 // them in their own snapshot, and a save reads them again once it holds the
-// plan, so one that waited while the route was closed is refused. A row that
-// is not there reads as closed, and so does a value this version does not
-// know: nothing opens by an accident of the table.
+// plan, as the making of a plan does once it holds the new plan's id, so that
+// one that waited while the route was closed is refused. A row that is not
+// there reads as closed, and so does a value this version does not know:
+// nothing opens by an accident of the table.
 //
 // Adoption reads as closed whatever the row holds, because nothing in this
 // version turns a row plan into a document plan: a plan would say it can be

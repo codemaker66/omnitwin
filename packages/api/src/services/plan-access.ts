@@ -20,7 +20,7 @@ import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { lockHolds } from "../middleware/require-editable-config.js";
 import { canTransition } from "../state-machines/config-review.js";
 import { canManageVenue } from "../utils/query.js";
-import { claimSecretMatches } from "./configuration-claim-secrets.js";
+import { claimSecretMatches, couldBeClaimSecret } from "./configuration-claim-secrets.js";
 
 // ---------------------------------------------------------------------------
 // Who a caller is to a plan, and whether a save from them would be accepted
@@ -169,7 +169,7 @@ export async function readPieces(tx: Transaction, planId: string): Promise<PlanR
 /** Whether the secret presented is the one given to the browser that made this
  *  plan. A plan made before secrets were kept, or claimed since, has none. */
 async function madeThisPlan(tx: Transaction, planId: string, presented: string | null): Promise<boolean> {
-  if (presented === null || presented.length < 16 || presented.length > 256) return false;
+  if (!couldBeClaimSecret(presented)) return false;
   const [secret] = await tx.select({ hash: configurationClaimSecrets.secretHash })
     .from(configurationClaimSecrets)
     .where(eq(configurationClaimSecrets.configurationId, planId))

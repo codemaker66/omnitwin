@@ -3,7 +3,6 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { registerErrorNormalizer } from "../middleware/error-normalizer.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
-import { closedSaving } from "../routes/plan-save-routes.js";
 import { planRoutes } from "../routes/plans.js";
 import { documentSaving } from "../services/plan-document-write.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
@@ -52,7 +51,7 @@ describe.skipIf(target === undefined)("a save that fails halfway, on the migrate
     // It logs and answers a failure as the API does.
     failing = Fastify({ logger: apiLoggerOptions("production", { write: (line) => { said.push(line); } }) });
     registerErrorNormalizer(failing);
-    await failing.register(planRoutes, { db: watched.db, codeLimit: () => Promise.resolve(), saving: { ...closedSaving, ...documentSaving(watched.db) }, prefix: "/plans" });
+    await failing.register(planRoutes, { db: watched.db, codeLimit: () => Promise.resolve(), saving: documentSaving(watched.db), prefix: "/plans" });
   }, 180_000);
   afterAll(async () => {
     await failing?.close();
