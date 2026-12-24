@@ -26,13 +26,17 @@
 - A hold that moves up while another booking is confirmed over its time is no longer announced as ready to offer: the
   notice says what stands in the way, and there is no email to the client until that has gone.
 - "Can then be confirmed" is said only of a hold that no confirmed booking crosses.
+- The Enquiries desk says a hold is behind the confirmed booking that has any of its time, also when it has only part, and
+  names that one. With two bookings of the enquiry's own, the one with nothing ahead of it leads. Approve, which writes to
+  the client, says the same.
 
 **An answer that never came**
 
 - Adding, changing, confirming or ending a booking says when nobody can tell whether it was saved. What was written stays,
   and "Ask again" asks for the same change under the same id: it is answered with what was done, and nothing is made twice.
   A hold made from an enquiry has such an id too; a viewing is known by its enquiry, room and start. A drawer that has been
-  left says it on the page.
+  left says it on the page. Until it is known, a new hold keeps the option it was sent with: one that did go through is not
+  named as somebody else's. Each time nobody can tell, a screen reader is told again.
 - When the answer to a move on the board is lost, the page asks for that same move once more by itself. If nobody can tell
   even then, it says so, puts the booking back where it was and reads the board again to show where it stands. What it says
   stays until it is dismissed.

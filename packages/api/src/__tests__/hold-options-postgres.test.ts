@@ -78,6 +78,8 @@ describe.skipIf(target === undefined)("the option a new hold takes, on migrated 
     return { venueId, spaceId, saloonId, actor, hold, enquiry, asked, bearer: `Bearer ${JSON.stringify({ ...actor, email: "fixture" })}` };
   }
 
+  type Venue = Awaited<ReturnType<typeof venue>>;
+
   /** The venue's live holds, by option: "1 Fraser wedding". */
   async function ladder(venueId: string): Promise<string[]> {
     const rows = await db.select({ title: schema.bookings.title, rank: schema.bookings.rank }).from(schema.bookings)
@@ -130,6 +132,34 @@ describe.skipIf(target === undefined)("the option a new hold takes, on migrated 
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(results.filter((result) => !result.ok && result.code === "OPTION_TAKEN")).toHaveLength(3);
     expect(await ladder(v.venueId)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a new hold", (v: Venue) => Promise.resolve(() => createBookingCore(db, v.actor, v.hold("Guild dinner")))],
+    ["interest made provisional", async (v: Venue) => {
+      const interest = await createBookingCore(db, v.actor, { ...v.hold("Guild dinner"), kind: "prospect", rank: undefined });
+      if (!interest.ok) throw new Error("The interest was refused");
+      return () => transitionBookingCore(db, v.actor, interest.booking.id, { toState: "hold", hold: { ...HYGIENE, rank: 1 } });
+    }],
+    ["a hold made from an enquiry", async (v: Venue) => {
+      const enquiryId = await v.enquiry("Jane MacLeod");
+      return () => holdFromEnquiryCore(db, v.actor, v.asked(enquiryId));
+    }],
+  ] as const)("makes %s wait for a hold being written in that room, and then refuses its option", async (_what, prepare) => {
+    const v = await venue();
+    const ask = await prepare(v);
+    const second = await db.transaction(async (tx) => {
+      expect(await createBookingCore(tx, v.actor, v.hold("Fraser wedding"))).toMatchObject({ ok: true });
+      // Not committed yet, so nobody else can read it: the second has to wait.
+      const asked = ask();
+      await expect.poll(async () => Number((await pool.query<{ count: string }>(
+        "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+        [applicationName],
+      )).rows[0]?.count), { timeout: 5000 }).toBe(1);
+      return { asked };
+    });
+    expect(await second.asked).toMatchObject({ ok: false, status: 409, code: "OPTION_TAKEN", details: { next: 2 } });
+    expect(await ladder(v.venueId)).toEqual(["1 Fraser wedding"]);
   });
 
   it("judges interest made provisional the same way, and leaves two holds free to swap places", async () => {
