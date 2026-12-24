@@ -315,7 +315,12 @@ export const CreateGuestFlowReplayScenarioSchema = z.object({
   phaseId: EventPhaseIdSchema.nullable().optional(),
   configurationId: UUID.nullable().optional(),
   input: GuestFlowReplayInputSchema,
-}).strict();
+}).strict().superRefine((scenario, ctx) => {
+  const room = boundsFor(scenario.input.roomPolygon);
+  if (gridCellCount(room, ROUTE_CELL_M) > GUEST_FLOW_MAX_GRID_CELLS) {
+    ctx.addIssue({ code: "custom", path: ["input", "roomPolygon"], message: roomTooLargeWords(room) });
+  }
+});
 export type CreateGuestFlowReplayScenario = z.infer<typeof CreateGuestFlowReplayScenarioSchema>;
 
 export const StoredGuestFlowScenarioSchema = z.object({
@@ -407,13 +412,23 @@ interface BufferedBlocker {
   readonly bounds: Bounds;
 }
 
-interface QueueAccumulator {
-  readonly destinationId: string;
-  readonly estimatedAgents: number;
+interface DestinationQueue {
   readonly peakAgents: number;
   readonly maxWaitSeconds: number;
   readonly serviceRatePerMinute: number;
 }
+
+/** The walking grid's cell, and the finer ones tried when it cuts a door off from a destination: the way between two tables is narrower than a wide cell. */
+const ROUTE_CELL_M = 1.25;
+const FINER_ROUTE_CELLS_M = [0.5, 0.35];
+/** A finer grid is kept with the replay and drawn while somebody waits, so it is only used where it stays this small. */
+const MAX_FINER_GRID_CELLS = 2_500;
+const GUEST_RADIUS_M = 0.35;
+/** The most cells one grid may have: a floor of 100 m by 100 m. A floor drawn in millimetres has a million times as many. */
+const GUEST_FLOW_MAX_GRID_CELLS = 6_400;
+/** Two guests nearer than this at one moment are in each other's way. */
+const CROSSING_DISTANCE_M = 0.65;
+const STAFF_LANE_REACH_M = 0.55;
 
 const DEFAULT_GUEST_WALKING_SPEED_MPS = 1.15;
 const MIN_GUEST_WALKING_SPEED_MPS = 0.75;
@@ -435,6 +450,31 @@ function boundsFor(points: readonly GuestFlowPoint[]): Bounds {
     maxX: Math.max(acc.maxX, point.x),
     maxY: Math.max(acc.maxY, point.y),
   }), { minX: Number.POSITIVE_INFINITY, minY: Number.POSITIVE_INFINITY, maxX: Number.NEGATIVE_INFINITY, maxY: Number.NEGATIVE_INFINITY });
+}
+
+function gridSize(room: Bounds, cellSizeM: number): { readonly rows: number; readonly cols: number } {
+  return {
+    rows: Math.max(1, Math.ceil((room.maxY - room.minY) / cellSizeM)),
+    cols: Math.max(1, Math.ceil((room.maxX - room.minX) / cellSizeM)),
+  };
+}
+
+function gridCellCount(room: Bounds, cellSizeM: number): number {
+  const { rows, cols } = gridSize(room, cellSizeM);
+  return rows * cols;
+}
+
+function roomTooLargeWords(room: Bounds): string {
+  const metres = (length: number): string => Math.round(length).toLocaleString("en-GB");
+  return `A floor of ${metres(room.maxX - room.minX)} m by ${metres(room.maxY - room.minY)} m is larger than guest flow can work out (about 100 m by 100 m). Check that the outline is in metres.`;
+}
+
+/** The floor has more cells than can be worked out while somebody waits. Its message can be shown as it is. */
+export class GuestFlowRoomTooLargeError extends Error {
+  constructor(room: Bounds) {
+    super(roomTooLargeWords(room));
+    this.name = "GuestFlowRoomTooLargeError";
+  }
 }
 
 function centroidFor(points: readonly GuestFlowPoint[]): GuestFlowPoint {
@@ -462,6 +502,17 @@ function obstacleIntersectsSegment(obstacle: GuestFlowObstacle, start: GuestFlow
     if (pointInPolygon(point, bufferedPolygon)) return true;
   }
   return false;
+}
+
+/** The straight line would cross it and the walk does not. A table that is walked to is not a detour. */
+function goesRound(obstacle: GuestFlowObstacle, route: readonly GuestFlowPoint[]): boolean {
+  const start = route[0];
+  const end = route[route.length - 1];
+  if (start === undefined || end === undefined || !obstacleIntersectsSegment(obstacle, start, end)) return false;
+  return !route.some((point, index) => {
+    const next = route[index + 1];
+    return next !== undefined && obstacleIntersectsSegment(obstacle, point, next);
+  });
 }
 
 function avoidanceWaypoint(obstacle: GuestFlowObstacle, room: Bounds, start: GuestFlowPoint, end: GuestFlowPoint): GuestFlowPoint {
@@ -558,8 +609,8 @@ function cellTriangles(cell: GuestFlowNavmeshCell): readonly GuestFlowNavmeshTri
 export function buildGuestFlowNavmeshV0(input: GuestFlowNavmeshInput): GuestFlowNavmeshArtifact {
   const parsed = GuestFlowNavmeshInputSchema.parse(input);
   const roomBounds = boundsFor(parsed.roomPolygon);
-  const rows = Math.max(1, Math.ceil((roomBounds.maxY - roomBounds.minY) / parsed.cellSizeM));
-  const cols = Math.max(1, Math.ceil((roomBounds.maxX - roomBounds.minX) / parsed.cellSizeM));
+  const { rows, cols } = gridSize(roomBounds, parsed.cellSizeM);
+  if (rows * cols > GUEST_FLOW_MAX_GRID_CELLS) throw new GuestFlowRoomTooLargeError(roomBounds);
   const blockers: readonly BufferedBlocker[] = [
     ...parsed.obstacles.map((obstacle) => {
       const polygon = bufferPolygonRadially(obstacle.polygon, parsed.agentRadiusM);
@@ -686,10 +737,20 @@ function reconstructCellPath(cameFrom: ReadonlyMap<string, string>, currentId: s
   return total;
 }
 
-function routeCellIds(navmesh: GuestFlowNavmeshArtifact, start: GuestFlowPoint, end: GuestFlowPoint): readonly string[] {
+/** Cell routes already worked out in one run: guests who start in one cell and end in one cell walk the same way. */
+type KnownRoutes = Map<string, readonly string[]>;
+
+function routeCellIds(navmesh: GuestFlowNavmeshArtifact, start: GuestFlowPoint, end: GuestFlowPoint, known: KnownRoutes): readonly string[] {
   const startCell = nearestWalkableCell(navmesh, start);
   const endCell = nearestWalkableCell(navmesh, end);
   if (startCell === null || endCell === null) return [];
+  const key = `${startCell.id}>${endCell.id}`;
+  const route = known.get(key) ?? cellRoute(navmesh, startCell, endCell);
+  known.set(key, route);
+  return route;
+}
+
+function cellRoute(navmesh: GuestFlowNavmeshArtifact, startCell: GuestFlowNavmeshCell, endCell: GuestFlowNavmeshCell): readonly string[] {
   if (startCell.id === endCell.id) return [startCell.id];
 
   const cellsById = new Map(navmesh.cells.map((cell) => [cell.id, cell]));
@@ -699,10 +760,15 @@ function routeCellIds(navmesh: GuestFlowNavmeshArtifact, start: GuestFlowPoint, 
   const fScore = new Map<string, number>([[startCell.id, distance(startCell.centre, endCell.centre)]]);
 
   while (open.size > 0) {
-    const currentId = Array.from(open).sort((a, b) => {
-      const delta = (fScore.get(a) ?? Number.POSITIVE_INFINITY) - (fScore.get(b) ?? Number.POSITIVE_INFINITY);
-      return delta !== 0 ? delta : a.localeCompare(b);
-    })[0];
+    let currentId: string | undefined;
+    let currentScore = Number.POSITIVE_INFINITY;
+    for (const id of open) {
+      const score = fScore.get(id) ?? Number.POSITIVE_INFINITY;
+      if (currentId === undefined || score < currentScore || (score === currentScore && id < currentId)) {
+        currentId = id;
+        currentScore = score;
+      }
+    }
     if (currentId === undefined) break;
     if (currentId === endCell.id) return reconstructCellPath(cameFrom, currentId);
     open.delete(currentId);
@@ -722,8 +788,18 @@ function routeCellIds(navmesh: GuestFlowNavmeshArtifact, start: GuestFlowPoint, 
   return [];
 }
 
+/** Reads the cells by row and column. A point on a border belongs to both of its neighbours. */
 function pointFallsInWalkableCell(navmesh: GuestFlowNavmeshArtifact, point: GuestFlowPoint): boolean {
-  return navmesh.cells.some((cell) => cell.blockedBy.length === 0 && pointInBounds(point, boundsFor(cell.polygon)));
+  const { rows, cols } = gridSize(navmesh.roomBounds, navmesh.cellSizeM);
+  const border = 0.001 / navmesh.cellSizeM;
+  const col = (point.x - navmesh.roomBounds.minX) / navmesh.cellSizeM;
+  const row = (point.y - navmesh.roomBounds.minY) / navmesh.cellSizeM;
+  for (let r = Math.max(0, Math.floor(row - border)); r <= Math.min(rows - 1, Math.floor(row + border)); r += 1) {
+    for (let c = Math.max(0, Math.floor(col - border)); c <= Math.min(cols - 1, Math.floor(col + border)); c += 1) {
+      if (navmesh.cells[r * cols + c]?.blockedBy.length === 0) return true;
+    }
+  }
+  return false;
 }
 
 function segmentStaysInWalkableCells(navmesh: GuestFlowNavmeshArtifact, start: GuestFlowPoint, end: GuestFlowPoint): boolean {
@@ -780,14 +856,16 @@ function removeNearCollinearTurns(navmesh: GuestFlowNavmeshArtifact, route: read
   return simplified;
 }
 
+/** The way to walk from one point to the other, or no points at all when the furniture leaves none. */
 export function findGuestFlowRouteV0(
   navmesh: GuestFlowNavmeshArtifact,
   start: GuestFlowPoint,
   end: GuestFlowPoint,
+  known: KnownRoutes = new Map(),
 ): readonly GuestFlowPoint[] {
   const cellsById = new Map(navmesh.cells.map((cell) => [cell.id, cell]));
-  const ids = routeCellIds(navmesh, start, end);
-  if (ids.length === 0) return [start, end];
+  const ids = routeCellIds(navmesh, start, end, known);
+  if (ids.length === 0) return [];
   const route = [
     start,
     ...ids.flatMap((id) => {
@@ -876,39 +954,94 @@ function serviceRateForDestination(
   return DEFAULT_DESTINATION_SERVICE_RATE_PER_MINUTE;
 }
 
-function updateQueueAccumulator(
-  existing: QueueAccumulator | undefined,
-  destinationId: string,
-  serviceRatePerMinute: number,
-  waitSeconds: number,
-): QueueAccumulator {
-  const estimatedAgents = (existing?.estimatedAgents ?? 0) + 1;
-  const peakAgents = Math.max(existing?.peakAgents ?? 0, Math.ceil(waitSeconds / Math.max(1, 60 / serviceRatePerMinute)));
-  return {
-    destinationId,
-    estimatedAgents,
-    peakAgents,
-    maxWaitSeconds: Math.max(existing?.maxWaitSeconds ?? 0, waitSeconds),
-    serviceRatePerMinute,
-  };
+/** Whether every destination can be walked to from every door on this grid. */
+function everyDestinationReached(navmesh: GuestFlowNavmeshArtifact, input: GuestFlowReplayInput): boolean {
+  const cellsById = new Map(navmesh.cells.map((cell) => [cell.id, cell]));
+  const ends = input.destinations.map((destination) => nearestWalkableCell(navmesh, destination.point));
+  const seenFrom = new Map<string, ReadonlySet<string>>();
+  return input.entrances.every((entrance) => {
+    const start = nearestWalkableCell(navmesh, entrance.point);
+    if (start === null) return false;
+    const known = Array.from(seenFrom.values()).find((cells) => cells.has(start.id));
+    const reached = known ?? cellsWalkableFrom(cellsById, start.id);
+    if (known === undefined) seenFrom.set(start.id, reached);
+    return ends.every((end) => end !== null && reached.has(end.id));
+  });
 }
 
+function cellsWalkableFrom(cellsById: ReadonlyMap<string, GuestFlowNavmeshCell>, startId: string): ReadonlySet<string> {
+  const reached = new Set([startId]);
+  // A set hands out what is added to it while it is being read.
+  for (const id of reached) for (const neighbour of cellsById.get(id)?.neighbours ?? []) reached.add(neighbour);
+  return reached;
+}
+
+function navmeshForGuests(input: GuestFlowReplayInput): GuestFlowNavmeshArtifact {
+  const build = (cellSizeM: number): GuestFlowNavmeshArtifact => buildGuestFlowNavmeshV0({
+    roomPolygon: input.roomPolygon,
+    obstacles: input.obstacles,
+    blockedZones: [],
+    agentRadiusM: GUEST_RADIUS_M,
+    cellSizeM,
+  });
+  let navmesh = build(ROUTE_CELL_M);
+  for (const cellSizeM of FINER_ROUTE_CELLS_M) {
+    if (everyDestinationReached(navmesh, input)) break;
+    if (gridCellCount(navmesh.roomBounds, cellSizeM) > MAX_FINER_GRID_CELLS) break;
+    navmesh = build(cellSizeM);
+  }
+  return navmesh;
+}
+
+/** One server for each destination: guests are served in the order they arrive. */
+function serveInOrder(arrivals: readonly number[], serviceRatePerMinute: number): DestinationQueue {
+  const secondsEach = 60 / serviceRatePerMinute;
+  const servedAt: number[] = [];
+  let peakAgents = 0;
+  let maxWaitSeconds = 0;
+  let gone = 0;
+  for (const arrival of [...arrivals].sort((a, b) => a - b)) {
+    const start = Math.max(arrival, servedAt.at(-1) ?? 0);
+    servedAt.push(start + secondsEach);
+    while ((servedAt[gone] ?? Number.POSITIVE_INFINITY) <= arrival) gone += 1;
+    peakAgents = Math.max(peakAgents, servedAt.length - gone);
+    maxWaitSeconds = Math.max(maxWaitSeconds, start - arrival);
+  }
+  return { peakAgents, maxWaitSeconds, serviceRatePerMinute };
+}
+
+function walkingFrom(trajectory: AgentTrajectory): number {
+  return trajectory.points[0]?.t ?? 0;
+}
+
+function walkingUntil(trajectory: AgentTrajectory): number {
+  return trajectory.points[trajectory.points.length - 1]?.t ?? 0;
+}
+
+/** Where a guest is at one moment of the walk. */
+function positionAt(trajectory: AgentTrajectory, t: number): GuestFlowPoint {
+  const next = trajectory.points.findIndex((point) => point.t >= t);
+  const to = trajectory.points[next] ?? trajectory.points[trajectory.points.length - 1] ?? { x: 0, y: 0, t: 0 };
+  const from = trajectory.points[next - 1] ?? to;
+  return to.t === from.t ? to : interpolate(from, to, (t - from.t) / (to.t - from.t));
+}
+
+/** The most guests walking through each square at any one second, over the square's area. */
 function buildDensity(trajectories: readonly AgentTrajectory[], cellSizeM: number): DensityHeatmap {
-  const counts = new Map<string, { x: number; y: number; count: number }>();
+  const present = new Map<string, number>();
+  const peaks = new Map<string, { x: number; y: number; count: number }>();
   for (const trajectory of trajectories) {
-    for (const point of trajectory.points) {
+    for (let t = walkingFrom(trajectory); t <= walkingUntil(trajectory); t += 1) {
+      const point = positionAt(trajectory, t);
       const cellX = Math.floor(point.x / cellSizeM) * cellSizeM;
       const cellY = Math.floor(point.y / cellSizeM) * cellSizeM;
       const key = `${String(cellX)}:${String(cellY)}`;
-      const existing = counts.get(key);
-      counts.set(key, {
-        x: cellX + cellSizeM / 2,
-        y: cellY + cellSizeM / 2,
-        count: (existing?.count ?? 0) + 1,
-      });
+      const count = (present.get(`${key}@${String(t)}`) ?? 0) + 1;
+      present.set(`${key}@${String(t)}`, count);
+      if (count > (peaks.get(key)?.count ?? 0)) peaks.set(key, { x: cellX + cellSizeM / 2, y: cellY + cellSizeM / 2, count });
     }
   }
-  const cells = Array.from(counts.values()).map((cell) => {
+  const cells = Array.from(peaks.values()).map((cell) => {
     const density = Number((cell.count / (cellSizeM * cellSizeM)).toFixed(3));
     return DensityHeatmapCellSchema.parse({
       x: Number(cell.x.toFixed(3)),
@@ -925,38 +1058,35 @@ function buildDensity(trajectories: readonly AgentTrajectory[], cellSizeM: numbe
   });
 }
 
-function nearestTrajectoryPoint(trajectory: AgentTrajectory, t: number): GuestFlowTimedPoint {
-  return trajectory.points.reduce((best, point) => (
-    Math.abs(point.t - t) < Math.abs(best.t - t) ? point : best
-  ), trajectory.points[0] ?? { x: 0, y: 0, t: 0 });
+/** Where two guests come within reach of each other while both are walking. */
+function crossingPoint(a: AgentTrajectory, b: AgentTrajectory): GuestFlowPoint | null {
+  const until = Math.min(walkingUntil(a), walkingUntil(b));
+  for (let t = Math.max(walkingFrom(a), walkingFrom(b)); t <= until; t += 1) {
+    const pa = positionAt(a, t);
+    const pb = positionAt(b, t);
+    if (distance(pa, pb) < CROSSING_DISTANCE_M) return interpolate(pa, pb, 0.5);
+  }
+  return null;
 }
 
 function detectRouteCrossings(trajectories: readonly AgentTrajectory[]): readonly RouteConflict[] {
   const conflicts: RouteConflict[] = [];
-  const maxTime = Math.max(...trajectories.map((trajectory) => trajectory.points[trajectory.points.length - 1]?.t ?? 0), 60);
-  const sampleTimes = [0.2, 0.4, 0.6, 0.8].map((ratio) => Math.round(maxTime * ratio));
   const limit = Math.min(trajectories.length, 28);
   for (let i = 0; i < limit; i += 1) {
     const a = trajectories[i];
     if (a === undefined) continue;
     for (let j = i + 1; j < limit; j += 1) {
       const b = trajectories[j];
-      if (b === undefined) continue;
-      for (const sampleTime of sampleTimes) {
-        const pa = nearestTrajectoryPoint(a, sampleTime);
-        const pb = nearestTrajectoryPoint(b, sampleTime);
-        if (distance(pa, pb) < 0.65) {
-          conflicts.push(RouteConflictSchema.parse({
-            id: `route-crossing-${String(conflicts.length + 1)}`,
-            conflictType: "route_crossing",
-            severity: "attention",
-            point: { x: Number(((pa.x + pb.x) / 2).toFixed(3)), y: Number(((pa.y + pb.y) / 2).toFixed(3)) },
-            involvedAgentIds: [a.agentId, b.agentId],
-            message: "Simulated routes converge within a close planning threshold.",
-          }));
-          break;
-        }
-      }
+      const meeting = b === undefined ? null : crossingPoint(a, b);
+      if (b === undefined || meeting === null) continue;
+      conflicts.push(RouteConflictSchema.parse({
+        id: `route-crossing-${String(conflicts.length + 1)}`,
+        conflictType: "route_crossing",
+        severity: "attention",
+        point: { x: Number(meeting.x.toFixed(3)), y: Number(meeting.y.toFixed(3)) },
+        involvedAgentIds: [a.agentId, b.agentId],
+        message: "Simulated routes converge within a close planning threshold.",
+      }));
       if (conflicts.length >= 6) return conflicts;
     }
   }
@@ -973,6 +1103,34 @@ function distanceToSegment(point: GuestFlowPoint, start: GuestFlowPoint, end: Gu
   });
 }
 
+/** The point of one line nearest to the other, when it comes within reach of it. */
+function pointWithinReach(line: readonly GuestFlowPoint[], other: readonly GuestFlowPoint[], reachM: number): GuestFlowPoint | null {
+  for (let i = 1; i < line.length; i += 1) {
+    const a = line[i - 1];
+    const b = line[i];
+    for (let j = 1; j < other.length; j += 1) {
+      const c = other[j - 1];
+      const d = other[j];
+      if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
+      const meeting = segmentCrossing(a, b, c, d);
+      if (meeting !== null) return meeting;
+      if (distanceToSegment(a, c, d) < reachM) return a;
+      if (distanceToSegment(b, c, d) < reachM) return b;
+      if (distanceToSegment(c, a, b) < reachM) return c;
+      if (distanceToSegment(d, a, b) < reachM) return d;
+    }
+  }
+  return null;
+}
+
+function segmentCrossing(a: GuestFlowPoint, b: GuestFlowPoint, c: GuestFlowPoint, d: GuestFlowPoint): GuestFlowPoint | null {
+  const cross = ((b.x - a.x) * (d.y - c.y)) - ((b.y - a.y) * (d.x - c.x));
+  if (cross === 0) return null;
+  const t = (((c.x - a.x) * (d.y - c.y)) - ((c.y - a.y) * (d.x - c.x))) / cross;
+  const u = (((c.x - a.x) * (b.y - a.y)) - ((c.y - a.y) * (b.x - a.x))) / cross;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? interpolate(a, b, t) : null;
+}
+
 function detectStaffLaneOverlaps(
   trajectories: readonly AgentTrajectory[],
   lanes: readonly StaffLane[],
@@ -980,17 +1138,8 @@ function detectStaffLaneOverlaps(
   const conflicts: RouteConflict[] = [];
   for (const lane of lanes) {
     for (const trajectory of trajectories.slice(0, 60)) {
-      const closePoint = trajectory.points.find((point) => {
-        for (let i = 1; i < lane.line.length; i += 1) {
-          const previous = lane.line[i - 1];
-          const current = lane.line[i];
-          if (previous !== undefined && current !== undefined && distanceToSegment(point, previous, current) < 0.55) {
-            return true;
-          }
-        }
-        return false;
-      });
-      if (closePoint === undefined) continue;
+      const closePoint = pointWithinReach(trajectory.points, lane.line, STAFF_LANE_REACH_M);
+      if (closePoint === null) continue;
       conflicts.push(RouteConflictSchema.parse({
         id: `staff-lane-overlap-${String(conflicts.length + 1)}`,
         conflictType: "staff_lane_overlap",
@@ -1005,23 +1154,34 @@ function detectStaffLaneOverlaps(
   return conflicts;
 }
 
+/** A stored zone's id and label are no longer than a destination's own, so the longest of those is shortened, not refused. */
+function queueZoneNames(destination: GuestFlowDestination, index: number): { readonly id: string; readonly label: string } {
+  const id = `queue-${destination.id}`;
+  return { id: id.length <= 120 ? id : `queue-${String(index + 1)}`, label: `${shortened(destination.label, 149)} queue zone` };
+}
+
+function shortened(label: string, max: number): string {
+  if (label.length <= max) return label;
+  // Never leaves half of a letter that takes two places.
+  return `${label.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/u, "").trimEnd()}…`;
+}
+
 function buildQueueZones(
-  queueAccumulators: ReadonlyMap<string, QueueAccumulator>,
-  destinations: readonly GuestFlowDestination[],
+  arrivals: ReadonlyMap<string, readonly number[]>,
+  input: GuestFlowReplayInput,
 ): readonly QueueZone[] {
-  return destinations.flatMap((destination) => {
-    const accumulator = queueAccumulators.get(destination.id);
-    const estimatedAgents = accumulator?.estimatedAgents ?? 0;
-    if (estimatedAgents < 5) return [];
+  return input.destinations.flatMap((destination, index) => {
+    const times = arrivals.get(destination.id) ?? [];
+    if (times.length < 5) return [];
+    const queue = serveInOrder(times, serviceRateForDestination(destination, input.assumptions));
     return [QueueZoneSchema.parse({
-      id: `queue-${destination.id}`,
+      ...queueZoneNames(destination, index),
       destinationId: destination.id,
-      label: `${destination.label} queue zone`,
       centre: destination.point,
-      estimatedAgents,
-      peakAgents: accumulator?.peakAgents ?? 0,
-      estimatedWaitSeconds: Number((accumulator?.maxWaitSeconds ?? 0).toFixed(1)),
-      serviceRatePerMinute: accumulator?.serviceRatePerMinute ?? DEFAULT_DESTINATION_SERVICE_RATE_PER_MINUTE,
+      estimatedAgents: times.length,
+      peakAgents: queue.peakAgents,
+      estimatedWaitSeconds: Number(queue.maxWaitSeconds.toFixed(1)),
+      serviceRatePerMinute: queue.serviceRatePerMinute,
     })];
   });
 }
@@ -1030,67 +1190,66 @@ export function runGuestFlowReplayV0(input: GuestFlowReplayInput): GuestFlowRepl
   const parsed = GuestFlowReplayInputSchema.parse(input);
   const random = prng(parsed.seed);
   const roomBounds = boundsFor(parsed.roomPolygon);
-  const navmesh = buildGuestFlowNavmeshV0({
-    roomPolygon: parsed.roomPolygon,
-    obstacles: parsed.obstacles,
-    blockedZones: [],
-    agentRadiusM: 0.35,
-    cellSizeM: 1.25,
-  });
+  const navmesh = navmeshForGuests(parsed);
   const trajectories: AgentTrajectory[] = [];
   const obstacleConflicts: RouteConflict[] = [];
-  const queueAccumulators = new Map<string, QueueAccumulator>();
+  const cutOff = new Map<string, { readonly from: string; readonly to: GuestFlowDestination; readonly agentIds: string[] }>();
+  const arrivals = new Map<string, number[]>();
   const walkingSpeeds: number[] = [];
-  const totalSeconds = Math.max(30, Math.min(600, parsed.phase.durationMinutes * 60));
-  const arrivalSpreadSeconds = Math.min(totalSeconds * 0.35, 300);
+  const knownRoutes: KnownRoutes = new Map();
+  const windowSeconds = parsed.phase.durationMinutes * 60;
 
   for (let i = 0; i < parsed.agentCount; i += 1) {
+    const agentId = `agent-${String(i + 1).padStart(3, "0")}`;
     const entrance = parsed.entrances[i % parsed.entrances.length];
     if (entrance === undefined) throw new Error("Guest Flow Replay requires at least one entrance.");
     const destination = weightedDestination(parsed.destinations, random);
     const spawn = jitter(entrance.point, random, Math.max(0.2, (entrance.widthM ?? 1) / 2));
-    const path: GuestFlowPoint[] = [...findGuestFlowRouteV0(navmesh, spawn, destination.point)];
-    const directFallbackPath: GuestFlowPoint[] = [spawn];
-    for (const obstacle of parsed.obstacles) {
-      if (obstacleIntersectsSegment(obstacle, spawn, destination.point)) {
-        directFallbackPath.push(avoidanceWaypoint(obstacle, roomBounds, spawn, destination.point));
-        if (obstacleConflicts.length < 6) {
-          obstacleConflicts.push(RouteConflictSchema.parse({
-            id: `obstacle-avoidance-${String(obstacleConflicts.length + 1)}`,
-            conflictType: "obstacle_avoidance",
-            severity: "info",
-            point: directFallbackPath[directFallbackPath.length - 1] ?? destination.point,
-            involvedAgentIds: [`agent-${String(i + 1).padStart(3, "0")}`],
-            message: `Simulated path detours around ${obstacle.label}.`,
-          }));
-        }
-      }
-    }
-    directFallbackPath.push(destination.point);
-    const routePath = path.length >= 2 ? path : directFallbackPath;
     const walkingSpeedMps = calibratedWalkingSpeedMps(random);
+    const route = findGuestFlowRouteV0(navmesh, spawn, destination.point, knownRoutes);
+    if (route.length === 0) {
+      const key = `${entrance.id}\n${destination.id}`;
+      const group = cutOff.get(key) ?? { from: entrance.label, to: destination, agentIds: [] };
+      group.agentIds.push(agentId);
+      cutOff.set(key, group);
+      continue;
+    }
+    for (const obstacle of parsed.obstacles) {
+      if (obstacleConflicts.length >= 6) break;
+      if (!goesRound(obstacle, route)) continue;
+      obstacleConflicts.push(RouteConflictSchema.parse({
+        id: `obstacle-avoidance-${String(obstacleConflicts.length + 1)}`,
+        conflictType: "obstacle_avoidance",
+        severity: "info",
+        point: avoidanceWaypoint(obstacle, roomBounds, spawn, destination.point),
+        involvedAgentIds: [agentId],
+        message: `Simulated path detours around ${obstacle.label}.`,
+      }));
+    }
     walkingSpeeds.push(walkingSpeedMps);
-    const serviceRatePerMinute = serviceRateForDestination(destination, parsed.assumptions);
-    const priorDestinationAgents = queueAccumulators.get(destination.id)?.estimatedAgents ?? 0;
-    const queuePosition = priorDestinationAgents + 1;
-    const queueWaitSeconds = Math.max(0, ((queuePosition - serviceRatePerMinute) / serviceRatePerMinute) * 60);
-    queueAccumulators.set(
-      destination.id,
-      updateQueueAccumulator(queueAccumulators.get(destination.id), destination.id, serviceRatePerMinute, queueWaitSeconds),
-    );
-    const travelSeconds = Math.max(8, pathDistance(routePath) / walkingSpeedMps);
-    const startSeconds = Math.round((i / Math.max(1, parsed.agentCount - 1)) * arrivalSpreadSeconds);
+    const travelSeconds = Math.max(8, pathDistance(route) / walkingSpeedMps);
+    const startSeconds = Math.round((i / Math.max(1, parsed.agentCount - 1)) * windowSeconds);
+    arrivals.set(destination.id, [...(arrivals.get(destination.id) ?? []), startSeconds + travelSeconds]);
     trajectories.push(AgentTrajectorySchema.parse({
-      agentId: `agent-${String(i + 1).padStart(3, "0")}`,
+      agentId,
       profile: "guest",
       spawnId: entrance.id,
       destinationId: destination.id,
-      points: trajectoryPoints(routePath, travelSeconds + queueWaitSeconds, startSeconds),
+      points: trajectoryPoints(route, travelSeconds, startSeconds),
     }));
   }
 
+  const noRoutes = Array.from(cutOff.values()).slice(0, 6).map((group, index) => RouteConflictSchema.parse({
+    id: `no-route-${String(index + 1)}`,
+    conflictType: "obstacle_avoidance",
+    severity: "review",
+    point: group.to.point,
+    involvedAgentIds: group.agentIds,
+    message: `No walking route was found from ${shortened(group.from, 70)} to ${shortened(group.to.label, 70)} for ${group.agentIds.length === 1 ? "1 guest, who is" : `${String(group.agentIds.length)} guests, so they are`} left out.`,
+  }));
   const densityHeatmap = buildDensity(trajectories, 1.5);
   const routeConflicts = [
+    ...noRoutes,
     ...detectRouteCrossings(trajectories),
     ...detectStaffLaneOverlaps(trajectories, parsed.staffLanes),
     ...obstacleConflicts,
@@ -1111,11 +1270,11 @@ export function runGuestFlowReplayV0(input: GuestFlowReplayInput): GuestFlowRepl
   }
 
   const travelDistances = trajectories.map((trajectory) => pathDistance(trajectory.points));
-  const travelTimes = trajectories.map((trajectory) => trajectory.points[trajectory.points.length - 1]?.t ?? 0);
+  const travelTimes = trajectories.map((trajectory) => walkingUntil(trajectory) - walkingFrom(trajectory));
   const avgDistance = travelDistances.reduce((sum, value) => sum + value, 0) / Math.max(1, travelDistances.length);
   const avgTime = travelTimes.reduce((sum, value) => sum + value, 0) / Math.max(1, travelTimes.length);
   const avgWalkingSpeed = walkingSpeeds.reduce((sum, value) => sum + value, 0) / Math.max(1, walkingSpeeds.length);
-  const queueZones = buildQueueZones(queueAccumulators, parsed.destinations);
+  const queueZones = buildQueueZones(arrivals, parsed);
   const maxQueueWaitSeconds = Math.max(0, ...queueZones.map((zone) => zone.estimatedWaitSeconds));
   const bottleneckScore = Math.min(1, (densityHotspots.length * 0.14) + (routeConflicts.length * 0.035));
   const inputHash = sha256Hex(stableCanonicalJson(parsed));
@@ -1144,7 +1303,7 @@ export function runGuestFlowReplayV0(input: GuestFlowReplayInput): GuestFlowRepl
       densityHotspotCount: densityHotspots.length,
       navmeshCellCount: navmesh.cells.length,
       navmeshWalkableCellCount: navmesh.walkableCellCount,
-      averageWalkingSpeedMps: Number(avgWalkingSpeed.toFixed(3)),
+      ...(walkingSpeeds.length === 0 ? {} : { averageWalkingSpeedMps: Number(avgWalkingSpeed.toFixed(3)) }),
       queueZoneCount: queueZones.length,
       maxQueueWaitSeconds: Number(maxQueueWaitSeconds.toFixed(1)),
     }),

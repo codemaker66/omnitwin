@@ -5,6 +5,7 @@ import {
   BrandColourSchema,
   VenueSchema,
   CreateVenueSchema,
+  TimezoneSchema,
 } from "../venue.js";
 
 // ---------------------------------------------------------------------------
@@ -372,5 +373,19 @@ describe("CreateVenueSchema", () => {
       brandColour: null,
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe("TimezoneSchema", () => {
+  it("takes every name the runtime's own formatter takes, however it is written", () => {
+    for (const zone of ["Europe/London", "europe/london", "US/Eastern", "UTC", "America/New_York"]) {
+      expect(TimezoneSchema.safeParse(zone).data, zone).toBe(zone);
+    }
+  });
+
+  it("refuses a zone nobody knows and an offset, which has no summer time", () => {
+    for (const zone of ["", "Mars/Base", "+01:00", "-05:00", "London time"]) {
+      expect(TimezoneSchema.safeParse(zone).success, zone).toBe(false);
+    }
   });
 });
