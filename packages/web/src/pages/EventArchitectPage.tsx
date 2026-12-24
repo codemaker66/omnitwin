@@ -19,6 +19,8 @@ import {
   Users,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { useFigureFault } from "../hooks/use-figure-fault.js";
+import { budgetRefusal, parsePoundsToMinor } from "../lib/money-input.js";
 import { hasRole, OPS_REVIEW_ROLES } from "../lib/role-capabilities.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import type {
@@ -92,7 +94,6 @@ const MONEY = new Intl.NumberFormat("en-GB", {
   currency: "GBP",
   minimumFractionDigits: 2,
 });
-const GBP_INPUT = /^\d+(?:\.\d{1,2})?$/u;
 
 const STRATEGY_LABELS = {
   comfort_first: "Comfort first",
@@ -128,16 +129,6 @@ function idempotencyKey(scope: string): string {
 function optionalText(value: string): string | null {
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
-}
-
-function poundsToMinor(value: string): number | null {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return null;
-  if (!GBP_INPUT.test(trimmed)) return null;
-  const pounds = Number(trimmed);
-  if (!Number.isFinite(pounds) || pounds < 0) return null;
-  const minor = Math.round(pounds * 100);
-  return Number.isSafeInteger(minor) ? minor : null;
 }
 
 function numberFact(witness: LayoutValidatorWitness, key: string): number | null {
@@ -412,6 +403,8 @@ export function EventArchitectPage(): ReactElement {
   const [persisted, setPersisted] = useState<PersistedEventArchitectRun | null>(null);
   const [runLoadState, setRunLoadState] = useState<RunLoadState>(runId === undefined ? "idle" : "loading");
   const [runError, setRunError] = useState<string | null>(null);
+  const budget = useFigureFault(draft.budgetPounds, parsePoundsToMinor, budgetRefusal);
+  const budgetRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [selection, setSelection] = useState<EventArchitectCandidateSelection | null>(null);
   const [selectingCandidateId, setSelectingCandidateId] = useState<string | null>(null);
@@ -491,13 +484,14 @@ export function EventArchitectPage(): ReactElement {
       return;
     }
     const guestCount = Number.parseInt(draft.guestCount, 10);
-    const budgetLimitMinor = poundsToMinor(draft.budgetPounds);
+    const budgetLimitMinor = parsePoundsToMinor(draft.budgetPounds);
     if (!Number.isInteger(guestCount) || guestCount < 1 || guestCount > 300) {
       setRunError("Guest count must be between 1 and 300.");
       return;
     }
     if (draft.budgetPounds.trim().length > 0 && budgetLimitMinor === null) {
-      setRunError("Budget must be a non-negative GBP amount.");
+      budget.refuse();
+      budgetRef.current?.focus();
       return;
     }
     const accessibilityRequirements: ("step_free_route" | "wheelchair_spaces" | "hearing_loop")[] = [];
@@ -544,7 +538,7 @@ export function EventArchitectPage(): ReactElement {
       setRunLoadState("error");
       setRunError("The comparison could not be generated. Your inputs are still here; try again.");
     }).finally(() => { setSubmitting(false); });
-  }, [draft, workspace]);
+  }, [budget, draft, workspace]);
 
   const selectCandidate = useCallback((candidate: EventArchitectCandidate) => {
     if (persisted === null || persisted.selectedCandidateId !== null || selection !== null) return;
@@ -668,10 +662,15 @@ export function EventArchitectPage(): ReactElement {
                   <option value="reception">Reception</option>
                 </select>
               </label>
-              <label>
-                <span>Budget in GBP <small>optional</small></span>
-                <input type="text" inputMode="decimal" pattern="\d+(?:\.\d{1,2})?" value={draft.budgetPounds} onChange={(event) => { setDraft((current) => ({ ...current, budgetPounds: event.target.value })); }} placeholder="12500.00" />
-              </label>
+              <div>
+                <label>
+                  <span>Budget in GBP <small>optional</small></span>
+                  <input ref={budgetRef} type="text" inputMode="decimal" value={draft.budgetPounds} placeholder="12,500"
+                    aria-invalid={budget.fault !== null} aria-describedby={budget.fault === null ? undefined : budget.faultId}
+                    onBlur={budget.leave} onChange={(event) => { setDraft((current) => ({ ...current, budgetPounds: event.target.value })); }} />
+                </label>
+                {budget.fault !== null && <p className="event-architect-field-fault" id={budget.faultId} role="alert">{budget.fault}</p>}
+              </div>
               <label>
                 <span>Preferred date <small>optional</small></span>
                 <input type="date" value={draft.preferredDate} onChange={(event) => { setDraft((current) => ({ ...current, preferredDate: event.target.value })); }} />

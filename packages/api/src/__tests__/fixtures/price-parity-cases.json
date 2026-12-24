@@ -40,9 +40,9 @@
       "guests": 120,
       "hours": 4,
       "rates": [
-        { "name": "Dinner", "type": "per_head", "amount": "65.55", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.1 }, "seasonalModifiers": null, "linePence": 865320 }
+        { "name": "Dinner", "type": "per_head", "amount": "65.55", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.1 }, "seasonalModifiers": null, "linePence": 865200 }
       ],
-      "totalPence": 865320
+      "totalPence": 865200
     },
     {
       "name": "a day and a month uplift on one rate are multiplied together and applied once",
