@@ -1,0 +1,279 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "lockfile",
+     "dir": ".",
+     "run": "pnpm install --frozen-lockfile --ignore-scripts && pnpm --filter @omnitwin/studio-bridge list --depth 0 && git diff --exit-code -- pnpm-lock.yaml package.json"
+    },
+    {
+     "name": "as-the-checks-run-it",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/studio-bridge run lint && pnpm --filter @omnitwin/studio-bridge run typecheck && pnpm --filter @omnitwin/studio-bridge run test"
+    }
+   ],
+   "faults": {
+    "against": "quick.txt",
+    "names": [
+     "offline-changes-miss-the-next-save",
+     "a-drop-says-saved",
+     "offline-retries-without-waiting",
+     "a-framework-400-stops-saving-at-once",
+     "the-save-id-is-random",
+     "a-timeout-composes-a-new-save",
+     "unanswered-ids-live-in-memory-only",
+     "the-record-is-written-after-the-send",
+     "previous-ids-are-not-sent",
+     "a-copy-equal-to-its-base-is-clean",
+     "the-own-save-is-ignored-in-a-conflict",
+     "any-2xx-is-saved",
+     "an-unreadable-answer-is-a-refusal",
+     "a-404-is-a-missing-plan",
+     "no-code-reads-as-plan-not-found",
+     "a-dropped-id-still-trusts-none-landed",
+     "a-5xx-means-nothing-was-written",
+     "the-wait-is-ignored",
+     "a-backlog-is-sent-after-the-pause",
+     "keep-mine-skips-the-removals-check",
+     "keep-mine-goes-against-the-newest-revision",
+     "a-404-deletes-the-device-copy",
+     "keep-as-new-offered-while-saving-is-closed",
+     "keep-as-new-removes-the-old-copy-first",
+     "retry-is-shown-as-a-clash",
+     "retry-for-ever-at-once",
+     "a-refusal-is-never-validated-again",
+     "saving-not-open-never-asks-again",
+     "answers-are-taken-in-arrival-order",
+     "sign-out-leaves-with-unsent-work",
+     "signed-out-clears-the-scope",
+     "another-persons-page-goes-on",
+     "the-repeat-uses-the-current-token",
+     "no-token-sends-as-a-stranger",
+     "the-bridge-reloads-while-busy",
+     "a-frozen-request-is-still-awaited",
+     "the-second-tab-sends-too",
+     "the-state-is-per-tab",
+     "no-lock-means-no-sender",
+     "the-five-seconds-are-the-wall-clocks",
+     "the-other-is-written-before-the-set-aside-is-read-back",
+     "a-clean-copy-is-replaced-without-the-set-aside",
+     "a-held-set-is-kept-across-an-adopted-revision",
+     "kept-is-said-before-the-read-back",
+     "what-the-load-said-is-lost-when-words-went",
+     "a-page-loaded-again-beside-another-opens-on-the-old-copy",
+     "words-that-are-out-still-stand-in-the-way",
+     "keep-mine-told-to-wait-forgets-its-id",
+     "at-the-venue-a-save-without-an-answer-is-said-to-be-theirs",
+     "a-note-the-reader-is-not-shown-again-is-not-looked-at",
+     "a-landed-save-found-later-forgets-their-own-note",
+     "keep-mine-is-offered-before-the-words-are-out",
+     "a-clash-says-that-the-work-goes-after-the-words",
+     "a-doubt-ends-when-words-are-taken-out-again",
+     "a-new-plan-takes-words-in-doubt",
+     "a-choice-is-shown-that-cannot-be-carried-out",
+     "a-plan-opened-while-out-of-reach-is-never-read",
+     "with-no-lock-the-other-tabs-sending-is-forgotten",
+     "changes-are-spoken-of-that-nobody-made"
+    ],
+    "pkg": "studio-bridge",
+    "workers": 4
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "sessions",
+     "dir": "packages/studio-bridge",
+     "run": "( for from in 1 60001 120001; do ( BRIDGE_SESSIONS_FROM=$from BRIDGE_SESSIONS=60000 node --max-old-space-size=4096 ./node_modules/vitest/vitest.mjs run src/__tests__/protocol/sessions.test.ts > \"$LAB_OUT/sessions-$from.log\" 2>&1; echo $? > \"$LAB_OUT/sessions-$from.exit\" ) & done; wait ); cat \"$LAB_OUT\"/sessions-*.log; grep -L '^0$' \"$LAB_OUT\"/sessions-*.exit | grep . && exit 1; exit 0"
+    },
+    {
+     "name": "searches",
+     "dir": "packages/studio-bridge",
+     "run": "NODE_OPTIONS=--max-old-space-size=5120 BRIDGE_SEARCH=60000 node ./node_modules/vitest/vitest.mjs run src/__tests__/protocol/explore.save.test.ts src/__tests__/protocol/explore.tabs.test.ts --maxWorkers=2 --testTimeout=1200000"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "every-package",
+     "dir": ".",
+     "run": "pnpm -r lint && pnpm -r typecheck"
+    },
+    {
+     "name": "shared-types",
+     "tests": "types.txt",
+     "pkg": "types",
+     "workers": 4
+    },
+    {
+     "name": "guards",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "gpu-guards",
+     "dir": ".",
+     "run": "node --test .github/gpu/*.test.mjs"
+    }
+   ],
+   "faults": {
+    "against": "quick.txt",
+    "names": [
+     "a-plan-over-the-limit-is-editable",
+     "a-refused-document-is-retried",
+     "the-sent-plan-replaces-the-device-work",
+     "a-renewal-that-failed-is-made-all-the-same",
+     "the-withheld-copys-id-is-worked-out",
+     "the-save-leaves-before-the-words-change",
+     "refused-storage-says-kept-on-this-device",
+     "a-missing-device-copy-says-restored",
+     "records-without-a-base-are-replaced",
+     "unsent-work-is-a-flag-not-a-digest",
+     "the-number-line-comes-after-the-save",
+     "keep-as-new-offered-over-name-cards",
+     "a-taken-id-is-renewed-over-name-cards",
+     "the-first-change-adopts-over-an-older-draft",
+     "keep-as-new-reloads-the-old-plan",
+     "withdraw-is-offered-where-the-load-said-no",
+     "leaving-never-asks",
+     "storage-is-never-asked-to-stay",
+     "a-plan-that-was-sent-can-be-changed",
+     "a-layout-the-room-cannot-show-is-saved",
+     "tables-are-numbered-anew-unasked",
+     "a-clash-chooses-mine",
+     "an-unanswered-keep-mine-is-sent-again-unasked",
+     "keep-mine-sets-nothing-aside",
+     "an-eleventh-version-is-set-aside",
+     "a-version-set-aside-is-not-named",
+     "a-replace-does-not-compare-first",
+     "notes-that-were-taken-out-go-back",
+     "an-erased-name-goes-back",
+     "a-word-in-doubt-is-sent",
+     "a-word-in-doubt-is-not-noticed",
+     "a-changed-word-in-doubt-is-not-noticed",
+     "the-landed-saves-words-are-forgotten",
+     "words-nobody-can-speak-for-are-sent",
+     "a-version-set-aside-keeps-the-words",
+     "taking-words-out-makes-a-clean-copy-unsent",
+     "the-oldest-id-goes-without-a-trace",
+     "a-401-signs-out-at-once",
+     "what-a-closed-tab-left-is-not-looked-at",
+     "the-accepted-digest-is-not-compared",
+     "a-save-on-top-is-not-asked-after",
+     "they-press-twice",
+     "a-restored-version-is-taken-for-a-clean-copy",
+     "a-press-waits-for-ever",
+     "a-press-that-fails-does-not-keep-what-the-load-said",
+     "the-platforms-word-on-the-sign-in-is-for-good",
+     "words-that-are-out-are-looked-at-late",
+     "a-reload-that-another-tab-has-spared-is-still-offered",
+     "at-the-venue-what-was-set-aside-is-not-named",
+     "the-next-save-forgets-their-own-note",
+     "an-erasure-forgets-their-own-note",
+     "a-tab-says-that-a-reload-sends-what-only-it-holds",
+     "what-another-tab-took-out-is-called-their-change",
+     "a-doubt-in-a-version-set-aside-ends-when-words-are-taken-out-again",
+     "words-in-doubt-are-asked-about-without-the-question",
+     "a-page-refused-after-a-lost-answer-never-asks-again",
+     "a-press-that-fails-forgets-that-words-were-taken-out",
+     "a-plan-that-is-gone-is-still-called-saved"
+    ],
+    "pkg": "studio-bridge",
+    "workers": 4
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "quick.txt",
+     "pkg": "studio-bridge",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "quick.txt",
+    "names": [
+     "a-lost-withdrawal-is-guessed",
+     "a-lost-make-is-given-up",
+     "the-held-set-changes-under-studio",
+     "a-reload-takes-the-work-with-it",
+     "leaving-by-a-press-does-not-ask",
+     "saving-is-shown-for-ever",
+     "a-library-that-is-down-means-nobody",
+     "the-maker-is-read-as-a-stranger",
+     "a-page-outlives-its-person",
+     "whatever-a-tab-left-is-believed",
+     "a-minute-asks-nothing",
+     "a-plan-with-the-venue-is-not-asked-after",
+     "work-owed-waits-for-a-reload-when-the-lock-goes",
+     "a-second-lock-is-not-seen",
+     "a-lock-that-goes-while-a-reload-waits-is-not-seen",
+     "a-newer-version-hides-what-the-plan-allows",
+     "a-lock-that-is-over-is-still-named",
+     "the-other-tab-is-not-told-that-it-can-be-loaded-again",
+     "a-waiting-tab-takes-changes-on-a-closed-plan",
+     "another-tab-opens-a-page-that-cannot-read-the-plan",
+     "another-tab-opens-a-page-without-its-reload",
+     "a-tab-loaded-again-is-closed-by-one-that-was-not",
+     "a-lock-that-is-over-holds-another-tabs-work-back",
+     "a-withdrawal-that-went-through-is-under-way-for-good",
+     "a-press-goes-on-over-records-that-are-gone",
+     "a-hidden-page-asks-every-minute",
+     "a-closed-route-is-tried-again-each-minute",
+     "words-are-judged-by-an-older-reading",
+     "restore-takes-the-place-of-a-change",
+     "a-tab-opened-late-is-told-nothing",
+     "back-on-line-the-long-wait-goes-on",
+     "what-was-set-aside-for-nothing-stays",
+     "the-question-about-words-hides-behind-the-clash",
+     "an-overtaken-reading-is-judged",
+     "a-tab-of-its-own-waits-for-the-lock",
+     "a-tab-of-its-own-keeps-the-lock",
+     "a-change-is-not-looked-at-unless-it-can-go",
+     "a-press-is-looked-over",
+     "a-frozen-pages-save-counts-as-never-sent",
+     "a-page-frozen-at-opening-never-opens",
+     "saving-closed-forgets-an-earlier-sending",
+     "sent-to-the-venue-forgets-an-earlier-sending",
+     "a-lost-question-is-not-asked-again",
+     "a-fault-is-sent",
+     "a-press-that-fails-does-not-say-what-the-load-said",
+     "a-sign-in-that-holds-again-is-not-noticed",
+     "what-a-page-did-as-it-opened-is-not-said",
+     "a-record-written-for-something-else-lets-the-save-go",
+     "a-copy-that-cannot-be-sent-keeps-its-erased-names",
+     "the-next-opening-forgets-their-own-note",
+     "keep-mine-over-a-later-reading-brings-the-words-back",
+     "a-tab-at-the-venue-says-that-a-reload-loses-nothing",
+     "a-screen-is-passed-off-as-the-plan-that-was-sent",
+     "a-new-plan-takes-the-words-that-were-taken-out",
+     "an-answer-about-words-is-taken-for-keep-mine",
+     "what-the-minute-says-to-a-page-refused-after-a-lost-answer-is-not-heard",
+     "a-save-the-last-page-sent-is-taken-for-a-first-sending",
+     "nobody-is-told-that-a-plan-is-gone-before-they-change-it"
+    ],
+    "pkg": "studio-bridge",
+    "workers": 4
+   }
+  }
+ }
+}
