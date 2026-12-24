@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  FOUNDRY_PREPARATION_NAME,
   FOUNDRY_RELEASE_MANIFEST_NAME,
   loadPreparedReconstructionRelease,
   prepareReconstructionRelease,
@@ -47,5 +48,27 @@ describe("immutable Foundry preparation", () => {
     const original = await readFile(releasePath);
     await writeFile(releasePath, Buffer.concat([original, Buffer.from("tamper")]));
     await expect(prepareReconstructionRelease({ bundleRoot: fixture.root, outDir })).rejects.toThrow("Refusing to replace");
+  });
+
+  it("refuses a record that sends a paper elsewhere", async () => {
+    const fixture = await twinFixture();
+    const parent = await mkdtemp(join(tmpdir(), "foundry-elsewhere-"));
+    cleanup.push(fixture.root, parent);
+    const outDir = join(parent, "evidence");
+    await prepareReconstructionRelease({ bundleRoot: fixture.root, outDir });
+    const recordPath = join(outDir, FOUNDRY_PREPARATION_NAME);
+    const record = JSON.parse(await readFile(recordPath, "utf8"));
+    for (const [field, name] of [
+      ["candidateManifestR2Key", "release-manifest.json"],
+      ["candidateQaReportR2Key", "qa-report.json"],
+    ] as const) {
+      for (const elsewhere of [`candidates/another-hall/${name}`, `${String(record.candidateR2Prefix)}/another-${name}`]) {
+        await writeFile(recordPath, JSON.stringify({ ...record, [field]: elsewhere }));
+        await expect(loadPreparedReconstructionRelease(outDir), elsewhere).rejects.toMatchObject({
+          code: "PREPARATION_DIGEST_MISMATCH",
+          message: "Prepared Foundry sidecars do not match their immutable preparation record.",
+        });
+      }
+    }
   });
 });

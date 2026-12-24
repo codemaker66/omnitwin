@@ -478,3 +478,26 @@ describe("generateManifestV2 — the planner's table numbers", () => {
     expect(rows.filter((row) => row.isAccessory).every((row) => row.labels === undefined)).toBe(true);
   });
 });
+
+describe("generateManifestV2 — two catalogue pieces of one name", () => {
+  const cloth = (name: string): AccessoryRule => ({ name, category: "decor", quantityPerParent: 1, phase: "dress", afterDepth: 0 });
+  const round = (id: string, assetDefinitionId: string): ManifestObjectV2 =>
+    obj({ id, assetDefinitionId, assetName: "6ft Round Table", assetCategory: "table" });
+  const rowsOf = (objects: readonly ManifestObjectV2[], accessories: AccessoryMap) =>
+    generateManifestV2(objects, ROOM, accessories).phases.flatMap((p) => p.zones.flatMap((z) => z.rows));
+
+  it("dresses two pieces of one name each by its own catalogue entry", () => {
+    const rows = rowsOf([round("t1", "old-round"), round("t2", "new-round")], new Map([
+      ["old-round", [cloth("Ivory Tablecloth")]],
+      ["new-round", [cloth("Black Tablecloth")]],
+    ]));
+    expect(rows.filter((row) => row.isAccessory).map((row) => [row.name, row.qty])).toEqual([["Black Tablecloth", 1], ["Ivory Tablecloth", 1]]);
+    // They still share one row, under the key its ticks are stored by.
+    expect(rows.filter((row) => !row.isAccessory).map((row) => [row.key, row.qty])).toEqual([["furniture|Centre|6ft Round Table|0", 2]]);
+  });
+
+  it("brings nothing for a piece whose own entry has no dressing, though another of that name has", () => {
+    const rows = rowsOf([round("t1", "new-round")], new Map([["6ft Round Table", [cloth("Ivory Tablecloth")]]]));
+    expect(rows.map((row) => [row.name, row.isAccessory])).toEqual([["6ft Round Table", false]]);
+  });
+});

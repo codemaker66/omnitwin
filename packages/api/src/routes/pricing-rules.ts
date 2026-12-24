@@ -49,14 +49,6 @@ const Id = z.uuid().transform((id) => id.toLowerCase());
 const VenueIdParam = z.object({ venueId: Id });
 const RuleIdParam = z.object({ venueId: Id, id: Id });
 
-const EstimateBody = z.object({
-  spaceId: Id,
-  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
-  endTime: z.string().regex(/^\d{2}:\d{2}$/),
-  guestCount: z.number().int().min(1).max(10000),
-});
-
 // A tier's price is a price: whole pence, and no more than the most a price
 // can be, as the rule's own amount.
 const TierSchema = z.object({ upTo: z.number().positive(), amount: SavedPriceSchema });
@@ -74,6 +66,19 @@ function isStorableCalendarDate(value: string): boolean {
 const CalendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isStorableCalendarDate, { message: "Not a calendar date" });
 
+/** "HH:MM" on a 24-hour clock, 00:00 to 23:59. */
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const EstimateBody = z.object({
+  spaceId: Id,
+  eventDate: CalendarDate,
+  startTime: z.string().regex(CLOCK_TIME),
+  // An event that ends at midnight is asked for as 24:00 of its own day
+  // (the web's when-ribbon-price.ts): the one end that is not on the clock.
+  endTime: z.string().regex(new RegExp(`${CLOCK_TIME.source}|^24:00$`)),
+  guestCount: z.number().int().min(1).max(10000),
+});
+
 // A rule's fields and their limits are the shared contract's
 // (@omnitwin/types CreatePricingRuleSchema): pounds only, and an amount,
 // least hours and least guests no greater than their columns hold. A write
@@ -87,8 +92,8 @@ const CreateRuleBody = CreatePricingRuleSchema.extend({
   validTo: CalendarDate.nullable().optional(),
   // The time of day the rule is for (0089): "HH:MM", both or neither. An
   // until not after its from runs past midnight ("19:00" to "00:30").
-  appliesFrom: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
-  appliesUntil: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
+  appliesFrom: z.string().regex(CLOCK_TIME).nullable().optional(),
+  appliesUntil: z.string().regex(CLOCK_TIME).nullable().optional(),
   // The Pricing desk's suggestion this rate follows, if any: kept in the
   // change's record, never stored on the rule.
   adviceKey: PricingAdviceKeySchema.nullable().optional(),

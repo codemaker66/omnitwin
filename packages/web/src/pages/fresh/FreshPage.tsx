@@ -75,11 +75,11 @@ import {
   ladderSrcSet,
   type FreshRoom,
 } from "./fresh-copy.js";
-import { useHashTarget } from "../../lib/use-hash-target.js";
+import { scrollToTarget, useHashTarget } from "../../lib/use-hash-target.js";
 import { RoomDossier } from "./RoomDossier.js";
 // The composer moved to its own module in T-616 so this page and the canonical
 // home at `/` render one form rather than two copies that drift apart.
-import { FreshEnquiry } from "./FreshEnquiry.js";
+import { FreshEnquiry, type AskedRoom } from "./FreshEnquiry.js";
 import "./fresh.css";
 
 // -----------------------------------------------------------------------------
@@ -275,6 +275,7 @@ const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
 export function FreshPage(): ReactElement {
   const [theme, setTheme] = useState<FreshTheme>(() => loadTheme());
   const [dossierRoom, setDossierRoom] = useState<FreshRoom | null>(null);
+  const [askedRoom, setAskedRoom] = useState<AskedRoom | null>(null);
   const reveal = useRevealOnce();
   const aperture = useDomeAperture();
 
@@ -283,6 +284,19 @@ export function FreshPage(): ReactElement {
 
   useEffect(() => {
     document.title = FRESH_META_TITLE;
+  }, []);
+
+  /** "Ask about this room" in a room's window: the window closes, and the form
+   *  takes the room and the keyboard. The address and the scroll are what the
+   *  link itself would have done, had it been able to carry the room. */
+  const askAboutRoom = useCallback((slug: FreshRoom["slug"]) => {
+    setDossierRoom(null);
+    setAskedRoom((asked) => ({ slug, request: (asked?.request ?? 0) + 1 }));
+    window.history.pushState(window.history.state, "", "#enquire");
+    // One frame: the window has closed by then, and the form has drawn the room.
+    requestAnimationFrame(() => {
+      scrollToTarget("enquire");
+    });
   }, []);
 
   const applyTheme = useCallback((next: FreshTheme) => {
@@ -537,7 +551,7 @@ export function FreshPage(): ReactElement {
         <section className="fr-enquiry" id="enquire" aria-labelledby="fr-enquiry-title">
           <div className="fr-arch" aria-hidden />
           <h2 id="fr-enquiry-title">{FRESH_ENQUIRY_TITLE}</h2>
-          <FreshEnquiry />
+          <FreshEnquiry askedRoom={askedRoom} />
         </section>
 
         {/* ——— heritage: one photograph, one paragraph ——— */}
@@ -565,6 +579,7 @@ export function FreshPage(): ReactElement {
         onClose={() => {
           setDossierRoom(null);
         }}
+        onAsk={askAboutRoom}
       />
 
       <footer className="fr-contact" id="contact" aria-labelledby="fr-contact-title">

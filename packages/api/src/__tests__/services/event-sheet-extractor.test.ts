@@ -302,6 +302,33 @@ describe("extractEventSheet — sourceHash is unchanged for configurations witho
 });
 
 // ---------------------------------------------------------------------------
+// T-1045 — a piece may say which catalogue entry it is, so that its dressing
+// is looked up by it. That id is no part of the fingerprint. The hash below
+// was recorded from the extractor BEFORE the field existed, and is the sha256
+// of the canonical JSON of the two pieces without ids:
+//   {"placements":[{"id":"1111…","assetName":"6ft Round Table","assetCategory":"table","x":-4,"z":1.5,
+//    "rotY":0,"groupId":"table-1","notes":"VIP table"},{"id":"2222…","assetName":"Banquet Chair",
+//    "assetCategory":"chair","x":-4,"z":2.4,"rotY":3.14159,"groupId":"table-1","notes":""}],
+//    "metadata":null,"room":{"widthM":21,"lengthM":10.5}}
+// A drift here means every approved sheet would read as changed.
+// ---------------------------------------------------------------------------
+
+describe("extractEventSheet — sourceHash is unchanged when pieces say which catalogue entry they are (T-1045)", () => {
+  const PRE_T1041_TWO_PIECES_HASH = "205058f2231b162c0a643744ab6804a88033e37b8007d3a3e68a12933c256c29";
+
+  it("keeps an approved sheet's fingerprint when its pieces say which catalogue entry they are", () => {
+    const pieces = [
+      makePlacement(UUID_A, "6ft Round Table", "table", -4, 1.5, { groupId: "table-1", notes: "VIP table" }),
+      makePlacement(UUID_B, "Banquet Chair", "chair", -4, 2.4, { groupId: "table-1", rotationY: 3.14159 }),
+    ];
+    expect(extractEventSheet(baseInput({ placements: pieces })).sourceHash).toBe(PRE_T1041_TWO_PIECES_HASH);
+
+    const saying = pieces.map((piece, index) => ({ ...piece, assetDefinitionId: index === 0 ? UUID_C : UUID_D }));
+    expect(extractEventSheet(baseInput({ placements: saying })).sourceHash).toBe(PRE_T1041_TWO_PIECES_HASH);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Implicit requirements — equipment-tag extraction
 // ---------------------------------------------------------------------------
 

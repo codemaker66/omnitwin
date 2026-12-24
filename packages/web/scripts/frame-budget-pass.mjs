@@ -1,10 +1,11 @@
 import { chromium } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
 const API = process.env.VITE_API_URL ?? "http://localhost:3001";
-const OUTPUT_FILE = process.env.FRAME_BUDGET_OUTPUT ?? "C:/tmp/venviewer-frame-budget-latest.json";
+const OUTPUT_FILE = process.env.FRAME_BUDGET_OUTPUT ?? join(tmpdir(), "venviewer-frame-budget-latest.json");
 const TRACE_DIR = process.env.FRAME_BUDGET_TRACE_DIR ?? null;
 const SAMPLE_MS = Number(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1800");
 const SETTLE_MS = Number(process.env.FRAME_BUDGET_SETTLE_MS ?? "1800");

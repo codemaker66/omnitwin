@@ -19,6 +19,17 @@ import { useEffect } from "react";
 // ---------------------------------------------------------------------------
 
 /**
+ * Bring the element with this id to the top of the view, gliding, or at once
+ * under prefers-reduced-motion. No such element: nothing moves.
+ */
+export function scrollToTarget(id: string): void {
+  const target = document.getElementById(id);
+  if (target === null) return;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+}
+
+/**
  * Scroll to the element named by the current URL hash, once, after mount.
  *
  * `deps` carries whatever must have rendered before the target exists; the
@@ -30,10 +41,7 @@ export function useHashTarget(deps: readonly unknown[] = []): void {
     if (id === "") return;
     // One frame: the target may belong to the commit that scheduled this.
     const frame = requestAnimationFrame(() => {
-      const target = document.getElementById(id);
-      if (target === null) return;
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      scrollToTarget(id);
     });
     return () => {
       cancelAnimationFrame(frame);

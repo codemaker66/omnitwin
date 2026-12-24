@@ -366,6 +366,8 @@ function timeLabel(value: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    // The hall's clock, on whatever device the demonstration is shown.
+    timeZone: "Europe/London",
   }).format(parsed);
 }
 

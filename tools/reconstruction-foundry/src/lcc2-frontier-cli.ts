@@ -1,3 +1,4 @@
+import { withoutLeadingSeparators } from "./cli-arguments.js";
 import type { Lcc2EnvironmentPolicy } from "./lcc2-frontier.js";
 
 export interface Lcc2FrontierCliArguments {
@@ -6,8 +7,9 @@ export interface Lcc2FrontierCliArguments {
 }
 
 export function parseLcc2FrontierArguments(
-  arguments_: readonly string[],
+  forwardedArguments: readonly string[],
 ): Lcc2FrontierCliArguments | null {
+  const arguments_ = withoutLeadingSeparators(forwardedArguments);
   if (arguments_.length === 1 && (arguments_[0] === "--help" || arguments_[0] === "-h")) {
     return null;
   }

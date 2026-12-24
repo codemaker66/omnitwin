@@ -206,8 +206,12 @@ const MAX_ROOM_HEIGHT_M = 16;
 export function verticalRoomSpan(values: readonly number[]): readonly [number, number] | null {
   if (values.length === 0) return null;
 
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const value of values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
   if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
   if (max - min <= MAX_ROOM_HEIGHT_M) return denseSpan(values, "run");
 

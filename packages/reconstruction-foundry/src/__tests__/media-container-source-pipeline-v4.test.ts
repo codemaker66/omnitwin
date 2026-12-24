@@ -14,6 +14,7 @@ import {
   UniversalSourceFactsV4FileResultSchema,
   createUniversalSourceFactsV4ArtifactFromReceipt,
   createUniversalSourceFactsV4StreamCollector,
+  serializeUniversalSourceFactsV4Artifact,
 } from "../source-facts-v4.js";
 import type { FoundryMediaContainerSourceFactsOutcome } from "../media-container-source-facts.js";
 
@@ -118,6 +119,36 @@ describe("media-container Source Facts V4 intake pipeline", () => {
       }],
     });
     expect(FoundryUniversalSourceFactsV4Schema.parse(inspected.sourceFacts)).toEqual(inspected.sourceFacts);
+  });
+
+  it("reads back what it wrote", async () => {
+    const { sourceFacts } = await inspectUniversalIntakeWithSourceFactsV4(
+      await sourceRoot({ "reference.jpg": jpegFixture(), "walkthrough.mp4": isoBmffFixture() }),
+    );
+    expect(sourceFacts.summary.establishedCount).toBe(2);
+    const written = serializeUniversalSourceFactsV4Artifact(sourceFacts);
+    const readBack = FoundryUniversalSourceFactsV4Schema.safeParse(JSON.parse(written));
+    expect(readBack.error?.issues ?? []).toEqual([]);
+    if (!readBack.success) throw new Error("expected the written V4 facts to be read back");
+    expect(readBack.data).toEqual(sourceFacts);
+    expect(serializeUniversalSourceFactsV4Artifact(readBack.data)).toBe(written);
+
+    const { readChunkBytes, ...withoutReadChunkBytes } = readBack.data.limits.mediaContainer;
+    if (readChunkBytes === undefined) throw new Error("expected the read-chunk limit");
+    for (const mediaContainer of [
+      { ...withoutReadChunkBytes, readChunkBytes: readChunkBytes + 1 },
+      withoutReadChunkBytes,
+      { ...withoutReadChunkBytes, readChunkBytes, anotherMaxCount: 1 },
+    ]) {
+      const refused = FoundryUniversalSourceFactsV4Schema.safeParse({
+        ...readBack.data,
+        limits: { ...readBack.data.limits, mediaContainer },
+      });
+      expect(refused.error?.issues).toContainEqual(expect.objectContaining({
+        path: ["limits", "mediaContainer"],
+        message: "media limits must match the immutable inspector profile",
+      }));
+    }
   });
 
   it("lets established ISO-BMFF bytes override a misleading JPEG extension", async () => {

@@ -525,6 +525,10 @@ function greetingFor(name: string | null): string {
 export function EnquiryAcknowledgementEmail(props: EnquiryAcknowledgementData): ReactElement {
   const formattedDate = props.eventDate === null ? null : formatEnGbDate(props.eventDate);
   const replyTo = props.replyToEmail;
+  // An address alone is enough to send an enquiry. A guest who gave none of
+  // these four told us nothing to read back, and has nothing above to correct.
+  const told = [props.roomName, props.eventType, formattedDate, props.guestCount]
+    .some((fact) => fact !== null && fact !== "");
   return (
     <VenueLayout
       venueName={props.venueName}
@@ -540,23 +544,28 @@ export function EnquiryAcknowledgementEmail(props: EnquiryAcknowledgementData): 
             (questionnaire Q28, roadmap A6), and the email speaks for it. */}
         {" is with our events team, and one of us will come back to you personally."}
       </Text>
-      <Text style={paragraphStyle}>Here is what you told us:</Text>
-      <Section>
-        <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
-          <tbody>
-            <MetaRow label="Room" value={props.roomName} />
-            <MetaRow label="Occasion" value={props.eventType} />
-            <MetaRow label="Date" value={formattedDate} />
-            <MetaRow
-              label="Guests"
-              value={props.guestCount === null ? null : String(props.guestCount)}
-            />
-          </tbody>
-        </table>
-      </Section>
+      {told ? (
+        <>
+          <Text style={paragraphStyle}>Here is what you told us:</Text>
+          <Section>
+            <table cellPadding={0} cellSpacing={0} style={metaTableStyle}>
+              <tbody>
+                <MetaRow label="Room" value={props.roomName} />
+                <MetaRow label="Occasion" value={props.eventType} />
+                <MetaRow label="Date" value={formattedDate} />
+                <MetaRow
+                  label="Guests"
+                  value={props.guestCount === null ? null : String(props.guestCount)}
+                />
+              </tbody>
+            </table>
+          </Section>
+        </>
+      ) : null}
       <Text style={paragraphStyle}>
-        If anything above is wrong, or you would like to add to it, simply reply
-        to this message
+        {told
+          ? "If anything above is wrong, or you would like to add to it, simply reply to this message"
+          : "If you would like to add to it, simply reply to this message"}
         {replyTo !== null && replyTo !== "" ? (
           <>
             {" — it reaches us at "}

@@ -375,13 +375,6 @@
   font-size: 17.5px;
   color: var(--fr-ink-2);
 }
-.fr-hero-caps {
-  margin: 0 0 1.6em;
-}
-.fr-hero-caps b {
-  color: var(--fr-ink);
-  font-weight: 600;
-}
 .fr-hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -409,9 +402,10 @@
 }
 /* The page's focus outline squares the corners of what it is drawn round. Send
    keeps the keyboard after a failure, so it keeps its shape under the outline
-   too, and so does Copy beside it. */
+   too, and so does Copy beside it, and the room or occasion the keyboard is on. */
 .fr-cta:focus-visible,
-.fr-enq-copy:focus-visible {
+.fr-enq-copy:focus-visible,
+.fr-enq-pills button:focus-visible {
   border-radius: 999px;
 }
 /* Not while Send is busy: it keeps the keyboard then, only said to take no
@@ -489,26 +483,6 @@
 .fr-arch.is-flipped {
   transform: scaleX(-1);
 }
-/* The running heads: a small letterspaced mark with a short ochre rule —
-   the page keeping its own index. */
-.fr-kicker {
-  margin: 0 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--fr-ui);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--fr-ink-2);
-}
-.fr-kicker::before {
-  content: "";
-  width: 22px;
-  height: 1px;
-  background: var(--fr-ochre);
-}
 
 .fr-rooms h2,
 .fr-rates h2,
@@ -553,14 +527,10 @@
   height: clamp(260px, 38vh, 420px);
   object-fit: cover;
   border-radius: 3px;
-  transition: filter 260ms var(--fr-ease);
 }
-/* The card acknowledges the hand: the photograph warms a breath, and the
-   doorway underlines. Specific properties only — nothing moves. */
+/* The card acknowledges the hand: the doorway underlines. The photograph
+   stays as it is. */
 @media (hover: hover) and (pointer: fine) {
-  .fr-room:hover img {
-    filter: brightness(1.05) saturate(1.04);
-  }
   .fr-room:hover .fr-room-open {
     text-decoration: underline;
     text-underline-offset: 4px;
@@ -1470,25 +1440,25 @@
   font-size: 13px;
   color: var(--fr-alert);
 }
+/* Beside a field a message runs on under the row in one line. Its margin
+   gives back the width it takes, so the fields after it stay where they are.
+   Two at once stand on two lines. On a phone each field has the whole column,
+   and its message wraps. */
+@media (min-width: 641px) {
+  .fr-enq-field > .fr-enq-problem {
+    width: max-content;
+    margin-inline-end: -100vw;
+  }
+  .fr-enq-field:has(> .fr-enq-problem) + .fr-enq-field > .fr-enq-problem {
+    margin-top: calc(6px + 1lh);
+  }
+}
 .fr-enq-problem-send {
   margin: 0 0 14px;
   max-width: 52ch;
 }
 .fr-enq-field input[aria-invalid="true"] {
   border-bottom-color: var(--fr-alert);
-}
-/* The mailto is no longer the primary action — it is the fallback, and it
-   should read as one without becoming hard to find. */
-.fr-enq-quiet {
-  font-family: var(--fr-ui);
-  font-size: 14px;
-  color: var(--fr-ink-2);
-  text-decoration: underline;
-  text-decoration-color: var(--fr-rule);
-  text-underline-offset: 4px;
-}
-.fr-enq-quiet:hover {
-  color: var(--fr-ink);
 }
 .fr-enq-sent {
   display: grid;

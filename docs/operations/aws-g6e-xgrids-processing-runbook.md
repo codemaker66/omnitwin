@@ -564,7 +564,11 @@ the rest and register it zipped as `assetKind: "other"`, `fileExt: ".zip"`,
 naming the enclosed file in `notes`. Do not silently drop it — the 10 Hz
 trajectory is the higher-rate pose source and is not regenerable.
 
-### 4. Register Or Update The Runtime Package
+### 4. Register A Runtime Package Revision
+
+A runtime package is immutable. Every change, a new status included, is a new
+revision of that room's package, and the earlier revisions stay as they were.
+Step 5 says which packages the internal route shows.
 
 Start with `draft`. Move to `internal_ready` only after the internal dev route
 loads the asset through Spark and the operator has saved evidence of the
@@ -572,39 +576,56 @@ successful render. Do not use `published` until a separate review explicitly
 approves it.
 
 ```bash
-curl -X POST "<API_BASE>/admin/assets/register-runtime-package" \
+curl -X POST "<API_BASE>/admin/assets/runtime-package-revisions" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
   -d '{
-    "venueSlug": "trades-hall",
-    "roomSlug": "<ROOM_SLUG>",
-    "primaryVisualAssetVersionId": "<ASSET_VERSION_ID>",
-    "semanticMeshAssetVersionId": null,
-    "collisionAssetVersionId": null,
-    "pointCloudAssetVersionId": null,
-    "manifestJson": {
-      "schemaVersion": "venviewer.runtime-package.v1",
+    "package": {
       "venueSlug": "trades-hall",
       "roomSlug": "<ROOM_SLUG>",
-      "packageType": "room-runtime",
-      "assets": {
-        "primaryVisualAssetVersionId": "<ASSET_VERSION_ID>",
-        "semanticMeshAssetVersionId": null,
-        "collisionAssetVersionId": null,
-        "pointCloudAssetVersionId": null
+      "primaryVisualAssetVersionId": "<ASSET_VERSION_ID>",
+      "semanticMeshAssetVersionId": null,
+      "collisionAssetVersionId": null,
+      "pointCloudAssetVersionId": null,
+      "manifestJson": {
+        "schemaVersion": "venviewer.runtime-package.v1",
+        "venueSlug": "trades-hall",
+        "roomSlug": "<ROOM_SLUG>",
+        "packageType": "room-runtime",
+        "assets": {
+          "primaryVisualAssetVersionId": "<ASSET_VERSION_ID>",
+          "semanticMeshAssetVersionId": null,
+          "collisionAssetVersionId": null,
+          "pointCloudAssetVersionId": null
+        },
+        "generatedAt": "2026-06-06T00:00:00.000Z",
+        "notes": "Internal runtime package for the XGRIDS PortalCam leaf-frontier runtime splat. Human review required."
       },
-      "generatedAt": "2026-06-06T00:00:00.000Z",
-      "notes": "Internal runtime package for the XGRIDS PortalCam leaf-frontier runtime splat. Human review required."
-    },
-    "evidenceStatus": "unverified",
-    "runtimeStatus": "draft"
+      "evidenceStatus": "unverified",
+      "runtimeStatus": "draft"
+    }
   }'
 ```
 
+A new revision answers 201, and its `receipt` holds `packageId`, `revision`,
+`contentDigest` and `created`. A package that is stored already, with exactly
+the same content, answers 200 with that revision and `created` false. To be
+sure that nobody has registered another revision in between, add
+`"requestedRevision": <the next number>` beside `"package"`: a new package is
+then refused with 409, and nothing is stored, when that is not the next number.
+
+To give a package another status, send the whole package again with the new
+`runtimeStatus`. The earlier address, `/admin/assets/register-runtime-package`,
+only answers 410.
+
 ### 5. Internal Runtime URLs
 
-After a RuntimePackage is registered and moved to an internal loadable status,
-inspect it on the internal route:
+The internal route shows a room's latest `published` package and no other: a
+`draft` or `internal_ready` revision does not appear there. A platform admin
+can read an `internal_ready` or `published` revision by its `packageId` at
+`GET /admin/assets/runtime-package-previews/<packageId>`, which answers 409 with
+a reason when it cannot be shown, for instance because its manifest has no
+`visualAssetReceipts`. The internal route, for each room:
 
 ```text
 https://venviewer.com/dev/trades-hall-visual?venue=trades-hall&room=robert-adam-room

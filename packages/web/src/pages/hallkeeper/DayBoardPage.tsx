@@ -781,8 +781,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const rota = useRotaDay(venueId, range, timeZone, venueId !== null && !wall);
   const refreshRota = rota.refresh;
   useEffect(() => { if (data !== null) refreshRota(); }, [data, refreshRota]);
-  // Refresh reads the day now: the bookings, and the rota with them.
-  const refreshDay = useCallback(() => { refetch(); refreshRota(true); }, [refetch, refreshRota]);
+  // Refresh reads the day now: the bookings, and with them the rota and what
+  // was recorded in the rooms.
+  const refreshObservations = observationsApi.refresh;
+  const refreshDay = useCallback(() => { refetch(); refreshRota(true); void refreshObservations(); }, [refetch, refreshRota, refreshObservations]);
   const rotaShifts = rota.shifts;
   const rotaPeople = rota.people;
   const crew = useMemo(
@@ -1180,6 +1182,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         <div className="dayboard-notice" role="status">
           <p>Couldn’t read what changed since {formatWallTime(correctedNowMs(floor.failedSinceMs), timeZone)}. The board tries again each minute; the marks are as last read.</p>
           <button type="button" className="dayboard-button" onClick={floor.refresh}>Try again</button>
+        </div>
+      ) : null}
+      {/* The rooms stand as last recorded, and say from when once what other
+          people recorded could not be read again; it needs no press. */}
+      {observationsApi.asReadAtMs !== null && busyLanes > 0 ? (
+        <div className="dayboard-notice" role="status">
+          <p>What other people recorded in the rooms is as read at {formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)}; it could not be read since. The board tries again every 30 seconds.</p>
         </div>
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
