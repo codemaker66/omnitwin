@@ -27,9 +27,10 @@ const ON_THEIR_OWN = ['tools/set-down-listening/page.ts'];
 
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 
-/** The folders a package's `lint` script hands to ESLint. */
+/** The folders a package's `lint` script hands to ESLint. The script is ESLint and nothing else: a command before it or after
+ *  it would run on your own computer and not here. */
 export function foldersOf(script) {
-  const folders = /\beslint(?:\.js)?((?: \w[\w-]*\/?)+)$/u.exec(script ?? '')?.[1].trim().split(' ');
+  const folders = /^(?:node (?:--[\w=-]+ )*\S+\/)?eslint(?:\.js)?((?: \w[\w-]*\/?)+)$/u.exec(script ?? '')?.[1].trim().split(' ');
   requireThat(folders !== undefined, `the lint script is not "eslint <folders>": ${script}`);
   return folders.map((folder) => folder.replace(/\/$/u, ''));
 }

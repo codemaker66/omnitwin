@@ -13,15 +13,16 @@ import { promisify } from 'node:util';
 // A lane is a network of its own on the machine. Its loopback holds a PostgreSQL that no other lane can see, at exactly
 // the address the suites accept, and the command runs inside that network (nsenter) with the machine's files and as the
 // same user. A suite cannot tell a lane from a machine to itself: its own server, so its own roles too, which a
-// migration makes for the whole server. A lane reaches nothing else, the internet included.
+// migration makes for the whole server. A lane reaches nothing else, not another lane and not the internet (--network none).
 //
 //   node .github/scripts/lanes.mjs --lanes 4 --job 1/3 --image <postgres image> --databases-from VENVIEWER_ --port 55476 \
-//     --logs <folder> [--merge-reports <file with {lane} in it>] [--beside "<command>"]... -- <command, with {shard} and {lane} in it>
+//     --minutes 15 --logs <folder> [--merge-reports <file with {lane} in it>] [--beside "<command>"]... -- <command, with {shard} and {lane} in it>
 //
 // Job 1 of 3 with four lanes runs shards 1, 4, 7 and 10 of 12: {shard} becomes 1/12 in the first, {lane} 1. A command given with --beside has one
 // more lane, for itself. Each lane has every database that an address in the environment names, made before anything
 // starts. Every lane runs to its end; the exit code is 0 only when every one of them ended with 0. Each lane's output is
-// printed whole, one lane after another, under a heading of its own.
+// printed whole, one lane after another, under a heading of its own. So a lane that hangs is stopped after --minutes, sooner
+// than the job itself would be, and its output so far is printed like the others'.
 //
 // PostgreSQL here keeps its files in memory and does not wait for a disk: the data live as long as the job does. What a
 // suite can see of a commit, a lock or a rollback is the same.
@@ -80,7 +81,7 @@ export function readArguments(argv) {
   for (let index = 0; index < end; index += 2) {
     const [name, value] = [argv[index], argv[index + 1]];
     if (name === '--beside' && index + 1 < end) { beside.push(value.split(' ')); continue; }
-    requireThat(['--lanes', '--job', '--image', '--databases-from', '--port', '--logs', '--merge-reports'].includes(name), `unknown option ${name}`);
+    requireThat(['--lanes', '--job', '--image', '--databases-from', '--port', '--minutes', '--logs', '--merge-reports'].includes(name), `unknown option ${name}`);
     requireThat(index + 1 < end && !options.has(name), `${name} needs one value`);
     options.set(name, value);
   }
@@ -91,15 +92,28 @@ export function readArguments(argv) {
   const mergeInto = options.get('--merge-reports') ?? null;
   requireThat(mergeInto === null || mergeInto.includes('-{lane}'), '--merge-reports needs -{lane} in the file name');
   return { lanes: wholeNumber(options.get('--lanes'), '--lanes'), job: options.get('--job'), image, port: Number(options.get('--port')),
+    minutes: wholeNumber(options.get('--minutes'), '--minutes'),
     prefix: options.get('--databases-from'), logs: resolve(options.get('--logs')), mergeInto, beside, command: argv.slice(end + 1) };
 }
 
 const run = promisify(execFile);
-const docker = async (...args) => (await run('docker', args, { timeout: 120_000 })).stdout.trim();
+const WITHIN = join(import.meta.dirname, 'within.mjs');
+const askDocker = async (...args) => (await run('docker', args, { timeout: 120_000 })).stdout.trim();
 const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
-async function openLane(name, { image, port }, databases) {
-  await docker('run', '--detach', '--name', name, '--init', '--shm-size=256m', '--tmpfs', '/var/lib/postgresql/data:rw,size=3g',
+/** Fetches the image; tries three times, as the runner itself does for a job's services. */
+async function pull(docker, image, wait) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { await docker('pull', '--quiet', image); return; } catch (error) {
+      if (attempt === 3) throw error;
+      console.log(`The image did not come (${error.message.split('\n')[0]}). Trying again.`);
+      await wait(attempt * 5_000);
+    }
+  }
+}
+
+async function openLane(docker, name, { image, port }, databases) {
+  await docker('run', '--detach', '--name', name, '--network', 'none', '--init', '--shm-size=256m', '--tmpfs', '/var/lib/postgresql/data:rw,size=3g',
     '--env', 'POSTGRES_USER=postgres', '--env', 'POSTGRES_PASSWORD=postgres',
     // On its own loopback the image would let anybody in; a job's service asks for the password, so a lane does too.
     '--env', 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256', image,
@@ -117,17 +131,19 @@ async function openLane(name, { image, port }, databases) {
   return docker('inspect', '--format', '{{.State.Pid}}', name);
 }
 
+/** What puts a command into the network of the process `pid`. That needs root, and setpriv puts this user back. */
+const enterNetwork = (pid) => ['sudo', '-n', 'nsenter', '--target', pid, '--net', '--', 'setpriv', `--reuid=${process.getuid()}`, `--regid=${process.getgid()}`, '--init-groups'];
+
 /** Runs the command inside a lane's network, as this user and with this environment; answers its exit code. */
-function runInLane(pid, command, log) {
-  // Entering a network needs root, and root's sudo would drop the environment: it goes through a file, and setpriv puts this user back.
+export function runInLane(pid, command, { log, minutes, enter = enterNetwork }) {
+  // Root's sudo would drop the environment, so it goes through a file. The time limit is kept inside, where this user may stop
+  // what is running: from out here it belongs to root.
   const environment = join(log, '..', `environment-${pid}.json`);
   writeFileSync(environment, JSON.stringify(process.env), { mode: 0o600 });
-  const start = 'const{readFileSync,rmSync}=require("node:fs"),[file,name,...args]=process.argv.slice(1),env=JSON.parse(readFileSync(file,"utf8"));rmSync(file);'
-    + 'const child=require("node:child_process").spawn(name,args,{env,stdio:"inherit"});child.on("error",(error)=>{console.error(String(error));process.exit(127)});child.on("close",(code)=>process.exit(code??1))';
+  const [name, ...args] = [...enter(pid), process.execPath, WITHIN, String(minutes), environment, ...command];
   return new Promise((done) => {
     const output = createWriteStream(log);
-    const child = spawn('sudo', ['-n', 'nsenter', '--target', pid, '--net', '--', 'setpriv', `--reuid=${process.getuid()}`, `--regid=${process.getgid()}`, '--init-groups',
-      process.execPath, '-e', start, environment, ...command], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(name, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.pipe(output, { end: false });
     child.stderr.pipe(output, { end: false });
     child.on('error', (error) => { output.end(`${String(error)}\n`, () => { done(127); }); });
@@ -144,16 +160,17 @@ export function lanesOf({ job, lanes, command, beside }) {
   ].map((lane, index) => ({ ...lane, name: `lane-${index + 1}` }));
 }
 
-export async function runLanes(options, environment = process.env) {
+/** Runs them all; answers 0 only when every lane ended with 0. The last argument is for this file's test, which has no Docker. */
+export async function runLanes(options, environment = process.env, { docker = askDocker, inLane = runInLane, wait = pause } = {}) {
   const lanes = lanesOf(options), databases = databasesNamed(environment, options.prefix, options.port);
   mkdirSync(options.logs, { recursive: true });
   const started = Date.now(), seconds = () => `${Math.round((Date.now() - started) / 1000)} s`;
-  await docker('pull', '--quiet', options.image);
+  await pull(docker, options.image, wait);
   try {
-    const pids = await Promise.all(lanes.map(({ name }) => openLane(name, options, databases)));
+    const pids = await Promise.all(lanes.map(({ name }) => openLane(docker, name, options, databases)));
     console.log(`${lanes.length} lanes, each with a PostgreSQL and ${databases.length} databases of its own, after ${seconds()}.`);
     const codes = await Promise.all(lanes.map(async ({ says, name, command }, index) => {
-      const code = await runInLane(pids[index], command, join(options.logs, `${name}.log`));
+      const code = await inLane(pids[index], command, { log: join(options.logs, `${name}.log`), minutes: options.minutes });
       console.log(`${says}: ${code === 0 ? 'passed' : `FAILED (exit ${code})`} after ${seconds()}.`);
       return code;
     }));
@@ -161,7 +178,7 @@ export async function runLanes(options, environment = process.env) {
       const passed = codes[index] === 0;
       // The output of a lane that failed is not folded away.
       console.log(passed ? `::group::${says}` : `\n${says}, which failed:`);
-      process.stdout.write(readFileSync(join(options.logs, `${name}.log`), 'utf8'));
+      console.log(readFileSync(join(options.logs, `${name}.log`), 'utf8').trimEnd());
       if (passed) console.log('::endgroup::');
     }
     if (options.mergeInto !== null) {

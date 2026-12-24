@@ -18,7 +18,8 @@ test('every file is in exactly one part, neighbours together, and each part has 
 test('the folders come from the package\'s own lint script, and a script this cannot read is refused', () => {
   assert.deepEqual(foldersOf('eslint src/'), ['src']);
   assert.deepEqual(foldersOf('node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/'), ['src', 'e2e']);
-  for (const script of ['eslint src/ --fix', 'eslint "src/**/*.ts"', 'biome check src', 'eslint', undefined]) assert.throws(() => foldersOf(script), /lint script/u, script);
+  // A command in front of ESLint would run on your own computer and be left out here, as one behind it would.
+  for (const script of ['node scripts/check.mjs && eslint src/', 'node scripts/check.mjs && node ./node_modules/eslint/bin/eslint.js src/ e2e/', 'eslint src/ && node scripts/check.mjs', 'eslint src/ --fix', 'eslint "src/**/*.ts"', 'biome check src', 'eslint', undefined]) assert.throws(() => foldersOf(script), /lint script/u, script);
 });
 
 test('a full lint covers every package that has a lint script, and every file of the web app that can be linted', () => {

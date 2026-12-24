@@ -26,6 +26,21 @@ test('what a command said is printed whether it passed or not, and its exit code
   assert.ok(failed.stdout.includes(process.version), 'the command that passed ran all the same');
 });
 
+test('what a command that passed had to say is not lost: a warning is read nowhere else', async (t) => {
+  const printed = [];
+  t.mock.method(console, 'log', (line) => { printed.push(line); });
+  await runTasks([{ name: 'loud' }, { name: 'silent' }], { atOnce: 1, what: 'Failed', start: ({ name }) => Promise.resolve({ code: 0, said: name === 'loud' ? '1 warning' : '\n' }) });
+  assert.deepEqual(printed.map((line) => line.replace(/after \d+ s/u, 'after a while')), ['Passed after a while: loud', '::group::loud\n1 warning\n::endgroup::', 'Passed after a while: silent']);
+});
+
+test('a command that hangs is stopped and fails the whole', { skip: process.platform === 'win32' && 'there are no process groups on Windows' }, async (t) => {
+  const printed = [];
+  t.mock.method(console, 'log', (line) => { printed.push(line); });
+  const hangs = { name: 'hangs', cwd: process.cwd(), command: [process.execPath, '-e', 'console.log("the last thing it did");setTimeout(()=>{},60000)'] };
+  assert.equal(await runTasks([hangs], { atOnce: 1, what: 'Failed', minutes: 0.02 }), false);
+  assert.match(printed.join('\n'), /FAILED after \d+ s: hangs\nthe last thing it did\n\nStopped: it had not ended after 0\.02 minutes\.[^]*::error::Failed: hangs/u);
+});
+
 test('a command that a shell would read, and no command at all, are refused', () => {
   assert.throws(() => tasksOf([]), /no command/u);
   for (const command of ['', 'a && b', 'a "b c"', 'a  b', 'a;b', 'a $B', 'a > b', ' a']) assert.throws(() => tasksOf([command]), /not a plain command/u, command);

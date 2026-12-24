@@ -536,7 +536,7 @@ jobs:
           POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         run: >-
           node .github/scripts/lanes.mjs --lanes 4 --job 1/1
-          --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --logs "$RUNNER_TEMP/lanes"
+          --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --minutes 12 --logs "$RUNNER_TEMP/lanes"
           --beside "pnpm --filter @omnitwin/api run test:event-access-db"
           --beside "pnpm --filter @omnitwin/api run test:integration-db"
           -- pnpm --filter @omnitwin/api run test:platform-db --shard {shard}
@@ -786,7 +786,7 @@ jobs:
           POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         run: >-
           node .github/scripts/lanes.mjs --lanes 4 --job ${{ matrix.shard }}/3
-          --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --logs "$RUNNER_TEMP/lanes"
+          --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --minutes 15 --logs "$RUNNER_TEMP/lanes"
           --merge-reports packages/api/.test-results/api-vitest/report-{lane}.json
           -- pnpm --filter @omnitwin/api run test --shard={shard}
           --reporter=default --reporter=github-actions --reporter=json
@@ -1040,7 +1040,8 @@ jobs:
         # library, and in one run in ten the Ubuntu mirror they come from held a shard up for two to
         # three minutes. All 100 shards that ran without them in December 2026, after that wait,
         # passed. Were a library ever missing, the browser would not start and every case would
-        # fail, so this cannot turn into a pass. Only record-baselines.yml still installs them.
+        # fail, so this cannot turn into a pass. record-baselines.yml installs it the same way, so
+        # that a picture is recorded with the fonts it is compared with.
         run: >-
           node .github/scripts/side-by-side.mjs
           "pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"
