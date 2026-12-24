@@ -55,8 +55,11 @@
 
 - An open proposal is read again when the booker comes back to the page, its deposit and contract too, and a change of
   status is said.
-- A line from the price list keeps the entry it came from. Typing over its words, or taking the line out, lets go of it.
-- Before the first version the price list and the capacity figures start on the event's own room, guests and occasion.
+- A line from the price list names its entry in the quote of the version it was added for, while its words are the entry's;
+  a version started from an earlier one names none. Typed over, it keeps the price in its field. When an entry has been
+  removed since, the quote is made with no line naming any.
+- Before the first version the price list starts on the event's own room, date and guests, and the capacity figures on its
+  room and guests.
 - A list the booker had opened further stays as long as it was after a save.
 - What a quote may hold (a line's words, a quantity, a total) is said before anything is sent.
 - A date the calendar does not have is refused with the reason, for a deal and for a quote.
