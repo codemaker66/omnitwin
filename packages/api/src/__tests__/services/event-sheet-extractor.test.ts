@@ -302,7 +302,7 @@ describe("extractEventSheet — sourceHash is unchanged for configurations witho
 });
 
 // ---------------------------------------------------------------------------
-// T-1041 — a piece may say which catalogue entry it is, so that its dressing
+// T-1045 — a piece may say which catalogue entry it is, so that its dressing
 // is looked up by it. That id is no part of the fingerprint. The hash below
 // was recorded from the extractor BEFORE the field existed, and is the sha256
 // of the canonical JSON of the two pieces without ids:
@@ -313,7 +313,7 @@ describe("extractEventSheet — sourceHash is unchanged for configurations witho
 // A drift here means every approved sheet would read as changed.
 // ---------------------------------------------------------------------------
 
-describe("extractEventSheet — sourceHash is unchanged when pieces say which catalogue entry they are (T-1041)", () => {
+describe("extractEventSheet — sourceHash is unchanged when pieces say which catalogue entry they are (T-1045)", () => {
   const PRE_T1041_TWO_PIECES_HASH = "205058f2231b162c0a643744ab6804a88033e37b8007d3a3e68a12933c256c29";
 
   it("keeps an approved sheet's fingerprint when its pieces say which catalogue entry they are", () => {

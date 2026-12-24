@@ -621,7 +621,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
 
   // -------------------------------------------------------------------------
   // Which of several live bookings: the sheet's address names an event and
-  // never a day, so the clock chooses (bookingForSheet, T-1041).
+  // never a day, so the clock chooses (bookingForSheet, T-1045).
   // -------------------------------------------------------------------------
 
   it("gives each day of an event its own hours: Friday's until Friday ends, then Saturday's, then Sunday's", async () => {

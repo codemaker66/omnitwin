@@ -1032,7 +1032,7 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     await waitFor(() => { expect(mocks.updatePhoto).toHaveBeenCalledTimes(1); });
   });
 
-  // T-1041: Save on a name that nobody changed sent the one the field was opened with, over a colleague's newer one.
+  // T-1045: Save on a name that nobody changed sent the one the field was opened with, over a colleague's newer one.
   const FIRST_NAME = "Dinner reset reference";
   const THEIR_NAME = "Winter dinner reset";
 
