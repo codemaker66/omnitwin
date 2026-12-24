@@ -1,10 +1,8 @@
 // ---------------------------------------------------------------------------
-// A page left on purpose. A sign-out on its way out that cannot first sign out
-// on the page (the access gate's "Use another account", shown while access is
-// checked or could not be) says so, so what holds the page against a reload
-// (the Proposals desk's unsaved words, proposal-memory.ts, and the other
-// desks', desk-words.ts) stands aside for it rather than ask once the person
-// has already signed out.
+// A page left on purpose. Every way out (leave-device.ts) says so while its
+// sign-out goes, so what holds the page against a reload (the Proposals desk's
+// unsaved words, proposal-memory.ts, and the other desks', desk-words.ts)
+// stands aside for it rather than ask once the person has already signed out.
 // ---------------------------------------------------------------------------
 
 import { useAuthStore } from "../stores/auth-store.js";

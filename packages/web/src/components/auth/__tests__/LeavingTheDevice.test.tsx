@@ -543,6 +543,51 @@ describe("a sign-out the provider did not finish", () => {
     expect(told.mock.calls).toEqual([["clerk", { type: "signout" }]]);
   });
 
+  it("tells the other tabs of an answer that comes late and has emptied this page's sign-in first, and not once somebody else is here", async () => {
+    vi.useFakeTimers();
+    try {
+      const told = vi.fn();
+      vi.stubGlobal("BroadcastChannel", class { postMessage(message: unknown): void { told(message); } close(): void { /* nothing is held open */ } });
+      for (const next of [null, "clerk_finlay"]) {
+        told.mockClear();
+        useAuthStore.setState({ accessIdentity: "clerk_ida" });
+        let answer: (() => void) | undefined;
+        const out = stepWith(() => new Promise<void>((resolve) => { answer = resolve; }));
+        await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS);
+        expect(await out).toBe(false);
+        useAuthStore.setState({ accessIdentity: next });
+        answer?.();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(told.mock.calls).toEqual(next === null ? [[{ type: "signout" }]] : []);
+      }
+      expect(mocks.goesTo).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads the page afresh when the browser's Back brings it out as it stood", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { href: "http://localhost/", origin: "http://localhost", pathname: "/", search: "", hash: "", assign: mocks.goesTo, reload });
+    // Only this case's own: every sign-out before it in this file listens on the same window.
+    const heard: EventListener[] = [];
+    const listens = vi.spyOn(window, "addEventListener").mockImplementation((type, listener) => {
+      if (type === "pageshow" && typeof listener === "function") heard.push(listener);
+    });
+    try {
+      const shown = (persisted: boolean): void => { for (const listener of heard) listener(Object.assign(new Event("pageshow"), { persisted })); };
+      expect(await stepWith(() => Promise.reject(new Error("refused")))).toBe(false);
+      expect(heard).toEqual([]);
+      expect(await stepWith(() => Promise.resolve())).toBe(true);
+      shown(false);
+      expect(reload).not.toHaveBeenCalled();
+      shown(true);
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      listens.mockRestore();
+    }
+  });
+
   it("leaves alone whoever has signed in by the time the provider answers", async () => {
     useAuthStore.setState({ accessIdentity: "clerk_ida" });
     const forgotten = vi.fn();

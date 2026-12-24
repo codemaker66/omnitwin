@@ -93,8 +93,8 @@ interface SigningOutHere {
   readonly provider: SignInProvider;
   /** Where the page goes once the person is out, by a full page load. */
   readonly next: string;
-  /** Forgets the person on this page. Left out where nobody is let in yet (the
-   *  access card): the card then stands until the next page is there. */
+  /** Forgets the person on this page. Left out by the access card, which stands
+   *  in front of the page until the next one is there. */
   readonly onThisPage?: () => void;
 }
 
@@ -130,6 +130,8 @@ async function goSignedOut({ provider, next, onThisPage }: SigningOutHere): Prom
     onThisPage();
   }
   tellOtherTabs();
+  // Going back can bring this page as it stood, and the person with it: it is read afresh instead.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
   window.location.assign(next);
 }
 
@@ -170,9 +172,14 @@ export async function signOutHere(out: SigningOutHere): Promise<boolean> {
   try {
     if (!(await answeredWithin(ended, SIGN_OUT_WAIT_MS)).answered) {
       letPageGo(false);
-      // An answer that comes after all signs them out here too, unless the
-      // page's sign-in has changed since.
-      void ended.then(() => signInNow() === leaving ? finish() : undefined, () => undefined);
+      // An answer that comes after all signs them out here too, unless somebody
+      // else has signed in since. Where it has reached the page's own sign-in
+      // first, the person has gone from here already: the other tabs are told.
+      void ended.then(async () => {
+        const now = signInNow();
+        if (now === leaving) await finish();
+        else if (now === null) tellOtherTabs();
+      }, () => undefined);
       return false;
     }
   } catch {
