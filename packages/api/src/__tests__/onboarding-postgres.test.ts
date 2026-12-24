@@ -798,5 +798,18 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
         vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "");
       }
     });
+
+    it("records once who took up access, and at which client", async () => {
+      const created = await createWorkspace();
+      const user = await getUserByClerkId(db, CLERK_ID, EMAIL);
+      if (user === null) throw new Error("Expected invited user");
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual(user);
+      const recorded = await pool.query<{ workspace_id: string; actor_user_id: string | null; summary: string }>(
+        "SELECT workspace_id, actor_user_id, summary FROM onboarding_audit_events WHERE event_type = 'member_access_accepted'");
+      expect(recorded.rows).toHaveLength(1);
+      expect(recorded.rows[0]).toMatchObject({ workspace_id: created.workspace.id, actor_user_id: user.id });
+      expect(recorded.rows[0]?.summary).toContain(EMAIL);
+      expect(recorded.rows[0]?.summary).toContain("admin");
+    });
   });
 });
