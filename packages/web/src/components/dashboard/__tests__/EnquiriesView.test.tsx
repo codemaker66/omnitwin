@@ -1277,6 +1277,14 @@ describe("EnquiriesView requests", () => {
     };
   }
 
+  /** Who reads the desk. A value set here stays for the next case, so a case
+   *  that changes it puts the usual reader back in a `finally`. */
+  function readAs(role: string, venueId: string, platformRole: string): void {
+    mocks.workRole.mockReturnValue(role);
+    mocks.workVenueId.mockReturnValue(venueId);
+    mocks.workPlatformRole.mockReturnValue(platformRole);
+  }
+
   it("names an access request, offers no booking decision, and marks it done and reopens it without an email", async () => {
     const request = accessRequest();
     mocks.listEnquiryPage.mockResolvedValue(page([request], {}));
@@ -1291,7 +1299,8 @@ describe("EnquiriesView requests", () => {
     fireEvent.click(listed);
     expect(screen.getByText(/^Access request · received /u)).toBeDefined();
     expect(screen.getByText("Asks to join this venue’s workspace on Venviewer.")).toBeDefined();
-    expect(screen.getByText(/^Venviewer administrators send workspace invitations, from Clients & access\./u)).toBeDefined();
+    expect(screen.getByText("The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.")).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
     for (const name of ["Start review", "Approve…", "Decline…", "Create opportunity"]) {
       expect(screen.queryByRole("button", { name }), name).toBeNull();
     }
@@ -1321,6 +1330,61 @@ describe("EnquiriesView requests", () => {
     expect(await screen.findByText("Reopened.")).toBeDefined();
     expect(await screen.findByText("Reopened")).toBeDefined();
     expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
+  });
+
+  it("takes a venue administrator to Team, where they invite the person themselves", async () => {
+    const request = accessRequest();
+    mocks.listEnquiryPage.mockResolvedValue(page([request], {}));
+    mocks.transitionEnquiry.mockResolvedValue({ ...request, state: "archived" });
+    readAs("admin", "venue-1", "none");
+    try {
+      render(<MemoryRouter><EnquiriesView /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
+      expect(screen.getByText("If they work for this venue, invite them from Team with their email address. Nothing is emailed from here."))
+        .toBeDefined();
+      const team = screen.getByRole("link", { name: "Open Team" });
+      expect(team.getAttribute("href")).toBe("/dashboard?view=team");
+      expect(team.outerHTML).not.toContain("@");
+      expect(Array.from(team.parentElement?.children ?? [], (entry) => entry.textContent))
+        .toEqual(["Mark done", "Mark done with a note", "Open Team"]);
+
+      // Marking the request done files it, and invites nobody.
+      fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+      expect(await screen.findByRole("button", { name: "Reopen" })).toBeDefined();
+      expect(mocks.transitionEnquiry.mock.calls).toEqual([["enquiry-9", "archived", undefined, "submitted"]]);
+      expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
+    } finally {
+      readAs("staff", "venue-1", "none");
+    }
+  });
+
+  it("tells a Venviewer administrator of another venue about Clients & access, and offers no Team there", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([accessRequest()], {}));
+    readAs("staff", "venue-2", "admin");
+    try {
+      render(<MemoryRouter><EnquiriesView /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
+      expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
+      expect(screen.getByText("Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here."))
+        .toBeDefined();
+      expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
+    } finally {
+      readAs("staff", "venue-1", "none");
+    }
+  });
+
+  it("offers no way to Team on an enquiry about Venviewer itself", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...accessRequest(), eventType: "venue-enquiry", message: "We let three rooms." }], {}));
+    readAs("admin", "venue-1", "none");
+    try {
+      render(<MemoryRouter><EnquiriesView /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
+      expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
+      expect(screen.getByText("It asks about Venviewer itself, not a date here. Nothing is emailed from here.")).toBeDefined();
+      expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
+    } finally {
+      readAs("staff", "venue-1", "none");
+    }
   });
 
   it("asks once before filing a request with a note, and says nothing is emailed", async () => {

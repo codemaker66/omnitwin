@@ -30,7 +30,7 @@ function boardFixture(): EventDayOpsBoard {
       startsAt: NOW,
       endsAt: null,
       guestCount: 120,
-      clientName: "Blake",
+      clientName: "Morgan",
       notes: null,
       createdAt: NOW,
       updatedAt: NOW,

@@ -8,11 +8,14 @@ imported (not under -I), the schema is also checked with its Draft 2020-12 valid
 Geometry: a closed, simple outline running counter-clockwise with positive area; unique ids;
 a floor-patch's rectangle and its source inside the outline and, in the floor step's whole texels,
 inside the floor photograph, the source clear of every floor-patch;
-openings inside their walls and not overlapping; edits inside their walls, with their sources;
+openings inside their walls and not overlapping; edits inside their walls, with their sources, and
+only on walls that have an elevation;
 fittings, occluders, columns, domes and ceiling or floor regions inside the outline; things (what
 is cut from the scan's mesh to stand in the room) with their boxes in order, before their walls
 and inside the outline, their mirror's plane inside its box, and the legs to rebuild, where a thing
-lists them, inside the thing, on the side its mirror keeps and clear of one another; survey views covering the walls. With --manifest, every station must exist, lie inside the outline
+lists them, inside the thing, on the side its mirror keeps and clear of one another; survey views covering the walls;
+survey names that are each one wall's; published file names no longer than the web reader takes.
+With --manifest, every station must exist, lie inside the outline
 (role room) or in its opening's doorway (role doorway), and the mesh hash must match.
 Exit status 1 if anything is wrong; warnings do not fail.
 """
@@ -540,6 +543,13 @@ def check_floor_patch(rep, room, k, e, rectangles):
     rep.fact(f"{label} x {x0:7.3f}..{x1:7.3f}  z {z0:7.3f}..{z1:7.3f}  from x {s0:7.3f}..{s1:7.3f}  z {t0:7.3f}..{t1:7.3f}")
 
 
+def has_elevation(room, w):
+    """Whether the build draws an elevation of the wall, as Room.order in roombuild/context.py picks them: it is not
+    open, and survey.wallViews.order names it, or there is no order or an empty one, which stands for every wall."""
+    order = room["survey"]["wallViews"].get("order") or [s["id"] for s in room["walls"]["segments"]]
+    return w["segment"]["kind"] != "open" and w["id"] in order
+
+
 def check_edits(rep, room, wmap, openings):
     floor_patches = [(k, *sorted(e["x"]), *sorted(e["z"])) for k, e in enumerate(room["edits"]) if e["type"] == "floor-patch"]
     for k, e in enumerate(room["edits"]):
@@ -565,6 +575,9 @@ def check_edits(rep, room, wmap, openings):
             rep.error(f"{label}: u {u0:.3f}..{u1:.3f} is not inside wall {w['id']} (0..{w['length']:.3f})")
         if not (-TOL <= v0 < v1 <= w["height"] + TOL):
             rep.error(f"{label}: v {v0}..{v1} is not inside wall {w['id']} (0..{w['height']})")
+        if e["type"] != "behind" and not has_elevation(room, w):
+            rep.error(f"{label}: wall {w['id']} has no elevation (survey.wallViews.order leaves it out, or it is open): "
+                      "the build would never apply it")
         if e["type"] == "canvas":
             rep.fact(f"{label} {w['id']:<10} u {u0:7.3f}..{u1:7.3f}  v {v0}..{v1}  {e['id']}")
             continue
@@ -572,7 +585,7 @@ def check_edits(rep, room, wmap, openings):
             # The schema holds the edit to one of `like` and `depth`. The corners step moves texels only on the walls
             # it visits, the elevation order's, and only those whose centres the rectangle holds.
             wv = room["survey"]["wallViews"]
-            if w["segment"]["kind"] == "open" or w["id"] not in (wv.get("order") or [s["id"] for s in room["walls"]["segments"]]):
+            if not has_elevation(room, w):
                 rep.error(f"{label}: wall {w['id']} has no elevation (survey.wallViews.order leaves it out, or it is open): "
                           "the corners step would never move its texels")
             texel = 1 / wv["ppm"]
@@ -610,6 +623,9 @@ def check_edits(rep, room, wmap, openings):
                     continue
                 if src_wall["id"] == w["id"]:
                     rep.warn(f"{label}: a copy from its own wall (shift or mirror says so)")
+                elif not has_elevation(room, src_wall):
+                    rep.error(f"{label}: its source wall {src_wall['id']} has no elevation (survey.wallViews.order leaves it out, "
+                              "or it is open): there is nothing to copy")
                 s0, s1 = src["u"], src["u"] + (u1 - u0)
                 if v1 > src_wall["height"] + TOL:
                     rep.error(f"{label}: v {v0}..{v1} rises above source wall {src_wall['id']}")
@@ -1038,6 +1054,15 @@ def check_survey(rep, room, wmap):
             if p["column"] + math.ceil(w["length"] * ppm) > atlas["size"] or (p["row"] + 1) * row > atlas.get("height", atlas["size"]):
                 rep.error(f"survey.atlas: wall {p['wall']} does not fit at column {p['column']}, row {p['row']}")
         rep.fact(f"survey.atlas: {ppm:.3f} px/m, strips {row} px high")
+    # Every wall, drawn or not: the build keeps each by its survey name (roombuild/context.py by_name), under which its
+    # elevation tiles and its photographs are filed.
+    named = {}
+    for w in wmap.values():
+        name = w["name"]
+        if name in named:
+            rep.error(f"walls {named[name]} and {w['id']}: the same survey name {name!r} (survey.name, or the id where there is none): "
+                      "one would take over the other's views and photographs")
+        named[name] = w["id"]
     relief = survey.get("relief")
     if relief:
         for wid in relief.get("order", []):
@@ -1063,9 +1088,14 @@ def check_survey(rep, room, wmap):
                       f"({cv['eyeHeight'] + cv['near']:.3f}..{cv['eyeHeight'] + cv['far']:.3f})")
     outputs = survey.get("outputs")
     if outputs:
-        names = [o["file"] for key in ("walls", "ceiling", "floor") for o in outputs.get(key, [])]
-        names += [o["file"] for files in outputs.get("domes", {}).values() for o in files]
-        names += [outputs[key] for key in ("relief", "ceilingRelief", "detail", "manifest") if outputs.get(key)]
+        # The files the room's record lists, whose names its readers hold to a length. Not the record's own copy
+        # (`manifest`), which does not list itself, nor the things' files, which check_things holds by their ids.
+        listed = [o["file"] for key in ("walls", "ceiling", "floor") for o in outputs.get(key, [])]
+        listed += [o["file"] for files in outputs.get("domes", {}).values() for o in files]
+        listed += [outputs[key] for key in ("relief", "ceilingRelief") if outputs.get(key)]
+        for name in sorted({n for n in listed if len(n) > FILE_NAME_LIMIT}):
+            rep.error(f"survey.outputs: {name[:24]}... is a name of {len(name)} characters (limit {FILE_NAME_LIMIT}): give a shorter one")
+        names = listed + [outputs[key] for key in ("detail", "manifest") if outputs.get(key)]
         # A thing's two files are published beside these (an id used twice is refused as that, above).
         names += [name for thing_id in sorted({t["id"] for t in room.get("things", [])}) for name in roomlib.thing_files(thing_id)]
         for name in sorted({n for n in names if names.count(n) > 1}):

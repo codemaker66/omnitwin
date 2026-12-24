@@ -1,6 +1,6 @@
 import { CANONICAL_ASSETS } from "@omnitwin/types";
 import { inArray } from "drizzle-orm";
-import type { Database } from "./client.js";
+import type { BindConn } from "../services/event-binding.js";
 import { assetDefinitions } from "./schema.js";
 
 type AssetRow = typeof assetDefinitions.$inferSelect;
@@ -8,7 +8,7 @@ type AssetRow = typeof assetDefinitions.$inferSelect;
 /** A migration may already have registered a canonical asset. Reuse that exact
  * identity, preserving its createdAt and every physical inventory reference.
  * A conflict aborts the whole registration instead of silently replacing data. */
-export async function seedCanonicalAssets(db: Database): Promise<AssetRow[]> {
+export async function seedCanonicalAssets(db: BindConn): Promise<AssetRow[]> {
   return db.transaction(async (tx) => {
     await tx.insert(assetDefinitions).values(CANONICAL_ASSETS.map((asset) => ({
       id: asset.id, name: asset.name, category: asset.category,

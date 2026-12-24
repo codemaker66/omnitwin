@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "busy-machine-made",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/busy-machine.setup.ts src/test/busy-machine.setup.ts && sed 's#\"./src/test/vitest-setup.ts\"#\"./src/test/vitest-setup.ts\", \"./src/test/busy-machine.setup.ts\"#' vitest.config.ts > vitest.busy.config.ts && grep -c busy-machine vitest.busy.config.ts"
+    },
+    {
+     "name": "changed-web-tests-on-a-busy-machine-first",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --config vitest.busy.config.ts --reporter=default --reporter=json --outputFile=\"$LAB_OUT/busy-first.json\" src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/RoomCapturesPage.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+    },
+    {
+     "name": "changed-web-tests-on-a-busy-machine-second",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --config vitest.busy.config.ts --reporter=default --reporter=json --outputFile=\"$LAB_OUT/busy-second.json\" src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/RoomCapturesPage.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+    }
+   ]
+  }
+ }
+}
