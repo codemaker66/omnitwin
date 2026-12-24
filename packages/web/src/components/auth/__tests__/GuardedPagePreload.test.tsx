@@ -252,6 +252,34 @@ describe.each(DENIED)("denied route $path", (route) => {
   });
 });
 
+// Sign-in sends every Venviewer administrator to this address, whatever their
+// venue role (getDefaultRoute), so its guard must let them in.
+describe("the dashboard for a Venviewer administrator", () => {
+  const ADDRESS = "/dashboard?view=onboarding";
+
+  it("opens at the address sign-in sends them to when their venue role is client", async () => {
+    authStore.getState().setUser(account({ role: "client", platformRole: "admin" }));
+    const memoryRouter = show(ADDRESS);
+    expect(await screen.findByRole("heading", { name: "DashboardPage ready" })).toBeTruthy();
+    const { pathname, search } = memoryRouter.state.location;
+    expect(`${pathname}${search}`).toBe(ADDRESS);
+    expect(screen.queryByText("Access needed")).toBeNull();
+  });
+
+  // The dashboard refuses a caterer every view, whatever their platform role.
+  it.each([
+    ["a client who is a Venviewer operator", { role: "client", platformRole: "operator" }],
+    ["a caterer who is a Venviewer administrator", { role: "caterer", platformRole: "admin" }],
+  ] as const)("still refuses %s, rendering and fetching nothing", async (_who, access) => {
+    authStore.getState().setUser(account(access));
+    show(ADDRESS);
+    expect((await screen.findByRole("alert")).textContent).toContain("Access needed");
+    await vi.waitFor(() => { expect(probe.loaded).toContain("DashboardPage"); });
+    expect(probe.rendered).toEqual([]);
+    expect(probe.fetched).toEqual([]);
+  });
+});
+
 describe("the subscription page (admin-only until billing exists)", () => {
   const NOTICE = "Venviewer subscriptions are not yet public";
 

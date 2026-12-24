@@ -14,7 +14,8 @@ import { dbToGain, renderHallImpulse, renderPlannerSound } from "./planner-sound
 // The sound registry: every sound Venviewer can make, in one place.
 //
 // Callers: WhenRibbon.tsx (createSnapTick and the tick preference),
-// ChimeToggle.tsx and RequestsProvider.tsx (the arrival chime),
+// ChimeToggle.tsx (the arrival chime and its switch), RequestsProvider.tsx
+// (the arrival chime, and the presses that let the board sound),
 // pages/LandingPage.tsx with ContemplationAct.tsx (room tone), and the
 // planner's chrome (components/planner-chrome/, the planner palette). The toolbar
 // tick and click players have no caller in the app today; they are kept as
@@ -235,15 +236,27 @@ export function playActivationClick(toolIndex: number): void {
 //
 // One plain bell when a request lands that nobody owns and that this person
 // did not raise, and one when a request is escalated to this administrator;
-// never on a tick, never repeated. The AudioContext is made inside the
-// toggle's own press, because browsers unlock audio on a gesture. Sound is
-// not motion: reduced motion does not silence it.
+// never on a tick, never repeated. A browser keeps a page's sound shut until
+// somebody presses something on that page, and after a reload the switch is
+// already on and seldom pressed. So while the chime is on, any press or key on
+// the board asks for the sound (useChimeArming), as the switch's own press
+// does, and a bell asked for while it is shut waits for it, but not for long.
+// While the chime is off, nothing makes an AudioContext. Sound is not motion:
+// reduced motion does not silence it.
 
 const chimeListeners = new Set<() => void>();
 let chimeCtx: AudioContext | null = null;
+/** The choice that this device would not store, or null when the store holds it. */
+let chimeForThisPage: boolean | null = null;
+/** When the bell that waits for the page's sound was last asked for, or null when none waits. */
+let bellAskedAtMs: number | null = null;
+/** The latest that a bell may ring after it was asked for. The bell says that a
+ *  request has just come in, so one that comes long after says something untrue about now. */
+const BELL_LATEST_MS = 2_000;
 
 /** Whether this device chimes on arrivals. Off until somebody turns it on. */
 export function isChimeEnabled(): boolean {
+  if (chimeForThisPage !== null) return chimeForThisPage;
   try {
     return deviceStorage()?.getItem(CHIME_STORAGE_KEY) === "true";
   } catch {
@@ -251,12 +264,30 @@ export function isChimeEnabled(): boolean {
   }
 }
 
-export function setChimeEnabled(value: boolean): void {
+/** Puts the choice in this device's store. Returns whether the store holds it now. */
+function storeChimeChoice(value: boolean): boolean {
+  const store = deviceStorage();
+  if (store === null) return false;
   try {
-    deviceStorage()?.setItem(CHIME_STORAGE_KEY, value ? "true" : "false");
+    store.setItem(CHIME_STORAGE_KEY, value ? "true" : "false");
+    return true;
   } catch {
-    // A full or blocked store: the setting lives for this page only.
+    // A full or blocked store. No entry means off, and a full store still lets
+    // an entry go: then the bell stays off after a reload too.
+    if (value) return false;
   }
+  try {
+    store.removeItem(CHIME_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The bell does what was chosen from now on. A choice that the device will
+ *  not store holds for this page, until one that it does store. */
+export function setChimeEnabled(value: boolean): void {
+  chimeForThisPage = storeChimeChoice(value) ? null : value;
   for (const listener of [...chimeListeners]) listener();
 }
 
@@ -276,22 +307,12 @@ function chimeContext(): AudioContext | null {
   return chimeCtx;
 }
 
-/** Make the context inside a gesture, so the chimes that come later may play. */
-export function unlockChime(): void {
-  const ctx = chimeContext();
-  if (ctx !== null && ctx.state === "suspended") void ctx.resume();
-}
-
 /**
  * One plain bell, about 400 ms: a fundamental and a soft fifth above it,
- * each fading as a struck bell does. Returns false when the chime is off or
- * the device cannot play, so a caller can tell a silence from a chime.
+ * each fading as a struck bell does. Only for a context that is running:
+ * bells scheduled on one that is shut all sound together when it opens.
  */
-export function playArrivalChime(): boolean {
-  if (!isChimeEnabled()) return false;
-  if (!admit("arrival-chime")) return false;
-  const ctx = chimeContext();
-  if (ctx === null) return false;
+function strikeBell(ctx: AudioContext): void {
   const now = ctx.currentTime;
   for (const [frequency, peak, seconds] of [[880, 0.12, 0.42], [1320, 0.05, 0.3]] as const) {
     const oscillator = ctx.createOscillator();
@@ -306,7 +327,65 @@ export function playArrivalChime(): boolean {
     oscillator.start(now);
     oscillator.stop(now + seconds + 0.02);
   }
-  return true;
+}
+
+/** The page may sound: ring the bell that waits, if it is still wanted and not too late. */
+function ringWaitingBell(ctx: AudioContext): void {
+  const askedAtMs = bellAskedAtMs;
+  bellAskedAtMs = null;
+  if (askedAtMs === null || performance.now() - askedAtMs > BELL_LATEST_MS) return;
+  if (ctx !== chimeCtx || ctx.state !== "running" || !isChimeEnabled()) return;
+  strikeBell(ctx);
+}
+
+/** Ask the browser to let the page sound. It may refuse, or not answer until
+ *  somebody presses something: no failure, the next arrival or press asks again. */
+function resumeChime(ctx: AudioContext): void {
+  void ctx.resume().then(() => { ringWaitingBell(ctx); }, () => undefined);
+}
+
+/** Called inside a press or a key: lets the page sound, so the chimes that come later may play. */
+export function unlockChime(): void {
+  const ctx = chimeContext();
+  if (ctx !== null && ctx.state !== "running") resumeChime(ctx);
+}
+
+const CHIME_ARMING_EVENTS = ["pointerdown", "pointerup", "touchend", "keydown"] as const;
+
+/**
+ * While mounted and `enabled`, a press or a key anywhere on the page lets the
+ * chime sound, if it is on: after a reload the switch still shows on, but the
+ * new page's sound is shut. For a finger, browsers count the lifting and not
+ * the touching, so both ends of a press are heard.
+ */
+export function useChimeArming(enabled: boolean): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const arm = (): void => { if (isChimeEnabled()) unlockChime(); };
+    for (const press of CHIME_ARMING_EVENTS) window.addEventListener(press, arm, { capture: true });
+    return () => {
+      for (const press of CHIME_ARMING_EVENTS) window.removeEventListener(press, arm, { capture: true });
+    };
+  }, [enabled]);
+}
+
+/**
+ * Ring the bell for an arrival. Returns true when it was struck now, and false
+ * when the chime is off, the device cannot play, or the browser does not let
+ * the page sound yet: then the bell waits, and rings if that comes soon enough.
+ */
+export function playArrivalChime(): boolean {
+  if (!isChimeEnabled()) return false;
+  if (!admit("arrival-chime")) return false;
+  const ctx = chimeContext();
+  if (ctx === null) return false;
+  if (ctx.state === "running") {
+    strikeBell(ctx);
+    return true;
+  }
+  bellAskedAtMs = performance.now();
+  resumeChime(ctx);
+  return false;
 }
 
 // WHICH ARRIVALS CHIME is a pure decision over two snapshots, so "once per
@@ -359,9 +438,11 @@ export function chimeWorthy(
   return { arrivals, escalations };
 }
 
-/** Test seam: forget the audio context between cases. */
+/** Test seam: forget what this page holds between cases, as a reload does. */
 export function __resetChimeForTests(): void {
   chimeCtx = null;
+  chimeForThisPage = null;
+  bellAskedAtMs = null;
 }
 
 // --- The When ribbon snap tick (goal 19 S6; opt-in, per device) ------------
