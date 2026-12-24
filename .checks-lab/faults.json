@@ -1,0 +1,412 @@
+{
+ "a-model-named-with-a-date-has-no-price": {
+  "file": "packages/api/src/services/ai-usage.ts",
+  "from": "Object.hasOwn(prices.models, model) ? model : undatedModel(model)",
+  "to": "model"
+ },
+ "a-long-scenario-name-makes-the-line-too-long-to-read-back": {
+  "file": "packages/api/src/services/revenue-analytics.ts",
+  "from": "const shown = name.length <= room ? name :",
+  "to": "const shown = name.length >= 0 ? name :"
+ },
+ "a-room-too-large-for-guest-flow-answers-as-a-fault-of-the-service": {
+  "file": "packages/api/src/routes/event-architect.ts",
+  "from": "if (error instanceof GuestFlowRoomTooLargeError) {",
+  "to": "if (error instanceof GuestFlowRoomTooLargeError && error.message === \"\") {"
+ },
+ "an-option-s-dates-count-beside-a-confirmed-booking": {
+  "file": "packages/api/src/services/supplier-passes.ts",
+  "from": "const booked = inks.length > 0 ? inks : live.filter((row) => row.kind === \"hold\");",
+  "to": "const booked = live;"
+ },
+ "a-failed-refresh-drops-the-forecast-it-could-not-replace": {
+  "file": "packages/api/src/services/sky/sky-service.ts",
+  "from": "const entry = fetched.ok || last === undefined ? fetched : { ...fetched, kept: last };",
+  "to": "const entry = fetched.ok || last !== undefined ? fetched : { ...fetched, kept: last };"
+ },
+ "a-chance-is-served-beside-a-median-that-contradicts-it": {
+  "file": "packages/api/src/services/sky/sky-service.ts",
+  "from": "(medianPasses ? probability >= 0.5 : probability <= 0.5) ? probability : null",
+  "to": "(medianPasses ? probability >= 0 : probability <= 1) ? probability : null"
+ },
+ "past-the-end-of-a-kept-forecast-the-horizon-is-blamed": {
+  "file": "packages/api/src/services/sky/sky-service.ts",
+  "from": "entry.ok ? \"beyond_forecast_horizon\" : entry.reason);\n",
+  "to": "\"beyond_forecast_horizon\");\n"
+ },
+ "the-mirror-test-compares-with-a-fixed-number-again": {
+  "file": "packages/types/src/coordinate-frame.ts",
+  "from": "determinant <= tolerance * xLen * yLen * zLen",
+  "to": "determinant <= tolerance"
+ },
+ "a-small-scale-gets-the-slack-of-a-large-one": {
+  "file": "packages/types/src/coordinate-frame.ts",
+  "from": " * Math.min(1, maxLen / Math.cbrt(tolerance));",
+  "to": ";"
+ },
+ "the-web-name-is-cut-at-60-characters-wherever-that-falls": {
+  "file": "packages/types/src/url-identifiers.ts",
+  "from": "cleaned.slice(0, lastWordEnd >= 3 ? lastWordEnd : LAYOUT_SLUG_MAX)",
+  "to": "cleaned.slice(0, LAYOUT_SLUG_MAX)"
+ },
+ "an-address-longer-than-the-column-is-taken": {
+  "file": "packages/types/src/user.ts",
+  "from": "  .max(255, \"Email must be at most 255 characters\")\n",
+  "to": "  .max(320, \"Email must be at most 255 characters\")\n"
+ },
+ "a-too-long-address-is-called-unfinished": {
+  "file": "packages/web/src/components/dashboard/TeamView.tsx",
+  "from": "issue.code === \"too_big\") ?",
+  "to": "issue.code === \"too_small\") ?"
+ },
+ "a-time-zone-must-be-on-the-runtime-s-own-short-list": {
+  "file": "packages/types/src/venue.ts",
+  "from": "    new Intl.DateTimeFormat(\"en-GB\", { timeZone: tz });\n    return true;",
+  "to": "    return Intl.supportedValuesOf(\"timeZone\").includes(tz);"
+ },
+ "a-bare-offset-is-taken-for-a-place": {
+  "file": "packages/types/src/venue.ts",
+  "from": "  if (/^[+-]/.test(tz)) return false;\n",
+  "to": ""
+ },
+ "a-floor-of-any-size-is-worked-out": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "  if (rows * cols > GUEST_FLOW_MAX_GRID_CELLS) throw new GuestFlowRoomTooLargeError(roomBounds);\n",
+  "to": "  if (rows * cols > 1e12) throw new GuestFlowRoomTooLargeError(roomBounds);\n  if (rows * cols > GUEST_FLOW_MAX_GRID_CELLS) throw new Error(\"ran on\");\n"
+ },
+ "the-create-body-is-not-checked-for-its-floor": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "gridCellCount(room, ROUTE_CELL_M) > GUEST_FLOW_MAX_GRID_CELLS",
+  "to": "gridCellCount(room, ROUTE_CELL_M) < 0"
+ },
+ "the-longest-destination-id-is-carried-whole-into-its-queue": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "id.length <= 120 ? id",
+  "to": "id.length <= 200 ? id"
+ },
+ "no-route-is-drawn-as-a-straight-line": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "  if (ids.length === 0) return [];\n",
+  "to": "  if (ids.length === 0) return [start, end];\n"
+ },
+ "only-the-wide-grid-is-tried": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "const FINER_ROUTE_CELLS_M = [0.5, 0.35];",
+  "to": "const FINER_ROUTE_CELLS_M: readonly number[] = [];"
+ },
+ "density-adds-up-everybody-who-ever-passed": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "`${key}@${String(t)}`) ?? 0",
+  "to": "key) ?? 0"
+ },
+ "two-guests-who-never-walk-at-one-time-cross": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "const until = Math.min(walkingUntil(a), walkingUntil(b));",
+  "to": "const until = Math.max(walkingUntil(a), walkingUntil(b));"
+ },
+ "a-lane-is-only-met-at-a-turn-of-the-route": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "      if (meeting !== null) return meeting;\n",
+  "to": ""
+ },
+ "the-walk-counts-from-the-start-of-the-evening": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "walkingUntil(trajectory) - walkingFrom(trajectory));",
+  "to": "walkingUntil(trajectory));"
+ },
+ "a-queue-is-as-long-as-everybody-who-came": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "      peakAgents: queue.peakAgents,\n",
+  "to": "      peakAgents: times.length,\n"
+ },
+ "guests-arrive-in-the-first-five-minutes-whatever-window-is-chosen": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "const windowSeconds = parsed.phase.durationMinutes * 60;",
+  "to": "const windowSeconds = Math.min(300, parsed.phase.durationMinutes * 60);"
+ },
+ "a-table-that-is-walked-to-counts-as-a-detour": {
+  "file": "packages/types/src/guest-flow-replay.ts",
+  "from": "if (!goesRound(obstacle, route)) continue;",
+  "to": "if (!obstacleIntersectsSegment(obstacle, route[0] ?? destination.point, destination.point)) continue;"
+ },
+ "a-layout-with-too-many-pieces-throws-out-of-the-page": {
+  "file": "packages/web/src/hooks/use-cockpit-replay.ts",
+  "from": "  } catch {\n    return null;\n  }\n}",
+  "to": "  } catch (error) {\n    throw error;\n  }\n}"
+ },
+ "the-panel-gives-everybody-who-came-as-the-queue": {
+  "file": "packages/web/src/lib/cockpit-flow-panel-model.ts",
+  "from": "agents: zone.peakAgents,",
+  "to": "agents: zone.estimatedAgents,"
+ },
+ "the-conversation-s-timer-drops-an-answer-still-on-its-way": {
+  "file": "packages/web/src/hooks/use-event-conversation.ts",
+  "from": "if (visible() && !waiting) ask();",
+  "to": "if (visible()) ask();"
+ },
+ "the-requests-timer-drops-an-answer-still-on-its-way": {
+  "file": "packages/web/src/hooks/use-event-requests.ts",
+  "from": "if (visible() && !waiting) ask();",
+  "to": "if (visible()) ask();"
+ },
+ "no-enquiries-at-all-reads-as-a-rate": {
+  "file": "packages/web/src/components/dashboard/ExecutiveAnalyticsView.tsx",
+  "from": "  if (enquiryCount === 0) return {",
+  "to": "  if (enquiryCount < 0) return {"
+ },
+ "the-venue-list-that-failed-is-never-read-again": {
+  "file": "packages/web/src/components/dashboard/ExecutiveAnalyticsView.tsx",
+  "from": "<button type=\"button\" onClick={readVenues}",
+  "to": "<button type=\"button\" onClick={() => undefined}"
+ },
+ "a-night-shift-is-on-its-first-day-alone": {
+  "file": "packages/web/src/components/dashboard/rota/rota-format.ts",
+  "from": "    start < rotaInstant(addRotaDays(date, 1), 0, week.timeZone) && end > rotaInstant(date, 0, week.timeZone));",
+  "to": "    start < rotaInstant(addRotaDays(date, 1), 0, week.timeZone) && start >= rotaInstant(date, 0, week.timeZone));"
+ },
+ "a-shift-that-ends-at-midnight-reaches-the-day-after": {
+  "file": "packages/web/src/components/dashboard/rota/rota-format.ts",
+  "from": "&& end > rotaInstant(date, 0, week.timeZone));",
+  "to": "&& end >= rotaInstant(date, 0, week.timeZone));"
+ },
+ "a-shift-over-two-weeks-counts-whole-in-both": {
+  "file": "packages/web/src/components/dashboard/rota/rota-format.ts",
+  "from": "  return workedBy(Date.parse(week.to)) - workedBy(Date.parse(week.from));",
+  "to": "  return workedBy(end) - workedBy(start);"
+ },
+ "the-chip-of-the-second-day-shows-the-start-as-if-it-began-there": {
+  "file": "packages/web/src/components/dashboard/rota/RotaWeekTable.tsx",
+  "from": "endsOn={shiftDate(shift, week.timeZone) === date ? null : date}",
+  "to": "endsOn={null}"
+ },
+ "the-second-01-30-cannot-be-kept": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryWindowForm.tsx",
+  "from": "onChange(next[value === instants[1] ? 1 : 0] ?? next[0] ?? typed);",
+  "to": "onChange(next[0] ?? typed);"
+ },
+ "an-hour-the-clocks-skip-is-passed-on-without-a-word": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryWindowForm.tsx",
+  "from": "if (skipped !== undefined) {",
+  "to": "if (skipped === \"never\") {"
+ },
+ "the-hour-that-happens-twice-is-not-asked-about": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryWindowForm.tsx",
+  "from": "timeZone !== null && instants.length > 1 ?",
+  "to": "timeZone !== null && instants.length > 2 ?"
+ },
+ "the-device-s-clock-stands-for-the-venue-s": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-window.ts",
+  "from": "new Intl.DateTimeFormat(\"sv-SE\", { timeZone, year",
+  "to": "new Intl.DateTimeFormat(\"sv-SE\", { year"
+ },
+ "a-pass-is-its-own-earlier-one": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "passes.filter((pass) => pass.id !== freshPassId)",
+  "to": "passes.filter(() => true)"
+ },
+ "a-link-that-was-made-reads-as-sent": {
+  "file": "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+  "from": "\"Link ready\"",
+  "to": "\"Sent\""
+ },
+ "an-answer-that-comes-late-is-shown": {
+  "file": "packages/web/src/pages/OpsHandoffPage.tsx",
+  "from": "        if (!cancelled) setState({ kind: \"ready\", bundle });",
+  "to": "        setState({ kind: \"ready\", bundle });"
+ },
+ "the-pack-s-revision-stands-for-the-approved-layout-s-version": {
+  "file": "packages/web/src/pages/OpsHandoffPage.tsx",
+  "from": "value={approvedLayoutVersion(bundle.pack.sourceLabel)}",
+  "to": "value={`v${String(bundle.pack.version)}`}"
+ },
+ "stock-the-phases-pieces-are-added-up-instead-of-the-most-at-once": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "Math.max(peak.get(id) ?? 0, count)",
+  "to": "(peak.get(id) ?? 0) + count"
+ },
+ "stock-the-quietest-phase-is-what-is-held": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "Math.max(peak.get(id) ?? 0, count)",
+  "to": "Math.min(peak.get(id) ?? count, count)"
+ },
+ "stock-a-piece-in-use-need-not-be-asked-for": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "peak.size !== release.demands.length || ",
+  "to": ""
+ },
+ "stock-any-quantity-may-be-asked-for": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "peak.get(row.assetDefinitionId) !== row.quantity",
+  "to": "peak.get(row.assetDefinitionId) === undefined"
+ },
+ "stock-pieces-are-let-go-before-the-booking-ends": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "Date.parse(row.window.endsAt) > Date.parse(release.occupiedWindow.endsAt)",
+  "to": "Date.parse(row.window.endsAt) < Date.parse(row.window.startsAt)"
+ },
+ "stock-pieces-are-held-only-after-the-booking-starts": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "Date.parse(row.window.startsAt) < Date.parse(release.occupiedWindow.startsAt)",
+  "to": "Date.parse(row.window.startsAt) < 0"
+ },
+ "stock-hired-pieces-need-not-add-up": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "segment.ownedQuantity + segment.hiredQuantity !== segment.totalQuantity",
+  "to": "segment.ownedQuantity > segment.totalQuantity"
+ },
+ "stock-more-can-be-used-than-there-are": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": " || segment.usableQuantity > segment.totalQuantity",
+  "to": ""
+ },
+ "stock-reserved-pieces-are-counted-as-left": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "segment.usableQuantity - segment.reservedQuantity !== segment.remainingQuantity",
+  "to": "Math.abs(segment.usableQuantity - segment.reservedQuantity) !== Math.abs(segment.remainingQuantity)"
+ },
+ "stock-a-shortage-may-be-hidden": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "Math.max(0, -segment.remainingQuantity) !== segment.shortageQuantity",
+  "to": "Math.max(0, -segment.remainingQuantity) < segment.shortageQuantity"
+ },
+ "stock-the-best-stretch-is-the-least-that-is-left": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "result.minimumRemainingQuantity !== Math.min(",
+  "to": "result.minimumRemainingQuantity !== Math.max("
+ },
+ "stock-the-smallest-shortage-is-the-most-that-is-short": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "result.maximumShortageQuantity !== Math.max(",
+  "to": "result.maximumShortageQuantity !== Math.min("
+ },
+ "stock-an-hour-between-two-stretches-may-be-missing": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "index > 0 && result.segments[index - 1]?.endsAt !== segment.startsAt",
+  "to": "index > 1 && result.segments[index - 1]?.endsAt !== segment.startsAt"
+ },
+ "stock-an-older-count-may-stand-beside-the-figure": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "item.stockRevision !== item.availability.stockRevision\n",
+  "to": "item.stockRevision === null\n"
+ },
+ "stock-another-item-s-figure-may-be-shown": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": "      || item.assetDefinitionId !== item.availability.assetDefinitionId) {",
+  "to": "      ) {"
+ },
+ "stock-a-request-is-approved-before-it-was-made": {
+  "file": "packages/types/src/inventory-reservations.ts",
+  "from": " || Date.parse(remedy.approvedAt) < Date.parse(remedy.preparedAt)",
+  "to": ""
+ },
+ "stock-window-a-year-of-one-digit-is-not-padded": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-window.ts",
+  "from": ".replace(/^\\d+/u, (year) => year.padStart(4, \"0\"))",
+  "to": ""
+ },
+ "stock-window-the-end-of-the-calendar-is-not-guarded": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-window.ts",
+  "from": "return Number.isFinite(offset) ? [new Date(asUtc - offset).toISOString()] : [];",
+  "to": "return [new Date(asUtc - offset).toISOString()];"
+ },
+ "stock-window-any-wrong-year-is-blamed-on-the-clocks": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryWindowForm.tsx",
+  "from": "/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/u.test(value)",
+  "to": "/T\\d{2}:\\d{2}$/u.test(value)"
+ },
+ "a-line-about-an-issue-stays-an-escalation-after-the-issue-is-closed": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "    notLike(opsStatusUpdates.message, \"Issue logged: %\"),\n",
+  "to": ""
+ },
+ "a-change-to-an-issue-stays-an-escalation-after-the-issue-is-closed": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "    notLike(opsStatusUpdates.message, 'Issue \"%\" updated to %'),\n",
+  "to": ""
+ },
+ "the-issue-is-read-without-holding-it": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "      .for(\"update\");\n    if (existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);",
+  "to": "      .limit(1);\n    if (existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);"
+ },
+ "every-status-line-is-carried": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": ".limit(STATUS_LINES_ON_THE_BOARD),",
+  "to": ","
+ },
+ "escalations-are-looked-for-among-the-newest-lines-only": {
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "from": "buildEscalationNotes(issues, escalationRows.map((row) => row.message)),",
+  "to": "buildEscalationNotes(issues, updateRows.filter((row) => row.kind === \"escalation\").map((row) => row.message).filter(() => escalationRows.length >= 0)),"
+ },
+ "the-second-of-two-equal-requests-fails": {
+  "file": "packages/api/src/routes/guest-flow-replay.ts",
+  "from": ".onConflictDoNothing({ target: guestFlowReplays.artifactHash })",
+  "to": ""
+ },
+ "the-second-first-walk-of-a-room-fails": {
+  "file": "packages/api/src/routes/guest-flow-replay.ts",
+  "from": ".onConflictDoNothing({ target: navmeshVersions.navmeshHash })",
+  "to": ""
+ },
+ "the-review-takes-the-phase-before-the-event": {
+  "file": "packages/api/src/services/internal-demo-review.ts",
+  "from": "    await db.select({ id: events.id }).from(events).where(inArray(events.id, [...new Set(linked)])).orderBy(asc(events.id)).for(\"share\");\n",
+  "to": ""
+ },
+ "the-room-package-s-checks-read-on-a-second-connection": {
+  "file": "packages/api/src/routes/assets.ts",
+  "from": "await findAssetVersion(connection, input.semanticMeshAssetVersionId)",
+  "to": "await findAssetVersion(db, input.semanticMeshAssetVersionId)"
+ },
+ "a-lost-first-link-reads-as-not-made": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "  if (refusal === null) {\n    return `${sentBefore",
+  "to": "  if (refusal === null && lost === \"earlier\") {\n    return `${sentBefore"
+ },
+ "a-second-press-that-is-refused-forgets-the-lost-one": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const lost = !saveMayHaveLanded(err) ? before :",
+  "to": "const lost = !saveMayHaveLanded(err) ? null :"
+ },
+ "the-link-that-a-sent-pass-has-is-said-to-be-untouched-though-the-answer-was-lost": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "input.sentBefore ? \"link\" : \"nothing\"",
+  "to": "\"nothing\""
+ },
+ "a-lost-earlier-pass-is-forgotten-at-the-next-lost-press": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "before === null || before === \"nothing\" ? stops : before",
+  "to": "stops"
+ },
+ "another-pass-is-withdrawn-unnamed": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "next !== null && next.id !== phase.named &&",
+  "to": "next !== null && next.id === \"none\" &&"
+ },
+ "a-draft-is-said-to-stop-working": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (passState(earlier) === \"draft\") return",
+  "to": "if (earlier.id === \"none\") return"
+ },
+ "a-pass-whose-own-answer-was-lost-is-called-not-made": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "        if (saveMayHaveLanded(err)) {\n          // The pass may stand",
+  "to": "        if (saveMayHaveLanded(err) && err === null) {\n          // The pass may stand"
+ },
+ "the-board-is-not-read-again-after-a-pass-whose-answer-was-lost": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "so Close reads the board again.\n          changedRef.current = true;\n          setError",
+  "to": "so Close reads the board again.\n          setError"
+ },
+ "a-session-that-ended-reads-as-any-refusal": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (err.status === 401) return",
+  "to": "if (err.status === 499) return"
+ },
+ "a-lost-pass-still-says-it-waits-as-not-sent": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const waits = phase.lost === null &&",
+  "to": "const waits ="
+ }
+}

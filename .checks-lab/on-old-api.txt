@@ -1,0 +1,11 @@
+the most a call can cost, reserved before it is made > holds a dated snapshot at what the model itself would be held at, fallback included
+Anthropic adapter > keeps AI on for a dated snapshot of a model whose price is known
+a floor too large for guest flow > says so in words, and that nothing was saved
+guest-flow replay API > refuses a floor too large to work out, and says why
+revenue analytics services > reads back a scenario with the longest name it stores, whatever its review gates
+forecast body > never serves a chance its own median contradicts: 1.1 mm/h beside +0, 400 m beside 0.1
+forecast body > never serves a chance its own median contradicts: +0 mm/h beside 0.8, 15000 m beside 0.9
+forecast body > never serves a chance its own median contradicts: 1.1 mm/h beside 0.7, 400 m beside 0.6
+forecast body > never serves a chance its own median contradicts: +0 mm/h beside 0.5, 15000 m beside 0.5
+cache > keeps the same forecast through a second failed refresh, and takes the next good one
+the event's day and rooms > sends the supplier to the confirmed booking, never to an option beside it

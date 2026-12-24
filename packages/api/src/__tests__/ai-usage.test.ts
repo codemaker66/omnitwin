@@ -122,6 +122,9 @@ describe("the price table", () => {
     expect(hasPrice(ANTHROPIC_PRICE_TABLE, "claude-opus-5-5")).toBe(true);
     expect(hasPrice(ANTHROPIC_PRICE_TABLE, "claude-opus-9")).toBe(false);
     expect(hasPrice(ANTHROPIC_PRICE_TABLE, "constructor")).toBe(false);
+    // A dated snapshot of a model costs what the model does.
+    expect(hasPrice(ANTHROPIC_PRICE_TABLE, "claude-opus-5-5-20261001")).toBe(true);
+    expect(hasPrice(ANTHROPIC_PRICE_TABLE, "claude-opus-9-20261001")).toBe(false);
   });
 });
 
@@ -317,6 +320,13 @@ describe("the most a call can cost, reserved before it is made", () => {
     expect(reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, listed)).toBe(
       Math.ceil((input * 200_000 + 16_000 * 500_000) / 1_000_000) + Math.ceil((input * 4_000_000 + 20_000 * 10_000_000) / 1_000_000),
     );
+  });
+
+  it("holds a dated snapshot at what the model itself would be held at, fallback included", () => {
+    const held = (model: string): number => reserveForAnthropicRequest(ANTHROPIC_PRICE_TABLE, buildAnthropicStructuredRequest(model, {
+      useCase: "event_brief", system: EVENT_BRIEF_SYSTEM_PROMPT, prompt: "Dinner for 80.", schema: EVENT_BRIEF_ANSWER_SCHEMA, cacheSystem: true,
+    }));
+    for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) expect(held(`${model}-20261001`)).toBe(held(model));
   });
 
   it("holds an unlisted model at the table's highest rates", () => {

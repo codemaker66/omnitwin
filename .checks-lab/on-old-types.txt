@@ -1,0 +1,63 @@
+Matrix4d storage hygiene > accepts an alignment at a small scale and carries a point there and back
+Matrix4d storage hygiene > still tells a mirrored, a flattened and an uneven basis apart at a small scale
+Guest Flow Replay v0 > refuses a floor too large to work out before it starts, and says why
+Guest Flow Replay v0 > takes a destination with the longest name and id it accepts
+Guest Flow Replay v0: the figures mean what they are called > draws nobody through the furniture when there is no way round, and says so
+Guest Flow Replay v0: the figures mean what they are called > finds the way between tables that stand a metre and a half apart
+Guest Flow Replay v0: the figures mean what they are called > calls a route a detour only when it goes round something
+Guest Flow Replay v0: the figures mean what they are called > counts density as people in one place at one moment
+Guest Flow Replay v0: the figures mean what they are called > flags two guests as crossing only while both are walking
+Guest Flow Replay v0: the figures mean what they are called > sees a guest cross a staff lane between two turns of the route
+Guest Flow Replay v0: the figures mean what they are called > gives an average walk without the time before a guest set off or stood in a queue
+Guest Flow Replay v0: the figures mean what they are called > makes a queue out of who arrives when, not out of how many came in all
+Guest Flow Replay v0: the figures mean what they are called > spreads the guests over the whole arrival window that was chosen
+a record of stock that does not add up is refused > a stretch of time where ends when it starts
+a record of stock that does not add up is refused > a stretch of time where ends before it starts
+a record of stock that does not add up is refused > a stretch of time where owned and hired are not the total
+a record of stock that does not add up is refused > a stretch of time where the hired pieces are left out of the total
+a record of stock that does not add up is refused > a stretch of time where more can be used than there are
+a record of stock that does not add up is refused > a stretch of time where what is left is not usable less reserved
+a record of stock that does not add up is refused > a stretch of time where reserved pieces are counted as left
+a record of stock that does not add up is refused > a stretch of time where the shortage is hidden
+a record of stock that does not add up is refused > a stretch of time where the pieces that are short are shown as left
+a record of stock that does not add up is refused > a stretch of time where the shortage is not what is missing
+a record of stock that does not add up is refused > a stretch of time where one commitment is counted twice
+a record of stock that does not add up is refused > a stretch of time where one event is counted twice
+a record of stock that does not add up is refused > takes a stretch where every piece is usable, and one where pieces are left over
+a record of stock that does not add up is refused > an answer where the best stretch is given as the least that is left
+a record of stock that does not add up is refused > an answer where the best stretch is given as the most that is short
+a record of stock that does not add up is refused > an answer where an hour between two stretches is missing
+a record of stock that does not add up is refused > an answer where two stretches overlap
+a record of stock that does not add up is refused > an answer where the stretches are out of order
+a record of stock that does not add up is refused > an answer where there is no stretch at all
+a record of stock that does not add up is refused > an item where another item's availability is shown
+a record of stock that does not add up is refused > an item where the availability is of an older count
+a record of stock that does not add up is refused > an item where the count is missing beside an availability
+a record of stock that does not add up is refused > an item where a figure and a reason for having none are both given
+a record of stock that does not add up is refused > an item where stock is called unrecorded though it has a count
+a record of stock that does not add up is refused > an item where the past is called unsupported for a count never made
+a record of stock that does not add up is refused > a layout's pieces without its snapshotId
+a record of stock that does not add up is refused > a layout's pieces without its canonicalSnapshotId
+a record of stock that does not add up is refused > a layout's pieces without its proofDigest
+a record of stock that does not add up is refused > a layout's pieces without its snapshotDigest
+a record of stock that does not add up is refused > a stretch of carried equipment that lists pieces, or claims a layout, of its own
+a record of stock that does not add up is refused > a reservation where the phases' pieces are added up instead of the most at once
+a record of stock that does not add up is refused > a reservation where the last phase stands for the busiest
+a record of stock that does not add up is refused > a reservation where a piece in use is not asked for
+a record of stock that does not add up is refused > a reservation where a piece nobody placed is asked for
+a record of stock that does not add up is refused > a reservation where one piece is asked for twice
+a record of stock that does not add up is refused > a reservation where one booking is given twice
+a record of stock that does not add up is refused > a reservation where one phase is given twice
+a record of stock that does not add up is refused > a reservation where there is no booking
+a record of stock that does not add up is refused > a reservation where there is no phase
+a record of stock that does not add up is refused > a reservation where a phase starts before the pieces are held
+a record of stock that does not add up is refused > a reservation where a phase ends after the pieces are let go
+a record of stock that does not add up is refused > a reservation where the booking starts before the pieces are held
+a record of stock that does not add up is refused > a reservation where the booking ends after the pieces are let go
+a record of stock that does not add up is refused > a reservation where the revision is none
+a record of stock that does not add up is refused > a request approved without its time or its approver, or before it was made
+a record of stock that does not add up is refused > assesses up to 31 days and not a moment longer, and never backwards
+slugifyLayoutName > cuts a long name at a whole word and never ends in a hyphen
+EmailSchema > takes an address as long as the one that can be kept, and no longer
+TimezoneSchema > takes every name the runtime's own formatter takes, however it is written
+TimezoneSchema > refuses a zone nobody knows and an offset, which has no summer time

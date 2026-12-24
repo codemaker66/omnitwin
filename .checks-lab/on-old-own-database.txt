@@ -1,0 +1,3 @@
+guest-flow replays on migrated PostgreSQL > answers the same request pressed twice at once with one replay, and keeps nothing of the second
+guest-flow replays on migrated PostgreSQL > makes both replays of a room walked for the first time by two requests at once
+supported internal review routes on disposable PostgreSQL > waits for whoever is moving a phase of its event, and lets them finish: never each waiting on the other

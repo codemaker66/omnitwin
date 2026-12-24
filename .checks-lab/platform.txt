@@ -1,0 +1,2 @@
+src/__tests__/event-day-staff-words-postgres.test.ts
+src/__tests__/foundry-product-lock-postgres.test.ts
