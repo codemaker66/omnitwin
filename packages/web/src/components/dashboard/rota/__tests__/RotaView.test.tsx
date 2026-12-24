@@ -1111,8 +1111,10 @@ describe("RotaView left during a save and come back to", () => {
     press("Save changes");
     left.unmount();
     await sent.refuse(new ApiError(422, "The shift must end after it starts.", "VALIDATION_ERROR"));
-    expect(notices()).toEqual([{ kind: "error", stays: true, own: true,
-      message: "Morag Sinclair, Saturday 10 October: The shift must end after it starts. What you typed is kept on the rota." }]);
+    await waitFor(() => {
+      expect(notices()).toEqual([{ kind: "error", stays: true, own: true,
+        message: "Morag Sinclair, Saturday 10 October: The shift must end after it starts. What you typed is kept on the rota." }]);
+    });
     renderView();
     await screen.findByRole("heading", { name: "Rota", level: 1 });
     expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);

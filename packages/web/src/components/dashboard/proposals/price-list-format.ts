@@ -1,4 +1,4 @@
-import { rateReplacements } from "@omnitwin/types";
+import { rateReplacements, roundHalfEven } from "@omnitwin/types";
 import type { PricingRule } from "../../../api/pricing.js";
 import type { Space } from "../../../api/spaces.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
@@ -76,17 +76,6 @@ function money(minor: number): string {
   return formatMinorAsCurrency(minor, QUOTE_CURRENCY).replace(/\.00$/u, "");
 }
 
-/** Rounds to a whole penny, a tie to the even penny, as the venue's money
- *  engine does (api services/money.ts, roundToInt), so a price adjusted here
- *  is the price the venue's own estimate gives for one. */
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  const fraction = value - floor;
-  if (fraction < 0.5) return floor;
-  if (fraction > 0.5) return floor + 1;
-  return floor % 2 === 0 ? floor : floor + 1;
-}
-
 /** "25%", "12.5%". */
 function percentWords(multiplier: number): string {
   const percent = Math.round(Math.abs(multiplier - 1) * 1000) / 10;
@@ -107,12 +96,12 @@ function dayAndMonth(date: string): { readonly day: number; readonly month: numb
   return { day: at.getUTCDay(), month: at.getUTCMonth() };
 }
 
-/** On the event's date, each rate a rate for particular dates takes the
- *  place of (same room, time and charge), as the venue's estimate charges
- *  it (@omnitwin/types standingRates). None without a date, or with a date
+/** On the event's date, each rate that rates for particular dates take the
+ *  place of (same room, time and charge), with every one that does, as the
+ *  venue's estimate charges them (@omnitwin/types standingRates). None without a date, or with a date
  *  that is not a calendar day. Add from price list and proposal templates
  *  both ask it, so a line is priced by the rate that stands either way. */
-export function replacementsOn(rules: readonly PricingRule[], date: string | null): ReadonlyMap<PricingRule, PricingRule> {
+export function replacementsOn(rules: readonly PricingRule[], date: string | null): ReadonlyMap<PricingRule, readonly PricingRule[]> {
   if (date === null || dayAndMonth(date) === null) return new Map();
   const fields = rules
     .filter((rule) => rule.isActive && pricedOn(rule, date))
@@ -121,14 +110,26 @@ export function replacementsOn(rules: readonly PricingRule[], date: string | nul
       validFrom: rule.validFrom, validTo: rule.validTo,
     }));
   const replacements = rateReplacements(fields);
-  return new Map([...replacements].map(([setAside, standing]) => [setAside.rule, standing.rule] as const));
+  return new Map([...replacements].map(([setAside, standing]) => [setAside.rule, standing.map((entry) => entry.rule)] as const));
 }
 
-/** "On 31 December 2026, “Grand Hall — Evening, Hogmanay” takes the place of
- *  Grand Hall — Evening.": the rates set aside on the date, under the one
- *  that stands, as the list says it. */
-export function takesThePlaceWords(date: string | null, standing: string, setAside: readonly string[]): string {
-  return `On ${venueLongDate(date) ?? date ?? "this date"}, “${standing}” takes the place of ${listNames(setAside)}.`;
+/** The rates set aside on a date, under those that stand in their place. */
+export class SetAside {
+  private readonly places = new Map<string, { readonly standing: readonly string[]; readonly names: string[] }>();
+
+  add(standing: readonly PricingRule[], rule: PricingRule): void {
+    const key = standing.map((entry) => entry.id).join(" ");
+    const place = this.places.get(key) ?? { standing: standing.map((entry) => entry.name), names: [] };
+    if (!place.names.includes(rule.name)) place.names.push(rule.name);
+    this.places.set(key, place);
+  }
+
+  /** "On 31 December 2026, “Grand Hall — Evening, Hogmanay” takes the place of
+   *  Grand Hall — Evening.", a sentence for each place, as the list says it. */
+  words(date: string | null): readonly string[] {
+    return [...this.places.values()].map(({ standing, names }) =>
+      `On ${venueLongDate(date) ?? date ?? "this date"}, ${listNames(standing.map((name) => `“${name}”`))} ${standing.length === 1 ? "takes" : "take"} the place of ${listNames(names)}.`);
+  }
 }
 
 /** Whether the entry is priced for the date, by its first and last day. */
@@ -177,6 +178,8 @@ function adjust(rule: PricingRule, baseMinor: number, date: string | null): Adju
     parts.push(`${MONTH_WORDS[when.month] ?? ""}: ${percentWords(monthFactor)} ${monthFactor > 1 ? "more" : "less"}`);
   }
   if (parts.length === 0) return { unitMinor: baseMinor, words: null };
+  // As the venue's money engine rounds it (api services/money.ts), so a price
+  // adjusted here is the price the venue's own estimate gives for one.
   const unitMinor = roundHalfEven(baseMinor * multiplier);
   return { unitMinor, words: `${parts.join("; ")}, so ${money(unitMinor)}` };
 }
@@ -307,8 +310,7 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
   const leftOut = new Map<"currency" | "unreadable" | "guests" | "no_price", string[]>();
   const byRoom = new Map<string | null, PriceListOffer[]>();
   const replaced = replacementsOn(rules, event.eventDate);
-  /** The rates set aside on the date, under the rate that stands. */
-  const setAside = new Map<string, string[]>();
+  const setAside = new SetAside();
   for (const rule of rules) {
     if (!rule.isActive) continue;
     if (event.eventDate !== null && !pricedOn(rule, event.eventDate)) {
@@ -317,7 +319,7 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
     }
     const standing = replaced.get(rule);
     if (standing !== undefined) {
-      setAside.set(standing.name, [...(setAside.get(standing.name) ?? []), rule.name]);
+      setAside.add(standing, rule);
       continue;
     }
     const priced = priceEntry(rule, event);
@@ -353,9 +355,7 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
   if (notOnDate.length > 0 && event.eventDate !== null) {
     said.push(`Not priced for ${venueLongDate(event.eventDate) ?? event.eventDate}: ${listNames(notOnDate)}.`);
   }
-  for (const [standing, names] of setAside) {
-    said.push(takesThePlaceWords(event.eventDate, standing, names));
-  }
+  said.push(...setAside.words(event.eventDate));
   for (const why of ["guests", "currency", "no_price", "unreadable"] as const) {
     const names = leftOut.get(why);
     if (names !== undefined) said.push(LEFT_OUT_WORDS[why](listNames(names)));

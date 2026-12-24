@@ -161,6 +161,15 @@ describe("an empty book", () => {
 describe("a hot season with a 2nd option", () => {
   const holds = [hold("2027-06-12"), hold("2027-06-12", { jointFlag: false })];
 
+  it("suggests nothing for a rate kept in another currency, as a suggestion is taken up in pounds", () => {
+    const advice = advise({ bookings: [...HOT_JUNES, ...holds], rules: [rule({ currency: "EUR" })] });
+    expect(advice.items).toEqual([]);
+    expect(advice.checked).toBe(0);
+    // The room's rate in pounds is still advised on.
+    const beside = advise({ bookings: [...HOT_JUNES, ...holds], rules: [rule({ id: ANY_TIME, currency: "EUR" }), rule()] });
+    expect(beside.items.find((entry) => entry.date === "2027-06-12")?.key).toBe(`${EVENING}:2027-06-12:raise`);
+  });
+
   it("suggests a higher rate, with its reasons and the records behind it", () => {
     const advice = advise({ bookings: [...HOT_JUNES, ...holds] });
     const item = advice.items.find((entry) => entry.date === "2027-06-12");
