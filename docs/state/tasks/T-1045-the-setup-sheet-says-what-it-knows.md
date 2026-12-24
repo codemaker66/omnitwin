@@ -53,6 +53,9 @@
 **Notes put right**: the release runbook, the capture runbook, the Grand Hall's model and survey notes, the Saloon's measuring
 notes and the poster review's. `lib/perf.ts` loses a frame counter that nothing used.
 
+**A check that had stopped**: the proof that the Grand Hall's scan settings and the site agree looks for the photographs' folder and
+revision where they stand since 13 December. It ended in an error, seen only now because it runs when a file of the survey changes.
+
 ## Left as it is, and known
 
 - A sheet that is approved keeps the dressing counts it was approved with. A layout with two entries of one name is corrected
