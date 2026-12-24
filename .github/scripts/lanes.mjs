@@ -1,0 +1,184 @@
+import { execFile, spawn } from 'node:child_process';
+import { createWriteStream, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+
+// Runs several shards of a PostgreSQL suite side by side on one machine, with no suite changed.
+//
+// The API's PostgreSQL suites run one file after another, because every file accepts one address alone (a loopback
+// host, a port and a database's name) and refuses any other: that is what keeps them off a real database. So a machine
+// with four cores used one of them, and each shard had a machine of its own that spent a minute being set up.
+//
+// A lane is a network of its own on the machine. Its loopback holds a PostgreSQL that no other lane can see, at exactly
+// the address the suites accept, and the command runs inside that network (nsenter) with the machine's files and as the
+// same user. A suite cannot tell a lane from a machine to itself: its own server, so its own roles too, which a
+// migration makes for the whole server. A lane reaches nothing else, the internet included.
+//
+//   node .github/scripts/lanes.mjs --lanes 4 --job 1/3 --image <postgres image> --databases-from VENVIEWER_ --port 55476 \
+//     --logs <folder> [--merge-reports <file with {lane} in it>] [--beside "<command>"]... -- <command, with {shard} and {lane} in it>
+//
+// Job 1 of 3 with four lanes runs shards 1 to 4 of 12: {shard} becomes 1/12, {lane} 1. A command given with --beside has one
+// more lane, for itself. Each lane has every database that an address in the environment names, made before anything
+// starts. Every lane runs to its end; the exit code is 0 only when every one of them ended with 0. Each lane's output is
+// printed whole, one lane after another, under a heading of its own.
+//
+// PostgreSQL here keeps its files in memory and does not wait for a disk: the data live as long as the job does. What a
+// suite can see of a commit, a lock or a rollback is the same.
+
+const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
+const wholeNumber = (text, name) => { requireThat(/^[1-9]\d?$/u.test(text ?? ''), `${name} must be a whole number, one or more`); return Number(text); };
+
+/** The shard each lane of a job runs, as Vitest's --shard counts them. */
+export function shardsOfJob(job, lanes) {
+  const [, index, count] = /^([1-9]\d?)\/([1-9]\d?)$/u.exec(job ?? '') ?? [];
+  requireThat(index !== undefined && Number(index) <= Number(count), '--job must be a place among the jobs, such as 1/3');
+  const first = (Number(index) - 1) * lanes;
+  return Array.from({ length: lanes }, (_, lane) => `${first + lane + 1}/${Number(count) * lanes}`);
+}
+
+/**
+ * The databases that the environment's addresses name. Every address must be one of this job's own: PostgreSQL on this
+ * machine's loopback at the lanes' port, as the user the lanes' servers are made with, and a name that says it is for tests.
+ */
+export function databasesNamed(environment, prefix, port) {
+  requireThat(/^[A-Z][A-Z_]*_$/u.test(prefix ?? ''), '--databases-from must be the start of the variables\' names');
+  const names = new Set();
+  for (const [variable, address] of Object.entries(environment)) {
+    if (!variable.startsWith(prefix) || !variable.endsWith('_DATABASE_URL')) continue;
+    const name = new RegExp(`^postgresql://postgres:postgres@127\\.0\\.0\\.1:${port}/([a-z][a-z0-9_]*_(?:test|ci))$`, 'u').exec(address ?? '')?.[1];
+    // The address itself is not repeated: whatever is there instead may be a real one.
+    requireThat(name !== undefined, `${variable} is not a disposable database at the lanes' own address`);
+    names.add(name);
+  }
+  requireThat(names.size > 0, `no variable that starts with ${prefix} names a database`);
+  return [...names].sort();
+}
+
+/** One Vitest JSON report out of several: every file's results, and the counts added up. No file may be in two of them. */
+export function mergedReport(reports) {
+  requireThat(reports.length > 0, 'no report to merge');
+  const files = new Set(), merged = { success: true, testResults: [] };
+  for (const [index, report] of reports.entries()) {
+    requireThat(Array.isArray(report?.testResults) && typeof report.success === 'boolean', `report ${index + 1} is not a Vitest JSON report`);
+    merged.success &&= report.success;
+    for (const [key, value] of Object.entries(report)) if (/^num[A-Z]/u.test(key)) merged[key] = (merged[key] ?? 0) + value;
+    for (const result of report.testResults) {
+      requireThat(!files.has(result.name), `two lanes ran ${result.name}`);
+      files.add(result.name);
+      merged.testResults.push(result);
+    }
+  }
+  return merged;
+}
+
+/** The command line as this file takes it. */
+export function readArguments(argv) {
+  const end = argv.indexOf('--');
+  requireThat(end !== -1 && end < argv.length - 1, 'a command is needed after --');
+  const options = new Map(), beside = [];
+  for (let index = 0; index < end; index += 2) {
+    const [name, value] = [argv[index], argv[index + 1]];
+    if (name === '--beside' && index + 1 < end) { beside.push(value.split(' ')); continue; }
+    requireThat(['--lanes', '--job', '--image', '--databases-from', '--port', '--logs', '--merge-reports'].includes(name), `unknown option ${name}`);
+    requireThat(index + 1 < end && !options.has(name), `${name} needs one value`);
+    options.set(name, value);
+  }
+  const image = options.get('--image');
+  requireThat(/^[a-z0-9./_-]+:[\w.-]+@sha256:[0-9a-f]{64}$/u.test(image ?? ''), '--image must name an image by its digest');
+  requireThat(options.has('--logs'), '--logs is needed');
+  requireThat(/^[1-9]\d{3,4}$/u.test(options.get('--port') ?? ''), '--port must be a port');
+  const mergeInto = options.get('--merge-reports') ?? null;
+  requireThat(mergeInto === null || mergeInto.includes('-{lane}'), '--merge-reports needs -{lane} in the file name');
+  return { lanes: wholeNumber(options.get('--lanes'), '--lanes'), job: options.get('--job'), image, port: Number(options.get('--port')),
+    prefix: options.get('--databases-from'), logs: resolve(options.get('--logs')), mergeInto, beside, command: argv.slice(end + 1) };
+}
+
+const run = promisify(execFile);
+const docker = async (...args) => (await run('docker', args, { timeout: 120_000 })).stdout.trim();
+const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
+
+async function openLane(name, { image, port }, databases) {
+  await docker('run', '--detach', '--name', name, '--init', '--shm-size=256m', '--tmpfs', '/var/lib/postgresql/data:rw,size=3g',
+    '--env', 'POSTGRES_USER=postgres', '--env', 'POSTGRES_PASSWORD=postgres',
+    // On its own loopback the image would let anybody in; a job's service asks for the password, so a lane does too.
+    '--env', 'POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256', image,
+    '-c', `port=${port}`, '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_writes=off', '-c', 'max_wal_size=128MB', '-c', 'min_wal_size=32MB');
+  // Asked over TCP: the image starts a first server on its socket alone, to set itself up, and stops it again.
+  const deadline = Date.now() + 90_000;
+  for (;;) {
+    try { await docker('exec', name, 'pg_isready', '--quiet', '--host=127.0.0.1', `--port=${port}`, '--username=postgres'); break; } catch (error) {
+      if (Date.now() > deadline) throw new Error(`${name}: PostgreSQL did not answer. ${await docker('logs', '--tail', '20', name)}`, { cause: error });
+      await pause(250);
+    }
+  }
+  const statements = databases.flatMap((database) => ['--command', `CREATE DATABASE ${database}`]);
+  await docker('exec', name, 'psql', `--port=${port}`, '--username=postgres', '--no-password', '--no-psqlrc', '--quiet', '--set=ON_ERROR_STOP=1', ...statements);
+  return docker('inspect', '--format', '{{.State.Pid}}', name);
+}
+
+/** Runs the command inside a lane's network, as this user and with this environment; answers its exit code. */
+function runInLane(pid, command, log) {
+  // Entering a network needs root, and root's sudo would drop the environment: it goes through a file, and setpriv puts this user back.
+  const environment = join(log, '..', `environment-${pid}.json`);
+  writeFileSync(environment, JSON.stringify(process.env), { mode: 0o600 });
+  const start = 'const{readFileSync,rmSync}=require("node:fs"),[file,name,...args]=process.argv.slice(1),env=JSON.parse(readFileSync(file,"utf8"));rmSync(file);'
+    + 'const child=require("node:child_process").spawn(name,args,{env,stdio:"inherit"});child.on("error",(error)=>{console.error(String(error));process.exit(127)});child.on("close",(code)=>process.exit(code??1))';
+  return new Promise((done) => {
+    const output = createWriteStream(log);
+    const child = spawn('sudo', ['-n', 'nsenter', '--target', pid, '--net', '--', 'setpriv', `--reuid=${process.getuid()}`, `--regid=${process.getgid()}`, '--init-groups',
+      process.execPath, '-e', start, environment, ...command], { stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.pipe(output, { end: false });
+    child.stderr.pipe(output, { end: false });
+    child.on('error', (error) => { output.end(`${String(error)}\n`, () => { done(127); }); });
+    child.on('close', (code) => { output.end(() => { done(code ?? 1); }); });
+  });
+}
+
+/** What each lane runs: its name for the log and its command. */
+export function lanesOf({ job, lanes, command, beside }) {
+  return [
+    ...shardsOfJob(job, lanes).map((shard, index) => ({ says: `Shard ${shard}`,
+      command: command.map((part) => part.replaceAll('{shard}', shard).replaceAll('{lane}', String(index + 1))) })),
+    ...beside.map((other) => ({ says: other.join(' '), command: other })),
+  ].map((lane, index) => ({ ...lane, name: `lane-${index + 1}` }));
+}
+
+export async function runLanes(options, environment = process.env) {
+  const lanes = lanesOf(options), databases = databasesNamed(environment, options.prefix, options.port);
+  mkdirSync(options.logs, { recursive: true });
+  const started = Date.now(), seconds = () => `${Math.round((Date.now() - started) / 1000)} s`;
+  await docker('pull', '--quiet', options.image);
+  try {
+    const pids = await Promise.all(lanes.map(({ name }) => openLane(name, options, databases)));
+    console.log(`${lanes.length} lanes, each with a PostgreSQL and ${databases.length} databases of its own, after ${seconds()}.`);
+    const codes = await Promise.all(lanes.map(async ({ says, name, command }, index) => {
+      const code = await runInLane(pids[index], command, join(options.logs, `${name}.log`));
+      console.log(`${says}: ${code === 0 ? 'passed' : `FAILED (exit ${code})`} after ${seconds()}.`);
+      return code;
+    }));
+    for (const [index, { says, name }] of lanes.entries()) {
+      const passed = codes[index] === 0;
+      // The output of a lane that failed is not folded away.
+      console.log(passed ? `::group::${says}` : `\n${says}, which failed:`);
+      process.stdout.write(readFileSync(join(options.logs, `${name}.log`), 'utf8'));
+      if (passed) console.log('::endgroup::');
+    }
+    if (options.mergeInto !== null) {
+      const reports = Array.from({ length: options.lanes }, (_, index) => JSON.parse(readFileSync(options.mergeInto.replace('{lane}', String(index + 1)), 'utf8')));
+      writeFileSync(options.mergeInto.replace('-{lane}', ''), JSON.stringify(mergedReport(reports)));
+    }
+    return codes.every((code) => code === 0) ? 0 : 1;
+  } finally {
+    await Promise.allSettled(lanes.map(({ name }) => docker('rm', '--force', '--volumes', name)));
+  }
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  try {
+    process.exitCode = await runLanes(readArguments(process.argv.slice(2)));
+  } catch (error) {
+    console.error(`::error::The lanes did not run: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
+}

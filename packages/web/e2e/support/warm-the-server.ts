@@ -10,7 +10,7 @@ const WHERE_THE_API_IS = "/src/config/env.ts";
 const NOWHERE = "http://127.0.0.1:1";
 const WARM_UP = "The browser shards' warm-up (E2E_WARM_UP)";
 
-const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
+export const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
 
 /** On GitHub's runners, a warning that shows on the run's own page as well as in the job's log. */
 const warnOnTheRun = (title: string, message: string): void => {
@@ -77,6 +77,18 @@ async function warmTheCaptureGraphics(): Promise<{ readonly ms: number; readonly
     await browser.close();
   }
   return { ms: Date.now() - started, renderer };
+}
+
+/** Warms them and says how it went. It never fails: the first capture case would then wait for them itself. */
+export async function sayTheGraphicsAreWarm(): Promise<string> {
+  try {
+    const { ms, renderer } = await warmTheCaptureGraphics();
+    return `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`;
+  } catch (error) {
+    const line = `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`;
+    warnOnTheRun("Graphics warm-up", line);
+    return line;
+  }
 }
 
 /** The part of Playwright's resolved configuration this reads. */
@@ -232,14 +244,7 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
   });
   let warmed: { readonly api: URL; readonly quiet: boolean };
   // Its browser is closed on every path before this settles, so none is left running while the cases do.
-  const graphics = warmTheCaptureGraphics().then(
-    ({ ms, renderer }) => `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`,
-    (error: unknown) => {
-      const line = `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`;
-      warnOnTheRun("Graphics warm-up", line);
-      return line;
-    },
-  );
+  const graphics = sayTheGraphicsAreWarm();
   const warming = warm();
   // Should the limit come first, the browser is closed under the rest of it: that later failure is not news.
   void warming.catch(() => undefined);
