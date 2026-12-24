@@ -201,7 +201,7 @@
   background: rgba(152, 98, 70, 0.09);
   border: 1px solid rgba(152, 98, 70, 0.28);
   border-radius: 999px;
-  color: var(--mission-gold);
+  color: var(--house-brick-strong);
   display: flex;
   flex: 0 0 auto;
   font-size: 0.75rem;
@@ -225,6 +225,20 @@
 
 .mission-live-state[data-live="true"] span {
   box-shadow: 0 0 0 5px rgba(107, 137, 99, 0.12);
+}
+
+/* The reads have stopped coming back. The line stands empty until then, so
+   that its words are read aloud when they arrive. */
+.mission-behind {
+  color: var(--house-brick-strong);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 12px 0 0;
+}
+
+.mission-behind:empty {
+  margin: 0;
 }
 
 /* A failed write, beside the card it belongs to. */
