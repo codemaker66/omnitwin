@@ -25,14 +25,22 @@ Every page is a chunk of its own, so without help its download starts with the p
 - **The page has finished.** The front door, the about page, the staff pages and an
   event's sheet name the few places people go to from them (`CodeAhead` in `router.tsx`). A phone has no
   hover, so there this is the only head start. It waits for the page's load event and a
-  quiet moment, takes one page at a time, and does nothing with Data Saver on, on a
-  slow line or in a hidden tab.
+  quiet moment, takes one page at a time, and does nothing in a hidden tab.
+
+With Data Saver on, or on a slow line, none of this comes before the click. The click
+opens the page, and the page's code and its first questions are then asked for together.
+A line is slow when the browser measures it as 3G or worse
+([`lib/connection.ts`](../../packages/web/src/lib/connection.ts)), which begins at about
+270 ms there and back. Safari and Firefox do not say, and count as an ordinary line.
 
 A staff page also needs its data, and used to ask for it only once it was on the
 screen: on a phone, a quarter of a second after the press. Now, as a link of the staff
 header goes down, the first questions of the page it opens are asked with its code
 ([`lib/staff-questions-ahead.ts`](../../packages/web/src/lib/staff-questions-ahead.ts)),
-and the page is handed the answers as it asks for the same things.
+and the page is handed the answers as it asks for the same things. The Day Board's day
+runs to an hour that its venue sets, so the board starts from the hour that press has
+just read (`pages/hallkeeper/lib/boundary-hours.ts`); without it, it asks for and draws
+the day to midnight first and then the right one.
 
 Links to the planner are the exception: they are whole-page loads with
 [a way of their own](../../packages/web/src/lib/planner-intent.ts), and the planner's
@@ -50,9 +58,10 @@ Rules that keep this safe:
   ([`api/answers-ahead.ts`](../../packages/web/src/api/answers-ahead.ts)) is handed over
   once, only to the sign-in it was given to, and only within a second of its coming: the
   page writes down the moment it took it as the time it read ("Updated 14:02"). All of
-  them are let go at the next press, at any change sent through the API client or the
-  Diary's live line, and whenever that line comes up or tells of a colleague's change,
-  because the page takes its next read as everything up to then. A question that failed
+  them are let go when the person signs out, another signs in, or their venue or role
+  changes; at the next press; at any change sent through the API client or the Diary's
+  live line; and whenever that line comes up or tells of a colleague's change, because
+  the page takes its next read as everything up to then. A question that failed
   is asked again by the page, which then says what went wrong. The page's guard still decides
   whether it opens. Change what a desk asks first and `staff-questions-ahead.test.tsx`
   fails until the two agree again.
