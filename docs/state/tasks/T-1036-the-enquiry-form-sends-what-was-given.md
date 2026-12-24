@@ -3,7 +3,7 @@
 - Status: Built and checked. The owner saw the form before and after, with every new sentence, and said yes on 24 December 2026.
   How it looks is a change of its own, after this one.
 - Impact: 1 (a wrong enquiry reaches the hall). Effort: one form and four small repairs. Dependencies: T-958, which is live.
-  Web, and two sentences in the shared types: no database change, no route.
+  Web, two sentences in the shared types, and the confirmation email: no database change, no route.
 - Source: faults already on the project's own list, each read again on the current code before it was taken up. Built in cloud
   sessions as [T-1041](T-1041-small-fixes-from-cloud-sessions.md) describes, read whole here, and by a second reader.
 
@@ -33,6 +33,8 @@ the code, the commits or the decision records says that the wedding for 100 was 
 - The notes on figures and rates write their date as "9 July 2026".
 - A legal page prints dark on white from the dark theme too.
 - Styles and words that nothing used are gone.
+- The confirmation email to somebody who gave only an address said "Here is what you told us:" and listed nothing. With no room, no
+  occasion, no date and no number that line and the list are left out, and the next sentence begins "If you would like to add to it".
 
 ## Decided
 
@@ -62,4 +64,7 @@ the code, the commits or the decision records says that the wedding for 100 was 
 - Asked for after the first look: the sentence beside the guests pushed the date 192 pixels to the right on a wide screen. The date
   now stays where it is at seven widths from 320 to 1440, with either sentence or both, and a browser case fails without the mend.
   After that mend the types, the changed tests, the types suite, the guards and the 75 browser cases ran again and pass.
+- The tour prints the same note on the figures, so four of its stored pictures were recorded again. Each was laid over the old one:
+  only the date differs.
+- The email was looked at with an address alone and with everything given, at the width of a phone and of a desktop.
 - Not tried: a real phone, a screen reader, or an enquiry sent through the live site.
