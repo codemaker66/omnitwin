@@ -4,10 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool as PgPool } from "pg";
 import { drizzle as nodeDrizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import type { HallkeeperSheetV2 } from "@omnitwin/types";
 import { createDbConnection, type Database, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { eventMissionRoutes } from "../routes/event-mission-control.js";
+import { startEventMission } from "../services/event-mission-control.js";
 import { OpsHandoffEventBindingRequiredError, compileOpsHandoffPackFromConfiguration } from "../services/ops-compiler.js";
 import { getEventDayOpsBoard } from "../services/event-day-ops.js";
 import { createSnapshot, approveSnapshot } from "../services/sheet-snapshot.js";
@@ -37,6 +40,7 @@ describe.skipIf(explicitUrl === undefined)("persisted event phases in Ops", () =
   let connection: DatabaseConnection | undefined;
   let migrationPool: PgPool;
   let db: Database;
+  let missions: FastifyInstance | undefined;
   beforeAll(async () => {
     if (explicitUrl === undefined) throw new Error("Explicit test URL required");
     assertTestTarget(explicitUrl);
@@ -55,8 +59,116 @@ describe.skipIf(explicitUrl === undefined)("persisted event phases in Ops", () =
     // stopped being the API's local path when db/client.ts gained that branch.
     connection = createDbConnection(explicitUrl);
     db = connection.db;
+    missions = Fastify();
+    await missions.register(eventMissionRoutes, { db, prefix: "/event-missions" });
+    await missions.ready();
   }, 120000);
-  afterAll(async () => { await connection?.close(); await migrationPool?.end(); });
+  afterAll(async () => { await missions?.close(); await connection?.close(); await migrationPool?.end(); });
+
+  /** A live mission on an approved plan, neither of its two phases begun, and the sign-in of the person running it. */
+  async function liveMission() {
+    const venueId = randomUUID(); const roomId = randomUUID(); const userId = randomUUID();
+    const configId = randomUUID(); const eventId = randomUUID(); const variantId = randomUUID();
+    const now = new Date("2026-09-07T15:00:00.000Z");
+    const email = `${userId}@demo.invalid`;
+    await db.insert(schema.venues).values({ id: venueId, name: "DEMO ONLY mission venue", slug: venueId, address: "Local test" });
+    await db.insert(schema.spaces).values({ id: roomId, venueId, name: "Mission room", slug: "mission-room", widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }] });
+    await db.insert(schema.users).values({ id: userId, venueId, email, name: "Mission lead", role: "admin" });
+    await db.insert(schema.configurations).values({ id: configId, venueId, spaceId: roomId, userId, name: "DEMO ONLY mission plan", layoutStyle: "custom", slug: "mission-plan", reviewStatus: "approved", approvedAt: now, approvedBy: userId });
+    await db.insert(schema.events).values({ id: eventId, venueId, createdBy: userId, name: "DEMO ONLY mission event", startsAt: now });
+    await db.insert(schema.eventPhases).values([
+      { eventId, spaceId: roomId, name: "Arrival", templateKey: "arrival", sortOrder: 0, startsAt: now, durationMinutes: 60 },
+      { eventId, spaceId: roomId, name: "Dinner", templateKey: "dinner", sortOrder: 1, startsAt: new Date("2026-09-07T16:00:00.000Z"), durationMinutes: 60 },
+    ]);
+    await db.insert(schema.layoutVariants).values({ id: variantId, eventId, configurationId: configId, name: "Local binding" });
+    await db.insert(schema.eventConfigurationLinks).values({ eventId, configurationId: configId, layoutVariantId: variantId, linkType: "variant_configuration" });
+    const payload: HallkeeperSheetV2 = {
+      config: { id: configId, name: "DEMO ONLY mission plan", guestCount: 0, layoutStyle: "custom" },
+      venue: { name: "DEMO ONLY mission venue", address: "Local test", logoUrl: null, timezone: "Europe/London" },
+      space: { name: "Mission room", widthM: 10, lengthM: 10, heightM: 3 },
+      timing: null, instructions: null, phases: [], totals: { entries: [], totalRows: 0, totalItems: 0 },
+      diagramUrl: null, webViewUrl: "https://example.invalid/mission-test", generatedAt: now.toISOString(),
+      approval: { version: 1, approvedAt: now.toISOString(), approverName: "Mission lead" },
+    };
+    await db.insert(schema.configurationSheetSnapshots).values({ configurationId: configId, version: 1, payload, sourceHash: "c".repeat(64), createdBy: userId, approvedBy: userId, approvedAt: now });
+    const { bundle } = await compileOpsHandoffPackFromConfiguration(db, { configId, eventId, actorUserId: userId, clientNotes: null });
+    const board = await startEventMission(db, eventId, { handoffPackId: bundle.pack.id, idempotencyKey: `start-${randomUUID()}` }, { userId, role: "staff", label: email });
+    const authorization = `Bearer ${JSON.stringify({ id: userId, email, name: "Mission lead", role: "admin", platformRole: "none", venueId })}`;
+    return { missionId: board.mission.id, phaseIds: board.phases.map((phase) => phase.id), authorization };
+  }
+
+  type LiveMission = Awaited<ReturnType<typeof liveMission>>;
+
+  /** One command to the mission, sent now: Fastify's inject begins only once something waits for its answer. */
+  function send(mission: LiveMission, method: "POST" | "PATCH", path: string, payload: object): Promise<LightMyRequestResponse> {
+    if (missions === undefined) throw new Error("The mission routes are not ready");
+    return missions.inject({ method, url: `/event-missions/${mission.missionId}/${path}`, headers: { authorization: mission.authorization }, payload })
+      .then((response) => response);
+  }
+
+  /**
+   * Sends two commands that are certain to meet: the rows they need are held in
+   * a transaction of the test's own, which ends only once both are seen waiting.
+   */
+  async function sendTogether(rowsToHold: string, missionId: string, sendBoth: () => Promise<LightMyRequestResponse>[]): Promise<LightMyRequestResponse[]> {
+    const holder = await migrationPool.connect();
+    let answers: Promise<LightMyRequestResponse>[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query(`${rowsToHold} FOR UPDATE`, [missionId]);
+      answers = sendBoth();
+      await expect.poll(async () => {
+        const result = await migrationPool.query<{ waiting: number }>(
+          "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        return result.rows[0]?.waiting;
+      }, { timeout: 5000 }).toBe(2);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    return Promise.all(answers);
+  }
+
+  function statusesOf(answers: readonly LightMyRequestResponse[]): number[] {
+    return answers.map((answer) => answer.statusCode).sort((a, b) => a - b);
+  }
+
+  const MISSION_CONFLICT = { error: "Mission command conflicts with current state", code: "MISSION_CONFLICT" };
+
+  it("one person acknowledging one event on two devices at once: one is recorded and the other is told it conflicts", async () => {
+    const mission = await liveMission();
+    const reported = await send(mission, "POST", "incidents", {
+      severity: "urgent", title: "Fire door wedged open", detail: "The east door is held open by a trolley.", idempotencyKey: `incident-${randomUUID()}`,
+    });
+    expect(reported.statusCode, reported.body).toBe(201);
+    const eventId = reported.json<{ data: { id: string } }>().data.id;
+
+    const answers = await sendTogether("SELECT id FROM event_missions WHERE id = $1", mission.missionId, () => ["phone", "tablet"].map(
+      (device) => send(mission, "POST", "acknowledgements", { eventId, idempotencyKey: `${device}-${randomUUID()}` }),
+    ));
+
+    expect(statusesOf(answers)).toEqual([201, 409]);
+    expect(answers.find((answer) => answer.statusCode === 409)?.json()).toEqual(MISSION_CONFLICT);
+    const recorded = await db.select().from(schema.eventMissionAcknowledgements)
+      .where(eq(schema.eventMissionAcknowledgements.acknowledgedEventId, eventId));
+    expect(recorded).toHaveLength(1);
+  });
+
+  it("two phases set live at once: one goes live and the other is told it conflicts", async () => {
+    const mission = await liveMission();
+    expect(mission.phaseIds).toHaveLength(2);
+
+    const answers = await sendTogether("SELECT id FROM event_mission_phases WHERE mission_id = $1", mission.missionId, () => mission.phaseIds.map(
+      (phaseId) => send(mission, "PATCH", `phases/${phaseId}`, { status: "active", expectedRevision: 1, idempotencyKey: `phase-${randomUUID()}` }),
+    ));
+
+    expect(statusesOf(answers)).toEqual([200, 409]);
+    expect(answers.find((answer) => answer.statusCode === 409)?.json()).toEqual(MISSION_CONFLICT);
+    const live = await db.select().from(schema.eventMissionPhases)
+      .where(and(eq(schema.eventMissionPhases.missionId, mission.missionId), eq(schema.eventMissionPhases.status, "active")));
+    expect(live).toHaveLength(1);
+  });
 
   it.each([true, false])("compiles and reopens a real phase with room assigned=%s", async (assigned) => {
     const venueId = randomUUID(); const roomId = randomUUID(); const userId = randomUUID();

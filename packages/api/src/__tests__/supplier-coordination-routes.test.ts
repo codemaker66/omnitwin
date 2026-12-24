@@ -76,6 +76,20 @@ describe("supplier coordination routes", () => {
       },
     });
     expect(unsafe.statusCode).toBe(400);
+
+    // One character more than the record's title column holds.
+    const tooLong = await server.inject({
+      method: "POST",
+      url: "/supplier-coordination/packs",
+      headers: { authorization: `Bearer ${staffToken()}` },
+      payload: {
+        handoffPackId: HANDOFF_PACK_ID,
+        supplierInstructionIds: [INSTRUCTION_ID],
+        title: "a".repeat(201),
+      },
+    });
+    expect(tooLong.statusCode, tooLong.body).toBe(400);
+    expect(tooLong.json()).toMatchObject({ code: "VALIDATION_ERROR", details: [{ path: ["title"] }] });
   });
 
   it("validates share-token body before database work", async () => {
