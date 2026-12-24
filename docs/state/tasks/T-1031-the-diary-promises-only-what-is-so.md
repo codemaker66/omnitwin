@@ -62,7 +62,7 @@
 - A time that the clocks jump over in March is refused at its field. It was saved an hour later than it said.
 - A start moved past the end that stood, or an end moved before the start, is said at the field. It was answered "Validation failed".
 - Today, the line for now and the times said on the page follow the server's clock, also on a computer whose own is wrong.
-- "Go to a date" lists a hold when a confirmed booking takes only part of its time, and a set-up before its event's hours.
+- "Go to date" lists a hold when a confirmed booking takes only part of its time, and a set-up before its event's hours.
 - A venue's rooms show Trades Hall's photographs and guest figures only when the venue is Trades Hall.
 
 **What the board says**
