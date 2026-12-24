@@ -303,7 +303,8 @@ whatever the row holds. With no document plan to save, opening the save route ch
 - `plan-save-races-postgres.test.ts`: a save stopped before its statements in turn while another writer of the plan runs,
   and the other writer stopped while the save runs: a second save, the same save, a claim, a submit, an approval, a
   withdrawal, a deletion, a rename, Event details, today's planner, a freeze, the sweep, the switch, the note-keeping pass,
-  an erasure and an account's deletion.
+  an erasure and an account's deletion. Each other writer also goes all the way once between the save's two judgements, and
+  what the save is then answered is named for each.
 - The gate has time for a cover of these two: a third of the places, others for each writer, and each asker at a third of
   the plans that no save can be stored in. `VENVIEWER_PLAN_SAVE_RUN=whole` in the environment runs every one, and is due
   when the writer, its order of locks or another writer of a plan changes.

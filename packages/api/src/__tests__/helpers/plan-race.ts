@@ -13,9 +13,12 @@ import * as schema from "../../db/schema.js";
 // every statement there is, and so holds every way the two can fall together.
 // ---------------------------------------------------------------------------
 
-/** What happens to one statement of a writer, counted from its first. */
+/** One statement of a writer: by its number, counted from its first, or the first whose text answers. */
+export type StatementRef = number | ((text: string) => boolean);
+
+/** What happens to one statement of a writer. */
 export interface AtStatement {
-  readonly at: number;
+  readonly at: StatementRef;
   /** Before it is sent. Given its text and the process of the server it goes to. */
   readonly before?: (text: string, serverProcess: number) => Promise<void>;
   /** It is sent and done, and its answer never comes back. */
@@ -54,7 +57,8 @@ export function watchedDatabase(target: string, name: string): WatchedDatabase {
       const text = typeof first === "string" ? first : (first as { readonly text: string }).text;
       statements.push(text);
       const now = what;
-      if (now === null || statements.length !== now.at) return send(...args);
+      if (now === null || !(typeof now.at === "number" ? statements.length === now.at : now.at(text))) return send(...args);
+      what = null;
       // The pool asks for a single statement with a callback, and a transaction waits for a promise.
       const last = args.at(-1);
       const done = typeof last === "function" ? last as (error?: unknown, answer?: unknown) => void : null;
@@ -98,7 +102,7 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeo
  * `other`, until it has finished or waits on a lock; then lets the first go on, and waits for both.
  */
 export async function race<First, Second>(
-  watcher: Pool, stopped: WatchedDatabase, other: WatchedDatabase, at: number, first: () => Promise<First>, second: () => Promise<Second>,
+  watcher: Pool, stopped: WatchedDatabase, other: WatchedDatabase, at: StatementRef, first: () => Promise<First>, second: () => Promise<Second>,
 ): Promise<Raced<First, Second>> {
   let arrive: (reached: true) => void = () => undefined;
   let goOn: () => void = () => undefined;

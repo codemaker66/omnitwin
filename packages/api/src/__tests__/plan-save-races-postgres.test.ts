@@ -20,7 +20,7 @@ import { setPlanSwitches } from "../services/plan-switches.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
-import { race, watchedDatabase, type WatchedDatabase } from "./helpers/plan-race.js";
+import { race, watchedDatabase, type StatementRef, type WatchedDatabase } from "./helpers/plan-race.js";
 import { WHOLE_RUN, composeSave, copyOf, everythingStoredOf, nudged, savingBench, withPieces, type Answered, type ComposedSave, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
@@ -32,11 +32,14 @@ import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans
 // of its statements in turn while the other writer runs to its end or into a
 // wait, and then the other way round (helpers/plan-race.ts). The platform gate
 // tries a third of the places a save has, others for each writer, and of the
-// other writer's the first six and a third of the rest. Whatever way they
-// fall together, neither may fail, wait for ever or be ended for a deadlock,
-// but for the two cycles that services/plan-document-write.ts names; a save
-// that is answered 200 is there whole, one that is refused left nothing; and
-// the plan's rows are what its document says.
+// other writer's the first six and a third of the rest. In every run each other
+// writer also goes all the way once between the save's two judgements, and what
+// the save is then answered is named.
+//
+// Whatever way they fall together, neither may fail, wait for ever or be ended
+// for a deadlock, but for the two cycles that services/plan-document-write.ts
+// names; a save that is answered 200 is there whole, one that is refused left
+// nothing; and the plan's rows are what its document says.
 //
 // Opt-in, disposable PostgreSQL only.
 // ---------------------------------------------------------------------------
@@ -57,13 +60,17 @@ const MAKER_SIGNED_IN = PLAN_ASKERS["its maker, signed in"];
 /** An answer in a word: its status when it is well, and otherwise its code. */
 const word = (answer: Answered): string => (answer.statusCode < 300 ? "done" : answer.json<{ code?: string }>().code ?? String(answer.statusCode));
 
+/** The statement that takes the plan's row for a save: it has been judged once, and holds nothing yet. */
+const takesThePlan = (text: string): boolean => / for update\b/u.test(text);
+
 /** A plan to race over, and what the case knows of it. */
 interface Scene { readonly plan: PlantedPlan; readonly envelope: PlanEnvelopeV1 }
 
 interface OtherWriter {
   /** Who sends the save. */
   readonly saver: PlanAsker;
-  readonly description?: StoredPlan;
+  /** The plan as it is planted, made anew for each race: its pieces' ids are its own. */
+  readonly description?: () => StoredPlan;
   readonly options?: () => PlantOptions;
   /** Before the plan is opened. */
   readonly prepare?: (plan: PlantedPlan) => Promise<unknown>;
@@ -71,6 +78,8 @@ interface OtherWriter {
   readonly run: (scene: Scene, save: ComposedSave) => Promise<string>;
   /** Every way the two may end, the save first. */
   readonly ends: readonly string[];
+  /** What the save is answered when the other came and went after it was judged and before it held the plan. */
+  readonly judgedAgain: string;
   /** Which of the two is never kept waiting by the other, and why, where one is not: both are otherwise seen to wait. */
   readonly never?: readonly ("save" | "other")[];
   /** Saves of this plan the other writer makes itself, when it ends so. */
@@ -132,8 +141,13 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   const owned = (): PlantOptions => ({ ownerId: bench.them.readers.owner.id });
   const send = (method: "POST" | "PATCH" | "DELETE", asker: PlanAsker, scene: Pick<Scene, "plan">, path: string, payload?: object): Promise<Answered> =>
     others.inject({ method, url: path, headers: bench.them.headersFor(asker, scene.plan), ...(payload === undefined ? {} : { payload }) });
-  const onPlan = (method: "POST" | "PATCH" | "DELETE", asker: PlanAsker, path: string, payload?: object) => async ({ plan }: Scene): Promise<string> =>
+  const onPlan = (method: "POST" | "PATCH" | "DELETE", asker: PlanAsker, path: string, payload?: object) => async ({ plan }: Pick<Scene, "plan">): Promise<string> =>
     word(await send(method, asker, { plan }, `/configurations/${plan.id}${path}`, payload));
+  /** A plan that is with the venue, and with `started` one whose review has begun: only that one can be approved. */
+  const withTheVenue = (started: boolean) => async (plan: PlantedPlan): Promise<void> => {
+    expect(await onPlan("POST", OWNER, "/review/submit", {})({ plan })).toBe("done");
+    if (started) expect(await onPlan("POST", MANAGER, "/review/start-review", {})({ plan })).toBe("done");
+  };
   /** Work that is no request: a pass, or an account deleted. */
   const pass = async (work: () => Promise<string>): Promise<string> => work().catch((error: unknown) => {
     const state = sqlStateOf(error);
@@ -148,61 +162,59 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
         const copy = copyOf(envelope);
         return word(await bench.send(plan.id, composeSave(copy, nudged(copy.document, 0.5)), bench.them.headersFor(MANAGER, plan), savingToo));
       },
-      ends: ["done REVISION_CONFLICT", "REVISION_CONFLICT done"], saves: (ended) => (ended === "done" ? 1 : 0),
+      ends: ["done REVISION_CONFLICT", "REVISION_CONFLICT done"], judgedAgain: "REVISION_CONFLICT", saves: (ended) => (ended === "done" ? 1 : 0),
     },
     "a colleague's save of the plan just as it stands": {
       saver: STAFF,
       // The document and its digest stay as they were: only the version says that somebody saved.
       run: async ({ plan, envelope }) => word(await bench.send(plan.id, composeSave(copyOf(envelope)), bench.them.headersFor(MANAGER, plan), savingToo)),
-      ends: ["done REVISION_CONFLICT", "REVISION_CONFLICT done"], saves: (ended) => (ended === "done" ? 1 : 0),
+      ends: ["done REVISION_CONFLICT", "REVISION_CONFLICT done"], judgedAgain: "REVISION_CONFLICT", saves: (ended) => (ended === "done" ? 1 : 0),
     },
     "the same save, sent again": {
       saver: STAFF,
       run: async ({ plan }, save) => word(await bench.send(plan.id, save, bench.them.headersFor(STAFF, plan), savingToo)),
-      ends: ["done done"],
+      ends: ["done done"], judgedAgain: "done",
     },
     "its maker's account taking the plan over": {
       saver: MAKER_SIGNED_IN, options: () => ({ preview: true }),
       run: async ({ plan }) => word(await send("POST", MAKER_SIGNED_IN, { plan }, `/configurations/${plan.id}/claim`, { claimSecret: plan.secret })),
-      ends: ["done done", "RETRY done"],
+      ends: ["done done", "RETRY done"], judgedAgain: "RETRY",
     },
     "a claim that closes the plan to its link": {
       saver: LINK, options: () => ({ preview: true }),
       run: async ({ plan }) => word(await send("POST", MAKER_SIGNED_IN, { plan }, `/configurations/${plan.id}/claim`, { claimSecret: plan.secret })),
-      ends: ["done done", "PLAN_NOT_FOUND done"],
+      ends: ["done done", "PLAN_NOT_FOUND done"], judgedAgain: "PLAN_NOT_FOUND",
     },
     "a submit": {
-      saver: OWNER, run: onPlan("POST", OWNER, "/review/submit", {}), ends: ["done done", "CONFIG_LOCKED done"],
+      saver: OWNER, run: onPlan("POST", OWNER, "/review/submit", {}), ends: ["done done", "CONFIG_LOCKED done"], judgedAgain: "CONFIG_LOCKED",
     },
     "an approval, while the venue's admin saves": {
-      saver: ADMIN, prepare: (plan) => send("POST", OWNER, { plan }, `/configurations/${plan.id}/review/submit`, {}),
-      run: onPlan("POST", MANAGER, "/review/approve", {}), ends: ["done done"],
+      saver: ADMIN, prepare: withTheVenue(true), run: onPlan("POST", MANAGER, "/review/approve", {}), ends: ["done done"], judgedAgain: "done",
     },
-    "a withdrawal": {
-      saver: OWNER, prepare: (plan) => send("POST", OWNER, { plan }, `/configurations/${plan.id}/review/submit`, {}),
-      run: onPlan("POST", OWNER, "/review/withdraw", {}), ends: ["done done", "CONFIG_LOCKED done"],
+    "a withdrawal, while the venue's admin saves": {
+      saver: ADMIN, prepare: withTheVenue(false), run: onPlan("POST", OWNER, "/review/withdraw", {}), ends: ["done done"], judgedAgain: "done",
     },
     "a deletion": {
       // One statement, which holds nothing before it and nothing after.
-      saver: STAFF, run: onPlan("DELETE", OWNER, ""), ends: ["done done", "PLAN_NOT_FOUND done"], never: ["save"],
+      saver: STAFF, run: onPlan("DELETE", OWNER, ""), ends: ["done done", "PLAN_NOT_FOUND done"], judgedAgain: "PLAN_NOT_FOUND", never: ["save"],
     },
     "a new name": {
-      saver: STAFF, run: onPlan("PATCH", OWNER, "", { name: "TEST ONLY renamed" }), ends: ["done done"], never: ["save"],
+      saver: STAFF, run: onPlan("PATCH", OWNER, "", { name: "TEST ONLY renamed" }), ends: ["done done"], judgedAgain: "done", never: ["save"],
       after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).toContain("TEST ONLY renamed"); },
     },
     "Event details": {
       saver: STAFF,
       run: onPlan("PATCH", OWNER, "", { metadata: { instructions: { ...emptyEventInstructions(), accessNotes: "TEST ONLY by the lift" } }, instructionsBase: emptyEventInstructions() }),
-      ends: ["done done"],
+      ends: ["done done"], judgedAgain: "done",
       after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).toContain("TEST ONLY by the lift"); },
     },
     "a save by the older planner": {
-      saver: STAFF, run: onPlan("POST", OWNER, "/objects/batch", { expectedRevision: 1, objects: [] }), ends: ["done PLAN_FORMAT_NEWER"],
+      saver: STAFF, run: onPlan("POST", OWNER, "/objects/batch", { expectedRevision: 1, objects: [] }), ends: ["done PLAN_FORMAT_NEWER"], judgedAgain: "done",
     },
     "a freeze of the layout for its event": {
       saver: STAFF,
       run: async ({ plan }) => word(await send("POST", ADMIN, { plan }, `/events/${phase.eventId}/phases/${phase.phaseId}/layout-snapshots`, { configurationId: plan.id })),
-      ends: ["done done", "done CONFIGURATION_CHANGED_DURING_FREEZE"],
+      ends: ["done done", "done CONFIGURATION_CHANGED_DURING_FREEZE"], judgedAgain: "done",
       // What was frozen can be neither changed nor removed, so the plan could not be removed after its case.
       tidy: async ({ plan }) => {
         const client = await bench.pool.connect();
@@ -220,22 +232,22 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     "the sweep of plans nobody has touched for three days": {
       saver: LINK, options: () => ({ preview: true, savedAt: new Date(Date.now() - 73 * 3_600_000) }),
       run: () => pass(async () => `swept ${String(await cleanupPreviewConfigurations(theirs.db, new Date()))}`),
-      ends: ["done swept 0", "PLAN_NOT_FOUND swept 1"],
+      ends: ["done swept 0", "PLAN_NOT_FOUND swept 1"], judgedAgain: "PLAN_NOT_FOUND",
       // It passes over a plan that is held.
       never: ["other"],
     },
     "the save route closed": {
       saver: STAFF,
       run: () => pass(async () => (await setPlanSwitches(theirs.db, { saveRoute: "closed" }, "TEST ONLY race")).saveRoute),
-      ends: ["done closed", "SAVING_NOT_OPEN closed"],
+      ends: ["done closed", "SAVING_NOT_OPEN closed"], judgedAgain: "SAVING_NOT_OPEN",
       // A save reads the switches as they stand and holds nothing of theirs.
       never: ["save", "other"],
       tidy: () => setPlanSwitches(bench.db as never, { saveRoute: "open" }, "TEST ONLY race"),
     },
     "the notes' keeping date": {
-      saver: STAFF, description: storedPlan("carried-keys"),
+      saver: STAFF, description: () => storedPlan("carried-keys"),
       run: ({ plan }) => pass(async () => `failed ${String((await removeLapsedPieceNotes(theirs.db, [plan.id], false)).failed)}`),
-      ends: ["done failed 0", "WORDS_REMOVED failed 0"],
+      ends: ["done failed 0", "WORDS_REMOVED failed 0"], judgedAgain: "WORDS_REMOVED",
       after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).not.toContain(STORED_NOTE); },
     },
     "an account deleted that owns the plan": {
@@ -246,15 +258,16 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
         await databasePersistence(theirs.db).unlinkUser(rows[0]?.clerk ?? "", new Date());
         return "gone";
       }),
-      ends: ["done gone", "RETRY gone", "done 40P01"],
+      // Who may save goes by the request's own sign-in, and a colleague's plan is still theirs to save.
+      ends: ["done gone", "RETRY gone", "done 40P01"], judgedAgain: "done",
     },
   };
 
   /** Plants the plan, races the two at one place, and holds what must be true however they fell together. */
-  async function raceAt(writer: OtherWriter, at: number, stopTheSave: boolean, saver?: () => Promise<{ readonly ownerId: string; readonly headers: Record<string, string> }>): Promise<{ readonly reached: boolean; readonly ended: string; readonly waited: boolean }> {
+  async function raceAt(writer: OtherWriter, at: StatementRef, stopTheSave: boolean, saver?: () => Promise<{ readonly ownerId: string; readonly headers: Record<string, string> }>): Promise<{ readonly reached: boolean; readonly saved: string; readonly ended: string; readonly waited: boolean }> {
     bench.nextMinute();
     const account = await saver?.();
-    const plan = await bench.plant(writer.description ?? storedPlan("rigid-groups"), account === undefined ? writer.options?.() ?? owned() : { ownerId: account.ownerId });
+    const plan = await bench.plant(writer.description?.() ?? storedPlan("rigid-groups"), account === undefined ? writer.options?.() ?? owned() : { ownerId: account.ownerId });
     await writer.prepare?.(plan);
     const headers = account?.headers ?? bench.them.headersFor(writer.saver, plan);
     const scene: Scene = { plan, envelope: await bench.open(plan.id, headers) };
@@ -266,10 +279,10 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     const fell = stopTheSave ? await race(bench.pool, mine, theirs, at, saves, other) : await race(bench.pool, theirs, mine, at, other, saves);
     if (!fell.reached || fell.second === null) {
       await writer.tidy?.(scene);
-      return { reached: false, ended: "", waited: false };
+      return { reached: false, saved: "", ended: "", waited: false };
     }
     const [saved, did] = stopTheSave ? [fell.first, fell.second] : [fell.second, fell.first];
-    const place = `${stopTheSave ? "the save" : "the other"} stopped at ${String(at)}: ${saved} ${did}`;
+    const place = `${stopTheSave ? "the save" : "the other"} stopped at ${typeof at === "number" ? String(at) : "the plan's row"}: ${saved} ${did}`;
 
     const now = JSON.parse(await everythingStoredOf(bench.pool, plan.id)) as {
       readonly plan: { readonly revision: number } | null; readonly saves: readonly { readonly save_id: string; readonly revision: number }[] | null;
@@ -285,7 +298,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     }
     await writer.after?.(scene);
     await writer.tidy?.(scene);
-    return { reached: true, ended: `${saved} ${did}`, waited: fell.waited };
+    return { reached: true, saved, ended: `${saved} ${did}`, waited: fell.waited };
   }
 
   /** The gate's own places in a save: every third, from the first, the second or the third. */
@@ -293,7 +306,10 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   const step = WHOLE_RUN ? 1 : 3;
 
   async function everyPlace(writer: OtherWriter, saver?: Parameters<typeof raceAt>[3]): Promise<void> {
-    const ends = new Set<string>();
+    const between = await raceAt(writer, takesThePlan, true, saver);
+    expect({ reached: between.reached, waited: between.waited, saved: between.saved }, "with the other between the save's two judgements")
+      .toEqual({ reached: true, waited: false, saved: writer.judgedAgain });
+    const ends = new Set([between.ended]);
     for (const stopTheSave of [true, false]) {
       let waited = false;
       let places = 0;
@@ -334,6 +350,8 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   it("the older planner's save never touches the plan, whenever it comes", async () => bench.whileOpen(async () => {
     const writer = OTHERS["a save by the older planner"];
     if (writer === undefined) throw new Error("No such writer");
+    const between = await raceAt(writer, takesThePlan, true);
+    expect({ reached: between.reached, saved: between.saved }).toEqual({ reached: true, saved: writer.judgedAgain });
     for (let at = 1; ; at += step) {
       const one = await raceAt(writer, at, true);
       if (!one.reached) break;
@@ -343,29 +361,35 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   }));
 
   it("an erasure of somebody the plan names: their name is in no copy, whichever came first", async () => bench.whileOpen(async () => {
-    const NAME = "Ailsa Racedaway";
     const { venueId, hallId } = bench.them;
+    // Somebody else in each race: an erasure takes one person's name out, wherever theirs is written.
+    let name = "";
     let person = "";
-    const table = { ...storedPlan("rigid-groups") };
-    const named: StoredPlan = {
-      ...table,
-      stored: { ...table.stored, room: { ...table.stored.room, pieces: table.stored.room.pieces.map((piece, n) => (n === 0 ? { ...piece, label: `Table for ${NAME}` } : piece)) } },
-    };
     await everyPlace({
-      saver: STAFF, description: named,
+      saver: STAFF,
+      description: () => {
+        name = `Ailsa R${randomUUID().slice(0, 8).replace(/\d/gu, (digit) => "ghijklmnop".charAt(Number(digit)))}`;
+        const table = storedPlan("rigid-groups");
+        const pieces = table.stored.room.pieces.map((piece, n) => (n === 0 ? { ...piece, label: `Table for ${name}` } : piece));
+        return { ...table, stored: { ...table.stored, room: { ...table.stored.room, pieces } } };
+      },
       prepare: async (plan) => {
         const email = `${randomUUID()}@example.test`;
-        const only = async (sql: string, values: readonly unknown[]): Promise<string> => (await bench.pool.query<{ id: string }>(sql, [...values])).rows[0]?.id ?? "";
-        person = await only("INSERT INTO contacts (venue_id, name, email) VALUES ($1, $2, $3) RETURNING id", [venueId, NAME, email]);
+        const only = (rows: readonly { readonly id: string }[]): string => {
+          const [row] = rows;
+          if (row === undefined) throw new Error("Nothing was planted");
+          return row.id;
+        };
+        person = only(await bench.db.insert(schema.contacts).values({ venueId, name, email }).returning({ id: schema.contacts.id }));
         await bench.pool.query(
           "INSERT INTO contact_points (venue_id, contact_id, kind, value, display_value, is_primary) VALUES ($1, $2, 'email', people_normalise_email($3), $3, true)", [venueId, person, email]);
-        const enquiry = await only(
-          "INSERT INTO enquiries (venue_id, space_id, name, guest_name, email, guest_email, contact_id) VALUES ($1, $2, $3, $3, $4, $4, $5) RETURNING id", [venueId, hallId, NAME, email, person]);
-        await bench.pool.query("INSERT INTO proposals (venue_id, enquiry_id, title, configuration_id) VALUES ($1, $2, 'TEST ONLY proposal', $3)", [venueId, enquiry, plan.id]);
+        const enquiryId = only(await bench.db.insert(schema.enquiries)
+          .values({ venueId, spaceId: hallId, name, guestName: name, email, guestEmail: email, contactId: person }).returning({ id: schema.enquiries.id }));
+        await bench.db.insert(schema.proposals).values({ venueId, enquiryId, title: "TEST ONLY proposal", configurationId: plan.id });
       },
       run: async ({ plan }) => word(await send("POST", ADMIN, { plan }, `/people/${person}/erase`, {})),
-      ends: ["done done", "WORDS_REMOVED done"],
-      after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).not.toContain(NAME); },
+      ends: ["done done", "WORDS_REMOVED done"], judgedAgain: "WORDS_REMOVED",
+      after: async ({ plan }) => { expect(await everythingStoredOf(bench.pool, plan.id)).not.toContain(name); },
     });
   }));
 
@@ -384,7 +408,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
         const copy = copyOf(other.envelope);
         return word(await bench.send(other.plan.id, composeSave(copy, withPieces(copy.document, () => [piece])), bench.them.headersFor(STAFF, other.plan), savingToo));
       },
-      ends: ["done done", "done PIECE_IDENTITY_TAKEN"],
+      ends: ["done done", "done PIECE_IDENTITY_TAKEN"], judgedAgain: "done",
       never: ["save"],
     });
   }));

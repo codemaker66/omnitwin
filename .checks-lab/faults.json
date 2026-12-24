@@ -150,7 +150,7 @@
  "a-plan-with-no-document-is-an-empty-one": {
   "file": "packages/api/src/services/plan-load.ts",
   "from": "  if (stored === undefined) throw new StoredPlanUnreadable(`${planInLog(plan)} is kept as a document and has none stored`);",
-  "to": "  if (stored === undefined) return { document: { schema: \"plan-document.v1\", frame: \"studio-hall.v1\", room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null }, notes: new Map() };"
+  "to": "  if (stored === undefined) return { document: { schema: \"plan-document.v1\", frame: \"real_m_v1\", room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null }, notes: new Map() };"
  },
  "the-replay-ignores-who-asks": {
   "file": "packages/api/src/services/plan-document-write.ts",

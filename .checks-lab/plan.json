@@ -98,6 +98,11 @@
      "workers": 1
     },
     {
+     "name": "the-database-client-s-own-guard",
+     "dir": "packages/api",
+     "run": "env -u VENVIEWER_PLATFORM_TEST_DATABASE_URL node node_modules/vitest/vitest.mjs run src/__tests__/db-client-local.test.ts --reporter=default"
+    },
+    {
      "name": "web-cases-that-read-the-api-s-files",
      "tests": "web-readers.txt",
      "pkg": "web",
