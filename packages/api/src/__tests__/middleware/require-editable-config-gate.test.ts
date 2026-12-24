@@ -235,6 +235,7 @@ describe("what the lock leaves to the route", () => {
     ["an id with a letter before it", `a${LAYOUT}`],
     ["an id with a letter after it", `${LAYOUT}a`],
     ["an id without its last letter", LAYOUT.slice(0, -1)],
+    ["an id with a letter that no id has", `g${LAYOUT.slice(1)}`],
   ])("asks the database nothing about an address that is no layout's id: %s", async (_what, configId) => {
     // A layout that would be held, were it looked for.
     rows = [layout("approved")];

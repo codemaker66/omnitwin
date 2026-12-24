@@ -716,7 +716,14 @@ export async function resolveTiming(
   // start (timing.setupBy, when the setup window opens), and `bufferMinutes`
   // reported thousands of minutes as though that were a real buffer. The
   // booking's own span holds its doors (bookingTiming).
-  const dayStart = new Date(booking.startsAt.getTime() - 24 * 60 * 60_000);
+  //
+  // Nor does it look past the end of the booking before: a phase of Friday's
+  // visit is not when Saturday's set-up opens, and Friday's guests were in the
+  // room then.
+  const dayStart = new Date(Math.max(
+    booking.startsAt.getTime() - 24 * 60 * 60_000,
+    ...held.map((other) => other.endsAt.getTime()).filter((end) => end <= booking.startsAt.getTime()),
+  ));
   const phaseRows = await db.select({
     eventId: eventPhases.eventId,
     templateKey: eventPhases.templateKey,
@@ -732,7 +739,10 @@ export async function resolveTiming(
       lt(eventPhases.startsAt, booking.endsAt),
     ))
     .orderBy(asc(eventPhases.startsAt), asc(eventPhases.id));
-  const roomPhases = phaseRows.flatMap((row) => (row.startsAt === null ? [] : [{ ...row, startsAt: row.startsAt }]));
+  // A clear-down that begins before the booking clears the visit before it; no set-up opens with it.
+  const roomPhases = phaseRows.flatMap((row) => (
+    row.startsAt === null || (row.templateKey === "breakdown" && row.startsAt < booking.startsAt) ? [] : [{ ...row, startsAt: row.startsAt }]
+  ));
 
   const rules = await db.select({
     name: turnaroundRules.name,

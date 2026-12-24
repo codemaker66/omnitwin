@@ -556,8 +556,8 @@ model's and the work file's hashes. `CONTEXT_MODEL_URL` is at `?r=2`.
 
 The skyline's window face (`skyline.py` `Z_OUT`) was moved the same day, from -5.915, the city's old facade line, to
 the true face, -6.245, and `hall-skyline.ts` was made again from it. The five profiles shifted by about 1° on average
-and by tens of degrees at a few grazing azimuths, the sun-on-floor times moved by minutes (21 December, the end arch:
-none before, 12:05-12:10 after), and a value that `hall-sun-times.test.ts` pins changed (the centre arch at 100°,
+and by tens of degrees at a few grazing azimuths, the times at which the sun clears the roofs moved by minutes
+(21 December, seen from the end arch: not at all before, for a few minutes after noon since), and a value that `hall-sun-times.test.ts` pins changed (the centre arch at 100°,
 10.2° to 10.3°).
 
 ## What the windows look onto: the facade survey

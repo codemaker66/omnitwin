@@ -522,8 +522,13 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
 
     const returning = await submitted("Returning", ["2020-03-07T18:00:00.000Z", "2030-03-09T18:00:00.000Z"]);
     expect(await dateOnTheDesk(returning)).toBe("2030-03-09T18:00:00.000Z");
-    const past = await submitted("Past", ["2020-03-07T18:00:00.000Z", "2020-03-09T18:00:00.000Z"]);
+    // Written later day first: the order is the desk's own, not the one they were booked in.
+    const past = await submitted("Past", ["2020-03-09T18:00:00.000Z", "2020-03-07T18:00:00.000Z"]);
     expect(await dateOnTheDesk(past)).toBe("2020-03-09T18:00:00.000Z");
+    // One that is running now is not over yet.
+    const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    const running = await submitted("Running", ["2030-03-09T18:00:00.000Z", anHourAgo]);
+    expect(await dateOnTheDesk(running)).toBe(anHourAgo);
   });
 
   it("rejects missing auth and a string false at runtime", async () => {

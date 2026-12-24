@@ -650,6 +650,39 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     }
   });
 
+  it("opens a later day's set-up by that day alone: not by a phase of the visit before, nor by its clear-down", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    await db.insert(schema.turnaroundRules).values([
+      { venueId, spaceId: null, eventType: null, name: "House default", minutes: 60 },
+      { venueId, spaceId: null, eventType: "wedding", name: "Wedding", minutes: 180 },
+    ]);
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z", eventType: "wedding" });
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z", eventType: "ceilidh" });
+    await addPhase({ eventId, roomId, name: "Dinner", templateKey: "dinner", startsAt: "2026-09-18T13:30:00.000Z", minutes: 90 });
+    await addPhase({ eventId, roomId, name: "Clear-down", templateKey: "breakdown", startsAt: "2026-09-18T21:00:00.000Z", minutes: 45 });
+    const friday = new Date("2026-09-18T20:00:00.000Z");
+    const saturday = new Date("2026-09-18T21:00:00.000Z");
+
+    expect(await resolveTiming(db, config, eventId, friday))
+      .toEqual({ eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T10:00:00.000Z", bufferMinutes: 180 });
+    // By the house's hour before a ceilidh: Friday's guests had the room at 13:30, and at 21:00 it was being cleared.
+    expect(await resolveTiming(db, config, eventId, saturday))
+      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
+
+    // With doors of its own, Saturday's set-up opens with Saturday's hire.
+    await addPhase({ eventId, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
+    expect(await resolveTiming(db, config, eventId, saturday))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
+
+    // A set-up planned for the night between the two is Saturday's.
+    await addPhase({ eventId, roomId, name: "Setup", startsAt: "2026-09-18T21:45:00.000Z", minutes: 120 });
+    expect(await resolveTiming(db, config, eventId, saturday))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-18T21:45:00.000Z", bufferMinutes: 855 });
+  });
+
   it("reads a layout two events share for the one still to come, and for the one that is named", async () => {
     const { venueId, roomId, configId, eventIds } = await seed(2);
     const [first, second] = eventIds;
