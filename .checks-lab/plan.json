@@ -1,0 +1,160 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "python-libraries",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages numpy scipy Pillow pye57"
+    },
+    {
+     "name": "build-the-foundry-package",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/reconstruction-foundry build"
+    },
+    {
+     "name": "mistakes-planted-in-the-package",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    },
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "python-libraries",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages numpy scipy Pillow pye57"
+    },
+    {
+     "name": "build-the-foundry-package",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/reconstruction-foundry build"
+    },
+    {
+     "name": "mistakes-planted-in-the-tools-and-scripts",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "python-libraries",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages numpy scipy Pillow pye57"
+    },
+    {
+     "name": "build-the-foundry-package",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/reconstruction-foundry build"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-foundry-package",
+     "dir": "packages/reconstruction-foundry",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-foundry-tool",
+     "dir": "tools/reconstruction-foundry",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-twin-forge",
+     "dir": "tools/twin-forge",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-lcc2",
+     "dir": "tools/xgrids-lcc2",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js scripts/arrival-budget.mjs scripts/assembly-capture.mjs scripts/assembly-look.mjs scripts/demo-smoke.mjs scripts/frame-budget-pass.mjs scripts/furniture-light-frames.mjs scripts/generate-device-day-splat-bundles.mjs scripts/generate-generated-furniture-part-manifests.ts scripts/graphics-reset.mjs scripts/phone-drag-budget.mjs scripts/phone-drag-verdict.mjs scripts/phone-drag-verdict.test.mjs scripts/planner-tour.mjs scripts/room-capture-name.mjs scripts/room-capture-name.test.mjs scripts/run-of-show-visual-check.mjs scripts/self-host-google-fonts.mjs scripts/self-host-google-fonts.test.mjs scripts/splat-drag-budget.mjs scripts/staged-capture-check.mjs scripts/surveyed-room-lab.mjs scripts/twin-robust-probe.mjs src/__tests__/hand-run-scripts.test.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/reconstruction-foundry-routes.test.ts src/__tests__/services/reconstruction-foundry-integrations.test.ts src/routes/reconstruction-foundry.ts src/services/reconstruction-foundry-integrations.ts src/services/reconstruction-foundry.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/reconstruction-release.test.ts src/reconstruction-release.ts"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "every-package-but-the-api-and-the-web-app",
+     "dir": ".",
+     "run": "pnpm -r --workspace-concurrency=1 --no-bail --filter \"!@omnitwin/api\" --filter \"!@omnitwin/web\" run test"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "python-libraries",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages numpy scipy Pillow pye57"
+    },
+    {
+     "name": "build-the-foundry-package",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/reconstruction-foundry build"
+    },
+    {
+     "name": "survey-tools",
+     "dir": "tools/surveyed-rooms/tests",
+     "run": "python3 -X utf8 -m unittest test_static test_units test_gates"
+    },
+    {
+     "name": "sweeps-and-captures",
+     "dir": ".",
+     "run": "(cd tools/xgrids-xbag && python3 -B -m unittest discover -s tests) && (cd tools/twin-forge/e57-scripts && python3 -B -m unittest discover -s tests)"
+    },
+    {
+     "name": "web-scripts",
+     "dir": "packages/web",
+     "run": "node --test scripts/*.test.mjs"
+    },
+    {
+     "name": "hand-run-scripts",
+     "dir": "packages/web",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/hand-run-scripts.test.ts"
+    },
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  }
+ }
+}

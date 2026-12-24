@@ -1,0 +1,796 @@
+[
+ {
+  "name": "xbag-names-not-files",
+  "file": "tools/xgrids-xbag/xbag_extract.py",
+  "old": "return os.path.exists(output) and os.path.exists(capture) and os.path.samefile(output, capture)",
+  "new": "return os.path.abspath(output) == os.path.abspath(capture)",
+  "cwd": "tools/xgrids-xbag",
+  "cmd": [
+   "python3",
+   "-B",
+   "-m",
+   "unittest",
+   "discover",
+   "-s",
+   "tests",
+   "-p",
+   "test_xbag_extract.py"
+  ]
+ },
+ {
+  "name": "equirect-wrong-total",
+  "file": "tools/twin-forge/e57-scripts/extract_equirect_v2.py",
+  "old": "{len(skipped)} of {len(targets)} targeted",
+  "new": "{len(skipped)} of {len(skipped)} targeted",
+  "cwd": "tools/twin-forge/e57-scripts",
+  "cmd": [
+   "python3",
+   "-B",
+   "-m",
+   "unittest",
+   "discover",
+   "-s",
+   "tests",
+   "-p",
+   "test_extract_equirect_skips.py"
+  ]
+ },
+ {
+  "name": "crop-no-max-x",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "old": " && v[0] <= crop.max[0]",
+  "new": "",
+  "cwd": "tools/xgrids-lcc2",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "crop-no-min-x",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "old": "v[0] >= crop.min[0] && ",
+  "new": "",
+  "cwd": "tools/xgrids-lcc2",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "crop-no-max-y",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "old": " && v[1] <= crop.max[1]",
+  "new": "",
+  "cwd": "tools/xgrids-lcc2",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "crop-no-min-y",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "old": "v[1] >= crop.min[1] && ",
+  "new": "",
+  "cwd": "tools/xgrids-lcc2",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "crop-no-max-z",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "old": " && v[2] <= crop.max[2]",
+  "new": "",
+  "cwd": "tools/xgrids-lcc2",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "crop-no-min-z",
+  "file": "tools/xgrids-lcc2/src/cli.ts",
+  "old": "v[2] >= crop.min[2] && ",
+  "new": "",
+  "cwd": "tools/xgrids-lcc2",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/measure-cli.test.ts"
+  ]
+ },
+ {
+  "name": "tier-ignored",
+  "file": "tools/twin-forge/src/cli.ts",
+  "old": "parseTier(values.tier ?? \"ops-grade-2cm\")",
+  "new": "parseTier(\"ops-grade-2cm\")",
+  "cwd": "tools/twin-forge",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/forge.test.ts",
+   "-t",
+   "refresh-manifest|bundle when the tier"
+  ]
+ },
+ {
+  "name": "only-first-refused",
+  "file": "tools/twin-forge/src/cli.ts",
+  "old": "${given.map((name) => `--${name}`).join(\", \")}",
+  "new": "--${String(given[0])}",
+  "cwd": "tools/twin-forge",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/forge.test.ts",
+   "-t",
+   "refresh-manifest|bundle when the tier"
+  ]
+ },
+ {
+  "name": "empty-value-passes",
+  "file": "tools/twin-forge/src/cli.ts",
+  "old": "KEPT_BY_REFRESH.filter((name) => values[name] !== undefined)",
+  "new": "KEPT_BY_REFRESH.filter((name) => Boolean(values[name]))",
+  "cwd": "tools/twin-forge",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/forge.test.ts",
+   "-t",
+   "refresh-manifest|bundle when the tier"
+  ]
+ },
+ {
+  "name": "drag-hardfault-dropped",
+  "file": "packages/web/scripts/phone-drag-budget.mjs",
+  "old": "hardFault, gestures:",
+  "new": "hardFault: false, gestures:",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hand-run-scripts.test.ts"
+  ]
+ },
+ {
+  "name": "drag-broke-off-untold",
+  "file": "packages/web/scripts/phone-drag-budget.mjs",
+  "old": "result.errors.push(String(error).slice(0, 300));\n  hardFault = true;",
+  "new": "result.errors.push(String(error).slice(0, 300));",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hand-run-scripts.test.ts"
+  ]
+ },
+ {
+  "name": "lab-walls-as-text",
+  "file": "packages/web/scripts/surveyed-room-lab.mjs",
+  "old": "summary.status.walls.map((_, index) => index)",
+  "new": "summary.status.walls.map((_, index) => String(index))",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hand-run-scripts.test.ts"
+  ]
+ },
+ {
+  "name": "fonts-no-header",
+  "file": "packages/web/scripts/self-host-google-fonts.mjs",
+  "old": "stylesheetFiles.set(file, header + text)",
+  "new": "stylesheetFiles.set(file, text)",
+  "cwd": "packages/web/scripts",
+  "cmd": [
+   "node",
+   "--test",
+   "--test-reporter=tap",
+   "self-host-google-fonts.test.mjs"
+  ]
+ },
+ {
+  "name": "fonts-after-stylesheets",
+  "file": "packages/web/scripts/self-host-google-fonts.mjs",
+  "old": "[...fontFiles, ...licenceFiles, ...stylesheetFiles]",
+  "new": "[...stylesheetFiles, ...fontFiles, ...licenceFiles]",
+  "cwd": "packages/web/scripts",
+  "cmd": [
+   "node",
+   "--test",
+   "--test-reporter=tap",
+   "self-host-google-fonts.test.mjs"
+  ]
+ },
+ {
+  "name": "drag-unknown-load",
+  "file": "packages/web/scripts/phone-drag-verdict.mjs",
+  "old": "cpu === null || cpu > quietCpu",
+  "new": "cpu > quietCpu",
+  "cwd": "packages/web/scripts",
+  "cmd": [
+   "node",
+   "--test",
+   "--test-reporter=tap",
+   "phone-drag-verdict.test.mjs"
+  ]
+ },
+ {
+  "name": "desk-second-separator",
+  "file": "tools/reconstruction-foundry/src/cli.ts",
+  "old": "const optionArgs = withoutLeadingSeparators(afterCommand);",
+  "new": "const optionArgs = afterCommand;",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/cli.test.ts"
+  ]
+ },
+ {
+  "name": "desk-stop-looks-for-scans",
+  "file": "tools/reconstruction-foundry/src/local-reference-verification.ts",
+  "old": "await this.#coordinator.confirmRecords(this.#currentJobId)",
+  "new": "await this.#coordinator.inspect(this.#currentJobId)",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-reference-verification.test.ts"
+  ]
+ },
+ {
+  "name": "desk-stopping-shows-all",
+  "file": "tools/reconstruction-foundry/src/local-app.ts",
+  "old": "if (visiblePhase === \"stopping\") {\n      return {",
+  "new": "if (visiblePhase === (\"never\" as string)) {\n      return {",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-reference-verification.test.ts"
+  ]
+ },
+ {
+  "name": "desk-forgets-late",
+  "file": "tools/reconstruction-foundry/src/local-app.ts",
+  "old": "    // From here the session never goes back, so nobody needs these any more.\n    forgetPrivateValues();\n",
+  "new": "",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-reference-verification.test.ts",
+   "src/__tests__/local-app-offline-normalization-preview.test.ts"
+  ]
+ },
+ {
+  "name": "desk-failed-press-revives",
+  "file": "tools/reconstruction-foundry/src/local-app.ts",
+  "old": "if (pendingStopReason === undefined) phase = phaseBeforeStop;",
+  "new": "phase = phaseBeforeStop;",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-reference-verification.test.ts"
+  ]
+ },
+ {
+  "name": "desk-plan-of-old-draft",
+  "file": "tools/reconstruction-foundry/src/local-app.ts",
+  "old": "          admissionDraft !== plannedDraft ||\n",
+  "new": "",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-reference-verification.test.ts"
+  ]
+ },
+ {
+  "name": "desk-late-answer",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "    verificationPollTurn += 1;\n",
+  "new": "",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-says-at-first",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "if (verificationPollFailures > 1 && verificationError.hidden)",
+  "new": "if (verificationError.hidden)",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-count-not-reset",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "    verificationPollFailures = 0;\n    setAdmissionEditingLocked",
+  "new": "    setAdmissionEditingLocked",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-too-many-files",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "disabled = locked || tooManyFiles();",
+  "new": "disabled = locked;",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-plan-while-stopping",
+  "file": "tools/reconstruction-foundry/src/local-app.ts",
+  "old": "          !sessionIsReady() ||",
+  "new": "          false ||",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-reference-verification.test.ts"
+  ]
+ },
+ {
+  "name": "desk-preview-while-stopping",
+  "file": "tools/reconstruction-foundry/src/local-app.ts",
+  "old": "offlineNormalizationPreview: structuredClone(",
+  "new": "offlineNormalizationPreview: offlineNormalizationPreview !== undefined && offlineNormalizationPreviewRequestId !== undefined ? offlineNormalizationPreview.snapshot(offlineNormalizationPreviewRequestId) : structuredClone(",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-offline-normalization-preview.test.ts"
+  ]
+ },
+ {
+  "name": "desk-first-question-fails",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "      currentVerificationRetryNote = \"\";\n      if (pageHasGoneOn()) return;\n",
+  "new": "      currentVerificationRetryNote = \"\";\n",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-limit-by-heart",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "return receipt !== null && receipt.files.length > maximumGuidedFiles;",
+  "new": "return receipt !== null && receipt.files.length > 500;",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-ended-check-stays",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "        if (verificationArtifact) {\n          renderNoVerification(",
+  "new": "        if (false) {\n          renderNoVerification(",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-failed-stop-forgotten",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "      stopUnconfirmed = true;",
+  "new": "      stopUnconfirmed = false;",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-failed-stop-reads-no-more",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "// The session may well go on, and then this page follows it again.\n      pollTimer = ",
+  "new": "// Put wrong.\n      if (stopUnconfirmed === null) pollTimer = ",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "desk-stopped-may-be-running",
+  "file": "tools/reconstruction-foundry/src/local-app-assets.ts",
+  "old": "      // It may still say that the check cannot be read and could be running.\n      clearPanelError(verificationError);",
+  "new": "",
+  "cwd": "tools/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/local-app-assets.test.ts"
+  ]
+ },
+ {
+  "name": "download-takes-the-name",
+  "file": "tools/grand-hall-survey/fetch_inputs.py",
+  "old": "    if sha256(part) != expected:\n",
+  "new": "    os.replace(part, path); part = path\n    if sha256(part) != expected:\n",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.Inputs"
+  ]
+ },
+ {
+  "name": "file-there-fetched-over",
+  "file": "tools/grand-hall-survey/fetch_inputs.py",
+  "old": "    if os.path.exists(path):\n        if sha256(path) == expected:\n            return \"ok\", \"\"\n",
+  "new": "    if os.path.exists(path) and sha256(path) == expected:\n            return \"ok\", \"\"\n    if False:\n",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.Inputs"
+  ]
+ },
+ {
+  "name": "no-hash-fetched",
+  "file": "tools/grand-hall-survey/fetch_inputs.py",
+  "old": "    if expected is None:\n",
+  "new": "    if expected is None and os.path.exists(path):\n",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.Inputs"
+  ]
+ },
+ {
+  "name": "mesh-refused-crash",
+  "file": "tools/surveyed-rooms/roombuild/inputs.py",
+  "old": "if src.get('meshSha256') and os.path.exists(\"data/dollhouse.glb\") and ",
+  "new": "if src.get('meshSha256') and ",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.Inputs"
+  ]
+ },
+ {
+  "name": "short-map-passes",
+  "file": "tools/grand-hall-survey/depth-file.mjs",
+  "old": "?.size === wholeBytes(size);",
+  "new": "?.size > 0;",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.DepthMaps"
+  ]
+ },
+ {
+  "name": "map-written-into-link",
+  "file": "tools/grand-hall-survey/depth-file.mjs",
+  "old": "  writeFileSync(`${file}.part`, bytes);\n  renameSync(`${file}.part`, file);",
+  "new": "  writeFileSync(file, bytes);",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.DepthMaps"
+  ]
+ },
+ {
+  "name": "short-render-named",
+  "file": "tools/grand-hall-survey/depth-file.mjs",
+  "old": "  if (bytes.length !== wholeBytes(size)) {",
+  "new": "  if (bytes.length > wholeBytes(size)) {",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_units.DepthMaps"
+  ]
+ },
+ {
+  "name": "trial-by-spelling",
+  "file": "tools/grand-hall-survey/label-views.py",
+  "old": "real_path(args.out) == real_path('proj')",
+  "new": "args.out == 'proj'",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_static.SurveyScripts"
+  ]
+ },
+ {
+  "name": "skyline-centre-crash",
+  "file": "tools/grand-hall-survey/skyline/skyline.py",
+  "old": "    cx = number(\"centre: [x, z] as const\", r'centre: \\[([\\d.]+), (-?[\\d.]+)\\] as const')",
+  "new": "    cx = float(re.search(r'centre: \\[([\\d.]+), (-?[\\d.]+)\\] as const', src).group(1))",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_static.SurveyScripts"
+  ]
+ },
+ {
+  "name": "skyline-wrong-group",
+  "file": "tools/grand-hall-survey/skyline/skyline.py",
+  "old": "        return float(m.group(1))",
+  "new": "        return float(m.group(m.lastindex))",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_static.SurveyScripts"
+  ]
+ },
+ {
+  "name": "wrong-line-ends",
+  "file": "tools/grand-hall-survey/.gitattributes",
+  "old": "*.sh text eol=lf",
+  "new": "*.sh text eol=crlf",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_static.SurveyScripts"
+  ]
+ },
+ {
+  "name": "whole-wall-refused",
+  "file": "tools/grand-hall-survey/label-views.py",
+  "old": "    if args.region is not None and real_path(",
+  "new": "    if real_path(",
+  "cwd": "tools/surveyed-rooms/tests",
+  "cmd": [
+   "python3",
+   "-X",
+   "utf8",
+   "-B",
+   "-m",
+   "unittest",
+   "test_static.SurveyScripts"
+  ]
+ },
+ {
+  "name": "rel-key-is-an-outage",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "        throw new FoundryIntegrityError(\n          \"ATTESTATION_KEY_UNTRUSTED\",\n          \"The attestation key is no longer in the current trusted-key set.\",\n        );",
+  "new": "        throw new Error(\"The attestation key is no longer in the current trusted-key set.\");",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-copy-goes-on-after-a-failure",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "while (failures.length === 0 && cursor < values.length) {",
+  "new": "while (cursor < values.length) {",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-failure-swallowed",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "  if (failures.length > 0) throw failures[0];\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-last-failure-told",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "throw failures[0];",
+  "new": "throw failures.at(-1);",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-private-file-left-open",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "    result.discard?.();\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-route-id-as-typed",
+  "file": "packages/api/src/routes/reconstruction-foundry.ts",
+  "old": "const TypedIdSchema = z.uuid().toLowerCase();",
+  "new": "const TypedIdSchema = z.uuid();",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/reconstruction-foundry-routes.test.ts"
+  ]
+ },
+ {
+  "name": "rel-review-id-as-typed",
+  "file": "packages/types/src/reconstruction-release.ts",
+  "old": "const TypedIdSchema = z.uuid().toLowerCase();",
+  "new": "const TypedIdSchema = z.uuid();",
+  "cwd": "packages/types",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/reconstruction-release.test.ts"
+  ]
+ },
+ {
+  "name": "rel-one-failure-not-told",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "  if (failures.length > 0) throw failures[0];",
+  "new": "  if (failures.length > 1) throw failures[0];",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-failure-kept-by-its-place",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "        failures.push(error);",
+  "new": "        failures[index] = error;",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ },
+ {
+  "name": "rel-replaced-key-asks-storage-first",
+  "file": "packages/api/src/services/reconstruction-foundry-integrations.ts",
+  "old": "        currentFingerprint !== input.metadata.publicKeyFingerprint",
+  "new": "        currentFingerprint.length === 0",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/services/reconstruction-foundry-integrations.test.ts"
+  ]
+ }
+]

@@ -10,7 +10,7 @@
 // from nothing. Needs the dev server and a WebGPU adapter (the RTX 4090): run
 // it under the shared GPU lock.
 //
-//   node scripts/assembly-capture.mjs --mode clip --out D:/claude/x
+//   node scripts/assembly-capture.mjs --mode clip --out <folder>
 //     modes:  look     stills at --times (seconds)
 //             clip     every 1/30 s frame to <out>/frames, then the static layout at the
 //                      last camera pose (<out>/static.png) unless --no-static
@@ -19,6 +19,7 @@
 //              --at 2026-11-06T20:30:00Z --base http://127.0.0.1:5277
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function option(name, fallback) {
@@ -29,7 +30,7 @@ function option(name, fallback) {
 const BASE = option("base", "http://127.0.0.1:5277");
 const MODE = option("mode", "look");
 const SEED = Number(option("seed", "7"));
-const OUT = option("out", `D:/claude/grand-assembly-20261022/runs/accio-${MODE}`);
+const OUT = option("out", join(tmpdir(), `assembly-capture-${MODE}`));
 const PROFILE = option("profile", "desktop");
 const MOOD = option("mood", "candlelight");
 // A moonless evening: on 23 Oct the near-full moon shines in through the windows as white streaks.
@@ -200,4 +201,5 @@ try {
   await browser.close();
   record.finished = new Date().toISOString();
   writeFileSync(join(OUT, "run.json"), `${JSON.stringify(record, null, 2)}\n`);
+  console.log(`written to ${OUT}`);
 }

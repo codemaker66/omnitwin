@@ -1,0 +1,589 @@
+[
+ {
+  "name": "stage-partial-left",
+  "file": "packages/reconstruction-foundry/src/intake-staging.ts",
+  "old": "if (!promoted) await rm(temporary, { recursive: true, force: true });",
+  "new": "void promoted;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/intake-staging.test.ts"
+  ]
+ },
+ {
+  "name": "stage-renamed-before-check",
+  "file": "packages/reconstruction-foundry/src/intake-staging.ts",
+  "old": "const verified = await verifyUniversalIntakeStage(temporary);\n    await rename(temporary, output);\n    promoted = true;",
+  "new": "await rename(temporary, output);\n    promoted = true;\n    const verified = await verifyUniversalIntakeStage(output);",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/intake-staging.test.ts"
+  ]
+ },
+ {
+  "name": "xbin-by-small-name-only",
+  "file": "packages/reconstruction-foundry/src/intake-admission-rules.ts",
+  "old": "file.path.toLowerCase().endsWith",
+  "new": "file.path.endsWith",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/intake-admission.test.ts"
+  ]
+ },
+ {
+  "name": "xbin-not-by-detector",
+  "file": "packages/reconstruction-foundry/src/intake-admission-rules.ts",
+  "old": "file.detection.candidates.some((candidate) => candidate.inputType === \"xgrids_xbin\") ||",
+  "new": "",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/intake-admission.test.ts"
+  ]
+ },
+ {
+  "name": "xbin-only-when-direct",
+  "file": "packages/reconstruction-foundry/src/intake-admission.ts",
+  "old": "receiptSaysXbin(receiptFile) && asset.inputType !== \"xgrids_xbin\"",
+  "new": "receiptSaysXbin(receiptFile) && asset.accessState === \"direct\" && asset.inputType !== \"xgrids_xbin\"",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/intake-admission.test.ts"
+  ]
+ },
+ {
+  "name": "guided-copy-not-kept",
+  "file": "packages/reconstruction-foundry/src/guided-admission.ts",
+  "old": "if (decision.action === \"admit\") admittedPaths.add(decision.path);",
+  "new": "if (decision.action === \"admit\" || decision.reason !== \"duplicate_content\") admittedPaths.add(decision.path);",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/guided-admission.test.ts"
+  ]
+ },
+ {
+  "name": "plan-reads-anything",
+  "file": "packages/reconstruction-foundry/src/plan-only.ts",
+  "old": "if (code !== null) blockers.add(`${code}:${asset.id}`);",
+  "new": "void code;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/plan-only.test.ts"
+  ]
+ },
+ {
+  "name": "plan-xbin-by-access",
+  "file": "packages/reconstruction-foundry/src/processing-access.ts",
+  "old": "if (asset.inputType === \"xgrids_xbin\") {",
+  "new": "if (asset.inputType === \"xgrids_xbin\" && asset.accessState !== \"direct\") {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/plan-only.test.ts"
+  ]
+ },
+ {
+  "name": "plan-unknown-may-pass",
+  "file": "packages/reconstruction-foundry/src/processing-access.ts",
+  "old": "  \"unknown\",\n]);",
+  "new": "]);",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/plan-only.test.ts",
+   "src/__tests__/plan-preview.test.ts"
+  ]
+ },
+ {
+  "name": "plan-other-project",
+  "file": "packages/reconstruction-foundry/src/plan-only.ts",
+  "old": "if (request.projectId !== manifest.projectId) {",
+  "new": "if (request.projectId === \"\") {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/plan-only.test.ts"
+  ]
+ },
+ {
+  "name": "recipe-other-project",
+  "file": "packages/reconstruction-foundry/src/pipeline-recipe.ts",
+  "old": "if (recipe.projectId !== manifest.projectId) {",
+  "new": "if (recipe.projectId === \"\") {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/pipeline-recipe.test.ts"
+  ]
+ },
+ {
+  "name": "trained-last-line",
+  "file": "packages/reconstruction-foundry/src/training-candidate.ts",
+  "old": "if (Object.keys(row.data).some((key) => key.startsWith(\"eval_\"))) {",
+  "new": "if (Object.keys(row.data).length > 0) {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/training-candidate.test.ts"
+  ]
+ },
+ {
+  "name": "trained-token-alone",
+  "file": "packages/reconstruction-foundry/src/training-candidate.ts",
+  "old": "if (scheme === \"https\") return true;",
+  "new": "void scheme;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/training-candidate.test.ts"
+  ]
+ },
+ {
+  "name": "stage-stranger-unseen",
+  "file": "packages/reconstruction-foundry/src/intake-staging.ts",
+  "old": "    [...sourceEntries.keys()].some((path) => !admittedPaths.has(path))",
+  "new": "    [...sourceEntries.keys()].some(() => false)",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/intake-staging.test.ts"
+  ]
+ },
+ {
+  "name": "send-size-only",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "bytes.length !== input.sizeBytes || sha256Bytes(bytes) !== input.sha256",
+  "new": "bytes.length !== input.sizeBytes",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "send-grown-file",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": " || metadata.size !== input.sizeBytes) {\n    throw localSourceDrift(input.path);\n  }\n  const bytes = await readFile(input.path);\n  if (bytes.length !== input.sizeBytes || ",
+  "new": ") {\n    throw localSourceDrift(input.path);\n  }\n  const bytes = (await readFile(input.path)).subarray(0, input.sizeBytes);\n  if (",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "fetch-large-picture",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "mediaKind === \"webp\" && file.sizeBytes > FOUNDRY_WEBP_MAX_BYTES",
+  "new": "mediaKind === \"webp\" && file.sizeBytes > 2 * FOUNDRY_WEBP_MAX_BYTES",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "refuse-picture-at-limit",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "mediaKind === \"webp\" && file.sizeBytes > FOUNDRY_WEBP_MAX_BYTES",
+  "new": "mediaKind === \"webp\" && file.sizeBytes >= FOUNDRY_WEBP_MAX_BYTES",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "fetch-large-model",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "mediaKind === \"glb\" && file.sizeBytes > FOUNDRY_GLB_MAX_BYTES",
+  "new": "mediaKind === \"glb\" && file.sizeBytes > 2 * FOUNDRY_GLB_MAX_BYTES",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "folder-read-before-kinds",
+  "file": "packages/reconstruction-foundry/src/inventory.ts",
+  "old": "    listedBytes = totalWithFile(listedBytes, file, size);\n    mediaKindFor(file);",
+  "new": "    listedBytes = totalWithFile(listedBytes, file, size);",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/inventory.test.ts"
+  ]
+ },
+ {
+  "name": "folder-read-before-sizes",
+  "file": "packages/reconstruction-foundry/src/inventory.ts",
+  "old": "    listedBytes = totalWithFile(listedBytes, file, size);",
+  "new": "    listedBytes += size;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/inventory.test.ts"
+  ]
+ },
+ {
+  "name": "grown-while-read",
+  "file": "packages/reconstruction-foundry/src/inventory.ts",
+  "old": "totalBytes = totalWithFile(totalBytes, file, digest.sizeBytes);",
+  "new": "totalBytes += digest.sizeBytes;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/inventory.test.ts"
+  ]
+ },
+ {
+  "name": "papers-elsewhere-manifest",
+  "file": "packages/reconstruction-foundry/src/preparation.ts",
+  "old": "    preparation.candidateManifestR2Key !== `${preparation.candidateR2Prefix}/${FOUNDRY_RELEASE_MANIFEST_NAME}` ||\n",
+  "new": "",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/preparation.test.ts"
+  ]
+ },
+ {
+  "name": "papers-elsewhere-report",
+  "file": "packages/reconstruction-foundry/src/preparation.ts",
+  "old": "    preparation.candidateQaReportR2Key !== `${preparation.candidateR2Prefix}/${FOUNDRY_QA_REPORT_NAME}` ||\n",
+  "new": "",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/preparation.test.ts"
+  ]
+ },
+ {
+  "name": "hidden-field-lost",
+  "file": "packages/reconstruction-foundry/src/canonical-json.ts",
+  "old": "return Object.fromEntries(Object.entries(value).map(",
+  "new": "return Object.fromEntries(Object.entries(value).filter(([key]) => key !== \"__proto__\").map(",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/canonical-dsse.test.ts",
+   "src/__tests__/qa.test.ts"
+  ]
+ },
+ {
+  "name": "digest-counts-twice",
+  "file": "packages/reconstruction-foundry/src/source-facts-stream-digest.ts",
+  "old": "if (!finished && end <= this.countedBytes) return;",
+  "new": "if (!finished && end < this.countedBytes) return;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/source-facts-read-once.test.ts"
+  ]
+ },
+ {
+  "name": "digest-skips-a-gap",
+  "file": "packages/reconstruction-foundry/src/source-facts-stream-digest.ts",
+  "old": "if (finished || absoluteOffset !== this.countedBytes) {",
+  "new": "if (finished || absoluteOffset < this.countedBytes) {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/source-facts-read-once.test.ts"
+  ]
+ },
+ {
+  "name": "own-digest-again",
+  "file": "packages/reconstruction-foundry/src/source-facts-v4.ts",
+  "old": "      this.relativePath,\n      this.digest,\n    );",
+  "new": "      this.relativePath,\n    );",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/source-facts-read-once.test.ts"
+  ]
+ },
+ {
+  "name": "limits-not-looked-at",
+  "file": "packages/reconstruction-foundry/src/source-facts-v4.ts",
+  "old": "if (stableCanonicalJson(limits) !== stableCanonicalJson(FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_LIMITS)) {",
+  "new": "if (Object.keys(limits).length < 3) {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/media-container-source-pipeline-v4.test.ts"
+  ]
+ },
+ {
+  "name": "run-ends-with-buffer",
+  "file": "packages/reconstruction-foundry/src/media-container-source-facts.ts",
+  "old": "      position += buffer.length;\n    }\n    if (pendingMarker === null)",
+  "new": "      position += buffer.length;\n      runStart = null;\n    }\n    if (pendingMarker === null)",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/media-container-source-facts.test.ts"
+  ]
+ },
+ {
+  "name": "marker-start-wrong",
+  "file": "packages/reconstruction-foundry/src/media-container-source-facts.ts",
+  "old": "runStart = position + candidate;",
+  "new": "runStart = candidate;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/media-container-source-facts.test.ts"
+  ]
+ },
+ {
+  "name": "restart-not-counted",
+  "file": "packages/reconstruction-foundry/src/media-container-source-facts.ts",
+  "old": "          countMarker();\n          restartMarkerCount += 1;",
+  "new": "          restartMarkerCount += 1;",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/media-container-source-facts.test.ts"
+  ]
+ },
+ {
+  "name": "copies-from-three",
+  "file": "packages/reconstruction-foundry/src/source-readiness-v5.ts",
+  "old": "return matchingContentCount > 1\n",
+  "new": "return matchingContentCount > 2\n",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/source-readiness-v5.test.ts"
+  ]
+ },
+ {
+  "name": "types-by-heart",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "    bytes,\n    contentType: input.contentType,",
+  "new": "    bytes,\n    contentType: \"application/octet-stream\",",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "paper-by-folder-only",
+  "file": "packages/reconstruction-foundry/src/preparation.ts",
+  "old": "    preparation.candidateManifestR2Key !== `${preparation.candidateR2Prefix}/${FOUNDRY_RELEASE_MANIFEST_NAME}` ||",
+  "new": "    !preparation.candidateManifestR2Key.startsWith(`${preparation.candidateR2Prefix}/`) ||",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/preparation.test.ts"
+  ]
+ },
+ {
+  "name": "empty-file-allowed",
+  "file": "packages/reconstruction-foundry/src/inventory.ts",
+  "old": "  if (sizeBytes <= 0 || sizeBytes > FOUNDRY_MAX_FILE_BYTES) {",
+  "new": "  if (sizeBytes > FOUNDRY_MAX_FILE_BYTES) {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/inventory.test.ts"
+  ]
+ },
+ {
+  "name": "folder-at-limit-refused",
+  "file": "packages/reconstruction-foundry/src/inventory.ts",
+  "old": "newTotalBytes > FOUNDRY_MAX_BUNDLE_BYTES",
+  "new": "newTotalBytes >= FOUNDRY_MAX_BUNDLE_BYTES",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/inventory.test.ts"
+  ]
+ },
+ {
+  "name": "last-restart-marker",
+  "file": "packages/reconstruction-foundry/src/media-container-source-facts.ts",
+  "old": "        if (next >= 0xd0 && next <= 0xd7) {\n          countMarker();\n          restartMarkerCount",
+  "new": "        if (next >= 0xd0 && next <= 0xd6) {\n          countMarker();\n          restartMarkerCount",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/media-container-source-facts.test.ts"
+  ]
+ },
+ {
+  "name": "copies-only-in-pairs",
+  "file": "packages/reconstruction-foundry/src/source-readiness-v5.ts",
+  "old": "return matchingContentCount > 1\n",
+  "new": "return matchingContentCount === 2\n",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/source-readiness-v5.test.ts"
+  ]
+ },
+ {
+  "name": "plan-first-file-only",
+  "file": "packages/reconstruction-foundry/src/plan-only.ts",
+  "old": "for (const asset of inputs.found) {",
+  "new": "for (const asset of inputs.found.slice(0, 1)) {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/plan-only.test.ts"
+  ]
+ },
+ {
+  "name": "eval-by-beginning",
+  "file": "packages/reconstruction-foundry/src/training-candidate.ts",
+  "old": "key.startsWith(\"eval_\")",
+  "new": "key.startsWith(\"eval\")",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/training-candidate.test.ts"
+  ]
+ },
+ {
+  "name": "project-by-beginning",
+  "file": "packages/reconstruction-foundry/src/plan-only.ts",
+  "old": "if (request.projectId !== manifest.projectId) {",
+  "new": "if (!request.projectId.startsWith(manifest.projectId)) {",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/plan-only.test.ts"
+  ]
+ },
+ {
+  "name": "rel-source-left-open",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "    // Public storage may have answered without reading the source.\n    sourceResult.discard?.();\n",
+  "new": "",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "rel-wrong-bytes-in-the-buffer",
+  "file": "packages/reconstruction-foundry/src/candidate.ts",
+  "old": "captured.set(chunk.subarray(0, captured.length - offset), offset);",
+  "new": "captured.set(chunk.subarray(0, captured.length - offset), 0);",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/candidate.test.ts"
+  ]
+ },
+ {
+  "name": "rel-store-response-left-open",
+  "file": "packages/reconstruction-foundry/src/s3-candidate-store.ts",
+  "old": "        if (result.Body instanceof Readable) result.Body.destroy();\n",
+  "new": "",
+  "cwd": "packages/reconstruction-foundry",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/object-store.test.ts"
+  ]
+ }
+]

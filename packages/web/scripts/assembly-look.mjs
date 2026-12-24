@@ -2,13 +2,14 @@
 // (/dev/planner-lab, the planner's own scene in the drawn Grand Hall, no
 // backend) and saves stills from named camera poses at chosen hours.
 //
-//   node scripts/assembly-look.mjs --base http://127.0.0.1:5277 --out D:/claude/x \
+//   node scripts/assembly-look.mjs --base http://127.0.0.1:5277 --out <folder> \
 //     [--guests 180] [--views a,b] [--hours 20:30,21:30] [--mood candlelight] [--warm]
 //
 // --warm opens the page with the GPU process disabled (no WebGPU adapter), only
 // so Vite transforms the modules before a timed GPU hold. It renders nothing.
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function option(name, fallback) {
@@ -17,7 +18,7 @@ function option(name, fallback) {
 }
 
 const BASE = option("base", "http://127.0.0.1:5277");
-const OUT = option("out", "D:/claude/grand-assembly-20261022/looks/latest");
+const OUT = option("out", join(tmpdir(), "assembly-look"));
 const GUESTS = Number(option("guests", "180"));
 const MOOD = option("mood", "candlelight");
 const DATE = option("date", "2026-10-23");
@@ -86,4 +87,5 @@ try {
   await browser.close();
   summary.finished = new Date().toISOString();
   writeFileSync(join(OUT, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+  console.log(`written to ${OUT}`);
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Generates src/data/generated/device-day-splat-bundles.ts from lane L2's
-// device-day staging (D:/claude/device-day-20261028/splat-staging on the
-// founder's PC): one folder per timing cut, each with SOG tiles and a
-// bundle.json shaped like a shipped Trades Hall bundle entry.
+// device-day staging (the staging folder given below): one folder per timing
+// cut, each with SOG tiles and a bundle.json shaped like a shipped Trades Hall
+// bundle entry.
 //
 //   node scripts/generate-device-day-splat-bundles.mjs <staging root> [out.ts]
 //

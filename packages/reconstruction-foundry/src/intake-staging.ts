@@ -30,6 +30,7 @@ import {
   stableCanonicalJson,
   toCanonicalJson,
 } from "./canonical-json.js";
+import { compareCanonicalStrings } from "./canonical-order.js";
 import { FoundryIntegrityError } from "./errors.js";
 import { sha256Bytes, sha256RegularFile } from "./hash.js";
 import { admitUniversalIntakeReceipt } from "./intake-admission.js";
@@ -683,11 +684,10 @@ export async function verifyUniversalIntakeStage(
       .filter((file) => file.role === "staged_source")
       .map((file) => [file.path.slice(STAGED_SOURCE_PREFIX.length), file] as const),
   );
+  const admittedPaths = new Set(manifest.assets.map((asset) => asset.relativePath));
   if (
     sourceEntries.size !== manifest.assets.length ||
-    [...sourceEntries.keys()].some(
-      (path) => !manifest.assets.some((asset) => asset.relativePath === path),
-    )
+    [...sourceEntries.keys()].some((path) => !admittedPaths.has(path))
   ) {
     throw new FoundryIntegrityError(
       "INTAKE_STAGING_ASSET_SET_MISMATCH",
@@ -809,7 +809,7 @@ export async function stageUniversalIntakeDraft(
         result.manifest,
       ),
     );
-    indexed.sort((left, right) => left.path.localeCompare(right.path));
+    indexed.sort((left, right) => compareCanonicalStrings(left.path, right.path));
     const payload = StagingIndexPayloadSchema.parse({
       schemaVersion: FOUNDRY_INTAKE_STAGING_INDEX_V0,
       receiptSha256: receipt.receiptSha256,
@@ -848,15 +848,13 @@ export async function stageUniversalIntakeDraft(
         "Source bytes or tree changed while staging the reviewed intake.",
       );
     }
+    // The full check runs while the copy is still in its private folder, and a
+    // rename changes no byte of it. Once the copy is in place other people and
+    // programs can use that folder, so from there on nothing here deletes it.
+    const verified = await verifyUniversalIntakeStage(temporary);
     await rename(temporary, output);
     promoted = true;
-    try {
-      const verified = await verifyUniversalIntakeStage(output);
-      return { outputDirectory: output, index: verified };
-    } catch (error: unknown) {
-      await rm(output, { recursive: true, force: true });
-      throw error;
-    }
+    return { outputDirectory: output, index: verified };
   } finally {
     if (!promoted) await rm(temporary, { recursive: true, force: true });
   }
