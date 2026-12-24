@@ -1,6 +1,7 @@
 import type { CalendarPhaseEntry, SupplierArrival } from "@omnitwin/types";
 import { wallInputToMs } from "../../diary/lib/board-time.js";
 import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
+import { loosePhases } from "./loose-phases.js";
 
 // ---------------------------------------------------------------------------
 // The building's day (pure, T-693): when it must be open and when it can be
@@ -204,37 +205,15 @@ function slotNeeds(slot: DayBoardSlot): readonly Need[] {
 }
 
 /**
- * The day's phases that no booking on this board holds: a setup tonight for
- * tomorrow's booking, a breakdown after one that has ended, a phase in a room
- * its event has no booking in. Under the booking's title when its event is on
- * the board in another room; otherwise under the event's own name. Only an
- * event booked on the Diary needs the building: one with neither a confirmed
- * booking nor a provisional option live (interest only, or nothing booked) is
- * the sales pipeline's, so its phases set nothing, and one only held is
- * provisional. A phase from an older server, which does not say, counts as
- * before: provisional when its event's booking on the board is. A phase of an
- * event with a booking on the board that runs for days counts as that
- * booking's own do, and under its title, whichever room comes first.
+ * The day's phases that no booking on this board holds, each as its need:
+ * which they are, their titles and what is provisional is loosePhases' rule.
+ * A phase of an event with a booking on the board that runs for days counts
+ * as that booking's own do.
  */
 function loosePhaseNeeds(slots: readonly DayBoardSlot[], phases: readonly CalendarPhaseEntry[]): readonly Need[] {
-  const held = new Set(slots.flatMap((slot) => slot.phases.map((phase) => phase.id)));
-  // Each event's booking: one running for days (the latest-ending) over any
-  // other, else the last read, as before.
-  const byEvent = new Map<string, DayBoardSlot>();
-  for (const slot of slots) {
-    if (slot.eventId === null) continue;
-    const kept = byEvent.get(slot.eventId);
-    if (kept === undefined || !holdOf(kept).days || (holdOf(slot).days && slot.endsAtMs >= kept.endsAtMs)) byEvent.set(slot.eventId, slot);
-  }
-  const seen = new Set<string>();
-  return phases.flatMap((phase) => {
-    if (held.has(phase.id) || seen.has(phase.id)) return [];
-    seen.add(phase.id);
-    if (phase.eventBooking === null) return [];
-    const slot = byEvent.get(phase.eventId);
-    const provisional = phase.eventBooking === undefined ? slot?.kind === "hold" : phase.eventBooking === "hold";
-    const need = phaseNeed(phase, slot?.title ?? phase.eventName, provisional, null);
-    return [slot !== undefined && holdOf(slot).days ? inLongBooking(need, slot) : need];
+  return loosePhases(slots, phases).map(({ phase, slot, title, provisional }) => {
+    const need = phaseNeed(phase, title, provisional, null);
+    return slot !== null && holdOf(slot).days ? inLongBooking(need, slot) : need;
   });
 }
 

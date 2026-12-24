@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema } from "@omnitwin/types";
+import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema, VenueRequestSchema } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
@@ -16,8 +16,9 @@ import { unreadableText } from "./support/readability.js";
 // of today, the rooms with nothing on share one line, the arrow keys step
 // the day, a phone reads the rooms one to a row with their photographs and
 // opens a slot under its own room, and reduced motion keeps every word and
-// loses every breath. The calendar is intercepted before transport with the
-// clock fixed at 13:00 on the day.
+// loses every breath. A request with no booking opens on the panel and gives
+// the keyboard back, and the printed day holds every room. The calendar is
+// intercepted before transport with the clock fixed at 13:00 on the day.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -102,6 +103,36 @@ async function askEveryRoom(page: Page): Promise<void> {
       supplierName: "Thistle Flowers", category: "florist", arrivesAt: at("13:10"), leavesBy: null, entrance: null, contact: null, note: null,
       arrivedAt: null, arrivedByName: null, leftAt: null, leftByName: null, revision: 1, updatedAt: at("09:00"),
     })] } });
+  });
+}
+
+/** 13:00 with two requests nobody has, the longer-waiting for the Chamber
+ *  dinner and one for the South Gallery and no booking; and that gallery being
+ *  set up this evening for another day's event. */
+async function askWithNoBooking(page: Page): Promise<void> {
+  const [, , , GALLERY] = ROOMS;
+  const day = CalendarResponseSchema.parse({
+    ...DAY,
+    entries: [
+      ...DAY.entries,
+      { entryType: "phase", id: "51000000-0000-4000-8000-000000000002", spaceId: GALLERY[0], eventId: "60000000-0000-4000-8000-000000000002",
+        eventName: "Trades conference", name: "Setup", startsAt: at("18:00"), endsAt: at("21:00"), sortOrder: 0, eventBooking: "ink" },
+    ],
+  });
+  const asked = (id: number, bookingId: string | null, room: (typeof ROOMS)[number], kind: string, quantity: number, createdAt: string): unknown =>
+    VenueRequestSchema.parse({
+      id: `53000000-0000-4000-8000-00000000000${String(id)}`, venueId: VENUE, bookingId, eventId: null, roomId: room[0], roomName: room[1],
+      kind, quantity, urgency: "soon", detail: null, requestedByUserId: "54000000-0000-4000-8000-000000000001", requestedByName: "Morag",
+      requestedByRole: "hallkeeper", audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null,
+      state: "sent", outcome: null, outcomeNote: null, escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null,
+      resolvedAt: null, threadId: null, handoverToUserId: null, handoverToName: null, handedOverAt: null, underwayAt: null, reopenedAt: null,
+      createdAt, updatedAt: createdAt,
+    });
+  await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: day } }); });
+  await page.route(`${API}/venues/${VENUE}/requests?**`, (route) => {
+    void route.fulfill({ json: { data: [
+      asked(1, "50000000-0000-4000-8000-000000000002", ROOMS[0], "tables", 2, at("12:40")), asked(2, null, GALLERY, "chairs", 10, at("12:57")),
+    ] } });
   });
 }
 
@@ -339,6 +370,56 @@ test.describe("Day Board", () => {
     await expect(page.locator(".dayboard-signal")).toHaveCount(3);
     expect(await unreadableText(page, ".dayboard", "what each room is asked for")).toEqual([]);
     await page.screenshot({ path: test.info().outputPath("office-instructions.png"), fullPage: true });
+  });
+
+  test("opens a request that has no booking and gives the keyboard back, and prints the whole day whatever the screen was narrowed to", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openBoard(page);
+    await askWithNoBooking(page);
+    await page.reload();
+
+    // The gallery is wanted tonight for another day's event: in use, not free.
+    const gallery = page.getByRole("region", { name: "South Gallery" });
+    await expect(gallery.getByText("Trades conference · Setup · 18:00 – 21:00")).toBeVisible();
+    await expect(page.locator(".dayboard-free")).toHaveCount(0);
+
+    // The keyboard goes into the request, on its card, and back to its line.
+    const list = page.getByRole("complementary", { name: "Unclaimed requests" });
+    const line = list.getByRole("button", { name: /^Chairs × 10/u });
+    await line.focus();
+    await page.keyboard.press("Enter");
+    const request = list.getByRole("region", { name: "Request: Chairs × 10 · South Gallery" });
+    await expect(request).toBeFocused();
+    await expect(request.getByText("South Gallery · no booking")).toBeVisible();
+    expect(await unreadableText(page, ".dayboard", "a request open on the panel")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("office-request-open.png") });
+    await page.keyboard.press("Escape");
+    await expect(request).toHaveCount(0);
+    await expect(line).toBeFocused();
+
+    // A booking opened from its card stands where the list stood; the list,
+    // and the keyboard with it, comes back as it closes.
+    await page.getByRole("region", { name: "Saloon" }).getByRole("button", { name: /^Drinks reception,/u }).click();
+    const close = page.getByRole("button", { name: "Close, back to the requests" });
+    await close.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Saloon" }).getByRole("button", { name: /^Drinks reception,/u })).toBeFocused();
+
+    // Narrowed to one room, the screen shows that one; paper has them all,
+    // each function with its hours, and says what is on it.
+    await page.getByRole("group", { name: "The day in numbers" }).getByRole("button", { name: "1 live" }).click();
+    const rooms = page.locator(".dayboard-room:visible");
+    await expect(rooms).toHaveCount(1);
+    await expect(page.locator(".dayboard-showing")).toHaveText("Live now in Saloon");
+    await page.emulateMedia({ media: "print" });
+    await expect(rooms).toHaveCount(4);
+    await expect(page.getByText("Four rooms in use", { exact: true })).toBeVisible();
+    await expect(page.locator(".dayboard-showing")).toBeHidden();
+    await expect(page.locator(".dayboard-slab-paper:visible").filter({ hasText: "09:00 – 11:30" })).toHaveCount(1);
+    await expect(list).toBeHidden();
+    await page.screenshot({ path: test.info().outputPath("office-paper.png"), fullPage: true });
+    await page.emulateMedia({ media: "screen" });
+    await expect(rooms).toHaveCount(1);
   });
 
   test("keeps every word and loses every breath under reduced motion", async ({ page }) => {
