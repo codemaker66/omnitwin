@@ -3,14 +3,15 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   rm,
   symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { basename, dirname, join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FOUNDRY_INTAKE_ADMISSION_CAPABILITIES,
   FOUNDRY_INTAKE_ADMISSION_REVIEW_V0,
@@ -29,11 +30,42 @@ import {
   verifyUniversalIntakeStage,
 } from "../intake-staging.js";
 
+/**
+ * The real file system, with two places where a test can act as somebody else on
+ * the same disk. Both do nothing unless a test sets them.
+ */
+const disk = vi.hoisted(() => ({
+  renameTargets: [] as string[],
+  afterRename: null as ((target: string) => Promise<void>) | null,
+  afterOpen: null as ((path: string) => Promise<void>) | null,
+}));
+
+vi.mock("node:fs/promises", async () => {
+  const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  return {
+    ...actual,
+    rename: async (...args: Parameters<typeof actual.rename>): Promise<void> => {
+      const target = String(args[1]);
+      disk.renameTargets.push(target);
+      await actual.rename(...args);
+      await disk.afterRename?.(target);
+    },
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const handle = await actual.open(...args);
+      await disk.afterOpen?.(String(args[0]));
+      return handle;
+    },
+  };
+});
+
 const cleanup: string[] = [];
 const FIXED_TIME = new Date("2026-07-13T12:34:56.000Z");
 const STAGING_DIGEST_DOMAIN = "VENVIEWER_FOUNDRY_INTAKE_STAGING_INDEX_V0";
 
 afterEach(async () => {
+  disk.renameTargets = [];
+  disk.afterRename = null;
+  disk.afterOpen = null;
   await Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
@@ -233,6 +265,47 @@ describe("universal intake local staging", () => {
         JSON.parse((await readFile(join(fixture.output, "staging-index.json"))).toString("utf8")),
       ).success,
     ).toBe(true);
+  });
+
+  it("keeps the finished copy when something else is written beside it", async () => {
+    const fixture = await stagingFixture();
+    const sourceBytes = await readFile(join(fixture.source, "capture.e57"));
+    disk.afterRename = async (target) => {
+      await writeFile(join(target, "note.txt"), "left by somebody else");
+    };
+
+    const staged = await stageUniversalIntakeDraft({
+      sourcePath: fixture.source,
+      outputDirectory: fixture.output,
+      receipt: fixture.receipt,
+      review: fixture.review,
+    });
+
+    expect(disk.renameTargets).toEqual([fixture.output]);
+    expect(staged.outputDirectory).toBe(fixture.output);
+    expect(await readFile(join(fixture.output, "source", "capture.e57"))).toEqual(sourceBytes);
+    expect(await readFile(join(fixture.output, "note.txt"), "utf8")).toBe("left by somebody else");
+  });
+
+  it("puts nothing in place when the copy is not right", async () => {
+    const fixture = await stagingFixture();
+    disk.afterOpen = async (path) => {
+      if (basename(path) !== "staging-index.json") return;
+      await writeFile(join(dirname(path), "stranger.txt"), "not part of the delivery");
+    };
+
+    await expect(
+      stageUniversalIntakeDraft({
+        sourcePath: fixture.source,
+        outputDirectory: fixture.output,
+        receipt: fixture.receipt,
+        review: fixture.review,
+      }),
+    ).rejects.toThrow("Staged output file set does not match its exact index");
+
+    expect(disk.renameTargets).toEqual([]);
+    // Neither the output folder nor a .partial- folder is left beside the source.
+    expect(await readdir(fixture.workspace)).toEqual([basename(fixture.source)]);
   });
 
   it("rejects source-byte drift even when size and mtime are restored", async () => {

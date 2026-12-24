@@ -848,15 +848,13 @@ export async function stageUniversalIntakeDraft(
         "Source bytes or tree changed while staging the reviewed intake.",
       );
     }
+    // The full check runs while the copy is still in its private folder, and a
+    // rename changes no byte of it. Once the copy is in place other people and
+    // programs can use that folder, so from there on nothing here deletes it.
+    const verified = await verifyUniversalIntakeStage(temporary);
     await rename(temporary, output);
     promoted = true;
-    try {
-      const verified = await verifyUniversalIntakeStage(output);
-      return { outputDirectory: output, index: verified };
-    } catch (error: unknown) {
-      await rm(output, { recursive: true, force: true });
-      throw error;
-    }
+    return { outputDirectory: output, index: verified };
   } finally {
     if (!promoted) await rm(temporary, { recursive: true, force: true });
   }
