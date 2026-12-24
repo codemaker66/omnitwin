@@ -1,11 +1,16 @@
+import type { ProposalFacts } from "@omnitwin/types";
 import { holdPage } from "../../../lib/page-leave.js";
+import type { ProposalFailure, ProposalPending } from "./ProposalPanel.js";
 import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // What a booker has written on the Proposals desk this visit, per person and
 // proposal: the words in a composer not yet saved, the copies kept of words
-// that did not save, a reply to the client not yet posted, and a contract's
-// terms not yet saved. It lives as long as the page does, so moving to
+// that did not save, a reply to the client not yet posted, how a client gave
+// the answer not yet recorded, a new name not yet saved, and a contract's
+// terms not yet saved; and the client's link made this visit, which the API
+// keeps hashed and can never give again; and a step on its way, with what did
+// not go through. It lives as long as the page does, so moving to
 // another proposal, or to another part of the dashboard, loses nothing, and a
 // save that answers after the desk was left still finds its words. A reload
 // starts afresh, so the page asks before one while any words are here, until
@@ -19,9 +24,22 @@ export interface WrittenDraft {
   readonly composer: number;
   readonly start: number;
   readonly draft: ComposerDraft;
+  /** The event as it stood when a first version was begun, which no saved
+   *  version remembers; none once there is one. */
+  readonly begun?: ProposalFacts | null;
 }
 
 export type KeptCopies = Readonly<Record<string, readonly KeptVersion[]>>;
+/** The steps on their way (a send, an answer, a new name), by proposal. */
+export type StepsOnTheirWay = Readonly<Record<string, ProposalPending>>;
+/** What did not go through and has not been read yet, by proposal. */
+export type Failures = Readonly<Record<string, ProposalFailure>>;
+/** A step that ended after the desk it was pressed on had gone. */
+export interface EndedAway {
+  readonly id: string;
+}
+/** The clients' links made this visit, by proposal. */
+export type MadeLinks = Readonly<Record<string, string>>;
 
 /** A contract's terms being written, and the contract version they were
  *  started from (0 when none was prepared yet), as a composer's words keep
@@ -32,10 +50,24 @@ export interface WrittenTerms {
 }
 
 const NONE: KeptCopies = {};
+const NO_LINKS: MadeLinks = {};
+const NO_STEPS: StepsOnTheirWay = {};
+const NO_FAILURES: Failures = {};
+const steps = new Map<string, StepsOnTheirWay>();
+const failures = new Map<string, Failures>();
+const endedAway = new Map<string, EndedAway>();
+let onDesk: string | null = null;
+const links = new Map<string, MadeLinks>();
 const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
 const replies = new Map<string, string>();
 const replySends = new Set<string>();
+/** The other fields whose words are kept as a reply's are: how the client
+ *  gave the answer being recorded, and a new name for the proposal. */
+export type TypedField = "answer-note" | "name";
+const typedIn: Readonly<Record<TypedField, Map<string, string>>> = { "answer-note": new Map(), name: new Map() };
+/** Every field whose words are held against a reload, counted and forgotten alike. */
+const fields: readonly Map<string, string>[] = [replies, ...Object.values(typedIn)];
 // A contract's terms being written, while they differ from the version on record.
 const contractTerms = new Map<string, WrittenTerms>();
 const listeners = new Set<() => void>();
@@ -53,7 +85,7 @@ function protect(event: BeforeUnloadEvent): void {
 }
 function guardUnload(): void {
   const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0
-    || [...replies.values()].some((words) => words.trim() !== "");
+    || fields.some((field) => [...field.values()].some((words) => words.trim() !== ""));
   if (unsaved === guarding) return;
   guarding = unsaved;
   if (unsaved) window.addEventListener("beforeunload", protect);
@@ -85,6 +117,76 @@ export function updateKept(person: string, update: (current: KeptCopies) => Kept
   else kept.set(person, next);
   guardUnload();
   for (const listener of listeners) listener();
+}
+
+/** The links the person has made this visit, the same object until one is
+ *  made. They are nobody's unsaved words, so no reload is asked about. */
+export function recallLinks(person: string): MadeLinks {
+  return links.get(person) ?? NO_LINKS;
+}
+
+/** Keeps a link just made, in place of one made before, telling any desk. */
+export function rememberLink(person: string, proposalId: string, url: string): void {
+  links.set(person, { ...recallLinks(person), [proposalId]: url });
+  for (const listener of listeners) listener();
+}
+
+/** One proposal's entry set, or taken out when null; the same object when nothing changes. */
+function withEntry<T>(all: Readonly<Record<string, T>>, id: string, next: T | null): Readonly<Record<string, T>> {
+  if (next !== null) return { ...all, [id]: next };
+  if (all[id] === undefined) return all;
+  const { [id]: _gone, ...rest } = all;
+  return rest;
+}
+
+/** The person's steps on their way, the same object until one starts or ends.
+ *  They outlive the desk they were pressed on, so a desk opened again
+ *  meanwhile shows each as it is and offers no second press. */
+export function recallSteps(person: string): StepsOnTheirWay {
+  return steps.get(person) ?? NO_STEPS;
+}
+
+/** Marks a step as on its way, or as ended when given null, telling any desk. */
+export function markStep(person: string, proposalId: string, step: ProposalPending | null): void {
+  steps.set(person, withEntry(recallSteps(person), proposalId, step));
+  for (const listener of listeners) listener();
+}
+
+/** What did not go through for the person, the same object until it changes. */
+export function recallFailures(person: string): Failures {
+  return failures.get(person) ?? NO_FAILURES;
+}
+
+/** Keeps what did not go through until it has been read on its proposal, or
+ *  forgets it when given null, telling any desk. */
+export function rememberFailure(person: string, proposalId: string, failure: ProposalFailure | null): void {
+  const current = recallFailures(person);
+  const next = withEntry(current, proposalId, failure);
+  if (next === current) return;
+  failures.set(person, next);
+  for (const listener of listeners) listener();
+}
+
+/** The last step that ended after its own desk had gone: a desk opened since
+ *  reads that proposal again. */
+export function recallEndedAway(person: string): EndedAway | null {
+  return endedAway.get(person) ?? null;
+}
+
+/** Tells a desk opened since that a step pressed on one now gone has ended. */
+export function stepEndedAway(person: string, proposalId: string): void {
+  endedAway.set(person, { id: proposalId });
+  for (const listener of listeners) listener();
+}
+
+/** The proposal open on the desk on screen, whichever desk that is. */
+export function openOnDesk(): string | null {
+  return onDesk;
+}
+
+/** The desk on screen says which proposal it has open, and none as it goes. */
+export function showsOnDesk(proposalId: string | null): void {
+  onDesk = proposalId;
 }
 
 /** The words of a reply to the client not yet posted on this proposal. */
@@ -122,6 +224,29 @@ export function replyPosted(person: string, proposalId: string, posted: string):
   if (recallReply(person, proposalId) === posted) rememberReply(person, proposalId, "");
 }
 
+/** What is typed in one field of a proposal, kept until it is saved or let go of. */
+export interface TypedMemory {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly recall: () => string;
+  readonly remember: (words: string) => void;
+  /** Saved: forgets the words, unless others were typed there since. */
+  readonly saved: (words: string) => void;
+}
+
+export function typedMemory(field: TypedField, person: string, proposalId: string): TypedMemory {
+  const words = typedIn[field];
+  const at = key(person, proposalId);
+  const recall = (): string => words.get(at) ?? "";
+  const remember = (next: string): void => {
+    if (recall() === next) return;
+    if (next === "") words.delete(at);
+    else words.set(at, next);
+    guardUnload();
+    for (const listener of listeners) listener();
+  };
+  return { subscribe: subscribeKept, recall, remember, saved: (done) => { if (recall() === done) remember(""); } };
+}
+
 /** A contract's terms being written on this proposal and not yet saved, with
  *  the version they were started from, or null. */
 export function recallTerms(person: string, proposalId: string): WrittenTerms | null {
@@ -137,30 +262,38 @@ export function rememberTerms(person: string, proposalId: string, written: Writt
   guardUnload();
 }
 
-/** Tells a desk when kept copies or replies change; returns how to stop. */
+/** Tells a desk when kept copies, replies or links change; returns how to stop. */
 export function subscribeKept(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
 /** How many proposals hold words of the person's not yet saved, in a
- *  composer, kept to copy, or in a reply not yet posted. */
+ *  composer, kept to copy, in a reply not yet posted, or typed for an answer
+ *  or a new name. */
 export function proposalsWithWords(person: string): number {
   const prefix = key(person, "");
   const ids = new Set(Object.keys(recallKept(person)));
   for (const written of drafts.keys()) if (written.startsWith(prefix)) ids.add(written.slice(prefix.length));
-  for (const [written, words] of replies) if (written.startsWith(prefix) && words.trim() !== "") ids.add(written.slice(prefix.length));
+  for (const field of fields) {
+    for (const [written, words] of field) if (written.startsWith(prefix) && words.trim() !== "") ids.add(written.slice(prefix.length));
+  }
   for (const written of contractTerms.keys()) if (written.startsWith(prefix)) ids.add(written.slice(prefix.length));
   return ids.size;
 }
 
-/** Forgets the person's words, as they sign out having chosen to leave them. */
+/** Forgets the person's words, as they sign out having chosen to leave them,
+ *  and the links they made. */
 export function forgetWords(person: string): void {
   const prefix = key(person, "");
   for (const written of [...drafts.keys()]) if (written.startsWith(prefix)) drafts.delete(written);
-  for (const written of [...replies.keys()]) if (written.startsWith(prefix)) replies.delete(written);
+  for (const field of fields) {
+    for (const written of [...field.keys()]) if (written.startsWith(prefix)) field.delete(written);
+  }
   for (const written of [...contractTerms.keys()]) if (written.startsWith(prefix)) contractTerms.delete(written);
   kept.delete(person);
+  links.delete(person);
+  failures.delete(person);
   guardUnload();
   for (const listener of listeners) listener();
 }
@@ -169,9 +302,14 @@ export function forgetWords(person: string): void {
 export function forgetProposalMemory(): void {
   drafts.clear();
   kept.clear();
-  replies.clear();
+  for (const field of fields) field.clear();
   replySends.clear();
   contractTerms.clear();
+  links.clear();
+  steps.clear();
+  failures.clear();
+  endedAway.clear();
+  onDesk = null;
   guardUnload();
   for (const listener of listeners) listener();
 }

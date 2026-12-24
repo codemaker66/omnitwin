@@ -389,6 +389,17 @@ describe("saving the composer as a template", () => {
     expect(kept.said).toContain("Dinner is priced differently since it was added, so its quantity is not kept.");
   });
 
+  it("says that part hours are not kept, instead of leaving them out without a word", () => {
+    const listed = { pricingRuleId: BAR, ruleType: "per_hour", description: "Late bar" } as const;
+    const kept = templateFromDraft({ ...EMPTY_DRAFT, lines: [{ description: "Late bar", quantity: "3.5", pounds: "180", listed }] }, RULES, EVENT, GRAND_HALL, roomName);
+    expect(kept.lines).toEqual([priceList(BAR, "Late bar", "per_hour", null)]);
+    expect(kept.said).toContain("A template keeps whole hours, so Late bar's 3.5 are not kept: enter them each time.");
+    // Whole hours are kept, and nothing is said of them.
+    const whole = templateFromDraft({ ...EMPTY_DRAFT, lines: [{ description: "Late bar", quantity: "4", pounds: "180", listed }] }, RULES, EVENT, GRAND_HALL, roomName);
+    expect(whole.lines).toEqual([priceList(BAR, "Late bar", "per_hour", 4)]);
+    expect(whole.said.some((said) => said.includes("whole hours"))).toBe(false);
+  });
+
   it("lists a line repriced from a head to an hour by its name alone, keeping no hours", () => {
     const hourly = RULES.map((one) => (one.id === DINNER ? { ...one, type: "per_hour" as const, minGuests: null } : one));
     const listed = { pricingRuleId: DINNER, ruleType: "per_head", description: "Dinner" } as const;
@@ -673,6 +684,49 @@ describe("a rate for particular dates in place of the template's entry", () => {
     // On an ordinary date they are two charges.
     const ordinary = applyTemplate(both, [everyday, members, hogmanay, DINNER_RULE], { ...EVENT, eventDate: "2026-12-30" }, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(ordinary.draft.lines.map((line) => line.description)).toEqual(["Grand Hall — Evening", "Grand Hall — Evening, members"]);
+  });
+
+  describe("when two dated charges stand together in the everyday rate's place", () => {
+    const PIPER = "00000000-0000-4000-8000-0000000000b4";
+    const piper = rule({ ...hogmanay, id: PIPER, name: "Hogmanay piper", amount: "250.00" });
+    const E = priceList(EVENING, "Grand Hall — Evening", "flat_rate", 1);
+    const H = priceList(HOGMANAY, "Grand Hall — Evening, Hogmanay", "flat_rate", 1);
+    const lines = (applied: ReturnType<typeof applyTemplate>): readonly (readonly [string, string])[] =>
+      applied.draft.lines.map(({ description, pounds }) => [description, pounds] as const);
+    const BOTH = [["Grand Hall — Evening, Hogmanay", "4000"], ["Hogmanay piper", "250"]];
+
+    it("adds both, whichever the list holds first, and names both", () => {
+      const first = applyTemplate(hall, [everyday, hogmanay, piper, DINNER_RULE], NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+      expect(lines(first)).toEqual([...BOTH, ["Dinner", "65"]]);
+      expect(first.said).toEqual(["On 31 December 2026, “Grand Hall — Evening, Hogmanay” and “Hogmanay piper” take the place of Grand Hall — Evening."]);
+      // Three lines from the template's two: both of its lines were used.
+      expect(first.summary).toBe("Started from Grand Hall wedding: its 2 lines.");
+      const second = applyTemplate(hall, [piper, hogmanay, everyday, DINNER_RULE], NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+      expect(lines(second)).toEqual([...[...BOTH].reverse(), ["Dinner", "65"]]);
+      expect(second.said).toEqual(["On 31 December 2026, “Hogmanay piper” and “Grand Hall — Evening, Hogmanay” take the place of Grand Hall — Evening."]);
+    });
+
+    it("shows a dated rate that was entered twice as two lines, and names both, so that one can be taken off", () => {
+      const again = rule({ ...hogmanay, id: PIPER });
+      const applied = applyTemplate(hall, [everyday, hogmanay, again, DINNER_RULE], NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+      expect(lines(applied)).toEqual([["Grand Hall — Evening, Hogmanay", "4000"], ["Grand Hall — Evening, Hogmanay", "4000"], ["Dinner", "65"]]);
+      expect(applied.said).toEqual(["On 31 December 2026, “Grand Hall — Evening, Hogmanay” and “Grand Hall — Evening, Hogmanay” take the place of Grand Hall — Evening."]);
+    });
+
+    it("adds only the one the quote does not hold yet", () => {
+      const quoted: ComposerDraft = { ...EMPTY_DRAFT, lines: [{ description: "Hogmanay piper", quantity: "1", pounds: "250",
+        listed: { pricingRuleId: PIPER, ruleType: "flat_rate", description: "Hogmanay piper" } }] };
+      const applied = applyTemplate(hall, [everyday, hogmanay, piper, DINNER_RULE], NEW_YEARS_EVE, quoted, "add", nameOfRoom);
+      expect(lines(applied)).toEqual([["Hogmanay piper", "250"], ["Grand Hall — Evening, Hogmanay", "4000"], ["Dinner", "65"]]);
+      expect(applied.said).toContain("Already in the quote, so not added again: Hogmanay piper.");
+    });
+
+    it("adds each once when the template also holds one of them itself", () => {
+      for (const held of [[E, H], [H, E]]) {
+        const applied = applyTemplate(template({ message: "", lines: held }), [everyday, hogmanay, piper], NEW_YEARS_EVE, EMPTY_DRAFT, "replace", nameOfRoom);
+        expect(lines(applied)).toEqual(BOTH);
+      }
+    });
   });
 
   it("prices the everyday rate, and says nothing of the dated one, on an ordinary date", () => {

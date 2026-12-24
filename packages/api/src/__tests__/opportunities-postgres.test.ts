@@ -66,10 +66,12 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
   const fixtureSchema = `opportunities_${randomUUID().replaceAll("-", "")}`;
   const tables: PgTable[] = [
     schema.opportunities, schema.followUpTasks, schema.activities,
-    schema.opportunityStatusHistory, schema.proposals,
+    schema.opportunityStatusHistory, schema.proposals, schema.proposalVersions,
     schema.users, schema.contacts, schema.clientAccounts, schema.enquiries, schema.spaces, schema.quotes,
     // A deal timeline reads who won a lost deal (the competitor watch).
     schema.competitorVenues, schema.competitorLosses,
+    // A new deal is given its event as it is made.
+    schema.venues, schema.events, schema.eventPhases,
   ];
 
   beforeAll(async () => {
@@ -98,7 +100,8 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
   }, 120_000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, proposals, users, contacts, client_accounts, enquiries, spaces, quotes, competitor_venues, competitor_losses");
+    await pool.query("TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, proposals, proposal_versions, users, contacts, client_accounts, enquiries, spaces, quotes, competitor_venues, competitor_losses, venues, events, event_phases");
+    await pool.query("INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'The hall', 'the-hall', '1 Hall Street', 'Europe/London')", [VENUE]);
     for (let index = 1; index <= 4; index += 1) {
       await pool.query(
         `INSERT INTO opportunities (id, venue_id, title, stage, estimated_value_minor, currency, next_action, created_at, updated_at)
@@ -238,12 +241,18 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
       "INSERT INTO proposals (id, venue_id, opportunity_id, title, status, current_version) VALUES ($1, $2, $3, 'Henderson wedding', 'draft', 1)",
       [proposal, VENUE, opportunityId(1)],
     );
-    const quote = async (name: string, day: number, link: { deal?: string; proposal?: string }, status = "draft", venueId = VENUE, deleted = false): Promise<void> => {
-      await pool.query(
+    const quote = async (name: string, day: number, link: { deal?: string; proposal?: string }, status = "draft", venueId = VENUE, deleted = false): Promise<string> => {
+      const { rows: [made] } = await pool.query<{ id: string }>(
         `INSERT INTO quotes (venue_id, opportunity_id, proposal_id, name, status, currency, subtotal_minor, total_minor, created_at, updated_at, deleted_at)
-         VALUES ($1, $2, $3, $4, $5, 'GBP', $6, $6, $7, $7, $8)`,
+         VALUES ($1, $2, $3, $4, $5, 'GBP', $6, $6, $7, $7, $8) RETURNING id`,
         [venueId, link.deal ?? null, link.proposal ?? null, name, status, 1_000_000 + day, `2026-09-${String(day).padStart(2, "0")}T10:00:00.000Z`, deleted ? new Date() : null],
       );
+      if (made === undefined) throw new Error("no quote");
+      return made.id;
+    };
+    const carry = async (version: number, quoteId: string): Promise<void> => {
+      await pool.query("INSERT INTO proposal_versions (proposal_id, version, payload) VALUES ($1, $2, $3)",
+        [proposal, version, JSON.stringify({ quote: { quoteId } })]);
     };
     const latest = async (): Promise<{ name: string; totalMinor: number; currency: string; status: string } | null> => {
       const res = await server.inject({ method: "GET", url: `/opportunities/${opportunityId(1)}`, headers: headers() });
@@ -254,8 +263,14 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect(await latest()).toBeNull();
     await quote("First quote", 1, { deal: opportunityId(1) });
     expect(await latest()).toMatchObject({ name: "First quote", totalMinor: 1_000_001, currency: "GBP", status: "draft" });
-    // A later one made for the deal's proposal alone is the latest.
-    await quote("Revised quote", 5, { proposal });
+    // A later one made for the deal's proposal alone is the latest, once a
+    // version carries it: before that its save has not finished.
+    const revised = await quote("Revised quote", 5, { proposal });
+    expect(await latest()).toMatchObject({ name: "First quote" });
+    await carry(1, revised);
+    expect(await latest()).toMatchObject({ name: "Revised quote", totalMinor: 1_000_005 });
+    // One left by a later save that never finished, linked to both, is not.
+    await quote("Abandoned quote", 7, { deal: opportunityId(1), proposal });
     expect(await latest()).toMatchObject({ name: "Revised quote", totalMinor: 1_000_005 });
     // Replaced, declined, run out or deleted, another deal's, and another
     // venue's are all passed over, however new.
@@ -460,6 +475,115 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect((await deal()).rows).toEqual(before);
   });
 
+  // A next step holds 500 characters and a follow-up's title 200, so a long
+  // one used to end in a server error with neither the deal nor its follow-up.
+  it("makes a deal and its first follow-up from any next step the deal may hold, and the stage's own from a blank one", async () => {
+    const make = async (title: string, nextAction: string): Promise<{ next_action: string; title: string }> => {
+      const made = await server.inject({ method: "POST", url: "/opportunities", headers: headers(), payload: { venueId: VENUE, title, nextAction } });
+      expect(made.statusCode, made.body).toBe(201);
+      const kept = (await pool.query<{ next_action: string; title: string }>(
+        "SELECT o.next_action, f.title FROM opportunities o JOIN follow_up_tasks f ON f.opportunity_id = o.id WHERE o.title = $1", [title])).rows;
+      expect(kept).toHaveLength(1);
+      return kept[0] ?? { next_action: "", title: "" };
+    };
+    const long = "Ring Elaine about the ceilidh band ".repeat(20).slice(0, 499).trimEnd() + ".";
+    expect(long.length).toBeGreaterThan(480);
+    const deal = await make("A long next step", long);
+    expect(deal.next_action).toBe(long);
+    expect(deal.title.length).toBeLessThanOrEqual(200);
+    expect(deal.title.endsWith("…")).toBe(true);
+    expect(long.startsWith(deal.title.slice(0, -1))).toBe(true);
+
+    const own = nextActionForStage("new");
+    expect(await make("A blank next step", "   ")).toEqual({ next_action: own, title: own });
+    expect(await make("A short next step", "Ring Elaine on Monday")).toEqual({ next_action: "Ring Elaine on Monday", title: "Ring Elaine on Monday" });
+  });
+
+  // A page picks a new deal's id once for each form. A press nobody answered is
+  // pressed again, and must not leave two deals for one party.
+  describe("a new deal asked for again by its own id", () => {
+    const CHOSEN = "0a0a0a0a-1111-4111-8111-00000000000a";
+    interface Made { readonly data: { readonly opportunity: { readonly id: string; readonly title: string; readonly estimatedValueMinor: number }; readonly task: { readonly id: string } | null; readonly alreadyOpened: boolean } }
+    const open = (payload: Record<string, unknown> = {}, as = headers()) =>
+      server.inject({ method: "POST", url: "/opportunities", headers: as, payload: { id: CHOSEN, venueId: VENUE, title: "Winter dinner", estimatedValueMinor: 1_840_000, ...payload } });
+    async function rowsOf(): Promise<{ deals: number; tasks: number; history: number; events: number }> {
+      const { rows } = await pool.query<{ deals: number; tasks: number; history: number; events: number }>(
+        `SELECT (SELECT count(*)::int FROM opportunities WHERE title LIKE 'Winter dinner%') AS deals,
+                (SELECT count(*)::int FROM follow_up_tasks WHERE opportunity_id = $1) AS tasks,
+                (SELECT count(*)::int FROM opportunity_status_history WHERE opportunity_id = $1) AS history,
+                (SELECT count(*)::int FROM events) AS events`, [CHOSEN]);
+      const [row] = rows;
+      if (row === undefined) throw new Error("no counts");
+      return row;
+    }
+
+    it("answers with the deal the first press made, as a colleague has left it since, and makes nothing more", async () => {
+      const first = await open();
+      expect(first.statusCode, first.body).toBe(201);
+      expect(first.json<Made>().data).toMatchObject({ opportunity: { id: CHOSEN }, alreadyOpened: false });
+      const made = await rowsOf();
+      expect(made).toMatchObject({ deals: 1, tasks: 1, history: 1 });
+      await pool.query("UPDATE opportunities SET estimated_value_minor = 1900000 WHERE id = $1", [CHOSEN]);
+      await pool.query("INSERT INTO follow_up_tasks (opportunity_id, title, status, created_at) VALUES ($1, 'A colleague''s', 'open', now() + interval '1 hour')", [CHOSEN]);
+
+      const again = await open({ title: "Winter dinner, revised" });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.json<Made>().data).toMatchObject({
+        opportunity: { id: CHOSEN, title: "Winter dinner", estimatedValueMinor: 1_900_000 }, task: { id: first.json<Made>().data.task?.id }, alreadyOpened: true,
+      });
+      expect(await rowsOf()).toEqual({ ...made, tasks: 2 });
+    });
+
+    it("makes one deal of two presses that arrive at once, and answers both with it", async () => {
+      const colleague = await pool.connect();
+      let answers: Awaited<ReturnType<typeof open>>[];
+      try {
+        // Neither press can write a deal yet, so both look for the id and find none.
+        await colleague.query("BEGIN");
+        await colleague.query("LOCK TABLE opportunities IN SHARE MODE");
+        const both = [open(), open()];
+        await waitingForLock(2);
+        await colleague.query("COMMIT");
+        answers = await Promise.all(both);
+      } finally {
+        colleague.release();
+      }
+      expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 201]);
+      expect(answers.map((answer) => answer.json<Made>().data.opportunity.id)).toEqual([CHOSEN, CHOSEN]);
+      expect(await rowsOf()).toMatchObject({ deals: 1, tasks: 1, history: 1 });
+    });
+
+    it("tells nothing of another venue's deal, or of one since removed, and makes nothing", async () => {
+      const others = await open({ id: opportunityId(90) });
+      expect(others.statusCode).toBe(409);
+      expect(others.json<{ code: string }>().code).toBe("OPPORTUNITY_ID_TAKEN");
+      expect(others.body).not.toContain("Other venue");
+      await pool.query("UPDATE opportunities SET deleted_at = now() WHERE id = $1", [opportunityId(1)]);
+      expect((await open({ id: opportunityId(1) })).statusCode).toBe(409);
+      expect(await rowsOf()).toMatchObject({ deals: 0 });
+      expect((await open({}, headers("hallkeeper"))).statusCode).toBe(403);
+    });
+
+    it("still makes a deal of every press that names no id, as a page from before this sends them", async () => {
+      for (const presses of [1, 2]) {
+        const made = await open({ id: undefined });
+        expect(made.statusCode, made.body).toBe(201);
+        expect(await rowsOf()).toMatchObject({ deals: presses });
+      }
+      expect((await open({ id: "not-an-id" })).statusCode).toBe(400);
+    });
+  });
+
+  it("refuses a date the calendar does not have, new or changed, before the database meets it", async () => {
+    const made = await server.inject({ method: "POST", url: "/opportunities", headers: headers(),
+      payload: { venueId: VENUE, title: "A day that is not", preferredDate: "2027-02-30" } });
+    expect(made.statusCode, made.body).toBe(400);
+    expect((await pool.query("SELECT 1 FROM opportunities WHERE title = 'A day that is not'")).rowCount).toBe(0);
+    const changed = await change({ preferredDate: "2027-02-29" });
+    expect(changed.statusCode, changed.body).toBe(400);
+    expect((await change({ preferredDate: "2028-02-29" })).statusCode).toBe(200);
+  });
+
   it("rejects a role the commercial API does not serve", async () => {
     const res = await server.inject({ method: "GET", url: "/opportunities", headers: headers("planner", null) });
     expect(res.statusCode).toBe(403);
@@ -495,13 +619,13 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     return row;
   }
 
-  /** Waits until a request of this suite is waiting for a row lock. */
-  async function waitingForLock(): Promise<void> {
+  /** Waits until so many requests of this suite are waiting for a lock. */
+  async function waitingForLock(least = 1): Promise<void> {
     for (let attempt = 0; attempt < 200; attempt += 1) {
       const waiting = await pool.query<{ count: number }>(
         "SELECT count(*)::int AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema],
       );
-      if ((waiting.rows[0]?.count ?? 0) > 0) return;
+      if ((waiting.rows[0]?.count ?? 0) >= least) return;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     throw new Error("the change never waited for the deal's lock");
@@ -845,6 +969,15 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
       expect(await reasons()).toEqual([{ by: STAFF, note: closing.note, won: "lostTo" in closing ? WINNER.otherName : null }]);
       expect((await pool.query("SELECT * FROM opportunities WHERE id = $1", [opportunityId(1)])).rows).toEqual(first.rows);
     }
+  });
+
+  it("keeps the client's figure in the pounds it is asked for in, whatever the deal itself is kept in", async () => {
+    await readAs("proposal_sent");
+    await pool.query("UPDATE opportunities SET currency = 'EUR' WHERE id = $1", [opportunityId(1)]);
+    expect((await close({ stage: "lost", note: "Chose another venue", lostTo: FIGURE })).statusCode).toBe(200);
+    const { rows } = await pool.query<{ currency: string; client_figure_minor: number }>(
+      "SELECT currency, client_figure_minor FROM competitor_losses WHERE opportunity_id = $1", [opportunityId(1)]);
+    expect(rows).toEqual([{ currency: "GBP", client_figure_minor: 900_000 }]);
   });
 
   it("still writes what else a closing sent again changes", async () => {

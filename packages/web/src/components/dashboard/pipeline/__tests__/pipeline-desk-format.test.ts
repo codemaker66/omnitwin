@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StageMove } from "../../../../api/crm.js";
 import { summaryText } from "../../enquiries/enquiry-desk-format.js";
 import {
-  dealStageTone, dealStageWords, dealTimeline, dueKey, dueWords, groupByDue, pipelineSummary, stagePath, stageSteps,
+  dealStageTone, dealStageWords, dealTimeline, dueKey, dueWords, groupByDue, pipelineSummary, stagePath, stageSteps, typedBesideOpened,
 } from "../pipeline-desk-format.js";
 
 // 11:00 in Glasgow on Friday 2 October 2026 (British Summer Time).
@@ -49,6 +49,23 @@ describe("when the next step is due", () => {
       ["No date set", ["none"]],
       ["Won and lost", ["won"]],
     ]);
+  });
+});
+
+describe("what was typed beside a deal already opened", () => {
+  const typed = { title: "Winter dinner", estimatedValueMinor: 1_840_000, guestCount: 120, preferredDate: "2026-12-12" };
+  const opened = { ...typed, currency: "GBP" };
+
+  it("names each thing the deal does not hold, and nothing it does", () => {
+    expect(typedBesideOpened(typed, opened)).toEqual([]);
+    expect(typedBesideOpened(typed, { ...opened, title: "Winter ball" })).toEqual(["the name “Winter dinner”"]);
+    expect(typedBesideOpened(typed, { ...opened, preferredDate: null, guestCount: 80, estimatedValueMinor: 0 }))
+      .toEqual(["the event date Saturday 12 December 2026", "120 guests", "the value £18,400.00"]);
+    expect(typedBesideOpened({ ...typed, guestCount: 1 }, opened)).toEqual(["1 guest"]);
+  });
+
+  it("says so of a date or a number of guests taken out again", () => {
+    expect(typedBesideOpened({ ...typed, preferredDate: null, guestCount: null }, opened)).toEqual(["no event date", "no number of guests"]);
   });
 });
 

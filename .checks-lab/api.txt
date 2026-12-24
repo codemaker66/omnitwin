@@ -1,0 +1,5 @@
+src/__tests__/deal-next-action.test.ts
+src/__tests__/money.test.ts
+src/__tests__/price-calculator.test.ts
+src/__tests__/pricing-advice.test.ts
+src/__tests__/proposals-routes.test.ts

@@ -1,0 +1,2 @@
+src/__tests__/proposal-next-version-postgres.test.ts
+src/__tests__/quote-permissions-postgres.test.ts

@@ -1,0 +1,212 @@
+{
+ "a-comma-for-pence-is-thousands": {
+  "file": "packages/web/src/lib/money-input.ts",
+  "from": "/^(\\d+|[1-9]\\d{0,2}(?:,\\d{3})+)(?:\\.(\\d{1,2}))?$/",
+  "to": "/^(\\d+|[1-9]\\d{0,2}(?:,\\d{1,3})+)(?:\\.(\\d{1,2}))?$/"
+ },
+ "too-much-money-is-read": {
+  "file": "packages/web/src/lib/money-input.ts",
+  "from": "match === null || digits.length > MOST_POUND_DIGITS",
+  "to": "match === null"
+ },
+ "the-commas-rule-is-not-said": {
+  "file": "packages/web/src/lib/money-input.ts",
+  "from": "input.includes(\",\") ? `${own} ${COMMA_RULE}` : own",
+  "to": "own"
+ },
+ "a-figure-half-typed-is-wrong": {
+  "file": "packages/web/src/hooks/use-figure-fault.ts",
+  "from": "const standing = judged !== null && judged.text === text ? judged : null;",
+  "to": "const standing = judged ?? { text, needed: false };"
+ },
+ "an-empty-figure-is-never-wrong": {
+  "file": "packages/web/src/hooks/use-figure-fault.ts",
+  "from": "refuse: () => { setJudged({ text, needed: true }); }",
+  "to": "refuse: () => { setJudged({ text, needed: false }); }"
+ },
+ "each-press-is-another-deal": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "dealIdRef.current ??= newOperationId();",
+  "to": "dealIdRef.current = newOperationId();"
+ },
+ "no-answer-is-said-to-be-a-refusal": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const lost = saveMayHaveLanded(error);\n    const here",
+  "to": "const lost = false as boolean;\n    const here"
+ },
+ "the-press-before-is-forgotten": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "      unheardRef.current = true;\n",
+  "to": ""
+ },
+ "an-id-that-is-taken-is-sent-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (error instanceof ApiError && error.code === OPPORTUNITY_ID_TAKEN) dealIdRef.current = null;",
+  "to": ""
+ },
+ "what-was-typed-since-is-not-named": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const beside = alreadyOpened ? typedBesideOpened(typed, opportunity) : [];",
+  "to": "const beside: readonly string[] = [];"
+ },
+ "an-answer-closes-the-next-form": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (standingRef.current) onCreated(opportunity.id);",
+  "to": "if (standingRef.current || alreadyOpened || true) onCreated(opportunity.id);"
+ },
+ "a-failure-after-leaving-is-not-said": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "    else addToast(`${name}: ${away}`, \"error\", { stay: true, person });",
+  "to": ""
+ },
+ "escape-closes-a-form-that-is-saving": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (!saving) onCancel();",
+  "to": "onCancel();"
+ },
+ "the-list-is-read-for-the-next-person": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if ((useAuthStore.getState().user?.id ?? null) === person) onListChanged();",
+  "to": "onListChanged();"
+ },
+ "another-currency-is-called-pounds": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "const inPounds = deal.currency === SUPPORTED_CURRENCIES[0];",
+  "to": "const inPounds = true as boolean;"
+ },
+ "a-deals-refused-value-is-not-marked": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "aria-invalid={typed.fault !== null}",
+  "to": "aria-invalid={false}"
+ },
+ "the-lost-figure-is-not-marked": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "onBlur={theirs.leave}",
+  "to": ""
+ },
+ "a-rates-reason-is-only-at-the-foot": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "onBlur={price.leave}",
+  "to": ""
+ },
+ "the-reason-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "{saidAbove ? \"Put the price right, above, to save this.\" : problem.text}",
+  "to": "{problem.text}"
+ },
+ "another-venues-price-is-not-marked": {
+  "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+  "from": "onBlur={price.leave}",
+  "to": ""
+ },
+ "an-empty-quote-price-passes": {
+  "file": "packages/web/src/components/dashboard/proposals/QuotePrice.tsx",
+  "from": "met.value === value && parsePoundsToMinor(value) === null ? priceRefusal(value) : null",
+  "to": "null"
+ },
+ "a-later-line-is-blamed": {
+  "file": "packages/web/src/components/dashboard/proposals/QuotePrice.tsx",
+  "from": "}>({ refusal, value: null });",
+  "to": "}>({ refusal, value });"
+ },
+ "a-deposit-is-not-marked": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "if (amountMinor === null) figure.refuse();",
+  "to": ""
+ },
+ "the-first-version-is-not-checked": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "openVersion !== null && COMPOSABLE",
+  "to": "openVersion !== null && openVersion > 0 && COMPOSABLE"
+ },
+ "the-first-version-is-held-to-nothing": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const heldTo = lastCheck !== null && lastCheck.basedOn === basedOn",
+  "to": "const heldTo = from !== null && lastCheck !== null && lastCheck.basedOn === basedOn"
+ },
+ "begun-moves-on-while-writing": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "(begun === null || !differs)",
+  "to": "(begun === null || begun !== known)"
+ },
+ "begun-is-forgotten-on-leaving": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "useState<ProposalFacts | null>(resumed?.begun ?? null)",
+  "to": "useState<ProposalFacts | null>(null)"
+ },
+ "a-check-that-failed-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "if (check.status === \"failed\") return `${start} Whether the event's details have changed could not be checked.`;",
+  "to": ""
+ },
+ "a-template-adds-one-charge-of-two": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "return (standing ?? [savedRule]).flatMap(",
+  "to": "return (standing?.slice(0, 1) ?? [savedRule]).flatMap("
+ },
+ "the-older-rate-box-misreads-a-comma": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "const amountMinor = parsePoundsToMinor(ruleAmount);",
+  "to": "const amountMinor = parsePoundsToMinor(ruleAmount.replace(\",\", \"\"));"
+ },
+ "a-budget-is-not-marked": {
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "from": "      budget.refuse();\n",
+  "to": ""
+ },
+ "the-brief-says-nothing-of-a-budget": {
+  "file": "packages/web/src/components/event-architect/EventBriefReader.tsx",
+  "from": "onBlur={budget.leave}",
+  "to": ""
+ },
+ "the-estimate-rounds-its-own-way": {
+  "file": "packages/api/src/services/money.ts",
+  "from": "const settled = settledOnHalf(value);",
+  "to": "const settled = value;"
+ },
+ "advice-in-euros-is-taken-up-in-pounds": {
+  "file": "packages/api/src/services/pricing-advice.ts",
+  "from": "\n    && rule.currency === SUPPORTED_CURRENCIES[0]);",
+  "to": ");"
+ },
+ "the-same-press-makes-another-deal": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "const dealId = chosenId ?? randomUUID();",
+  "to": "const dealId = randomUUID();"
+ },
+ "a-second-press-is-a-failure": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "    if (await answerEarlier()) return reply;\n\n    type Created",
+  "to": "    type Created"
+ },
+ "two-presses-at-once-are-a-failure": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "if ((sqlStateOf(error) === \"23505\" || error instanceof EventHasOpenDeal) && await answerEarlier()) return reply;",
+  "to": ""
+ },
+ "another-venues-deal-is-shown": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "if (opportunity.venueId !== venueId || opportunity.deletedAt !== null) return \"taken\";",
+  "to": "if (opportunity.deletedAt !== null) return \"taken\";"
+ },
+ "a-removed-deal-is-opened-again": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "if (opportunity.venueId !== venueId || opportunity.deletedAt !== null) return \"taken\";",
+  "to": "if (opportunity.venueId !== venueId) return \"taken\";"
+ },
+ "a-quote-no-version-carries-is-the-latest": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "            ne(quotes.status, \"draft\"),\n",
+  "to": "            sql`true`,\n"
+ },
+ "a-lost-figure-is-kept-in-the-deals-currency": {
+  "file": "packages/api/src/services/competitor-watch-data.ts",
+  "from": "    currency: \"GBP\",\n    recordedBy: input.actorId,",
+  "to": "    currency: \"EUR\",\n    recordedBy: input.actorId,"
+ },
+ "a-first-version-has-no-check": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "if (latest === undefined && proposal.currentVersion > 0) {",
+  "to": "if (latest === undefined) {"
+ }
+}

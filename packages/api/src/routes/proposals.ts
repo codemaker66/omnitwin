@@ -6,7 +6,9 @@ import {
   CreateProposalCommentSchema,
   VenueReplyBodySchema,
   toEventPlanAudienceRole,
+  ProposalVersionContentSchema,
   ProposalVersionPayloadSchema,
+  findClaimInQuoteOrIncluded,
   QuoteSnapshotSchema,
   proposalVersionPayloadDigest,
   isProposalEditable,
@@ -56,7 +58,6 @@ import {
   canTransitionProposal,
   getAvailableProposalTransitions,
 } from "../state-machines/proposal.js";
-import { generateUniqueShortCode } from "../services/shortcode.js";
 import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
@@ -98,9 +99,9 @@ import type { JwtUser } from "../middleware/auth.js";
 // Status changes run through the proposal state machine with role policy;
 // every transition writes a proposal_status_history row.
 //
-// SAFE language: version payload content is validated by
-// ProposalVersionPayloadSchema, whose claim guard rejects unsupported
-// certainty wording before anything is persisted.
+// SAFE language: a version is written through ProposalVersionContentSchema,
+// whose claim guard rejects unsupported certainty wording, the quote's lines
+// and what is included with the rest, before anything is persisted.
 // ---------------------------------------------------------------------------
 
 const IdParam = z.object({ id: z.uuid() });
@@ -130,6 +131,14 @@ const TransitionBody = z.object({
    *  history then records the archive as made with the contract unsigned, in
    *  its own words, so no note of the caller's goes with it. */
   unsignedContractVersionId: z.uuid().optional(),
+  /** For an answer the team records for the client (given by phone or email):
+   *  the version the person saw the client's link show. The answer is refused
+   *  when another has been sent since, so an acceptance is never put on a
+   *  version nobody accepted, and when the proposal is no longer with the
+   *  client, so the answer they gave themselves is never replaced. */
+  version: z.number().int().positive().optional(),
+  /** Where the proposal stood on the screen the move was made from. */
+  expectedStatus: z.enum(PROPOSAL_STATES).optional(),
 }).refine((body) => body.unsignedContractVersionId === undefined || (body.status === "archived" && (body.note ?? null) === null), {
   message: "An unsigned contract version is named only to archive, and without a note.",
   path: ["unsignedContractVersionId"],
@@ -908,6 +917,12 @@ export async function proposalRoutes(
     if (!canManageCommercial(request.user, proposal.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
+    // A move made from a screen that showed it elsewhere is not made, even by
+    // an administrator, who may move it from any status: a withdrawal would
+    // take the acceptance a client has given since.
+    if (parsed.data.expectedStatus !== undefined && parsed.data.expectedStatus !== proposal.status) {
+      return reply.status(409).send(STATUS_CHANGED);
+    }
     if (!canTransitionProposal(proposal.status, parsed.data.status, request.user.role)) {
       return reply.status(422).send({
         error: `Cannot transition from '${proposal.status}' to '${parsed.data.status}' with role '${request.user.role}'`,
@@ -941,17 +956,6 @@ export async function proposalRoutes(
       updateData["sentAt"] = now;
     }
 
-    // First send mints the client share code (the share-link identity).
-    if (parsed.data.status === "sent" && proposal.shareCode === null) {
-      updateData["shareCode"] = await generateUniqueShortCode(async (candidate) => {
-        const [existing] = await db.select({ id: proposals.id })
-          .from(proposals)
-          .where(eq(proposals.shareCode, candidate))
-          .limit(1);
-        return existing !== undefined;
-      });
-    }
-
     const fromStatus = proposal.status;
     // The move and its history commit together, and only from the status read
     // above: a client's answer that landed since then stands.
@@ -961,6 +965,14 @@ export async function proposalRoutes(
       // second press that reads the first one's move (another tab, an answer
       // that was lost) is told it changed, and moves nothing again.
       if (held?.status !== fromStatus || held.status === parsed.data.status) return null;
+      // An answer recorded for the client names the version they were sent, and
+      // is taken only while the proposal is still with them: their own, given
+      // on the link since the page was read, stands, even against an
+      // administrator, who may make any other move.
+      if (parsed.data.version !== undefined && ANSWERED_STATUSES.includes(parsed.data.status)) {
+        if (held.status !== "sent") return null;
+        if (parsed.data.version !== sentVersionOf(held)) return "version" as const;
+      }
       // An accepted proposal leaves accepted (archived, or moved anywhere by
       // the admin's override) only with nothing due on it, read under the
       // hold the deposit and contract routes take before adding either.
@@ -1001,6 +1013,7 @@ export async function proposalRoutes(
       return withFacts ?? row;
     });
     if (updated === null) return reply.status(409).send(STATUS_CHANGED);
+    if (updated === "version") return reply.status(409).send(VERSION_CHANGED);
     if ("due" in updated) return reply.status(409).send(dueRefusal(updated.due));
 
     await moveDealFor(db, updated, parsed.data.status, request.user.id, request.log);
@@ -1227,15 +1240,6 @@ export async function proposalRoutes(
         // that too is a send.
         updateData["sentAt"] = now;
       }
-      if (proposal.shareCode === null) {
-        updateData["shareCode"] = await generateUniqueShortCode(async (candidate) => {
-          const [existing] = await tx.select({ id: proposals.id })
-            .from(proposals)
-            .where(eq(proposals.shareCode, candidate))
-            .limit(1);
-          return existing !== undefined;
-        });
-      }
 
       const [updated] = await tx.update(proposals)
         .set(updateData)
@@ -1297,7 +1301,7 @@ export async function proposalRoutes(
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
-    const parsed = ProposalVersionPayloadSchema.safeParse(request.body);
+    const parsed = ProposalVersionContentSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
@@ -1382,6 +1386,9 @@ export async function proposalRoutes(
       const storedQuote = sentQuoteId === null ? null : await storedQuoteSnapshot(tx, sentQuoteId, current);
       if (sentQuoteId !== null && storedQuote === null) return "QUOTE_MISMATCH" as const;
       const saved: ProposalVersionPayload = storedQuote === null ? payload : { ...payload, quote: storedQuote };
+      // The stored lines are what the client will read, so they are held to
+      // the same guard as the lines sent.
+      if (findClaimInQuoteOrIncluded(saved) !== null) return "QUOTE_CLAIM" as const;
       const sourceHash = proposalVersionPayloadDigest(saved);
 
       const [claimed] = await tx.update(proposals)
@@ -1430,6 +1437,9 @@ export async function proposalRoutes(
     }
     if (result === "VERSION_CHANGED") return reply.status(409).send(VERSION_CHANGED);
     if (result === "QUOTE_MISMATCH") return reply.status(422).send(QUOTE_MISMATCH);
+    if (result === "QUOTE_CLAIM") {
+      return reply.status(422).send({ error: "A line of the quote makes a claim the venue cannot support. Reword it and save again.", code: "UNSUPPORTED_CLAIM" });
+    }
     const { version } = result;
 
     if (version !== undefined) {
@@ -1485,7 +1495,7 @@ export async function proposalRoutes(
   // GET /proposals/:id/versions/next — what a version saved now would take
   // from the proposal that the latest does not show its client: the layout's
   // drawing and the event's facts (roadmap X1, the composer's check). Its
-  // `basis` holds a save to exactly what was checked.
+  // `basis` holds a save to exactly what was checked, the first one too.
   server.get("/:id/versions/next", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {
@@ -1506,21 +1516,21 @@ export async function proposalRoutes(
     const [latest] = proposal.currentVersion < 1 ? [] : await db.select().from(proposalVersions)
       .where(and(eq(proposalVersions.proposalId, proposal.id), eq(proposalVersions.version, proposal.currentVersion)))
       .limit(1);
-    if (latest === undefined) {
-      return reply.status(404).send({ error: "Proposal has no versions yet", code: "NOT_FOUND" });
+    if (latest === undefined && proposal.currentVersion > 0) {
+      return reply.status(404).send({ error: "The latest version is missing", code: "NOT_FOUND" });
     }
-    const saved = ProposalVersionPayloadSchema.safeParse(latest.payload);
-    if (!saved.success) {
+    const saved = latest === undefined ? null : ProposalVersionPayloadSchema.safeParse(latest.payload);
+    if (saved?.success === false) {
       return reply.status(422).send({ error: "The latest version cannot be read", code: "VERSION_UNREADABLE" });
     }
 
     const taken = await takenAtSave(db, proposal);
     // Against the drawing the client's page shows for the latest version.
-    const shows = canRenderPersistedLayout(latest.coordinateSpace) ? (saved.data.layoutSnapshot ?? null) : null;
+    const shows = latest !== undefined && canRenderPersistedLayout(latest.coordinateSpace) ? (saved?.data.layoutSnapshot ?? null) : null;
     const next: ProposalNextVersion = {
       basedOn: proposal.currentVersion,
       layout: layoutChange(shows, taken.layoutSnapshot),
-      facts: { saved: saved.data.facts ?? null, now: taken.facts },
+      facts: { saved: saved?.data.facts ?? null, now: taken.facts },
       basis: nextVersionBasis(proposal.currentVersion, proposal, taken),
     };
     return { data: next };

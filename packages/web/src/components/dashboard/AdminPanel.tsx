@@ -19,7 +19,9 @@ import {
 } from "./registry-lost-answer.js";
 import { clockFace, describeWindow, readWindowDraft, ruleSaveError, WINDOW_COPY } from "./pricing-rule-window.js";
 import "./AdminPanel.css";
+import { useFigureFault } from "../../hooks/use-figure-fault.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
+import { parsePoundsToMinor, poundsRefusal } from "../../lib/money-input.js";
 
 const MIN_POLYGON_POINTS = 3;
 
@@ -194,6 +196,10 @@ function FormModal({ title, description, onClose, dirty = false, children, foote
   );
 }
 
+function ruleAmountRefusal(typed: string): string {
+  return poundsRefusal(typed, "Enter the amount in pounds, like 500 or 2,800.50.");
+}
+
 interface TextFieldProps {
   readonly label: string;
   readonly value: string;
@@ -201,6 +207,8 @@ interface TextFieldProps {
   /** Whether the clock or number is only partly typed (the browser's
    *  `badInput`): its value reads as empty while it is. Told on every change
    *  and on blur, since an empty value that stays empty raises no change. */
+  readonly onLeave?: () => void;
+  readonly inputMode?: "decimal";
   readonly onPartial?: (partial: boolean) => void;
   readonly placeholder?: string;
   readonly type?: "text" | "number" | "time";
@@ -215,6 +223,8 @@ function TextField({
   label,
   value,
   onChange,
+  onLeave,
+  inputMode,
   onPartial,
   placeholder,
   type = "text",
@@ -229,6 +239,7 @@ function TextField({
       <span>{label}</span>
       <input
         type={type}
+        inputMode={inputMode}
         value={value}
         placeholder={placeholder}
         step={step}
@@ -242,6 +253,7 @@ function TextField({
         }}
         onBlur={(event) => {
           onPartial?.(event.target.validity.badInput);
+          onLeave?.();
         }}
       />
     </label>
@@ -401,6 +413,8 @@ export function AdminPanel(): ReactElement {
   const ruleWindowNote = ruleFromPartial || ruleUntilPartial
     ? WINDOW_COPY.clockNeeded
     : ruleWindow.kind === "half" || ruleWindow.kind === "invalid" ? ruleWindow.message : null;
+  // Read as text: a number field drops a comma as it is typed, and "42,50" became £4,250.
+  const ruleFigure = useFigureFault(ruleAmount, parsePoundsToMinor, ruleAmountRefusal);
   const ruleFormFields: RuleFormFields = { name: ruleName, type: ruleType, amount: ruleAmount, spaceId: ruleSpaceId, from: ruleFrom, until: ruleUntil };
   const ruleFormDirty = (Object.keys(ruleFormFields) as (keyof RuleFormFields)[]).some((key) => ruleFormFields[key] !== ruleFormOpened[key]);
   const saveRuleDisabled = savingRule || ruleName.trim() === "" || ruleAmount.trim() === "" || ruleWindowNote !== null
@@ -845,9 +859,10 @@ export function AdminPanel(): ReactElement {
 
   const handleSaveRule = async (): Promise<void> => {
     if (selectedVenue === null || ruleForm === null || saveRuleDisabled) return;
-    const amount = Number.parseFloat(ruleAmount);
-    if (!Number.isFinite(amount) || amount < 0) {
-      addToast("Amount must be a non-negative number", "error");
+    const amountMinor = parsePoundsToMinor(ruleAmount);
+    // An amount that is held is never sent, so it need not be read.
+    if (amountMinor === null && ruleAmountNote === null) {
+      ruleFigure.refuse();
       return;
     }
     // Both times or neither, as the API insists; the button is held while
@@ -856,7 +871,7 @@ export function AdminPanel(): ReactElement {
     const body = {
       name: ruleName.trim(),
       type: ruleType,
-      amount,
+      amount: (amountMinor ?? 0) / 100,
       spaceId: ruleSpaceId !== "" ? ruleSpaceId : null,
       appliesFrom: ruleWindow.appliesFrom,
       appliesUntil: ruleWindow.appliesUntil,
@@ -1340,13 +1355,16 @@ export function AdminPanel(): ReactElement {
               label={`Amount (${ruleCurrency})`}
               value={ruleAmount}
               onChange={setRuleAmount}
-              type="number"
-              step="0.01"
-              min="0"
+              onLeave={ruleFigure.leave}
+              inputMode="decimal"
               placeholder="500"
-              describedBy={ruleAmountNote === null ? undefined : "pricing-rule-amount-note"}
+              invalid={ruleAmountNote === null && ruleFigure.fault !== null}
+              describedBy={ruleAmountNote !== null ? "pricing-rule-amount-note" : ruleFigure.fault === null ? undefined : ruleFigure.faultId}
               disabled={savingRule || ruleAmountNote !== null}
             />
+            {ruleAmountNote === null && ruleFigure.fault !== null ? (
+              <p id={ruleFigure.faultId} className="admin-panel-field-note admin-panel-field-note--hold" role="alert">{ruleFigure.fault}</p>
+            ) : null}
             {ruleAmountNote !== null ? (
               <p id="pricing-rule-amount-note" className="admin-panel-field-note admin-panel-field-note--hold">{ruleAmountNote}</p>
             ) : null}

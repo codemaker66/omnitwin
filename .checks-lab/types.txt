@@ -1,0 +1,5 @@
+src/__tests__/commercial-spine.test.ts
+src/__tests__/pricing-desk.test.ts
+src/__tests__/proposal.test.ts
+src/__tests__/revenue-analytics.test.ts
+src/__tests__/whole-minor.test.ts

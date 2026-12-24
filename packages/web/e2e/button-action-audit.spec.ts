@@ -2948,6 +2948,16 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByTestId("send-button").click();
     await expect.poll(() => mock.proposalShareRequests).toContain(PROPOSAL_ID);
     await expect(page.getByTestId("share-link")).toHaveText(new RegExp(`/proposal-share/${SHARE_TOKEN}$`, "u"));
+
+    // It comes back once and is kept nowhere: it is still there to copy after
+    // the desk was left for another and opened again.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Pipeline", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Proposals", exact: true }).click();
+    await page.getByTestId(`proposal-row-${PROPOSAL_ID}`).click();
+    await expect(page.getByTestId("share-link")).toHaveText(new RegExp(`/proposal-share/${SHARE_TOKEN}$`, "u"));
   });
 
   test("proposal drawer history and conversation failures are retryable", async ({ page }) => {

@@ -101,6 +101,22 @@ export function dueKey(deal: Pick<Opportunity, "stage" | "nextActionDueAt">, now
 
 /** "Due today", "Due yesterday", "Overdue by 3 days", "Due tomorrow",
  *  "Due Thursday", "Due 14 Oct", "No date set", or when a closed deal closed. */
+/** What a person typed into a new deal's form that the deal, opened by an earlier press of it, does not hold. */
+export function typedBesideOpened(
+  typed: { readonly title: string; readonly estimatedValueMinor: number; readonly guestCount: number | null; readonly preferredDate: string | null },
+  opened: Pick<Opportunity, "title" | "estimatedValueMinor" | "guestCount" | "preferredDate" | "currency">,
+): readonly string[] {
+  return [
+    typed.title === opened.title ? null : `the name “${typed.title}”`,
+    typed.preferredDate === opened.preferredDate ? null
+      : typed.preferredDate === null ? "no event date" : `the event date ${eventDateLong(typed.preferredDate) ?? typed.preferredDate}`,
+    typed.guestCount === opened.guestCount ? null
+      : typed.guestCount === null ? "no number of guests" : `${typed.guestCount.toLocaleString("en-GB")} ${typed.guestCount === 1 ? "guest" : "guests"}`,
+    typed.estimatedValueMinor === opened.estimatedValueMinor ? null
+      : `the value ${formatMinorAsCurrency(typed.estimatedValueMinor, opened.currency)}`,
+  ].filter((words) => words !== null);
+}
+
 export function dueWords(deal: Pick<Opportunity, "stage" | "nextActionDueAt" | "closedAt" | "updatedAt">, nowMs: number): string {
   if (deal.stage === "won" || deal.stage === "lost") {
     const age = relativeAge(deal.closedAt ?? deal.updatedAt, nowMs);
