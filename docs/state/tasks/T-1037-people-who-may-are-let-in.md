@@ -20,8 +20,8 @@
 ## What changes
 
 - **Anybody who works the venue's floor settles a change for all of it**: hallkeepers, staff, managers and admins, on both
-  boards. The acknowledgement keeps the role of whoever gave it. A Venviewer administrator with no role on that floor is
-  recorded as an administrator. Sales, clients, caterers and another venue's floor are refused, as before.
+  boards. The acknowledgement keeps the role of whoever gave it. A Venviewer administrator with no role on any venue's
+  floor is recorded as an administrator. Sales, clients, caterers and another venue's floor are refused, as before.
 - **A sign-out is finished at the provider before the page forgets the person** (`signOutHere` in `leave-device.ts`, used by
   all four ways out). Only the provider's request is made, and not its script's own sign-out: that one lets go of the person
   before it asks, and the page then stood at "Checking access…" with nothing said. When the request is refused, has had no
