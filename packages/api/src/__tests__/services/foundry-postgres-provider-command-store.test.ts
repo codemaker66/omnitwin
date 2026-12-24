@@ -2,7 +2,6 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
 import {
-  FOUNDRY_CLAIMED_PROVIDER_COMMAND_V0,
   FOUNDRY_PROVIDER_CHECKPOINT_EVIDENCE_V0,
   computeFoundryProviderAdapterOutcomeSha256,
   computeFoundryProviderCheckpointEvidenceSha256,
@@ -15,10 +14,8 @@ import {
   type FoundryProviderCommandOutcomePayloadV0,
 } from "../../services/foundry-provider-command-executor.js";
 import {
-  FOUNDRY_PROVIDER_REQUEST_AUTHORIZATION_V0,
   FoundryProviderRequestAuthorizationV0Schema,
   deriveFoundryProviderClientRequestId,
-  deriveFoundryProviderIdempotencyKey,
 } from "../../services/foundry-provider-request-authorization.js";
 import {
   FoundryPostgresProviderCommandStoreError,
@@ -31,11 +28,20 @@ import {
   type FoundryPostgresProviderCommandRow,
   type FoundryPostgresProviderCommandTransaction,
 } from "../../services/foundry-postgres-provider-command-store.js";
+import {
+  ADAPTER_CONFIGURATION_SHA256,
+  CLAIMED_AT,
+  CLAIM_EXPIRES_AT,
+  COMMAND_ID,
+  DIGEST_A,
+  DIGEST_B,
+  DIGEST_C,
+  DIGEST_D,
+  DIGEST_E,
+  PROFILE_SHA256,
+  command,
+} from "../support/foundry-provider-command.js";
 
-const COMMAND_ID = "00000000-0000-4000-8000-000000000001";
-const EXECUTION_ID = "00000000-0000-4000-8000-000000000002";
-const ATTEMPT_ID = "00000000-0000-4000-8000-000000000003";
-const CLAIM_TOKEN = "00000000-0000-4000-8000-000000000004";
 const RECONCILE_COMMAND_ID = "00000000-0000-4000-8000-000000000005";
 const POLL_COMMAND_ID = "00000000-0000-4000-8000-000000000006";
 const CHECKPOINT_COMMAND_ID = "00000000-0000-4000-8000-000000000007";
@@ -46,21 +52,7 @@ const INVOCATION_EVENT_ID = "00000000-0000-4000-8000-000000000011";
 const CLASSIFICATION_ID = "00000000-0000-4000-8000-000000000012";
 const COMPLETION_EVENT_ID = "00000000-0000-4000-8000-000000000013";
 const PROVIDER_REF = "runpod:pod-001";
-const DIGEST_A = `sha256:${"a".repeat(64)}`;
-const DIGEST_B = `sha256:${"b".repeat(64)}`;
-const DIGEST_C = `sha256:${"c".repeat(64)}`;
-const DIGEST_D = `sha256:${"d".repeat(64)}`;
-const DIGEST_E = `sha256:${"e".repeat(64)}`;
-const PROFILE_SHA256 = `sha256:${"1".repeat(64)}`;
-const ADAPTER_CONFIGURATION_SHA256 = `sha256:${"2".repeat(64)}`;
-const WORKER_IMAGE = `registry.example/worker@sha256:${"3".repeat(64)}`;
-const CLAIMED_AT = new Date("2026-07-13T10:00:00.000Z");
-const CLAIM_EXPIRES_AT = new Date("2026-07-13T10:01:00.000Z");
 const WORKER_OBSERVED_AT = "2026-07-13T10:00:30.000Z";
-const IDEMPOTENCY_KEY = deriveFoundryProviderIdempotencyKey(
-  DIGEST_A,
-  ATTEMPT_ID,
-);
 const ELIGIBLE_BINDINGS = [{
   providerKind: "runpod" as const,
   providerAdapterId: "runpod-v1",
@@ -152,187 +144,6 @@ function scriptedHarness(...steps: readonly QueryStep[]): ScriptedHarness {
         }
       },
     },
-  };
-}
-
-function providerRequest() {
-  return FoundryProviderRequestAuthorizationV0Schema.parse({
-    schemaVersion: FOUNDRY_PROVIDER_REQUEST_AUTHORIZATION_V0,
-    authority: "none",
-    commandKind: "provider_submit",
-    commandId: COMMAND_ID,
-    commandSequence: 1,
-    preparedAt: "2026-07-13T09:59:00.000Z",
-    execution: {
-      executionId: EXECUTION_ID,
-      attemptId: ATTEMPT_ID,
-      attemptOrdinal: 1,
-      fencingToken: "7",
-      executionSubjectSha256: DIGEST_A,
-      subjectId: "subject-001",
-      projectId: "project-001",
-      jobId: "job-001",
-    },
-    requestIdentity: {
-      providerIdempotencyKey: IDEMPOTENCY_KEY,
-      clientRequestId: deriveFoundryProviderClientRequestId(
-        "provider_submit",
-        COMMAND_ID,
-      ),
-      resourceMarker: {
-        executionSubjectSha256: DIGEST_A,
-        providerIdempotencyKey: IDEMPOTENCY_KEY,
-      },
-    },
-    evidence: {
-      jobSpecSha256: DIGEST_E,
-      reviewedIngestManifestSha256: DIGEST_E,
-      intakeAdmissionResultSha256: DIGEST_E,
-      intakeStagingIndexSha256: DIGEST_E,
-      executionEnvelopeSha256: DIGEST_B,
-      executionPolicySha256: DIGEST_E,
-      providerPlanSha256: DIGEST_E,
-      providerDeploymentSha256: DIGEST_D,
-      workerProfileSha256s: [DIGEST_E],
-      executionConfirmationSha256: DIGEST_E,
-      computeApprovalSha256: DIGEST_E,
-    },
-    provider: {
-      providerKind: "runpod",
-      providerAdapterId: "runpod-v1",
-      providerAdapterVersion: "1.2.3",
-      providerAdapterArtifactSha256: DIGEST_C,
-      providerAdapterConfigurationSha256: ADAPTER_CONFIGURATION_SHA256,
-      providerDeploymentId: "runpod-deployment-001",
-      providerDeploymentSha256: DIGEST_D,
-      accountProjectAlias: "omnitwin-production",
-      region: "eu",
-      dataResidency: "eu",
-      providerRequestProfileId: "runpod-request-profile-001",
-      providerRequestProfileVersion: "1.0.0",
-      providerRequestProfileSha256: PROFILE_SHA256,
-      target: {
-        targetKind: "remote_worker_pool",
-        poolId: "runpod-pool-eu-secure",
-      },
-    },
-    rights: {
-      rightsApprovalSha256: DIGEST_E,
-      rightsPolicyEvidenceSha256: DIGEST_E,
-      rightsPolicyDefinitionSha256: DIGEST_E,
-      policyVersion: "rights-v1",
-      policyGeneration: 1,
-      decision: "allowed",
-      stagePurposes: [{
-        stageId: "geometry",
-        purposes: ["commercial_internal_use"],
-      }],
-    },
-    storage: {
-      sourceMountMode: "read_only",
-      objectStorageProfile: "object-store-readonly-001",
-      outputPrefix: "foundry/project-001/job-001",
-    },
-    runtime: {
-      maximumApiCallSeconds: 30,
-      maximumWallClockSeconds: 3_600,
-      workerSelfDeadlineSeconds: 3_300,
-      providerMaximumExecutionTtlSeconds: 3_600,
-      dispatchDeadline: "2026-07-13T11:00:00.000Z",
-      observationIntervalSeconds: 15,
-      checkpointIntervalSeconds: 300,
-      cancelGracePeriodSeconds: 30,
-      terminationGracePeriodSeconds: 60,
-      terminationConfirmationTimeoutSeconds: 120,
-      budgetPolicy: {
-        currency: "USD",
-        costWarningMicroUsd: "1000000",
-        costHardStopMicroUsd: "2000000",
-        terminationReserveMicroUsd: "100000",
-        absoluteCostCapMicroUsd: "2500000",
-        costObservationMaximumAgeSeconds: 60,
-      },
-      checkpointContract: null,
-    },
-    stages: [{
-      stageId: "geometry",
-      stageKind: "geometry",
-      dependsOn: [],
-      workerProfileId: "geometry-worker",
-      workerProfileVersion: "1.0.0",
-      workerProfileSha256: DIGEST_E,
-      operationClass: "deterministic_transformation",
-      containerImage: WORKER_IMAGE,
-      command: ["omnitwin-worker", "geometry"],
-      networkAccess: "object_storage_only",
-      inputAssetIds: ["asset-001"],
-      outputNames: ["mesh"],
-      rightsPurposes: ["commercial_internal_use"],
-      checkpoint: "periodic",
-      resumable: true,
-      capacityClass: "gpu-l40s",
-      requestedResources: {
-        cpuCores: 4,
-        ramGiB: 16,
-        gpuCount: 1,
-        minimumGpuVramGiB: 12,
-        scratchGiB: 80,
-      },
-      authorizedCapacity: {
-        cpuCores: 8,
-        ramGiB: 32,
-        gpuCount: 1,
-        perGpuVramGiB: 24,
-        scratchGiB: 100,
-      },
-      estimatedCostMicroUsd: "500000",
-      maximumRuntimeSeconds: 1_800,
-    }],
-    action: { kind: "provider_submit", providerCommandRef: null },
-  });
-}
-
-function command(): FoundryClaimedProviderCommandV0 {
-  const request = providerRequest();
-  const payload = {
-    commandKind: "provider_submit" as const,
-    executionSubjectSha256: DIGEST_A,
-    providerRequest: request,
-    providerRequestSha256: computeFoundryProviderRequestSha256(request),
-    providerIdempotencyKey: IDEMPOTENCY_KEY,
-    stageIds: ["geometry"],
-    maximumApiCallSeconds: 30,
-    providerCommandRef: null,
-    submitLineage: null,
-    stopIntentId: null,
-  };
-  return {
-    schemaVersion: FOUNDRY_CLAIMED_PROVIDER_COMMAND_V0,
-    commandKind: "provider_submit",
-    commandId: COMMAND_ID,
-    executionId: EXECUTION_ID,
-    attemptId: ATTEMPT_ID,
-    projectId: "project-001",
-    jobId: "job-001",
-    executionEnvelopeSha256: DIGEST_B,
-    providerKind: "runpod",
-    providerAdapterId: "runpod-v1",
-    providerAdapterVersion: "1.2.3",
-    providerAdapterArtifactSha256: DIGEST_C,
-    providerAdapterConfigurationSha256: ADAPTER_CONFIGURATION_SHA256,
-    providerDeploymentSha256: DIGEST_D,
-    providerRequestProfileId: "runpod-request-profile-001",
-    providerRequestProfileVersion: "1.0.0",
-    providerRequestProfileSha256: PROFILE_SHA256,
-    attemptOrdinal: 1,
-    fencingToken: "7",
-    commandSequence: 1,
-    claimedBy: "executor-001",
-    claimToken: CLAIM_TOKEN,
-    claimedAt: CLAIMED_AT.toISOString(),
-    claimExpiresAt: CLAIM_EXPIRES_AT.toISOString(),
-    payload,
-    payloadSha256: computeFoundryProviderCommandPayloadSha256(payload),
   };
 }
 

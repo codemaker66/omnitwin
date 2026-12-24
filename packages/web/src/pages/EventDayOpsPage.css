@@ -117,7 +117,8 @@
   padding: 8px 0 18px;
 }
 
-.event-day-kicker {
+/* Named under the hero: its own rule for a line of text (below) would win otherwise. */
+.event-day-hero .event-day-kicker {
   margin: 0 0 8px;
   color: var(--hk-forest);
   font-size: 0.75rem;

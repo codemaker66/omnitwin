@@ -109,8 +109,8 @@ async function askEveryRoom(page: Page): Promise<void> {
 /** 13:00 with two requests nobody has, the longer-waiting for the Chamber
  *  dinner and one for the South Gallery and no booking; and that gallery being
  *  set up this evening for another day's event. */
-async function askWithNoBooking(page: Page): Promise<void> {
-  const [, , , GALLERY] = ROOMS;
+async function askWithNoBooking(page: Page, alsoForDrinks = false): Promise<void> {
+  const [, SALOON, , GALLERY] = ROOMS;
   const day = CalendarResponseSchema.parse({
     ...DAY,
     entries: [
@@ -132,6 +132,7 @@ async function askWithNoBooking(page: Page): Promise<void> {
   await page.route(`${API}/venues/${VENUE}/requests?**`, (route) => {
     void route.fulfill({ json: { data: [
       asked(1, "50000000-0000-4000-8000-000000000002", ROOMS[0], "tables", 2, at("12:40")), asked(2, null, GALLERY, "chairs", 10, at("12:57")),
+      ...(alsoForDrinks ? [asked(3, "50000000-0000-4000-8000-000000000003", SALOON, "chairs", 4, at("12:58"))] : []),
     ] } });
   });
 }
@@ -500,6 +501,21 @@ test.describe("Day Board", () => {
     const filled = await slot.locator(".dayboard-slot-progress-bar > span").evaluate((bar) => bar.getBoundingClientRect().width / (bar.parentElement?.getBoundingClientRect().width ?? 1));
     expect(filled).toBeCloseTo(12 / 43, 1);
     expect(await unreadableText(page, ".dayboard", "a linked sheet on a phone")).toEqual([]);
+
+    // Opened from its request, a booking stands far below the list. Closed, the
+    // request's line has the keyboard again and is in sight, under nothing.
+    await askWithNoBooking(page, true);
+    await page.reload();
+    const line = page.getByRole("complementary", { name: "Unclaimed requests" }).getByRole("button", { name: /^Chairs × 4/u });
+    await line.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Saloon: Drinks reception" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(line).toBeFocused();
+    await expect.poll(() => line.evaluate((shown) => {
+      const box = shown.getBoundingClientRect();
+      return [box.top + 2, box.bottom - 2].map((y) => shown.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+    }), { message: "the line is in the window, with neither the staff header nor the next action over it" }).toEqual([true, true]);
   });
 
   test("marks a Diary move on its slot, says what changed in the panel, and hands the keyboard on once Got it lands", async ({ page }) => {

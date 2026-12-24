@@ -1,3 +1,4 @@
+import type { ProposalFacts } from "@omnitwin/types";
 import { holdPage } from "../../../lib/page-leave.js";
 import type { ProposalFailure, ProposalPending } from "./ProposalPanel.js";
 import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
@@ -23,6 +24,9 @@ export interface WrittenDraft {
   readonly composer: number;
   readonly start: number;
   readonly draft: ComposerDraft;
+  /** The event as it stood when a first version was begun, which no saved
+   *  version remembers; none once there is one. */
+  readonly begun?: ProposalFacts | null;
 }
 
 export type KeptCopies = Readonly<Record<string, readonly KeptVersion[]>>;

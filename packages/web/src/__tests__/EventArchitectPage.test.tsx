@@ -271,6 +271,28 @@ describe("EventArchitectPage", () => {
     expect(mockListVenues).not.toHaveBeenCalled();
   });
 
+  it("reads a budget of 12,500, and marks 12,50 beside the field with the brief still on the page", async () => {
+    mockCreateEventArchitectRun.mockResolvedValue(persistedRun());
+    renderPage();
+    await completeRequiredBrief();
+    const budget = screen.getByLabelText<HTMLInputElement>(/Budget in GBP/i);
+    fireEvent.change(budget, { target: { value: "12,50" } });
+    const form = screen.getByRole("button", { name: "Generate three options" }).closest("form");
+    if (form === null) throw new Error("Event Architect form missing");
+    fireEvent.submit(form);
+    expect(budget.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(budget.getAttribute("aria-describedby") ?? "")?.textContent)
+      .toBe("Enter the budget in pounds, like 12,500 or 12,500.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    expect(document.activeElement).toBe(budget);
+    expect(mockCreateEventArchitectRun).not.toHaveBeenCalled();
+
+    fireEvent.change(budget, { target: { value: "12,500" } });
+    expect(form.checkValidity()).toBe(true);
+    fireEvent.submit(form);
+    await waitFor(() => { expect(mockCreateEventArchitectRun).toHaveBeenCalledTimes(1); });
+    expect(CreateEventArchitectRunInputSchema.parse(mockCreateEventArchitectRun.mock.calls[0]?.[0]).brief.budgetLimitMinor).toBe(1_250_000);
+  });
+
   it("submits the exact browser envelope and compares three SVG snapshot plans", async () => {
     const fixture = persistedRun();
     mockCreateEventArchitectRun.mockResolvedValue(fixture);
@@ -624,6 +646,15 @@ describe("Describe the event", () => {
     const held = within(read.getByTestId("brief-unsupported"));
     expect(held.getByText("a top table")).toBeTruthy();
     expect(held.getByText("a dance floor")).toBeTruthy();
+
+    // A budget it cannot read is marked where it is typed.
+    const budget = read.getByLabelText(/^Budget in GBP/u);
+    fireEvent.change(budget, { target: { value: "42,50" } });
+    fireEvent.blur(budget);
+    expect(budget.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(budget.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Enter the budget in pounds, like 12,500/u);
+    fireEvent.change(budget, { target: { value: "" } });
+    expect(budget.getAttribute("aria-invalid")).toBe("false");
 
     // Every value is the planner's to change; a changed value is theirs.
     fireEvent.change(read.getByLabelText(/^Guests/u), { target: { value: "150" } });

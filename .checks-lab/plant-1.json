@@ -1,0 +1,136 @@
+[
+ {
+  "name": "no reading after an unread answer",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "setNotice(err.message, task.id);\n          readBoardAnew();\n",
+  "new": "setNotice(err.message, task.id);\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "any 404 is a task gone",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "err.status === 404 && err.code === \"NOT_FOUND\"",
+  "new": "err.status === 404",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "says what stands and what to do when"
+  ]
+ },
+ {
+  "name": "the unchecked room is called verified",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "old": ": result.status === \"error\" ? \"The room could not be checked. Retry context in Keep in view above to see its drawing.\" : \"No supplied",
+  "new": ": \"No supplied",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx"
+  ]
+ },
+ {
+  "name": "furniture is spoken of under the drawing",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "old": "<span>{reference ? \"\" : highlightedRowKey",
+  "new": "<span>{highlightedRowKey",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx"
+  ]
+ },
+ {
+  "name": "no reading ends an unread press",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "if (made.unreadAt !== undefined && seq > made.unreadAt) made.unreadAt = undefined;",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a press sent again stays past",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "    press.past = false;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a second rate for the same dates says nothing of the everyday one, as before",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "const takesPlaceOf = standingRates(valid.filter((rate) => setAside.has(rate)))",
+  "new": "const takesPlaceOf = standingRates(valid)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "a rate nobody would be charged is named",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "const takesPlaceOf = standingRates(valid.filter((rate) => setAside.has(rate)))",
+  "new": "const takesPlaceOf = valid.filter((rate) => setAside.has(rate))",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "a rate without bands is said to charge by them",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": "\"This rate is set to charge by guest bands.\"",
+  "new": "\"This rate charges by its guest bands.\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx"
+  ]
+ }
+]

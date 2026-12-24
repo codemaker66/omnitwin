@@ -1,0 +1,148 @@
+[
+ {
+  "name": "each new question sets the one before it aside, as before",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "void readAgain(); }, REQUESTS_RETRY_MS",
+  "new": "void refresh(); }, REQUESTS_RETRY_MS",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "a Refresh that fails over a current list is not said",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "if (!again || landedSequenceRef.current >= countsFromRef.current)",
+  "new": "if (!again)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "an older list is laid over a newer one",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "sequence < countsFromRef.current || sequence < landedSequenceRef.current) return",
+  "new": "sequence < countsFromRef.current) return",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "a list from before a press is taken",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "if (!again || landedSequenceRef.current >= countsFromRef.current) countsFromRef.current = sequence;",
+  "new": "if (landedSequenceRef.current >= countsFromRef.current) countsFromRef.current = sequence;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "a question that fails after another was answered is said",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": " || landedSequenceRef.current >= countsFromRef.current) return;",
+  "new": ") return;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "a list asked for before a sign-out is taken",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "      countsFromRef.current = sequenceRef.current + 1;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "the line is not brought into sight, as before",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "if (closedHere && there !== null",
+  "new": "if (false && there !== null",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "the page moves whoever closed it",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "if (closedHere && there !== null",
+  "new": "if (there !== null",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "closed by hand, nothing is remembered",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "closing.current = before.current.slot !== null || before.current.request !== null;",
+  "new": "closing.current = false;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "the line stops under the staff header",
+  "file": "packages/web/src/pages/hallkeeper/day-board.css",
+  "old": "  .dayboard-rail-item,\n  .dayboard-rail-title,\n  .dayboard-slab { scroll-margin-top: 190px; }\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "xvfb-run",
+   "--auto-servernum",
+   "pnpm",
+   "exec",
+   "playwright",
+   "test",
+   "e2e/day-board.spec.ts",
+   "--grep",
+   "down a phone",
+   "--reporter=list",
+   "--retries=0"
+  ]
+ }
+]
