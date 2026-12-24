@@ -9,7 +9,7 @@
 
 - **Dates of a remembered allergy note** were written by the device's clock, so a note agreed at half past midnight in Glasgow
   read as the day before on a phone further west. The API sends the venue's time zone with the note, and every date of it is
-  the venue's day. The dev-only demonstration page reads its times by the hall's clock.
+  the venue's day. The internal demonstration page reads its times by the hall's clock.
 - **Alerts on this device:** a person who put the browser's question away without answering was told that alerts were blocked,
   and the button went. The button stays, and the page says that nothing was chosen.
 - **Rooms of another venue:** a hallkeeper's sheet drew Trades Hall's own room pictures for any venue whose room had the same
