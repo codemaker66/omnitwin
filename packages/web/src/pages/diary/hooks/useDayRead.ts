@@ -51,7 +51,9 @@ export function useDayRead(
         })
         .catch(() => {
           if (!controller.signal.aborted) setFailed(true);
-        });
+        })
+        // Answered either way: the days it brought are not called unread later.
+        .finally(() => { window.clearTimeout(limit); });
     }, TYPING_SETTLES_MS);
     const limit = window.setTimeout(() => {
       controller.abort();

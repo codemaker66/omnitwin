@@ -286,6 +286,47 @@ describe("GapSheet", () => {
     expect(screen.queryByText(/Someone changed this/u)).toBeNull();
   });
 
+  const lost = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const save = (minutes: string): void => {
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: minutes } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+
+  it("still knows the time whose answer was lost when the next one was turned away unread", async () => {
+    const stands = { ...WEDDING, minutes: 150, updatedAt: "2026-09-26T10:00:00.000Z" };
+    mocks.update.mockRejectedValueOnce(lost())
+      .mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"))
+      .mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", stands));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    for (const [minutes, sent] of [["150", 1], ["180", 2]] as const) {
+      save(minutes);
+      await waitFor(() => { expect(mocks.update).toHaveBeenCalledTimes(sent); });
+      await waitFor(() => { expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", false); });
+      expect(screen.getByText(/^The Diary did not say whether that time was saved\./u)).toBeDefined();
+    }
+    save("200");
+    expect((await screen.findByText(/^The time you saved before was stored/u)).textContent)
+      .toBe("The time you saved before was stored: 2\u00a0h\u00a030. This one was not. Change it again if you need to.");
+  });
+
+  it("calls a colleague's time theirs once the person's own has been saved, though it equals one whose answer was lost", async () => {
+    const own = { ...WEDDING, minutes: 180, updatedAt: "2026-09-26T10:00:00.000Z" };
+    mocks.update.mockRejectedValueOnce(lost()).mockResolvedValueOnce(own)
+      .mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", { ...own, minutes: 150, updatedAt: "2026-09-26T10:05:00.000Z" }));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    save("150");
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    save("180");
+    fireEvent.click(await screen.findByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    save("200");
+    expect((await screen.findByText(/^Someone changed this/u)).textContent)
+      .toBe("Someone changed this a moment ago. It now says 2\u00a0h\u00a030.");
+  });
+
   it("says the same of the room's own time, set again after its first answer was lost", async () => {
     mocks.list.mockResolvedValue(response([ALL]));
     const stands = rule("00000000-0000-4000-8000-00000000a009", HALL, null, 60);

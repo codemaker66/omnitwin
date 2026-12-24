@@ -238,6 +238,39 @@ describe("BookingDrawer — a change the Diary never said the outcome of", () =>
     expect(createMock.mock.calls[1]?.[0]).toEqual(createMock.mock.calls[0]?.[0]);
   });
 
+  it("keeps the option it was sent with, and never names a save that did go through as another's hold", async () => {
+    createMock.mockRejectedValueOnce(lost())
+      .mockRejectedValueOnce(new ApiError(409, "Fraser wedding already has 1st option.", "OPTION_TAKEN", { next: 2 }));
+    const view = drawer({ ladderPlace: board() });
+    fillHold();
+    press("Add to the diary");
+    await screen.findByText(ADDED);
+    // The board reads again, and there stands the hold whose answer was lost.
+    const landed = entry({ id: "00000000-0000-4000-8000-0000000000f9", title: "MacLeod wedding", rank: 1 });
+    view.again({ ladderPlace: board(landed) });
+    expect(option().value).toBe("1");
+    expect(screen.queryByText(/Held then: MacLeod wedding/u)).toBeNull();
+    expect(screen.getByText("Nothing else holds the Grand Hall then.")).toBeTruthy();
+    // Once the Diary has answered, the option follows the board again.
+    view.again({ ladderPlace: board(FRASER) });
+    press("Ask again");
+    await waitFor(() => { expect(option().value).toBe("2"); });
+    expect(screen.getByText("Held then: Fraser wedding (1st option).")).toBeTruthy();
+  });
+
+  it("says it afresh each time it is asked and not answered", async () => {
+    createMock.mockRejectedValue(lost());
+    drawer();
+    fillHold();
+    press("Add to the diary");
+    const first = await screen.findByText(ADDED);
+    press("Ask again");
+    await waitFor(() => { expect(createMock).toHaveBeenCalledTimes(2); });
+    // A new alert is read out; the same words left standing are not.
+    await waitFor(() => { expect(screen.getByText(ADDED)).not.toBe(first); });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask again" }));
+  });
+
   it("lets go once the Diary refuses it, says why, and what is sent next is a change of its own", async () => {
     createMock.mockRejectedValueOnce(lost()).mockRejectedValueOnce(new ApiError(409, "The slot is taken.", "SOMETHING_ELSE"))
       .mockResolvedValueOnce({ title: "MacLeod supper" });

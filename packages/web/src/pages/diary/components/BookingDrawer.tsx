@@ -152,6 +152,8 @@ interface Unheard {
   /** What the change was to, as it is said once the drawer has gone. */
   readonly title: string;
   readonly message: string;
+  /** How often it has been asked: the same words are said afresh each time. */
+  readonly times: number;
   readonly ask: () => void;
 }
 
@@ -375,11 +377,16 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     return onBoard.kind === "read" ? onBoard
       : ladderPlaceIn(reading.day?.entries ?? [], reading.day, asked.spaceId, asked.startMs, asked.endMs);
   };
-  const place = slot === null ? null : placeOf(slot);
+  // A new booking whose outcome nobody knows stands as it was sent: were its
+  // option to follow the board, a save that did go through would be named
+  // there as somebody else's hold, ahead of the very booking it is.
+  const [asSent, setAsSent] = useState<{ readonly form: DrawerForm; readonly place: LadderPlace | null } | null>(null);
+  const place = asSent !== null ? asSent.place : slot === null ? null : placeOf(slot);
   // A new hold takes the next place on its ladder, and keeps following the
   // ladder, as others join and leave it, until the booker sets an option.
-  const form: DrawerForm = mode.kind === "edit" || typed.kind !== "hold" || optionChosen || place === null
-    ? typed : { ...typed, rank: place.kind === "read" ? String(place.rank) : "" };
+  const form: DrawerForm = asSent !== null ? asSent.form
+    : mode.kind === "edit" || typed.kind !== "hold" || optionChosen || place === null
+      ? typed : { ...typed, rank: place.kind === "read" ? String(place.rank) : "" };
   const standingNow = standing ?? (mode.kind !== "edit" || reading.day === null || place?.kind !== "read"
     ? null : roomStanding(reading.day.entries, mode.booking, reading.day));
   // The form as last rendered, for a refusal that arrives after more typing.
@@ -809,11 +816,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     refused: (caught: unknown) => void | Promise<void>,
   ): void {
     const commandId = crypto.randomUUID();
+    if (mode.kind !== "edit") setAsSent({ form, place: place?.kind === "read" ? place : null });
     const ask = (again: boolean): void => {
       setBusy(true);
       request(commandId).then((answer) => {
         unheardNowRef.current = null;
         setUnheard(null);
+        setAsSent(null);
         landed(answer);
       }, async (caught: unknown) => {
         if (leavesUnknown(caught, again)) {
@@ -827,6 +836,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             title,
             // Signed out, or stopped by a limit: what to put right first.
             message: settlesNothing(caught) ? `${caught.message}. ${words}` : words,
+            times: (unheardNowRef.current?.times ?? 0) + 1,
             ask: () => { ask(true); },
           };
           unheardNowRef.current = next;
@@ -835,6 +845,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         }
         unheardNowRef.current = null;
         setUnheard(null);
+        setAsSent(null);
         if (goneRef.current) {
           saidAfterRef.current?.(BOARD_COPY.drawer.unheard.refusedAfter(title, failureMessage(caught, at)));
           return;
@@ -1232,7 +1243,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     if (unheard === null || unheard.at !== at) return null;
     return (
       <div className="diary-unheard">
-        <p className="diary-drawer-error" role="alert">{unheard.message}</p>
+        <p key={unheard.times} className="diary-drawer-error" role="alert">{unheard.message}</p>
         <button ref={askAgainRef} type="button" className="diary-button is-primary" aria-disabled={busy}
           onClick={() => { if (!busy) unheard.ask(); }}>
           {BOARD_COPY.drawer.unheard.ask}

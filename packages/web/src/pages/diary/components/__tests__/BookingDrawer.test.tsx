@@ -1213,10 +1213,15 @@ describe("BookingDrawer — a change made elsewhere since it opened", () => {
     transitionBookingMock.mockRejectedValueOnce(changedElsewhere(saved(guild, { kind: "ink", state: "ink", rank: null }), ["state"]));
     renderOpened(guild);
     fireEvent.click(screen.getByRole("button", { name: "Release…" }));
-    fireEvent.click(within(screen.getByRole("group", { name: "Release Guild dinner?" })).getByRole("button", { name: "Release it" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
-    expect(alert.closest(".diary-drawer-transitions")).not.toBeNull();
+    const question = within(screen.getByRole("group", { name: "Release Guild dinner?" }));
+    fireEvent.change(question.getByLabelText("Reason (optional, kept with this change)"), { target: { value: "Chose another date" } });
+    fireEvent.click(question.getByRole("button", { name: "Release it" }));
+    await waitFor(() => { expect(screen.queryAllByRole("alert")).toHaveLength(2); });
+    const alerts = screen.getAllByRole("alert");
+    const refusal = alerts.find((alert) => alert.closest(".diary-drawer-transitions") !== null);
+    expect(refusal?.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was changed. It now stands as shown above.");
+    // The question that held the reason has gone, so the reason is said.
+    expect(alerts.find((alert) => alert !== refusal)?.textContent).toBe("Not saved: Reason, Chose another date");
     expect(screen.queryByRole("group", { name: "Release Guild dinner?" })).toBeNull();
     expect(within(screen.getByLabelText("Booking summary")).getByText("Confirmed")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel the booking…" })).toBeTruthy();
