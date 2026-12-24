@@ -185,15 +185,16 @@ function changedWhen(updatedAt: string, nowMs: number): string {
 
 /** Something the person wrote that was never sent, said until the drawer
  *  closes: a detail the booking, as it now stands, no longer has, anything
- *  written for a booking that has ended since, or the reason typed for a step
- *  that no longer applies. */
+ *  written for a booking that has ended since, or the reason given for a step
+ *  that no longer applies: chosen from a loss's list, or typed. */
 type NotSavedLine =
   | { readonly field: EditFormField; readonly written: string | boolean }
-  | { readonly field: "reason"; readonly written: string };
+  | { readonly field: "lostReason" | "reason"; readonly written: string };
 
 /** A "Not saved" line, in the drawer's own label for what was written. */
 function notSavedWords(line: NotSavedLine, rooms: readonly CalendarRoom[], nowMs: number): string {
   if (line.field === "reason") return BOARD_COPY.seen.notSavedDetail(BOARD_COPY.seen.reason, line.written);
+  if (line.field === "lostReason") return BOARD_COPY.seen.notSavedDetail(BOARD_COPY.seen.lostReason, line.written);
   const written = line.field === "spaceId"
     ? rooms.find((room) => room.id === line.written)?.name ?? BOARD_COPY.drawer.roomUnknown
     : writtenWords(line.field, line.written, nowMs);
@@ -646,6 +647,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
    * person left alone takes the saved value, and every field they changed
    * keeps their draft, with what was saved shown beside it where that was
    * changed too. Nothing of either is lost. The board reads again.
+   *
+   * One that has ended has no next step either: a question still open over it
+   * (the form's own save was refused) closes, and what was written in it is
+   * said with the rest.
    */
   function showAsItStands(
     now: Booking,
@@ -673,12 +678,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // elsewhere), or can no longer take (ended elsewhere), is never sent: each
     // is said, the latest words kept.
     const hasEnded = current.status !== "active";
-    const own: DrawerForm = { ...draft, notes: noteNow.versions?.mine ?? noteNow.box };
-    const unsent = (hasEnded ? draftsOnEnded(own, was, current) : draftsNoLongerShown(draft, was, current.kind))
-      .map((field) => ({ field, written: own[field] }));
-    if (unsent.length > 0) {
-      setNotSaved((previous) => [...previous.filter((line) => !unsent.some((next) => next.field === line.field)), ...unsent]);
-    }
+    const asked = hasEnded && promotion !== null && promotionFilled !== null ? promotionDraft(promotion, promotionFilled.form) : {};
+    const own: DrawerForm = { ...draft, ...asked, notes: noteNow.versions?.mine ?? noteNow.box };
+    sayNotSaved([
+      ...(hasEnded ? draftsOnEnded(own, was, current) : draftsNoLongerShown(draft, was, current.kind))
+        .map((field) => ({ field, written: own[field] })),
+      ...(hasEnded ? endingGiven() : []),
+    ]);
     setAsItStands(current);
     if (hasEnded) {
       // A record: the form shows it as it ended, with nothing left to choose.
@@ -687,6 +693,12 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
       setNoteChoice(null);
       setNoteWaitSaid(false);
       setSubmitError(null);
+      setEnding(null);
+      setEndingError(null);
+      setPromotion(null);
+      setPromotionFilled(null);
+      setPromotionErrors({});
+      setPromotionElsewhere([]);
       onChangedElsewhere?.(current);
       return { current, shownBeside: false };
     }
@@ -699,6 +711,23 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     setNoteChoice(noteNow.choice);
     onChangedElsewhere?.(current);
     return { current, shownBeside: note !== null || fields.length > 0 };
+  }
+
+  /** What was written and never sent, the latest words for each field. */
+  function sayNotSaved(lines: readonly NotSavedLine[]): void {
+    if (lines.length === 0) return;
+    setNotSaved((previous) => [...previous.filter((line) => !lines.some((next) => next.field === line.field)), ...lines]);
+  }
+
+  /** The reasons given in the open question about ending the booking: the one
+   *  chosen for a loss, and the one typed. */
+  function endingGiven(): readonly NotSavedLine[] {
+    if (ending === null) return [];
+    const typedReason = endingNote.trim();
+    return [
+      ...(ending === "lost" && lostReason !== null ? [{ field: "lostReason", written: BOARD_COPY.ending.lostReason.words[lostReason] } as const] : []),
+      ...(typedReason === "" ? [] : [{ field: "reason", written: typedReason } as const]),
+    ];
   }
 
   /** The refusal a failure is, when it is one over a change made elsewhere.
@@ -1122,13 +1151,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         const said = BOARD_COPY.seen.notChanged(changedWhen(refusal.booking.updatedAt, nowMs));
         if (!allowedTransitionTargets(refusal.booking.state, role).includes(toState)) {
           // It can no longer end this way: the question steps back, and the
-          // change is said there. The reason typed stays for another, and is
-          // said too, as the question that showed it has gone.
+          // change is said there. The reasons given stay for another, and are
+          // said too, as the question that showed them has gone.
           setEnding(null);
-          if (note !== undefined) {
-            const reason: NotSavedLine = { field: "reason", written: note };
-            setNotSaved((previous) => [...previous.filter((line) => line.field !== "reason"), reason]);
-          }
+          sayNotSaved(endingGiven());
           sayStepRefusal(said);
           return;
         }

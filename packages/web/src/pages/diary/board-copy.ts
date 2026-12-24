@@ -153,7 +153,10 @@ export const BOARD_COPY = {
     stale: (duration: string): string => `Someone changed this a moment ago. It now says ${unbroken(duration)}.`,
     exists: (duration: string): string => `This room already has its own time: ${unbroken(duration)}. It is shown above.`,
     saveFailed: "The time could not be saved. Try again.",
-    unheard: "The Diary did not say whether that time was saved. Save it again: the time you wrote is what will stand.",
+    /** "Save", or "Keep 1 h 30": whichever it was. */
+    unheard: "The Diary did not say whether that time was saved. Press the same button again to find out.",
+    /** A time saved unheard, found standing when another was saved over it. */
+    earlierStands: (duration: string): string => `The time you saved before was stored: ${unbroken(duration)}. This one was not. Change it again if you need to.`,
     allTimes: "All changeover times",
     readOnly: "The venue's administrators set changeover times.",
   },
@@ -699,6 +702,8 @@ export const BOARD_COPY = {
     /** The label a "Not saved" line gives the reason typed for a step that no
      *  longer applies. */
     reason: "Reason",
+    /** And the one chosen from the list for a loss. */
+    lostReason: "Why it was lost",
     /** The group of the two notes, named for what it holds. */
     noteVersions: "The two versions of the note",
     /** Said in that group when Save is pressed before one of the three. */

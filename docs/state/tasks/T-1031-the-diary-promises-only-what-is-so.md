@@ -39,7 +39,8 @@
 - A request to change a booking is given up after thirty seconds.
 - A changeover time that was saved without the page hearing of it is said to be saved when it is saved again. It was called
   someone else's change.
-- A change to a booking that breaks on the server is logged and reported there. It was answered, and nobody else was told.
+- A change to a booking that breaks on the server is logged and reported there. It was answered, and nobody else was
+  told. One refused because every database connection was in use keeps the one line each such stretch already has.
 
 **Moving a booking**
 
@@ -69,7 +70,8 @@
 **What the board says**
 
 - A booking that has ended opens as a record, with nothing to press but Close, and "Open the plan" for those who may. When a
-  change to one that has ended since is refused, it says so, with everything written for it that was not saved.
+  change to one that has ended since is refused, it says so, with everything written for it that was not saved, also in a
+  question that was open about it.
 - When the drawer is refused because the room is taken, it names the booking that has it, where the Diary has read it.
 - "Live" is said once colleagues' changes reach the page, "Connecting" before that, and nobody is shown as here while the
   line is down.

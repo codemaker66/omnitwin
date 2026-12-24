@@ -241,6 +241,51 @@ describe("GapSheet", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  it("still cannot say when the time saved again is answered before it was looked at", async () => {
+    mocks.update.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => { expect(mocks.update).toHaveBeenCalledTimes(2); });
+    expect(await screen.findByText("The Diary did not say whether that time was saved. Press the same button again to find out.")).toBeDefined();
+    expect(screen.queryByText("The time could not be saved. Try again.")).toBeNull();
+  });
+
+  it("says a time answered that way the first time was not saved", async () => {
+    mocks.update.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The time could not be saved. Try again.")).toBeDefined();
+  });
+
+  it("calls the person's own earlier time theirs, when another is saved after its answer was lost", async () => {
+    const stands = { ...WEDDING, minutes: 150, updatedAt: "2026-09-26T10:00:00.000Z" };
+    mocks.update.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", stands));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    const minutes = screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" });
+    fireEvent.change(minutes, { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    fireEvent.change(minutes, { target: { value: "180" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect((await screen.findByText(/^The time you saved before was stored/u)).textContent)
+      .toBe("The time you saved before was stored: 2\u00a0h\u00a030. This one was not. Change it again if you need to.");
+    expect(within(await ruleCard()).getByText("2 h 30")).toBeDefined();
+    expect(screen.queryByText(/Someone changed this/u)).toBeNull();
+  });
+
   it("says the same of the room's own time, set again after its first answer was lost", async () => {
     mocks.list.mockResolvedValue(response([ALL]));
     const stands = rule("00000000-0000-4000-8000-00000000a009", HALL, null, 60);

@@ -8,7 +8,7 @@ import { ActivityIndicator, ActivityStatus } from "../../../components/shared/Ac
 import {
   changeoverDuration, changeoverDurationWords, confirmationWords, eventTypeLabel, parseMinutes, roomLabel,
 } from "../../../components/dashboard/changeovers/changeover-format.js";
-import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
+import { leavesUnknown, saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { gapFit, type GapFit, type LaneGap } from "../lib/board-layout.js";
@@ -84,6 +84,8 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
   const changeRef = useRef<HTMLButtonElement | null>(null);
   /** After an edit, focus returns to the sheet's own controls. */
   const refocus = useRef(false);
+  /** The time that went out last and was never answered: it may stand. */
+  const unheardRef = useRef<number | null>(null);
 
   useEffect(() => { closeRef.current?.focus(); }, []);
 
@@ -116,6 +118,7 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
   const draftMinutes = editing.kind === "none" ? null : parseMinutes(editing.minutes);
 
   const finish = (saved: TurnaroundRuleSetting): void => {
+    unheardRef.current = null;
     setLoad((previous) => previous.status !== "ready" ? previous
       : { status: "ready", data: { ...previous.data, rules: upsert(previous.data.rules, saved) } });
     refocus.current = true;
@@ -126,10 +129,15 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
 
   const refused = (error: unknown, asked: number, words: (duration: string) => string): void => {
     const current = ruleFromRefusal(error);
+    const unheard = unheardRef.current;
     if (current === null) {
-      setNotice(saveMayHaveLanded(error) ? COPY.unheard : COPY.saveFailed);
+      const unknown = leavesUnknown(error, unheard !== null);
+      // An answer that settles nothing leaves the time sent before it.
+      unheardRef.current = !unknown ? null : saveMayHaveLanded(error) ? asked : unheard;
+      setNotice(unknown ? COPY.unheard : COPY.saveFailed);
       return;
     }
+    unheardRef.current = null;
     setLoad((previous) => previous.status !== "ready" ? previous
       : { status: "ready", data: { ...previous.data, rules: upsert(previous.data.rules, current) } });
     refocus.current = true;
@@ -137,7 +145,8 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
     // The time asked for may be the one that stands: an earlier save landed
     // and its answer was lost, or a colleague has set the same.
     const stands = changeoverDuration(current.minutes);
-    setNotice(current.minutes === asked ? COPY.saved(scopeOf(current), stands) : words(stands));
+    setNotice(current.minutes === asked ? COPY.saved(scopeOf(current), stands)
+      : current.minutes === unheard ? COPY.earlierStands(stands) : words(stands));
     onChanged();
   };
 

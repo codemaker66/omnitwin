@@ -323,6 +323,12 @@ test.describe("Diary timetable on a phone", () => {
   test("a finger pans the lane, and a long press lifts a block that follows the finger", async ({ page }) => {
     const emulated = await emulate(page);
     await openDiary(page, "/diary?view=day&date=2026-09-19");
+    // The View menu opens within the screen, wherever its button has wrapped to.
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const menu = await page.locator(".diary-view-menu-panel").boundingBox();
+    expect(menu?.x).toBeGreaterThanOrEqual(0);
+    expect((menu?.x ?? 0) + (menu?.width ?? Infinity)).toBeLessThanOrEqual(390);
+    await page.keyboard.press("Escape");
     const scroller = page.locator(".diary-scroll");
     const block = page.getByRole("button", { name: /^MacLeod wedding — /u });
     // Bring the block's start to the left edge of the lane, beside the rail.

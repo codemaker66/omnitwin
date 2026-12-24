@@ -2020,6 +2020,46 @@ describe("BookingDrawer — a booking that has ended is a record", () => {
     expect(within(screen.getByLabelText("Booking summary")).getByText("Released")).toBeTruthy();
   });
 
+  // With a question about the booking open, the form's own Save can meet the
+  // refusal. Nothing asks that question of a booking that has ended, so what
+  // was given in it is said with the rest, and the drawer is one press from closed.
+  const interest = booking({ kind: "prospect", state: "prospect", title: "Guild dinner", rank: null, notes: "Doors at 18:00",
+    decisionAt: "2026-10-12T11:00:00.000Z", nextAction: "Call on Tuesday" });
+  const reasonField = "Reason (optional, kept with this change)";
+  it.each<[string, CalendarBookingEntry, string, (question: HTMLElement) => void, readonly string[]]>([
+    ["to release it", guild, "Release…", (question) => {
+      fireEvent.change(within(question).getByLabelText(reasonField), { target: { value: "They chose the Saloon " } });
+    }, ["Not saved: Reason, They chose the Saloon"]],
+    ["to mark it lost", interest, "Mark lost…", (question) => {
+      fireEvent.change(within(question).getByLabelText("Why it was lost (optional)"), { target: { value: "chose_elsewhere" } });
+      fireEvent.change(within(question).getByLabelText(reasonField), { target: { value: "The hotel by the river" } });
+    }, ["Not saved: Why it was lost, Chose another venue", "Not saved: Reason, The hotel by the river"]],
+    ["to make it provisional", interest, "Make it provisional…", (question) => {
+      fireEvent.change(within(question).getByLabelText("Next action"), { target: { value: "Ring the client on Tuesday" } });
+    }, ["Not saved: Next action, Ring the client on Tuesday"]],
+  ])("says what was given in the open question %s too, and closes at the first Escape", async (_what, entry, asks, give, given) => {
+    updateBookingMock.mockRejectedValueOnce(notActive());
+    getBookingMock.mockResolvedValueOnce(saved(entry, { status: "expired", state: "expired" }));
+    const onClose = vi.fn<() => void>();
+    render(
+      <BookingDrawer mode={{ kind: "edit", booking: entry }} rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW}
+        onClose={onClose} onSaved={vi.fn<(message: string) => void>()}
+        ladderPlace={() => ({ kind: "read", rank: 2, holds: [], confirmed: [] })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: asks }));
+    give(screen.getByRole("group", { name: /Guild dinner/u }));
+    fireEvent.change(titleField(), { target: { value: "Guild supper" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => { expect(screen.queryAllByRole("alert")).toHaveLength(2); });
+    const said = Array.from(screen.getAllByRole("alert")[1]?.querySelectorAll("p") ?? []).map((line) => line.textContent);
+    expect(said).toHaveLength(given.length + 1);
+    expect(said).toEqual(expect.arrayContaining(["Not saved: Title, Guild supper", ...given]));
+    expect(screen.queryByRole("group", { name: /Guild dinner/u })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("says it has ended and keeps what was typed when the record cannot be read, and has the board read again", async () => {
     updateBookingMock.mockRejectedValueOnce(notActive());
     getBookingMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));

@@ -444,7 +444,12 @@ export function realDiaryCommandDeps(db: Database, logger?: FastifyBaseLogger): 
       // A connection the pool refused has its own line, one for each stretch.
       if (connectionWaitRefusalIn(error) !== null) return;
       captureBackgroundError(error, { "diary.event": "diary.command_failed", "diary.command": command.kind });
-      logger?.error({ event: "diary.command_failed", ...command, err: error }, "a Diary command broke and was answered as failed");
+      try {
+        logger?.error({ event: "diary.command_failed", ...command, err: error }, "a Diary command broke and was answered as failed");
+      } catch {
+        // The line cannot be written; the report above has it. The answer
+        // to the person waiting still goes.
+      }
     },
   };
 }

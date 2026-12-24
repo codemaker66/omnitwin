@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
+import type { FastifyBaseLogger } from "fastify";
 import type { DiaryCommand } from "@omnitwin/types";
 import {
   ackToHttpReply,
   executeDiaryCommand,
+  realDiaryCommandDeps,
   type DiaryCommandDeps,
 } from "../../services/diary-commands.js";
 import type {
@@ -306,6 +308,21 @@ describe("executeDiaryCommand", () => {
     // The answer is calm, so nothing else would ever tell of it.
     expect(d.reportFailure).toHaveBeenCalledExactlyOnceWith(lost,
       { commandId: CREATE_COMMAND.commandId, kind: "booking.create", venueId: VENUE });
+  });
+
+  // Whoever is waiting is answered after the failure is told of, so telling of
+  // it may break nothing.
+  it("answers all the same when the failure cannot be written to the log", () => {
+    const quiet = vi.fn();
+    const log = {
+      level: "silent", info: quiet, warn: quiet, debug: quiet, trace: quiet, fatal: quiet, silent: quiet, child: () => log,
+      error: vi.fn(() => { throw new Error("TEST ONLY: the log is full"); }),
+    } as FastifyBaseLogger;
+    const { reportFailure } = realDiaryCommandDeps(DB, log);
+    expect(() => {
+      reportFailure(new Error("connection lost"), { commandId: CREATE_COMMAND.commandId, kind: "booking.create", venueId: VENUE });
+    }).not.toThrow();
+    expect(log.error).toHaveBeenCalledTimes(1);
   });
 
   it("reports neither a refusal nor a command asked for again: both were answered", async () => {
