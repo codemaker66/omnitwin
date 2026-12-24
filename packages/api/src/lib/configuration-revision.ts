@@ -70,7 +70,7 @@ export function revisionConflictBody(
  * A failed read costs the conflict its explanation, never the 409 itself.
  */
 export async function loadRevisionChange(
-  db: Database,
+  db: Pick<Database, "select">,
   configurationId: string,
   revision: number,
   options: {

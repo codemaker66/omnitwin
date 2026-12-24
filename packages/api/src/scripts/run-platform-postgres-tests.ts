@@ -115,6 +115,16 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-answers-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
+  // The writer, with its switch open: a save stores the plan's document, rows, record and history together, and each refusal nothing (T-926).
+  "src/__tests__/plan-save-postgres.test.ts",
+  // ...what the load says of a plan is what its save does, for each kind of plan and each asker, with the switch open and closed.
+  "src/__tests__/plan-save-mode-postgres.test.ts",
+  // ...beside another writer of the same plan, one stopped at each of its statements while the other runs, both ways round.
+  "src/__tests__/plan-save-races-postgres.test.ts",
+  // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
+  "src/__tests__/plan-save-failures-postgres.test.ts",
+  // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
+  "src/__tests__/plan-switches-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
   // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",

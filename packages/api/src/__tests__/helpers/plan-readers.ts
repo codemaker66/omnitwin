@@ -3,6 +3,7 @@ import type { ConfigurationReviewStatus } from "@omnitwin/types";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool, type PoolClient } from "pg";
+import type { Database } from "../../db/client.js";
 import * as schema from "../../db/schema.js";
 import type { PlanSaving } from "../../services/plan-save-admit.js";
 import { hashClaimSecret } from "../../services/configuration-claim-secrets.js";
@@ -52,7 +53,7 @@ export interface WatchedRoutes {
 }
 
 /** The plan routes alone, on one connection of their own, whose statements a suite can see. */
-export async function watchedPlanRoutes(target: string, name: string, saving?: PlanSaving): Promise<WatchedRoutes> {
+export async function watchedPlanRoutes(target: string, name: string, saving?: PlanSaving | ((db: Database) => PlanSaving)): Promise<WatchedRoutes> {
   const { planRoutes } = await import("../../routes/plans.js");
   const reading = new Pool({ connectionString: target, application_name: name, max: 1 });
   const statements: string[] = [];
@@ -65,7 +66,8 @@ export async function watchedPlanRoutes(target: string, name: string, saving?: P
     }) as typeof client.query;
   });
   const alone = Fastify();
-  await alone.register(planRoutes, { db: drizzle(reading, { schema }) as never, codeLimit: () => Promise.resolve(), saving, prefix: "/plans" });
+  const db = drizzle(reading, { schema }) as never;
+  await alone.register(planRoutes, { db, codeLimit: () => Promise.resolve(), saving: typeof saving === "function" ? saving(db) : saving, prefix: "/plans" });
   return {
     alone, statements,
     close: async () => {
