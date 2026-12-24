@@ -289,6 +289,17 @@
   grid-column: span 2;
 }
 
+.ea-reading input[aria-invalid="true"] {
+  border-color: var(--ea-gold);
+}
+
+.ea-reading__fault {
+  margin: 8px 0 0;
+  color: var(--ea-gold);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
 .ea-reading__assumed {
   border: 1px solid rgba(220, 164, 117, 0.45);
   border-radius: 3px;

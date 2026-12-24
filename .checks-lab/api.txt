@@ -1,0 +1,3 @@
+src/__tests__/money.test.ts
+src/__tests__/price-calculator.test.ts
+src/__tests__/pricing-advice.test.ts

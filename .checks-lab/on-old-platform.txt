@@ -1,0 +1,2 @@
+the next version's check through real routes and PostgreSQL > holds a first version to the event it was written for
+the next version's check through real routes and PostgreSQL > answers only for a proposal whose content can change, and whose latest version is there

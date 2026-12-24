@@ -1,0 +1,15 @@
+src/__tests__/dashboard.test.ts
+src/__tests__/page-text-contrast.test.ts
+src/components/auth/__tests__/EventArchitectRoutes.test.tsx
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx
+src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx
+src/components/dashboard/pricing/__tests__/pricing-desk-namespace.test.ts
+src/components/dashboard/proposals/__tests__/TemplatePicker.test.tsx
+src/components/dashboard/proposals/__tests__/price-list-parity.test.ts
+src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx
+src/hooks/__tests__/use-event-brief-reader-available.test.ts
+src/pages/__tests__/DashboardPage.clients-link.test.tsx
+src/pages/__tests__/DashboardPage.clients-search.test.tsx
+src/pages/__tests__/DashboardPage.enquiry-link.test.tsx
+src/pages/__tests__/DashboardPage.venue.test.tsx

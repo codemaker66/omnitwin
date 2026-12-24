@@ -1,0 +1,42 @@
+EventArchitectPage > reads a budget of 12,500, and marks 12,50 beside the field with the brief still on the page
+AdminPanel > reads 2,800 as it is typed, and marks 42,50 instead of saving £4,250
+the open deal > names the currency a deal is kept in where its value is typed, so euros are never asked for as pounds
+a new deal whose answer never came > asks for the same deal again, is taken to it, and reads the list meanwhile
+a new deal whose answer never came > names what was typed since that the deal opened by the first press does not hold
+a new deal whose answer never came > does not call the deal unmade when only the second press was refused
+a new deal whose answer never came > says a refused first press opened nothing, and asks for another deal once its id is found taken
+a new deal whose answer never came > opens a second deal of the same name from a second form
+a new deal whose answer never came > leaves a second form alone when the first one, closed meanwhile, is answered
+a new deal whose answer never came > says so, and reads nothing, when the desk was left before the deal was opened
+a new deal whose answer never came > tells somebody who has left the desk, by the deal's name
+a new deal whose answer never came > does not read the list as the next person who signs in when the deal was made only after the first had gone
+a new deal whose answer never came > does not read the list as the next person who signs in when no answer came only after the first had gone
+an amount with a comma > opens a new deal at 18,400 pounds, and marks 42,50 once the field is left
+an amount with a comma > saves a deal's value of 18,400.50, and an emptied box is refused on the press
+an amount with a comma > marks the client's figure for a lost deal, and holds the closing until it can be read
+the next version > before there is a version > holds the first save to the event it was written for, and says what has changed when it is refused
+the next version > before there is a version > says nothing of a change made before anything was written, and still says one after leaving the words and coming back
+the next version > before there is a version > says what has changed in the event while the words were being written, and goes on saying it
+the next version > before there is a version > says it could not check, offers to check again, and still saves, unheld, with an API from before the check
+the next version > quotes 2,800 as it is typed, and marks the line whose price is 42,50
+Draft the message with AI > used over the words of a first version, goes on saying how the event has changed since they were begun
+what was typed beside a deal already opened > names each thing the deal does not hold, and nothing it does
+what was typed beside a deal already opened > says so of a date or a number of guests taken out again
+recording a figure > marks a price it cannot read beside the price, once, and records 11,000 as it is typed
+for someone who sets prices > says a comma used for pence under the price, once it has been typed, and what stands in the way at the foot
+the form > reads a price with its thousands comma, exactly
+what saving does, said before Save > says a second rate for a date takes the everyday rate's place too, beside the first
+the deposit on the desk > asks for 1,250.50, and marks 42,50 and a percentage it cannot read without asking for either
+an entry, priced for the event > takes an exact half penny reached through a percentage to the even penny, and keeps a tier held with a fraction of one
+the price list for the event > offers both rates for the event's date that stand together, and names both as taking the everyday rate's place
+the next version > says of a first version only how the event has moved since it was begun
+a line of the quote > reads a price with its thousands comma
+a rate for particular dates in place of the template's entry > when two dated charges stand together in the everyday rate's place > adds both, whichever the list holds first, and names both
+a rate for particular dates in place of the template's entry > when two dated charges stand together in the everyday rate's place > shows a dated rate that was entered twice as two lines, and names both, so that one can be taken off
+a rate for particular dates in place of the template's entry > when two dated charges stand together in the everyday rate's place > adds only the one the quote does not hold yet
+a rate for particular dates in place of the template's entry > when two dated charges stand together in the everyday rate's place > adds each once when the template also holds one of them itself
+parsePoundsToMinor > reads a comma that groups thousands
+parsePoundsToMinor > reads no other comma, and never as thousands
+what is said of an amount that is not read > gives the field's own words, and the comma's rule only where a comma is what is wrong
+what is said of an amount that is not read > says the most a field can hold of an amount that is only too large
+what is said of an amount that is not read > calls nought neither too large nor wrongly written, where a field takes none

@@ -1,0 +1,419 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposals-desk.spec.ts src/__tests__/EventArchitectPage.test.tsx src/api/crm.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pipeline/pipeline-desk-format.ts src/components/dashboard/pricing/CompetitorPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/competitor-watch-format.test.ts src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/competitor-watch-format.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/QuotePrice.tsx src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx src/components/dashboard/proposals/__tests__/price-list-format.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/quote-lines.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/price-list-format.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/quote-lines.ts src/components/dashboard/proposals/template-format.ts src/components/event-architect/EventBriefReader.tsx src/hooks/use-figure-fault.ts src/lib/__tests__/money-input.test.ts src/lib/money-input.ts src/pages/EventArchitectPage.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/competitor-watch-postgres.test.ts src/__tests__/money.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/price-calculator.test.ts src/__tests__/pricing-advice.test.ts src/__tests__/proposal-next-version-postgres.test.ts src/routes/opportunities.ts src/routes/proposals.ts src/services/competitor-watch-data.ts src/services/money.ts src/services/pricing-advice.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine.test.ts src/__tests__/pricing-desk.test.ts src/__tests__/whole-minor.test.ts src/commercial-spine.ts src/index.ts src/pricing-desk.ts src/proposal.ts src/whole-minor.ts"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "faults-in-the-shared-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^route exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/pricing-desk.ts",
+       "packages/types/src/proposal.ts"
+      ]
+     }
+    },
+    {
+     "name": "api-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/money.ts",
+       "packages/api/src/services/pricing-advice.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "route-on-old-code",
+     "tests": "route.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/money.ts",
+       "packages/api/src/services/pricing-advice.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/api-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-api.txt"
+    },
+    {
+     "name": "route-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/route-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-route.txt"
+    },
+    {
+     "name": "faults-in-the-sums-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "faults-on-the-deals-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    },
+    {
+     "name": "on-the-platform-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-money.spec.ts packages/web/e2e/look-money.spec.ts; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-money.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-money.spec.ts; exit $c"
+    },
+    {
+     "name": "the-desks-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/pipeline-desk.spec.ts e2e/button-action-audit.spec.ts e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "faults-on-the-desks-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/pricing-desk.ts",
+       "packages/types/src/proposal.ts"
+      ]
+     }
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/web/src/api/crm.ts",
+       "packages/web/src/components/dashboard/AdminPanel.css",
+       "packages/web/src/components/dashboard/AdminPanel.tsx",
+       "packages/web/src/components/dashboard/PipelineDesk.tsx",
+       "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+       "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+       "packages/web/src/components/dashboard/pipeline/PipelineDesk.css",
+       "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+       "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+       "packages/web/src/components/dashboard/pricing/PricingDesk.css",
+       "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+       "packages/web/src/components/dashboard/pricing/competitor-watch-format.ts",
+       "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+       "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+       "packages/web/src/components/dashboard/proposals/price-list-format.ts",
+       "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+       "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+       "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+       "packages/web/src/components/dashboard/proposals/template-format.ts",
+       "packages/web/src/components/event-architect/EventBriefReader.css",
+       "packages/web/src/components/event-architect/EventBriefReader.tsx",
+       "packages/web/src/lib/money-input.ts",
+       "packages/web/src/pages/EventArchitectPage.css",
+       "packages/web/src/pages/EventArchitectPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-on-the-desks-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "a-half-is-never-seen",
+     "a-near-half-is-a-half",
+     "a-half-always-goes-up",
+     "one-dated-rate-of-two",
+     "a-deals-id-can-be-changed"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "the-estimate-rounds-its-own-way",
+     "advice-in-euros-is-taken-up-in-pounds"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "route.txt",
+    "pkg": "api",
+    "names": [
+     "the-same-press-makes-another-deal",
+     "a-second-press-is-a-failure",
+     "two-presses-at-once-are-a-failure",
+     "another-venues-deal-is-shown",
+     "a-removed-deal-is-opened-again",
+     "a-quote-no-version-carries-is-the-latest",
+     "a-lost-figure-is-kept-in-the-deals-currency"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^platform exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/pricing-desk.ts",
+       "packages/types/src/proposal.ts"
+      ]
+     }
+    },
+    {
+     "name": "platform-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/money.ts",
+       "packages/api/src/services/pricing-advice.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "platform-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/platform-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-platform.txt"
+    },
+    {
+     "name": "faults-on-the-first-version-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "i": {
+   "faults": {
+    "against": "platform.txt",
+    "pkg": "api",
+    "names": [
+     "a-first-version-has-no-check"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "against-web.txt",
+    "pkg": "web",
+    "names": [
+     "nought-is-called-too-much",
+     "the-most-is-more-than-is-kept",
+     "the-budgets-own-limit-is-lost",
+     "a-lines-refusal-is-two-sentences-in-one",
+     "an-ai-draft-forgets-what-the-lines-were-begun-for",
+     "a-comma-for-pence-is-thousands",
+     "too-much-money-is-read",
+     "the-commas-rule-is-not-said",
+     "a-figure-half-typed-is-wrong",
+     "an-empty-figure-is-never-wrong",
+     "each-press-is-another-deal",
+     "no-answer-is-said-to-be-a-refusal",
+     "the-press-before-is-forgotten",
+     "an-id-that-is-taken-is-sent-again",
+     "what-was-typed-since-is-not-named",
+     "an-answer-closes-the-next-form",
+     "a-failure-after-leaving-is-not-said",
+     "escape-closes-a-form-that-is-saving",
+     "the-list-is-read-for-the-next-person"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "against-web.txt",
+    "pkg": "web",
+    "names": [
+     "the-deal-is-opened-for-the-next-person",
+     "another-currency-is-called-pounds",
+     "a-deals-refused-value-is-not-marked",
+     "the-lost-figure-is-not-marked",
+     "a-rates-reason-is-only-at-the-foot",
+     "the-reason-is-said-twice",
+     "another-venues-price-is-not-marked",
+     "an-empty-quote-price-passes",
+     "a-later-line-is-blamed",
+     "a-deposit-is-not-marked",
+     "the-first-version-is-not-checked",
+     "the-first-version-is-held-to-nothing",
+     "begun-moves-on-while-writing",
+     "begun-is-forgotten-on-leaving",
+     "a-check-that-failed-is-not-said",
+     "a-template-adds-one-charge-of-two",
+     "the-older-rate-box-misreads-a-comma",
+     "a-budget-is-not-marked",
+     "the-brief-says-nothing-of-a-budget"
+    ]
+   }
+  }
+ }
+}
