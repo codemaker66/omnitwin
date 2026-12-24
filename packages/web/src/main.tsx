@@ -14,6 +14,7 @@ import { loadOptional } from "./route-error-boundary.js";
 import { isE2EAuthBypassEnabled } from "./lib/e2e-auth-bypass.js";
 import { registerPushWorker } from "./lib/push-worker.js";
 import { appendFontBuildStyle, fontBuildFor } from "./lib/self-hosted-fonts.js";
+import { keepGoingWhenTranslated } from "./lib/translated-page.js";
 import siteFontsFirefoxWindows from "./styles/fonts/site-slim.firefox-windows.css?inline";
 import "./global.css";
 
@@ -73,6 +74,9 @@ function AppRoot(): React.ReactElement {
 // served this browser a different build, its rules must win before the app
 // renders (see lib/self-hosted-fonts.ts).
 appendFontBuildStyle({ "firefox-windows": siteFontsFirefoxWindows }, fontBuildFor(navigator.userAgent), document);
+
+// A visitor whose browser translates the page keeps the page.
+keepGoingWhenTranslated();
 
 const rootElement = document.getElementById("root");
 if (rootElement === null) {
