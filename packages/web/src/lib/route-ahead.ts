@@ -11,7 +11,9 @@ import type { AheadLoadable } from "./lazy-with-preload.js";
 // Reaching for a link. One listener on the document serves every link in the
 // app: a pointer resting on it or the keyboard arriving at it for
 // ROUTE_REST_MS, or the press itself (a finger's or a mouse's: about a tenth
-// of a second passes before the click). The router's own table says which code
+// of a second passes before the click). With Data Saver on, and on a slow line,
+// nothing comes before the click: that opens the page, and what the page is
+// about to ask for is then asked for together. The router's own table says which code
 // the address needs (`handle.code`), so a new page needs one line there and
 // nothing at its links. A control that opens a page without being a link names
 // the address in `data-opens`.
@@ -21,7 +23,7 @@ import type { AheadLoadable } from "./lazy-with-preload.js";
 // A phone has no hover, so there this is the only head start.
 //
 // Only code is asked for here: the page's guard still decides whether it
-// opens. `onPress` hears of each press on a link to another page, for whoever
+// opens. `onPress` hears once of each press on a link to another page, for whoever
 // asks that page's first questions as well (staff-questions-ahead.ts). The
 // planner's routes name no code here. Its Plan links have their own way
 // (planner-intent.ts).
@@ -69,9 +71,21 @@ function addressAt(target: EventTarget | null): string | null {
   return control.href;
 }
 
+/** Whether to spend nothing of the visitor's line before they have asked. */
+function nothingAhead(): boolean {
+  return dataSaverOn() || connectionIsSlow();
+}
+
+/** A plain press: with a key held or another button, the page opens elsewhere. */
+function opensHere(event: MouseEvent): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
 /** Asks for a page's code when someone reaches for any link to it. */
 export function installRouteIntent(routes: RouteObject[], onPress?: (address: URL) => void, page: Document = document): () => void {
   let waiting: { readonly address: string; readonly timer: number } | null = null;
+  /** The address of the last press, until its click. */
+  let pressed: string | null = null;
 
   function ask(address: string, pressed: boolean): void {
     for (const code of codeForAddress(routes, address)) void code.preloadAhead(pressed);
@@ -83,8 +97,7 @@ export function installRouteIntent(routes: RouteObject[], onPress?: (address: UR
   function restOn(address: string | null): void {
     if (address !== null && waiting?.address === address) return;
     forget();
-    // With Data Saver on, a link someone is only considering costs nothing.
-    if (address === null || dataSaverOn()) return;
+    if (address === null || nothingAhead()) return;
     waiting = { address, timer: window.setTimeout(() => { waiting = null; ask(address, false); }, ROUTE_REST_MS) };
   }
   function onPointerOver(event: PointerEvent): void {
@@ -94,26 +107,42 @@ export function installRouteIntent(routes: RouteObject[], onPress?: (address: UR
   function onFocusIn(event: FocusEvent): void {
     restOn(addressAt(event.target));
   }
-  function onPointerDown(event: PointerEvent): void {
-    if (event.button !== 0) return;
-    const address = addressAt(event.target);
-    if (address === null) return;
-    // A finger's landing may be the start of a scroll, so Data Saver waits for the click.
-    if (event.pointerType === "touch" && dataSaverOn()) return;
+  function press(address: string): void {
     forget();
     ask(address, true);
     const url = addressHere(address);
     if (url !== null && url.pathname + url.search !== window.location.pathname + window.location.search) onPress?.(url);
   }
+  function onPointerDown(event: PointerEvent): void {
+    pressed = null;
+    // A finger's landing may be no more than the start of a scroll.
+    if (!opensHere(event) || nothingAhead()) return;
+    const address = addressAt(event.target);
+    if (address === null) return;
+    pressed = address;
+    press(address);
+  }
+  /** The click itself, for a press that has asked for nothing yet: one that
+   *  waited (above), or one made from the keyboard. */
+  function onClick(event: MouseEvent): void {
+    const asked = pressed;
+    pressed = null;
+    if (!opensHere(event)) return;
+    const address = addressAt(event.target);
+    if (address !== null && address !== asked) press(address);
+  }
 
   page.addEventListener("pointerover", onPointerOver, { passive: true });
   page.addEventListener("focusin", onFocusIn, { passive: true });
   page.addEventListener("pointerdown", onPointerDown, { passive: true });
+  // Before the link's own handler, which leaves for the page.
+  page.addEventListener("click", onClick, { capture: true, passive: true });
   return () => {
     forget();
     page.removeEventListener("pointerover", onPointerOver);
     page.removeEventListener("focusin", onFocusIn);
     page.removeEventListener("pointerdown", onPointerDown);
+    page.removeEventListener("click", onClick, { capture: true });
   };
 }
 
@@ -130,7 +159,7 @@ export const ROUTE_IDLE_MS = 1_000;
  */
 export function useCodeWhenIdle(code: readonly AheadLoadable[]): void {
   useEffect(() => {
-    if (code.length === 0 || dataSaverOn() || connectionIsSlow()) return;
+    if (code.length === 0 || nothingAhead()) return;
     let over = false;
     let timer: number | null = null;
     let idle: number | null = null;

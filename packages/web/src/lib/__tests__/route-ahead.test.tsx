@@ -84,6 +84,11 @@ describe("reaching for a link", () => {
   const down = (target: Element, pointerType = "mouse", button = 0): void => {
     target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType, button }));
   };
+  const click = (target: Element, keys: MouseEventInit = {}): void => {
+    // As the router does: the page itself is not left.
+    target.addEventListener("click", (event) => { event.preventDefault(); }, { once: true });
+    target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...keys }));
+  };
 
   it("asks for the page's code once a pointer has rested on the link, wherever on it", () => {
     over(control('<a href="/diary"><span data-inner>Diary</span></a>'));
@@ -147,15 +152,51 @@ describe("reaching for a link", () => {
     expect(diary.preloadAhead).not.toHaveBeenCalled();
   });
 
-  it("with Data Saver on, waits for a mouse press or a click", () => {
-    connection({ saveData: true });
+  it.each([
+    ["Data Saver is on", { saveData: true, effectiveType: "4g" }],
+    ["the line is slow", { effectiveType: "3g" }],
+  ])("asks for nothing before the click when %s, and then for the code and the questions together", (_when, value) => {
+    connection(value);
     const link = control('<a href="/diary">Diary</a>');
     over(link);
+    link.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     vi.advanceTimersByTime(1_000);
     down(link, "touch");
-    expect(diary.preloadAhead).not.toHaveBeenCalled();
     down(link, "mouse");
+    expect(diary.preloadAhead).not.toHaveBeenCalled();
+    expect(pressed).not.toHaveBeenCalled();
+    click(link);
     expect(diary.preloadAhead).toHaveBeenCalledTimes(1);
+    expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks once for a press and its click, and at the click for a press made from the keyboard", () => {
+    const link = control('<a href="/diary">Diary</a>');
+    down(link);
+    click(link);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // The next press is a new one.
+    down(link);
+    click(link);
+    expect(pressed).toHaveBeenCalledTimes(2);
+    click(link);
+    expect(pressed).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks before the link's own handler leaves for the page", () => {
+    const link = control('<a href="/diary">Diary</a>');
+    link.addEventListener("click", () => { expect(pressed).toHaveBeenCalledTimes(1); });
+    click(link);
+    expect.assertions(1);
+  });
+
+  it("leaves a press alone that opens the page in another tab", () => {
+    const link = control('<a href="/diary">Diary</a>');
+    link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0, ctrlKey: true }));
+    click(link, { ctrlKey: true });
+    click(link, { metaKey: true });
+    expect(diary.preloadAhead).not.toHaveBeenCalled();
+    expect(pressed).not.toHaveBeenCalled();
   });
 
   it("stops listening when it is taken away", () => {
