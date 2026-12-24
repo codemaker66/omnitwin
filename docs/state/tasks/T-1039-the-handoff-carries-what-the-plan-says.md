@@ -50,6 +50,8 @@ nothing technical behind it is gone. Marks on these stay on the earlier pack.
   plan's chairs; the technical supplier.
 - `packages/api/src/__tests__/ops-handoff-recompile-postgres.test.ts`: the marks on both kinds of further task, on
   PostgreSQL, over the same plan, a newly approved one, and one with a word changed.
+- The browser suite's stored picture of the pack's page (`desktop-ops-handoff-ready`, Linux) was renewed on GitHub's
+  runner (run 51547507438). The one difference is the pack's number above the title, which came with T-1035.
 
 ## Left open
 
