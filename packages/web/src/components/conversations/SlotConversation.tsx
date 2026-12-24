@@ -12,7 +12,7 @@ import { listMessages, listThreads, markReceipt, openThread, sendMessage } from 
 import { useConversationLive, type ConversationLiveEvent } from "../../hooks/use-conversation-live.js";
 import { subscribeRequestsLive } from "../../lib/requests-live.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
-import { VENUE_TIME_ZONE, formatWallTime } from "../../pages/diary/lib/board-time.js";
+import { VENUE_TIME_ZONE, formatInlineDay, formatWallTime } from "../../pages/diary/lib/board-time.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
@@ -52,6 +52,8 @@ export interface SlotConversationProps {
   /** The slot's open requests, from the one provider snapshot: each names
    *  its thread and the words its tab reads. */
   readonly requests: readonly VenueRequest[];
+  /** The time now, moving on while the slot is open: a message of another day says which. */
+  readonly nowMs: number;
 }
 
 interface ThreadPage {
@@ -92,8 +94,10 @@ type SendFailure =
 const EMPTY_BOX: Box = { words: "", tried: null, sending: null, failure: null };
 /** The boxes of one slot, by tab, kept for the person who writes in them. A
  *  message on its way counts as written: if it fails its words are put back. */
-const slotBoxes = unsentWords<ReadonlyMap<string, Box>>((boxes) =>
-  [...boxes.values()].some((box) => box.words.trim() !== "" || box.sending !== null));
+const slotBoxes = unsentWords<ReadonlyMap<string, Box>>(
+  (boxes) => [...boxes.values()].filter((box) => box.words.trim() !== "" || box.sending !== null).length,
+  (count) => count === 1 ? "a message about a slot" : `${String(count)} messages about slots`,
+);
 const NO_BOXES: ReadonlyMap<string, Box> = new Map();
 const FLOOR_KEY = "floor";
 const PAGE_LIMIT = 200;
@@ -184,16 +188,25 @@ function whatWasAsked(request: VenueRequest): string {
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
 }
 
+/** When something was said or read: the time, and the day before it when that
+ *  is not today, as the client's own page writes it. */
+function whenSaid(iso: string, nowMs: number): string {
+  const at = Date.parse(iso);
+  const time = formatWallTime(at, VENUE_TIME_ZONE);
+  const day = formatInlineDay(at, nowMs, VENUE_TIME_ZONE);
+  return day === formatInlineDay(nowMs, nowMs, VENUE_TIME_ZONE) ? time : `${day} · ${time}`;
+}
+
 /** The receipts of a message of your own, as words: who pressed, who has
  *  read it, who has it. Nothing for a message that is not yours. */
-export function receiptLine(message: Message, meId: string | null): string | null {
+export function receiptLine(message: Message, meId: string | null, nowMs: number): string | null {
   if (message.authorUserId === null || message.authorUserId !== meId || message.receipts.length === 0) return null;
   const acknowledged = message.receipts.filter((receipt) => receipt.acknowledgedAt !== null);
   if (acknowledged.length > 0) return `Noted by ${acknowledged.map((receipt) => receipt.recipientName).join(", ")}`;
   const read = message.receipts.filter((receipt) => receipt.readAt !== null);
   const first = read[0];
   if (first !== undefined && first.readAt !== null) {
-    return `Seen by ${read.map((receipt) => receipt.recipientName).join(", ")} ${formatWallTime(Date.parse(first.readAt), VENUE_TIME_ZONE)}`;
+    return `Seen by ${read.map((receipt) => receipt.recipientName).join(", ")} ${whenSaid(first.readAt, nowMs)}`;
   }
   return `Delivered to ${message.receipts.map((receipt) => receipt.recipientName).join(", ")}`;
 }
@@ -244,7 +257,7 @@ function withSent(current: ThreadPage | undefined, message: Message): ThreadPage
   return { messages: [...current.messages, message].sort(byCursor), cursor: current.cursor };
 }
 
-export function SlotConversation({ bookingId, roomName, requests }: SlotConversationProps): ReactElement | null {
+export function SlotConversation({ bookingId, roomName, requests, nowMs }: SlotConversationProps): ReactElement | null {
   const user = useAuthStore((state) => state.user);
   const venueId = user?.venueId ?? null;
   const meId = user?.id ?? null;
@@ -548,13 +561,13 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           <ol className="vv-messages" aria-label="Messages">
             {page.messages.map((message) => {
               const mine = message.authorUserId !== null && message.authorUserId === meId;
-              const receipt = receiptLine(message, meId);
+              const receipt = receiptLine(message, meId, nowMs);
               const canNote = !mine && message.kind !== "system" && !clientFacing;
               return (
                 <li key={message.id} className="vv-message" data-kind={message.kind} data-mine={mine ? "true" : "false"}>
                   <p className="vv-message-who">
                     <span className="vv-message-author">{message.kind === "system" ? "Venviewer" : message.authorName}</span>
-                    <span className="vv-message-when">{formatWallTime(Date.parse(message.createdAt), VENUE_TIME_ZONE)}</span>
+                    <time className="vv-message-when" dateTime={message.createdAt}>{whenSaid(message.createdAt, nowMs)}</time>
                   </p>
                   <p className="vv-message-body">{message.body}</p>
                   {receipt !== null && <p className="vv-message-receipt">{receipt}</p>}

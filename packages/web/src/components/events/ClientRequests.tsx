@@ -228,7 +228,10 @@ interface AskDraft {
 
 // Put away, a request holds up a reload only while it is on its way or nobody
 // can tell whether it arrived: a reload would lose the key it went under.
-const asks = unsentWords<AskDraft>((draft) => draft.sending || draft.unsure || (draft.open && (draft.detail.trim() !== "" || draft.quantity !== "")));
+const asks = unsentWords<AskDraft>(
+  (draft) => draft.sending || draft.unsure || (draft.open && (draft.detail.trim() !== "" || draft.quantity !== "")) ? 1 : 0,
+  (count) => count === 1 ? "a request to the venue" : `${String(count)} requests to the venue`,
+);
 
 function newAsk(): AskDraft {
   return { open: true, openedAtMs: Date.now(), kind: "chairs", urgency: "soon", quantity: "", detail: "", bookingId: null, key: mintRequestKey(), sending: false, unsure: false, failure: null };
@@ -386,7 +389,10 @@ interface ReopenDraft {
   readonly failure: string | null;
 }
 
-const reopenings = unsentWords<ReopenDraft>((draft) => draft.sending || (draft.words.trim() !== "" && (draft.open || draft.unsure)));
+const reopenings = unsentWords<ReopenDraft>(
+  (draft) => draft.sending || (draft.words.trim() !== "" && (draft.open || draft.unsure)) ? 1 : 0,
+  (count) => count === 1 ? "a request being reopened" : `${String(count)} requests being reopened`,
+);
 
 /** Puts a finished request of this person's own back on the floor. Shown
  *  once the request is open again only while words are left that the thread

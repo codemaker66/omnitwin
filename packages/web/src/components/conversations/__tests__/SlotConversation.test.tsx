@@ -4,7 +4,7 @@ import type { Message, MessageReceipt, Thread, VenueRequest } from "@omnitwin/ty
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
-import { forgetUnsentWords } from "../../../lib/unsent-words.js";
+import { forgetUnsentWords, unsentWordsNamed } from "../../../lib/unsent-words.js";
 import { RECEIPTS_READ_EVERY_MS, SlotConversation, receiptLine } from "../SlotConversation.js";
 
 // ---------------------------------------------------------------------------
@@ -43,6 +43,8 @@ const FLOOR_THREAD = "00000000-0000-4000-8000-00000000c001";
 const REQUEST_THREAD = "00000000-0000-4000-8000-00000000c002";
 const MORAG = "00000000-0000-4000-8000-0000000000aa";
 const FIONA = "00000000-0000-4000-8000-0000000000f1";
+/** Half past two that afternoon at the venue. */
+const NOW_MS = Date.parse("2026-10-10T13:30:00.000Z");
 
 const elaine: AuthUser = {
   id: "00000000-0000-4000-8000-0000000000ff", name: "Elaine", email: "elaine@example.test",
@@ -94,7 +96,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); useAuthStore.getState().setUser(null); });
 
 function renderSlot(requests: readonly VenueRequest[] = []): void {
-  render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} />);
+  render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} nowMs={NOW_MS} />);
 }
 
 describe("the floor's notes", () => {
@@ -165,7 +167,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
   async function openSlot(rows: readonly Thread[] = [floor, asked]): Promise<ReturnType<typeof render>> {
     mocks.threads.mockResolvedValue(rows);
     mocks.messages.mockImplementation((threadId: string) => Promise.resolve(page(threadId === REQUEST_THREAD ? asked : floor, [])));
-    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[chairs]} />);
+    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[chairs]} nowMs={NOW_MS} />);
     await screen.findByRole("tab", { name: /Chairs × 10/u });
     return view;
   }
@@ -350,7 +352,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     const readWith = async (rows: readonly Thread[], requests: readonly VenueRequest[]): Promise<void> => {
       mocks.threads.mockResolvedValue(rows);
       await act(async () => {
-        view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} />);
+        view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={requests} nowMs={NOW_MS} />);
         await Promise.resolve();
       });
     };
@@ -428,7 +430,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     await openSlot();
     write(floorBox(), NOTE);
     cleanup();
-    render(<SlotConversation bookingId="00000000-0000-4000-8000-0000000000b9" roomName="Saloon" requests={[]} />);
+    render(<SlotConversation bookingId="00000000-0000-4000-8000-0000000000b9" roomName="Saloon" requests={[]} nowMs={NOW_MS} />);
     await screen.findByRole("tab", { name: "Floor notes" });
     expect(floorBox().value).toBe("");
     await closeAndOpen();
@@ -893,11 +895,54 @@ describe("receipts", () => {
   it("words a receipt by its strongest fact", () => {
     const base = message({ id: "00000000-0000-4000-8000-00000000e005", threadId: FLOOR_THREAD, cursor: 1, authorUserId: elaine.id, authorName: "Elaine" });
     const receipt = { messageId: base.id, recipientUserId: FIONA, recipientName: "Fiona", deliveredAt: "2026-10-10T13:01:00.000Z", readAt: null, acknowledgedAt: null };
-    expect(receiptLine({ ...base, receipts: [receipt] }, elaine.id)).toBe("Delivered to Fiona");
-    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z" }] }, elaine.id)).toBe("Seen by Fiona 14:02");
-    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" }] }, elaine.id)).toBe("Noted by Fiona");
-    expect(receiptLine({ ...base, receipts: [receipt] }, FIONA)).toBeNull();
-    expect(receiptLine({ ...base, receipts: [] }, elaine.id)).toBeNull();
+    expect(receiptLine({ ...base, receipts: [receipt] }, elaine.id, NOW_MS)).toBe("Delivered to Fiona");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona 14:02");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-08T13:02:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Seen by Fiona Thu 8 Oct · 14:02");
+    expect(receiptLine({ ...base, receipts: [{ ...receipt, readAt: "2026-10-10T13:02:00.000Z", acknowledgedAt: "2026-10-10T13:03:00.000Z" }] }, elaine.id, NOW_MS)).toBe("Noted by Fiona");
+    expect(receiptLine({ ...base, receipts: [receipt] }, FIONA, NOW_MS)).toBeNull();
+    expect(receiptLine({ ...base, receipts: [] }, elaine.id, NOW_MS)).toBeNull();
+  });
+
+  it("says which day a message was sent when it was not today, by the venue's days", async () => {
+    const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+    const said = (cursor: number, body: string, createdAt: string): Message =>
+      message({ id: `00000000-0000-4000-8000-00000000d00${String(cursor)}`, threadId: FLOOR_THREAD, cursor, body, createdAt });
+    mocks.threads.mockResolvedValue([floor]);
+    mocks.messages.mockResolvedValue(page(floor, [
+      said(1, "Last year's plan is in the folder.", "2025-12-04T14:02:00.000Z"),
+      said(2, "The client rang.", "2026-10-08T13:02:00.000Z"),
+      // Ten past midnight at the venue, still the ninth by the world's clock.
+      said(3, "Alarm set.", "2026-10-09T23:10:00.000Z"),
+      said(4, "Chairs are out.", "2026-10-10T13:02:00.000Z"),
+    ]));
+    const view = render(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS} />);
+    const whenOf = (words: string): string | null | undefined =>
+      screen.getByText(words).closest("li")?.querySelector("time")?.textContent;
+    await screen.findByText("Chairs are out.");
+    expect(whenOf("Last year's plan is in the folder.")).toBe("Thu 4 Dec 2025 · 14:02");
+    expect(whenOf("The client rang.")).toBe("Thu 8 Oct · 14:02");
+    expect(whenOf("Alarm set.")).toBe("00:10");
+    expect(whenOf("Chairs are out.")).toBe("14:02");
+    // Left open past midnight, today's messages become yesterday's.
+    view.rerender(<SlotConversation bookingId={BOOKING} roomName="Grand Hall" requests={[]} nowMs={NOW_MS + 12 * 3_600_000} />);
+    expect(whenOf("Chairs are out.")).toBe("Sat 10 Oct · 14:02");
+  });
+
+  it("has its unsent words named at Sign Out, one for each box written in", async () => {
+    const floor = thread({ id: FLOOR_THREAD, audience: "staff-private", subject: "booking" });
+    const client = thread({ id: "00000000-0000-4000-8000-00000000c003", audience: "client-facing", subject: "booking" });
+    mocks.threads.mockResolvedValue([floor, client]);
+    mocks.messages.mockResolvedValue(page(floor, []));
+    renderSlot();
+    fireEvent.click(await screen.findByRole("tab", { name: /With the client/u }));
+    expect(unsentWordsNamed(elaine.id)).toEqual([]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Yes, ten more is fine." } });
+    expect(unsentWordsNamed(elaine.id)).toEqual(["a message about a slot"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Floor notes" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Ten more chairs." } });
+    expect(unsentWordsNamed(elaine.id)).toEqual(["2 messages about slots"]);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " " } });
+    expect(unsentWordsNamed(elaine.id)).toEqual(["a message about a slot"]);
   });
 });
 
