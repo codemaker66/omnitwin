@@ -27,11 +27,18 @@ import { subscribeRequestsLive } from "../../../lib/requests-live.js";
 // What this screen shows is the server's list with its own taps standing in
 // it until the server lists them: a tap just recorded, and every tap still
 // in the queue (id "queued:<key>"). A refetch never drops them.
+//
+// A reading that fails, or that nobody answers for 25 seconds, keeps what the
+// board last read and says when that was asked for; until one lands, the
+// board asks again every 30 seconds.
 // ---------------------------------------------------------------------------
 
 const REFETCH_DEBOUNCE_MS = 120;
-/** How often the queue is tried again while a tap waits and no reconnect comes. */
+/** How often the queue is tried again while a tap waits and no reconnect
+ *  comes, and the day's facts while they could not be read. */
 export const QUEUE_RETRY_MS = 30_000;
+/** How long the day's facts may go unanswered before that counts as failed: a half-open connection never answers. */
+export const OBSERVATIONS_READ_TIMEOUT_MS = 25_000;
 const QUEUED_ID_PREFIX = "queued:";
 const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 
@@ -42,6 +49,9 @@ export interface SlotObservationsApi {
   readonly observations: readonly SlotObservation[];
   /** The state of the day's read: a tap neither needs nor changes it. */
   readonly status: "idle" | "loading" | "ready" | "failed";
+  /** While the day's facts could not be read again: when those on screen were
+   *  asked for (device clock). Null while the last read landed, and before any has. */
+  readonly asReadAtMs: number | null;
   /** Taps of this venue still waiting in the offline queue. */
   readonly pendingCount: number;
   /** The same taps, by the booking they are about. */
@@ -129,20 +139,53 @@ export function useSlotObservations(
   const [queuedRows, setQueuedRows] = useState<readonly SlotObservation[]>([]);
   const [pendingByBooking, setPendingByBooking] = useState<ReadonlyMap<string, number>>(NO_COUNTS);
   const [status, setStatus] = useState<SlotObservationsApi["status"]>("idle");
+  const [asReadAtMs, setAsReadAtMs] = useState<number | null>(null);
   // Monotonic: a slow answer to an old question never lands on a newer one.
   const sequenceRef = useRef(0);
+  // When the day's last read that landed was asked for; null before one has.
+  const landedAskedAtRef = useRef<number | null>(null);
+  // Runs from the first question still without an answer to its 25 seconds.
+  const unansweredRef = useRef<number | null>(null);
+  // Whether the page is still here: a replay or a tap may outlive it and ask
+  // once more, and that question starts no timer.
+  const hereRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
   // One drain at a time; a second caller waits for the first.
   const drainRef = useRef<Promise<void> | null>(null);
+
+  const stopCounting = useCallback((): void => {
+    if (unansweredRef.current === null) return;
+    window.clearTimeout(unansweredRef.current);
+    unansweredRef.current = null;
+  }, []);
 
   const refresh = useCallback((): Promise<void> => {
     if (!active) return Promise.resolve();
     sequenceRef.current += 1;
     const sequence = sequenceRef.current;
-    setStatus((current) => (current === "ready" ? "ready" : "loading"));
+    const askedAtMs = Date.now();
+    // What was read stands, from when it was asked for; with nothing read yet
+    // the day could not be read, and there is no time to tell.
+    const failed = (): void => {
+      stopCounting();
+      setAsReadAtMs(landedAskedAtRef.current);
+      setStatus((current) => (current === "ready" ? "ready" : "failed"));
+    };
+    // A first read that failed stays failed while it is tried again: the
+    // panel's words, and a screen reader, would else change every 30 seconds.
+    setStatus((current) => (current === "idle" ? "loading" : current));
+    // Facts landing in the venue ask again every few seconds, so a new
+    // question never starts the 25 seconds afresh. The newest may still be
+    // answered after them, and then it lands as usual.
+    if (hereRef.current && unansweredRef.current === null) {
+      unansweredRef.current = window.setTimeout(failed, OBSERVATIONS_READ_TIMEOUT_MS);
+    }
     return listVenueObservations(venueId, stableRange)
       .then((rows) => {
         if (sequence !== sequenceRef.current) return;
+        stopCounting();
+        landedAskedAtRef.current = askedAtMs;
+        setAsReadAtMs(null);
         setServerRows(rows);
         const listed = new Set(rows.map((row) => row.idempotencyKey));
         setSentRows((current) => (current.some((row) => listed.has(row.idempotencyKey))
@@ -152,9 +195,9 @@ export function useSlotObservations(
       })
       .catch(() => {
         if (sequence !== sequenceRef.current) return;
-        setStatus((current) => (current === "ready" ? "ready" : "failed"));
+        failed();
       });
-  }, [active, venueId, stableRange]);
+  }, [active, venueId, stableRange, stopCounting]);
 
   // The queue is the truth about what is waiting: its taps for this venue
   // stand on the board and are counted by booking.
@@ -185,14 +228,25 @@ export function useSlotObservations(
     readPendingRef.current = readPending;
   }, [refresh, readPending]);
 
-  // A new day or venue starts from nothing: the old day's rows and its
-  // "ready" do not stand in for the new day's read, and a late answer to the
-  // old day's question is discarded.
+  // A new day or venue starts from nothing: the old day's rows, its "ready"
+  // and the time it was read do not stand in for the new day's read, and a
+  // late answer to the old day's question is discarded.
   useEffect(() => {
     sequenceRef.current += 1;
+    landedAskedAtRef.current = null;
     setServerRows([]);
+    setAsReadAtMs(null);
     setStatus("idle");
   }, [venueId, fromMs, toMs]);
+
+  // No question's 25 seconds outlive the day it was about, or the page.
+  useEffect(() => {
+    hereRef.current = true;
+    return () => {
+      hereRef.current = false;
+      stopCounting();
+    };
+  }, [active, venueId, fromMs, toMs, stopCounting]);
 
   // Replay this venue's taps in the order they were made; everything else in
   // the queue is left for the screen that owns it. A tap the server refused
@@ -302,8 +356,17 @@ export function useSlotObservations(
     return () => { window.clearInterval(timer); };
   }, [active, pendingCount, drain]);
 
+  // Facts that could not be read are asked for again every so often until a
+  // read lands: a live word or a reconnect may be a long time coming.
+  const unread = status === "failed" || asReadAtMs !== null;
+  useEffect(() => {
+    if (!active || !unread) return;
+    const timer = window.setInterval(() => { void refresh(); }, QUEUE_RETRY_MS);
+    return () => { window.clearInterval(timer); };
+  }, [active, unread, refresh]);
+
   return useMemo(
-    () => ({ observations, status, pendingCount, pendingByBooking, record, refresh }),
-    [observations, status, pendingCount, pendingByBooking, record, refresh],
+    () => ({ observations, status, asReadAtMs, pendingCount, pendingByBooking, record, refresh }),
+    [observations, status, asReadAtMs, pendingCount, pendingByBooking, record, refresh],
   );
 }

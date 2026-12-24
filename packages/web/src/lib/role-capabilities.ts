@@ -198,6 +198,21 @@ export function opensDiary(user: { readonly role: string; readonly platformRole:
 }
 
 /**
+ * Who opens the dashboard (`/dashboard`): the workspace roles, and a platform
+ * admin whatever its venue role. Sign-in sends every platform admin to its
+ * onboarding view (`getDefaultRoute`), whose routes ask for the platform role
+ * alone (`authorizePlatformAdmin`, `routes/onboarding.ts`), and
+ * `canManageVenue` passes one at any venue. A caterer stays event-scoped
+ * whatever its platform role: `canOpenDashboardView` and the staff header
+ * refuse it every view, so the guard says so first.
+ */
+export function opensDashboard(user: { readonly role: string; readonly platformRole: string } | null | undefined): boolean {
+  if (user === null || user === undefined) return false;
+  return hasRole(WORKSPACE_ROLES, user.role)
+    || (user.platformRole === "admin" && !hasRole(EVENT_SCOPED_ROLES, user.role));
+}
+
+/**
  * The venue whose Diary this person reads from the staff desks: their own, for
  * the Diary's readers and a platform admin; null for anyone else. Find's day
  * answer and the Enquiries desk's Diary fact both follow it, so neither asks

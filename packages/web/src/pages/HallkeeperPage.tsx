@@ -6,6 +6,7 @@ import {
   inRowOrder,
   isReplayStatusTerminal,
   isSameQueuedTick,
+  isStillQueued,
   listPendingProgress,
   partitionReplay,
   progressQueueKey,
@@ -13,6 +14,7 @@ import {
   resolveReplayDisposition,
   rowInTurn,
   restoreProgressIf,
+  SHARED_CHECKS_READ_TIMEOUT_MS,
   SHARED_CHECKS_REFRESH_MS,
   type QueuedProgressOp,
   type ReplayResult,
@@ -46,7 +48,7 @@ import { ProtectedPremisesBlock } from "../components/hallkeeper/ProtectedPremis
 import { SheetStandingMark, describeSheetStanding } from "../components/hallkeeper/SheetStandingMark.js";
 import { useSheetStanding } from "../components/hallkeeper/useSheetStanding.js";
 import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallkeeper/PaperCopyStamp.js";
-import { formatSheetTimes } from "../components/hallkeeper/sheet-facts.js";
+import { deadlineWhen, formatSheetTimes, venueDay } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow, SEND_HOLDS_SYNC_MS } from "../lib/device-answer.js";
@@ -143,12 +145,6 @@ function onSheet(op: QueuedProgressOp, configId: string, sheetEventId: string | 
  *  sheet and event. */
 function sameQueueRow(a: QueuedProgressOp, b: QueuedProgressOp): boolean {
   return progressQueueKey(a.configId, a.rowKey, a.eventId) === progressQueueKey(b.configId, b.rowKey, b.eventId);
-}
-
-/** Is this queued tick still the one waiting for its row? Not once a newer
- *  tap on the row has replaced it in the queue or retired it. */
-async function stillQueued(op: QueuedProgressOp): Promise<boolean> {
-  return (await listPendingProgress()).some((now) => isSameQueuedTick(now, op));
 }
 
 /** Where the sheet sets aside ticks the server refused for good. */
@@ -412,6 +408,15 @@ function toggleCheck(prev: CheckMap, rowKey: string, next: boolean): CheckMap {
   return out;
 }
 
+/** The name a downloaded sheet is saved under: the layout's, written as the
+ *  server writes it in its own Content-Disposition (routes/hallkeeper-sheet.ts),
+ *  which the API does not let the page read. A name with nothing to write (in
+ *  another script, or punctuation only), or no sheet, leaves the plain one. */
+function sheetFileName(layoutName: string | undefined): string {
+  const written = (layoutName ?? "").replace(/[^a-zA-Z0-9\-_ ]/gu, "").replace(/ +/gu, "-").replace(/-+$/u, "");
+  return written === "" ? "hallkeeper-sheet.pdf" : `hallkeeper-sheet-${written}.pdf`;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -634,6 +639,21 @@ export function HallkeeperPage(): React.ReactElement {
   // A read asked for before the sheet's checks were loaded is made once they are.
   const sharedReadWantedRef = useRef(false);
 
+  // When the shared checks on screen were asked for, on this device's clock:
+  // noted by every read of them that lands. While the last read has failed, or
+  // has had no answer, `sharedChecksAsOf` is that time and the sheet says it;
+  // it is null while the last read landed.
+  const sharedAskedAtRef = useRef<number | null>(null);
+  const [sharedChecksAsOf, setSharedChecksAsOf] = useState<number | null>(null);
+  const sharedReadLanded = useCallback((askedAt: number): void => {
+    sharedAskedAtRef.current = askedAt;
+    setSharedChecksAsOf(null);
+  }, []);
+  // The venue's day when the last read began, kept only to draw the sheet
+  // again once it turns: the time above stays the same however many reads fail,
+  // and on a tablet left on overnight it needs its day beside it by morning.
+  const [, setDayOfLastRead] = useState<string | null>(null);
+
   // --- Fetch sheet data + progress in parallel ---
   const loadData = useCallback(() => {
     if (configId === undefined) return;
@@ -656,6 +676,8 @@ export function HallkeeperPage(): React.ReactElement {
     setHighlightedRowKey(null);
     setPendingCount(0);
     sharedReadWantedRef.current = false;
+    sharedAskedAtRef.current = null;
+    setSharedChecksAsOf(null);
     fetchCountRef.current += 1;
     const thisFetch = fetchCountRef.current;
     const isCurrent = (): boolean => mountedRef.current
@@ -695,6 +717,7 @@ export function HallkeeperPage(): React.ReactElement {
           const since = settledWritesRef.current;
           let shared = false;
           const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
+          const askedAt = Date.now();
           const loaded = await readProgress(configId, eventId, headers);
           if (!isCurrent()) return;
           if (loaded === null) {
@@ -706,6 +729,7 @@ export function HallkeeperPage(): React.ReactElement {
             checksRef.current = shown.checks;
             setChecks(checksRef.current);
             learnScope(loaded.scope, shown.sending);
+            sharedReadLanded(askedAt);
             shared = true;
           }
         } catch {
@@ -720,7 +744,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (isCurrent()) setLoading(false);
       }
     })();
-  }, [configId, eventId, eventQuery, shownChecks, ticksOnDevice, layDeviceTicks, learnScope]);
+  }, [configId, eventId, eventQuery, shownChecks, ticksOnDevice, layDeviceTicks, learnScope, sharedReadLanded]);
 
   useEffect(() => {
     loadData();
@@ -750,6 +774,7 @@ export function HallkeeperPage(): React.ReactElement {
         const since = settledWritesRef.current;
         let shared = false;
         const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
+        const askedAt = Date.now();
         const loaded = await readProgress(configId, eventId, headers);
         if (!isCurrent()) return;
         // Still unavailable: the sheet and the notice stay, and the notice
@@ -759,6 +784,7 @@ export function HallkeeperPage(): React.ReactElement {
         checksRef.current = shown.checks;
         setChecks(checksRef.current);
         learnScope(loaded.scope, shown.sending);
+        sharedReadLanded(askedAt);
         shared = true;
         setProgressUnavailable(false);
         setChecksReloadFailed(false);
@@ -768,7 +794,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (isCurrent()) setChecksReloading(false);
       }
     })();
-  }, [configId, eventId, shownChecks, ticksOnDevice, layDeviceTicks, learnScope]);
+  }, [configId, eventId, shownChecks, ticksOnDevice, layDeviceTicks, learnScope, sharedReadLanded]);
 
   // --- Read the shared checks again ---
   //
@@ -779,7 +805,9 @@ export function HallkeeperPage(): React.ReactElement {
   // again, when the device comes back online and after a drain that settled
   // any of this sheet's queued ticks. The read is laid under this device's
   // own unsettled work (`shownChecks`), so it never undoes a tap. A read that
-  // fails changes nothing: the checks on screen stand until the next one.
+  // fails, or has no answer in SHARED_CHECKS_READ_TIMEOUT_MS, changes no
+  // check: those on screen stand until one lands, and the sheet and its paper
+  // say from when other people's are (`sharedChecksAsOf`).
   //
   // The read asks by the sheet's own address, as every write does, so every
   // sheet at one address is answered alike. When the answer's scope is not the
@@ -805,6 +833,10 @@ export function HallkeeperPage(): React.ReactElement {
     const isCurrent = (): boolean => mountedRef.current && thisRead === sharedReadRef.current
       && sheetFetch === fetchCountRef.current && activeConfigRef.current === configId
       && shownScopeRef.current === shownAtStart;
+    const venueZone = sheetRef.current?.venue.timezone;
+    if (venueZone !== undefined) setDayOfLastRead(venueDay(Date.now(), venueZone));
+    const readFailed = (): void => { if (isCurrent()) setSharedChecksAsOf(sharedAskedAtRef.current); };
+    const unanswered = window.setTimeout(readFailed, SHARED_CHECKS_READ_TIMEOUT_MS);
     void (async () => {
       try {
         const token = await getAuthToken();
@@ -815,8 +847,10 @@ export function HallkeeperPage(): React.ReactElement {
         // The token and the queue take a moment. A sheet closed since, or a
         // newer read begun, would throw the answer away: do not ask for it.
         if (!isCurrent()) return;
+        const askedAt = Date.now();
         const loaded = await readProgress(configId, eventId, headers);
-        if (loaded === null || !isCurrent()) return;
+        if (loaded === null) { readFailed(); return; }
+        if (!isCurrent()) return;
         const scope = loaded.scope;
         if (scope !== null && scope.eventId !== shownScopeRef.current) {
           // The server keeps this layout's ticks somewhere else now. The sheet
@@ -833,6 +867,7 @@ export function HallkeeperPage(): React.ReactElement {
           shownBeforeRef.current = new Set(shownBefore).add(scope.eventId);
           const followed = shownChecks(loaded.checks, queued(), configId, eventId, since);
           shared = true;
+          sharedReadLanded(askedAt);
           checksRef.current = followed.checks;
           setChecks(followed.checks);
           shownScopeRef.current = scope.eventId;
@@ -846,14 +881,18 @@ export function HallkeeperPage(): React.ReactElement {
         }
         const shown = shownChecks(loaded.checks, queued(), configId, eventId, since).checks;
         shared = true;
+        sharedReadLanded(askedAt);
         if (sameChecks(shown, checksRef.current)) return;
         checksRef.current = shown;
         setChecks(shown);
       } catch {
-        // No signal, or no answer: the checks on screen stand.
+        // No signal, or no answer: the checks on screen stand, and the sheet says from when they are.
+        readFailed();
+      } finally {
+        window.clearTimeout(unanswered);
       }
     })();
-  }, [configId, eventId, shownChecks, ticksOnDevice, layDeviceTicks]);
+  }, [configId, eventId, shownChecks, ticksOnDevice, layDeviceTicks, sharedReadLanded]);
   const refreshChecksRef = useRef(refreshChecks);
   refreshChecksRef.current = refreshChecks;
 
@@ -1190,7 +1229,7 @@ export function HallkeeperPage(): React.ReactElement {
             // waiting unseen for a read that will never come.
             for (const op of ops) {
               await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
-                if (!(await stillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
+                if (!(await isStillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
                 if (await setAsideThenClear(op, 404)) replays.answered = true;
               }));
             }
@@ -1222,7 +1261,7 @@ export function HallkeeperPage(): React.ReactElement {
           if (personRefused()) break;
           await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             // Gone since the queue was listed: the sheet may still show it.
-            if (!(await stillQueued(op))) { replays.answered = true; return; }
+            if (!(await isStillQueued(op))) { replays.answered = true; return; }
             const sentAs = useAuthStore.getState().user?.id ?? null;
             let result: ReplayResult;
             try {
@@ -1375,7 +1414,7 @@ export function HallkeeperPage(): React.ReactElement {
           const a = document.createElement("a");
           a.href = url;
           // Never the layout's id: a visitor's plan opens to whoever holds it, and files are forwarded.
-          a.download = "hallkeeper-sheet.pdf";
+          a.download = sheetFileName(sheetRef.current?.config.name);
           a.click();
         } finally {
           URL.revokeObjectURL(url);
@@ -1436,6 +1475,9 @@ export function HallkeeperPage(): React.ReactElement {
   const instructions = parsedInstructions.success ? parsedInstructions.data : null;
   const approval = data.approval ?? null;
   const doorSummary = instructions === null ? null : buildDoorScheduleSummary(instructions.doorSchedule);
+  // From when the shared checks are, on the venue's clock, while they cannot be read again.
+  const checksReadAt = sharedChecksAsOf === null ? null
+    : deadlineWhen(new Date(sharedChecksAsOf).toISOString(), data.venue.timezone, venueDay(Date.now(), data.venue.timezone));
 
   return <main className="hk-page hk-focused-page" aria-label={`Hallkeeper sheet for ${data.config.name} at ${data.venue.name}`}>
     <HallkeeperWorkspace key={data.config.id} data={data} checks={checks} onToggle={handleToggle}
@@ -1462,6 +1504,8 @@ export function HallkeeperPage(): React.ReactElement {
         </div>}
         {deviceSilent && !progressUnavailable && !checksReadOnly && <div className="hk-notice" role="status">
           This device has not answered yet, so a check made here and not yet sent may be missing below. The shared checks are shown.</div>}
+        {checksReadAt !== null && !progressUnavailable && <div className="hk-notice" role="status">
+          Other people's checks are as read at {checksReadAt}; they could not be read since.</div>}
         {progressNotice !== null && <div className="hk-notice" role="alert">{progressNotice}</div>}
         <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="hk-notice" buttonClassName="hk-button" />
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}
@@ -1481,7 +1525,7 @@ export function HallkeeperPage(): React.ReactElement {
       <p>{formatSheetTimes({ timing: data.timing, instructions: data.instructions }, data.venue.timezone)}</p>
       <HallkeeperStatusBanner key={data.config.id} configId={data.config.id} timeZone={data.venue.timezone} />
       {approval !== null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
-      <p>{progressUnavailable ? "Shared checks unavailable" : `${String(counts.checkedRows)} of ${String(counts.totalRows)} setup rows checked`}</p>
+      <p>{progressUnavailable ? "Shared checks unavailable" : `${String(counts.checkedRows)} of ${String(counts.totalRows)} setup rows checked${checksReadAt === null ? "" : `; other people's checks as read at ${checksReadAt}`}`}</p>
       <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} />
       {data.phases.map((phase) => <PhaseBlock key={phase.phase} phase={phase} checks={checks} onToggle={handleToggle}
         highlightedRowKey={null} onHighlightRow={() => undefined} isCollapsed={false} onToggleCollapse={() => undefined} disabled={progressUnavailable || checksReadOnly} />)}

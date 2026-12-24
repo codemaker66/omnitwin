@@ -22,10 +22,14 @@ vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/progress-sync-queue.js")>();
   const ackProgress = vi.fn<(configId: string, rowKey: string, eventId: string | null) => Promise<void>>().mockResolvedValue(undefined);
+  const listPendingProgress = vi.fn<() => Promise<readonly QueuedProgressOp[]>>().mockResolvedValue([]);
   return {
-    ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
-    listPendingProgress: vi.fn().mockResolvedValue([]),
+    ...actual,
+    listPendingProgress,
+    // Whether a tick still waits is answered from the same queue of each case's own.
+    isStillQueued: async (op: QueuedProgressOp) => (await listPendingProgress()).some((now) => actual.isSameQueuedTick(now, op)),
     ackProgress,
     // The sheet clears a tick only while its row still holds it. These cases
     // keep their own queue, by key, so here a tick is cleared by its key.
@@ -180,7 +184,9 @@ describe("HallkeeperPage approved snapshot failures", () => {
 
   // A visitor's plan is read and saved over by whoever holds its id, and a
   // downloaded file is forwarded: its name never carries the layout's id.
-  it("names the downloaded PDF without the layout's id", async () => {
+  // It carries the layout's own name, so four rooms' files can be told apart.
+  /** Opens the sheet of a layout with this name and downloads its PDF: the names it was saved under. */
+  async function downloadedNames(layoutName: string): Promise<readonly string[]> {
     const names: string[] = [];
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
@@ -188,14 +194,31 @@ describe("HallkeeperPage approved snapshot failures", () => {
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
       const url = requestUrl(input);
       if (url.includes("/sheet?")) return Promise.resolve(new Response("%PDF-1.7 fixture", { headers: { "Content-Type": "application/pdf" } }));
-      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Current dinner")));
+      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, layoutName)));
       return Promise.resolve(jsonResponse({ checked: {} }));
     }));
     mount();
-    await screen.findByText("Current dinner", { exact: true, selector: "p" });
-    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
     await screen.findByText("PDF download started.");
-    expect(names).toEqual(["hallkeeper-sheet.pdf"]);
+    cleanup();
+    return names;
+  }
+
+  it("names the downloaded PDF after its layout, never by the layout's id", async () => {
+    const names = await downloadedNames("Current dinner");
+    expect(names).toEqual(["hallkeeper-sheet-Current-dinner.pdf"]);
+    for (const name of names) expect(name).not.toContain(CONFIG_A);
+  });
+
+  it("writes the layout's name as the server does, with nothing left over before .pdf", async () => {
+    expect(await downloadedNames("Banquet 120")).toEqual(["hallkeeper-sheet-Banquet-120.pdf"]);
+    expect(await downloadedNames("O'Neill & Shaw / top_table  (v2)")).toEqual(["hallkeeper-sheet-ONeill-Shaw-top_table-v2.pdf"]);
+    expect(await downloadedNames("Winter dinner – 冬")).toEqual(["hallkeeper-sheet-Winter-dinner.pdf"]);
+  });
+
+  it("falls back to a plain name when the layout's name leaves nothing to write", async () => {
+    expect(await downloadedNames("冬の晩餐会 大広間")).toEqual(["hallkeeper-sheet.pdf"]);
+    expect(await downloadedNames("*** — ???")).toEqual(["hallkeeper-sheet.pdf"]);
   });
 
   it("ignores an old PDF integrity failure after navigating A to B to A without retiring the new download", async () => {
