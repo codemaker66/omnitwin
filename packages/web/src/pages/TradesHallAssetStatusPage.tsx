@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Boxes, ShieldQuestion } from "lucide-react";
 import type { RoomAssetStatus } from "@omnitwin/types";
@@ -250,7 +250,9 @@ export function TradesHallAssetStatusPage(): ReactElement {
     return () => { cancelled = true; };
   }, [reloadToken]);
 
-  useEffect(() => {
+  // With the drawing itself, not after it: a press that came in between would
+  // have its mark taken by the answer before it.
+  useLayoutEffect(() => {
     if (loadState === "loading" || !answersPress.current) return;
     answersPress.current = false;
     // A failure is an alert and is read out by itself. Someone who has moved on

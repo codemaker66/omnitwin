@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -232,6 +233,24 @@ async function retryFromTheKeyboard(): Promise<void> {
   fireEvent.click(button);
 }
 
+/** The page, with "Retry asset registry" pressed as soon as it is drawn: the effects of that drawing are still to come. */
+function mountAndPressRetryAsDrawn(): void {
+  let pressed = false;
+  render(
+    <MemoryRouter>
+      <Profiler id="page" onRender={() => {
+        const button = pressed ? null : screen.queryByRole("button", { name: "Retry asset registry" });
+        if (button === null) return;
+        pressed = true;
+        button.focus();
+        button.click();
+      }}>
+        <TradesHallAssetStatusPage />
+      </Profiler>
+    </MemoryRouter>,
+  );
+}
+
 /** The keyboard is on this element, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
 function expectKeyboardOn(element: HTMLElement): void {
   expect(document.activeElement).toBe(element);
@@ -413,6 +432,17 @@ describe("TradesHallAssetStatusPage", () => {
 
     await retryFromTheKeyboard();
     await third.arrive([roomStatus({})]);
+    expectKeyboardOn(roomList());
+  });
+
+  it("gives the keyboard to what arrives though the press came in the moment the button was drawn", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mountAndPressRetryAsDrawn();
+
+    await waitFor(() => { expect(getAdminAssetRoomsMock).toHaveBeenCalledTimes(2); });
+    expectKeyboardOn(pageHeading());
+    await second.arrive([roomStatus({})]);
     expectKeyboardOn(roomList());
   });
 
