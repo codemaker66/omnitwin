@@ -195,6 +195,7 @@ test.describe("Find", () => {
 
     // A date as it was said: the Diary on that day, answering room by room.
     await page.keyboard.press("Control+k");
+    await expect(field).toBeFocused();
     await page.keyboard.type("14 nov");
     // Answered in place from the Diary, room by room, before anything is opened.
     await expect.poll(() => activeRow(page))
@@ -209,6 +210,7 @@ test.describe("Find", () => {
 
     // On the Diary, Find brings what the board has read: the booking is focused there.
     await page.keyboard.press("Control+k");
+    await expect(field).toBeFocused();
     await page.keyboard.type("fraser");
     await expect(find.getByText("On the board")).toBeVisible();
     await expect.poll(() => activeRow(page)).toMatch(/^Fraser wedding, booking, Grand Hall/u);
@@ -260,7 +262,10 @@ test.describe("Find", () => {
     const salesSearches = await openWorkspace(sales, { role: "sales", path: "/dashboard?view=enquiries" });
     await sales.keyboard.press("Control+k");
     const salesFind = sales.getByRole("dialog", { name: "Find" });
-    await expect(salesFind.getByRole("combobox", { name: "Find" })).toHaveAttribute("placeholder", "A name, a date or a page");
+    const salesField = salesFind.getByRole("combobox", { name: "Find" });
+    await expect(salesField).toHaveAttribute("placeholder", "A name, a date or a page");
+    // The field is drawn a moment before the keyboard is in it: letters typed in between go to the page.
+    await expect(salesField).toBeFocused();
     await sales.keyboard.type("henderson");
     await expect(salesFind.getByRole("option", { name: /^Ailsa Henderson, client/u })).toBeVisible();
     expect(salesSearches.searches.at(-1)).toBe("henderson");
