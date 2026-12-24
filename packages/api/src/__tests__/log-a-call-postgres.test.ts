@@ -680,10 +680,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       expect(await throughTheDeal()).toEqual({ name: null, email: address });
       expect(contractClient(await throughTheDeal())).toEqual({ name: address, email: address });
       // Another main number on their record: the first one is still no name.
+      const anotherNumber = newNumber();
       const other = await f.server.inject({
-        method: "POST", url: `/people/${personId}/contact-points`, headers: f.bearer("staff"), payload: { kind: "phone", value: newNumber(), makePrimary: true },
+        method: "POST", url: `/people/${personId}/contact-points`, headers: f.bearer("staff"), payload: { kind: "phone", value: anotherNumber, isPrimary: true },
       });
       expect(other.statusCode, other.body).toBe(201);
+      expect((await f.pool.query<{ phone: string | null }>("SELECT phone FROM contacts WHERE id = $1", [personId])).rows).toEqual([{ phone: anotherNumber }]);
       expect(await throughTheDeal()).toEqual({ name: null, email: address });
       // The same when the address was put on the enquiry itself; a name they gave stays theirs.
       for (const [{ enquiryId }, name] of [[unnamed, null], [named, "Beathan Low"]] as const) {
