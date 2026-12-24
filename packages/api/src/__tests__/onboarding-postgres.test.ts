@@ -749,5 +749,54 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
 
       expect(await getUserByClerkId(db, "user_new_account_fixture", EMAIL)).toMatchObject({ role: "admin", venueId: VENUE });
     });
+
+    // A person's address can change to one that was invited separately. The
+    // invitation then waits for somebody who already has access.
+    it("an administrator stays one when a lesser invitation waits at the same venue", async () => {
+      const id = await insertExistingUser({ venueId: VENUE, role: "admin" });
+      const before = await accountRow(id);
+      await inviteSeparately(EMAIL, "staff", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "admin", platformRole: "none", venueId: VENUE });
+      expect(await accountRow(id)).toEqual(before);
+    });
+
+    // Deliberate: granting the other role in the office is refused as well
+    // (ROLE_CHANGE_CONFLICT in services/workspace-invitations.ts).
+    it("a member of staff keeps their role when an invitation names a different one", async () => {
+      const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
+      const before = await accountRow(id);
+      const invitationId = await inviteSeparately(EMAIL, "hallkeeper", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platformRole: "none", venueId: VENUE });
+      expect(await accountRow(id)).toEqual(before);
+      expect(await invitationState(invitationId)).toEqual({ status: "pending", accepted_by: null, accepted_at: null });
+    });
+
+    it("a person at one venue signs in to it as before while another venue's invitation waits", async () => {
+      const id = await insertExistingUser({ venueId: OTHER_VENUE, role: "staff" });
+      const before = await accountRow(id);
+      const invitationId = await inviteSeparately(EMAIL, "admin", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+        role: "staff", platformRole: "none", venueId: OTHER_VENUE });
+      expect(await accountRow(id)).toEqual(before);
+      expect(await invitationState(invitationId)).toEqual({ status: "pending", accepted_by: null, accepted_at: null });
+    });
+
+    // The approved-domain setting is for new people only.
+    it("a customer on an approved domain stays a customer", async () => {
+      const id = await insertExistingUser({ clerkId: null, role: "client" });
+      vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "example.test");
+      vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAIN_ROLE", "staff");
+      vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAIN_VENUE_ID", VENUE);
+      try {
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+          role: "client", platformRole: "none", venueId: null });
+        expect(await accountRow(id)).toEqual({ clerk_id: CLERK_ID, email: EMAIL, name: "Existing fixture user",
+          role: "client", platform_role: "none", venue_id: null });
+      } finally {
+        vi.stubEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "");
+      }
+    });
   });
 });
