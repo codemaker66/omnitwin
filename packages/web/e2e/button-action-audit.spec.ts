@@ -1175,7 +1175,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     if (route.request().method() === "POST") {
       if (failLoadoutCreateOnce) {
         failLoadoutCreateOnce = false;
-        void route.fulfill({ status: 500, json: { error: "button audit loadout create failure" } });
+        void route.fulfill({ status: 500, json: { error: "button audit loadout create failure", code: "INTERNAL_ERROR" } });
         return;
       }
       const body = route.request().postDataJSON() as { readonly name?: string; readonly description?: string };
@@ -1192,7 +1192,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     }
     if (failLoadoutListOnce) {
       failLoadoutListOnce = false;
-      void route.fulfill({ status: 500, json: { error: "button audit loadout list failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit loadout list failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: [loadoutFixture()] } });
@@ -1222,7 +1222,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     }
     if (remainingLoadoutDetailFailures > 0) {
       remainingLoadoutDetailFailures -= 1;
-      void route.fulfill({ status: 500, json: { error: "button audit loadout detail failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit loadout detail failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: loadoutDetailFixture({ name: loadoutName, photos: loadoutPhotos }) } });
@@ -1264,7 +1264,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     if (route.request().method() === "PATCH") {
       if (failLoadoutCaptionOnce) {
         failLoadoutCaptionOnce = false;
-        void route.fulfill({ status: 500, json: { error: "button audit caption failure" } });
+        void route.fulfill({ status: 500, json: { error: "button audit caption failure", code: "INTERNAL_ERROR" } });
         return;
       }
       const body = route.request().postDataJSON() as { readonly caption?: string | null };
@@ -1312,7 +1312,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   });
   await page.route(`${API}/analytics/venue-dashboard**`, (route) => {
     if (failAnalytics) {
-      void route.fulfill({ status: 500, json: { error: "button audit analytics failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit analytics failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: revenueAnalyticsFixture() } });
@@ -1414,7 +1414,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/review/history`, (route) => {
     if (remainingReviewHistoryFailures > 0) {
       remainingReviewHistoryFailures -= 1;
-      void route.fulfill({ status: 500, json: { error: "button audit review history failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit review history failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: [reviewHistoryFixture()] } } });
@@ -1440,7 +1440,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     if (failReviewApproveOnce) {
       failReviewApproveOnce = false;
-      void route.fulfill({ status: 500, json: { error: "Approval did not save" } });
+      void route.fulfill({ status: 500, json: { error: "Approval did not save", code: "INTERNAL_ERROR" } });
       return;
     }
     reviewStatus = "approved";
@@ -1588,7 +1588,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/onboarding/projects/${ONBOARDING_PROJECT_ID}`, (route) => {
     if (failProjectGateOnce) {
       failProjectGateOnce = false;
-      void route.fulfill({ status: 500, json: { error: "button audit project gate failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit project gate failure", code: "INTERNAL_ERROR" } });
       return;
     }
 
@@ -2811,11 +2811,13 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await dialog.getByLabel("Name *").fill("Dinner retry reference");
     const create = dialog.getByRole("button", { name: "Create" });
     await create.click();
-    await expect(page.getByTestId("loadout-create-error")).toContainText("button audit loadout create failure");
+    // The server failed on the way to an answer, so nobody can tell yet whether it was made: a second press looks for it
+    // in the list first, and makes it only because it is not there.
+    await expect(page.getByTestId("loadout-create-error")).toHaveText("No clear answer came, so “Dinner retry reference” may or may not have been made. Try again: it is made only if the list does not show it.");
     await expect(dialog).toBeVisible();
     await expect(create).toBeEnabled();
     await create.click();
-    await expect.poll(() => mock.createdLoadouts).toContain("Dinner retry reference");
+    await expect.poll(() => mock.createdLoadouts).toEqual(["Dinner retry reference"]);
     await expect(dialog).toHaveCount(0);
   });
 

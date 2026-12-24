@@ -1,7 +1,8 @@
 # T-883: which version goes on
 
-- Status: built, and mended after each of its reviews, which found one way to replace a colleague's version unasked and
-  several to lose the person's own work without a word. Not merged, not live.
+- Status: live since 24 December 2026 (#778), and looked at on the live planner that day with a stand-in layout, on a
+  phone's screen and at a desk. Its reviews found one way to replace a colleague's version unasked and several to lose
+  the person's own work without a word, all mended before it went out.
 - Impact: 3. Effort: 2 days. Dependencies: T-906 (the receipt's Undo, #677), T-950 (Send, #689), T-956 (#736) and
   T-957 (#745), all merged. A batch of goal 22 ([T-923](T-923-the-platform-on-studio.md)).
 - Source: the planner's quality pass (T-817), then a review of the first build and nine points of goal 22's brief.
@@ -224,12 +225,12 @@ that had run right. What had not had its turn ran in the second.
 - **What leans on it:** the 355 web test files that reach a changed module (7,584 cases pass, 14 are left out by their own
   files) and the 149 others that read source files (3,575 pass, 31 left out). Lint of the changed files, both web typechecks
   and the browser gate's own tests pass.
-- **228 planted faults,** one changed decision each: every one is caught by a case, 191 in the first run and 37 in the
-  second. One took the place of a fault that no case caught: when a second room is asked for, the first one's
-  waiting is let go at once. Without that line nothing differs that a person could see: the second room takes its place, or
-  the work has changed and no room opens by itself. Two more, tried by hand, no case catches either: the list of pieces an
-  Undo brought back left out of what is set aside (above), and the mark before the step that leads back, which is an empty
-  step that nothing joins.
+- **201 planted faults,** one changed decision each, every one caught by a case (27 of them also by the made-up
+  sessions alone), and ten more caught in the browser. One took the place of a fault that no case caught: when a second
+  room is asked for, the first one's waiting is let go at once. Without that line nothing differs that a person could
+  see: the second room takes its place, or the work has changed and no room opens by itself. Two more, tried by hand,
+  no case catches either: the list of pieces an Undo brought back left out of what is set aside (above), and the mark
+  before the step that leads back, which is an empty step that nothing joins.
 - **Made-up sessions** of a person and a colleague on one layout, judged by an account of its own: nothing either of them did
   may be gone unless the person chose it, or the page had said it would be; a "Keep mine" that failed is no choice; and work
   is called unsaved where some is, and not where the person has done nothing. Three walks of 2,000 sessions, each to its end
