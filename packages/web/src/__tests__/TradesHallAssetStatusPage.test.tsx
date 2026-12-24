@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { RoomAssetStatus } from "@omnitwin/types";
 
@@ -203,6 +204,63 @@ function mount(): void {
   );
 }
 
+/** An answer that comes when the test says so. */
+interface HeldAnswer {
+  readonly arrive: (rooms: readonly RoomAssetStatus[]) => Promise<void>;
+  readonly fail: () => Promise<void>;
+}
+
+/** Holds the next answer open, as a slow connection does. */
+function holdNextAnswer(): HeldAnswer {
+  let resolve: (rooms: readonly RoomAssetStatus[]) => void = () => undefined;
+  let reject: (reason: Error) => void = () => undefined;
+  getAdminAssetRoomsMock.mockReturnValueOnce(new Promise<readonly RoomAssetStatus[]>((onAnswer, onFailure) => {
+    resolve = onAnswer;
+    reject = onFailure;
+  }));
+  return {
+    arrive: (rooms) => act(async () => { resolve(rooms); await Promise.resolve(); }),
+    fail: () => act(async () => { reject(new Error("registry still unavailable")); await Promise.resolve(); }),
+  };
+}
+
+/** Presses "Retry asset registry" with the keyboard on it, as the Enter key does. */
+async function retryFromTheKeyboard(): Promise<void> {
+  const button = await screen.findByRole("button", { name: "Retry asset registry" });
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+}
+
+/** The keyboard is on this element, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
+function expectKeyboardOn(element: HTMLElement): void {
+  expect(document.activeElement).toBe(element);
+  expect(element.getAttribute("tabindex")).toBe("-1");
+}
+
+const pageHeading = (): HTMLElement => screen.getByRole("heading", { level: 1, name: "Trades Hall runtime rooms" });
+const roomList = (): HTMLElement => screen.getByRole("region", { name: "Trades Hall room asset statuses" });
+const noRecords = (): HTMLElement => screen.getByText("No room status records returned for Trades Hall.");
+
+/** Dresses the page in its own stylesheet and the house's, and gives back the way to take them off. */
+function wearStyles(): () => void {
+  const sheets = ["src/styles/house-tokens.css", "src/pages/TradesHallAssetStatusPage.css"].map((path) => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync(path, "utf8");
+    document.head.append(sheet);
+    return sheet;
+  });
+  return () => { for (const sheet of sheets) sheet.remove(); };
+}
+
+/** The house ring, as house-tokens.css declares it, is drawn round this element. */
+function expectHouseRing(element: HTMLElement): void {
+  expect(document.activeElement).toBe(element);
+  const { outlineColor, outlineOffset, outlineStyle, outlineWidth } = getComputedStyle(element);
+  expect({ outlineColor, outlineOffset, outlineStyle, outlineWidth })
+    .toEqual({ outlineColor: "#A9622F", outlineOffset: "2px", outlineStyle: "solid", outlineWidth: "2px" });
+}
+
 describe("TradesHallAssetStatusPage", () => {
   it("renders room registry status from the admin asset API", async () => {
     mount();
@@ -288,5 +346,84 @@ describe("TradesHallAssetStatusPage", () => {
       expect(getAdminAssetRoomsMock).toHaveBeenCalledTimes(2);
       expect(screen.getByText("Lady Convenor's Room")).toBeTruthy();
     });
+  });
+
+  it.each([
+    { answer: "the rooms", rooms: [roomStatus({})], arrived: roomList },
+    { answer: "no records", rooms: [], arrived: noRecords },
+  ])("keeps the keyboard on the page's heading while the registry is read again, then gives it to $answer", async ({ rooms, arrived }) => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mount();
+
+    await retryFromTheKeyboard();
+    expect(screen.getByText(/Loading room runtime status/i)).toBeTruthy();
+    expectKeyboardOn(pageHeading());
+
+    await second.arrive(rooms);
+    expectKeyboardOn(arrived());
+  });
+
+  it("leaves the keyboard on the page's heading when the second reading fails too, and moves it once one succeeds", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    const third = holdNextAnswer();
+    mount();
+
+    await retryFromTheKeyboard();
+    await second.fail();
+    expect(screen.getByRole("alert").textContent).toContain("registry still unavailable");
+    expectKeyboardOn(pageHeading());
+
+    await retryFromTheKeyboard();
+    await third.arrive([roomStatus({})]);
+    expectKeyboardOn(roomList());
+  });
+
+  it.each([
+    { answer: "the rooms", rooms: [roomStatus({})], arrived: roomList },
+    { answer: "no records", rooms: [], arrived: noRecords },
+  ])("draws the house ring round the page's heading and round $answer", async ({ rooms, arrived }) => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    const undress = wearStyles();
+    try {
+      mount();
+      await retryFromTheKeyboard();
+      expectHouseRing(pageHeading());
+      await second.arrive(rooms);
+      expectHouseRing(arrived());
+    } finally {
+      undress();
+    }
+  });
+
+  it("leaves someone who has moved on where they are when the answer comes", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mount();
+
+    await retryFromTheKeyboard();
+    const link = screen.getByRole("link", { name: "Skip to workspace" });
+    link.focus();
+    await second.arrive([roomStatus({})]);
+    expect(roomList()).toBeTruthy();
+    expect(document.activeElement).toBe(link);
+  });
+
+  it.each([
+    { place: "on nothing in particular", focused: () => document.body },
+    { place: "on a link", focused: () => screen.getByRole("link", { name: "Skip to workspace" }) },
+    { place: "on the page's own heading", focused: pageHeading },
+  ])("moves no focus when the page is first opened and the focus is $place", async ({ focused }) => {
+    const first = holdNextAnswer();
+    mount();
+
+    const before = focused();
+    before.focus();
+    expect(document.activeElement).toBe(before);
+    await first.arrive([roomStatus({})]);
+    expect(roomList()).toBeTruthy();
+    expect(document.activeElement).toBe(before);
   });
 });

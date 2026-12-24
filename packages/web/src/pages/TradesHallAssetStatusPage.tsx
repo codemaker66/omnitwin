@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Boxes, ExternalLink, ShieldQuestion } from "lucide-react";
 import type { RoomAssetStatus } from "@omnitwin/types";
@@ -215,6 +215,19 @@ export function TradesHallAssetStatusPage(): ReactElement {
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  /** What arrived: the room list, or the section that says there are no records. Only one is ever on the page. */
+  const arrivedRef = useRef<HTMLElement>(null);
+  /** The answer awaited is the one to a press of "Retry asset registry", not to opening the page. */
+  const answersPress = useRef(false);
+
+  const retry = useCallback(() => {
+    // The button leaves the page while it reads: the keyboard goes to the
+    // page's heading first, never to nothing.
+    headingRef.current?.focus();
+    answersPress.current = true;
+    setReloadToken((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -237,6 +250,14 @@ export function TradesHallAssetStatusPage(): ReactElement {
     return () => { cancelled = true; };
   }, [reloadToken]);
 
+  useEffect(() => {
+    if (loadState === "loading" || !answersPress.current) return;
+    answersPress.current = false;
+    // A failure is an alert and is read out by itself. Someone who has moved on
+    // meanwhile stays where they are.
+    if (loadState === "loaded" && document.activeElement === headingRef.current) arrivedRef.current?.focus();
+  }, [loadState]);
+
   const unsafeClaimDetected = useMemo(() => hasUnsafeClaim(rooms), [rooms]);
 
   return (
@@ -245,7 +266,7 @@ export function TradesHallAssetStatusPage(): ReactElement {
       <header className="asset-status-hero">
         <div>
           <p className="asset-status-eyebrow">Internal asset registry</p>
-          <h1>Trades Hall runtime rooms</h1>
+          <h1 ref={headingRef} tabIndex={-1}>Trades Hall runtime rooms</h1>
           <p>
             Missing packages are planning context only.
           </p>
@@ -273,20 +294,20 @@ export function TradesHallAssetStatusPage(): ReactElement {
         <section className="asset-status-panel error" role="alert">
           <strong>Asset status unavailable.</strong>
           <span>{error}</span>
-          <button type="button" onClick={() => { setReloadToken((value) => value + 1); }}>
+          <button type="button" onClick={retry}>
             Retry asset registry
           </button>
         </section>
       )}
 
       {loadState === "loaded" && rooms.length === 0 && (
-        <section className="asset-status-panel">
+        <section ref={arrivedRef} tabIndex={-1} className="asset-status-panel">
           No room status records returned for Trades Hall.
         </section>
       )}
 
       {loadState === "loaded" && rooms.length > 0 && (
-        <section className="asset-status-list" aria-label="Trades Hall room asset statuses">
+        <section ref={arrivedRef} tabIndex={-1} className="asset-status-list" aria-label="Trades Hall room asset statuses">
           {rooms.map((room) => (
             <RoomStatusRow key={room.roomSlug} room={room} />
           ))}

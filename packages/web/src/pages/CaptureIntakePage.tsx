@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -56,8 +56,18 @@ function stateLabel(status: CaptureIntakeOperatorStatus): string {
 export function CaptureIntakePage(): ReactElement {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [reloadToken, setReloadToken] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const resultRef = useRef<HTMLHeadingElement>(null);
+  /** The answer awaited is the one to a press of "Retry" or "Re-read ledgers", not to opening the page. */
+  const answersPress = useRef(false);
 
-  const reload = useCallback(() => { setReloadToken((value) => value + 1); }, []);
+  const reload = useCallback(() => {
+    // Both buttons leave the page while it reads: the keyboard goes to the
+    // page's heading first, never to nothing.
+    headingRef.current?.focus();
+    answersPress.current = true;
+    setReloadToken((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,6 +82,14 @@ export function CaptureIntakePage(): ReactElement {
     return () => { controller.abort(); };
   }, [reloadToken]);
 
+  useEffect(() => {
+    if (state.kind === "loading" || !answersPress.current) return;
+    answersPress.current = false;
+    // A failure is an alert and is read out by itself. Someone who has moved on
+    // meanwhile stays where they are.
+    if (state.kind === "ready" && document.activeElement === headingRef.current) resultRef.current?.focus();
+  }, [state]);
+
   return (
     <DashboardLayout mainLabel="Capture-to-Truth Factory">
 
@@ -79,7 +97,7 @@ export function CaptureIntakePage(): ReactElement {
       <header className="capture-intake-hero">
         <div>
           <p className="capture-intake-kicker"><Fingerprint aria-hidden="true" /> Capture-to-Truth Factory</p>
-          <h1>Capture intake</h1>
+          <h1 ref={headingRef} tabIndex={-1}>Capture intake</h1>
         </div>
         <div className="capture-intake-trust"><ShieldCheck aria-hidden="true" /><span>Platform-admin evidence surface</span></div>
       </header>
@@ -90,7 +108,7 @@ export function CaptureIntakePage(): ReactElement {
       {state.kind === "error" && (
         <section className="capture-intake-state capture-intake-state--error" role="alert"><AlertTriangle aria-hidden="true" /><div><h2>Operator status unavailable</h2><p>{state.message}</p></div><button type="button" onClick={reload}>Retry</button></section>
       )}
-      {state.kind === "ready" && <CaptureStatus status={state.status} onReload={reload} />}
+      {state.kind === "ready" && <CaptureStatus status={state.status} headingRef={resultRef} onReload={reload} />}
       </div>
 
     </DashboardLayout>
@@ -99,6 +117,8 @@ export function CaptureIntakePage(): ReactElement {
 
 function CaptureStatus(props: {
   readonly status: CaptureIntakeOperatorStatus;
+  /** Takes the keyboard when this result answers a press. */
+  readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onReload: () => void;
 }): ReactElement {
   const inspection = props.status.inspection;
@@ -107,7 +127,7 @@ function CaptureStatus(props: {
     <>
       <section className="capture-intake-command">
         <div className="capture-intake-command-head">
-          <div><h2>{stateLabel(props.status)}</h2></div>
+          <div><h2 ref={props.headingRef} tabIndex={-1}>{stateLabel(props.status)}</h2></div>
           <span data-status={props.status.qaStatus}>{props.status.qaStatus.replace(/_/gu, " ")}</span>
         </div>
         <div className="capture-intake-metrics">

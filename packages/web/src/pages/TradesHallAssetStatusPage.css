@@ -105,6 +105,21 @@
   outline-offset: var(--vv-focus-ring-offset);
 }
 
+/* The heading takes the keyboard while the registry is read again, and what arrived
+   takes it when the answer comes; a pointer's press shows no ring there. */
+.asset-status-hero h1[tabindex="-1"]:focus-visible,
+.asset-status-panel[tabindex="-1"]:focus-visible,
+.asset-status-list[tabindex="-1"]:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: var(--vv-focus-ring-offset);
+}
+
+.asset-status-hero h1[tabindex="-1"]:focus:not(:focus-visible),
+.asset-status-panel[tabindex="-1"]:focus:not(:focus-visible),
+.asset-status-list[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .asset-status-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
