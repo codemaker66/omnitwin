@@ -1,0 +1,33 @@
+import type { PageTarget } from "../ports/index.js";
+
+// ---------------------------------------------------------------------------
+// The one table of where a page can be sent. Every address is on the page's own
+// origin, and none holds a word of a plan: a reference or an id, and no more.
+// The web application's two are held to its own code by a test.
+// ---------------------------------------------------------------------------
+
+/** The web application's sign-in, and the name it reads the way back from (packages/web/src/lib/auth-return.ts). */
+const SIGN_IN = "/login";
+const WAY_BACK = "returnTo";
+/** The older planner, by a plan's id (packages/web/src/router.tsx). */
+const EARLIER_PLANNER = "/plan/";
+
+const onThisOrigin = (address: URL): string => `${address.pathname}${address.search}`;
+
+/** This page again, with what its address says of a plan replaced or gone. How the person looks at the room stays. */
+function here(page: string, ref: string | null): string {
+  const address = new URL(page);
+  address.searchParams.delete("plan");
+  address.searchParams.delete("draft");
+  if (ref !== null) address.searchParams.set("plan", ref);
+  return onThisOrigin(address);
+}
+
+export function addressOf(to: PageTarget, page: string): string {
+  switch (to.kind) {
+    case "plan": return here(page, to.ref);
+    case "device-draft": return here(page, null);
+    case "sign-in": return `${SIGN_IN}?${new URLSearchParams({ [WAY_BACK]: onThisOrigin(new URL(page)) }).toString()}`;
+    case "earlier-planner": return `${EARLIER_PLANNER}${encodeURIComponent(to.planId)}`;
+  }
+}

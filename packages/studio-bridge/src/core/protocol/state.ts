@@ -1,0 +1,253 @@
+import type { PlanDocumentV1 } from "@omnitwin/types";
+import type { PlanNewRequest, PlanSaveRequest, PreviousSaveLanded } from "@omnitwin/types/plan-save";
+import type { PageTarget, SignInState, TimerId } from "../../ports/index.js";
+import type { ActionId, OutcomeCode, OutcomeKind, ReadOnlyReason, Status } from "../../ports/studio-surface.js";
+import type { BridgeRecordV1, DeviceLook, KnownPlan, Placing, PlanAbout, PlanBase, SetAsideNote, Shown, TextEdit } from "../records/types.js";
+import type { Scope } from "../records/scope.js";
+import type { Heard } from "./answers.js";
+import type { Fate } from "./judge.js";
+
+// ---------------------------------------------------------------------------
+// The save machine's state, what can happen to it, and what it asks for.
+// All of it is plain data, so two states can be compared, kept and searched.
+// ---------------------------------------------------------------------------
+
+export type Phase = Status["state"];
+
+/** Why unsent work cannot be saved now (5.1), and the two ways a plan can have changed elsewhere. */
+export type Cause =
+  | "offline" | "unreachable" | "paused" | "signed-out" | "sign-in-or-not-found" | "no-access" | "gone"
+  | "refused" | "words-in-doubt" | "too-large" | "saving-not-open"
+  | "newer" | "sent";
+
+/** What the reason line speaks of, where the cause alone does not say it. */
+export type Reason =
+  | { readonly kind: "placement"; readonly pieces: number }
+  | { readonly kind: "held" }
+  | { readonly kind: "document" }
+  | { readonly kind: "pieces"; readonly pieces: number; readonly limit: number }
+  | { readonly kind: "size"; readonly bytes: number; readonly limit: number }
+  /** A piece's id is another plan's: renewed before the room next starts. */
+  | { readonly kind: "identity"; readonly ids: readonly string[] }
+  /** A record of the plan's is gone or cannot be read: nothing is sent from a guess. */
+  | { readonly kind: "fault" }
+  | { readonly kind: "earlier-planner" }
+  | { readonly kind: "words-removed" }
+  | { readonly kind: "not-furnished" }
+  /** The document is of a shape this page cannot read. */
+  | { readonly kind: "newer-document" }
+  /** A choice stands, and the sign-in has ended. */
+  | { readonly kind: "sign-in" }
+  /** The server's own sentence, for a sign-in it refused. */
+  | { readonly kind: "said"; readonly sentence: string };
+
+/** The server's version as one load gave it. */
+export interface Loaded {
+  readonly about: PlanAbout;
+  readonly base: PlanBase;
+  readonly document: PlanDocumentV1;
+}
+
+export interface SaveInFlight {
+  readonly saveId: string;
+  readonly body: PlanSaveRequest;
+  readonly chosen: boolean;
+  /** An earlier save is asked after, with every listed text left out: it can only be refused (4.6). */
+  readonly asksOnly: boolean;
+}
+
+/** The one request that matters now. A state read, or the question whether a new plan can be made, goes beside it. */
+export interface Flight {
+  /** Its number, or null while it is not on its way. */
+  readonly request: number | null;
+  /** What it waits for before it goes: the device to keep its id, or its next turn. */
+  readonly waits: "record" | "turn" | null;
+  readonly what: "load" | "save" | "make" | "withdraw";
+  readonly save: SaveInFlight | null;
+  /** How many sendings of it had no answer. */
+  readonly tries: number;
+  /** How many times in a row it has waited its turn: how long the next wait is. */
+  readonly waited: number;
+  /** How many times in a row it was told to try again at once. */
+  readonly atOnce: number;
+  /** Whether a fresh token was asked for already. */
+  readonly fresh: boolean;
+  /** Whether it was sent once more already, after an answer that said it had been altered. */
+  readonly again: boolean;
+}
+
+/** A press being carried out. Until it is done, another is not taken. */
+export type Pressing = "mine" | "theirs" | "open-saved-version" | "show-sent-plan" | "restore" | "words-go" | "keep-as-new-plan" | "withdraw-and-keep";
+
+/** One line about something that has happened, shown until the next one. */
+export type Notice =
+  | { readonly kind: "restored"; readonly at: string | null }
+  | { readonly kind: "not-checked"; readonly since: string }
+  | { readonly kind: "brought-in" }
+  | { readonly kind: "loaded-again" }
+  | { readonly kind: "words-changed"; readonly pieces: number }
+  /** A version could not be set aside, so nothing was replaced. `full`: the device keeps ten already. */
+  | { readonly kind: "not-set-aside"; readonly whose: "mine" | "theirs"; readonly full: boolean }
+  /** Theirs was set aside, and the other version did not take its place: something was changed here meanwhile, or the device would not take it. */
+  | { readonly kind: "not-replaced"; readonly why: "changed" | "device" }
+  | { readonly kind: "saved-version-unread" }
+  /** `known`: the server said so. Otherwise nobody can say whether it was. */
+  | { readonly kind: "not-withdrawn"; readonly known: boolean }
+  | { readonly kind: "not-made"; readonly known: boolean }
+  | { readonly kind: "words-not-removed" }
+  | { readonly kind: "not-restored" };
+
+export interface BridgeState {
+  readonly phase: Phase;
+  readonly cause: Cause | null;
+  readonly reason: Reason | null;
+  /** When the phase or its cause last changed, for a line of text. The three before it are worked out from what follows (phase.ts). */
+  readonly since: string;
+
+  readonly ref: string;
+  /** The account's id, or NOBODY. One page holds one person for its life. */
+  readonly person: string;
+  readonly scope: Scope | null;
+  readonly client: { readonly bridge: string; readonly studio: string };
+  /** Studio has been given its records. From here on nothing is written to them but just before a reload. */
+  readonly started: boolean;
+  /** This page is over: another person, or a reload under way. Nothing more is sent. */
+  readonly ended: boolean;
+  /** The sign-in library has said that this page's person is signed out. */
+  readonly personGone: boolean;
+
+  readonly online: boolean;
+  readonly visible: boolean;
+  readonly keptOn: "device" | "tab";
+  /** "held": this tab sends for the scope. "waiting": another does. "alone": the browser has no lock to give, or this tab holds work that no other can send. */
+  readonly sender: "held" | "waiting" | "alone";
+
+  /** The bridge's own record as it stands on the device. Null until the plan is known. */
+  readonly record: BridgeRecordV1 | null;
+  /** Of the look the copy was last judged by. */
+  readonly copy: { readonly digest: string | null; readonly mark: string; readonly pieces: number } | null;
+  /** A committed change that no look has seen yet. */
+  readonly changed: boolean;
+  readonly names: readonly string[];
+  /** The held set this page's Studio was given. */
+  readonly pageToken: string | null;
+  readonly beside: { readonly earlierPlanner: boolean; readonly studioDraft: boolean };
+  /** The person has said to go on here, over the earlier planner's draft. */
+  readonly goOnHere: boolean;
+
+  readonly flight: Flight | null;
+  /** The request beside it. Any other answer to one is an old one. */
+  readonly side: { readonly request: number; readonly what: "state" | "new-open" } | null;
+  readonly requests: number;
+  /** Sending has stopped until the person acts, the plan changes, or the server says otherwise. */
+  readonly stopped: { readonly cause: Cause; readonly reason: Reason | null } | null;
+  /** The server asked for a wait, and it is not over. */
+  readonly paused: boolean;
+  /** Ten seconds went by with nothing confirmed. `lastLoss` is how the last answer failed to come. */
+  readonly silent: boolean;
+  readonly lastLoss: "offline" | "unreachable";
+  /** Opened from the device: no server has been heard on this page. */
+  readonly unchecked: boolean;
+  /** The last load, until it has been judged. */
+  readonly read: Loaded | null;
+  /** The revision this device had recorded when a load came back with an older one, and was asked for again. */
+  readonly readAgainFor: number | null;
+  readonly shown: Shown;
+  /** What the last conflict said of the unanswered saves, for the judging that follows it. */
+  readonly landed: PreviousSaveLanded | null;
+  /** Of the newest version this page knows of: as much of when and by whom it was saved as this reader is told. */
+  readonly told: { readonly revision: number; readonly at: string | null; readonly by: string | null } | null;
+  /** When the notes were last taken out, as the server told it, and how many removals it then counted: with another count it says nothing. */
+  readonly removal: { readonly count: number; readonly notesAt: number } | null;
+  /** The server's version a choice is asked about, or the one a press brings in. */
+  readonly theirs: Loaded | null;
+  readonly pressing: Pressing | null;
+  /** The version being set aside, and whether the device gave it back; or the one being brought back. */
+  readonly aside: { readonly note: SetAsideNote; readonly kept: boolean } | null;
+  /** The document the server would not take, and why. The same one is not sent again: brought back by an undo, it is still refused. */
+  readonly refused: { readonly digest: string; readonly why: NonNullable<BridgeState["stopped"]> } | null;
+  readonly newOpen: boolean | null;
+  /** The new plan being made. */
+  readonly making: { readonly planId: string } | null;
+
+  readonly readOnly: ReadOnlyReason | null;
+  /** Something that only a reload can bring in is waiting for one. */
+  readonly reload: "newer" | "opened" | "removed" | "held" | "fault" | "identity" | null;
+  readonly notice: Notice | null;
+  readonly askedToKeep: boolean;
+  readonly timers: Readonly<Partial<Record<TimerId, number>>>;
+}
+
+/** Why the device was looked at. "placed" is the first look at a version just placed; "took-over" is this tab's when it becomes the one that sends; "peek" reads and decides nothing. */
+export type LookWhy = "open" | "placed" | "judge" | "send" | "mine" | "restore" | "took-over" | "peek";
+
+export type BridgeEvent = { readonly at: string } & (
+  | { readonly type: "looked"; readonly why: LookWhy; readonly look: DeviceLook; readonly beside: BridgeState["beside"]; readonly spareId: string }
+  | { readonly type: "committed"; readonly names: readonly string[]; readonly present: readonly string[] }
+  | { readonly type: "recorded"; readonly ok: boolean; readonly saveIds: readonly string[] }
+  | { readonly type: "placed"; readonly as: "placed" | "moved" | "refused" }
+  /** The version of this id is set aside, or could not be: `mark` is then null. */
+  | { readonly type: "set-aside"; readonly id: string; readonly mark: string | null }
+  | { readonly type: "found-aside"; readonly record: BridgeRecordV1 | null }
+  /** `ok` is false when the device would not take it: the words are there still, and nothing of the copy is sent. */
+  | { readonly type: "cleaned"; readonly ok: boolean; readonly pieces: number }
+  | { readonly type: "renewed"; readonly ok: boolean }
+  | { readonly type: "timer"; readonly id: TimerId }
+  /** `better`: this browser holds the plan's own secret, and the request went without it. */
+  | { readonly type: "answered"; readonly request: number; readonly answer: Heard; readonly withToken: boolean; readonly shown: Shown; readonly better: boolean }
+  | { readonly type: "page"; readonly what: "visible" | "hidden" | "online" | "offline" | "restored" }
+  | { readonly type: "sign-in"; readonly state: SignInState }
+  /** `about`: for a press made in another tab, the version its choice was about when it was pressed. */
+  | { readonly type: "chosen"; readonly action: ActionId; readonly spareId: string; readonly about?: string | null }
+  | { readonly type: "kept-on"; readonly keptOn: "device" | "tab" }
+  | { readonly type: "other-tab"; readonly names: readonly string[]; readonly cleared: boolean }
+  /** What the sending tab says it knows. */
+  | { readonly type: "told"; readonly facts: TabFacts }
+  /** This tab holds the plan's lock now. */
+  | { readonly type: "sender" }
+  /** Studio's busy signal says that nothing is under way. */
+  | { readonly type: "idle" }
+);
+
+/** What the tab that sends knows of the saving and the others cannot read off the device. Each tab works its state out from it by the same rule. */
+export type TabFacts = Pick<BridgeState, "stopped" | "paused" | "silent" | "lastLoss" | "unchecked" | "told" | "newOpen" | "readOnly" | "notice">;
+
+export type BridgeEffect =
+  /** Read what stands under the scope, and compose it. Answered at once, as every effect on the device's records but the ones on versions set aside is. */
+  | { readonly type: "look"; readonly scope: Scope; readonly why: LookWhy }
+  | { readonly type: "record"; readonly scope: Scope; readonly record: BridgeRecordV1 }
+  | { readonly type: "send"; readonly request: number; readonly what: Flight["what"] | "state" | "new-open"; readonly ref: string; readonly fresh: boolean; readonly save: SaveInFlight | null; readonly make: PlanNewRequest | null }
+  | { readonly type: "timer"; readonly id: TimerId; readonly afterMs: number | null }
+  | { readonly type: "set-aside"; readonly scope: Scope; readonly note: SetAsideNote; readonly version: "copy" | Loaded }
+  | { readonly type: "find-aside"; readonly scope: Scope; readonly id: string }
+  | { readonly type: "forget-aside"; readonly scope: Scope; readonly id: string }
+  | { readonly type: "place"; readonly placing: Placing }
+  /** 4.6, over the copy and every version set aside. */
+  | { readonly type: "clean"; readonly scope: Scope; readonly server: PlanBase; readonly notesRemovedAt: number; readonly fate: Fate }
+  /** The words in doubt go. Then a reload. */
+  | { readonly type: "reword"; readonly scope: Scope; readonly over: string; readonly edits: readonly TextEdit[]; readonly record: BridgeRecordV1 }
+  | { readonly type: "renew"; readonly scope: Scope; readonly ids: readonly string[] }
+  | { readonly type: "renew-into"; readonly from: Scope; readonly to: Scope; readonly record: BridgeRecordV1 }
+  /** The one sender's lock is asked for. */
+  | { readonly type: "hold"; readonly scope: Scope }
+  /** It is given back, or not waited for any more. */
+  | { readonly type: "release" }
+  /** Studio may start, or may not. Once for each page. */
+  | { readonly type: "start"; readonly kind: OutcomeKind; readonly code: OutcomeCode }
+  | { readonly type: "remember"; readonly plan: KnownPlan }
+  | { readonly type: "reload"; readonly as: "itself" | "nobody" }
+  | { readonly type: "go"; readonly to: PageTarget }
+  /** For the tab that sends: a press made in this one, or the wish of one that has just opened to be told what it knows. */
+  | { readonly type: "ask-sender"; readonly action: ActionId | "facts"; readonly about: string | null }
+  | { readonly type: "keep-storage" };
+
+/** What a page knows before it has asked anybody anything. */
+export interface Opened {
+  readonly ref: string;
+  readonly person: string;
+  readonly known: KnownPlan | null;
+  readonly online: boolean;
+  readonly visible: boolean;
+  readonly client: BridgeState["client"];
+  readonly locks: boolean;
+}

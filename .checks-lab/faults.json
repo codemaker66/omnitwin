@@ -1,0 +1,162 @@
+{
+ "the-page-query-is-sent": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "await fetch(`${api}${path}`, {",
+  "to": "await fetch(`${api}${path}${(globalThis as unknown as { location?: { search: string } }).location?.search ?? \"?view=room\"}`, {"
+ },
+ "a-redirect-is-followed": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "redirect: \"manual\"",
+  "to": "redirect: \"follow\""
+ },
+ "the-secret-is-in-the-address": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "await fetch(`${api}${path}`, {",
+  "to": "await fetch(`${api}${path}${auth?.claimSecret == null ? \"\" : `?secret=${auth.claimSecret}`}`, {"
+ },
+ "a-full-store-is-swallowed": {
+  "file": "packages/studio-bridge/src/browser/device.ts",
+  "from": "      throw deviceErrorOf(error);\n    }\n    throw",
+  "to": "      if (deviceErrorOf(error).failure === \"full\") return undefined as T;\n      throw deviceErrorOf(error);\n    }\n    throw"
+ },
+ "this-tabs-write-is-reported-as-anothers": {
+  "file": "packages/studio-bridge/src/browser/device.ts",
+  "from": "storage.setItem(key, text); });",
+  "to": "storage.setItem(key, text); });\n      for (const listener of mine) listener(key);"
+ },
+ "the-token-wait-is-outside-the-limit": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "TIMING.requestLimitMs - (clock.monotonicNow() - begun)",
+  "to": "TIMING.requestLimitMs + 0 * (clock.monotonicNow() - begun)"
+ },
+ "a-go-keeps-the-old-reference": {
+  "file": "packages/studio-bridge/src/browser/addresses.ts",
+  "from": "if (ref !== null) address.searchParams.set(\"plan\", ref);",
+  "to": "if (ref !== null) address.searchParams.set(\"plan\", new URL(page).searchParams.get(\"plan\") ?? ref);"
+ },
+ "withdraw-sends-the-claim-secret": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "auth: { token: auth.token, claimSecret: null }",
+  "to": "auth"
+ },
+ "a-full-store-is-a-refused-one": {
+  "file": "packages/studio-bridge/src/browser/device.ts",
+  "from": "\"NS_ERROR_DOM_QUOTA_REACHED\", ",
+  "to": ""
+ },
+ "a-page-that-goes-asks-for-nothing-more": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "keepalive: text !== null && !visible() && new TextEncoder().encode(text).length < OUTLIVES_THE_PAGE_BYTES",
+  "to": "keepalive: [visible, OUTLIVES_THE_PAGE_BYTES].length === 0"
+ },
+ "a-request-has-no-limit": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "limit.abort();",
+  "to": "void limit;"
+ },
+ "a-secret-is-kept-before-it-is-needed": {
+  "file": "packages/studio-bridge/src/browser/claims.ts",
+  "from": "      spare.set(planId, secret);",
+  "to": "      spare.set(planId, secret);\n      device.set(\"local\", keyOf(planId), secret);"
+ },
+ "an-id-is-any-id": {
+  "file": "packages/studio-bridge/src/browser/claims.ts",
+  "from": "const planId = planIdOfSecret(secret);",
+  "to": "const planId = `${secret.slice(0, 8)}-${secret.slice(8, 12)}-4${secret.slice(13, 16)}-8${secret.slice(17, 20)}-${secret.slice(20, 32)}`; void planIdOfSecret;"
+ },
+ "keep-as-new-takes-a-random-id": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "return action === \"keep-as-new-plan\" && person === NOBODY ? claims.newPlanId() : newId();",
+  "to": "void [claims, action, person]; return newId();"
+ },
+ "the-older-list-is-not-read": {
+  "file": "packages/studio-bridge/src/browser/claims.ts",
+  "from": " ?? inEarlierList(read(EARLIER_LIST), planId);",
+  "to": " ?? (inEarlierList(null, planId) ?? null);"
+ },
+ "a-library-that-failed-is-signed-out": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "kind: status === \"ready\" ? \"signed-out\" : \"failing\"",
+  "to": "kind: status === \"ready\" || status !== \"\" ? \"signed-out\" : \"failing\""
+ },
+ "a-token-has-no-limit": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "setTimeout(() => { resolve({ kind: \"none\" }); }, TIMING.requestLimitMs)",
+  "to": "setTimeout(() => undefined, TIMING.requestLimitMs)"
+ },
+ "a-refused-lock-waits-for-ever": {
+  "file": "packages/studio-bridge/src/browser/lock.ts",
+  "from": "        // would never save, so this one sends as where there are none, and the revision keeps two apart.\n        hold();",
+  "to": "        // would never save, so this one sends as where there are none, and the revision keeps two apart."
+ },
+ "a-stopped-lock-is-kept": {
+  "file": "packages/studio-bridge/src/browser/lock.ts",
+  "from": "        giveBack();\n        stop.abort();",
+  "to": "        stop.abort();"
+ },
+ "the-page-always-asks": {
+  "file": "packages/studio-bridge/src/browser/page.ts",
+  "from": "      else page.removeEventListener(\"beforeunload\", question);",
+  "to": ""
+ },
+ "a-going-page-is-not-hidden": {
+  "file": "packages/studio-bridge/src/browser/page.ts",
+  "from": ", [page, \"pagehide\", visible]",
+  "to": ""
+ },
+ "a-large-save-asks-to-outlive-the-page": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": " && new TextEncoder().encode(text).length < OUTLIVES_THE_PAGE_BYTES",
+  "to": " && text.length < OUTLIVES_THE_PAGE_BYTES"
+ },
+ "a-library-is-tried-once": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "(library === null || state === \"failing\")",
+  "to": "!failed && (library === null || state === \"failing\")"
+ },
+ "the-library-is-always-brought-in": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "const library = knowsSomebody || maybeSignedIn(given(() => page.document.cookie) ?? \"\")\n",
+  "to": "const library = knowsSomebody || maybeSignedIn(given(() => page.document.cookie) ?? \"\") || true\n"
+ },
+ "a-remembered-person-is-forgotten": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "const library = knowsSomebody || maybeSignedIn",
+  "to": "const library = maybeSignedIn"
+ },
+ "a-later-try-asks-at-the-same-address": {
+  "file": "packages/studio-bridge/src/browser/sign-in-script.ts",
+  "from": "tries === 0 ?",
+  "to": "tries >= 0 ?"
+ },
+ "a-refused-database-stops-the-page": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "browserLargeStore(given(() => page.indexedDB))",
+  "to": "browserLargeStore(page.indexedDB)"
+ },
+ "an-answer-nobody-can-read-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "  if (refusal === null || !saysNo(answer) || refusal.code === \"RETRY\") return",
+  "to": "  if (refusal === null && answer.kind === \"response\" && answer.status < 500) return { kind: \"refused\" };\n  if (refusal === null || !saysNo(answer) || refusal.code === \"RETRY\") return"
+ },
+ "the-same-once-more-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": " || refusal.code === \"RETRY\") return",
+  "to": ") return"
+ },
+ "too-many-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "refusal.status === 429 ? { kind: \"unsaid\", seconds: secondsOf(refusal.details) } : { kind: \"refused\" }",
+  "to": "{ kind: \"refused\" }"
+ },
+ "a-refusal-says-it-was-never-made": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "known: flight === null || flight.tries === 0",
+  "to": "known: flight === null || flight.tries >= 0"
+ },
+ "any-answer-says-it-was-not-withdrawn": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "const known = saysNo(answer);",
+  "to": "const known = answer.kind === \"response\" && answer.status < 500;"
+ }
+}
