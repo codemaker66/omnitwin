@@ -553,14 +553,10 @@
   height: clamp(260px, 38vh, 420px);
   object-fit: cover;
   border-radius: 3px;
-  transition: filter 260ms var(--fr-ease);
 }
-/* The card acknowledges the hand: the photograph warms a breath, and the
-   doorway underlines. Specific properties only — nothing moves. */
+/* The card acknowledges the hand: the doorway underlines. The photograph
+   stays as it is. */
 @media (hover: hover) and (pointer: fine) {
-  .fr-room:hover img {
-    filter: brightness(1.05) saturate(1.04);
-  }
   .fr-room:hover .fr-room-open {
     text-decoration: underline;
     text-underline-offset: 4px;

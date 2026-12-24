@@ -115,3 +115,29 @@ describe("/fresh's targets are 44 px", () => {
     expect(rule(FRESH, ".fr-skip:focus-visible")).toContain("transform: none");
   });
 });
+
+/** Every rule whose selector holds ":hover", at any depth: a rule inside a
+ *  media query is read without the query. Comments are taken out first. */
+function hoverRules(sheet: string): { selector: string; declarations: string }[] {
+  return [...sheet.replace(/\/\*[\s\S]*?\*\//gu, "").matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+    .map((match) => ({ selector: (match[1] ?? "").trim(), declarations: match[2] ?? "" }))
+    .filter(({ selector }) => selector.includes(":hover"));
+}
+
+// The house rule (.claude/conventions/product-experience.md, "How things
+// move"): hover is a quiet change of colour, never a swell, a lift or a
+// brightening (T-1036).
+describe("what the mouse rests on stays as it is", () => {
+  it("no picture or card changes its brightness, size or place under the mouse", () => {
+    const rules = hoverRules(FRESH);
+    // `none` passes: the page's own buttons say `transform: none; filter: none`
+    // under the mouse, which is how they stay still.
+    const changing = rules.filter(({ declarations }) =>
+      /(?<![\w-])(?:filter|transform|scale|translate)\s*:(?!\s*none\b)/u.test(declarations));
+    expect(changing.map(({ selector }) => selector)).toEqual([]);
+    // The room's card still answers, in its words, and its photograph is not
+    // left waiting to change.
+    expect(rules.map(({ selector }) => selector)).toContain(".fr-room:hover .fr-room-open");
+    expect(rule(FRESH, ".fr-room img")).not.toContain("transition");
+  });
+});
