@@ -226,7 +226,11 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
       const again = () => bench.make(request, headers, { on: making });
       const sweep = () => cleanupPreviewConfigurations(theirs.db, new Date());
       const fell = againFirst ? await race(bench.pool, mine, theirs, at, again, sweep) : await race(bench.pool, theirs, mine, at, sweep, again);
-      if (fell.second === null) return fell;
+      if (fell.second === null) {
+        // Neither was stopped, so this plan, old by now, may still stand: it is swept here, and the next sweep finds its own plan only.
+        await sweep();
+        return fell;
+      }
       const [answered, swept] = (againFirst ? [fell.first, fell.second] : [fell.second, fell.first]) as [Answered, number];
       const where = `stopped at ${String(at)}`;
       expect([word(answered), swept], where).toEqual(["done", 1]);
