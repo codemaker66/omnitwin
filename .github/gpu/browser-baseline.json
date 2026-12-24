@@ -1248,10 +1248,27 @@
     },
     {
       "date": "2026-12-24",
-      "reason": "In a page the browser had translated, going to another day on the Day Board lost the whole page: translation takes each text out and puts its own element there, and React then failed to remove a text that had gone. What the browser's own tree refuses is the browser's to show, so one browser case steps the board forward and back in a translated page.",
+      "reason": "The enquiry form on the public front pages is laid out anew: the questions on one side, a photograph of the room that answers them on the other, and the letter across the two (T-1051). Whether those lie over each other at a given width, whether the button is still under a press when leaving the email names its mistake, whether a jump stops clear of the fixed header, and whether the copy of the letter that leaves is gone afterwards and never widened the page are the browser's to show, so four browser cases hold them.",
+      "sourceCommit": "e8778f50dc7e24c4d874353ecfd2c1a8b6deabca",
+      "sourceFile": "packages/web/e2e/enquiry-letter.spec.ts",
+      "sourceFileGitBlobSha256": "de8040093db797a1da1bd04e168a8c47e66f7a0e62807f0258d877cecc84755e",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "1c8af8c4a52a53a70f6a86e63c2a7220f74fccf41127169c1c347492d383181b",
+      "caseIds": [
+        "e0f477fd55e0377354fe-183a058234218cd6f5f1",
+        "e0f477fd55e0377354fe-505d1429423ed610d768",
+        "e0f477fd55e0377354fe-818f5b09eba039502fd6",
+        "e0f477fd55e0377354fe-a1ff2485834ac868679b"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run on the public pages, signed out, in Chromium. The first measures the questions, the room's words and the letter at seven widths; the second, at 390 by 844, answers the enquiry itself, once with a refusal and once with a receipt it holds back, so nothing reaches a server; the third presses Send with a mouse at four sizes with three mistakes in the form; the fourth follows two links to the form on /fresh at four sizes. They do not cover the smoothness of the letter's going, a real phone's keyboard, Safari, Firefox or a screen reader. The listing was made with E2E_START_SERVER=false; its bytes carry absolute paths and its start time, so a re-listing reproduces these identities, not this hash. Every current case still requires execution in the hosted browser gate."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "In a page the browser had translated, going to another day on the Day Board lost the whole page: translation takes each text out and puts its own element there, and React then failed to remove a text that had gone. What the browser's own tree refuses is the browser's to show, so one browser case steps the board forward and back in a translated page, and ticks a check there: its count is a text that React changes and the translation had replaced.",
       "sourceCommit": "06fc3872d2d26329b6a74bdb0dd339d35b032a18",
       "sourceFile": "packages/web/e2e/day-board.spec.ts",
-      "sourceFileGitBlobSha256": "0bcfb699461f390085cc6957033800ee4a768d565975f0ab008fef7c3fd65161",
+      "sourceFileGitBlobSha256": "b003e3fd5c7ce7e9d1e399e9a46a06b3ab4502078709df257a8396bb36796d3c",
       "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
       "inventorySha256": "678e6cf2baa88f49d683e331796b4f0deb35456f75cb521b781a58948952edf6",
       "caseIds": [
@@ -6320,6 +6337,46 @@
       "suitePath": [
         "day-board.spec.ts",
         "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-183a058234218cd6f5f1",
+      "file": "enquiry-letter.spec.ts",
+      "title": "the questions, the room's words and the letter never lie over each other, from a small phone to a wide screen",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-a1ff2485834ac868679b",
+      "file": "enquiry-letter.spec.ts",
+      "title": "a letter that was taken is confirmed at once, folds and goes; one that was refused stays where it is",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-505d1429423ed610d768",
+      "file": "enquiry-letter.spec.ts",
+      "title": "a press on Send counts while a mistake is being named, and every mistake is named at once",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-818f5b09eba039502fd6",
+      "file": "enquiry-letter.spec.ts",
+      "title": "a jump to the form stops with its heading and the letter's first line clear of the header",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
