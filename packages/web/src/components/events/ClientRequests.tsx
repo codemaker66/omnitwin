@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   COUNTABLE_REQUEST_KINDS,
   REQUEST_KINDS,
@@ -489,7 +489,8 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
   const spoken = useRef<ReadonlyMap<string, string> | null>(null);
   const heard = useRef<ReadonlySet<string> | null>(null);
   const othersTitleId = useId();
-  useEffect(() => { if (closed) onWithdrawn?.(); }, [closed, onWithdrawn]);
+  // Before the screen is painted: the event never stands beside the sentence that says it is not theirs.
+  useLayoutEffect(() => { if (closed) onWithdrawn?.(); }, [closed, onWithdrawn]);
 
   const lines = useMemo(
     () => new Map(requests.requests.map((request) => [request.id, statusLine(request, conversation.messages)])),
