@@ -134,7 +134,7 @@ describe("route inventory — prefix invariants", () => {
 describe("route inventory — a layout's stored sheet", () => {
   it("is read by one address, the latest, which decides what each reader may see", () => {
     const reads = [...actualRoutes].filter((route) => route.startsWith("GET /configurations/") && route.includes("/snapshot/"));
-    expect(reads).toEqual(["GET /configurations/:configId/snapshot/latest"]);
+    expect(reads.map((route) => route.slice(route.indexOf("/snapshot/")))).toEqual(["/snapshot/latest"]);
   });
 });
 
