@@ -1,0 +1,667 @@
+{
+ "a-key-pressed-with-other-details-answers-the-first-call": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "if (!isSameCall(row, input.call, input.actorId)) {",
+  "to": "if (false) {"
+ },
+ "anybodys-press-takes-somebody-elses-key": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "return row.loggedByUserId === actorId\n    && row.guestName === call.name",
+  "to": "return row.guestName === call.name"
+ },
+ "a-key-is-shared-between-venues": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": ".where(and(eq(enquiries.venueId, input.venueId), eq(enquiries.idempotencyKey, input.key)))",
+  "to": ".where(eq(enquiries.idempotencyKey, input.key))"
+ },
+ "two-presses-at-once-collide": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "}).onConflictDoNothing({ target: [enquiries.venueId, enquiries.idempotencyKey] }).returning();",
+  "to": "}).returning();"
+ },
+ "a-closed-room-is-taken": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "const [room] = await lockLiveRoom(tx, venueId, spaceId)",
+  "to": "const [room] = await Promise.resolve(true)"
+ },
+ "a-venue-with-no-room-is-not-told": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "if (flagship === undefined) {",
+  "to": "if (false) {"
+ },
+ "a-room-nobody-asked-for-is-said-to-be-chosen": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "roomChosen: room.chosenName !== null,",
+  "to": "roomChosen: true,"
+ },
+ "nobody-is-kept-as-having-written-it": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "        loggedByUserId: actorId,\n",
+  "to": ""
+ },
+ "a-call-is-filed-as-from-the-website": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "source: \"phone\",",
+  "to": "source: \"website\","
+ },
+ "the-history-names-nobody": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "changedBy: actorId,",
+  "to": "changedBy: null,"
+ },
+ "a-new-record-beside-two-who-share-the-number": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "whenShared: \"leave\"",
+  "to": "whenShared: \"create\""
+ },
+ "a-chosen-person-who-is-gone-is-passed-over": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "} else if (!(await linkEnquiryToChosenPerson(tx, forLink, call.contactId))) {",
+  "to": "} else if (!(await linkEnquiryToChosenPerson(tx, forLink, call.contactId)) && forLink.id === \"\") {"
+ },
+ "no-lead-for-an-address": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "if (call.email !== null) {\n        await keepGuestLead",
+  "to": "if (call.id === 1) {\n        await keepGuestLead"
+ },
+ "a-message-left-counts-as-a-reply": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "if (call.spoke) {",
+  "to": "if (call !== null) {"
+ },
+ "a-call-answered-asks-for-attention": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "severity: call.spoke ? \"info\" : \"attention\",",
+  "to": "severity: \"attention\","
+ },
+ "the-colleague-who-logged-it-is-told-of-it": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "    alreadyReadBy: actor.id,\n",
+  "to": ""
+ },
+ "another-venues-people-are-named": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": ".where(and(eq(contactPoints.venueId, venueId), liveContact(), or(...held)))",
+  "to": ".where(and(liveContact(), or(...held)))"
+ },
+ "a-removed-person-is-named": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": ".where(and(eq(contactPoints.venueId, venueId), liveContact(), or(...held)))",
+  "to": ".where(and(eq(contactPoints.venueId, venueId), or(...held)))"
+ },
+ "more-people-than-named-is-not-said": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "more: rows.length > KNOWN_CALLERS_LIMIT };",
+  "to": "more: false };"
+ },
+ "whoever-asks-may-log": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": "    if (!isVenueCommercialMember(request.user, venueId)) return null;\n",
+  "to": ""
+ },
+ "a-closed-venue-takes-calls": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": ".where(and(eq(venues.id, venueId), isNull(venues.deletedAt)))\n      .limit(1);\n    return venue ?? null;",
+  "to": ".where(eq(venues.id, venueId))\n      .limit(1);\n    return venue ?? null;"
+ },
+ "a-second-press-tells-the-team-again": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": "if (!replay) {",
+  "to": "if (key.success) {"
+ },
+ "a-notice-that-fails-is-not-reported": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": "        } catch (err) {\n          reportFailureAfterWrite(request.log, err, {",
+  "to": "        } catch (err) {\n          if (err !== null) return;\n          reportFailureAfterWrite(request.log, err, {"
+ },
+ "the-callers-name-is-logged": {
+  "file": "packages/api/src/routes/enquiry-intake.ts",
+  "from": "{ event: \"enquiry.call_logged\", enquiryId: logged.enquiryId,",
+  "to": "{ event: \"enquiry.call_logged\", who: body.data.name, enquiryId: logged.enquiryId,"
+ },
+ "a-decision-nobody-was-sent-is-a-reply": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (recipientEmail !== null) {\n          await stampFirstResponse",
+  "to": "if (row.id !== null) {\n          await stampFirstResponse"
+ },
+ "a-decision-is-emailed-to-no-address": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (recipientEmail !== null && (parsed.data.status === \"approved\" || parsed.data.status === \"rejected\")) {\n      // Beside the request",
+  "to": "if (parsed.data.status === \"approved\" || parsed.data.status === \"rejected\") {\n      // Beside the request"
+ },
+ "the-presss-key-is-read-back": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "const { idempotencyKey: _press, ...seen } = row;",
+  "to": "const seen = row;"
+ },
+ "a-new-caller-takes-no-lock": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "personPhoneLockKey(venueId, key.value);",
+  "to": "personPhoneLockKey(venueId, `${key.value}${String(Math.random())}`);"
+ },
+ "another-venues-person-is-joined": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "eq(contactPoints.venueId, venueId), eq(contactPoints.kind, key.kind)",
+  "to": "eq(contactPoints.kind, key.kind)"
+ },
+ "a-chosen-person-is-not-checked": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "  if (!(await lockIfLive(tx, enquiry.venueId, personId))) return false;\n",
+  "to": ""
+ },
+ "a-chosen-person-was-not-heard-from": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "  await heardFrom(tx, enquiry.venueId, personId);\n  return true;",
+  "to": "  return true;"
+ },
+ "a-caller-with-no-name-makes-nobody": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "[enquiry.name, enquiry.email, enquiry.phone].map",
+  "to": "[enquiry.name, enquiry.email].map"
+ },
+ "a-known-address-gives-way-to-the-number": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "  const email = normaliseEmail(enquiry.email);\n  if (email !== null) {",
+  "to": "  const email = normaliseEmail(enquiry.email);\n  if (email !== null && phoneOf(enquiry) === null) {"
+ },
+ "a-later-call-writes-the-lead-again": {
+  "file": "packages/api/src/services/guest-lead-lock.ts",
+  "from": "    WHERE NOT EXISTS (SELECT 1 FROM guest_leads WHERE email = ${lead.email}::text)\n",
+  "to": ""
+ },
+ "an-event-is-named-by-the-number": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "    title: titleWithoutCallersNumber(titleWithoutEnquiryEmail(seed.title, enquiry.email), enquiry.guestPhone),",
+  "to": "    title: titleWithoutEnquiryEmail(seed.title, enquiry.email),"
+ },
+ "a-bind-does-not-know-the-number": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "    guestPhone: enquiries.guestPhone,",
+  "to": "    guestPhone: enquiries.message,"
+ },
+ "an-enquirys-own-event-is-named-by-the-number": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "const title = titleWithoutCallersNumber(titleWithoutEnquiryEmail(naming.title, enquiry.email), enquiry.guestPhone);",
+  "to": "const title = titleWithoutEnquiryEmail(naming.title, enquiry.email);"
+ },
+ "a-deals-event-does-not-know-the-number": {
+  "file": "packages/api/src/services/event-links.ts",
+  "from": "    guestPhone: enquiries.guestPhone,",
+  "to": "    guestPhone: enquiries.message,"
+ },
+ "a-call-answered-gets-no-event": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "        await ensureEnquiryEvent(tx, enquiry.id, actorId);\n",
+  "to": ""
+ },
+ "an-approval-with-no-address-gets-no-event": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (parsed.data.status === \"approved\") await ensureEnquiryEvent(",
+  "to": "if (parsed.data.status === \"approved\" && recipientEmail !== null) await ensureEnquiryEvent("
+ },
+ "an-older-events-number-is-not-looked-for": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "{ name: enquiry.name, email: enquiry.email, guestPhone: null };\n  return { joined",
+  "to": "{ name: enquiry.name, email: enquiry.email, guestPhone: enquiry.name };\n  return { joined"
+ },
+ "a-joined-event-takes-the-number-for-a-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": " || isPhoneNumberAlone(trimmed, enquiry.guestPhone)) return null;",
+  "to": ") return null;"
+ },
+ "a-corrected-event-is-named-by-the-number": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const seed = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, guestPhone: enquiry.guestPhone, eventType });",
+  "to": "const seed = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, guestPhone: null, eventType });"
+ },
+ "a-corrected-events-client-is-the-number": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "guestPhone: enquiry.guestPhone, eventType: null }).clientName;",
+  "to": "guestPhone: null, eventType: null }).clientName;"
+ },
+ "an-events-client-is-the-number": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "\n    || isPhoneNumberAlone(who, enquiry.guestPhone);",
+  "to": ";"
+ },
+ "a-proposal-is-addressed-to-the-number": {
+  "file": "packages/api/src/services/proposal-client.ts",
+  "from": "return { name: nameGiven(enquiry.name, enquiry.guestPhone), email: null };",
+  "to": "return { name: enquiry.name, email: null };"
+ },
+ "a-deals-proposal-is-addressed-to-the-number": {
+  "file": "packages/api/src/services/proposal-client.ts",
+  "from": "contact === undefined ? null : nameGiven(contact.name, contact.phone)",
+  "to": "contact === undefined ? null : contact.name"
+ },
+ "a-contract-is-made-out-to-the-number": {
+  "file": "packages/api/src/services/proposal-client.ts",
+  "from": "return { name: nameGiven(contact.name, contact.phone), email: contact.email.trim() };",
+  "to": "return { name: contact.name, email: contact.email.trim() };"
+ },
+ "a-contract-from-the-enquiry-is-made-out-to-the-number": {
+  "file": "packages/api/src/services/proposal-client.ts",
+  "from": "return { name: nameGiven(enquiry.name, enquiry.guestPhone), email: address };",
+  "to": "return { name: enquiry.name, email: address };"
+ },
+ "an-older-number-is-taken-for-a-name": {
+  "file": "packages/api/src/services/proposal-client.ts",
+  "from": "isPhoneNumberAlone(name, phone) || isNumberForAName(name.trim()) ? null : name",
+  "to": "isPhoneNumberAlone(name, phone) ? null : name"
+ },
+ "a-deal-is-named-by-the-number": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "isPhoneNumberAlone(clientName, clientPhone) ? eventLabel : `${eventLabel} — ${clientName}`",
+  "to": "`${eventLabel} — ${clientName}`"
+ },
+ "every-deal-loses-its-name": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "isPhoneNumberAlone(clientName, clientPhone) ? eventLabel : `${eventLabel} — ${clientName}`",
+  "to": "eventLabel"
+ },
+ "a-correction-of-who-was-spoken-to-is-the-same-call": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "\n    && (row.firstResponseRecordedAt !== null && row.firstResponseRecordedAt.getTime() === row.createdAt.getTime()) === call.spoke",
+  "to": ""
+ },
+ "any-reply-is-taken-for-the-calls-own": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "(row.firstResponseRecordedAt !== null && row.firstResponseRecordedAt.getTime() === row.createdAt.getTime()) === call.spoke",
+  "to": "(row.firstResponseRecordedAt !== null) === call.spoke"
+ },
+ "a-caller-linked-to-nobody-is-left": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "        allOf(holdsNoAddress(enquiries.email, enquiries.guestEmail), among(phoneTailOf(enquiries.guestPhone), ownLines)),\n",
+  "to": ""
+ },
+ "somebody-elses-address-beside-the-number-goes": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "allOf(holdsNoAddress(enquiries.email, enquiries.guestEmail), among(phoneTailOf(enquiries.guestPhone), ownLines)),",
+  "to": "among(phoneTailOf(enquiries.guestPhone), ownLines),"
+ },
+ "a-shared-number-finds-the-others-call": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "phoneTails(await withoutOthersPhones(tx, venueId, ids, await phonesOf(tx, ids, people.map((row) => row.phone))));",
+  "to": "phoneTails(await phonesOf(tx, ids, people.map((row) => row.phone)));"
+ },
+ "the-notice-of-a-call-stays": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "[enquiry.guestName, enquiry.email, enquiry.guestEmail, enquiry.guestPhone].flatMap",
+  "to": "[enquiry.guestName, enquiry.email, enquiry.guestEmail].flatMap"
+ },
+ "a-number-beside-an-address-keeps-anothers-notice": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "case when btrim(coalesce(rival.\"guest_name\", '')) = '' and ${holdsNoAddress(sql`rival.\"email\"`, sql`rival.\"guest_email\"`)}\n                then btrim(rival.\"guest_phone\") end]",
+  "to": "btrim(rival.\"guest_phone\")]"
+ },
+ "another-callers-notice-goes-with-hers": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "then btrim(rival.\"guest_phone\") end]",
+  "to": "then null end]"
+ },
+ "a-number-for-a-name-stays-in-a-title": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);",
+  "to": "if (words.length >= 2 && words.every(long) && !isNumberForAName(name)) seen.add(name);"
+ },
+ "a-shared-number-is-taken-from-the-others-title": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "(!taken.has(name.toLowerCase()) && (!isNumberForAName(name) || ownNumbers.has(name)))",
+  "to": "!taken.has(name.toLowerCase())"
+ },
+ "last-weeks-call-does-not-count-as-in-touch": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          and ${phoneHeld(sql`n.\"guest_phone\"`, sql`c.\"venue_id\"`, sql`nh.\"id\" = c.\"id\"`)}\n",
+  "to": "          and false\n"
+ },
+ "a-shared-old-call-goes-with-one-of-two": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          and not ${phoneHeld(sql`n.\"guest_phone\"`, sql`c.\"venue_id\"`, sql`nh.\"id\" <> c.\"id\" and ${livePerson(\"nh\")}`)}\n",
+  "to": ""
+ },
+ "a-clients-old-call-goes-as-nobodys": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    sql`not (${holdsNoAddress(outerColumn(enquiries.email), outerColumn(enquiries.guestEmail))}\n      and ${phoneHeld(outerColumn(enquiries.guestPhone), outerColumn(enquiries.venueId), livePerson(\"nh\"))})`,\n",
+  "to": ""
+ },
+ "a-promoted-caller-is-written-to-nowhere": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "if (enquiry !== undefined && enquiry.email !== null) return",
+  "to": "if (enquiry !== undefined) return"
+ },
+ "a-client-reads-who-wrote-the-call-down": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "[...ENQUIRY_FUNNEL_FIELDS, \"eventId\", \"loggedByUserId\"]",
+  "to": "[...ENQUIRY_FUNNEL_FIELDS, \"eventId\"]"
+ },
+ "nobody-reachable-is-kept": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "CHECK (btrim(coalesce(\"email\", '')) <> '' OR btrim(coalesce(\"guest_phone\", '')) <> '')",
+  "to": "CHECK (true)"
+ },
+ "a-blank-counts-as-an-address": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "CHECK (btrim(coalesce(\"email\", '')) <> '' OR btrim(coalesce(\"guest_phone\", '')) <> '')",
+  "to": "CHECK (\"email\" IS NOT NULL OR \"guest_phone\" IS NOT NULL)"
+ },
+ "an-email-is-still-asked-for": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "  ALTER COLUMN \"email\" DROP NOT NULL,\n",
+  "to": ""
+ },
+ "one-press-may-be-kept-twice": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "CREATE UNIQUE INDEX",
+  "to": "CREATE INDEX"
+ },
+ "a-key-is-one-for-every-venue": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "(\"venue_id\", \"idempotency_key\")",
+  "to": "(\"idempotency_key\")"
+ },
+ "an-account-that-goes-takes-the-call-with-it": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "REFERENCES \"users\"(\"id\") ON DELETE SET NULL",
+  "to": "REFERENCES \"users\"(\"id\") ON DELETE CASCADE"
+ },
+ "the-join-reads-the-number-as-a-name": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "WHEN \"enquiry_named_by_its_number\"(q.\"name\", q.\"guest_phone\") THEN NULL",
+  "to": "WHEN false THEN NULL"
+ },
+ "the-database-knows-no-extension": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "(people_trim(\"name\") = people_trim(\"phone\")\n      OR ",
+  "to": "(false\n      OR "
+ },
+ "a-join-nobody-knows-is-patched-all-the-same": {
+  "file": "packages/api/drizzle/0120_phone_enquiries.sql",
+  "from": "  IF found <> 3 THEN",
+  "to": "  IF found < 0 THEN"
+ },
+ "a-letter-greets-by-the-number": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "return readsAsAName(name) ? name.split(/\\s+/u)[0] ?? null : null;",
+  "to": "return name.split(/\\s+/u)[0] ?? null;"
+ },
+ "a-web-address-is-a-name": {
+  "file": "packages/api/src/services/greetable-name.ts",
+  "from": "GREETABLE_NAME.test(name) && !JOINING_STOP.test(name)",
+  "to": "GREETABLE_NAME.test(name)"
+ },
+ "a-blank-address-is-written-to": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": "if (written !== \"\") return written;",
+  "to": "if (address !== null) return written;"
+ },
+ "a-number-in-a-name-is-the-number-alone": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": "WRITTEN_AS_A_NUMBER.test(said) && ",
+  "to": ""
+ },
+ "an-extension-makes-it-a-name": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": "said === phone?.trim() || (WRITTEN_AS_A_NUMBER.test(said) && normalisePhone(said) === number)",
+  "to": "WRITTEN_AS_A_NUMBER.test(said) && normalisePhone(said) === number"
+ },
+ "a-number-that-runs-on-is-cut": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": " && /^(?:\\s|$)/u.test(title.slice(written.length)) ? written",
+  "to": " ? written"
+ },
+ "a-title-keeps-the-number": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": "? title.slice(opening.length).trimStart() : title;",
+  "to": "? title : title;"
+ },
+ "any-number-is-taken-off-a-title": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": "opening !== \"\" && isPhoneNumberAlone(opening, phone) ?",
+  "to": "opening !== \"\" ?"
+ },
+ "a-hold-for-a-number-has-no-title": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "[enquiry.name, enquiry.email, enquiry.guestPhone].map",
+  "to": "[enquiry.name, enquiry.email].map"
+ },
+ "a-number-written-in-one-run-is-nobodys-name": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);",
+  "to": "if (words.length >= 2 && words.every(long)) seen.add(name);"
+ },
+ "a-year-is-a-number-for-a-name": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "return digits >= 6 && digits <= 15 &&",
+  "to": "return digits <= 15 &&"
+ },
+ "a-day-no-month-has-is-passed-over": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const why = reading === null ? noDay(year) : null;",
+  "to": "const why = null;"
+ },
+ "before-a-day-read-as-that-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    take(hit, bound.index, end, bound[1] === undefined ? \"not that day\" : \"bound\");\n",
+  "to": ""
+ },
+ "a-day-or-later-read-as-that-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (later !== null || out !== null) take(hit, hit.start, end, later === null ? \"not that day\" : \"bound\");",
+  "to": ""
+ },
+ "only-the-first-of-two-days-is-ruled-out": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (bounds.get(previous)?.kind === \"not that day\") {",
+  "to": "if (previous === null) {"
+ },
+ "from-a-day-to-a-day-read-as-a-limit": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (next !== undefined && JOINED.test(open.slice(hit.end, next.start)) && RUN_ON.test(open.slice(hit.end, next.start))) return;",
+  "to": ""
+ },
+ "from-a-day-for-three-days-read-as-a-limit": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (STAY_AFTER.test(after)) {",
+  "to": "if (after === null) {"
+ },
+ "the-day-after-read-as-a-limit": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const bound = oneDay ? null : BOUND_BEFORE.exec(before);",
+  "to": "const bound = BOUND_BEFORE.exec(before);"
+ },
+ "a-limit-is-said-to-be-understood": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "sentence.withhold(bound.start, bound.end);",
+  "to": "sentence.cover(bound.start, bound.end);"
+ },
+ "a-parents-name-taken-as-the-callers": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "      if (possessive) return { end, words, possessive };\n",
+  "to": ""
+ },
+ "a-days-own-name-taken-as-a-person": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "      if (possessive && DAY_NAMED.test(following)) break;\n",
+  "to": ""
+ },
+ "a-leap-day-is-no-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (realDay(year ?? 2028, month, day) !== null) return null;",
+  "to": "if (realDay(year ?? 2027, month, day) !== null) return null;"
+ },
+ "a-day-in-figures-tried-one-way-round": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "return noSuchDay(first, second, year) ?? noSuchDay(second, first, year);",
+  "to": "return noSuchDay(second, first, year);"
+ },
+ "a-day-events-are-near-beats-the-day-said": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const givesWay = hit.named === \"near\" || (",
+  "to": "const givesWay = ("
+ },
+ "a-reply-by-friday-casts-doubt-on-the-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(words.kind === \"bound\" && !countedFromToday(words))",
+  "to": "words.kind === \"bound\""
+ },
+ "a-telephone-of-guests-is-a-count": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || Math.max(lowValue, highValue ?? 0) > MOST_GUESTS",
+  "to": ""
+ },
+ "an-address-too-long-to-keep-is-read": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (first[0].length > EMAIL_LONGEST) {",
+  "to": "if (first[0].length < 0) {"
+ },
+ "a-note-opens-with-no-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const opening = found.length === 0 ? openingName(sentence, reachedAt) : null;",
+  "to": "const opening = null as NameHit | null;"
+ },
+ "one-word-that-opens-a-note-is-read-plainly": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: plain && words.length > 1 && two === null ? null",
+  "to": "why: plain && two === null ? null"
+ },
+ "two-people-are-read-plainly": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: plain && words.length > 1 && two === null ? null",
+  "to": "why: plain && words.length > 1 ? null"
+ },
+ "a-comma-makes-one-word-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (!plain && !(words.length > 1 && ",
+  "to": "if (!plain && !(words.length > 0 && "
+ },
+ "who-they-are-to-the-event-is-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || NOTE_OPENERS.has(word.toLowerCase())",
+  "to": ""
+ },
+ "an-occasion-that-opens-a-note-is-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (OCCASIONS.some((occasion) => matches(said, occasion.pattern).next().done !== true)) return null;\n",
+  "to": ""
+ },
+ "a-month-that-opens-a-note-is-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (words.length === 1 && monthNumber(words[0] ?? \"\") !== null) return null;\n",
+  "to": ""
+ },
+ "somebodys-mum-goes-by-their-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (one === null || one.possessive) return null;",
+  "to": "if (one === null) return null;"
+ },
+ "a-number-written-first-hides-the-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "let start = opens === undefined ? first :",
+  "to": "let start = opens !== null ? first :"
+ },
+ "a-surname-with-two-small-words-is-cut": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const named = NAME_PARTICLES.has(following) ?",
+  "to": "const named = following === \"\" ?"
+ },
+ "a-company-is-taken-for-the-caller": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (opening !== null && /^from\\s/iu",
+  "to": "if (opening !== null && /^nothing\\s/iu"
+ },
+ "who-they-ring-for-hides-the-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || THEIR_COMPANY.test(after)",
+  "to": ""
+ },
+ "a-visits-day-is-read-as-the-events": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "date: dayOrVisit(text, date),",
+  "to": "date,"
+ },
+ "a-visit-anywhere-doubts-the-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(?![\\\\w])[^.,;!?]*$`",
+  "to": "(?![\\\\w]).*$`"
+ },
+ "no-day-read-is-not-explained": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "dayNotRead: firstNotDay === undefined ? null",
+  "to": "dayNotRead: firstNotDay !== null ? null"
+ },
+ "nobody-reachable-may-be-sent": {
+  "file": "packages/types/src/enquiry-intake.ts",
+  "from": ".refine((call) => call.phone !== null || call.email !== null, {",
+  "to": ".refine((call) => call !== null, {"
+ },
+ "any-text-is-a-number": {
+  "file": "packages/types/src/enquiry-intake.ts",
+  "from": ".refine(given(isUsablePhone), \"A phone number needs 6 to 15 digits\")",
+  "to": ""
+ },
+ "any-text-is-a-day": {
+  "file": "packages/types/src/enquiry-intake.ts",
+  "from": ".refine(given(isCalendarDate), \"Not a calendar date\")",
+  "to": ""
+ },
+ "any-occasion-is-kept": {
+  "file": "packages/types/src/enquiry-intake.ts",
+  "from": ".refine(given((key) => ENQUIRY_OCCASION_KEYS.includes(key)), \"Not an occasion the venue offers\")",
+  "to": ""
+ },
+ "a-callers-enquiry-must-hold-an-address": {
+  "file": "packages/types/src/enquiry.ts",
+  "from": "email: z.string().trim().check(z.email()).max(255).nullable(),",
+  "to": "email: z.string().trim().check(z.email()).max(255),"
+ },
+ "a-blank-address-is-offered": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-desk-format.ts",
+  "from": "address !== null && address.trim() !== \"\"",
+  "to": "address !== null || address === undefined"
+ },
+ "a-call-is-called-their-message": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "{isLoggedCall(enquiry) ? \"Note of the call\" : \"Their message\"}",
+  "to": "Their message"
+ },
+ "a-caller-is-said-to-have-written": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "enquiry.userId === null && request === null && !isLoggedCall(enquiry)",
+  "to": "enquiry.userId === null && request === null"
+ },
+ "no-address-is-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "{address === null && <span className=\"enq-contact__note\">No email address given</span>}",
+  "to": ""
+ },
+ "a-button-says-an-email-goes": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "const words = { ...CONFIRM_WORDS[to], ...(enquiryAddress(enquiry) === null ? UNSENT_WORDS[to] : undefined) };",
+  "to": "const words = { ...CONFIRM_WORDS[to] };"
+ },
+ "the-hint-says-an-email-goes": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "<p className=\"enq-next__hint\">{enquiryAddress(enquiry) === null",
+  "to": "<p className=\"enq-next__hint\">{enquiryAddress(enquiry) === \"\""
+ },
+ "a-saved-note-is-said-to-have-been-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "const said = enquiryAddress(enquiry) === null ? { ...NOTE_WORDS[words.to], not: \"saved\" } : NOTE_WORDS[words.to];",
+  "to": "const said = NOTE_WORDS[words.to];"
+ },
+ "the-diary-line-speaks-of-an-email": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+  "from": "const emailed = enquiryAddress(enquiry) !== null;",
+  "to": "const emailed = enquiryAddress(enquiry) !== \"\";"
+ },
+ "a-callers-row-lists-no-number": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "enquiry.guestEmail ?? enquiry.email ?? (enquiry.guestPhone === name ? null : enquiry.guestPhone)",
+  "to": "enquiry.guestEmail ?? enquiry.email"
+ },
+ "a-callers-number-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "(enquiry.guestPhone === name ? null : enquiry.guestPhone)",
+  "to": "enquiry.guestPhone"
+ }
+}

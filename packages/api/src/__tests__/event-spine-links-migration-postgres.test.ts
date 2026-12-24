@@ -3321,8 +3321,10 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
         WHERE proname IN ('spine_join_old_records', 'spine_undo_joins', 'event_link_is_kept')) AS functions,
       to_regclass('public.event_link_joins') IS NULL AND to_regclass('public.event_link_reviews') IS NULL AS tables_gone,
       (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'event_id'
-        AND table_name IN ('enquiries', 'opportunities', 'proposals')) AS links`)).rows[0])
-      .toEqual({ functions: null, tables_gone: true, links: 0 });
+        AND table_name IN ('enquiries', 'opportunities', 'proposals')) AS links,
+      (SELECT count(*)::int FROM pg_constraint WHERE conname = 'opportunities_id_venue_unique') AS deals_key`)).rows[0])
+      // The deals' key stays: the calls and notes kept on a deal are held to its venue by it.
+      .toEqual({ functions: null, tables_gone: true, links: 0, deals_key: 1 });
   }, 180_000);
 
   it("counts exactly what its three loops read: the same predicates in its text, and as many records as a run then joins", async () => {

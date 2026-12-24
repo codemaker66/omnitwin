@@ -1,0 +1,5 @@
+src/components/dashboard/__tests__/EnquiriesView.test.tsx
+src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx
+src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts
+src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts
+src/components/dashboard/clients/__tests__/clients-desk-format.test.ts
