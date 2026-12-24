@@ -51,8 +51,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a plan's words in the version th
     await f.close();
   });
 
-  const standing = (more: Partial<StoredPlanPiece> = {}): StoredPlanPiece =>
-    ({ id: randomUUID(), assetDefinitionId: assetId, positionX: 1, positionY: 0, positionZ: 1, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1, ...more });
+  /** A piece, or a member of a stack, where the room has it. */
+  const placed = () => ({ id: randomUUID(), assetDefinitionId: assetId, positionX: 1, positionY: 0, positionZ: 1, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1 });
+  const standing = (more: Partial<StoredPlanPiece> = {}): StoredPlanPiece => ({ ...placed(), ...more });
   const documentOf = (...pieces: readonly StoredPlanPiece[]): StoredPlanDocumentV1 => StoredPlanDocumentV1Schema.parse({
     schema: "plan-document.v1", frame: "real_m_v1", room: { pieces, tableSets: null }, rigidGroups: null, counts: { plannedGuests: 40 }, brief: null,
   });
@@ -118,7 +119,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a plan's words in the version th
   it("an erasure leaves the live document and the frozen one saying the same, and counts one removal", async () => {
     await withDocumentPlans(f.pool, async () => {
       const name = "Ed Oy";
-      const table = standing({ label: filled(name, 80), chairStyle: filled(name, 40), carried: { host: name }, stacked: [standing({ label: `${name}'s own chair` })] });
+      const table = standing({ label: filled(name, 80), chairStyle: filled(name, 40), carried: { host: name }, stacked: [{ ...placed(), label: `${name}'s own chair` }] });
       const room = `${name}'s Room`;
       const sent = await sentPlan(name, documentOf(table, standing({ label: "Gifts" })), { special: filled(name, 200), room });
       const digest = sent.plan["contentDigest"];

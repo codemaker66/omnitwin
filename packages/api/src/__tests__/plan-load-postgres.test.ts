@@ -179,6 +179,8 @@ const PLANS = {
   "a public preview": { ...PREVIEW, review: "draft", held: null },
   "a public preview, sent": { ...PREVIEW, review: "submitted", held: "sent" },
   "a public preview, approved": { ...PREVIEW, review: "approved", held: "approved" },
+  // The venue has written a note with its answer, and whoever reads by the link alone is not shown it.
+  "a public preview, sent back": { ...PREVIEW, review: "changes_requested", held: null, answered: true },
   "a claimed plan": { ...CLAIMED, review: "draft", held: null },
   "a claimed plan, sent back": { ...CLAIMED, review: "changes_requested", held: null, answered: true },
   "a claimed plan, sent": { ...CLAIMED, review: "submitted", held: "sent" },
