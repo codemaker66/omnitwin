@@ -389,6 +389,7 @@ export async function bookingRoutes(
         roomChosen: enquiries.roomChosen,
         name: enquiries.name,
         email: enquiries.email,
+        guestPhone: enquiries.guestPhone,
         state: enquiries.state,
         eventType: enquiries.eventType,
       })

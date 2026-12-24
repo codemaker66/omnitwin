@@ -100,6 +100,16 @@ describe("composePromotionDraft", () => {
     expect(draft.body.endsWith("Kind regards,\n\nTrades Hall")).toBe(true);
   });
 
+  it.each([
+    ["a phone number", "07700 900123"], ["a number with its country", "+44 7700 900123"], ["an address", "guest@example.test"], ["a web address", "th-deposit.example"], ["nothing", "  "],
+  ])("greets nobody by %s", (_what, contactName) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe("Hello,");
+  });
+
+  it.each([["Siobhán O’Neill", "Dear Siobhán,"], [" J.R.R. Tolkien ", "Dear J.R.R.,"], ["Anne-Marie", "Dear Anne-Marie,"]])("greets %s by the first word of a real name", (contactName, greeting) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe(greeting);
+  });
+
   it("carries no praise or cheerleading", () => {
     const body = composePromotionDraft(base).body.toLowerCase();
     for (const word of ["great news", "good news", "congratulations", "exciting", "!"]) expect(body).not.toContain(word);

@@ -398,7 +398,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
 
   await page.route(`${API}/venues`, (route) => {
     if (options.failVenues === true) {
-      void route.fulfill({ status: 500, json: { error: "t469 venue registry failure" } });
+      void route.fulfill({ status: 500, json: { error: "t469 venue registry failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: [venueDetailFixture()] } });
@@ -448,7 +448,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/analytics/venue-dashboard**`, (route) => {
     if (remainingAnalyticsFailures > 0) {
       remainingAnalyticsFailures -= 1;
-      void route.fulfill({ status: 500, json: { error: "t469 analytics unavailable" } });
+      void route.fulfill({ status: 500, json: { error: "t469 analytics unavailable", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: revenueAnalyticsFixture() } });
@@ -476,7 +476,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     if (failReviewApprove) {
       failReviewApprove = false;
-      void route.fulfill({ status: 500, json: { error: "Approval did not save" } });
+      void route.fulfill({ status: 500, json: { error: "Approval did not save", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: { reviewStatus: "approved", snapshot: snapshotEnvelopeFixture() } } });
@@ -499,7 +499,8 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/loadouts/${LOADOUT_ID}/photos/${LOADOUT_PHOTO_ID}`, (route) => {
     if (failLoadoutCaption) {
       failLoadoutCaption = false;
-      void route.fulfill({ status: 500, json: { error: "t469 caption save failure" } });
+      // A refusal: its words stand on the page as they came, in the picture kept of it.
+      void route.fulfill({ status: 403, json: { error: "t469 caption save failure", code: "FORBIDDEN" } });
       return;
     }
     void route.fulfill({ json: { data: loadoutPhotoFixture({ caption: "Main doors still clear" }) } });

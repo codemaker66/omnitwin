@@ -101,8 +101,8 @@
 .inventory-remedy-shortcut p { margin: 7px 0 0; font-size: 13px; line-height: 1.55; color: var(--inventory-muted); }
 .inventory-button { color: var(--inventory-text); }
 .inventory-button--primary { background: var(--inventory-accent); border-color: var(--inventory-accent); color: var(--inventory-bg); }
-.inventory-button:hover:not(:disabled), .inventory-icon-button:hover:not(:disabled) { background: var(--inventory-surface); border-color: var(--inventory-accent); color: var(--inventory-text); }
-.inventory-button--primary:hover:not(:disabled) { background: var(--inventory-accent); color: var(--inventory-bg); filter: brightness(1.06); }
+.inventory-button:hover:not(:disabled):not([aria-disabled="true"]), .inventory-icon-button:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--inventory-surface); border-color: var(--inventory-accent); color: var(--inventory-text); }
+.inventory-button--primary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--inventory-accent); color: var(--inventory-bg); filter: brightness(1.06); }
 .inventory-panel :focus-visible { outline-color: #2f614b; }
 .inventory-editor :focus-visible { outline-color: #eee1b4; }
 .inventory-demand { background: #f0ebd9; margin: 28px 0 0; padding: 24px 36px 36px; border: 0; }

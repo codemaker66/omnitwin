@@ -777,9 +777,9 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
   }, 30_000);
 
   it("names an enquiry's event as its first hold would be titled", async () => {
-    expect(enquiryEventNaming({ name: "Iona Reid", email: "iona@example.test", eventType: "wedding" }))
+    expect(enquiryEventNaming({ name: "Iona Reid", email: "iona@example.test", guestPhone: null, eventType: "wedding" }))
       .toEqual({ title: "Iona Reid — Wedding", clientName: "Iona Reid" });
-    expect(enquiryEventNaming({ name: " ", email: "iona@example.test", eventType: null }))
+    expect(enquiryEventNaming({ name: " ", email: "iona@example.test", guestPhone: null, eventType: null }))
       .toEqual({ title: "iona@example.test", clientName: null });
     // A hold made through the route carries that title, and its event the same name and client as one a reply makes.
     const v = await venue("named alike");

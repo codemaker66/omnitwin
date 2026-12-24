@@ -178,7 +178,7 @@ describe.each(VIEWPORTS)("auto-fill asks for the guest count first ($label)", ({
     const lens = openGuests(phone);
     fireEvent.click(lens.getByTestId("guests-build-dinner-rounds"));
     fireEvent.change(lens.getByTestId("auto-fill-guests"), { target: { value: "0" } });
-    expect(lens.getByTestId("auto-fill-invalid").textContent).toBe("Enter a number of guests from 1 to 500.");
+    expect(lens.getByTestId("auto-fill-invalid").textContent).toBe("Enter a number of guests from 1 to 10,000.");
     expect(lens.getByTestId<HTMLButtonElement>("auto-fill-place").disabled).toBe(true);
     fireEvent.submit(lens.getByTestId("auto-fill-prompt"));
     expect(usePlacementStore.getState().placedItems).toHaveLength(0);

@@ -217,6 +217,17 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
     expect(drafted.ok && drafted.draft.to).toEqual({ name: "Jane MacLeod", email: "jane.macleod@example.test", source: "enquiry" });
   });
 
+  it("drafts the email to nobody, and greets nobody by a number, when the enquirer rang and gave nothing else (T-1024)", async () => {
+    const f = await ladder();
+    await db.update(schema.enquiries).set({ name: "07700 900123", email: null, guestPhone: "07700 900123" }).where(eq(schema.enquiries.venueId, f.venueId));
+    expect((await transitionBookingCore(db, f.actor, f.first, { toState: "lost" })).ok).toBe(true);
+    const reader: MutationActor = { id: f.office, venueId: f.venueId, role: "staff", platformRole: "none" };
+    const drafted = await loadPromotionDraft(db, reader, f.second, new Date("2030-06-01T09:00:00.000Z"));
+    expect(drafted.ok).toBe(true);
+    expect(drafted.ok && drafted.draft.to).toBeNull();
+    expect(drafted.ok && drafted.draft.body.split("\n")[0]).toBe("Hello,");
+  });
+
   // notify-jobs-2: the joint flag outlives a joint partner (the resequence
   // moves ranks only), so the draft must say who shares 1st option now.
   async function jointSecondPair() {

@@ -52,21 +52,21 @@ function deferredVenue(): {
 
 const originalSave = useEditorStore.getState().saveToServer;
 const save = vi.fn<typeof originalSave>().mockResolvedValue(true);
-const originalReload = useEditorStore.getState().reloadAfterConflict;
-const reload = vi.fn<typeof originalReload>().mockResolvedValue(undefined);
+const originalAsk = useEditorStore.getState().askAboutConflict;
+const askAboutConflict = vi.fn<typeof originalAsk>();
 
 beforeEach(() => {
   save.mockClear();
-  reload.mockClear();
+  askAboutConflict.mockClear();
   venueRequest.mockReset();
-  useEditorStore.setState({ configId: "cfg-demo", venueId: null, space: null, isSaving: false, isDirty: true, saveError: null, saveConflict: null, saveToServer: save, reloadAfterConflict: reload });
+  useEditorStore.setState({ configId: "cfg-demo", venueId: null, space: null, isSaving: false, isDirty: true, saveError: null, saveConflict: null, saveToServer: save, askAboutConflict });
   useAuthStore.getState().setUser({ id: "staff-user", role: "staff", platformRole: "none", venueId: cityRooms.id, name: "Staff", email: "staff@example.test" });
   useLayoutTimelinePreviewStore.getState().clear();
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  useEditorStore.setState({ saveToServer: originalSave, reloadAfterConflict: originalReload, saveConflict: null });
+  useEditorStore.setState({ saveToServer: originalSave, askAboutConflict: originalAsk, saveConflict: null });
   useLayoutTimelinePreviewStore.getState().clear();
   useChromePresenceStore.getState().resetCleared();
 });
@@ -360,26 +360,26 @@ describe("ReferenceRoomHeader", () => {
   it("checks the live preview lock even before React replaces the prior click handler", () => {
     useEditorStore.setState({ saveError: "Changed elsewhere", saveConflict: CHANGED_ELSEWHERE });
     showHeader();
-    const recovery = screen.getByRole("button", { name: "Reload layout" });
+    const recovery = screen.getByRole("button", { name: "Choose a version" });
     act(() => {
       useLayoutTimelinePreviewStore.getState().showPending("Loading phase");
       // Both actions are in one batch: the button still has its old closure.
       fireEvent.click(recovery);
     });
-    expect(reload).not.toHaveBeenCalled();
+    expect(askAboutConflict).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("reloads a conflicted layout instead of resending a stale revision, respecting preview lock", () => {
+  it("brings back the choice between versions instead of resending a stale one, respecting preview lock", () => {
     useEditorStore.setState({ saveError: "Changed elsewhere", saveConflict: CHANGED_ELSEWHERE });
     showHeader();
-    expect(screen.getByRole("status").textContent).toBe("Reload layout");
-    fireEvent.click(screen.getByRole("button", { name: "Reload layout" }));
-    expect(reload).toHaveBeenCalledWith(true);
+    expect(screen.getByRole("status").textContent).toBe("Choose a version");
+    fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));
+    expect(askAboutConflict).toHaveBeenCalledTimes(1);
     expect(save).not.toHaveBeenCalled();
     act(() => { useLayoutTimelinePreviewStore.getState().showPending("Loading phase"); });
-    fireEvent.click(screen.getByRole("button", { name: "Reload layout" }));
-    expect(reload).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));
+    expect(askAboutConflict).toHaveBeenCalledTimes(1);
   });
 
   it("uses the current authentication route and real save action", () => {

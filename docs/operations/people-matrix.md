@@ -53,8 +53,13 @@ the hallkeeper who takes it sees the client's words only inside that request.
 ## 2. Who covers an absence
 
 - A request nobody owns after its window (§3) escalates to the **duty admin**: the venue
-  administrator named in `venue_settings.duty_admin_user_id`, else every venue admin (what
-  the escalation email does today).
+  administrator or manager named in `venue_settings.duty_admin_user_id`, else every venue
+  admin, and where the venue has none, its managers. With neither, nobody can be told: the
+  request is marked as escalated, never as written about, and the platform hears of it.
+- Seen is not owned: a request that somebody marked as seen and nobody took escalates on the
+  same window, as long as that window ended within the last 24 hours.
+- A request that is opened again after it was finished is asked of the whole floor again, as
+  when it was made: inbox, chime and push. The push does not go to whoever opened it.
 - When no hallkeeper screen is on (no hallkeeper presence on the venue channel), the office
   sees "No hallkeeper screen is on; escalating in N min" and the same escalation runs.
 - Cover on the day: the person on a published rota shift with the `duty_manager` skill, then

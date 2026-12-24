@@ -176,6 +176,30 @@ describe.skipIf(target === undefined)("the option a new hold takes, on migrated 
     expect(asSent?.eventType).toBe(` ${occasion}`);
   });
 
+  // Somebody who rang and gave neither a name nor an email is known by the
+  // number they rang from (T-1024). The hold and the viewing say whom to ring
+  // back; the event the hold makes, which others read, says neither.
+  it.each([
+    ["the number stands for the name", "07700 900123"],
+    ["the name is blank", ""],
+  ])("holds a date for somebody who left only a number, and keeps the number off the event: %s", async (_shape, name) => {
+    const v = await venue();
+    const number = "07700 900123";
+    const enquiryId = await v.enquiry(name);
+    await db.update(schema.enquiries).set({ email: null, guestPhone: number }).where(eq(schema.enquiries.id, enquiryId));
+
+    const held = await holdFromEnquiryCore(db, v.actor, v.asked(enquiryId));
+    expect(held).toMatchObject({ ok: true, status: 201, booking: { title: `${number} — Wedding` } });
+    const made = await db.select({ name: schema.events.name, clientName: schema.events.clientName })
+      .from(schema.events).where(eq(schema.events.venueId, v.venueId));
+    expect(made).toEqual([{ name: "Wedding, 15 June 2030", clientName: null }]);
+
+    const viewing = await server.inject({ method: "POST", url: "/bookings/viewings", headers: { authorization: v.bearer },
+      payload: { enquiryId, spaceId: v.saloonId, startsAt: "2030-05-02T10:00:00.000Z", endsAt: "2030-05-02T10:30:00.000Z" } });
+    expect(viewing.statusCode, viewing.body).toBe(201);
+    expect(viewing.json<{ data: { title: string } }>().data.title).toBe(number);
+  });
+
   it.each([
     ["withdrawn", "has been withdrawn"],
     ["rejected", "has been declined"],

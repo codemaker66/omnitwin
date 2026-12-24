@@ -224,6 +224,26 @@ describe("GuestsLensPanel — seats and building the room", () => {
     expect(screen.getByTestId("guests-seat-summary").textContent).toMatch(/Short 40 seats for 120 guests/);
   });
 
+  it("states a standing reception as one, with no shortfall, no balance and nothing to add", () => {
+    const poseur = find((c) => c.slug.startsWith("poseur-table"), "poseur table");
+    usePlacementStore.setState({ placedItems: place(poseur, 20) });
+    useCockpitStore.getState().setPlannedGuestCount(200);
+    render(<GuestsLensPanel />);
+    expect(screen.getByTestId("guests-seat-chip").textContent).toBe("Standing");
+    expect(screen.getByTestId("guests-seat-summary").textContent).toBe("Standing reception for 200 guests, with no seats placed.");
+    expect(screen.getByText("Seats placed")).toBeTruthy();
+    expect(screen.queryByText("Seat balance")).toBeNull();
+    expect(screen.queryByTestId("guests-seat-fix-action")).toBeNull();
+    expect(screen.getByTestId("guests-lens-panel").textContent).not.toMatch(/short|add seating/iu);
+  });
+
+  it("keeps the balance of a seated layout", () => {
+    usePlacementStore.setState({ placedItems: withChairs(80) });
+    useCockpitStore.getState().setPlannedGuestCount(120);
+    render(<GuestsLensPanel />);
+    expect(screen.getByText("Seat balance").parentElement?.textContent).toContain("40 short");
+  });
+
   it("retains a leaked applicator without treating it as furniture on the floor", () => {
     const leaked = place(blackCloth(), 1);
     usePlacementStore.setState({ placedItems: leaked });
