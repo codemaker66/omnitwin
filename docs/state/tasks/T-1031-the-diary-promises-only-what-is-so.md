@@ -68,8 +68,8 @@
 
 **What the board says**
 
-- A booking that has ended opens as a record, with nothing to press but Close, and "Open the plan" for those who may. One
-  that ends while it is open says so, with everything written for it that was not saved.
+- A booking that has ended opens as a record, with nothing to press but Close, and "Open the plan" for those who may. When a
+  change to one that has ended since is refused, it says so, with everything written for it that was not saved.
 - When the drawer is refused because the room is taken, it names the booking that has it, where the Diary has read it.
 - "Live" is said once colleagues' changes reach the page, "Connecting" before that, and nobody is shown as here while the
   line is down.
