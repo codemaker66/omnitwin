@@ -25,6 +25,8 @@ export interface Recorded {
 interface ReviewOverviewProps {
   /** Null until the queue has been read. */
   readonly counts: StageCounts | null;
+  /** The latest read failed: what is waiting now is not known. */
+  readonly unread: boolean;
   /** The longest-waiting layout to start, if any. */
   readonly next: PendingReviewEntry | null;
   readonly nowMs: number;
@@ -49,7 +51,7 @@ export function ReviewOverview(props: ReviewOverviewProps): ReactElement {
   );
 }
 
-function RecordedMove({ recorded, after, headingRef, onOpen }: ReviewOverviewProps & { readonly recorded: Recorded }): ReactElement {
+function RecordedMove({ recorded, after, unread, headingRef, onOpen }: ReviewOverviewProps & { readonly recorded: Recorded }): ReactElement {
   const nextId = useId();
   return (
     <>
@@ -65,6 +67,8 @@ function RecordedMove({ recorded, after, headingRef, onOpen }: ReviewOverviewPro
           </div>
           <p className="enq-next__hint" id={nextId}>Next: {after.name}</p>
         </>
+      ) : unread ? (
+        <p className="enq-next__hint">The queue could not be read again, so what else is waiting is not known.</p>
       ) : (
         <p className="enq-next__hint">Nothing else is waiting on you.</p>
       )}
@@ -72,7 +76,15 @@ function RecordedMove({ recorded, after, headingRef, onOpen }: ReviewOverviewPro
   );
 }
 
-function NextMove({ counts, next, nowMs, headingRef, onOpen, onFilter }: ReviewOverviewProps): ReactElement {
+function NextMove({ counts, unread, next, nowMs, headingRef, onOpen, onFilter }: ReviewOverviewProps): ReactElement {
+  if (counts === null && unread) {
+    return (
+      <>
+        <h2 ref={headingRef} tabIndex={-1}>The queue has not been read</h2>
+        <p>What is waiting is not known yet. Try again beside this, and it shows here.</p>
+      </>
+    );
+  }
   if (counts === null) {
     return (
       <>
@@ -114,11 +126,12 @@ function NextMove({ counts, next, nowMs, headingRef, onOpen, onFilter }: ReviewO
   return (
     <>
       <Seal />
-      <h2 ref={headingRef} tabIndex={-1}>All caught up</h2>
+      <h2 ref={headingRef} tabIndex={-1}>{unread ? "All caught up when last read" : "All caught up"}</h2>
       <p>
+        {unread ? "Nothing was waiting on you then. " : "Nothing is waiting on you. "}
         {counts.with_planner > 0
-          ? `Nothing is waiting on you. ${stagePhrase(counts.with_planner, "with_planner")} for changes.`
-          : "Nothing is waiting on you. Layouts appear here as planners submit them."}
+          ? `${stagePhrase(counts.with_planner, "with_planner")} for changes.`
+          : "Layouts appear here as planners submit them."}
       </p>
     </>
   );
