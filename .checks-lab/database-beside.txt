@@ -1,0 +1,10 @@
+src/__tests__/ops-handoff-access-postgres.test.ts
+src/__tests__/event-day-task-replay-postgres.test.ts
+src/__tests__/event-day-staff-words-postgres.test.ts
+src/__tests__/event-day-awaiting-acknowledgement-postgres.test.ts
+src/__tests__/ops-phase-postgres.test.ts
+src/__tests__/piece-note-removals-postgres.test.ts
+src/__tests__/dietary-retention-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/untitled-event-reads-postgres.test.ts
+src/__tests__/event-phase-moves-postgres.test.ts

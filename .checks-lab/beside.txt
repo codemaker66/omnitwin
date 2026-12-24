@@ -1,0 +1,6 @@
+src/__tests__/ops-handoff-routes.test.ts
+src/__tests__/event-mission-control.test.ts
+src/__tests__/room-layout-timeline-routes.test.ts
+src/__tests__/room-layout-timeline-service.test.ts
+src/__tests__/event-architect-routes.test.ts
+src/__tests__/event-authority-routes.test.ts
