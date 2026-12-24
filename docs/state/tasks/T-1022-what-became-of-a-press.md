@@ -62,8 +62,8 @@
 ## Open
 
 - A write that never answers still holds back the later changes on the same loadout's page.
-- A loadout's name, its order, a photo's removal and the loadout's own removal say the plain error when no answer came;
-  only a caption and a photo being added are judged by reading the loadout again.
+- A loadout's name, its order, a photo's removal and the loadout's own removal said the plain error when no answer came.
+  They are looked for in the loadout read again since T-958.
 - The server takes a caption over a colleague's newer one without a word. A caption not saved yet hides that newer one until
   it is saved or let go.
 - A deal whose value or next step saved after the person had left the desk is not read again on the page they come back to.

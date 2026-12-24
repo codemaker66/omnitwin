@@ -1,6 +1,6 @@
 # T-958: guest figures and failure words that are true
 
-- Status: built, joined with master `7346bfcf8` and checked on hosted runners; not yet in a pull request.
+- Status: built, joined with master `dc8757ad2` and checked on hosted runners; in review.
 - Impact: 3. Effort: 1 day. Dependencies: T-963, which words the front door's failures too and is on master. Web only:
   no API change, no migration.
 - Source: findings of the December 2026 review of the planner and the platform, taken by goal 22 (T-923) as one batch:
@@ -70,14 +70,21 @@
     again: only the earliest is kept." It said "The reply could not be recorded. Nothing was changed; try again." The
     status changes and "Create opportunity" on the same desk are T-1003's, and are as it left them.
   - Reference loadouts: a loadout that no answer came to is looked for on the room's list; found, it is "on the list";
-    not found, "No clear answer came, so “…” may or may not have been made. Try again: it is made only if the list does
-    not show it.", and the next press looks again before it makes one. A second press made a second loadout before,
-    whatever the list showed. A name, caption, order, removal or deletion is looked for in the loadout read again, and
-    is told in doubt only when it is not there. A removal the API answers "not there" to is taken as done. Back works
-    while a change is saving: once the page is left, a change still in doubt is said in a notice instead, by name, to
-    the person who made it alone, and it stays until it is dismissed ("No clear answer came to say whether “Dinner reset
-    reference” was renamed “Wedding reset”"). The notice about a reply whose recorder has moved on stays in the same
-    way.
+    not found, "No clear answer came, so “…” may or may not have been made. Try again: it is made only if the list
+    does not show it.", and the next press looks again before it makes one. A second press made a second loadout
+    before, whatever the list showed. "New loadout" also works while the list loads and after it failed: what stood on
+    it is not known then, so a loadout of that name is not taken for the new one. The page says that it may be an
+    older one, and only a further press makes another. When an earlier press turns out to have made it and the
+    description has been changed since, the form stays open with it and says that it is not saved. Neither field takes
+    typing while a create works: what was typed then was in neither the loadout nor the form. The look for a create
+    gives up after fifteen seconds, as the form cannot be closed meanwhile. A name, order, removal or deletion is
+    looked for in the loadout read again, and is told in doubt only when it is not there; captions and added photos
+    are T-1022's, and are as it left them. A removal the API answers "not there" to is taken as done, but for a photo
+    only once the loadout has been read: the API answers the same when it is the loadout that is gone, and a deleted
+    loadout keeps its photos. Back works while a change is saving: once the page is left, a change still in doubt is
+    said in a notice instead, by name, to the person who made it alone, and it stays until it is dismissed ("No clear
+    answer came to say whether “Dinner reset reference” was renamed “Wedding reset”"). The notice about a reply whose
+    recorder has moved on stays in the same way.
   - Stock: "The result is not confirmed. Retry this save before making another change.", which sends the same command
     the API answers once, is followed by the reason and no second next step.
   - The hallkeeper's board: a Got it the API took is counted, though its answer could not be read, and the change after
@@ -92,7 +99,9 @@
   unanswered. When a removed note's card leaves, the keyboard goes to the page's heading.
 - **Event details says of its allergy note that it "may not have been" remembered or removed** where no clear answer
   came, with "Save again to try once more." once; and of one the API took: "Your layout is saved. The note reached us,
-  but the answer could not be read. Reload to see whether it is remembered before you save again."
+  but the answer could not be read. Reload to see whether it is remembered before you save again." A note the API
+  answers is no longer on the account (404 NOT_FOUND) is taken as removed, as on the notes page: a second Save after a
+  lost answer, or a note taken off elsewhere meanwhile, was told "The remembered note was not removed."
 - **Controls that worked switched off now keep the keyboard.** The notes page's Remove; the stock editor's Save, its
   close button and the button beside Save; the stock review's Check recorded result and Close and check later; and the
   enquiries desk's Record reply and Cancel were switched off while they worked, so the keyboard fell to the page when
@@ -102,12 +111,14 @@
 - **Asking about a date from a shared plan names the room, and answers for it.** "Ask about a date" on a view-only plan
   of a Trades Hall room opens the front door's form at `/?room=grand-hall#enquire`. The form takes only one of the six
   rooms the venue publishes from the address, never free text, and the enquiry is filed under that room. The line
-  above the letter answers for that room ("For 100 seated for the wedding breakfast, the Robert Adam Room is published
-  for 60, fewer than your number." then "The Grand Hall (180) would hold you."), not for a room the form would have
-  suggested. The letter says "We've been looking at a plan of the Robert Adam Room.", true for whoever drew the plan as
-  much as for whoever was sent it, and adds "We know we're beyond its published capacity and would value your
-  advice." when the room is too small. The plan's id and the link's token never go into the address. A plan of another
-  venue, or of a room the hall does not publish, and the page for a link that no longer works open the form as before.
+  above the letter says what that room is published for ("The Robert Adam Room is published for 60 seated for the
+  wedding breakfast.") until the guest has given their number: the 100 the form opens with is the form's own. Then it
+  answers for that room ("For 90 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer
+  than your number." then "The Grand Hall (180) would hold you."), not for a room the form would have suggested. The
+  letter says "We've been looking at a plan of the Robert Adam Room.", true for whoever drew the plan as much as for
+  whoever was sent it, and adds "We know we're beyond its published capacity and would value your advice." when the
+  room is too small. The plan's id and the link's token never go into the address. A plan of another venue, or of a
+  room the hall does not publish, and the page for a link that no longer works open the form as before.
 - The view-only plan page uses the shared private-page head (`lib/guest-list/use-private-page-head.ts`) instead of a
   copy of it, so leaving it gives the browser back the page's earlier title and the site's own referrer policy.
 
@@ -153,40 +164,43 @@ change judge a lost answer by `lib/may-have-landed.ts`, which was on master alre
   them as a standing reception would also move the published figure the floor is read against, from theatre to
   reception, which is the venue's decision.
 - Three browser specs answered 500 with words and no code, which the API never does, and pinned those words. Their
-  stand-ins now give the API's code; two loadout cases read the words a lost answer now gets.
+  stand-ins now give the API's code; one loadout case reads the words a lost answer now gets.
 
 ## Checked
 
-On GitHub's hosted Linux runners, on `d7671e6a3`, joined with master `7346bfcf8` (run 51454407829). The commits after it
-change this record only.
+On GitHub's hosted Linux runners, on `1370b071f`, joined with master `dc8757ad2` (run 51484626117). After it come one line in
+one test, told below, and the task records.
 
 - The new and changed cases with master's own source files put back, screen by screen. They fail, each part for its own
   finding. Failed of asked: the client's words 62 of 107; the guest figure 10 of 33; the Flow lens's assumption 3 of 10;
-  the standing reception 4 of 48; the chairs 4 of 14; the plan's room 10 of 57; the front door 11 of 62; the notes page
-  11 of 15; Event details' allergy note 9 of 36; the hallkeeper's board 15 of 46; the desks 60 of 148.
-- With the change: 26 files, 792 cases, none failing; and ten times over beside three busy processes, no failure in any
-  run.
-- Every web test file that loads a changed module: 566 files, 12,608 cases, none failing; 14 more are left out by their
+  the standing reception 4 of 48; the chairs 4 of 14; the plan's room 10 of 57; the front door 12 of 63; the notes page
+  11 of 15; Event details' allergy note 11 of 40; the hallkeeper's board 15 of 46; the desks 74 of 167. Of these 216,
+  32 fail only because the function they ask for is new (25 of them the client's).
+- With the change: 28 files, 963 cases, none failing; and ten times over beside three busy processes, where one case
+  failed once.
+- That case is the stock request "begun as a hire is not sent once nothing is short" (`InventoryKeptWords.test.tsx`,
+  T-1003's, on master too). It pressed on as soon as the refusal was on the page. On a slow machine that falls between the
+  ask for fresh figures and the old ones coming down, so the request went out over the old ones. With that step slowed it
+  fails with the same message, 1 time in 20 here and 15 in 15 for the reviewer; waiting for the fresh figures, as its
+  neighbours do, never (0 of 20, 0 of 15). The run was marked failed for it, and was not repeated after that line. The
+  server refuses a request made over old figures.
+- Every web test file that loads a changed module: 574 files, 13,001 cases, none failing; 14 more are left out by their
   own files.
 - The cases of the enquiry route and its limits, whose answers the front door reads: 45, none failing.
-- The run is marked failed for one step. The file that sends eleven enquiries of an hour through PostgreSQL was given a
-  database with no tables and could not start. The API and the types are master's, unchanged here, and that file's three
-  cases passed in master's own CI on `7346bfcf8` (run 51440182169, database gates 1 of 2).
-- Lint of the changed files, the web typechecks of `src` and `e2e`, and the whole browser suite in eight shares: clean.
-- 140 planted faults, one decision each: every one caught. Twenty-eight older ones went out with their decision, most of
-  them to T-963, T-1003 and the settings and Event details changes on master.
-- An earlier run (51412862498, on `5ac8a2fb8`) showed three things, put right before this one: a case of the stock panel
-  still read the old second next step; two planted faults were caught by no case (a loadout looked for in another room's
-  list, a deletion taken as done from any failed read); and the PostgreSQL step gave its file the wrong port.
+- Lint of the changed files, the web typechecks of `src` and `e2e`: clean. The whole browser suite in eight shares: 413
+  passed, none failed, 54 skipped, most of them for want of a live API and database.
+- 175 planted faults, one decision each: every one caught.
+- A first run (51412862498, on `5ac8a2fb8`) showed three things, put right since: a case of the stock panel still read
+  the old second next step; two planted faults were caught by no case (a loadout looked for in another room's list, a
+  deletion taken as done from any failed read); and a PostgreSQL step gave its file the wrong port.
 
-On our own computer, on the same code: lint of the changed files, both web typechecks and the scope tool's own test
-pass. Of the web tests that read source files 4,734 pass and three ran out of time; their three files pass on their own.
-`scripts/check.sh` did not pass there. Its own checks, lint, types and 10,244 web cases did, but one case ran out of
-time (45 seconds to load the sign-in library from a cold disk; under one and a half seconds once it is in memory) and
-twelve test files never started on the busy machine. Those 13 files pass when they are run on their own, the slow one at
-the second try, and all 13 passed in the hosted run.
+On our own computer, on `d7671e6a3`: lint of the changed files, both web typechecks and the scope tool's own test pass
+(the last on `14e1ff176` too). `scripts/check.sh` did not pass there. Its own checks, lint, types and 10,244 web cases
+did, but one case ran out of time (45 seconds to load the sign-in library from a cold disk; under one and a half seconds
+once it is in memory) and twelve test files never started on the busy machine. Those 13 files pass when they are run on
+their own, the slow one at the second try, and all 13 passed in the hosted runs. It was not run on the last commits.
 
-As drawn (run 51434514563, on `0aea54f3e`; the two joins with master since then draw nothing on these screens): a
+As drawn (run 51434514563, on `0aea54f3e`; the changes since then draw nothing on these screens): a
 production build opened in Chromium against a stand-in API, before and after, at 1366 by 641, 390 by 844 and 320 by 568.
 
 - From a plan of the Robert Adam Room the form said "The Grand Hall is the right scale"; it now says "the Robert Adam
@@ -211,7 +225,8 @@ drawn over the corner of the "Enquiry sent" panel; the settings notice covers pa
 editor the labels "Stock details" and "Recent adjustments" do not stand on one line.
 
 Not checked: a screen reader, a real phone, the change against the real API, or the live site. The enquiries desk, the
-loadouts and the hallkeeper's board were not photographed; their words are checked by cases.
+loadouts, the hallkeeper's board, Event details' allergy note, Fill's line about the chairs, the Flow lens and the stock
+review were not photographed; their words are checked by cases.
 
 ## Open
 
@@ -235,8 +250,23 @@ loadouts and the hallkeeper's board were not photographed; their words are check
   it.
 - Event details reads the wait of the API's general limit where the API does not put it, so it says "in a minute", the
   most that wait can be (`lib/event-details-save-failure.ts`).
-- One of master's tests is now and then red, with or without this change: `CockpitBottom.test.tsx`, "says a freeze that
-  was not confirmed after another phase was opened, until the next freeze is pressed", 2 of 20 runs on master's code and
-  1 of 20 here, in turns on one machine. "Exit preview" already shows while the phase is still opening, and leaving then
-  puts the bar on the first phase (`RoomLayoutTimelineDock.tsx`). The test should wait until the phase has opened; the
-  product's own half, where the next freeze then goes, is its owner's to decide.
+- In the timeline dock "Exit preview" already shows while the phase is still opening, and leaving then puts the bar on the
+  first phase (`RoomLayoutTimelineDock.tsx`). One of master's tests was now and then red for it (`CockpitBottom.test.tsx`,
+  2 of 20 runs on master's code and 1 of 20 here); it now waits until the phase has opened. Where the next freeze goes
+  after such a press is the dock's owner to decide.
+- Hallkeeper's board: after a save whose answer was lost, the second one can still say that somebody else changed the list
+  meanwhile, where it was the person's own save; and a supplier's removal that went through, pressed again, still reads
+  "Couldn't remove that" (`use-building-checks.ts`, `use-supplier-arrivals.ts`, `DayBoardBuilding.tsx`).
+- After a lost answer and one reading that still shows the old caption, a caption is said to be "not saved", though it may
+  land a moment later. The words stay in the field, and saving them again is harmless (`LoadoutDetail.tsx`, T-1022's).
+- The look for a create drops the reason when the list cannot be read, so an expired sign-in reads "try again"; and only
+  the last create in doubt is remembered, so of two in doubt the first is made again without a look (`LoadoutsView.tsx`).
+- Event details, after a lost answer about the allergy note: ticking the box again says "Remembered with your account
+  since …" and sends nothing, though the note may be gone; and unticking it after a lost first save sends nothing, though
+  the note may be kept. The alert above still says "may not have been". A note taken off and remembered again in another
+  tab meanwhile is told as removed. All three are older than this change.
+- The front door's form opens on 100 guests, and its letter says 100, until the guest changes it. An empty field for a
+  visit from a shared plan would settle it.
+- A loadout or a photo that could not be removed is said twice, on the page and in the window over it
+  (`LoadoutDetail.tsx`). It was said three times.
+- The stock review's own close button (X) is still switched off while it works. The window's heading takes the keyboard.
