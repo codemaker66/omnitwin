@@ -5223,6 +5223,32 @@ describe("Draft the message with AI", () => {
     expect(payload.clientMessage).toBe(BODY);
   });
 
+  it("used over the words of a first version, goes on saying how the event has changed since they were begun", async () => {
+    existing = [proposal({ status: "draft", currentVersion: 0 })];
+    let guests = 100;
+    mocks.getProposalNextVersion.mockImplementation(() => Promise.resolve({
+      basedOn: 0, layout: "none", basis: String(guests).padEnd(64, "0"),
+      facts: { saved: null, now: { eventDate: "2026-11-20", guestCount: guests, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" } },
+    }));
+    const CHANGED = "The first version. The event has changed since you began: the guest count from 100 to 120. Check what you have written against it.";
+    render(<ProposalsDesk />);
+    const element = await openProposal();
+    const panel = within(element);
+    await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe("The first version."); });
+    fireEvent.change(panel.getByTestId("composer-message"), { target: { value: WRITTEN } });
+    guests = 120;
+    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5000);
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe(CHANGED); });
+    const before = panel.getByTestId("composer");
+    fireEvent.click(within(await drafted(element)).getByTestId("ai-draft-use"));
+
+    await waitFor(() => { expect(messageOf(element)).toBe(BODY); });
+    expect(panel.getByTestId("composer")).not.toBe(before);
+    // The quote's lines came along, and they were worked out for a hundred.
+    await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe(CHANGED); });
+  });
+
   it("used over words written here and not saved, starts a new composer carrying the rest, and keeps those words to copy", async () => {
     carried();
     render(<ProposalsDesk />);

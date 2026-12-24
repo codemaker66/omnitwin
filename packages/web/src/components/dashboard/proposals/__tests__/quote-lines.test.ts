@@ -52,6 +52,7 @@ describe("a line of the quote", () => {
     expect(problem(line({ quantity: "10001", pounds: "1" }))).toBe("can be for at most 10,000.");
     expect(problem(line({ pounds: "1000000" }))).toBeNull();
     expect(problem(line({ pounds: "1000000.01" }))).toBe("can be priced at most £1,000,000 each.");
+    expect(problem(line({ pounds: "12,345,678" }))).toBe("can be priced at most £1,000,000 each.");
     expect(problem(line({ quantity: "2", pounds: "500000" }))).toBeNull();
     expect(problem(line({ quantity: "2", pounds: "500000.01" }))).toBe("comes to more than £1,000,000, the most one line can hold.");
     expect(problem(line({ description: "x".repeat(500) }))).toBeNull();

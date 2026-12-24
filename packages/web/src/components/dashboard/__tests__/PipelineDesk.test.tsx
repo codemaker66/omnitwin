@@ -389,7 +389,7 @@ describe("the open deal", () => {
     expect(confirm.getByRole("button", { name: "Not said" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(await confirm.findByRole("button", { name: "voco Grand Central" }));
     expect(confirm.getByText("Kept on this deal as the client's figure, unverified. It is never added to that venue's prices.")).toBeDefined();
-    fireEvent.change(confirm.getByLabelText("Their figure, if the client gave one (optional)"), { target: { value: "11,500" } });
+    fireEvent.change(confirm.getByLabelText("Their figure in pounds, if the client gave one (optional)"), { target: { value: "11,500" } });
     fireEvent.click(confirm.getByRole("button", { name: "Mark lost" }));
     await waitFor(() => {
       expect(mocks.updateOpportunity).toHaveBeenCalledWith("opp1", {
@@ -967,7 +967,7 @@ describe("an amount with a comma", () => {
     fireEvent.change(confirm.getByLabelText("Why it was lost"), { target: { value: "Price" } });
     fireEvent.click(await confirm.findByRole("button", { name: "Another venue" }));
     fireEvent.change(confirm.getByLabelText("The venue's name"), { target: { value: "The Old Fruitmarket" } });
-    const figure = confirm.getByLabelText("Their figure, if the client gave one (optional)");
+    const figure = confirm.getByLabelText("Their figure in pounds, if the client gave one (optional)");
     fireEvent.change(figure, { target: { value: "95,00" } });
     expect(figure.getAttribute("aria-invalid")).toBe("false");
     expect(confirm.queryByRole("alert")).toBeNull();
@@ -975,6 +975,10 @@ describe("an amount with a comma", () => {
     fireEvent.blur(figure);
     expect(figure.getAttribute("aria-invalid")).toBe("true");
     expect(saidOf(figure)).toBe(`Give the client's figure in pounds, such as 9,500, or leave it blank. ${COMMA}`);
+    // Nought is no figure, and is not called too much.
+    fireEvent.change(figure, { target: { value: "0" } });
+    fireEvent.blur(figure);
+    expect(saidOf(figure)).toBe("Give the client's figure in pounds, such as 9,500, or leave it blank.");
     fireEvent.change(figure, { target: { value: "9,500" } });
     expect(confirm.queryByRole("alert")).toBeNull();
     expect(confirm.getByRole("button", { name: "Mark lost" }).hasAttribute("disabled")).toBe(false);
@@ -1548,7 +1552,7 @@ describe("a colleague's change to the same deal", () => {
     const LOST_TO = {
       competitorId: "aaaaaaaa-1111-4111-8111-000000000001", otherName: null, clientFigureMinor: 1_150_000, clientFigureBasis: "fixed",
     };
-    const FIGURE = "Their figure, if the client gave one (optional)";
+    const FIGURE = "Their figure in pounds, if the client gave one (optional)";
 
     /** Opens the form that marks a deal lost and gives all it takes: the reason, who won and their figure. */
     async function giveEverythingToClose(section: HTMLElement): Promise<void> {
@@ -1623,7 +1627,7 @@ describe("a colleague's change to the same deal", () => {
       const confirm = within(await screen.findByTestId("deal-confirm-lost"));
       fireEvent.click(confirm.getByRole("button", { name: "Chose another venue" }));
       fireEvent.click(await confirm.findByRole("button", { name: "voco Grand Central" }));
-      fireEvent.change(confirm.getByLabelText("Their figure, if the client gave one (optional)"), { target: { value: "11,500" } });
+      fireEvent.change(confirm.getByLabelText("Their figure in pounds, if the client gave one (optional)"), { target: { value: "11,500" } });
       fireEvent.click(confirm.getByRole("button", { name: "Mark lost" }));
 
       expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "lost", note: "Chose another venue", lostTo, seen: SEEN_STEP });
@@ -1632,7 +1636,7 @@ describe("a colleague's change to the same deal", () => {
       const again = within(screen.getByTestId("deal-confirm-lost"));
       expect(again.getByLabelText<HTMLTextAreaElement>("Why it was lost").value).toBe("Chose another venue");
       expect(again.getByRole("button", { name: "voco Grand Central" }).getAttribute("aria-pressed")).toBe("true");
-      expect(again.getByLabelText<HTMLInputElement>("Their figure, if the client gave one (optional)").value).toBe("11,500");
+      expect(again.getByLabelText<HTMLInputElement>("Their figure in pounds, if the client gave one (optional)").value).toBe("11,500");
       expect(panel.getByText("Call the client back")).toBeDefined();
 
       fireEvent.click(again.getByRole("button", { name: "Mark lost" }));

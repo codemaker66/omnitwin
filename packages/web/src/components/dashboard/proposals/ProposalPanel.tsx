@@ -990,6 +990,8 @@ interface ComposerSeed {
   readonly applied: AppliedTemplate | null;
   readonly focus: AppliedTemplate["focus"];
   readonly from: Element | null;
+  /** Before any version, the event the lines carried over were begun for; null where nothing is carried over. */
+  readonly begun: ProposalFacts | null;
 }
 
 function Composer(props: ComposerProps): ReactElement {
@@ -1118,7 +1120,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   // Before any version, the event these words were begun for: as it was last
   // read while nothing was written, or as it was when they were left earlier.
   const first = from === null;
-  const [begun, setBegun] = useState<ProposalFacts | null>(resumed?.begun ?? null);
+  const [begun, setBegun] = useState<ProposalFacts | null>(seeded?.begun ?? resumed?.begun ?? null);
   useEffect(() => {
     report({ composer, start: basedOn }, differs ? { composer, start: basedOn, draft, begun: first ? begun : null } : null);
   }, [report, differs, composer, basedOn, draft, first, begun]);
@@ -1332,7 +1334,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
     seeAI(body);
     if (unsaved) {
       onStartAgain(composer, words, from === null ? null : basedOn, "Kept when you used the AI draft.");
-      onSeed({ draft: used, applied: null, focus: "message", from: focusFrom });
+      onSeed({ draft: used, applied: null, focus: "message", from: focusFrom, begun });
       return;
     }
     setDraft(used);
@@ -1346,7 +1348,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
     // Words replaced are kept to copy, beside a new composer the template starts.
     if (mode === "replace" && hasWords(words)) {
       onStartAgain(composer, words, from === null ? null : basedOn, `You started from ${template.name}.`);
-      onSeed({ draft: applied.draft, applied, focus: applied.focus, from: focusFrom });
+      onSeed({ draft: applied.draft, applied, focus: applied.focus, from: focusFrom, begun: null });
       return;
     }
     setDraft(applied.draft);

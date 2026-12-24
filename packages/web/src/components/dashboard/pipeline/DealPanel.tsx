@@ -768,7 +768,7 @@ function valueRefusal(typed: string): string {
 
 /** For a deal kept in another currency, which its label names. */
 function otherValueRefusal(typed: string): string {
-  return poundsRefusal(typed, "Enter an amount, like 18,400 or 18,400.50.");
+  return poundsRefusal(typed, "Enter an amount, like 18,400 or 18,400.50.", "1,000,000");
 }
 
 function clientFigureRefusal(typed: string): string {
@@ -849,7 +849,7 @@ function WhoWon({ venueId, saving, winner, otherName, figure, basis, problem, on
       {winner.kind !== "unsaid" && (
         <div className="pl-client-figure">
           <label>
-            <span>Their figure, if the client gave one (optional)</span>
+            <span>Their figure in pounds, if the client gave one (optional)</span>
             <input inputMode="decimal" value={figure} disabled={saving} placeholder="£"
               aria-invalid={theirs.fault !== null} aria-describedby={theirs.fault === null ? undefined : theirs.faultId}
               onBlur={theirs.leave} onChange={(event) => { onFigure(event.target.value); }} />

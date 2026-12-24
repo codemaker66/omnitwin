@@ -1,5 +1,5 @@
 import { MAX_LINE_ITEM_QUANTITY, MAX_MINOR_UNIT_AMOUNT, MAX_QUOTE_LINE_DESCRIPTION_LENGTH, MAX_QUOTE_LINE_ITEMS, MAX_QUOTE_NAME_LENGTH } from "@omnitwin/types";
-import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
+import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal, tooManyPounds } from "../../../lib/money-input.js";
 import type { QuoteLineDraft } from "./proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -82,8 +82,8 @@ export function readQuoteLine(line: QuoteLineDraft): LineRead {
     return refuse(`can be for at most ${MAX_LINE_ITEM_QUANTITY.toLocaleString("en-GB")}${byTheHour ? " hours" : ""}.`);
   }
   const unitMinor = parsePoundsToMinor(line.pounds);
+  if (tooManyPounds(line.pounds) || (unitMinor ?? 0) > MAX_MINOR_UNIT_AMOUNT) return refuse(`can be priced at most ${money(MAX_MINOR_UNIT_AMOUNT)} each.`);
   if (unitMinor === null) return refuse(poundsRefusal(line.pounds, "needs a price like 120 or 120.50."));
-  if (unitMinor > MAX_MINOR_UNIT_AMOUNT) return refuse(`can be priced at most ${money(MAX_MINOR_UNIT_AMOUNT)} each.`);
   const inPart = hundredths !== null && !Number.isInteger(count);
   const quantity = inPart ? 1 : count;
   const unitAmountMinor = inPart ? forHours(hundredths, unitMinor) : unitMinor;

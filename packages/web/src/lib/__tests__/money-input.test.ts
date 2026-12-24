@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetRefusal, COMMA_RULE, formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal, TOO_MANY_POUNDS } from "../money-input.js";
+import { budgetRefusal, COMMA_RULE, formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../money-input.js";
 
 describe("parsePoundsToMinor", () => {
   it("parses whole pounds, one decimal, and two decimals exactly", () => {
@@ -58,9 +58,14 @@ describe("what is said of an amount that is not read", () => {
     expect(budgetRefusal("12,50")).toBe(`Enter the budget in pounds, like 12,500 or 12,500.50. ${COMMA_RULE}`);
   });
 
-  it("says the most there can be of an amount that is only too large", () => {
-    expect(poundsRefusal("12345678", "Enter pounds.")).toBe(TOO_MANY_POUNDS);
-    expect(poundsRefusal("12,345,678", "Enter pounds.")).toBe(TOO_MANY_POUNDS);
+  it("says the most a field can hold of an amount that is only too large", () => {
+    expect(poundsRefusal("12345678", "Enter pounds.")).toBe("The most that can be entered is £1,000,000.");
+    expect(poundsRefusal("12,345,678", "Enter pounds.", "1,000,000")).toBe("The most that can be entered is 1,000,000.");
+    expect(budgetRefusal("12,345,678")).toBe("The most that can be entered is £9,999,999.99.");
+  });
+
+  it("calls nought neither too large nor wrongly written, where a field takes none", () => {
+    for (const nought of ["0", "0.00", "£0"]) expect(poundsRefusal(nought, "Enter pounds."), nought).toBe("Enter pounds.");
   });
 });
 
