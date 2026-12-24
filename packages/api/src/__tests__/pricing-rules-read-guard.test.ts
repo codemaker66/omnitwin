@@ -220,3 +220,62 @@ describe("reading a price inside the venue's commercial team", () => {
     expect(outsiderBadBody.statusCode).toBe(403);
   });
 });
+
+describe("an estimate for a day and times that exist", () => {
+  const ask = (
+    server: FastifyInstance, asked: Record<string, unknown>, headers = token("sales"),
+  ): Promise<LightMyRequestResponse> =>
+    server.inject({ method: "POST", url: ESTIMATE, headers, payload: { ...estimateFor(RAISED_DATE), ...asked } });
+
+  /** Refused as a malformed body is, with one issue that names the field. */
+  function expectRefused(res: LightMyRequestResponse, field: string): void {
+    expect(res.statusCode, res.body).toBe(400);
+    const body = res.json<{ error: string; code: string; details: { path: string[] }[] }>();
+    expect(body).toMatchObject({ error: "Validation failed", code: "VALIDATION_ERROR" });
+    expect(body.details.map((issue) => issue.path)).toEqual([[field]]);
+  }
+
+  const NOT_ON_THE_CALENDAR = ["2027-02-30", "2027-02-29", "2027-13-01", "2027-00-10", "0000-06-12"];
+  const NOT_ON_THE_CLOCK = ["24:01", "24:30", "25:00", "19:60", "10:75", "99:99", "00:60"];
+
+  it.each(NOT_ON_THE_CALENDAR)("refuses a day that is not on the calendar, naming the field, before any lookup: %s", async (eventDate) => {
+    expectRefused(await ask(refusing, { eventDate }), "eventDate");
+  });
+
+  // 24:00 is an end only: no event starts at the end of its own day.
+  it.each([...NOT_ON_THE_CLOCK, "24:00"])("refuses a time that is not on the clock: a start at %s", async (startTime) => {
+    expectRefused(await ask(refusing, { startTime, endTime: "23:59" }), "startTime");
+  });
+
+  it.each(NOT_ON_THE_CLOCK)("refuses a time that is not on the clock: an end at %s", async (endTime) => {
+    expectRefused(await ask(refusing, { startTime: "09:00", endTime }), "endTime");
+  });
+
+  // The office's ribbon asks for an event that ends at midnight as 24:00.
+  it.each([
+    { eventDate: RAISED_DATE, total: 3150 },
+    { eventDate: NEXT_SATURDAY, total: 2800 },
+  ])("prices an evening that ends at midnight: $eventDate", async ({ eventDate, total }) => {
+    const res = await ask(stockedServer, { eventDate, startTime: "19:00", endTime: "24:00" });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json<{ data: { total: number } }>().data.total).toBe(total);
+  });
+
+  it("prices the last minute of the day and a leap day", async () => {
+    const res = await ask(stockedServer, { eventDate: "2028-02-29", startTime: "19:00", endTime: "23:59" });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json<{ data: { total: number } }>().data.total).toBe(2800);
+  });
+
+  it("tells somebody who may not read prices nothing about the times they sent", async () => {
+    const res = await ask(refusing, { startTime: "25:00" }, token("client", null));
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual(REFUSAL);
+  });
+
+  it("still says when the start is not before the end", async () => {
+    const res = await ask(stockedServer, { startTime: "20:00", endTime: "19:00" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "startTime must be before endTime", code: "VALIDATION_ERROR" });
+  });
+});
