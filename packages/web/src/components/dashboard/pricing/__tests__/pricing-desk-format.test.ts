@@ -116,10 +116,20 @@ describe("the form", () => {
     });
   });
 
+  it("reads a price with its thousands comma, exactly", () => {
+    const draft = draftOf(rule());
+    expect(readDraft({ ...draft, amount: "2,800" })).toMatchObject({ ok: true, body: { amount: 2800 } });
+    expect(readDraft({ ...draft, amount: "£11,000.50" })).toMatchObject({ ok: true, body: { amount: 11000.5 } });
+  });
+
   it("says the first problem plainly", () => {
     const draft = draftOf(rule());
     expect(readDraft({ ...draft, name: " " })).toMatchObject({ ok: false, field: "name" });
-    expect(readDraft({ ...draft, amount: "2,800" })).toMatchObject({ ok: false, field: "amount", problem: "Enter the price in pounds, as 2800 or 45.50." });
+    expect(readDraft({ ...draft, amount: "2800 pounds" })).toMatchObject({ ok: false, field: "amount", problem: "Enter the price in pounds, as 2,800 or 45.50." });
+    expect(readDraft({ ...draft, amount: "42,50" })).toMatchObject({
+      ok: false, field: "amount",
+      problem: "Enter the price in pounds, as 2,800 or 45.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.",
+    });
     expect(readDraft({ ...draft, until: "" })).toMatchObject({ ok: false, field: "time", problem: "Enter both times, or neither." });
     expect(readDraft({ ...draft, validFrom: "2027-02-30" })).toMatchObject({ ok: false, field: "dates" });
     expect(readDraft({ ...draft, validFrom: "2027-06-13", validTo: "2027-06-12" })).toMatchObject({ ok: false, field: "dates", problem: "The first date comes on or before the last." });
@@ -202,6 +212,17 @@ describe("what saving does, said before Save", () => {
       "Quotes made from now, and enquiry estimates, can use this rate. Quotes already made are unchanged.",
       "On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).",
     ]);
+  });
+
+  it("says a second rate for a date takes the everyday rate's place too, beside the first", () => {
+    const everyday = rule();
+    const hire = rule({ id: "00000000-0000-4000-8000-0000000000d1", name: "Gala hire", validFrom: "2027-06-12", validTo: "2027-06-12" });
+    const reading = readDraft({ ...draftOf(everyday), name: "Gala crew", amount: "400", validFrom: "2027-06-12", validTo: "2027-06-12" });
+    if (!reading.ok) throw new Error(reading.problem);
+    for (const others of [[everyday, hire], [hire, everyday]]) {
+      expect(consequenceWords({ mode: "create", original: null, body: reading.body, currency: "GBP", others }))
+        .toContain("On Sat 12 Jun 2027 it takes the place of “Grand Hall — Evening” (£2,800).");
+    }
   });
 
   it("says a paused rate is not offered", () => {

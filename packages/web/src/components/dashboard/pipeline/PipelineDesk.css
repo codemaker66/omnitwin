@@ -41,7 +41,8 @@
 /* A new deal, opened in the sheet. */
 .pl-new-deal {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  /* A date field is as wide as its date and its calendar button: narrower, it lies over the next one. */
+  grid-template-columns: minmax(0, 1.6fr) 152px repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 12px 14px;
   margin: 22px 0 4px;
@@ -64,6 +65,7 @@
   font: inherit;
   font-size: 15px;
 }
+.pl-new-deal input[aria-invalid="true"] { border-color: var(--enq-brick); }
 .pl-new-deal .enq-actions { grid-column: 1 / -1; }
 .pl-new-deal .enq-confirm__error { grid-column: 1 / -1; margin: 0; color: var(--enq-brick); }
 
@@ -92,6 +94,7 @@
   font: inherit;
   font-size: 14.5px;
 }
+.pl-panel input[aria-invalid="true"], .pl-lost-to input[aria-invalid="true"]:not([type="radio"]) { border-color: var(--house-amber-lit); }
 .pl-panel input[type="date"] { color-scheme: dark; }
 .pl-panel textarea { min-height: 64px; resize: vertical; }
 

@@ -1,4 +1,4 @@
-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -573,16 +573,24 @@ const FACT_NOUNS: readonly (readonly [string, string])[] = [
  *  facts, then the drawing. What the page does not show (no guests against
  *  none, an occasion of "other") is not said. */
 export function takenChanges(next: ProposalNextVersion): readonly string[] {
-  const saved = next.facts.saved ?? next.facts.now;
-  const was = documentFacts(saved);
-  const now = documentFacts(next.facts.now);
+  const changes = [...eventChanges(next.facts.saved ?? next.facts.now, next.facts.now)];
+  if (next.layout === "changed") changes.push("the layout drawing");
+  else if (next.layout === "added") changes.push("the layout drawing (now included)");
+  else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
+  return changes;
+}
+
+/** How the event's facts have moved between two readings, in those words. */
+function eventChanges(from: ProposalFacts, to: ProposalFacts): readonly string[] {
+  const was = documentFacts(from);
+  const now = documentFacts(to);
   const changes: string[] = [];
   for (const [label, noun] of FACT_NOUNS) {
     const before = was.find((fact) => fact.label === label)?.value ?? null;
     const after = now.find((fact) => fact.label === label)?.value ?? null;
     if (before === after) {
       // Another room of the same name: its photograph may not be the same.
-      if (label === "Room" && after !== null && saved.roomSlug !== next.facts.now.roomSlug) changes.push(`${noun} (another room named ${after})`);
+      if (label === "Room" && after !== null && from.roomSlug !== to.roomSlug) changes.push(`${noun} (another room named ${after})`);
     } else if (before !== null && after !== null) {
       changes.push(`${noun} from ${before} to ${after}`);
     } else if (after !== null) {
@@ -591,10 +599,18 @@ export function takenChanges(next: ProposalNextVersion): readonly string[] {
       changes.push(`${noun} (now left out)`);
     }
   }
-  if (next.layout === "changed") changes.push("the layout drawing");
-  else if (next.layout === "added") changes.push("the layout drawing (now included)");
-  else if (next.layout === "removed") changes.push("the layout drawing (now left out)");
   return changes;
+}
+
+/** Where a first version starts: from nothing, so what is said is how the
+ *  event has moved since these words were begun (`begun`), which nothing
+ *  saved could show. A quote for 100 guests is not saved for 120 unseen. */
+export function firstVersionWords(begun: ProposalFacts | null, check: TakenCheck): string {
+  const start = "The first version.";
+  if (check.status === "failed") return `${start} Whether the event's details have changed could not be checked.`;
+  if (check.status !== "ready" || begun === null) return start;
+  const changes = eventChanges(begun, check.next.facts.now);
+  return changes.length === 0 ? start : `${start} The event has changed since you began: ${listWords(changes)}. Check what you have written against it.`;
 }
 
 /** What the version started from shows its client that a new one leaves
@@ -617,14 +633,13 @@ export function checkIsFor(check: TakenCheck, fromVersion: number | null): check
   return check.status === "ready" && fromVersion !== null && check.next.basedOn === fromVersion;
 }
 
-/** Where the composer starts, and what the version will change from it.
+/** Where the composer starts, once there is a version, and what the next will change from it.
  *  Until the check is back it speaks only of what is typed here, as the
  *  drawing and the event's facts are taken when the version is saved; once
  *  back, of those too, and of what the new version leaves out. A check for
  *  another version is not yet this one's; one that could not be made says
  *  so, rather than leave the rest unknown without a word. */
-export function composerStartWords(fromVersion: number | null, typed: readonly string[], check: TakenCheck, dropped: readonly string[]): string {
-  if (fromVersion === null) return "The first version.";
+export function composerStartWords(fromVersion: number, typed: readonly string[], check: TakenCheck, dropped: readonly string[]): string {
   const start = `Starts from version ${String(fromVersion)}.`;
   if (checkIsFor(check, fromVersion)) {
     const changes = [...typed, ...takenChanges(check.next), ...dropped];
