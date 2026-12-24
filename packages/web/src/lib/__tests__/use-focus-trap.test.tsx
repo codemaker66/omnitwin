@@ -66,6 +66,19 @@ function AnsweredDialog(): ReactElement {
   </div>;
 }
 
+/** A form whose fields a fieldset holds while a save is out. */
+function SavingDialog({ saving }: { readonly saving: boolean }): React.ReactElement {
+  const trapRef = useFocusTrap<HTMLDivElement>();
+  return <div ref={trapRef} role="dialog" aria-label="Saving dialog">
+    <fieldset disabled={saving}>
+      <legend>Details <button type="button">What is this?</button></legend>
+      <input aria-label="Name" />
+      <button type="submit">Save</button>
+    </fieldset>
+    <button type="button">Stop waiting</button>
+  </div>;
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -125,6 +138,26 @@ describe("useFocusTrap", () => {
     first.focus();
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(last);
+  });
+
+  it("passes over what a fieldset has switched off, as the browser does, and not what its legend holds", async () => {
+    render(<SavingDialog saving />);
+    const inLegend = screen.getByRole("button", { name: "What is this?" });
+    const last = screen.getByRole("button", { name: "Stop waiting" });
+    await waitFor(() => { expect(document.activeElement).toBe(inLegend); });
+    last.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(inLegend);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it("starts at the first field again once the fieldset is on", async () => {
+    render(<SavingDialog saving={false} />);
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "What is this?" })); });
+    screen.getByRole("button", { name: "Stop waiting" }).focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "What is this?" }));
   });
 
   it("keeps Shift+Tab inside from a heading that holds focus before the first stop", async () => {

@@ -122,6 +122,23 @@ describe("POST /venues/:venueId/spaces", () => {
     expect(patched.statusCode).toBe(400);
   });
 
+  it("returns 400, with the words for it, for corners that make no room", async () => {
+    const send = async (method: "POST" | "PATCH", floorPlanOutline: readonly { readonly x: number; readonly y: number }[]) => server.inject({
+      method, url: `/venues/${VENUE_ID}/spaces${method === "PATCH" ? `/${randomUUID()}` : ""}`,
+      headers: { authorization: `Bearer ${adminToken()}` }, payload: method === "POST" ? { ...validBody, floorPlanOutline } : { floorPlanOutline },
+    });
+    const line = [{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 10 }];
+    const bow = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }];
+    for (const method of ["POST", "PATCH"] as const) {
+      const flat = await send(method, line);
+      expect(flat.statusCode, method).toBe(400);
+      expect(flat.body).toContain("These corners enclose no floor.");
+      const crossed = await send(method, bow);
+      expect(crossed.statusCode, method).toBe(400);
+      expect(crossed.body).toContain("The wall from corner 2 crosses the wall from corner 4.");
+    }
+  });
+
   it("passes validation for admin (fails at DB)", async () => {
     const res = await server.inject({
       method: "POST",

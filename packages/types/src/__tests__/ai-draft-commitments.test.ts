@@ -877,6 +877,44 @@ describe("red team 3 (29 October 2026): the forms the second fix did not know", 
   });
 });
 
+describe("a share, a named date and a small room", () => {
+  it.each([
+    ["price", "The deposit is 25%."],
+    ["price", "The deposit is 25% of the total, payable on booking."],
+    ["price", "A deposit on booking would be 25 per cent."],
+    ["price", "The service charge is 12.5%."],
+    ["price", "Our midweek discount will be about 10%."],
+    ["availability", "We have reserved 17 June for you."],
+    ["availability", "We've held Saturday 14 June 2027 for your wedding."],
+    ["availability", "I've provisionally booked the 17th for you."],
+    ["availability", "We can hold 3 March until Friday."],
+    ["availability", "We'll pencil in 17 June."],
+    ["capacity", "The suite seats eight."],
+    ["capacity", "The suite seats eight guests."],
+    ["capacity", "The Reception Room can comfortably seat eight, with space to stand."],
+    ["capacity", "It seats six to eight for dinner."],
+  ] as const)("finds a %s claim in: %s", (kind, sentence) => {
+    expect(findDraftCommitments(sentence).map((claim) => claim.kind)).toContain(kind);
+  });
+
+  it.each([
+    "They would like 17 June.",
+    "They have asked us about 17 June.",
+    "They expect eight guests.",
+    "They expect eight guests in the suite.",
+    "The room holds two portraits of past Deacons.",
+    "The hall holds three events that week.",
+    "About 25% of the guests are vegetarian.",
+    "We have booked Tuesday for your visit.",
+    "We can book Tuesday at 2pm for a call.",
+    "I have held your letter since Tuesday.",
+    "We hold a tour on the first Tuesday of the month.",
+    "The deposit is explained in the booking terms.",
+  ])("leaves alone: %s", (sentence) => {
+    expect(findDraftCommitments(sentence)).toEqual([]);
+  });
+});
+
 describe("what the patterns do not catch", () => {
   // Precision first: the rules and the person reading the draft are the
   // other guards. These stay recorded as misses rather than be chased with

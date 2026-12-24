@@ -90,6 +90,50 @@ export function polygonBoundingBox(
   return { widthM: maxX - minX, lengthM: maxY - minY };
 }
 
+/** Why an outline is no room: two of its walls cross, each named by the corner
+ *  it starts from (counted from 1), or its corners enclose no floor. */
+export type FloorPlanOutlineFault =
+  | { readonly kind: "walls-cross"; readonly first: number; readonly second: number }
+  | { readonly kind: "no-floor" };
+
+/** A hand's breadth of floor each way: less than this is no room. */
+const LEAST_FLOOR_M2 = 0.01;
+
+/** Which side of the line from `a` to `b` a point stands on: above nothing,
+ *  below nothing, or on the line, to within a rounding. */
+function sideOf(a: FloorPlanPoint, b: FloorPlanPoint, point: FloorPlanPoint): -1 | 0 | 1 {
+  const turn = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+  if (Math.abs(turn) < 1e-9) return 0;
+  return turn > 0 ? 1 : -1;
+}
+
+/**
+ * What stops an outline being a room, or null when it is one. Asked of an
+ * outline somebody is about to save. One already stored is read as it is
+ * (FloorPlanOutlineSchema), so an old room still opens and can be put right.
+ * Walls that only touch are left alone: a hall round a courtyard is drawn so.
+ */
+export function floorPlanOutlineFault(outline: readonly FloorPlanPoint[]): FloorPlanOutlineFault | null {
+  if (outline.length < MIN_POLYGON_POINTS) return { kind: "no-floor" };
+  const walls = outline.map((from, index) => ({ from, to: outline[(index + 1) % outline.length] ?? from, corner: index + 1 }));
+  for (const [index, wall] of walls.entries()) {
+    for (const other of walls.slice(index + 1)) {
+      if (sideOf(wall.from, wall.to, other.from) * sideOf(wall.from, wall.to, other.to) < 0
+        && sideOf(other.from, other.to, wall.from) * sideOf(other.from, other.to, wall.to) < 0) {
+        return { kind: "walls-cross", first: wall.corner, second: other.corner };
+      }
+    }
+  }
+  return polygonAreaM2(outline) < LEAST_FLOOR_M2 ? { kind: "no-floor" } : null;
+}
+
+/** The fault in words, for whoever is drawing the room. */
+export function floorPlanOutlineFaultWords(fault: FloorPlanOutlineFault): string {
+  return fault.kind === "walls-cross"
+    ? `The wall from corner ${String(fault.first)} crosses the wall from corner ${String(fault.second)}. Put the corners in order round the edge of the room.`
+    : "These corners enclose no floor. A room needs at least three that are not in one line.";
+}
+
 /** A floor plan's area in square metres: the shoelace formula, unrounded.
  *  An outline that crosses itself has no area of its own and this is not it;
  *  every stored outline is a simple polygon. */
