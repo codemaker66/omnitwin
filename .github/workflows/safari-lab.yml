@@ -1,0 +1,93 @@
+# Measuring only, never merged: what a visitor sees when a file of the built site breaks off half way (T-1066).
+name: Safari lab
+
+on:
+  push:
+    branches:
+      - "claude/t1066-checks-lab-*"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: safari-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sites:
+    name: Both sites
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Which built site is the one as it is
+        id: site
+        run: cat .checks-lab/safari/site.txt >> "$GITHUB_OUTPUT"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the site of the branch, as the Build job does
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_localbuildcheck
+        run: |
+          pnpm --filter @omnitwin/types build
+          pnpm --filter @omnitwin/web build
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.site.outputs.name }}
+          path: ${{ runner.temp }}/as-it-is
+          run-id: ${{ steps.site.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Keep of both what these cases load
+        run: |
+          mkdir -p "$RUNNER_TEMP/sites/as-it-is" "$RUNNER_TEMP/sites/branch"
+          for pair in "$RUNNER_TEMP/as-it-is as-it-is" "packages/web/dist branch"; do
+            set -- $pair
+            cp -R "$1/assets" "$1/images" "$1/route-documents" "$RUNNER_TEMP/sites/$2/"
+            find "$1" -maxdepth 1 -type f -exec cp {} "$RUNNER_TEMP/sites/$2/" \;
+          done
+          du -sh "$RUNNER_TEMP"/sites/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sites
+          path: ${{ runner.temp }}/sites
+          retention-days: 2
+  measure:
+    name: ${{ matrix.name }}
+    needs: sites
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: others, where: others, on: ubuntu-24.04 }
+          - { name: mac, where: mac, on: macos-26 }
+          - { name: iphone, where: iphone, on: macos-26 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .checks-lab
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sites
+          path: ${{ runner.temp }}/sites
+      - name: Measure
+        run: bash .checks-lab/safari/run.sh ${{ matrix.where }} "$RUNNER_TEMP/sites" 840
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/safari/results-*.json
+            ${{ runner.temp }}/safari/screen-*.png
+          retention-days: 7
