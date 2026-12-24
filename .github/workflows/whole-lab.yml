@@ -1,0 +1,272 @@
+name: 'Whole-project lab: six changed jobs'
+'on':
+  push:
+    branches:
+    - claude/whole-lab-ci
+concurrency:
+  group: whole-lab-ci
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4.4.0
+      with:
+        version: 9.15.4
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        cache: pnpm
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+    - name: Lint (ESLint)
+      run: node .github/scripts/lint-in-parts.mjs
+  test-db-gates:
+    name: Test (database gates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4.4.0
+      with:
+        version: 9.15.4
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        cache: pnpm
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+    - name: Build @omnitwin/types (required by api and web test runtimes)
+      run: pnpm --filter @omnitwin/types build
+    - name: Required PostgreSQL gates (platform, event access and API integration), side by side
+      timeout-minutes: 15
+      env:
+        VENVIEWER_PLATFORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
+        VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test
+        VENVIEWER_INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test
+        POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+      run: node .github/scripts/lanes.mjs --lanes 4 --job 1/1 --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --minutes 12 --logs "$RUNNER_TEMP/lanes" --beside "pnpm --filter @omnitwin/api run test:event-access-db" --beside "pnpm --filter @omnitwin/api run test:integration-db" -- pnpm --filter @omnitwin/api run test:platform-db --shard {shard}
+    - name: Upload the gates' receipts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: database-gate-results-${{ github.run_id }}-${{ github.run_attempt }}
+        path: 'packages/api/.test-results/platform-db/
+
+          packages/api/.test-results/event-access-db/
+
+          packages/api/.test-results/integration-db/
+
+          '
+        if-no-files-found: warn
+        retention-days: 7
+  test-packages:
+    name: Test (packages)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4.4.0
+      with:
+        version: 9.15.4
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        cache: pnpm
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+    - name: Build @omnitwin/types (required by api and web test runtimes)
+      run: pnpm --filter @omnitwin/types build
+    - name: Claim safety guard
+      run: pnpm --filter @omnitwin/web exec vitest run src/__tests__/public-claim-guard.test.ts
+    - name: Setup Python for twin-forge E57 guards
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Python deps for twin-forge E57 guards
+      run: python3 -m pip install numpy scipy Pillow pye57
+    - name: Test (Vitest, every package but the API and the web app)
+      run: node .github/scripts/side-by-side.mjs "pnpm --filter @omnitwin/reconstruction-foundry run test --shard=1/2" "pnpm --filter @omnitwin/reconstruction-foundry run test --shard=2/2" "pnpm -r --no-sort --workspace-concurrency=2 --no-bail --filter !@omnitwin/api --filter !@omnitwin/web --filter !@omnitwin/reconstruction-foundry run test"
+  test-api:
+    name: Test (API ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+        - 1
+        - 2
+        - 3
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4.4.0
+      with:
+        version: 9.15.4
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        cache: pnpm
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+    - name: Build @omnitwin/types (required by api and web test runtimes)
+      run: pnpm --filter @omnitwin/types build
+    - name: Test (Vitest, API with its PostgreSQL suites, job ${{ matrix.shard }} of 3)
+      env:
+        VENVIEWER_ROUTE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
+        VENVIEWER_INTERNAL_DEMO_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_internal_demo_review_test
+        VENVIEWER_TIMING_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_timing_test
+        VENVIEWER_REQUESTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_lane9_test
+        VENVIEWER_SHEET_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_sheet_access_test
+        VENVIEWER_FORWARD_BOOK_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_forward_book_test
+        VENVIEWER_SUPPLIER_RECORDS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_supplier_records_test
+        VENVIEWER_ENQUIRY_FUNNEL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_enquiry_funnel_test
+        VENVIEWER_ENQUIRY_FUNNEL_MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_enquiry_funnel_migration_test
+        VENVIEWER_PROGRESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_progress_test
+        VENVIEWER_VENUE_TEAM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_venue_team_test
+        VENVIEWER_REFERENCE_LOADOUTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_reference_loadouts_test
+        VENVIEWER_PAYMENTS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_payments_test
+        VENVIEWER_PRICING_GUARD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_pricing_guard_test
+        VENVIEWER_WEB_VITALS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_web_vitals_test
+        VENVIEWER_DB_CLIENT_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_db_client_test
+        VENVIEWER_READINESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_readiness_test
+        VENVIEWER_PHASE_LAYOUT_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/omnitwin_timeline_0060_ci
+        VENVIEWER_ONBOARDING_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_onboarding_test
+        VENVIEWER_INVENTORY_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_inventory_ci
+        VENVIEWER_VISITOR_PLAN_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_visitor_plan_test
+        VENVIEWER_OPS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_ops_phase_test
+        VENVIEWER_PUSH_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_push_test
+        VENVIEWER_TURINI_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_turini_test
+        VENVIEWER_PRICING_WINDOWS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_pricing_windows_test
+        VENVIEWER_OPERATING_SETTINGS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_operating_settings_test
+        VENVIEWER_RECONCILE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_reconcile_test
+        VENVIEWER_S6_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_s6_test
+        VENVIEWER_JOBS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_jobs_test
+        POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+      run: node .github/scripts/lanes.mjs --lanes 4 --job ${{ matrix.shard }}/3 --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --minutes 15 --logs "$RUNNER_TEMP/lanes" --merge-reports packages/api/.test-results/api-vitest/report-{lane}.json -- pnpm --filter @omnitwin/api run test --shard={shard} --reporter=default --reporter=github-actions --reporter=json --outputFile=.test-results/api-vitest/report-{lane}.json
+    - name: Required PostgreSQL suites in this job ran
+      if: ${{ !cancelled() }}
+      run: pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts --shard ${{ matrix.shard }}/3 --receipt .test-results/api-vitest/required-suites.json .test-results/api-vitest/report.json
+    - name: Upload API Vitest report and required-suite receipt
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+        path: packages/api/.test-results/api-vitest/
+        if-no-files-found: error
+        retention-days: 7
+  gate-tooling:
+    name: Browser gate tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout gate implementation
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Verify receipt, authenticated bridge and inventory boundaries
+        run: node --test .github/gpu/*.test.mjs
+
+      - name: Verify the scope rules, the shard checks and this workflow's use of them
+        # The rules that let a pull request skip this workflow's jobs
+        # (.github/scripts/record-only-scope.mjs and package-scope.mjs), the
+        # scope job's own steps, and the conditions that tie every job to its
+        # decisions. The scope scripts that judge a pull request are its
+        # base's reviewed copies; the workflow and its conditions are the pull
+        # request's own, and a pull request that changes any of them changes
+        # .github, so it takes no fast path and these tests always run on it.
+        # They also run on a web-only and an API-only change, which is where
+        # a new read across the two packages would first appear: the search
+        # for one is among them. With them run the tests of the check that
+        # every required PostgreSQL suite ran in one API shard, of the browser
+        # shards' shares, and of the shard counts this workflow and those
+        # checks must agree on. Test and the browser release gate both need
+        # this job, so a failure here fails a required check on every path.
+        run: node --test .github/scripts/*.test.mjs
+
+      - name: Verify committed source and isolated worker boundaries
+        run: |
+          python3 - <<'PY'
+          import sys
+          import unittest
+          suite = unittest.defaultTestLoader.discover('.github/gpu', pattern='test_*.py')
+          if suite.countTestCases() == 0:
+              raise SystemExit('No Python GPU boundary tests were discovered')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(0 if result.wasSuccessful() else 1)
+          PY
+
+      - name: Railway watch list is valid, and equals railway.json's if that file exists
+        # .railway/watch-patterns.json is the one list of paths that make
+        # Railway rebuild the API; .railway/railway.ts and the production
+        # receipt read it. A list file that is missing, is not JSON or is not
+        # a non-empty list of paths fails the step with an annotation on that
+        # file. railway.json was deleted in T-722, so the step then prints
+        # that there is nothing to compare. If railway.json ever comes back
+        # (for example a revert of its deletion, which Railway would read
+        # until 1 December 2026), its build.watchPatterns must equal the
+        # list, in the same order.
+        run: |
+          node --input-type=module <<'JS'
+          import { existsSync, readFileSync } from 'node:fs';
+          const readJson = (file) => {
+            try {
+              return JSON.parse(readFileSync(file, 'utf8'));
+            } catch (error) {
+              console.log(`::error file=${file}::is missing or is not valid JSON`);
+              console.log(String(error));
+              process.exit(1);
+            }
+          };
+          const list = readJson('.railway/watch-patterns.json');
+          if (!Array.isArray(list) || list.length === 0 || !list.every((path) => typeof path === 'string' && path !== '')) {
+            console.log('::error file=.railway/watch-patterns.json::must be a non-empty list of paths');
+            process.exit(1);
+          }
+          if (!existsSync('railway.json')) {
+            console.log('railway.json is absent: nothing to compare.');
+            process.exit(0);
+          }
+          const old = readJson('railway.json')?.build?.watchPatterns;
+          if (JSON.stringify(old) !== JSON.stringify(list)) {
+            console.log('::error file=.railway/watch-patterns.json::differs from build.watchPatterns in railway.json, which Railway reads until it is deleted');
+            console.log(`railway.json:        ${JSON.stringify(old)}`);
+            console.log(`watch-patterns.json: ${JSON.stringify(list)}`);
+            process.exit(1);
+          }
+          console.log(`The ${list.length} watch paths match railway.json.`);
+          JS
