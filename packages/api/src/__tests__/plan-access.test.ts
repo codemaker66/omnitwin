@@ -227,12 +227,13 @@ describe("finding a plan for a caller", () => {
     venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
     space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
   });
-  /** A transaction in which one plan is found, whatever is asked for. */
-  function finding(plan: PlanRecord): Transaction {
-    const query = { from: () => query, innerJoin: () => query, where: () => query, limit: () => Promise.resolve([plan]) };
+  /** A transaction in which one plan is found, whatever is asked for, with its format as its row holds it. */
+  function finding(plan: PlanRecord, planFormat: number = plan.planFormat): Transaction {
+    const query = { from: () => query, innerJoin: () => query, where: () => query, limit: () => Promise.resolve([{ ...plan, planFormat }]) };
     return { select: () => query } as never;
   }
-  const openedTo = (roomsVenue: string, user: JwtUser | null) => openPlanFor(finding(record(roomsVenue)), { id: PLAN }, { user, claimSecret: null });
+  const openedTo = (roomsVenue: string, user: JwtUser | null, planFormat?: number) =>
+    openPlanFor(finding(record(roomsVenue), planFormat), { id: PLAN }, { user, claimSecret: null });
 
   it("a plan whose room is not one of its venue's opens for nobody, and only who might have opened it meets the server's failure", async () => {
     expect(await openedTo(VENUE, OWNER)).toEqual({ kind: "open", plan: record(VENUE), reader: "owner" });
@@ -240,6 +241,15 @@ describe("finding a plan for a caller", () => {
     // Whoever may not open the plan is told that and no more, the floor of the room's own venue too.
     for (const user of [STRANGER, OTHER_FLOOR]) expect(await openedTo(OTHER_VENUE, user), user.id).toEqual({ kind: "not-yours" });
     expect(await openedTo(OTHER_VENUE, null)).toEqual({ kind: "not-found" });
+  });
+
+  it("a plan whose format this version does not know opens for nobody, and only who might have opened it meets the server's failure", async () => {
+    expect(await openedTo(VENUE, OWNER, 2)).toEqual({ kind: "open", plan: { ...record(VENUE), planFormat: 2 }, reader: "owner" });
+    // A later version may write a third format while this one still answers beside it. Whether the plan is there at all
+    // is told to nobody else: a failure would tell it.
+    await expect(openedTo(VENUE, OWNER, 3)).rejects.toThrow("A plan's format cannot be read");
+    for (const user of [STRANGER, OTHER_FLOOR]) expect(await openedTo(VENUE, user, 3), user.id).toEqual({ kind: "not-yours" });
+    expect(await openedTo(VENUE, null, 3)).toEqual({ kind: "not-found" });
   });
 });
 
