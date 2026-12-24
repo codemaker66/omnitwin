@@ -30,7 +30,10 @@
 - What fails on a proposal the booker has since left is said where they are now, with the proposal's name: on the desk, or
   by a notice that stays until it is put away anywhere else in the dashboard.
 - A proposal, or the whole desk, left and opened again while a step is on its way shows the step as it stands, offers no
-  second press, and still holds the name or the answer that was typed if it is then refused.
+  second press, and still holds the name or the answer that was typed if it is then refused. Two steps are not shown once
+  the desk itself was left. A version being saved is not shown as on its way, and is kept once if pressed again. A proposal
+  being started is not shown at all, nor is what became of it said, and a second press starts a second one: look under
+  Drafts before starting it again.
 - How the client told the venue, and a new name for the proposal, stay as typed whatever is pressed or opened meanwhile,
   until they are recorded or saved, or let go of. The browser asks before a reload, and Sign Out asks first. Once the
   proposal has moved on, so that neither can be used, they stay in sight to copy until they are cleared.
@@ -62,5 +65,6 @@
 
 - The quote says nothing of VAT. What it should say is the venue's to decide.
 - A quote's quantity is a whole number in the database. Part hours as a quantity of their own need a migration.
+- Once the desk itself is left, a version being saved and a proposal being started are not shown as on their way.
 - The name typed for a proposal not yet started, a deposit's amount and a template's name go when their form is left, with
   nothing said.
