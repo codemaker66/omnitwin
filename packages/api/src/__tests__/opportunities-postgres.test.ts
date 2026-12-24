@@ -534,6 +534,25 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
       expect(await rowsOf()).toEqual({ ...made, tasks: 2 });
     });
 
+    // The person is looked at when a deal is made, and no longer once it stands:
+    // a refusal here would say that nothing was made, of a deal in the pipeline.
+    it("answers with the deal when the person it was made for has been put together with another since", async () => {
+      const [person, kept] = ["0c0c0c0c-1111-4111-8111-000000000001", "0c0c0c0c-1111-4111-8111-000000000002"];
+      await pool.query("INSERT INTO contacts (id, venue_id, name) VALUES ($1, $3, 'A. Reid'), ($2, $3, 'Ann Reid')", [person, kept, VENUE]);
+      const first = await open({ primaryContactId: person });
+      expect(first.statusCode, first.body).toBe(201);
+      await pool.query("UPDATE contacts SET merged_into_id = $2, deleted_at = now() WHERE id = $1", [person, kept]);
+      await pool.query("UPDATE opportunities SET primary_contact_id = $2 WHERE id = $1", [CHOSEN, kept]);
+      const made = await rowsOf();
+
+      const again = await open({ primaryContactId: person });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.json<Made>().data).toMatchObject({ opportunity: { id: CHOSEN, primaryContactId: kept }, alreadyOpened: true });
+      expect(await rowsOf()).toEqual(made);
+      // Under an id of its own the same form is a new deal, and is refused.
+      expect((await open({ id: undefined, primaryContactId: person })).statusCode).toBe(409);
+    });
+
     it("makes one deal of two presses that arrive at once, and answers both with it", async () => {
       const colleague = await pool.connect();
       let answers: Awaited<ReturnType<typeof open>>[];

@@ -1267,6 +1267,28 @@ describe("the next version", () => {
       expect(back.getByTestId<HTMLTextAreaElement>("composer-message").value).toBe("Dinner for 110.");
     });
 
+    it("says what has changed in the event while the words were being written, and goes on saying it", async () => {
+      existing = [proposal({ status: "draft", currentVersion: 0 })];
+      let guests = 100;
+      mocks.getProposalNextVersion.mockImplementation(() => Promise.resolve(unsaved(guests, String(guests).padEnd(64, "0"))));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe("The first version."); });
+      fireEvent.change(panel.getByTestId("composer-message"), { target: { value: "Dinner for 100." } });
+      guests = 120;
+      for (const reads of [2, 3]) {
+        // Coming back is answered once a second.
+        vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5000);
+        act(() => { window.dispatchEvent(new Event("focus")); });
+        await waitFor(() => { expect(mocks.getProposalNextVersion).toHaveBeenCalledTimes(reads); });
+        await waitFor(() => {
+          expect(panel.getByTestId("composer-start").textContent)
+            .toBe("The first version. The event has changed since you began: the guest count from 100 to 120. Check what you have written against it.");
+        });
+      }
+      expect(panel.getByTestId<HTMLTextAreaElement>("composer-message").value).toBe("Dinner for 100.");
+    });
+
     it("says it could not check, offers to check again, and still saves, unheld, with an API from before the check", async () => {
       existing = [proposal({ status: "draft", currentVersion: 0 })];
       mocks.createProposalVersion.mockResolvedValue(version(1));
