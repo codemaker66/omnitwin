@@ -1,0 +1,18 @@
+[
+ {
+  "name": "rows-counted-after-the-drawing",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "  useLayoutEffect(() => {\n    readShownRef.current",
+  "new": "  useEffect(() => {\n    readShownRef.current",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "--config",
+   "vitest.busy.config.ts",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ }
+]

@@ -1,0 +1,77 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "busy-machine-made",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/busy-machine.setup.ts src/test/busy-machine.setup.ts && sed 's#\"./src/test/vitest-setup.ts\"#\"./src/test/vitest-setup.ts\", \"./src/test/busy-machine.setup.ts\"#' vitest.config.ts > vitest.busy.config.ts && grep -c busy-machine vitest.busy.config.ts"
+    },
+    {
+     "name": "changed-web-tests-on-a-busy-machine-first",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --config vitest.busy.config.ts --reporter=default --reporter=json --outputFile=\"$LAB_OUT/busy-first.json\" src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+    },
+    {
+     "name": "changed-web-tests-on-a-busy-machine-second",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --config vitest.busy.config.ts --reporter=default --reporter=json --outputFile=\"$LAB_OUT/busy-second.json\" src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+    },
+    {
+     "name": "the-old-way-put-back-on-a-busy-machine",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-busy.json"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/day-board.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/components/dashboard/NotificationCenter.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/enquiry-standing.ts src/components/dashboard/inventory/InventoryReservationReview.tsx src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pipeline/pipeline-desk-format.ts src/components/dashboard/pricing/PricingPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/KeepInView.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/hallkeeper/sheet-facts.ts src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/FileUploader.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/lib/role-capabilities.ts src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/lib/use-opened-place.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/asset-room-status-builder.test.ts src/__tests__/assets.test.ts src/__tests__/crm-postgres.test.ts src/__tests__/deal-next-action.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/enquiries.test.ts src/__tests__/env-reads.test.ts src/__tests__/env.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/foundry-product-lock-postgres.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/hallkeeper-progress-postgres.test.ts src/__tests__/invitation-auth.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/people-erasure-given-on-postgres.test.ts src/__tests__/platform-admin-bootstrap.test.ts src/__tests__/requests-reach-postgres.test.ts src/__tests__/seed-canonical-assets-postgres.test.ts src/__tests__/seed-week.test.ts src/__tests__/services/foundry-postgres-provider-command-store.test.ts src/__tests__/support/foundry-provider-command.ts src/db/seed-canonical-assets.ts src/db/seed-week.ts src/db/seed.ts src/env.ts src/index.ts src/routes/crm.ts src/routes/enquiries.ts src/routes/hallkeeper-sheet.ts src/services/deal-next-action.ts src/services/foundry-postgres-provider-command-store.ts src/services/hallkeeper-pdf-v2.ts src/services/requests.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/style.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/asset-version.test.ts src/__tests__/event-day-ops.test.ts src/__tests__/url-identifiers.test.ts src/sheet-brief.ts"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs && node --test .github/gpu/*.test.mjs"
+    },
+    {
+     "name": "api-guard-tests",
+     "dir": "packages/api",
+     "run": "pnpm exec vitest run src/__tests__/enquiry-name-writers-guard.test.ts src/__tests__/events-made-for-guard.test.ts src/__tests__/outer-column-guard.test.ts src/__tests__/platform-postgres-shards.test.ts src/__tests__/required-postgres-suites-check.test.ts src/__tests__/pricing-rules-read-guard.test.ts src/__tests__/rate-limit-identity.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/pool-work-after-a-commit.test.ts"
+    },
+    {
+     "name": "changed-web-tests-as-usual",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+    }
+   ]
+  }
+ }
+}

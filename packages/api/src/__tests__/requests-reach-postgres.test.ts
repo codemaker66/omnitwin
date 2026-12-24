@@ -511,6 +511,28 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     expect(letters[0]?.html.replace(/<!--.*?-->/gu, "")).toContain(words);
   });
 
+  it("sends the administrator to the site this server is for", async () => {
+    const now = new Date("2001-02-14T12:00:00.000Z");
+    const f = await fixture();
+    const id = await ask(f);
+    await dueAt(id, after(now, -1_000));
+    const site = process.env["FRONTEND_URL"], retired = process.env["APP_URL"];
+    process.env["FRONTEND_URL"] = "https://venue.example.test/";
+    process.env["APP_URL"] = "https://elsewhere.example.test";
+    try {
+      const { letters } = await sweep(id, now);
+      expect(letters).toHaveLength(1);
+      expect(letters[0]?.html).toContain("https://venue.example.test/hallkeeper/today");
+      expect(letters[0]?.html).not.toContain("elsewhere.example.test");
+      expect(letters[0]?.html).not.toContain("venviewer.com/hallkeeper");
+    } finally {
+      if (site === undefined) delete process.env["FRONTEND_URL"];
+      else process.env["FRONTEND_URL"] = site;
+      if (retired === undefined) delete process.env["APP_URL"];
+      else process.env["APP_URL"] = retired;
+    }
+  });
+
   // --- Asked for again ---------------------------------------------------------------
 
   it("tells the floor again when a finished request is reopened, once, by whichever door", async () => {

@@ -959,6 +959,8 @@ describe("an Enter kept in the time field belongs to the bar it was pressed on",
     const phasesRead = deferred<{ event: { id: string; venueId: string }; phases: readonly EventPhase[] }>();
     getPhaseGraphMock.mockImplementationOnce(() => phasesRead.promise);
     await colleagueMoves(75, "19:45 – 00:45");
+    // Set waits only while that read is out; pressed a moment before it, it goes to the server with the place shown.
+    await waitFor(() => { expect(screen.getByText("Refreshing event times…")).toBeTruthy(); });
     pressSet();
     await colleagueMoves(105, "20:15 – 01:15");
     await act(async () => { phasesRead.resolve({ event: { id: EVENT, venueId: VENUE }, phases: linked.phases }); await phasesRead.promise; });
