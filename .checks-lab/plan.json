@@ -1,0 +1,157 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-new-cases",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 1
+    },
+    {
+     "name": "api-new-cases-without-a-database",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-sentence",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "workers": 1
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/plan-envelope.test.ts src/__tests__/plan-save.test.ts src/plan-envelope.ts src/plan-save.ts"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/helpers/plan-readers.ts src/__tests__/people-erasure-plan.test.ts src/__tests__/plan-access.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-review-facts.test.ts src/__tests__/plan-save-admit.test.ts src/__tests__/plan-save-routes.test.ts src/__tests__/plan-state-postgres.test.ts src/routes/plan-save-routes.ts src/scripts/run-platform-postgres-tests.ts src/services/people-erasure-plan.ts src/services/people-erasure.ts src/services/plan-access.ts src/services/plan-load.ts src/services/plan-review-facts.ts"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/__tests__/review-move-refusal.test.ts src/components/editor/review-move-refusal.ts"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "which-package-a-change-reaches",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "erasure-frozen-plan-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh erasure-frozen-plan-postgres 1 0 src/__tests__/erasure-frozen-plan-postgres.test.ts"
+    },
+    {
+     "name": "plan-load-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-load-postgres 1 0 src/__tests__/plan-load-postgres.test.ts"
+    },
+    {
+     "name": "plan-state-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-state-postgres 1 0 src/__tests__/plan-state-postgres.test.ts"
+    },
+    {
+     "name": "state-goes-by-the-oldest-document",
+     "run": "bash .checks-lab/fault.sh the-document-of-any-plan fresh src/__tests__/plan-state-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "state-goes-by-the-newest-document",
+     "run": "bash .checks-lab/fault.sh the-newest-document-of-any-plan fresh src/__tests__/plan-state-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "load-goes-by-the-oldest-document",
+     "run": "bash .checks-lab/fault.sh the-document-of-any-plan fresh src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "load-goes-by-the-newest-document",
+     "run": "bash .checks-lab/fault.sh the-newest-document-of-any-plan fresh src/__tests__/plan-load-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "frozen-plan-reworded-as-a-sheet",
+     "run": "bash .checks-lab/fault.sh frozen-plan-reworded-as-a-sheet fresh src/__tests__/erasure-frozen-plan-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "changed-suites-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh changed-suites-under-load 10 3 src/__tests__/erasure-frozen-plan-postgres.test.ts src/__tests__/plan-load-postgres.test.ts src/__tests__/plan-state-postgres.test.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-1-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "run": "env $(env | sed -n 's/^\\(VENVIEWER_[A-Z0-9_]*\\)=.*/-u \\1/p') -u CI -u GITHUB_ACTIONS CHECK_SECONDS=2000 bash scripts/check.sh"
+    },
+    {
+     "name": "web-tests-that-read-source-files",
+     "tests": "web-guards.txt",
+     "pkg": "web",
+     "workers": 2
+    }
+   ]
+  }
+ }
+}

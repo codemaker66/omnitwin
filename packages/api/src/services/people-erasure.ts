@@ -49,7 +49,7 @@ import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
-import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
+import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
@@ -2289,7 +2289,9 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
  * made again with it; one that could not be read before is reworded all the
  * same and keeps its digest. When it was saved, and by whom, stay: an erasure
  * is not a save. A layout with no stored document is given none. A saved
- * revision that holds a stored document has it reworded by the same rule.
+ * revision that holds a stored document has it reworded by the same rule, and
+ * so has a sheet that holds the plan as it was sent, whose digest stays, being
+ * the version's name (sheetPayloadWithoutNames).
  * Each layout in which any of these changed has its count of removals
  * advanced by one, once however many of its rows changed, on the row held
  * since around(): the save of a stored document compares the count with the
@@ -2359,7 +2361,7 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
     .where(inArray(configurationSheetSnapshots.configurationId, layoutIds))
     .for("no key update");
   for (const sheet of sheets) {
-    const payload = readableSheet(sheet.payload, documentWithoutThem(sheet.payload, names, records.phones));
+    const payload = sheetPayloadWithoutNames(sheet.payload, (part) => readableSheet(part, documentWithoutThem(part, names, records.phones)), names);
     if (payload === sheet.payload) continue;
     await tx.update(configurationSheetSnapshots).set({
       payload,

@@ -185,8 +185,9 @@
       ]
     },
     "packages/web/src/components/editor/__tests__/review-move-refusal.test.ts": {
-      "why": "Reads what the API answers when a Submit or a Withdraw for review does not go through (the review route, the practice-review rule, the lock answer, the limiter and the error normaliser), to hold the words the planner says for each to the answers the API gives.",
+      "why": "Reads what the API answers when a Submit or a Withdraw for review does not go through (the review route, the practice-review rule, the lock answer, the limiter, the error normaliser and the refusal of a plan the new planner saved), to hold the words the planner says for each to the answers the API gives.",
       "reads": [
+        "packages/api/src/lib/plan-format.ts",
         "packages/api/src/middleware/error-normalizer.ts",
         "packages/api/src/middleware/rate-limits.ts",
         "packages/api/src/routes/configuration-reviews.ts",
@@ -198,7 +199,8 @@
         "const API_PRACTICE_RULE = resolve(import.meta.dirname, \"../../../../../api/src/services/internal-demo-review.ts\");",
         "const API_LOCK_ANSWER = resolve(import.meta.dirname, \"../../../../../api/src/utils/sql-state.ts\");",
         "const API_LIMITER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/rate-limits.ts\");",
-        "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");"
+        "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");",
+        "const API_PLAN_FORMAT = resolve(import.meta.dirname, \"../../../../../api/src/lib/plan-format.ts\");"
       ]
     },
     "packages/web/src/pages/__tests__/LegalPage.test.tsx": {
