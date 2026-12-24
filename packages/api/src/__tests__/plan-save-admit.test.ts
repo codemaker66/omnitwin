@@ -68,7 +68,7 @@ const OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "O
 const RECORD: PlanRecord = {
   id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
   revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null,
-  updatedAt: new Date("2026-12-01T10:00:00.000Z"),
+  submittedAt: null, updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
   venue: { id: id(100), slug: "trades-hall-glasgow", name: "Trades Hall" },
   space: { id: id(101), venueId: id(100), slug: "grand-hall", name: "Grand Hall", widthM: "10.000", lengthM: "20.000", heightM: "7.000", floorPlanOutline: [] },
 };

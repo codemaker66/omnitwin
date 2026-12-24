@@ -34,6 +34,7 @@ const API_PRACTICE_RULE = resolve(import.meta.dirname, "../../../../../api/src/s
 const API_LOCK_ANSWER = resolve(import.meta.dirname, "../../../../../api/src/utils/sql-state.ts");
 const API_LIMITER = resolve(import.meta.dirname, "../../../../../api/src/middleware/rate-limits.ts");
 const API_ERROR_NORMALIZER = resolve(import.meta.dirname, "../../../../../api/src/middleware/error-normalizer.ts");
+const API_PLAN_FORMAT = resolve(import.meta.dirname, "../../../../../api/src/lib/plan-format.ts");
 
 /** A source file as text, whatever its line ends. */
 function source(path: string): string {
@@ -70,6 +71,8 @@ const PRACTICE_REFUSED = {
 };
 /** The global limiter's answer as it reaches the client (the API's own not-found-requests and rate-limit tests pin it). */
 const LIMITED = { error: "Too many requests — please slow down.", code: "RATE_LIMITED" };
+/** The older routes' answer for a plan the new planner saved. No review route sends it yet: the panel knows it first. */
+const NEWER_FORMAT = { error: "This plan was last saved in the new planner. Open it there to change it.", code: "PLAN_FORMAT_NEWER" };
 const SERVER_FAULT = { error: "Internal server error.", code: "INTERNAL_ERROR" };
 
 const MAY_HAVE_GONE = "No clear answer came back, so the layout may have gone to the venue. Check where it stands above before you send it again.";
@@ -80,7 +83,7 @@ const MOVED_ON_FROM_WITHDRAW = "Nothing was taken back this time: this layout's 
 const STILL_WITH_THE_VENUE = "The layout has not been taken back from the venue. Check where it stands above before you withdraw it again.";
 
 /** Words of the API's that must never reach the person. */
-const API_WORDS = /Cannot (?:submit|withdraw) from state|Another submission|Someone else changed|Insufficient permissions|Configuration not found|Invalid body|Disabling team notifications|Too many requests —|please slow down|Internal server error|Please refresh/u;
+const API_WORDS = /Cannot (?:submit|withdraw) from state|Another submission|Someone else changed|Insufficient permissions|Configuration not found|Invalid body|Disabling team notifications|Too many requests —|please slow down|Internal server error|Please refresh|This plan was last saved/u;
 
 describe("a Submit that does not go through, said in the panel's own words", () => {
   it.each([
@@ -91,6 +94,7 @@ describe("a Submit that does not go through, said in the panel's own words", () 
     ["a layout no longer stored", 404, NOT_FOUND, "The layout has not gone to the venue: it could not be found. It may have been deleted."],
     ["a request the route could not read", 400, BAD_BODY, "The layout has not gone to the venue. Reload the page, then send it again."],
     ["the API's limit by the minute", 429, LIMITED, "The layout has not gone to the venue: too many requests reached Venviewer from here in the last minute. Send it again in a minute."],
+    ["a plan the new planner saved", 409, NEWER_FORMAT, "The layout has not gone to the venue: it was last saved in the new planner. Open it there to send it."],
   ] as const)("refused for %s", async (_why, status, body, words) => {
     const sentence = await said("submit", status, body);
     expect(sentence).toBe(words);
@@ -139,6 +143,7 @@ describe("a Withdraw that does not go through, said in the panel's own words", (
     ["a lock conflict with another write", 409, LOCK_CONFLICT, "The layout has not been taken back from the venue: another change was being saved at the same moment. Withdraw it again."],
     ["an account that may not withdraw it", 403, NOT_ALLOWED, "The layout has not been taken back from the venue: this account cannot withdraw it."],
     ["the API's limit by the minute", 429, LIMITED, "The layout has not been taken back from the venue: too many requests reached Venviewer from here in the last minute. Withdraw it again in a minute."],
+    ["a plan the new planner saved", 409, NEWER_FORMAT, "The layout has not been taken back from the venue: it was last saved in the new planner. Open it there to withdraw it."],
   ] as const)("refused for %s", async (_why, status, body, words) => {
     const sentence = await said("withdraw", status, body);
     expect(sentence).toBe(words);
@@ -190,6 +195,9 @@ describe("the answers above are the API's own", () => {
     expect(limiter).toContain(`error: "${LIMITED.error}"`);
     expect(limiter).toContain(`code: "${LIMITED.code}"`);
     expect(source(API_ERROR_NORMALIZER)).toContain(`"${SERVER_FAULT.error}"`);
+    const newer = source(API_PLAN_FORMAT);
+    expect(newer).toContain(`error: "${NEWER_FORMAT.error}"`);
+    expect(newer).toContain(`code: "${NEWER_FORMAT.code}"`);
   });
 
   /** The codes a route's handler can answer with, its own and those of the helpers it hands a refusal to. */
