@@ -1,0 +1,251 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck",
+     "dir": "packages/studio-bridge",
+     "run": "pnpm run typecheck"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json"
+    },
+    {
+     "name": "the-core-uses-no-page",
+     "dir": "packages/studio-bridge",
+     "run": "node -e \"require('fs').appendFileSync('src/core/protocol/timing.ts','\\nexport const here = (): string => document.title;\\n')\" && node ./node_modules/typescript/bin/tsc --project tsconfig.core.json; code=$?; git checkout --quiet -- src/core/protocol/timing.ts; exit $code",
+     "expect": "fail"
+    },
+    {
+     "name": "every-case-but-the-long-ones",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default --exclude '**/explore.*' --exclude '**/sessions.test.ts'"
+    },
+    {
+     "name": "the-long-ones",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default src/__tests__/protocol/explore.save.test.ts src/__tests__/protocol/explore.tabs.test.ts src/__tests__/protocol/sessions.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browsers",
+     "run": "bash .checks-lab/install-browsers.sh"
+    },
+    {
+     "name": "real-chromium",
+     "run": "node .checks-lab/real-browsers.mjs chromium"
+    },
+    {
+     "name": "real-firefox",
+     "run": "node .checks-lab/real-browsers.mjs firefox"
+    },
+    {
+     "name": "real-webkit",
+     "run": "node .checks-lab/real-browsers.mjs webkit"
+    },
+    {
+     "name": "real-a-redirect-is-followed",
+     "run": "bash .checks-lab/real-fault.sh a-redirect-is-followed chromium firefox webkit",
+     "expect": "fail"
+    },
+    {
+     "name": "real-a-page-that-goes-asks-for-nothing-more",
+     "run": "bash .checks-lab/real-fault.sh a-page-that-goes-asks-for-nothing-more chromium firefox webkit",
+     "expect": "fail"
+    },
+    {
+     "name": "real-a-stopped-lock-is-kept",
+     "run": "bash .checks-lab/real-fault.sh a-stopped-lock-is-kept chromium",
+     "expect": "fail"
+    },
+    {
+     "name": "real-the-page-always-asks",
+     "run": "bash .checks-lab/real-fault.sh the-page-always-asks chromium",
+     "expect": "fail"
+    },
+    {
+     "name": "real-a-full-store-is-swallowed",
+     "run": "bash .checks-lab/real-fault.sh a-full-store-is-swallowed firefox",
+     "expect": "fail"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "the-page-query-is-sent",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-page-query-is-sent same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-redirect-is-followed",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-redirect-is-followed same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-secret-is-in-the-address",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-secret-is-in-the-address same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-full-store-is-swallowed",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-full-store-is-swallowed same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "this-tabs-write-is-reported-as-anothers",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh this-tabs-write-is-reported-as-anothers same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-token-wait-is-outside-the-limit",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-token-wait-is-outside-the-limit same src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-go-keeps-the-old-reference",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-go-keeps-the-old-reference same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "withdraw-sends-the-claim-secret",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh withdraw-sends-the-claim-secret same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-full-store-is-a-refused-one",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-full-store-is-a-refused-one same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-page-that-goes-asks-for-nothing-more",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-page-that-goes-asks-for-nothing-more same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-request-has-no-limit",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-request-has-no-limit same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-secret-is-kept-before-it-is-needed",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-secret-is-kept-before-it-is-needed same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-id-is-any-id",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh an-id-is-any-id same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "keep-as-new-takes-a-random-id",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh keep-as-new-takes-a-random-id same src/__tests__/protocol/page.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-older-list-is-not-read",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-older-list-is-not-read same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-library-that-failed-is-signed-out",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-library-that-failed-is-signed-out same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-token-has-no-limit",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-token-has-no-limit same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refused-lock-waits-for-ever",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-refused-lock-waits-for-ever same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-stopped-lock-is-kept",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-stopped-lock-is-kept same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-page-always-asks",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-page-always-asks same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-going-page-is-not-hidden",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-going-page-is-not-hidden same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-large-save-asks-to-outlive-the-page",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-large-save-asks-to-outlive-the-page same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-library-is-tried-once",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-library-is-tried-once same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-library-is-always-brought-in",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-library-is-always-brought-in same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-remembered-person-is-forgotten",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-remembered-person-is-forgotten same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-later-try-asks-at-the-same-address",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-later-try-asks-at-the-same-address same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refused-database-stops-the-page",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-refused-database-stops-the-page same src/__tests__/browser/device.test.ts src/__tests__/browser/network.test.ts src/__tests__/browser/page.test.ts src/__tests__/browser/lock-and-clock.test.ts src/__tests__/browser/claims.test.ts src/__tests__/browser/sign-in.test.ts src/__tests__/browser/parts.test.ts src/__tests__/browser/bridge-in-a-page.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-answer-nobody-can-read-is-a-refusal",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh an-answer-nobody-can-read-is-a-refusal same src/__tests__/protocol/page.test.ts src/__tests__/protocol/people.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-same-once-more-is-a-refusal",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-same-once-more-is-a-refusal same src/__tests__/protocol/page.test.ts src/__tests__/protocol/people.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "too-many-is-a-refusal",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh too-many-is-a-refusal same src/__tests__/protocol/page.test.ts src/__tests__/protocol/people.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refusal-says-it-was-never-made",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-refusal-says-it-was-never-made same src/__tests__/protocol/page.test.ts src/__tests__/protocol/people.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "any-answer-says-it-was-not-withdrawn",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh any-answer-says-it-was-not-withdrawn same src/__tests__/protocol/page.test.ts src/__tests__/protocol/people.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": []
+  }
+ }
+}

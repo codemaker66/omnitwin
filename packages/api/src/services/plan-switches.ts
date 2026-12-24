@@ -1,4 +1,5 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { planSaveSwitches } from "../db/plan-schema.js";
 import { sqlStateOf } from "../utils/sql-state.js";
@@ -54,6 +55,47 @@ export interface StoredPlanSwitches {
   readonly adoptionPlanIds: readonly string[];
   readonly changedAt: string;
   readonly changedBy: string | null;
+}
+
+/**
+ * The tables that making and saving a plan write, and the triggers this version's migrations put on each. A trigger can pass
+ * over a row without a word, and then every save of that plan is answered with a failure and sent again, without end; and
+ * without the guard an older way of writing could change a document plan's rows beside its document.
+ */
+const TRIGGERS: Readonly<Record<string, readonly string[]>> = {
+  configurations: [],
+  configuration_claim_secrets: [],
+  configuration_layout_revisions: [],
+  placed_objects: [
+    "placed_objects_plan_rows_guard_delete", "placed_objects_plan_rows_guard_insert", "placed_objects_plan_rows_guard_update",
+    "placed_objects_real_metre_write_guard",
+  ],
+  plan_document_saves: [],
+  plan_documents: [],
+  plan_save_switches: [],
+};
+
+const FoundTriggersSchema = z.object({ rows: z.array(z.object({ on: z.string(), name: z.string(), runs: z.boolean() })) });
+
+/** What stands on those tables that should not, or does not and should, each in words that name only the table and the trigger. Nothing when saving can be opened. */
+export async function whatStopsOpening(db: Pick<Database, "execute">): Promise<readonly string[]> {
+  const tables = sql.join(Object.keys(TRIGGERS).map((table) => sql`${table}`), sql`, `);
+  const { rows } = FoundTriggersSchema.parse(await db.execute(sql`
+    SELECT c.relname::text AS "on", t.tgname::text AS name, t.tgenabled IN ('O', 'A') AS runs
+      FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+     WHERE NOT t.tgisinternal AND c.relnamespace = current_schema()::regnamespace AND c.relname IN (${tables})
+     ORDER BY 1, 2`));
+  const stops: string[] = [];
+  for (const [table, names] of Object.entries(TRIGGERS)) {
+    const found = rows.filter(({ on }) => on === table);
+    for (const { name } of found) if (!names.includes(name)) stops.push(`${table} has a trigger this version does not know: ${name}`);
+    for (const name of names) {
+      const one = found.find((trigger) => trigger.name === name);
+      if (one === undefined) stops.push(`${table} has lost its trigger ${name}`);
+      else if (!one.runs) stops.push(`${table} has its trigger ${name} switched off`);
+    }
+  }
+  return stops;
 }
 
 /** What an operator may turn in this version. Adoption can only be closed. */

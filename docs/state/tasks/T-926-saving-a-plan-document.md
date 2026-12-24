@@ -1,9 +1,10 @@
 # T-926: a plan is saved as one document
 
-- Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751),
-  "Stored chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767), and the writer,
-  shipped closed (#789). In review, in the pull request that adds its section here: the making of a new plan, shipped
-  closed too. The figures of each (the checks, their counts and their times) are in its own pull request's description.
+- Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751), "Stored
+  chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767), the writer, shipped
+  closed (#789), and the making of a new plan, shipped closed too (#802). In review, in the pull request that adds its
+  section here: two safeguards that saving may not be opened without. The figures of each (the checks, their counts and
+  their times) are in its own pull request's description.
 - Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
   platform on the Studio planner), of which this is the second slice's platform side.
 - Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
@@ -388,6 +389,40 @@ plan and save it. Taking over an older plan stays closed.
 **How it is taken back.** As the writer is: before the switch has been opened on production by a revert that goes forward, and
 after that by closing it.
 
+## Two safeguards before saving is opened
+
+What two of the points under Open asked for, decided and built on 24 December 2026. Nothing here opens saving, there is no
+migration, and nothing people use changes.
+
+**What it adds.**
+
+- **A swept plan's address is its own browser's for good.** A plan made with nobody signed in is opened by whoever has its id,
+  and the sweep removes it whole after three days without a change. Its id was the device's own choice, so anybody with the old
+  link could have made a plan of theirs at that address, for everyone who kept the link to open and to change. Now its id is
+  worked out from the secret that only its browser holds (`packages/types/src/plan-new-id.ts`), the server works it out again,
+  and nobody else, signed in or not, is given a plan under an id of that kind. The contract's 8.1 has the rule.
+- **The operator's command looks before it opens** (`whatStopsOpening`, `services/plan-switches.ts`). It opens saving only on
+  a database whose tables have the triggers the migrations put there, no other, and each running. What is not so is named.
+  To look at the switches, and to close them, are never refused.
+
+**Decisions.**
+
+- The id is worked out and nothing is stored of a plan that was swept. A list of the ids that were swept would have said the
+  same, and would have kept something about every visitor's plan for ever, where the promise is that it goes.
+- An id of the wrong kind is `PLAN_ID_TAKEN` and no new refusal: a device answers that by making a new id, which mends it.
+  Its words now say that the plan cannot be made under this id, because the id may never have been used.
+- A write that a trigger passes over stays a 500. Nothing was stored, and that is what the answer says. What could cause it is
+  now looked for before saving is opened.
+
+**How it is proven**, on a migrated PostgreSQL: another browser, three accounts and an account with a secret of its own ask for
+the id of a preview that the sweep removed, and each is refused with nothing stored, where the old link then finds no plan and
+the plan's own browser makes it again; the same browser's request sent before and after a sign-in, raced at every statement; and
+the operator's command against an unknown trigger, a guard that is switched off and one that is gone. The id itself is held to
+the standard library's hash for every length of secret, and to three values that may never change.
+
+**What the bridge does for it.** It makes the secret first and takes the id from it when nobody is signed in. That is part of
+its browser half, which is not built yet; no page asks for a plan until then.
+
 ## Open
 
 - **After the deploy of the writer.** The checks below still hold: every answer is the one before. The switches' row,
@@ -406,13 +441,11 @@ after that by closing it.
   the same request was sent again, that request comes from nobody, and the id is taken. A device that then makes a new id ends
   with two plans, one of them empty in the account. The contract's note tells the device to ask again as it asked first; it is
   the bridge's to keep.
-- **The id of a public plan that the sweep removed** can be made again by anybody who holds its old link, under a secret of
-  their own, by a request made by hand. It shows nothing of the old plan, and whoever has the old link then opens the new
-  one. To be decided before a switch is opened.
+- **The random id of a swept preview from today's planner** can still be used by somebody signed in, for a plan of their own.
+  The venue's staff can open it, as they can any plan of theirs, and everybody else with the old link is told that there is no
+  such plan, or that it is not theirs. Today's planner makes its ids on the server, and they are left as they are.
 - **"Made" does not say whose the plan is.** The bridge goes by the load's `access.as` and claims a plan that is its maker's
   when somebody has signed in since.
-- **A write that a trigger passes over** is answered 500 each time, and a device repeats a 500 without end. Close to
-  impossible; to be decided before a switch is opened.
 - **`stands_for` under a random id** is worked out from a document that may hold a note, so it stands for up to thirty days
   after that note is removed. It is answered to nobody. The deletion of old save records needs its schedule before opening,
   and whoever writes a clean-up must not go by `notes_in_id`.
