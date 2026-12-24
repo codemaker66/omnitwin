@@ -1,6 +1,7 @@
 import { useId, type FormEvent, type ReactElement, type RefObject } from "react";
 import type { CreatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule } from "../../../api/pricing-desk.js";
+import { useFigureFault } from "../../../hooks/use-figure-fault.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
 import { savedElsewhereWords } from "../changed-elsewhere.js";
 import { useDeskWords } from "../desk-words.js";
@@ -8,7 +9,9 @@ import { WINDOW_COPY } from "../pricing-rule-window.js";
 import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
 import { rateFieldWords, rateRecord, rateStanding, type RateOpened, type RateWords, type UnfinishedDate } from "./pricing-unsaved.js";
 import {
+  amountMinor,
   consequenceWords,
+  rateAmountRefusal,
   readDraft,
   type DraftField,
   type RateDraft,
@@ -75,6 +78,9 @@ export function RateForm(props: RateFormProps): ReactElement {
   const problem: { readonly field: DraftField; readonly text: string } | null = unfinished.length > 0
     ? { field: "dates", text: "Finish the date, or clear it." }
     : reading.ok ? null : { field: reading.field, text: reading.problem };
+  const price = useFigureFault(draft.amount, amountMinor, rateAmountRefusal);
+  // Said beside the price itself; the foot of the form only points to it.
+  const saidAbove = problem?.field === "amount" && price.fault !== null;
   const unchanged = original !== null && unsavedChanges(standing, changes).length === 0;
   const consequence = reading.ok && problem === null && !unchanged
     ? consequenceWords({ mode, original, body: reading.body, currency, others })
@@ -113,7 +119,7 @@ export function RateForm(props: RateFormProps): ReactElement {
 
   const describedBy = (field: DraftField | "room" | "type" | "offered", ...more: string[]): string | undefined => {
     const said = both.filter((change) => FIELDS_OF[field].includes(change.field)).map((change) => elsewhereId(change.field));
-    const list = [problem?.field === field ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
+    const list = [problem?.field === field && !saidAbove ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
     return list.length === 0 ? undefined : list.join(" ");
   };
   const counted = draft.type === "per_head" || draft.type === "per_hour";
@@ -158,9 +164,11 @@ export function RateForm(props: RateFormProps): ReactElement {
         <label className="pdk-field">
           <span>{priceLabel}</span>
           <input type="text" inputMode="decimal" value={draft.amount} autoComplete="off" disabled={saving}
-            aria-invalid={problem?.field === "amount"} aria-describedby={describedBy("amount")}
-            onChange={(event) => { set("amount", event.target.value); }} />
+            aria-invalid={problem?.field === "amount" || price.fault !== null}
+            aria-describedby={describedBy("amount", price.fault === null ? "" : price.faultId)}
+            onBlur={price.leave} onChange={(event) => { set("amount", event.target.value); }} />
         </label>
+        {price.fault !== null && <p className="pdk-problem pdk-field--wide" id={price.faultId} role="alert">{price.fault}</p>}
         {savedElsewhere("amount")}
 
         {counted && (
@@ -216,7 +224,7 @@ export function RateForm(props: RateFormProps): ReactElement {
         {savedElsewhere("isActive")}
       </div>
 
-      {problem !== null && <p className="pdk-problem" id={ids.problem}>{problem.text}</p>}
+      {problem !== null && <p className="pdk-problem" id={ids.problem}>{saidAbove ? "Put the price right, above, to save this." : problem.text}</p>}
       {unchanged && problem === null && !retired && <p className="pdk-problem">Nothing has changed yet.</p>}
       {retired && <p className="pdk-problem">This rate has been retired since you opened it. Bring it back from Retired before you change it.</p>}
 

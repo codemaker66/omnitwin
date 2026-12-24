@@ -367,6 +367,30 @@ describe("AdminPanel", () => {
     });
   });
 
+  it("reads 2,800 as it is typed, and marks 42,50 instead of saving £4,250", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "New Rule" }));
+    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Reception Room Evening" } });
+    const amount = screen.getByLabelText<HTMLInputElement>("Amount (GBP)");
+    // A number field drops the comma as it is typed, so nobody could tell the two apart.
+    expect(amount.type).toBe("text");
+    fireEvent.change(amount, { target: { value: "42,50" } });
+    expect(amount.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.blur(amount);
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(amount.getAttribute("aria-describedby") ?? "")?.textContent)
+      .toBe("Enter the amount in pounds, like 500 or 2,800.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+    expect(mocks.createPricingRule).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New Pricing Rule" })).toBeTruthy();
+
+    fireEvent.change(amount, { target: { value: "2,800" } });
+    expect(amount.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+    await waitFor(() => { expect(mocks.createPricingRule).toHaveBeenCalledTimes(1); });
+    expect(mocks.createPricingRule.mock.calls[0]?.[1]).toMatchObject({ amount: 2800 });
+  });
+
   it("surfaces venue registry load failures with a retry path", async () => {
     mocks.listVenues
       .mockRejectedValueOnce(new Error("registry offline"))
