@@ -311,11 +311,28 @@ describe.skipIf(target === undefined)("the next version's check through real rou
     expect(after.basis).toBe(before.basis);
   });
 
-  it("answers only for a proposal whose content can change, and that has a version", async () => {
+  it("holds a first version to the event it was written for", async () => {
     const f = await fixture();
-    const none = await asked(f);
-    expect(none.statusCode).toBe(404);
+    const before = await check(f);
+    expect(before).toEqual({ basedOn: 0, layout: "added", facts: { saved: null, now: facts(f) }, basis: expect.any(String) });
+    // The deal's party grows while the first quote is written for 160.
+    await db.update(schema.opportunities).set({ guestCount: 180 }).where(eq(schema.opportunities.id, f.deal));
+    const stale = await save(f, `?basedOn=0&basis=${before.basis}`);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json<{ code: string }>().code).toBe("REVISION_CONFLICT");
+    expect(await versionCount(f)).toBe(0);
+
+    const after = await check(f);
+    expect(after.facts.now).toEqual(facts(f, { guestCount: 180 }));
+    expect(await saved(f, `?basedOn=0&basis=${after.basis}`)).toBe(1);
+  });
+
+  it("answers only for a proposal whose content can change, and whose latest version is there", async () => {
+    const f = await fixture();
     await saved(f);
+    await db.update(schema.proposals).set({ currentVersion: 2 }).where(eq(schema.proposals.id, f.proposal));
+    expect((await asked(f)).statusCode).toBe(404);
+    await db.update(schema.proposals).set({ currentVersion: 1 }).where(eq(schema.proposals.id, f.proposal));
     await db.update(schema.proposals).set({ status: "sent", sentAt: new Date(), sentVersion: 1 }).where(eq(schema.proposals.id, f.proposal));
     const sent = await asked(f);
     expect(sent.statusCode).toBe(422);

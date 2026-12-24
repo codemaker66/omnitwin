@@ -1495,7 +1495,7 @@ export async function proposalRoutes(
   // GET /proposals/:id/versions/next — what a version saved now would take
   // from the proposal that the latest does not show its client: the layout's
   // drawing and the event's facts (roadmap X1, the composer's check). Its
-  // `basis` holds a save to exactly what was checked.
+  // `basis` holds a save to exactly what was checked, the first one too.
   server.get("/:id/versions/next", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {
@@ -1516,21 +1516,21 @@ export async function proposalRoutes(
     const [latest] = proposal.currentVersion < 1 ? [] : await db.select().from(proposalVersions)
       .where(and(eq(proposalVersions.proposalId, proposal.id), eq(proposalVersions.version, proposal.currentVersion)))
       .limit(1);
-    if (latest === undefined) {
-      return reply.status(404).send({ error: "Proposal has no versions yet", code: "NOT_FOUND" });
+    if (latest === undefined && proposal.currentVersion > 0) {
+      return reply.status(404).send({ error: "The latest version is missing", code: "NOT_FOUND" });
     }
-    const saved = ProposalVersionPayloadSchema.safeParse(latest.payload);
-    if (!saved.success) {
+    const saved = latest === undefined ? null : ProposalVersionPayloadSchema.safeParse(latest.payload);
+    if (saved?.success === false) {
       return reply.status(422).send({ error: "The latest version cannot be read", code: "VERSION_UNREADABLE" });
     }
 
     const taken = await takenAtSave(db, proposal);
     // Against the drawing the client's page shows for the latest version.
-    const shows = canRenderPersistedLayout(latest.coordinateSpace) ? (saved.data.layoutSnapshot ?? null) : null;
+    const shows = latest !== undefined && canRenderPersistedLayout(latest.coordinateSpace) ? (saved?.data.layoutSnapshot ?? null) : null;
     const next: ProposalNextVersion = {
       basedOn: proposal.currentVersion,
       layout: layoutChange(shows, taken.layoutSnapshot),
-      facts: { saved: saved.data.facts ?? null, now: taken.facts },
+      facts: { saved: saved?.data.facts ?? null, now: taken.facts },
       basis: nextVersionBasis(proposal.currentVersion, proposal, taken),
     };
     return { data: next };

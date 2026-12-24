@@ -3,8 +3,10 @@ import {
   allergyFacts,
   buildProtectedPremisesSummary,
   careTables,
+  EVENT_NOT_GOING_AHEAD,
   formatTableLabels,
   NO_BOOKING,
+  NO_LONGER_GOING_AHEAD,
   NO_TIME_TO_SET,
   otherMeals,
   PLANNER_TIME_NO_BOOKING,
@@ -86,6 +88,8 @@ export interface CopyMarks {
   readonly caption: string;
   /** "v7, issued 16 Oct 14:02, printed 17 Oct 06:02" (describeSheetCopy). */
   readonly copyLine: string;
+  /** The event the sheet was opened for is cancelled or lost. The sheet's own data does not hold it: it can be a frozen, approved copy. */
+  readonly eventNotGoingAhead: boolean;
 }
 
 const QR_SIZE = 62;
@@ -124,6 +128,7 @@ export function header(flow: Flow, sheet: HallkeeperSheetV2, marks: CopyMarks): 
   drawLine(doc, TYPE.overline, oneLine(doc, TYPE.overline, `Hallkeeper sheet · ${sheet.venue.name}`, textW), X, top);
   let y = drawBlock(doc, TYPE.title, sheet.config.name, X, top + 11, textW);
   y = drawBlock(doc, TYPE.lede, ledeWords(sheet, false), X, y + 3, textW);
+  if (marks.eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, textW);
   const status = statusOf(sheet, marks.copyLine);
   y = drawBlock(doc, status.style, status.text, X, y + 6, textW);
   if (marks.qr !== null) {
@@ -155,12 +160,16 @@ function onGuestsDay(iso: string, words: string, guestsIn: string | null, timeZo
  * when the setup window opens, when the room must be ready (the planner's
  * final time, else when guests come in, sheetTimes), when guests come in, how
  * many and where. A ready-by time after guests come in is set in brick and says
- * so; it is the planner's time and is never moved.
+ * so; it is the planner's time and is never moved. When the event the sheet
+ * was opened for is cancelled or lost and no booking holds the room, the facts
+ * say that where they would ask for a booking and its time. A booking's hours
+ * and a planner's own time stay as they are.
  */
-function factsOf(sheet: HallkeeperSheetV2): Fact[] {
+function factsOf(sheet: HallkeeperSheetV2, eventNotGoingAhead = false): Fact[] {
   const timeZone = sheet.venue.timezone;
   const timing = sheet.timing;
   const times = sheetTimes(sheet);
+  const nothingToConfirm = eventNotGoingAhead && timing === null;
   const setup: Fact = times.setupFrom === null
     ? { label: "Setup from", value: "—", caption: timing === null ? "" : "No changeover time for this room", tone: timing === null ? "plain" : "alert" }
     : {
@@ -170,7 +179,7 @@ function factsOf(sheet: HallkeeperSheetV2): Fact[] {
       tone: times.noTimeToSet ? "alert" : "plain",
     };
   const ready: Fact = times.readyBy === null
-    ? { label: "Ready by", value: "—", caption: NO_BOOKING, tone: "alert" }
+    ? { label: "Ready by", value: "—", caption: nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING, tone: "alert" }
     : timing === null
       ? { label: "Ready by", value: clock(times.readyBy, timeZone), caption: PLANNER_TIME_NO_BOOKING, tone: "alert" }
       : {
@@ -183,7 +192,7 @@ function factsOf(sheet: HallkeeperSheetV2): Fact[] {
     setup,
     ready,
     timing === null
-      ? { label: "Guests in", value: "—", caption: "Confirm the time first", tone: "plain" }
+      ? { label: "Guests in", value: "—", caption: nothingToConfirm ? "" : "Confirm the time first", tone: "plain" }
       : { label: "Guests in", value: clock(timing.eventStart, timeZone), caption: `${shortDay(timing.eventStart, timeZone)} · ${venueZoneLabel(timeZone)}`, tone: "plain" },
     { label: "Guests", value: String(sheet.config.guestCount), caption: layoutWords(sheet.config.layoutStyle), tone: "plain" },
     { label: "Room", value: sheet.space.name, caption: `${metres(sheet.space.widthM)} × ${metres(sheet.space.lengthM)} m · ${metres(sheet.space.heightM)} m high`, tone: "plain", name: true },
@@ -299,12 +308,12 @@ function factCells(doc: Doc, all: readonly Fact[]): FactCell[] {
   });
 }
 
-export function facts(flow: Flow, sheet: HallkeeperSheetV2): void {
+export function facts(flow: Flow, sheet: HallkeeperSheetV2, eventNotGoingAhead = false): void {
   const { doc } = flow;
   const top = flow.y;
   const numeralTop = top + 18;
   const captionTop = numeralTop + TYPE.numeral.size + 2;
-  const all = factsOf(sheet);
+  const all = factsOf(sheet, eventNotGoingAhead);
   const cells = factCells(doc, all);
   const captions = all.map((fact, index) => captionLines(doc, captionStyle(fact), fact.caption, cells[index]?.width ?? 0));
   const bottom = all.reduce((lowest, fact, index) => Math.max(lowest, captionTop + (captions[index]?.length ?? 0) * lineHeight(doc, captionStyle(fact), fact.caption)), captionTop);
@@ -1174,15 +1183,17 @@ const SPILL_SHARE = 0.4;
 
 /**
  * The head of the setup's own page, for the crew handed it alone: which
- * event, when, where and for how many, and whether this copy is approved.
+ * event, when, where and for how many, a warning when that event is no longer
+ * going ahead, and whether this copy is approved.
  * Page 1 keeps the paper check's code; every page's footer names the copy.
  */
-function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string): void {
+function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, eventNotGoingAhead: boolean): void {
   const { doc } = flow;
   const top = flow.y;
   drawLine(doc, TYPE.overline, oneLine(doc, TYPE.overline, `Hallkeeper sheet · ${sheet.venue.name}`, W), X, top);
   let y = drawBlock(doc, TYPE.runningTitle, sheet.config.name, X, top + 11, W);
   y = drawBlock(doc, TYPE.lede, ledeWords(sheet, true), X, y + 2, W);
+  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, W);
   const status = statusOf(sheet, copyLine);
   y = drawBlock(doc, status.style, status.text, X, y + 4, W);
   hairline(doc, X, y + 8, X + W, INK.ruleStrong, 0.7);
@@ -1200,7 +1211,7 @@ function setupHeader(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string): vo
  * overleaf and left most of that page empty, the setup starts there instead
  * of a page later. A layout with nothing placed says so where it stands.
  */
-export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, plannerNotes: PlannerNotesLeft = "none"): void {
+export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string, plannerNotes: PlannerNotesLeft = "none", eventNotGoingAhead = false): void {
   const { doc } = flow;
   const steps = sheetSetupSteps(sheet);
   if (steps.length === 0) {
@@ -1230,9 +1241,11 @@ export function setupPage(flow: Flow, sheet: HallkeeperSheetV2, copyLine: string
   const spilled = doc.bufferedPageRange().count > 1 && flow.y - flow.top <= flow.pageRoom * SPILL_SHARE;
   if (spilled) {
     ruleAbove(flow);
+    // No head here to carry it, and this page can be handed out alone too.
+    if (eventNotGoingAhead) flow.y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, flow.y, W) + 10;
   } else {
     if (flow.y > flow.top) flow.newPage();
-    setupHeader(flow, sheet, copyLine);
+    setupHeader(flow, sheet, copyLine, eventNotGoingAhead);
   }
   const railW = Math.round(W * RAIL_SHARE);
   const gutter = 16;

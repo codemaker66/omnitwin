@@ -1163,7 +1163,8 @@ async function sendEscalationEmails(
   deps: EscalationPassDeps,
   send: (payload: EmailPayload, options: SendOptions) => Promise<boolean>,
 ): Promise<number> {
-  const dayBoardUrl = `${deps.appUrl ?? process.env["APP_URL"] ?? "https://venviewer.com"}${DAY_BOARD_PATH}`;
+  const frontendUrl = (process.env["FRONTEND_URL"] ?? "http://localhost:5173").replace(/\/+$/u, "");
+  const dayBoardUrl = `${frontendUrl}${DAY_BOARD_PATH}`;
   let emailedAdmins = 0;
   for (const admin of target.admins) {
     const { subject, html } = await requestEscalation({
@@ -1195,7 +1196,6 @@ export interface EscalationPassDeps {
   readonly logger?: FastifyBaseLogger;
   /** Injected for tests; defaults to the house email service. */
   readonly send?: (payload: EmailPayload, options: SendOptions) => Promise<boolean>;
-  readonly appUrl?: string;
   /** Requests held back until their own retry deadline, each with the due
    *  instant (epoch ms) its claim failed at: a request the escalation pass
    *  keeps failing on is not tried at every wake (#495's review, LN1), and a
