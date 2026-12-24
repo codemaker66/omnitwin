@@ -283,7 +283,7 @@ function isCoreFoundryIntegrityError(error: unknown): boolean {
     error.name === "FoundryIntegrityError";
 }
 
-async function callFoundryProvider<T>(
+export async function callFoundryProvider<T>(
   operation: string,
   evidenceFailureMessage: string,
   callback: () => Promise<T>,

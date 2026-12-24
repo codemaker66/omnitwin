@@ -1,12 +1,14 @@
 import { createHash, createPublicKey, type KeyObject } from "node:crypto";
 import { Readable } from "node:stream";
 import {
+  FoundryIntegrityError,
   S3CandidateObjectStore,
   S3ImmutableObjectStore,
   transferImmutableCandidateObject,
   verifyCandidateObject,
   verifyDsseEnvelope,
   verifyRemoteCandidateRelease,
+  type CandidateObjectStore,
 } from "@omnitwin/reconstruction-foundry";
 import {
   CanonicalJsonValueSchema,
@@ -102,7 +104,7 @@ function candidateVerifier(
 }
 
 async function readPrivateBytes(input: {
-  readonly candidate: S3CandidateObjectStore;
+  readonly candidate: CandidateObjectStore;
   readonly key: string;
   readonly sha256: string;
   readonly maxBytes: number;
@@ -115,7 +117,10 @@ async function readPrivateBytes(input: {
       result.contentLength > input.maxBytes ||
       (input.expectedSizeBytes !== undefined && result.contentLength !== input.expectedSizeBytes))
   ) {
-    throw new Error(`Private Foundry object size is invalid: ${input.key}.`);
+    throw new FoundryIntegrityError(
+      "PRIVATE_OBJECT_SIZE_MISMATCH",
+      `Private Foundry object size is invalid: ${input.key}.`,
+    );
   }
   const digest = createHash("sha256");
   const chunks: Buffer[] = [];
@@ -128,7 +133,10 @@ async function readPrivateBytes(input: {
       sizeBytes > input.maxBytes ||
       (input.expectedSizeBytes !== undefined && sizeBytes > input.expectedSizeBytes)
     ) {
-      throw new Error(`Private Foundry object exceeded its verified bound: ${input.key}.`);
+      throw new FoundryIntegrityError(
+        "PRIVATE_OBJECT_SIZE_MISMATCH",
+        `Private Foundry object exceeded its verified bound: ${input.key}.`,
+      );
     }
     digest.update(bytes);
     chunks.push(bytes);
@@ -138,7 +146,10 @@ async function readPrivateBytes(input: {
     (input.expectedSizeBytes !== undefined && sizeBytes !== input.expectedSizeBytes) ||
     digest.digest("hex") !== input.sha256
   ) {
-    throw new Error(`Private Foundry object failed exact-byte verification: ${input.key}.`);
+    throw new FoundryIntegrityError(
+      "PRIVATE_OBJECT_DIGEST_MISMATCH",
+      `Private Foundry object failed exact-byte verification: ${input.key}.`,
+    );
   }
   return Buffer.concat(chunks, sizeBytes);
 }
@@ -188,7 +199,7 @@ interface TrustedKeySet {
   readonly fingerprints: ReadonlyMap<string, string>;
 }
 
-function trustedKeys(raw: string | undefined): TrustedKeySet | null {
+export function trustedKeys(raw: string | undefined): TrustedKeySet | null {
   if (raw === undefined) return null;
   const encodedKeys = z.record(z.string().min(1), z.string().min(1)).parse(JSON.parse(raw));
   const keys = new Map<string, KeyObject>();
@@ -206,8 +217,8 @@ function trustedKeys(raw: string | undefined): TrustedKeySet | null {
   return { keys, fingerprints };
 }
 
-function attestationVerifier(
-  candidate: S3CandidateObjectStore,
+export function attestationVerifier(
+  candidate: CandidateObjectStore,
   trusted: TrustedKeySet,
 ): ReconstructionAttestationVerifier {
   return {
@@ -260,7 +271,10 @@ function attestationVerifier(
         currentFingerprint === undefined ||
         currentFingerprint !== input.metadata.publicKeyFingerprint
       ) {
-        throw new Error("The attestation key is no longer in the current trusted-key set.");
+        throw new FoundryIntegrityError(
+          "ATTESTATION_KEY_UNTRUSTED",
+          "The attestation key is no longer in the current trusted-key set.",
+        );
       }
       const bytes = await readPrivateBytes({
         candidate,
@@ -272,10 +286,21 @@ function attestationVerifier(
       try {
         raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
       } catch (error: unknown) {
-        throw new Error("Stored attestation is not valid UTF-8 JSON.", { cause: error });
+        throw new FoundryIntegrityError(
+          "STORED_ATTESTATION_INVALID",
+          "Stored attestation is not valid UTF-8 JSON.",
+          { cause: error },
+        );
       }
-      const envelope = ReconstructionDsseEnvelopeSchema.parse(raw);
-      const verified = verifyDsseEnvelope(envelope, trusted.keys, {
+      const envelope = ReconstructionDsseEnvelopeSchema.safeParse(raw);
+      if (!envelope.success) {
+        throw new FoundryIntegrityError(
+          "STORED_ATTESTATION_INVALID",
+          "Stored attestation is not a DSSE envelope.",
+          { cause: envelope.error },
+        );
+      }
+      const verified = verifyDsseEnvelope(envelope.data, trusted.keys, {
         payloadType: input.signingPayload.payloadType,
         payloadSha256: input.signingPayload.payloadSha256,
       });
@@ -283,13 +308,16 @@ function attestationVerifier(
         !verified.verifiedKeyIds.includes(input.metadata.keyId) ||
         !Buffer.from(verified.payload).equals(Buffer.from(input.signingPayload.payloadUtf8, "utf8"))
       ) {
-        throw new Error("Stored attestation no longer verifies against current trust and exact payload bytes.");
+        throw new FoundryIntegrityError(
+          "STORED_ATTESTATION_MISMATCH",
+          "Stored attestation no longer verifies against current trust and exact payload bytes.",
+        );
       }
     },
   };
 }
 
-async function mapWithConcurrency<T, R>(
+export async function mapWithConcurrency<T, R>(
   values: readonly T[],
   concurrency: number,
   worker: (value: T) => Promise<R>,
