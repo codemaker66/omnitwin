@@ -122,6 +122,17 @@ validates `env.ts` on startup, exits with a clear error).
 | `EMAIL_FROM`            | Verified sender address (use `onboarding@resend.dev` for testing, a verified domain for production) |
 | `R2_*`                  | Cloudflare R2 dashboard → bucket `omnitwin-uploads`        |
 
+### Who hears about an enquiry, and where a reply goes
+
+All three are optional. A reply address that is not one, and a list that names no venue, are named in the deploy log when the
+server starts. A misspelt venue is not: its form is closed, and nothing says so.
+
+| Variable | What it decides |
+| --- | --- |
+| `EMAIL_REPLY_TO` | The inbox a reply to one of our emails lands in, for example `events@example.test`. Not set: replies go to the `EMAIL_FROM` address. |
+| `ENQUIRY_FALLBACK_EMAIL` | Who is emailed about a web enquiry at a venue with no sales, manager or hallkeeper account. One address serves every venue, so the email names the venue and nothing of the guest. Not set: nobody is emailed, and the notice in the app still appears. A value that is not an email address stops the server from starting. |
+| `TWIN_PUBLIC_VENUE_SLUGS` | The venues whose public enquiry form is open, as slugs separated by commas. Not set: Trades Hall only. Set but blank: no venue. |
+
 ### Setting a var
 
 ```bash
