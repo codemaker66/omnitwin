@@ -447,13 +447,13 @@ describe("where a plan stands", () => {
   });
 });
 
-describe("what this release can store", () => {
-  it("nothing: no file of the save's routes writes a row, and the closed saving is the only one there is", () => {
+describe("what these files can store", () => {
+  it("nothing: none of them writes a row or brings in what does, so a save is stored only by the saving the server hands in", () => {
     const source = (file: string): string => readFileSync(resolve("src", file), "utf8");
     for (const file of ["routes/plans.ts", "routes/plan-save-routes.ts", "services/plan-save-admit.ts", "services/plan-access.ts", "services/plan-load.ts"]) {
       const text = source(file);
       expect(text, file).not.toMatch(/\.(insert|update|delete)\(/u);
-      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|plan-document-write/u);
+      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-write/u);
       expect(text, file).not.toMatch(/\bINSERT\b|\bUPDATE\b|\bDELETE\b/u);
     }
   });

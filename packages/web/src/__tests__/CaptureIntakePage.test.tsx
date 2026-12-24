@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureIntakeOperatorStatus } from "@omnitwin/types";
@@ -33,7 +34,7 @@ vi.mock("../api/capture-intake.js", () => ({
   getCaptureIntakeOperatorStatus: mocks.getStatus,
 }));
 
-const status: CaptureIntakeOperatorStatus = {
+const status: Extract<CaptureIntakeOperatorStatus, { status: "staged" }> = {
   status: "staged",
   consistencyStatus: "consistent",
   qaStatus: "intake_verified",
@@ -67,6 +68,97 @@ const status: CaptureIntakeOperatorStatus = {
   },
 };
 
+const unavailable: CaptureIntakeOperatorStatus = {
+  status: "unavailable",
+  consistencyStatus: "not_checkable",
+  qaStatus: "blocked",
+  inspection: null,
+  stageManifest: null,
+  caveats: ["INSPECTION_NOT_CONFIGURED"],
+  roots: { sourceRoot: null, stagingRoot: null },
+};
+
+/** The four figures at the head of the result, each as it reads beside its own label. */
+function figures(): Readonly<Record<string, string | null | undefined>> {
+  return Object.fromEntries(
+    ["files inventoried", "files selected", "candidate-source bytes", "manifest entries"]
+      .map((label) => [label, screen.getByText(label).closest("article")?.querySelector("strong")?.textContent]),
+  );
+}
+
+/** An answer that comes when the test says so. */
+interface HeldAnswer {
+  readonly arrive: (answer: CaptureIntakeOperatorStatus) => Promise<void>;
+  readonly fail: () => Promise<void>;
+}
+
+/** Holds the next answer open, as a slow connection does. */
+function holdNextAnswer(): HeldAnswer {
+  let resolve: (answer: CaptureIntakeOperatorStatus) => void = () => undefined;
+  let reject: (reason: Error) => void = () => undefined;
+  mocks.getStatus.mockReturnValueOnce(new Promise<CaptureIntakeOperatorStatus>((onAnswer, onFailure) => {
+    resolve = onAnswer;
+    reject = onFailure;
+  }));
+  return {
+    arrive: (answer) => act(async () => { resolve(answer); await Promise.resolve(); }),
+    fail: () => act(async () => { reject(new Error("offline")); await Promise.resolve(); }),
+  };
+}
+
+/** Presses a button that has the keyboard, as the Enter key does. */
+async function pressFromTheKeyboard(name: string): Promise<void> {
+  const button = await screen.findByRole("button", { name });
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+}
+
+/** The keyboard is on this element, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
+function expectKeyboardOn(element: HTMLElement): void {
+  expect(document.activeElement).toBe(element);
+  expect(element.getAttribute("tabindex")).toBe("-1");
+}
+
+const pageHeading = (): HTMLElement => screen.getByRole("heading", { level: 1, name: "Capture intake" });
+
+/** Dresses the page in its own stylesheet and the house's, and gives back the way to take them off. */
+function wearStyles(): () => void {
+  const sheets = ["src/styles/house-tokens.css", "src/pages/CaptureIntakePage.css"].map((path) => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync(path, "utf8");
+    document.head.append(sheet);
+    return sheet;
+  });
+  return () => { for (const sheet of sheets) sheet.remove(); };
+}
+
+function ringRound(element: HTMLElement): Readonly<Record<string, string>> {
+  const { outlineColor, outlineOffset, outlineStyle, outlineWidth } = getComputedStyle(element);
+  return { outlineColor, outlineOffset, outlineStyle, outlineWidth };
+}
+
+/** The house ring, whatever house-tokens.css declares it to be, is drawn round this element. */
+function expectHouseRing(element: HTMLElement): void {
+  expect(document.activeElement).toBe(element);
+  const rule = document.createElement("style");
+  rule.textContent = ".house-ring-sample { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }";
+  const sample = document.createElement("div");
+  sample.className = "house-ring-sample";
+  document.head.append(rule);
+  document.body.append(sample);
+  const house = ringRound(sample);
+  sample.remove();
+  rule.remove();
+  expect(house["outlineStyle"]).toBe("solid");
+  expect(ringRound(element)).toEqual(house);
+}
+
+/** The browser counts a heading under the staff header as seen, and brings it out only for this margin. */
+function expectClearOfTheHeader(element: HTMLElement): void {
+  expect(Number.parseFloat(getComputedStyle(element).getPropertyValue("scroll-margin-top"))).toBeGreaterThan(166);
+}
+
 describe("CaptureIntakePage", () => {
   beforeEach(() => { mocks.getStatus.mockReset(); });
   afterEach(cleanup);
@@ -83,18 +175,165 @@ describe("CaptureIntakePage", () => {
   });
 
   it("shows a fail-closed configured-state result", async () => {
-    mocks.getStatus.mockResolvedValue({
-      status: "unavailable",
-      consistencyStatus: "not_checkable",
-      qaStatus: "blocked",
-      inspection: null,
-      stageManifest: null,
-      caveats: ["INSPECTION_NOT_CONFIGURED"],
-      roots: { sourceRoot: null, stagingRoot: null },
-    } satisfies CaptureIntakeOperatorStatus);
+    mocks.getStatus.mockResolvedValue(unavailable);
     render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
 
     expect(await screen.findByRole("heading", { name: /capture intake unavailable/i })).toBeTruthy();
     expect(screen.getByText(/no configured inspection ledger path/i)).toBeTruthy();
+  });
+
+  it("calls the four figures not available where no ledger was read, and none of them 0", async () => {
+    mocks.getStatus.mockResolvedValue(unavailable);
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: /capture intake unavailable/i });
+    expect(figures()).toEqual({
+      "files inventoried": "not available",
+      "files selected": "not available",
+      "candidate-source bytes": "not available",
+      "manifest entries": "not available",
+    });
+  });
+
+  it("calls only the manifest's figure not available where the inspection was read and the manifest was not", async () => {
+    mocks.getStatus.mockResolvedValue({
+      ...status,
+      status: "inspected",
+      consistencyStatus: "inspection_valid",
+      qaStatus: "requires_review",
+      stageManifest: null,
+      caveats: ["STAGE_MANIFEST_NOT_CONFIGURED"],
+    } satisfies CaptureIntakeOperatorStatus);
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: /inspection available/i });
+    expect(figures()).toEqual({
+      "files inventoried": "9364",
+      "files selected": "156",
+      "candidate-source bytes": "20.75 GiB",
+      "manifest entries": "not available",
+    });
+  });
+
+  it("keeps a recorded 0 as 0, and 0 bytes as 0 B", async () => {
+    mocks.getStatus.mockResolvedValue({
+      ...status,
+      inspection: { ...status.inspection, inventoryFileCount: 0, plannedFileCount: 0, plannedBytes: 0 },
+      stageManifest: { ...status.stageManifest, fileCount: 0, totalBytes: 0 },
+    } satisfies CaptureIntakeOperatorStatus);
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await screen.findByRole("heading", { name: /verified candidate source stage/i });
+    expect(figures()).toEqual({
+      "files inventoried": "0",
+      "files selected": "0",
+      "candidate-source bytes": "0 B",
+      "manifest entries": "0",
+    });
+  });
+
+  it.each([
+    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
+    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
+  ])("keeps the keyboard on the page's heading while $button reads, then gives it to the result", async ({ button, first }) => {
+    first();
+    const second = holdNextAnswer();
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await pressFromTheKeyboard(button);
+    expect(screen.getByRole("heading", { name: "Reading sealed ledgers" })).toBeTruthy();
+    expectKeyboardOn(pageHeading());
+
+    await second.arrive(status);
+    expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
+  });
+
+  it.each([
+    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
+    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
+  ])("brings the page's heading into sight after $button only once the reading panel stands", async ({ button, first }) => {
+    first();
+    holdNextAnswer();
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+    await screen.findByRole("button", { name: button });
+    // The page gets much shorter then. A glide begun before that can end with the heading under the staff header.
+    const readingPanelStood: boolean[] = [];
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      readingPanelStood.push(screen.queryByRole("heading", { name: "Reading sealed ledgers" }) !== null);
+    });
+    try {
+      await pressFromTheKeyboard(button);
+      expect(focused.mock.contexts.at(-1)).toBe(pageHeading());
+      expect(focused.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
+      expect(broughtIntoSight.mock.contexts).toEqual([pageHeading()]);
+      expect(readingPanelStood).toEqual([true]);
+    } finally {
+      focused.mockRestore();
+      broughtIntoSight.mockRestore();
+    }
+  });
+
+  it("leaves the keyboard on the page's heading when the second reading fails too, and moves it once one succeeds", async () => {
+    mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
+    const second = holdNextAnswer();
+    const third = holdNextAnswer();
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await pressFromTheKeyboard("Retry");
+    await second.fail();
+    expect(screen.getByRole("alert").textContent).toContain("Operator status unavailable");
+    expectKeyboardOn(pageHeading());
+
+    await pressFromTheKeyboard("Retry");
+    await third.arrive(status);
+    expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
+  });
+
+  it("draws the house ring round each heading that takes the keyboard, clear of the staff header", async () => {
+    mocks.getStatus.mockResolvedValueOnce(status);
+    const second = holdNextAnswer();
+    const undress = wearStyles();
+    try {
+      render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+      await pressFromTheKeyboard("Re-read ledgers");
+      expectHouseRing(pageHeading());
+      expectClearOfTheHeader(pageHeading());
+      await second.arrive(status);
+      const result = screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" });
+      expectHouseRing(result);
+      expectClearOfTheHeader(result);
+    } finally {
+      undress();
+    }
+  });
+
+  it("leaves someone who has moved on where they are when the answer comes", async () => {
+    mocks.getStatus.mockResolvedValueOnce(status);
+    const second = holdNextAnswer();
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    await pressFromTheKeyboard("Re-read ledgers");
+    const link = screen.getByRole("link", { name: "Skip to workspace" });
+    link.focus();
+    await second.arrive(status);
+    expect(screen.getByRole("heading", { name: "Verified candidate source stage" })).toBeTruthy();
+    expect(document.activeElement).toBe(link);
+  });
+
+  it.each([
+    { place: "on nothing in particular", focused: () => document.body },
+    { place: "on a link", focused: () => screen.getByRole("link", { name: "Skip to workspace" }) },
+    { place: "on the page's own heading", focused: pageHeading },
+  ])("moves no focus when the page is first opened and the focus is $place", async ({ focused }) => {
+    const first = holdNextAnswer();
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+
+    const before = focused();
+    before.focus();
+    expect(document.activeElement).toBe(before);
+    await first.arrive(status);
+    expect(screen.getByRole("heading", { name: "Verified candidate source stage" })).toBeTruthy();
+    expect(document.activeElement).toBe(before);
   });
 });

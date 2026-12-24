@@ -13,11 +13,11 @@ import {
   type PlanCaller,
   type PlanOpening,
 } from "../services/plan-access.js";
-import { admitNewPlan, admitPlanSave, type PlanSaving } from "../services/plan-save-admit.js";
+import { SAVING_NOT_OPEN, admitNewPlan, admitPlanSave, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
 
 // ---------------------------------------------------------------------------
-// Saving a plan document: the routes, closed (T-926)
+// Saving a plan document: the routes (T-926)
 //
 //   GET  /plans/new           whether a plan can be made and saved now
 //   GET  /plans/:id/state     where a plan stands, without its document
@@ -28,14 +28,15 @@ import type { RequestLimiter } from "./layouts.js";
 // whose error handler answers what is refused before a route runs: a limiter's
 // refusal carries its seconds in `details`, and a body over the general limit
 // is refused in the words of one over the smaller. What a save and a new plan
-// do once they are admitted is handed in as `saving`. This release has one
-// implementation, `closedSaving`, which can only refuse: a save and a new plan
-// are answered 409 SAVING_NOT_OPEN after every check a real one would make
-// first (services/plan-save-admit.ts), so somebody who may not open a plan
-// learns here what the load already tells them. Nothing in this file writes a
-// plan, its pieces or a save record, and it imports nothing that can. The
-// sign-in it shares with every route may make or link a person's account on
-// their first signed-in request, as it does wherever that request goes.
+// do once they are admitted is handed in as `saving`. The API hands in the
+// writer's save and its switches (services/plan-document-write.ts) and, for
+// everything else, `closedSaving`, which can only refuse: 409 SAVING_NOT_OPEN
+// after every check a real one would make first (services/plan-save-admit.ts),
+// so somebody who may not open a plan learns here what the load already tells
+// them. Nothing in this file writes a plan, its pieces or a save record, and
+// it imports nothing that can. The sign-in it shares with every route may make
+// or link a person's account on their first signed-in request, as it does
+// wherever that request goes.
 //
 // A save that will be refused still costs a parse, a schema and a digest of up
 // to two megabytes, so both writing routes have an allowance from their first
@@ -61,13 +62,7 @@ const SAVE_ALLOWANCE = { max: 60, timeWindow: "1 minute" } as const;
 /** And make a plan, unless making one shares an allowance. */
 const MAKE_ALLOWANCE = { max: 60, timeWindow: "1 hour" } as const;
 
-const SAVING_NOT_OPEN = {
-  kind: "refused",
-  status: 409,
-  body: { error: "Saving this plan is not open yet. Your changes stay on this device.", code: "SAVING_NOT_OPEN" },
-} as const;
-
-/** This release's saving: every save and every new plan is refused, nothing can be made, and both switches read closed. */
+/** Saving with nothing behind it: every save and every new plan is refused, nothing can be made, and both switches read closed. */
 export const closedSaving: PlanSaving = {
   save: () => Promise.resolve(SAVING_NOT_OPEN),
   make: () => Promise.resolve(SAVING_NOT_OPEN),
