@@ -3,6 +3,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientHome, ClientHomeEvent, ClientHomePlan } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
+import { SIGN_OUT_UNFINISHED } from "../../components/auth/leave-device.js";
+import { forgetUnsentWords, unsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import { ClientHomePage, eventIsPast, eventWhen, homeSummary, planHref } from "../ClientHomePage.js";
 
@@ -113,6 +115,31 @@ describe("the client's home", () => {
     // The account's own name, and the way out, are on the sheet.
     expect(screen.getByText("Morag Reid")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+
+  it("asks at Sign out about a request written on an event and not sent, keeps it on Cancel, and forgets it on Discard", async () => {
+    const requests = unsentWords<string>((words) => words === "" ? 0 : 1, () => "a request to the venue");
+    requests.change(morag.id, NEXT_ID, () => "Ten more chairs for the top table, please.");
+    mocks.getClientHome.mockResolvedValueOnce(FULL);
+    try {
+      show();
+      await screen.findByRole("region", { name: "Winter dinner" });
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const asked = await screen.findByRole("dialog", { name: "Sign out with words not saved?" });
+      expect(asked.textContent).toContain("You have not finished with a request to the venue. Signing out loses what you wrote.");
+      fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(requests.recall(morag.id, NEXT_ID)).toBe("Ten more chairs for the top table, please.");
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Discard and sign out" }));
+      expect(requests.recall(morag.id, NEXT_ID)).toBeNull();
+      // It went on to the provider, which has not loaded in this test and so cannot sign anybody out.
+      expect((await screen.findByRole("alert")).textContent).toBe(SIGN_OUT_UNFINISHED);
+    } finally {
+      forgetUnsentWords();
+    }
   });
 
   it("names an event stored without a name by its occasion and the venue's day, on its card and its plans (the event-name ruling)", async () => {

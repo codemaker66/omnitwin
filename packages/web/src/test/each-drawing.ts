@@ -1,14 +1,24 @@
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
+
+const now = performance.now.bind(performance);
+let late = 0;
 
 /**
  * Calls `look` each time the page has changed, at the moment a browser could put the change on the screen: what a
  * drawing does by itself is done, and what React leaves for after it is not. On a busy machine a person's key, or a
  * test's own look, falls just here. The watch ends with the test.
+ *
+ * On a quick machine React does both in one go and there is no such moment: it gives the machine back only after 5 ms.
+ * So while the watch is on, each reading of the clock is 6 ms later than the one before.
  */
 export function onEachDrawing(look: () => void): void {
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + (late += 6));
   const watch = new MutationObserver(look);
   watch.observe(document.body, { attributes: true, characterData: true, childList: true, subtree: true });
-  onTestFinished(() => { watch.disconnect(); });
+  onTestFinished(() => {
+    watch.disconnect();
+    clock.mockRestore();
+  });
 }
 
 /** Whether the keyboard was on a control in the very drawing that first showed it, from now on. */
