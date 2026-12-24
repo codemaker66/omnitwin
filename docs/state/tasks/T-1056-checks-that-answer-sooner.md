@@ -20,13 +20,15 @@ machine time. Three things made it so:
 
 1. **Lanes** (`.github/scripts/lanes.mjs`). Several shards of a PostgreSQL suite run side by side on one machine, each in a
    network of its own with its own PostgreSQL at the one address the suites accept. No suite had to change. The three database
-   gates are one job of six lanes; the API is three machines of four lanes.
+   gates are one job of six lanes; the API is three machines of four lanes. A lane that hangs is ended after 12 or 15 minutes
+   (`.github/scripts/within.mjs`), and what it had said until then is in the log.
 2. **API files dealt out by measured time** (`helpers/shards-by-time.ts`), so that no lane waits for one that got three slow files.
 3. **Lint on every core**, and the smaller packages three at a time, the slowest of them in two halves.
 4. **The browser cases open the app built once** (`e2e/vite.built.config.ts`): the same development build, hooks and checks
    included. A case that imports one of the app's modules still shares the app's own instance.
 5. **The planner drawn by Mesa** in those cases, as the capture cases always were: it keeps the shaders it has built.
-6. **Chromium without `--with-deps`** in the shards, the built-site job and the journeys. Recording baselines keeps the fonts.
+6. **Chromium without `--with-deps`** in the shards, the built-site job, the journeys and the recording of baselines, so that a
+   baseline is recorded with the same fonts that a shard compares it with.
 7. **The web app's own tests in four shards**, not two.
 
 Three tests that a busy machine could fail are mended at the cause: a stopwatch reads the quickest of three tries, a contrast
@@ -38,14 +40,19 @@ Every figure is from hosted machines on 24 December, against the same commit's o
 
 | Part | Before | After | The same work? |
 | --- | --- | --- | --- |
-| Browser cases, all 467, one at a time | 2,665 s | 1,539 s | the same outcome for each, but for one contrast check, mended since |
+| Browser cases, all 467 of that day, one at a time | 2,665 s | 1,539 s | the same outcome for each, but for one contrast check, mended since |
 | Database gates | 3 machines | 1 machine, 232 s of tests | 2,584, 72 and 49 tests, all passed, as before |
 | API | 4 machines, 311 to 501 s | 3 machines, 175 to 225 s of tests | all 107 required suites ran every test |
 | Lint | 386 s | 298 s | the same 2,718 files, none left out |
 | Smaller packages | 459 s | 191 s | the same number of tests |
 
 - The installer without fonts: 106 shards of December ended up without them after the wait; 100 ran to their end and all passed.
-- The release gate is as strict as it was: the same 467 cases, each once, one worker, no second try counted as a pass.
+- The release gate is as strict as it was: every case, each once, one worker, no second try counted as a pass.
+- A reader who had not worked on this compared the first whole run (51621600426) with master's, test by test: the API's 10,442
+  tests in 557 files, the gates' 2,705 in 118, the web app's 1,235 files and all 467 browser cases, with the same outcomes. They
+  looked for a way that a failing or a missing test could pass and found none. Their eight smaller findings are mended here,
+  with a test for each that a test can hold.
+- That run took 98.5 minutes of machine time in place of 143.5, the wait for the graphics card left out of both.
 
 ## What it does not do
 
