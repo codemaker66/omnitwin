@@ -14,7 +14,9 @@ import {
   isDefaultEmailFrom,
   resolveEmailFrom,
   resolveEmailReplyTo,
+  sendEmailAsync,
 } from "../services/email.js";
+import { nothingLeftRunning } from "./helpers/nothing-left-running.js";
 
 // ---------------------------------------------------------------------------
 // The organiser's acknowledgement, and the notification that fires with it.
@@ -278,15 +280,21 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     await server.ready();
   }, 120_000);
 
-  // An email of the case before may still be reading whose it is, enquiries first and then venues
-  // (services/email-venue.ts). The tables are taken in that order here too: the other way round each
-  // could hold what the other waits for, and PostgreSQL would end one of them.
+  // An email reads whose it is, enquiries first and then venues (services/email-venue.ts). The tables are
+  // taken in that order here too: the other way round each could hold what the other waits for, and
+  // PostgreSQL would end one of them.
   async function emptyTables(): Promise<void> {
     await pool.query(
       `TRUNCATE enquiries, venues, spaces, configurations, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
         bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
         proposal_contract_versions, event_link_reviews`,
     );
+  }
+
+  /** Between two cases: what the first set off has finished, and then its rows go. */
+  async function clearTheCaseBefore(): Promise<void> {
+    await nothingLeftRunning();
+    await emptyTables();
   }
 
   /** How many of this suite's own connections wait for a lock. */
@@ -299,7 +307,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
   }
 
   beforeEach(async () => {
-    await emptyTables();
+    await clearTheCaseBefore();
     // The venue's clock, as the real column's default gives it (a new event is made on it).
     await pool.query(
       "INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'Trades Hall Glasgow', $2, '85 Glassford Street', 'Europe/London')",
@@ -316,6 +324,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = savedTwinSlugs;
     if (server !== undefined) await server.close();
     if (pool !== undefined) {
+      await nothingLeftRunning();
       // Only the random schema created by this invocation is removed.
       await pool.query(`DROP SCHEMA IF EXISTS "${fixtureSchema}" CASCADE`);
       await pool.end();
@@ -487,9 +496,9 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(row.body).toBe(`${requester} asked for access to Trades Hall Glasgow's Venviewer workspace. Open Enquiries to read the request.`);
     }
 
-    // sendEmailAsync queues on setImmediate; give a queued send ample time to
-    // land before asserting that none was queued at all.
-    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    // Every email the request set off has been recorded, so none here means
+    // none was queued at all.
+    await nothingLeftRunning();
     const sent = await pool.query<{ count: string }>(
       "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1 OR recipient = $2",
       [`enquiry-acknowledged:${enquiryId}`, requester],
@@ -526,7 +535,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(row.body).toBe(`${prospect} asked about Venviewer for their own venue, from the pricing page. Open Enquiries to read it.`);
     }
 
-    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    await nothingLeftRunning();
     const sent = await pool.query<{ count: string }>(
       "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1 OR recipient = $2",
       [`enquiry-acknowledged:${enquiryId}`, prospect],
@@ -588,7 +597,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
 
       const history = await pool.query("SELECT 1 FROM enquiry_status_history WHERE enquiry_id = $1", [enquiryId]);
       expect(history.rowCount).toBe(1);
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const sent = await pool.query<{ count: string }>("SELECT count(*) AS count FROM email_sends");
       expect(sent.rows[0]?.count).toBe("0");
     });
@@ -609,7 +618,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         { from_status: "submitted", to_status: "archived", changed_by: staff.id },
         { from_status: "archived", to_status: "submitted", changed_by: staff.id },
       ]);
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const sent = await pool.query<{ count: string }>("SELECT count(*) AS count FROM email_sends");
       expect(sent.rows[0]?.count).toBe("0");
     });
@@ -754,7 +763,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         // Their own move stands: they may withdraw what they sent.
         expect(await transition(enquiryId, "withdrawn", owner)).toMatchObject({ statusCode: 200, state: "withdrawn" });
       }
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const decisions = await pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM email_sends WHERE idempotency_key LIKE 'enquiry-approved:%' OR idempotency_key LIKE 'enquiry-rejected:%'",
       );
@@ -780,7 +789,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         blocker.release();
       }
       expect(await storedState(enquiryId)).toBe("rejected");
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const approvals = await pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1", [`enquiry-approved:${enquiryId}`],
       );
@@ -803,7 +812,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(await transition(enquiryId, "approved", venueAdmin, "under_review"))
         .toMatchObject({ statusCode: 409, code: "ENQUIRY_STATUS_CHANGED" });
       expect(await storedState(enquiryId)).toBe("rejected");
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const approvals = await pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1", [`enquiry-approved:${enquiryId}`],
       );
@@ -841,6 +850,26 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       email.release();
     }
     expect((await pool.query("SELECT id FROM enquiries")).rows).toEqual([]);
+  });
+
+  it("waits for an email of one case before the next, so it never lands among the next one's", async () => {
+    // Kept back as when every connection is taken: this email waits for the only one of a pool of its own.
+    const narrow = new Pool({ connectionString: testUrl, application_name: fixtureSchema, max: 1, options: `-c search_path=${fixtureSchema}` });
+    const taken = await narrow.connect();
+    let clearing: Promise<void>;
+    try {
+      sendEmailAsync({ to: ORGANISER, subject: "Late", html: "<p>Late</p>" },
+        { db: drizzle(narrow, { schema }), idempotencyKey: `enquiry-acknowledged:${randomUUID()}` });
+      clearing = clearTheCaseBefore();
+      // Time enough to empty the tables, were it not waiting. The email is let go after that and not before.
+      await Promise.race([clearing, pool.query("SELECT pg_sleep(0.3)")]);
+    } finally {
+      taken.release();
+    }
+    await clearing;
+    await nothingLeftRunning();
+    await narrow.end();
+    expect((await pool.query("SELECT recipient FROM email_sends")).rows).toEqual([]);
   });
 
   it("does not acknowledge the same enquiry twice", async () => {

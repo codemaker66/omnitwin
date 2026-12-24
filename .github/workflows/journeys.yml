@@ -67,7 +67,9 @@ jobs:
         ports:
           # Loopback only (T-921). The stack accepts this one address and no other.
           - 127.0.0.1:55477:5432
+        # --init: a small first process in front of PostgreSQL, for the reason ci.yml gives beside its own (T-989).
         options: >-
+          --init
           --health-cmd "pg_isready -U postgres -d venviewer_journeys_test"
           --health-interval 2s
           --health-timeout 3s
