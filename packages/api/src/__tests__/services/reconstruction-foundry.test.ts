@@ -1,15 +1,30 @@
 import {
+  RECONSTRUCTION_QA_CHECK_KEYS,
+  RECONSTRUCTION_QA_SCHEMA_VERSION,
   RECONSTRUCTION_RELEASE_SCHEMA_VERSION,
+  ReconstructionQaReportSchema,
   ReconstructionReleaseAttestationMetadataSchema,
   ReconstructionReleaseChannelSchema,
   ReconstructionReleaseManifestSchema,
   ReconstructionReleasePublicationSchema,
   ReconstructionReleaseReviewSchema,
+  computeReconstructionQaReportDigest,
   computeReconstructionReleaseDigest,
   computeReconstructionReleaseReviewDigest,
+  type ReconstructionQaReportMaterial,
   type ReconstructionReleaseReviewMaterial,
 } from "@omnitwin/types";
+import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import type { Database } from "../../db/client.js";
+import {
+  reconstructionReleaseAttestations,
+  reconstructionReleaseChannels,
+  reconstructionReleasePublications,
+  reconstructionReleaseQaRuns,
+  reconstructionReleaseReviews,
+  reconstructionReleases,
+} from "../../db/schema.js";
 import {
   buildReconstructionReleaseSigningPayload,
   buildActiveReconstructionReleaseDescriptor,
@@ -19,6 +34,7 @@ import {
   reconstructionVisualEvidenceExistsInManifest,
   ReconstructionFoundryEligibilityError,
   ReconstructionFoundryRevisionConflictError,
+  ReconstructionFoundryService,
 } from "../../services/reconstruction-foundry.js";
 
 const SHA_A = "a".repeat(64);
@@ -33,6 +49,9 @@ const PUBLICATION_ID = "10000000-0000-4000-8000-000000000005";
 const OTHER_RELEASE_ID = "10000000-0000-4000-8000-000000000006";
 const OTHER_PUBLICATION_ID = "10000000-0000-4000-8000-000000000007";
 const EVENT_ID = "10000000-0000-4000-8000-000000000008";
+const QA_RUN_ID = "10000000-0000-4000-8000-000000000009";
+const CHANNEL_ID = "10000000-0000-4000-8000-00000000000a";
+const OTHER_ACTOR_ID = "10000000-0000-4000-8000-00000000000b";
 
 function manifest() {
   const files = [
@@ -140,6 +159,250 @@ function publishedRelease() {
     publishedAt: "2026-07-11T08:21:00.000Z",
     verifiedAt: "2026-07-11T08:22:00.000Z",
   });
+}
+
+function qaReport() {
+  const release = manifest();
+  const material: ReconstructionQaReportMaterial = {
+    schemaVersion: RECONSTRUCTION_QA_SCHEMA_VERSION,
+    releaseDigest: release.releaseDigest,
+    sourceManifestSha256: release.sourceManifestSha256,
+    qaProfileVersion: "twin-qa.v1",
+    qaProfileDigest: SHA_D,
+    outcome: "passed",
+    checks: RECONSTRUCTION_QA_CHECK_KEYS.map((checkKey) => ({
+      checkKey,
+      status: "passed",
+      messageKey: `foundry.${checkKey}.passed`,
+      evidence: [{ label: `${checkKey} evidence`, sha256: SHA_D }],
+    })),
+  };
+  return ReconstructionQaReportSchema.parse({
+    ...material,
+    reportDigest: computeReconstructionQaReportDigest(material),
+  });
+}
+
+function releaseRow(): typeof reconstructionReleases.$inferSelect {
+  const release = manifest();
+  const candidatePrefix = `candidates/trades-hall/${release.releaseDigest}`;
+  return {
+    id: RELEASE_ID,
+    venueSlug: release.venueSlug,
+    releaseKind: release.releaseKind,
+    releaseDigest: release.releaseDigest,
+    sourceManifestSha256: release.sourceManifestSha256,
+    releaseManifestSha256: SHA_D,
+    candidateBucket: "private-candidates",
+    candidatePrefix,
+    releaseManifestKey: `${candidatePrefix}/release-manifest.json`,
+    fileCount: release.fileCount,
+    totalBytes: release.totalBytes,
+    manifestJson: release,
+    idempotencyKey: "register:trades-hall:one",
+    requestDigest: SHA_A,
+    createdBy: ACTOR_ID,
+    createdAt: new Date("2026-07-11T08:05:00.000Z"),
+  };
+}
+
+function qaRunRow(): typeof reconstructionReleaseQaRuns.$inferSelect {
+  const release = manifest();
+  const report = qaReport();
+  return {
+    id: QA_RUN_ID,
+    releaseId: RELEASE_ID,
+    venueSlug: release.venueSlug,
+    releaseKind: release.releaseKind,
+    qaProfileVersion: report.qaProfileVersion,
+    qaProfileDigest: report.qaProfileDigest,
+    outcome: "passed",
+    // The digest publicReview() names, which every later row repeats.
+    reportDigest: SHA_C,
+    reportKey: `candidates/trades-hall/${release.releaseDigest}/qa-report.json`,
+    reportJson: report,
+    createdAt: new Date("2026-07-11T08:06:00.000Z"),
+  };
+}
+
+function reviewRow(): typeof reconstructionReleaseReviews.$inferSelect {
+  const release = manifest();
+  const review = publicReview();
+  return {
+    id: review.id,
+    releaseId: review.releaseId,
+    qaRunId: QA_RUN_ID,
+    venueSlug: release.venueSlug,
+    releaseKind: release.releaseKind,
+    reviewerUserId: review.reviewerUserId,
+    reviewerAuthority: "platform_admin",
+    decision: review.decision,
+    targetExposure: review.targetExposure,
+    releaseDigest: review.releaseDigest,
+    releaseManifestSha256: SHA_D,
+    qaReportDigest: review.qaReportDigest,
+    visualEvidence: review.visualEvidence,
+    transformArtifactRefs: review.transformArtifactRef === null ? [] : [review.transformArtifactRef],
+    sceneAuthorityRefs: review.sceneAuthorityMapRef === null ? [] : [review.sceneAuthorityMapRef],
+    note: review.note,
+    idempotencyKey: review.idempotencyKey,
+    requestDigest: review.reviewDigest,
+    reviewSequence: 1,
+    supersedesReviewId: null,
+    reviewedAt: new Date(review.reviewedAt),
+  };
+}
+
+function attestationRow(): typeof reconstructionReleaseAttestations.$inferSelect {
+  const release = manifest();
+  const attestation = verifiedAttestation();
+  return {
+    id: attestation.id,
+    releaseId: attestation.releaseId,
+    venueSlug: release.venueSlug,
+    releaseKind: release.releaseKind,
+    attestationType: "in_toto_dsse_ed25519",
+    releaseDigest: attestation.releaseDigest,
+    qaReportDigest: attestation.qaReportDigest,
+    reviewId: attestation.reviewId,
+    reviewDigest: attestation.reviewDigest,
+    keyId: attestation.keyId,
+    publicKeyFingerprint: attestation.publicKeyFingerprint,
+    statementSha256: attestation.statementSha256,
+    envelopeSha256: attestation.envelopeSha256,
+    r2Key: attestation.r2Key,
+    idempotencyKey: "attest:trades-hall:one",
+    requestDigest: SHA_A,
+    verifiedBy: attestation.verifiedBy,
+    verifiedAt: new Date(attestation.verifiedAt),
+  };
+}
+
+function publicationRow(): typeof reconstructionReleasePublications.$inferSelect {
+  const release = manifest();
+  const publication = publishedRelease();
+  return {
+    id: publication.id,
+    releaseId: publication.releaseId,
+    venueSlug: release.venueSlug,
+    releaseKind: release.releaseKind,
+    releaseDigest: publication.releaseDigest,
+    qaReportDigest: publication.qaReportDigest,
+    reviewId: publication.reviewId,
+    reviewDigest: publication.reviewDigest,
+    attestationId: publication.attestationId,
+    attestationEnvelopeSha256: publication.attestationEnvelopeSha256,
+    idempotencyKey: publication.idempotencyKey,
+    requestDigest: SHA_A,
+    note: publication.note,
+    candidatePrefix: publication.candidateR2Prefix,
+    releaseBucket: "public-releases",
+    releasePrefix: publication.publicR2Prefix,
+    publicManifestKey: publication.publicManifestR2Key,
+    publicBaseUrl: "https://twin.venviewer.com",
+    manifestUrl: publication.publicManifestUrl,
+    manifestSha256: publication.manifestSha256,
+    verificationDigest: SHA_D,
+    objectCount: publication.fileCount,
+    totalBytes: publication.totalBytes,
+    publishedBy: publication.publishedBy,
+    publishedAt: new Date(publication.publishedAt),
+    verifiedAt: new Date(publication.verifiedAt),
+  };
+}
+
+/** The production pointer another operator put in place a moment before. */
+function otherOperatorsChannelRow(): typeof reconstructionReleaseChannels.$inferSelect {
+  const release = manifest();
+  return {
+    id: CHANNEL_ID,
+    venueSlug: release.venueSlug,
+    releaseKind: release.releaseKind,
+    channel: "production",
+    activeReleaseId: OTHER_RELEASE_ID,
+    activeReleaseDigest: SHA_D,
+    activePublicationId: OTHER_PUBLICATION_ID,
+    revision: 1,
+    updatedBy: OTHER_ACTOR_ID,
+    updatedAt: new Date("2026-07-11T08:29:59.000Z"),
+  };
+}
+
+interface StandInRead extends Promise<readonly object[]> {
+  readonly where: () => StandInRead;
+  readonly orderBy: () => StandInRead;
+  readonly limit: () => StandInRead;
+}
+
+function standInRead(rows: readonly object[]): StandInRead {
+  const read: StandInRead = Object.assign(Promise.resolve(rows), {
+    where: () => read,
+    orderBy: () => read,
+    limit: () => read,
+  });
+  return read;
+}
+
+/**
+ * A stand-in for the database, holding one published release and no production
+ * channel. Its transaction loses the race: another operator's channel is in
+ * place by the time it fails with the given error.
+ */
+function databaseLosingTheRace(failure: Error): Database {
+  const rowsOf = new Map<object, readonly object[]>([
+    [reconstructionReleases, [releaseRow()]],
+    [reconstructionReleaseQaRuns, [qaRunRow()]],
+    [reconstructionReleaseReviews, [reviewRow()]],
+    [reconstructionReleaseAttestations, [attestationRow()]],
+    [reconstructionReleasePublications, [publicationRow()]],
+    [reconstructionReleaseChannels, []],
+  ]);
+  const standIn = {
+    select: () => ({
+      from: (table: object) => {
+        const rows = rowsOf.get(table);
+        if (rows === undefined) throw new Error("The stand-in holds no rows for this table");
+        return standInRead(rows);
+      },
+    }),
+    transaction: () => {
+      rowsOf.set(reconstructionReleaseChannels, [otherOperatorsChannelRow()]);
+      return Promise.reject(failure);
+    },
+  };
+  return standIn as never as Database;
+}
+
+/** What drizzle throws when PostgreSQL refuses the new channel's row with this code. */
+function refusedChannelInsert(code: string): DrizzleQueryError {
+  return new DrizzleQueryError(
+    "insert into reconstruction_release_channels",
+    [],
+    Object.assign(new Error("PostgreSQL refused the row"), { code }),
+  );
+}
+
+/** Promotes the published release as the venue's first, and gives back what that is refused with. */
+async function refusalOfFirstPromotion(failure: Error): Promise<unknown> {
+  const service = new ReconstructionFoundryService({
+    db: databaseLosingTheRace(failure),
+    attestationVerifier: {
+      verifyAndStoreAttestation: () => Promise.reject(new Error("A promotion stores no attestation")),
+      reverifyStoredAttestation: () => Promise.resolve(),
+    },
+  });
+  return service.promoteRelease({
+    targetReleaseId: RELEASE_ID,
+    targetReleaseDigest: manifest().releaseDigest,
+    targetPublicationId: PUBLICATION_ID,
+    expectedRevision: 0,
+    expectedActiveReleaseId: null,
+    idempotencyKey: "promote:trades-hall:first",
+    reason: "Promote the exact approved and verified publication to production.",
+  }, ACTOR_ID).then(
+    () => { throw new Error("The promotion was expected to be refused"); },
+    (error: unknown) => error,
+  );
 }
 
 function supersedingPublicReview() {
@@ -403,5 +666,18 @@ describe("Reconstruction Foundry evidence gates", () => {
       ...input,
       channel: { ...channel, activePublicationId: OTHER_PUBLICATION_ID },
     })).toThrow(ReconstructionFoundryEligibilityError);
+  });
+});
+
+describe("two operators promoting a venue's first release at once", () => {
+  it("tells the second of two first promotions which release is live", async () => {
+    const refusal = await refusalOfFirstPromotion(refusedChannelInsert("23505"));
+    expect(refusal).toBeInstanceOf(ReconstructionFoundryRevisionConflictError);
+    expect(refusal).toMatchObject({ currentRevision: 1, currentReleaseId: OTHER_RELEASE_ID });
+  });
+
+  it("passes any other database failure on as it was", async () => {
+    const failure = refusedChannelInsert("23503");
+    expect(await refusalOfFirstPromotion(failure)).toBe(failure);
   });
 });
