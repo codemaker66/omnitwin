@@ -1,0 +1,39 @@
+# Measuring only, never merged: the parts of a page that the new planner's bridge is given, in real Safari (T-1044).
+name: Bridge Safari lab
+
+on:
+  push:
+    branches:
+      - "claude/t1044-safari-lab-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-safari-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: ${{ matrix.where }}
+    runs-on: macos-26
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        where: [mac, iphone]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .checks-lab
+          persist-credentials: false
+      - name: Measure
+        run: bash .checks-lab/safari/run.sh ${{ matrix.where }} 200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bridge-safari-${{ matrix.where }}
+          path: |
+            ${{ runner.temp }}/bridge-safari/results-*.json
+            ${{ runner.temp }}/bridge-safari/screen.png
+          retention-days: 7
