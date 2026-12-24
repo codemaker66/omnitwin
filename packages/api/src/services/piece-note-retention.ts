@@ -534,10 +534,10 @@ async function removeLayoutPieceNotes(
   const any = Object.values(found).some((n) => n > 0);
   if (!dryRun && any) {
     // Words were taken out of the plan, so its count of removals goes up by
-    // one, and the count at this pass's last removal with it. A save that
-    // compares the count with the one its copy was read at can then tell
-    // that words have gone since, and not store them again; no save reads
-    // the count yet. Both right sides read the row as it was. On the row
+    // one, and the count at this pass's last removal with it. The save of a
+    // stored document compares the count with the one its copy was read at
+    // (plan-document-write.ts), so it tells that words have gone since and does
+    // not store them again. Both right sides read the row as it was. On the row
     // held since lock 1, in this transaction: a pass that fails counts
     // nothing. The plan's revision and its time do not move.
     await tx.update(configurations)
