@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProposalFacts, ProposalNextVersion, ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry } from "../../../../api/proposals.js";
 import {
-  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
+  composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, firstVersionWords, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
   takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
@@ -185,8 +185,6 @@ describe("the next version", () => {
   it("says where it starts and what the person has changed, and only that, until the check is back", () => {
     const failed = { status: "failed" } as const;
     const waiting = { status: "waiting" } as const;
-    expect(composerStartWords(null, [], failed, [])).toBe("The first version.");
-    expect(composerStartWords(null, [], waiting, [])).toBe("The first version.");
     expect(composerStartWords(2, [], waiting, [])).toBe("Starts from version 2.");
     expect(composerStartWords(2, ["the message", "the quote from £4,400 to £4,600"], waiting, []))
       .toBe("Starts from version 2. You have changed the message and the quote from £4,400 to £4,600.");
@@ -201,6 +199,17 @@ describe("the next version", () => {
   function next(overrides: Partial<ProposalNextVersion> = {}, now: Partial<ProposalFacts> = {}): ProposalNextVersion {
     return { basedOn: 2, layout: "same", facts: { saved: FACTS, now: { ...FACTS, ...now } }, basis: "a".repeat(64), ...overrides };
   }
+
+  it("says of a first version only how the event has moved since it was begun", () => {
+    const none = (now: Partial<ProposalFacts> = {}): ProposalNextVersion => ({ ...next({ basedOn: 0, layout: "added" }, now), facts: { saved: null, now: { ...FACTS, ...now } } });
+    expect(firstVersionWords(FACTS, { status: "waiting" })).toBe("The first version.");
+    expect(firstVersionWords(null, { status: "ready", next: none() })).toBe("The first version.");
+    // The drawing is new to it, as everything is: that is no change.
+    expect(firstVersionWords(FACTS, { status: "ready", next: none() })).toBe("The first version.");
+    expect(firstVersionWords(FACTS, { status: "ready", next: none({ guestCount: 180, eventDate: "2027-06-12" }) }))
+      .toBe("The first version. The event has changed since you began: the date from Saturday 5 June 2027 to Saturday 12 June 2027 and the guest count from 160 to 180. Check what you have written against it.");
+    expect(firstVersionWords(FACTS, { status: "failed" })).toBe("The first version. Whether the event's details have changed could not be checked.");
+  });
 
   it("says, once the check is back, what the version changes: the words first, then what it takes", () => {
     expect(composerStartWords(2, [], { status: "ready", next: next() }, [])).toBe("Starts from version 2. Nothing is changed from it yet.");

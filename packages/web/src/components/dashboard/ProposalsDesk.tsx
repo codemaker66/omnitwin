@@ -563,7 +563,9 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // someone comes back to the page (a layout changed in another tab, say; the
   // proposal is read again with it, so its facts agree), and after a save is
   // refused. A proposal sent meanwhile is read again, to say where it stands.
-  const nextFor = proposal !== null && openVersion !== null && openVersion > 0 && COMPOSABLE.includes(proposal.status) ? openId : null;
+  // The first version is checked too: it is held to the event its quote was
+  // written for.
+  const nextFor = proposal !== null && openVersion !== null && COMPOSABLE.includes(proposal.status) ? openId : null;
   const loadNext = useCallback((id: string): Promise<ProposalNextVersion> => getProposalNextVersion(id).catch((error: unknown) => {
     if (error instanceof ApiError && error.code === "NOT_EDITABLE") readAgain(id, true);
     throw error;

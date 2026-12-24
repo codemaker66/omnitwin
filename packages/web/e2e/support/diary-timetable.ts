@@ -6,6 +6,7 @@ import type {
   CalendarResponse,
 } from "@omnitwin/types";
 import type { Enquiry } from "../../src/api/enquiries.js";
+import { contrastBetween, luminanceOf } from "./readability.js";
 
 // ---------------------------------------------------------------------------
 // The Diary timetable's emulated world (T-619), shared by
@@ -314,17 +315,10 @@ export async function touch(cdp: CDPSession, type: "touchStart" | "touchMove" | 
  * transparent and its face carries the fill; an overview card is its own.
  */
 export async function fillContrast(darker: Locator, lighter: Locator): Promise<{ readonly ratio: number; readonly ordered: boolean }> {
-  const luminance = (card: Locator): Promise<number> => card.evaluate((element) => {
-    const face = element.querySelector(".diary-block-card") ?? element;
-    const parts = (/rgba?\(([^)]+)\)/u.exec(getComputedStyle(face).backgroundColor)?.[1] ?? "0 0 0").split(/[ ,/]+/u).filter(Boolean).map(Number);
-    const linear = (channel: number): number => {
-      const value = channel / 255;
-      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * linear(parts[0] ?? 0) + 0.7152 * linear(parts[1] ?? 0) + 0.0722 * linear(parts[2] ?? 0);
-  });
-  const [dark, light] = [await luminance(darker), await luminance(lighter)];
-  return { ratio: (Math.max(dark, light) + 0.05) / (Math.min(dark, light) + 0.05), ordered: dark < light };
+  const fill = (card: Locator): Promise<string> =>
+    card.evaluate((element) => getComputedStyle(element.querySelector(".diary-block-card") ?? element).backgroundColor);
+  const [dark, light] = [await fill(darker), await fill(lighter)];
+  return { ratio: contrastBetween(dark, light), ordered: luminanceOf(dark) < luminanceOf(light) };
 }
 
 // Moved to readability.ts, which the setup sheet's phone case shares.

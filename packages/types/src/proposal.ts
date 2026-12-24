@@ -532,8 +532,10 @@ export const ProposalNextLayoutChangeSchema = z.enum(PROPOSAL_NEXT_LAYOUT_CHANGE
 export type ProposalNextLayoutChange = z.infer<typeof ProposalNextLayoutChangeSchema>;
 
 export const ProposalNextVersionSchema = z.object({
-  /** The version compared against: the proposal's latest when checked. */
-  basedOn: z.number().int().positive(),
+  /** The version compared against: the proposal's latest when checked, or 0
+   *  before it has one, when there is nothing to compare with and the check
+   *  holds the first save to the event it was written for. */
+  basedOn: z.number().int().nonnegative(),
   layout: ProposalNextLayoutChangeSchema,
   facts: z.object({
     /** As `basedOn` froze them; null for a version from before facts were
