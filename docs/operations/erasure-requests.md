@@ -251,7 +251,9 @@ those minutes;
 a saved layout with their name in its own (`configurations.name`) that is tied to
 no enquiry, proposal or event, such as one started from an event's link that was never linked to the event (T-960), or a
 plan somebody named by hand; a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
-contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
+contact or note (the route takes out names and addresses, not numbers); an address of theirs typed straight after a
+word and a full stop ("Doors at six.morag@example.test"), which the route cannot tell from another person's; their name
+typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
 The supplier's name and the door stay as the venue's record of who was in the building (Blake, 12 November 2026), and

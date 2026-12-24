@@ -2834,6 +2834,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByLabel("Caption for setup-entrance.jpg").fill("Main doors still clear");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("loadout-action-error")).toContainText("button audit caption failure");
+    // Exact: the notice's own dismiss button names the caption that "is not saved".
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   });
 

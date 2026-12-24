@@ -452,19 +452,23 @@ function givenIn({ reason, winner, otherName, figure, basis }: ClosingForm): rea
 }
 
 /** Whether the deal's newest move is this very closing, its reason and who won
- *  as they stand in the form: then nothing given in it is missing from the
- *  record, whoever's press put it there (often this person's own, whose answer
- *  never came). */
-function isOnRecord(closing: ClosingForm, newest: StageMove | undefined): boolean {
-  if (newest === undefined || newest.toStage !== closing.to || (newest.note ?? "").trim() !== closing.reason.trim()) return false;
-  const read = closing.to === "lost" ? readLostTo(closing.winner, closing.otherName, closing.figure, closing.basis) : { value: null, problem: null };
-  if (read.problem !== null) return false;
+ *  as they were given: then nothing given in it is missing from the record,
+ *  whoever's press put it there (often this person's own, whose answer never
+ *  came). */
+export function closingStands(to: string, { reason, lostTo }: Pick<Closing, "reason" | "lostTo">, newest: StageMove | undefined): boolean {
+  if (newest === undefined || newest.toStage !== to || (newest.note ?? "").trim() !== reason.trim()) return false;
   const won = newest.lostTo ?? null;
-  if (read.value === null || won === null) return read.value === null && won === null;
-  return won.competitorId === read.value.competitorId
-    && (read.value.otherName === null || won.name === read.value.otherName)
-    && won.clientFigureMinor === read.value.clientFigureMinor
-    && won.clientFigureBasis === read.value.clientFigureBasis;
+  if (lostTo === null || won === null) return lostTo === null && won === null;
+  return won.competitorId === lostTo.competitorId
+    && (lostTo.otherName === null || won.name === lostTo.otherName)
+    && won.clientFigureMinor === lostTo.clientFigureMinor
+    && won.clientFigureBasis === lostTo.clientFigureBasis;
+}
+
+/** The same, of a closing as it stands in the form. */
+function isOnRecord(closing: ClosingForm, newest: StageMove | undefined): boolean {
+  const read = closing.to === "lost" ? readLostTo(closing.winner, closing.otherName, closing.figure, closing.basis) : { value: null, problem: null };
+  return read.problem === null && closingStands(closing.to, { reason: closing.reason, lostTo: read.value }, newest);
 }
 
 /** What stays open once the deal is found at another stage. A half-made
@@ -500,9 +504,11 @@ function afterMove(work: StepWork, outcome: SeenSave): StepWork {
     return { ...work, stage: outcome.standing.stage, closingOut: false, editor: editor === null ? null : besideTheirs(editor, outcome.standing) };
   }
   const unsaved = editor === null ? null : unsavedIn(editor);
+  // A draft made without its move leaves the deal its own step, and so the words written for it.
+  if (outcome.standing === undefined) return { ...work, editor: unsaved === null ? null : editor, closing: null, closingOut: false, putAway: null };
   return {
     ...work, editor: null, closing: null, closingOut: false,
-    putAway: unsaved === null || outcome.standing === undefined ? null : stepPutAwayWords(unsaved, outcome.standing),
+    putAway: unsaved === null ? null : stepPutAwayWords(unsaved, outcome.standing),
   };
 }
 
