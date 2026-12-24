@@ -122,14 +122,14 @@ jobs:
     # request (into the default branch, .github untouched, so that the rule
     # that runs is again the base's reviewed copy): whether every change lies
     # in the web app, or every change lies in the API
-    # (.github/scripts/package-scope.mjs). A record file beside the change is
-    # passed over: no job skipped below reads one. The two packages share only
-    # @omnitwin/types and do not import each other. What a job of one side
-    # does read in the other (each package's manifest, which pnpm reads in
-    # every job, and a few files that tests read across the line) is named in
-    # that script and takes neither path, and a tooling test searches both
-    # packages and the Dockerfile for any further line that could be such a
-    # read.
+    # (.github/scripts/package-scope.mjs). A task's own record beside the
+    # change is passed over: no job skipped below reads one. The two packages
+    # share only @omnitwin/types and do not import each other. What a job of
+    # one side does read in the other (each package's manifest, which pnpm
+    # reads in every job, and a few files that tests read across the line) is
+    # named in that script and takes neither path, and a tooling test searches
+    # both packages and the Dockerfile for any further line that could be such
+    # a read.
     #
     #   Web only: the API's jobs are skipped (the database gates, the API's
     #   Vitest shards, the check across them and the API image). They test the
