@@ -1,0 +1,107 @@
+{
+ "the-plans-are-locked-before-their-versions": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"users\", \"configurations\", \"configuration_sheet_snapshots\" IN SHARE ROW EXCLUSIVE MODE;"
+ },
+ "the-plans-are-locked-before-the-accounts": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"configuration_sheet_snapshots\", \"configurations\", \"users\" IN SHARE ROW EXCLUSIVE MODE;"
+ },
+ "the-switches-are-locked-last": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;"
+ },
+ "nothing-is-locked-first": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "the-tables-are-locked-lightly-and-then-more-strongly": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "IN SHARE MODE;"
+ },
+ "a-plan-does-not-take-its-sends": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "REFERENCES \"configurations\"(\"id\") ON DELETE CASCADE",
+  "to": "REFERENCES \"configurations\"(\"id\")"
+ },
+ "a-version-takes-its-send-with-it": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "REFERENCES \"configuration_sheet_snapshots\"(\"id\")",
+  "to": "REFERENCES \"configuration_sheet_snapshots\"(\"id\") ON DELETE CASCADE"
+ },
+ "a-sent-version-can-be-deleted": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"snapshot_id\" uuid NOT NULL REFERENCES \"configuration_sheet_snapshots\"(\"id\")",
+  "to": "\"snapshot_id\" uuid NOT NULL"
+ },
+ "an-account-s-row-can-go-under-its-sends": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"sent_by\" uuid REFERENCES \"users\"(\"id\")",
+  "to": "\"sent_by\" uuid REFERENCES \"users\"(\"id\") ON DELETE SET NULL"
+ },
+ "one-key-serves-one-plan-only": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "PRIMARY KEY (\"configuration_id\", \"send_key\")",
+  "to": "PRIMARY KEY (\"send_key\")"
+ },
+ "a-key-can-be-kept-twice": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "PRIMARY KEY (\"configuration_id\", \"send_key\")",
+  "to": "PRIMARY KEY (\"configuration_id\", \"send_key\", \"revision\")"
+ },
+ "the-database-makes-up-the-time": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"sent_at\" timestamp with time zone NOT NULL",
+  "to": "\"sent_at\" timestamp with time zone NOT NULL DEFAULT now()"
+ },
+ "sending-stands-open-after-the-migration": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"send_route\" text NOT NULL DEFAULT 'closed'",
+  "to": "\"send_route\" text NOT NULL DEFAULT 'open'"
+ },
+ "a-missing-row-reads-as-open": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "(word === \"open\" ? \"open\" : \"closed\")",
+  "to": "(word === \"closed\" ? \"closed\" : \"open\")"
+ },
+ "sending-goes-by-the-word-of-saving": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "sendRoute: openOrClosed(row?.sendRoute)",
+  "to": "sendRoute: openOrClosed(row?.saveRoute)"
+ },
+ "saving-goes-by-the-word-of-sending": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "saveRoute: openOrClosed(row?.saveRoute)",
+  "to": "saveRoute: openOrClosed(row?.sendRoute)"
+ },
+ "turning-sending-turns-nothing": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "        ...(change.sendRoute === undefined ? {} : { sendRoute: change.sendRoute }),\n",
+  "to": ""
+ },
+ "closing-saving-closes-sending": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute }),",
+  "to": "...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute, ...(change.saveRoute === \"closed\" ? { sendRoute: \"closed\" } : {}) }),"
+ },
+ "the-operator-is-shown-the-word-of-saving": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "  sendRoute: planSaveSwitches.sendRoute,\n  adoption: planSaveSwitches.adoption,\n  adoptionPlanIds",
+  "to": "  sendRoute: planSaveSwitches.saveRoute,\n  adoption: planSaveSwitches.adoption,\n  adoptionPlanIds"
+ },
+ "nobody-said-what-a-send-is-to-the-sweep": {
+  "file": "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts",
+  "from": "  \"plan_sends.configuration_id\": GOES,\n",
+  "to": ""
+ },
+ "a-send-keeps-an-abandoned-preview": {
+  "file": "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts",
+  "from": "  \"plan_sends.configuration_id\": GOES,",
+  "to": "  \"plan_sends.configuration_id\": KEEPS,"
+ }
+}

@@ -1,0 +1,242 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-changed-cases",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 1
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/plan-access.test.ts src/__tests__/plan-documents-migration.test.ts src/__tests__/plan-save-routes.test.ts src/__tests__/plan-send-verdict.test.ts src/__tests__/plan-sends-migration-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-switches-unreadable.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/__tests__/set-plan-switches.test.ts src/db/plan-schema.ts src/routes/configuration-reviews.ts src/routes/plan-save-routes.ts src/scripts/run-platform-postgres-tests.ts src/scripts/set-plan-switches.ts src/services/plan-access.ts src/services/plan-send-verdict.ts src/services/plan-switches.ts src/state-machines/config-review.ts"
+    },
+    {
+     "name": "api-changed-cases-without-a-database",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "a-database-from-nothing",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "plan-sends-migration-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-sends-migration-postgres 1 0 src/__tests__/plan-sends-migration-postgres.test.ts"
+    },
+    {
+     "name": "plan-state-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-state-postgres 1 0 src/__tests__/plan-state-postgres.test.ts"
+    },
+    {
+     "name": "plan-switches-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-switches-postgres 1 0 src/__tests__/plan-switches-postgres.test.ts"
+    },
+    {
+     "name": "the-nightly-deletion",
+     "tests": "sweep.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "review-suites",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh review-suites 1 0 src/__tests__/configuration-review-loop-postgres.test.ts src/__tests__/configuration-review-email-failure-postgres.test.ts"
+    },
+    {
+     "name": "the-version-before-over-this-database",
+     "dir": "packages/api",
+     "old": {
+      "kept": {
+       "packages/api/src/db/plan-schema.ts": "before-plan-schema.ts.txt",
+       "packages/api/src/services/plan-switches.ts": "before-plan-switches.ts.txt",
+       "packages/api/src/services/plan-access.ts": "before-plan-access.ts.txt",
+       "packages/api/src/scripts/set-plan-switches.ts": "before-set-plan-switches.ts.txt",
+       "packages/api/src/routes/plan-save-routes.ts": "before-plan-save-routes.ts.txt",
+       "packages/api/src/__tests__/plan-switches-postgres.test.ts": "before-plan-switches-postgres.test.ts.txt",
+       "packages/api/src/__tests__/plan-state-postgres.test.ts": "before-plan-state-postgres.test.ts.txt"
+      }
+     },
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-version-before-over-this-database 1 0 src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-save-postgres.test.ts src/__tests__/plan-new-postgres.test.ts"
+    },
+    {
+     "name": "the-switch-cases-on-the-version-before",
+     "dir": "packages/api",
+     "old": {
+      "kept": {
+       "packages/api/src/db/plan-schema.ts": "before-plan-schema.ts.txt",
+       "packages/api/src/services/plan-switches.ts": "before-plan-switches.ts.txt",
+       "packages/api/src/services/plan-access.ts": "before-plan-access.ts.txt",
+       "packages/api/src/scripts/set-plan-switches.ts": "before-set-plan-switches.ts.txt",
+       "packages/api/src/routes/plan-save-routes.ts": "before-plan-save-routes.ts.txt"
+      }
+     },
+     "expect": "fail",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh the-switch-cases-on-the-version-before 1 0 src/__tests__/plan-switches-postgres.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "sends-migration-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh sends-migration-under-load 10 3 src/__tests__/plan-sends-migration-postgres.test.ts"
+    },
+    {
+     "name": "switches-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh switches-under-load 10 3 src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-state-postgres.test.ts"
+    },
+    {
+     "name": "the-nightly-deletion-under-load",
+     "tests": "sweep.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "a-clean-database",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "the-plans-are-locked-before-their-versions",
+     "run": "bash .checks-lab/fault.sh the-plans-are-locked-before-their-versions same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-plans-are-locked-before-the-accounts",
+     "run": "bash .checks-lab/fault.sh the-plans-are-locked-before-the-accounts same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-switches-are-locked-last",
+     "run": "bash .checks-lab/fault.sh the-switches-are-locked-last same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nothing-is-locked-first",
+     "run": "bash .checks-lab/fault.sh nothing-is-locked-first same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-tables-are-locked-lightly-and-then-more-strongly",
+     "run": "bash .checks-lab/fault.sh the-tables-are-locked-lightly-and-then-more-strongly same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-does-not-take-its-sends",
+     "run": "bash .checks-lab/fault.sh a-plan-does-not-take-its-sends same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-version-takes-its-send-with-it",
+     "run": "bash .checks-lab/fault.sh a-version-takes-its-send-with-it same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-sent-version-can-be-deleted",
+     "run": "bash .checks-lab/fault.sh a-sent-version-can-be-deleted same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-account-s-row-can-go-under-its-sends",
+     "run": "bash .checks-lab/fault.sh an-account-s-row-can-go-under-its-sends same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "one-key-serves-one-plan-only",
+     "run": "bash .checks-lab/fault.sh one-key-serves-one-plan-only same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-key-can-be-kept-twice",
+     "run": "bash .checks-lab/fault.sh a-key-can-be-kept-twice same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-database-makes-up-the-time",
+     "run": "bash .checks-lab/fault.sh the-database-makes-up-the-time same src/__tests__/plan-sends-migration-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "sending-stands-open-after-the-migration",
+     "run": "bash .checks-lab/fault.sh sending-stands-open-after-the-migration fresh src/__tests__/plan-sends-migration-postgres.test.ts src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "a-clean-database-for-the-switch",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "a-missing-row-reads-as-open",
+     "run": "bash .checks-lab/fault.sh a-missing-row-reads-as-open fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "sending-goes-by-the-word-of-saving",
+     "run": "bash .checks-lab/fault.sh sending-goes-by-the-word-of-saving fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "saving-goes-by-the-word-of-sending",
+     "run": "bash .checks-lab/fault.sh saving-goes-by-the-word-of-sending fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "turning-sending-turns-nothing",
+     "run": "bash .checks-lab/fault.sh turning-sending-turns-nothing fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "closing-saving-closes-sending",
+     "run": "bash .checks-lab/fault.sh closing-saving-closes-sending fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-operator-is-shown-the-word-of-saving",
+     "run": "bash .checks-lab/fault.sh the-operator-is-shown-the-word-of-saving fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-said-what-a-send-is-to-the-sweep",
+     "run": "bash .checks-lab/fault.sh nobody-said-what-a-send-is-to-the-sweep same src/__tests__/preview-sweep-kept-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-send-keeps-an-abandoned-preview",
+     "run": "bash .checks-lab/fault.sh a-send-keeps-an-abandoned-preview same src/__tests__/preview-sweep-kept-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}

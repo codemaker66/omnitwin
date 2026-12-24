@@ -3,10 +3,10 @@ import type { DatabaseConnection } from "../db/client.js";
 import { runSwitchOperator, switchArguments } from "../scripts/set-plan-switches.js";
 
 // ---------------------------------------------------------------------------
-// The operator's command for the switches that open saving (T-926), without a
-// database: what it accepts, what it refuses, and that nothing connects before
-// the command line and the target are checked. What it reads and writes is
-// plan-switches-postgres.test.ts.
+// The operator's command for the switches that open saving and sending (T-926,
+// T-1052), without a database: what it accepts, what it refuses, and that
+// nothing connects before the command line and the target are checked. What it
+// reads and writes is plan-switches-postgres.test.ts.
 // ---------------------------------------------------------------------------
 
 const HOST = "db.example.test";
@@ -24,6 +24,15 @@ describe("the switches' command line", () => {
       .toEqual({ host: HOST, change: { saveRoute: "closed", adoption: "closed" }, by: "the release owner", apply: true });
   });
 
+  it("turns saving and sending by their own names, one without the other or both together", () => {
+    const change = (...turned: readonly string[]) => switchArguments(["--host", HOST, "--by", "the release owner", ...turned]).change;
+    // What is not named is not in the change at all, so that it stays as it stands.
+    expect(change("--send", "open")).toEqual({ sendRoute: "open" });
+    expect(Object.keys(change("--send", "closed"))).toEqual(["sendRoute"]);
+    expect(Object.keys(change("--save", "closed"))).toEqual(["saveRoute"]);
+    expect(change("--save", "closed", "--send", "open")).toEqual({ saveRoute: "closed", sendRoute: "open" });
+  });
+
   it("refuses everything else, and adoption above all", () => {
     const refused: readonly (readonly [readonly string[], RegExp])[] = [
       [[], /--host must name/u],
@@ -31,16 +40,20 @@ describe("the switches' command line", () => {
       [["--host"], /--host needs a value/u],
       [["--host", "--save", "open"], /--host needs a value/u],
       [["--host", HOST, "--save", "yes", "--by", "x"], /--save is open or closed/u],
+      [["--host", HOST, "--send", "yes", "--by", "x"], /--send is open or closed/u],
+      [["--host", HOST, "--send", "--by", "x"], /--send needs a value/u],
+      [["--host", HOST, "--send", "open"], /--by must say who/u],
+      [["--host", HOST, "--send", "open", "--send", "closed", "--by", "x"], /--send is given twice/u],
       [["--host", HOST, "--adoption", "open", "--by", "x"], /only be closed/u],
       [["--host", HOST, "--adoption", "named", "--by", "x"], /only be closed/u],
       [["--host", HOST, "--save", "open"], /--by must say who/u],
       [["--host", HOST, "--save", "open", "--by", "somebody@example.test"], /holds no address/u],
       [["--host", HOST, "--save", "open", "--by", "x".repeat(81)], /up to 80 characters/u],
-      [["--host", HOST, "--apply"], /Name what to change/u],
+      [["--host", HOST, "--apply"], /Name what to change: --save, --send or --adoption/u],
       [["--host", HOST, "--by", "the release owner"], /Name what to change/u],
       [["--host", HOST, "--save", "open", "--save", "closed", "--by", "x"], /--save is given twice/u],
       [["--host", HOST, "--force"], /Unknown option --force/u],
-      [["--host", HOST, "open"], /Every word belongs to an option/u],
+      [["--host", HOST, "open"], /Every word belongs to an option: --host, --save, --send, --adoption, --by, --apply/u],
     ];
     for (const [argv, words] of refused) expect(() => switchArguments(argv), argv.join(" ")).toThrow(words);
   });

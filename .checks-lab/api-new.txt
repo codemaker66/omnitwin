@@ -1,0 +1,8 @@
+src/__tests__/plan-access.test.ts
+src/__tests__/plan-documents-migration.test.ts
+src/__tests__/plan-save-routes.test.ts
+src/__tests__/plan-send-verdict.test.ts
+src/__tests__/plan-switches-unreadable.test.ts
+src/__tests__/set-plan-switches.test.ts
+src/__tests__/state-machines/config-review.test.ts
+src/__tests__/role-vocabulary-routes.test.ts
