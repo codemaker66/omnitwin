@@ -26,6 +26,13 @@
      takes the ochre. */
   --fr-ochre-ink: #ad6c3c;
   --fr-rule: #d5cbb6;
+  /* A line that can be pressed or written on: a pill's edge, a field's rule.
+     3.4:1 on --fr-paper (WCAG 1.4.11), where the rule that only divides is 1.3:1. */
+  --fr-edge: #82775f;
+  /* The letter's sheet, its outside once folded, and how it lies on the page. */
+  --fr-sheet: #fcf9f2;
+  --fr-sheet-back: #f3ede0;
+  --fr-sheet-shadow: 0 1px 2px rgba(30, 22, 12, 0.16), 0 10px 22px -8px rgba(30, 22, 12, 0.22), 0 34px 60px -24px rgba(30, 22, 12, 0.42);
   --fr-arc: #c6b795;
   /* The composer's problem words and an invalid field's underline: 5.9:1 on
      --fr-paper, 5.4:1 on --fr-paper-2. Dark paper takes the ochre instead
@@ -71,6 +78,10 @@
     --fr-ochre: #c98a5b;
     --fr-ochre-ink: var(--fr-ochre);
     --fr-rule: #3a332a;
+    --fr-edge: #8b7e69;
+    --fr-sheet: #262019;
+    --fr-sheet-back: #342d23;
+    --fr-sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 30px 60px -20px rgba(0, 0, 0, 0.7);
     /* The nearest existing token to the light theme's rust that reads on dark
        paper: 6.2:1 on --fr-paper, 5.7:1 on --fr-paper-2. */
     --fr-alert: var(--fr-ochre);
@@ -91,6 +102,10 @@
   --fr-ochre: #c98a5b;
   --fr-ochre-ink: var(--fr-ochre);
   --fr-rule: #3a332a;
+  --fr-edge: #8b7e69;
+  --fr-sheet: #262019;
+  --fr-sheet-back: #342d23;
+  --fr-sheet-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 30px 60px -20px rgba(0, 0, 0, 0.7);
   --fr-alert: var(--fr-ochre);
   --fr-arc: rgba(201, 138, 91, 0.55);
   --fr-toplight: rgba(255, 250, 238, 0.06);
@@ -449,14 +464,35 @@
   margin: 0 auto;
   padding: clamp(64px, 10vh, 120px) clamp(16px, 4vw, 44px) 0;
 }
-/* The composer sits at the foot of the page, and its display italic is the front
-   door's only use of that face. Laid out only as it nears the screen, a first visit
-   no longer fetches the italic while the hero photograph loads (T-685). Nothing in
-   it is drawn outside its box, which the containment would clip; the size holds its
-   place in the page until it has been laid out once. */
+/* The composer sits at the foot of the page. Laid out only as it nears the screen,
+   a first visit fetches neither its faces nor its photographs while the hero
+   photograph loads (T-685). The containment clips what is drawn outside it; the
+   size holds its place in the page until it has been laid out once. */
 .fr-enquiry {
   content-visibility: auto;
-  contain-intrinsic-size: auto 1100px;
+  contain-intrinsic-size: auto 2090px;
+}
+@media (min-width: 1200px) {
+  .fr-enquiry { contain-intrinsic-size: auto 950px; }
+}
+/* The enquiry runs to the screen's edges, where its room does; its words keep
+   to the page's column by the gutter. */
+.fr-enquiry {
+  --fr-enq-gutter: clamp(16px, 4vw, 44px);
+  --fr-enq-overlap: 56px;
+  max-width: none;
+  padding-inline: var(--fr-enq-gutter);
+  /* Room for the sheet's shadow, which the containment would cut. */
+  padding-bottom: 64px;
+  /* The letter that leaves goes out over the edge; nobody may scroll after it,
+     in a browser without that containment either. */
+  overflow: hidden;
+  overflow: clip;
+}
+/* A jump to the form stops where the letter's first line shows under the sticky
+   header, which is 137 px tall. Up to 760 px that header leaves with the page. */
+@media (min-width: 761px) {
+  .fr-header ~ main .fr-enquiry { scroll-margin-top: 120px; }
 }
 /* Adam's ellipse as a drawn divider — one quiet arc, not a decoration set. */
 .fr-arch {
@@ -829,227 +865,6 @@
   }
 }
 
-/* ————————————————— the enquiry composer ————————————————— */
-
-.fr-enq {
-  display: grid;
-  gap: clamp(24px, 4vh, 40px);
-  max-width: 760px;
-}
-.fr-enq-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 20px 28px;
-}
-.fr-enq-types {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.fr-enq-types legend,
-.fr-enq-field span {
-  display: block;
-  margin-bottom: 8px;
-  font-family: var(--fr-ui);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--fr-ink-2);
-}
-.fr-enq-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.fr-enq-pills button {
-  font-family: var(--fr-ui);
-  font-size: 13.5px;
-  color: var(--fr-ink);
-  background: transparent;
-  border: 1px solid var(--fr-rule);
-  border-radius: 999px;
-  padding: 9px 18px;
-  /* The padding alone made 42 px; the occasion pills are a thumb's first
-     touch on the composer, so they take the full 44 px target. */
-  min-height: 44px;
-  cursor: pointer;
-  transition:
-    color 180ms var(--fr-ease),
-    background-color 180ms var(--fr-ease),
-    border-color 180ms var(--fr-ease),
-    transform 140ms var(--fr-ease);
-}
-.fr-enq-pills button:active {
-  transform: scale(0.96);
-}
-@media (hover: hover) and (pointer: fine) {
-  .fr-enq-pills button:hover {
-    border-color: var(--fr-green);
-  }
-}
-.fr-enq-pills button[aria-pressed="true"] {
-  color: var(--fr-paper);
-  background: var(--fr-green);
-  border-color: var(--fr-green);
-}
-.fr-enq-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px 28px;
-}
-/* Fields write on the paper itself: underline, not box. Focus thickens
-   the line green — clearly visible, no outline ring needed. */
-.fr-enq-field input {
-  font-family: var(--fr-body);
-  font-size: 17px;
-  color: var(--fr-ink);
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--fr-rule);
-  border-radius: 0;
-  padding: 8px 2px;
-  transition: border-color 180ms var(--fr-ease);
-}
-.fr-enq-field input:hover {
-  border-color: var(--fr-ink-2);
-}
-/* The public enquiry form is the one place a keyboard visitor must never lose
-   themselves, so its fields take the app's shared focus ring rather than a
-   private 2px underline that read as a hover state (Lane 1 review, T-615). */
-.fr-enq-field input:focus-visible {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-  border-bottom-color: var(--fr-green);
-}
-/* The ring itself is the app's own, global.css; it reaches the calendar button too. */
-.fr-enq-field input[type="date"]:focus-within { border-bottom-color: var(--fr-green); }
-.fr-enq-field input[type="number"] {
-  width: 110px;
-  font-variant-numeric: tabular-nums;
-}
-.fr-enq-field input[type="date"] {
-  width: 200px;
-}
-/* The answer: an editorial aside, not a widget. Height is reserved so the
-   sentence changing never shoves the page around. */
-.fr-enq-answer {
-  min-height: 5.2em;
-  padding-left: 20px;
-  border-left: 2px solid var(--fr-ochre);
-}
-/* The page's reply is spoken, not printed: display italic, like a line
-   of correspondence. */
-.fr-enq-fit {
-  margin: 0 0 0.5em;
-  font-family: var(--fr-display);
-  font-style: italic;
-  font-weight: 460;
-  font-variation-settings: "opsz" 44, "SOFT" 50;
-  font-size: clamp(20px, 2.4vw, 25px);
-  letter-spacing: -0.005em;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-.fr-enq-also {
-  margin: 0 0 0.4em;
-  font-size: 15px;
-  color: var(--fr-ink-2);
-  font-variant-numeric: tabular-nums;
-}
-/* The letter it writes, presented as one: paper sheet, a letterhead rule,
-   the arms ghosted low-right like a blind emboss. */
-.fr-enq-compose {
-  position: relative;
-  overflow: hidden;
-  padding: clamp(22px, 3.4vw, 34px);
-  background: var(--fr-paper);
-  border: 1px solid var(--fr-rule);
-  border-radius: 3px clamp(22px, 4vw, 44px) 3px 3px / 3px clamp(18px, 3vw, 32px) 3px 3px;
-  box-shadow: inset 0 1px 0 var(--fr-toplight);
-}
-.fr-enq-compose::after {
-  content: "";
-  position: absolute;
-  right: 18px;
-  bottom: 12px;
-  width: 84px;
-  height: 105px;
-  background: url("/images/brand/coat-of-arms-240.webp") center / contain no-repeat;
-  opacity: 0.07;
-  pointer-events: none;
-}
-.fr-enq-subject {
-  margin: 0 0 0.9em;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--fr-rule);
-  font-family: var(--fr-ui);
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.fr-enq-body {
-  position: relative;
-  margin: 0 0 1.2em;
-  font-family: var(--fr-body);
-  font-size: 16px;
-  line-height: 1.7;
-  color: var(--fr-ink-2);
-  white-space: pre-wrap;
-}
-.fr-enq-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-}
-.fr-enq-copy {
-  font-family: var(--fr-ui);
-  font-size: 14px;
-  color: var(--fr-ink);
-  background: transparent;
-  border: 1px solid var(--fr-rule);
-  border-radius: 999px;
-  padding: 11px 22px;
-  /* 47 px from the padding and the line; the minimum holds the 44 px target
-     if either changes, as on the filled Send beside it. */
-  min-height: 44px;
-  cursor: pointer;
-  min-width: 150px;
-  transition:
-    border-color 180ms var(--fr-ease),
-    transform 140ms var(--fr-ease);
-}
-.fr-enq-copy:active {
-  transform: scale(0.97);
-}
-@media (hover: hover) and (pointer: fine) {
-  .fr-enq-copy:hover {
-    border-color: var(--fr-green);
-  }
-}
-.fr-enq-call {
-  font-size: 15px;
-  color: var(--fr-ink-2);
-}
-.fr-enq-call a {
-  color: var(--fr-ink);
-  text-decoration: underline;
-  text-decoration-color: var(--fr-rule);
-  text-underline-offset: 4px;
-  /* This is the phone-call CTA on the primary enquiry path, and it inherits
-     15px from .fr-enq-call — so it rendered 107x15 CSS px, under any sane
-     touch minimum. WCAG 2.5.8's inline-in-a-sentence exception arguably
-     excuses it, but "arguably excused" is not the bar for the one control a
-     nervous client taps to phone a venue: it takes a full 44px thumb target
-     (the production route pass refuses under 28). inline-flex so the
-     min-height is honoured on an inline element without disturbing the
-     surrounding sentence. */
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-
 /* ————————————————— walk the room ————————————————— */
 
 .fr-walk-stage {
@@ -1411,14 +1226,166 @@
 }
 
 
-/* ——— enquiry: contact fields, send state, privacy note (2026-08-15) ———
-   The composer used to hand its finished email to the visitor's mail client
-   and stop there, so nothing was ever recorded. It now posts the enquiry —
-   and keeps the mailto and the phone number visible throughout, because a
-   failed POST must still leave a working way to reach the hall. */
-.fr-enq-contact {
-  padding-top: 4px;
+/* ————————————————— the enquiry: the room answers ————————————————— */
+
+/* Three things on one page: what the visitor says, the room that answers, and
+   the letter lying across the edge between them. The room is the hall's own
+   photograph (enquiry-photos.ts); the letter is a sheet of plain paper, and
+   everything that goes to the hall is on it: the words, the signature, Send. */
+.fr-enq {
+  --fr-room-ink: #f7f0e3;
+  --fr-room-ink-2: #e6dcca;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
+.fr-enq-controls {
+  display: grid;
+  gap: 32px;
+}
+.fr-enq-types {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fr-enq-types legend,
+.fr-enq-field span {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--fr-ui);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fr-ink-2);
+}
+.fr-enq-types legend {
+  margin-bottom: 12px;
+  padding: 0;
+}
+.fr-enq-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Two and two, at every width. */
+.fr-enq .fr-enq-pills {
+  gap: 8px;
+  max-width: 300px;
+}
+.fr-enq-pills button {
+  font-family: var(--fr-ui);
+  font-size: 13.5px;
+  color: var(--fr-ink);
+  background: transparent;
+  border: 1px solid var(--fr-edge);
+  border-radius: 999px;
+  padding: 9px 18px;
+  /* The occasion pills are a thumb's first touch on the composer, so they take
+     the full 44 px target whatever the type does. */
+  min-height: 44px;
+  cursor: pointer;
+  transition:
+    color 180ms var(--fr-ease),
+    background-color 180ms var(--fr-ease),
+    border-color 180ms var(--fr-ease),
+    transform 140ms var(--fr-ease);
+}
+.fr-enq .fr-enq-pills button {
+  padding: 10px 20px;
+  font-size: 15px;
+}
+.fr-enq-pills button:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fr-enq-pills button:hover {
+    border-color: var(--fr-green);
+  }
+}
+.fr-enq-pills button[aria-pressed="true"] {
+  color: var(--fr-paper);
+  background: var(--fr-green);
+  border-color: var(--fr-green);
+}
+.fr-enq-fields {
+  display: grid;
+  gap: 28px;
+}
+.fr-enq-field {
+  display: block;
+  min-width: 0;
+}
+/* Fields write on the paper itself: underline, not box. The number and the
+   date are what the evening is, so they are set as large as it is. */
+.fr-enq-field input {
+  box-sizing: border-box;
+  width: 100%;
+  font-family: var(--fr-display);
+  font-weight: 440;
+  font-variation-settings: "opsz" 72;
+  font-size: clamp(30px, 2.7vw, 38px);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--fr-ink);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--fr-edge);
+  border-radius: 0;
+  padding: 2px 0 10px;
+  transition: border-color 180ms var(--fr-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fr-enq-field input:hover {
+    border-color: var(--fr-ink-2);
+  }
+}
+/* The public enquiry form is the one place a keyboard visitor must never lose
+   themselves, so its fields take the app's shared focus ring rather than a
+   private 2px underline that read as a hover state (Lane 1 review, T-615). */
+.fr-enq-field input:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: 6px;
+  border-bottom-color: var(--fr-green);
+}
+/* The ring itself is the app's own, global.css; it reaches the calendar button too. */
+.fr-enq-field input[type="date"]:focus-within { border-bottom-color: var(--fr-green); }
+.fr-enq-field input[type="number"] {
+  font-variant-numeric: lining-nums tabular-nums;
+  appearance: textfield;
+}
+.fr-enq-field input[type="number"]::-webkit-inner-spin-button,
+.fr-enq-field input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.fr-enq-field input[type="date"] {
+  min-height: 57px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+/* Until a date is given the control shows how one is written. That is not an
+   answer, so it is not set as one; the date is, when it comes. */
+.fr-enq-field input[type="date"][data-given="false"] {
+  font-family: var(--fr-body);
+  font-weight: 400;
+  font-variation-settings: normal;
+  font-size: 19px;
+  letter-spacing: 0;
+  color: var(--fr-ink-2);
+}
+.fr-enq-field input::-webkit-datetime-edit { padding: 0; }
+.fr-enq-field input::-webkit-calendar-picker-indicator {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin: 0 -11px 0 0;
+  padding: 11px;
+  background-size: 22px 22px;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.72;
+  cursor: pointer;
+}
+.fr-enq-types legend em,
 .fr-enq-field span em {
   font-style: normal;
   text-transform: none;
@@ -1427,69 +1394,356 @@
      word under the 7:1 the rest of the label holds. */
   color: var(--fr-ink-2);
 }
-.fr-enq-field input[type="email"],
-.fr-enq-field input[type="text"],
-.fr-enq-field input[type="tel"] {
-  width: 220px;
-  max-width: 100%;
-}
 .fr-enq-problem {
   display: block;
-  margin-top: 6px;
+  margin-top: 8px;
   font-family: var(--fr-ui);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.45;
   color: var(--fr-alert);
 }
-/* Beside a field a message runs on under the row in one line. Its margin
-   gives back the width it takes, so the fields after it stay where they are.
-   Two at once stand on two lines. On a phone each field has the whole column,
-   and its message wraps. */
-@media (min-width: 641px) {
-  .fr-enq-field > .fr-enq-problem {
-    width: max-content;
-    margin-inline-end: -100vw;
-  }
-  .fr-enq-field:has(> .fr-enq-problem) + .fr-enq-field > .fr-enq-problem {
-    margin-top: calc(6px + 1lh);
-  }
+/* Heavier as well as red: the ring of a field in hand is near that colour. */
+.fr-enq-field input[aria-invalid="true"] {
+  border-bottom-width: 2px;
+  border-bottom-color: var(--fr-alert);
+  padding-bottom: 9px;
+}
+.fr-enq-controls .fr-enq-problem { margin-top: 12px; }
+/* Kept on one line: a number and what it counts, a day and its month. */
+.fr-enq-tied { white-space: nowrap; }
+
+/* ——— the room ——— */
+.fr-enq-room {
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: 580px;
+  overflow: hidden;
+  /* The page's dark element is the photographed hall; until its photograph
+     comes, this is the hall with its lights out. */
+  background: #14100c;
+}
+.fr-enq-photo {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+/* Another room comes through the dark: the one before it goes out, and then its
+   own lights come up. */
+.fr-enq-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 280ms cubic-bezier(0.4, 0, 1, 1);
+}
+.fr-enq-layer[data-up="true"] {
+  opacity: 1;
+  transition: opacity 320ms linear 220ms;
+}
+/* The same view with other light: one is laid over the other. */
+.fr-enq-layer[data-relit="true"] {
+  transition: opacity 760ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.fr-enq-layer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--fr-photo-narrow);
+}
+/* The lights come up: each room arrives in dusk and brightens after it. */
+.fr-enq-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #0d0a07;
+  opacity: 0.85;
+  transition: opacity 280ms linear;
+}
+.fr-enq-layer[data-up="true"]::after {
+  opacity: 0;
+  transition: opacity 1100ms cubic-bezier(0.3, 0, 0.2, 1) 220ms;
+}
+/* The words carry their own shade with them, so they read over the brightest
+   photograph however many lines there are: over pure white, which no part of a
+   photograph's foot is, the answer still holds 7:1 and the room's name 4.5:1.
+   It is the brown of the rooms' own wood, which stays warm over a pale one. */
+.fr-enq-words {
+  position: relative;
+  padding: 150px var(--fr-enq-gutter) calc(var(--fr-enq-overlap) + 26px);
+  background: linear-gradient(
+    to top,
+    rgba(30, 18, 9, 0.8) 0,
+    rgba(30, 18, 9, 0.76) calc(100% - 210px),
+    rgba(30, 18, 9, 0.62) calc(100% - 150px),
+    rgba(30, 18, 9, 0.42) calc(100% - 110px),
+    rgba(30, 18, 9, 0.22) calc(100% - 70px),
+    rgba(30, 18, 9, 0.08) calc(100% - 35px),
+    rgba(30, 18, 9, 0) 100%
+  );
+}
+.fr-enq-room-name {
+  margin: 0 0 10px;
+  font-family: var(--fr-display);
+  font-weight: 440;
+  font-variation-settings: "opsz" 96;
+  font-size: clamp(34px, 3.1vw, 46px);
+  line-height: 1.06;
+  letter-spacing: -0.012em;
+  color: var(--fr-room-ink);
+  text-wrap: balance;
+}
+/* The answer. Room for its usual lines is kept, so the name over it does not
+   move each time a sentence changes. */
+.fr-enq-answer {
+  min-height: 6.4em;
+}
+.fr-enq-fit {
+  margin: 0 0 0.6em;
+  font-family: var(--fr-body);
+  font-size: 19px;
+  line-height: 1.42;
+  font-variant-numeric: lining-nums;
+  color: var(--fr-room-ink);
+  text-wrap: pretty;
+}
+.fr-enq-also {
+  margin: 0 0 0.45em;
+  font-size: 15.5px;
+  line-height: 1.45;
+  font-variant-numeric: lining-nums;
+  color: var(--fr-room-ink-2);
+  text-wrap: pretty;
+}
+.fr-enq-answer > :last-child {
+  margin-bottom: 0;
+}
+
+/* ——— the letter ——— */
+.fr-enq-compose {
+  --fr-letter-leaves-x: 128%;
+  --fr-letter-leaves-y: -16%;
+  --fr-sheet-top: clamp(26px, 6.4vw, 44px);
+  --fr-sheet-side: clamp(22px, 5.8vw, 44px);
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  margin-top: calc(-1 * var(--fr-enq-overlap));
+  padding: var(--fr-sheet-top) var(--fr-sheet-side) clamp(22px, 5vw, 34px);
+  background: var(--fr-sheet);
+  border-radius: 2px;
+  box-shadow: var(--fr-sheet-shadow);
+  transition: transform 420ms var(--fr-ease);
+}
+/* It waits in the hall's dusk, and the first answer raises the light on both. */
+.fr-enq-compose::before,
+.fr-enq-compose::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+.fr-enq-compose::before {
+  background: #14100c;
+  transition: opacity 900ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+.fr-enq-compose[data-waiting="true"]::before { opacity: 0.07; }
+/* Picked up while it is on its way, and set down again if it did not go. */
+.fr-enq-compose::after {
+  box-shadow: 0 44px 80px -28px rgba(20, 13, 6, 0.5);
+  transition: opacity 420ms var(--fr-ease);
+}
+.fr-enq-compose[data-send="sending"] { transform: translateY(-5px); }
+.fr-enq-compose[data-send="sending"]::after { opacity: 1; }
+/* Whom it is to, over the letter where the sheet has the room (below). */
+.fr-enq-head {
+  display: none;
+  margin-bottom: 18px;
+  font-family: var(--fr-body);
+  font-size: 14.5px;
+  line-height: 1.45;
+  font-variant-numeric: lining-nums;
+  color: var(--fr-ink-2);
+}
+.fr-enq-head > span { display: block; }
+.fr-enq-subject {
+  display: block;
+  margin: 0 0 0.85em;
+  font-family: var(--fr-display);
+  font-weight: 460;
+  font-variation-settings: "opsz" 48;
+  font-size: clamp(23px, 1.8vw, 27px);
+  line-height: 1.22;
+  letter-spacing: -0.008em;
+  font-variant-numeric: lining-nums;
+  color: var(--fr-ink);
+  text-wrap: balance;
+}
+/* The letter's paragraphs stand half a line apart: the empty line between them
+   is only as tall as the box's own, and the words carry theirs. */
+.fr-enq-body {
+  display: block;
+  margin: 0;
+  font-family: var(--fr-body);
+  font-size: 17px;
+  line-height: 0.85;
+  font-variant-numeric: lining-nums;
+  color: var(--fr-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fr-enq-para { line-height: 1.55; }
+/* Ink taking to the paper, on the words that changed and no others. */
+.fr-enq-ink {
+  animation: fr-enq-ink 520ms var(--fr-ease);
+}
+@keyframes fr-enq-ink {
+  from { opacity: 0; }
+}
+/* Signed on the sheet, under "Thank you,": the name as a name is signed. */
+.fr-enq-contact {
+  gap: 10px;
+  margin: 24px 0 26px;
+}
+.fr-enq-contact .fr-enq-field { position: relative; }
+/* The focus ring stands clear of the label over it. */
+.fr-enq-contact .fr-enq-field span {
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  line-height: 20px;
+}
+.fr-enq-contact .fr-enq-field input {
+  height: 44px;
+  font-family: var(--fr-body);
+  font-weight: 400;
+  font-variation-settings: normal;
+  font-size: 19px;
+  letter-spacing: 0;
+  padding: 6px 0 7px;
+}
+.fr-enq-contact .fr-enq-field input[autocomplete="name"],
+.fr-going-signed:first-child,
+.fr-enq-signed[data-named="true"] > :first-child {
+  font-family: var(--fr-display);
+  font-weight: 440;
+  font-variation-settings: "opsz" 48;
+  font-size: 24px;
+}
+.fr-enq-contact .fr-enq-field input[aria-invalid="true"] { padding-bottom: 6px; }
+.fr-enq-contact .fr-enq-field input:focus-visible { outline-offset: 3px; }
+/* On the label's own line, so that nothing moves when it comes: it comes as the
+   field is left, which is as Send is pressed, and a Send that moved from under
+   the finger was never pressed. */
+.fr-enq-contact .fr-enq-problem {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+/* The visitor's copy, once it is sent: the letter as it was signed. */
+.fr-enq-signed {
+  margin: 14px 0 24px;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--fr-ink);
+  overflow-wrap: anywhere;
+}
+.fr-enq-signed p { margin: 0; }
+.fr-enq-signed[data-named="true"] > :first-child {
+  line-height: 1.3;
+  margin-bottom: 6px;
 }
 .fr-enq-problem-send {
-  margin: 0 0 14px;
+  margin: 0 0 10px;
   max-width: 52ch;
+  font-size: 16px;
 }
-.fr-enq-field input[aria-invalid="true"] {
-  border-bottom-color: var(--fr-alert);
+.fr-enq-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
 }
-.fr-enq-sent {
-  display: grid;
-  gap: 8px;
-  padding: 20px 22px;
-  border-left: 2px solid var(--fr-green);
-  background: var(--fr-sunk, rgba(0, 0, 0, 0.03));
+.fr-enq-actions .fr-cta {
+  min-height: 50px;
+  min-width: 160px;
+  font-size: 15.5px;
 }
-.fr-enq-sent-title {
-  margin: 0;
-  font-family: var(--fr-display, var(--fr-body));
-  font-size: 19px;
+/* The quiet way out, beside the one that is meant. */
+.fr-enq-copy {
+  min-height: 44px;
+  padding: 0;
+  font-family: var(--fr-ui);
+  font-size: 14px;
   color: var(--fr-ink);
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--fr-edge);
+  text-underline-offset: 4px;
+  cursor: pointer;
+  transition: text-decoration-color 180ms var(--fr-ease);
 }
-.fr-enq-sent-line {
-  margin: 0;
-  font-size: 15px;
+@media (hover: hover) and (pointer: fine) {
+  .fr-enq-copy:hover { text-decoration-color: var(--fr-green); }
+}
+.fr-enq-call {
+  font-size: 16px;
   color: var(--fr-ink-2);
-  max-width: 52ch;
+}
+.fr-enq-call a {
+  color: var(--fr-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--fr-edge);
+  text-underline-offset: 4px;
+  /* This is the phone-call CTA on the primary enquiry path, and it inherits
+     its size from .fr-enq-call — so it rendered 107x15 CSS px, under any sane
+     touch minimum. WCAG 2.5.8's inline-in-a-sentence exception arguably
+     excuses it, but "arguably excused" is not the bar for the one control a
+     nervous client taps to phone a venue: it takes a full 44px thumb target
+     (the production route pass refuses under 28). inline-flex so the
+     min-height is honoured on an inline element without disturbing the
+     surrounding sentence. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+/* When it did not go, the hall's number is the way on, and Send stands back. */
+.fr-enq-compose[data-send="error"] .fr-enq-call {
+  flex-basis: 100%;
+  margin-bottom: 6px;
+  font-size: 24px;
+  font-variant-numeric: lining-nums;
+}
+.fr-enq-compose[data-send="error"] .fr-cta {
+  color: var(--fr-ink);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--fr-edge);
+}
+@media (hover: hover) and (pointer: fine) {
+  .fr-enq-compose[data-send="error"] .fr-cta:hover:not([aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--fr-sheet) 94%, var(--fr-ink) 6%);
+  }
 }
 .fr-enq-privacy {
-  margin: 14px 0 0;
+  margin: 10px 0 0;
   font-family: var(--fr-ui);
   font-size: 13px;
+  line-height: 1.55;
   color: var(--fr-ink-2);
   max-width: 60ch;
 }
 .fr-enq-privacy a {
   color: var(--fr-ink);
   text-decoration: underline;
-  text-decoration-color: var(--fr-rule);
+  text-decoration-color: var(--fr-edge);
   text-underline-offset: 3px;
   /* The 13px sentence left this link a 17px-tall target. Vertical padding on
      an inline link widens what a finger or pointer can hit without moving the
@@ -1497,31 +1751,280 @@
      44px target (goals/01) rather than the route pass's 28px floor. */
   padding-block: 14px;
 }
-
-/* On a phone every field takes the column's full width. At 375 px the fixed
-   110/200/220 px widths left the fields a ragged 60% of the sheet, which read
-   as unfinished and made the address the hardest thing on the page to type. */
-@media (max-width: 640px) {
-  .fr-enq-fields {
-    flex-direction: column;
-    width: 100%;
-  }
-  .fr-enq-field {
-    display: block;
-    width: 100%;
-  }
-  .fr-enq-field input,
-  .fr-enq-field input[type="number"],
-  .fr-enq-field input[type="date"],
-  .fr-enq-field input[type="email"],
-  .fr-enq-field input[type="text"],
-  .fr-enq-field input[type="tel"] {
-    width: 100%;
-    max-width: none;
-    box-sizing: border-box;
-  }
+/* It was taken: what is not the letter goes from the sheet, before it is folded. */
+.fr-enq-compose[data-send="taken"] :is(.fr-enq-field > span, .fr-enq-problem, .fr-enq-actions, .fr-enq-privacy) {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.fr-enq-compose[data-send="taken"] .fr-enq-field input { border-bottom-color: transparent; }
+/* The end of it, at the sheet's foot: the same words as before, given the room
+   they earn. While the letter goes they wait for it to be picked up
+   (LEAVES_AT_MS); a screen reader has them at once. */
+.fr-enq-sent {
+  display: grid;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.fr-enq-compose[data-going="true"] .fr-enq-sent {
+  animation: fr-enq-ink 620ms var(--fr-ease) 1350ms both;
+}
+.fr-enq-sent-title {
+  margin: 0;
+  font-family: var(--fr-display);
+  font-weight: 440;
+  font-variation-settings: "opsz" 96;
+  font-size: clamp(32px, 2.7vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.012em;
+  color: var(--fr-ink);
+}
+.fr-enq-sent-line {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--fr-ink-2);
+  max-width: 52ch;
 }
 
+/* ——— the letter goes (LetterGoing.tsx) ———
+   A copy of the sheet in three, folded as a letter is. */
+.fr-going {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  perspective: 2600px;
+  perspective-origin: 50% 50%;
+  pointer-events: none;
+  user-select: none;
+}
+.fr-going-third {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(100% / 3);
+  transform-style: preserve-3d;
+}
+.fr-going-third[data-part="upper"] { top: 0; transform-origin: 50% 100%; }
+.fr-going-third[data-part="middle"] { top: calc(100% / 3); }
+.fr-going-third[data-part="lower"] { top: calc(200% / 3); transform-origin: 50% 0; }
+.fr-going-face,
+.fr-going-back {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backface-visibility: hidden;
+  background: var(--fr-sheet);
+}
+.fr-going-back {
+  display: grid;
+  place-items: center;
+  transform: rotateX(180deg);
+  background: var(--fr-sheet-back);
+}
+.fr-going-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 300%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: var(--fr-sheet-top) var(--fr-sheet-side);
+}
+.fr-going-signature {
+  position: absolute;
+  left: var(--fr-sheet-side);
+  right: var(--fr-sheet-side);
+}
+/* As tall as a field with its label, so that each stands where it was typed. */
+.fr-going-signed {
+  display: block;
+  box-sizing: border-box;
+  height: 69px;
+  margin-bottom: 10px;
+  padding-top: 31px;
+  font-size: 19px;
+  line-height: 30px;
+  color: var(--fr-ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.fr-going-lift,
+.fr-going-shade {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.fr-going-lift { box-shadow: var(--fr-sheet-shadow); }
+.fr-going-shade { background: #57452b; }
+.fr-going-address {
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  font-size: 16px;
+  color: var(--fr-ink-2);
+}
+.fr-going-address > :first-child {
+  font-family: var(--fr-display);
+  font-weight: 460;
+  font-size: 24px;
+  color: var(--fr-ink);
+}
+
+/* On a phone Send takes the column's full width. */
+@media (max-width: 640px) {
+  .fr-enq-actions .fr-cta { width: 100%; }
+  .fr-enq-call { white-space: nowrap; }
+  .fr-enq-compose:not([data-send="error"]) .fr-enq-copy { margin-left: auto; }
+}
+@media (max-width: 359.98px) {
+  .fr-enq-contact .fr-enq-problem { font-size: 12px; }
+  .fr-enq-compose:not([data-send="error"]) .fr-enq-copy { margin-left: 0; }
+}
+
+/* On a phone and a small tablet the room runs from edge to edge and the letter
+   rises over its foot. The questions draw together, so that the room is in sight
+   while they are answered, and its photograph ends where the words begin: what a
+   room is laid with stands low in it, and the words' shade would cover that. */
+@media (max-width: 759.98px) {
+  .fr-enquiry { padding-top: 48px; }
+  .fr-enquiry > .fr-arch { display: none; }
+  .fr-enquiry > h2 { font-size: clamp(36px, 9.8vw, 44px); line-height: 1.06; }
+  .fr-enq-controls { gap: 26px; margin-bottom: 30px; }
+  .fr-enq-room { margin-inline: calc(-1 * var(--fr-enq-gutter)); }
+  .fr-enq-photo { bottom: 160px; }
+  .fr-enq-words {
+    padding-top: 90px;
+    background: linear-gradient(
+      to top,
+      #1c1109 0,
+      #1c1109 160px,
+      rgba(28, 17, 9, 0.8) 210px,
+      rgba(28, 17, 9, 0.7) calc(100% - 90px),
+      rgba(28, 17, 9, 0.34) calc(100% - 48px),
+      rgba(28, 17, 9, 0) 100%
+    );
+  }
+  .fr-enq-room-name { font-size: 32px; }
+  .fr-enq-answer { min-height: 8.6em; }
+}
+@media (min-width: 375px) and (max-width: 759.98px) {
+  .fr-enq-controls .fr-enq-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; }
+  /* As tall as each other, so that both are written on one line. */
+  .fr-enq-controls .fr-enq-field input { min-height: 57px; font-size: 25px; }
+  .fr-enq-controls .fr-enq-field input[type="date"][data-given="false"] { font-size: 18px; }
+}
+
+/* On a tablet the questions stand beside the room, and the letter crosses its foot. */
+@media (min-width: 760px) {
+  .fr-enquiry { --fr-enq-overlap: 96px; }
+  .fr-enquiry > h2 { font-size: 46px; line-height: 1.05; }
+  .fr-enq {
+    grid-template-columns: minmax(280px, 4fr) minmax(0, 5fr);
+    column-gap: clamp(28px, 4vw, 48px);
+  }
+  .fr-enq-room { min-height: 600px; margin-right: calc(-1 * var(--fr-enq-gutter)); }
+  .fr-enq-controls { align-content: start; padding-bottom: calc(var(--fr-enq-overlap) + 30px); }
+  .fr-enq-words { padding-inline: 32px; }
+  .fr-enq-compose { grid-column: 1 / -1; justify-self: end; width: min(100%, 620px); }
+}
+
+/* On a wide screen the page is one spread: the questions on the paper, the room
+   to the edge of the screen from top to bottom, and the letter lying across the
+   edge between them. The heading hangs from the letter's first line. The form
+   takes the section's own lines (subgrid), so the heading and the questions keep
+   one column and the room can fill the whole height; a browser without it keeps
+   the tablet's arrangement. */
+@media (min-width: 1200px) {
+  @supports (grid-template-rows: subgrid) {
+    .fr-enquiry {
+      --fr-spread-top: 60px;
+      --fr-letter-tall: 842px;
+      display: grid;
+      grid-template-columns:
+        [page-start] minmax(32px, calc((100% - 1380px) / 2))
+        [ask-start] minmax(300px, 340px)
+        [ask-end] 40px
+        [sheet-start] 150px [seam] 310px
+        [sheet-end] minmax(320px, 1fr) [page-end];
+      grid-template-rows: calc(var(--fr-spread-top) + 38px) auto auto auto minmax(60px, 1fr);
+      min-height: clamp(950px, 100vh, 1080px);
+      margin-top: clamp(64px, 10vh, 120px);
+      padding: 0;
+    }
+    .fr-enquiry > .fr-arch { display: none; }
+    .fr-enquiry > h2 { grid-area: 2 / ask-start / 3 / ask-end; font-size: clamp(42px, 4.15vw, 62px); line-height: 1.04; text-wrap: balance; }
+    .fr-enquiry > .fr-section-lede { grid-area: 3 / ask-start / 4 / ask-end; margin-bottom: 2.2em; font-size: 18px; line-height: 1.5; text-wrap: balance; }
+    .fr-enq {
+      grid-area: 1 / 1 / -1 / -1;
+      grid-template: subgrid / subgrid;
+      column-gap: 0;
+    }
+    .fr-enq-controls { grid-area: 4 / ask-start / 5 / ask-end; gap: 36px; padding-bottom: 0; }
+    .fr-enq-controls .fr-enq-fields { gap: 32px; }
+    .fr-enq-room { grid-area: 1 / seam / -1 / page-end; min-height: 0; margin-right: 0; }
+    .fr-enq-layer img { object-position: var(--fr-photo-wide); }
+    .fr-enq-words {
+      padding: 190px 24px 44px calc(310px + 36px);
+      background: linear-gradient(
+        to top,
+        rgba(30, 18, 9, 0.8) 0,
+        rgba(30, 18, 9, 0.76) calc(100% - 250px),
+        rgba(30, 18, 9, 0.62) calc(100% - 190px),
+        rgba(30, 18, 9, 0.42) calc(100% - 140px),
+        rgba(30, 18, 9, 0.22) calc(100% - 90px),
+        rgba(30, 18, 9, 0.08) calc(100% - 45px),
+        rgba(30, 18, 9, 0) 100%
+      );
+    }
+    .fr-enq-answer { min-height: 8.2em; }
+    /* One size of paper: the letter is written from its top, and the signature
+       and Send stand at its foot whatever is written. A longer one uses the
+       paper left under it before it asks the page for more. */
+    .fr-enq-compose {
+      --fr-letter-leaves-x: calc(100vw - 100%);
+      --fr-letter-leaves-y: -26%;
+      --fr-sheet-top: 42px;
+      --fr-sheet-side: 42px;
+      grid-area: 1 / sheet-start / -1 / sheet-end;
+      align-self: start;
+      justify-self: stretch;
+      width: auto;
+      min-height: var(--fr-letter-tall);
+      margin: var(--fr-spread-top) 0 12px;
+      padding-bottom: 30px;
+    }
+    .fr-enq-contact { margin-top: auto; padding-top: 20px; }
+    .fr-enq-head { display: block; }
+  }
+}
+@media (min-width: 1440px) {
+  @supports (grid-template-rows: subgrid) {
+    .fr-enquiry {
+      grid-template-columns:
+        [page-start] minmax(44px, calc((100% - 1380px) / 2))
+        [ask-start] minmax(330px, 390px)
+        [ask-end] clamp(40px, 4.2vw, 76px)
+        [sheet-start] 150px [seam] 310px
+        [sheet-end] minmax(320px, 1fr) [page-end];
+    }
+  }
+}
+/* On a short screen, a small laptop's, the spread draws in, so that Send stands
+   on the screen with the letter above it. */
+@media (min-width: 1200px) and (max-height: 840px) {
+  @supports (grid-template-rows: subgrid) {
+    .fr-enquiry { --fr-spread-top: 28px; --fr-letter-tall: 762px; min-height: 830px; }
+    .fr-enq-compose { --fr-sheet-top: 32px; padding-bottom: 22px; }
+    .fr-enq-head { display: none; }
+    .fr-enq-controls { gap: 30px; }
+  }
+}
+/* Nothing travels for somebody who asked for less motion, and global.css stills the rest. */
+@media (prefers-reduced-motion: reduce) {
+  .fr-enq-compose[data-send="sending"] { transform: none; }
+}
 /* ——— footer legal links ——— */
 .fr-legal {
   display: flex;

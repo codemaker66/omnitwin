@@ -103,7 +103,7 @@ describe("RoomsHomePage", () => {
     }
   });
 
-  it("lays the enquiry composer out only as it nears the screen, so its italic stays off the first load", () => {
+  it("lays the enquiry composer out only as it nears the screen, so its faces and photographs stay off the first load", () => {
     const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
     expect(css).toMatch(/\.fr-enquiry \{\s*content-visibility: auto;\s*contain-intrinsic-size: auto \d+px;\s*\}/u);
   });

@@ -1231,6 +1231,23 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in today's planner, signed in, on a phone with touch, 320 by 568 and in the first also 390 by 844, against an in-memory layout server that keeps revisions; another signed-in page moves one table and saves it by the app's own API calls, with no room drawn on it, and the phone moves another and its save is refused. The first goes through the choice, the newer version, Undo and Keep mine on that page. In the second a Keep mine meets no connection, the page closes, and the choice is made on the page opened again. They do not cover a guest, the live room (no page is on it), two rooms drawn at once, the heads-up chrome or a real screen reader. The listing was made with E2E_START_SERVER=false; its bytes carry absolute paths and its start time, so a re-listing reproduces these identities, not this hash. Every current case still requires execution in the hosted browser gate."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "The enquiry form on the public front pages is laid out anew: the questions on one side, a photograph of the room that answers them on the other, and the letter across the two (T-1051). Whether those lie over each other at a given width, whether the button is still under a press when leaving the email names its mistake, whether a jump stops clear of the fixed header, and whether the copy of the letter that leaves is gone afterwards and never widened the page are the browser's to show, so four browser cases hold them.",
+      "sourceCommit": "40777cd37ee6df09398c3a35e51edd1ae5a591d2",
+      "sourceFile": "packages/web/e2e/enquiry-letter.spec.ts",
+      "sourceFileGitBlobSha256": "5baf3508dabcf3d0880fce935dbde21c681579da86aaf171a81e720ee4a86e62",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "03b2e73bffe71e364cece5d78713b2409515bd4011e6098825b23114c4a19fe2",
+      "caseIds": [
+        "e0f477fd55e0377354fe-183a058234218cd6f5f1",
+        "e0f477fd55e0377354fe-505d1429423ed610d768",
+        "e0f477fd55e0377354fe-818f5b09eba039502fd6",
+        "e0f477fd55e0377354fe-a1ff2485834ac868679b"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run on the public pages, signed out, in Chromium. The first measures the questions, the room's words and the letter at seven widths; the second, at 390 by 844, answers the enquiry itself, once with a refusal and once with a receipt it holds back, so nothing reaches a server; the third presses Send with a mouse at four sizes with three mistakes in the form; the fourth follows two links to the form on /fresh at four sizes. They do not cover the smoothness of the letter's going, a real phone's keyboard, Safari, Firefox or a screen reader. The listing was made with E2E_START_SERVER=false; its bytes carry absolute paths and its start time, so a re-listing reproduces these identities, not this hash. Every current case still requires execution in the hosted browser gate."
     }
   ],
   "cases": [
@@ -6281,6 +6298,46 @@
       "title": "v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more",
       "suitePath": [
         "planner-work-survives.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-183a058234218cd6f5f1",
+      "file": "enquiry-letter.spec.ts",
+      "title": "the questions, the room's words and the letter never lie over each other, from a small phone to a wide screen",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-a1ff2485834ac868679b",
+      "file": "enquiry-letter.spec.ts",
+      "title": "a letter that was taken is confirmed at once, folds and goes; one that was refused stays where it is",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-505d1429423ed610d768",
+      "file": "enquiry-letter.spec.ts",
+      "title": "a press on Send counts while a mistake is being named, and every mistake is named at once",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "e0f477fd55e0377354fe-818f5b09eba039502fd6",
+      "file": "enquiry-letter.spec.ts",
+      "title": "a jump to the form stops with its heading and the letter's first line clear of the header",
+      "suitePath": [
+        "enquiry-letter.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

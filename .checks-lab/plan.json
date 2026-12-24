@@ -1,0 +1,106 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "changed-tests-three-at-once",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do pnpm exec vitest run src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/EnquiryRoomStage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/LetterGoing.test.tsx src/pages/fresh/__tests__/enquiry-photos.test.ts src/pages/fresh/__tests__/fresh-alert-contrast.test.ts src/pages/fresh/__tests__/fresh.test.tsx src/pages/fresh/__tests__/letter-ink.test.tsx > /tmp/load-$n.txt 2>&1 & pids=\"$pids $!\"; done; bad=0; for one in $pids; do wait $one || bad=1; done; for n in 1 2 3; do tail -n 8 /tmp/load-$n.txt; done; exit $bad"
+    },
+    {
+     "name": "every-test-that-reads-the-changed-files",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run src/__tests__/client-surface-contrast.test.ts src/__tests__/front-door-weight.test.ts src/__tests__/house-tokens.test.ts src/__tests__/page-text-contrast.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/route-error-boundary.test.tsx src/__tests__/route-inventory.test.ts src/__tests__/splat-access.test.tsx src/__tests__/twin-chunk-budget.test.ts src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/lib/__tests__/home-route-preload-plugin.test.ts src/lib/__tests__/trades-hall-venue-truth.test.ts src/pages/__tests__/home-copy.test.ts src/pages/fresh/__tests__ src/pages/__tests__"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "changed-web-files-linted",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/enquiry-letter.spec.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/EnquiryRoomStage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/LetterGoing.tsx src/pages/fresh/__tests__/EnquiryRoomStage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/LetterGoing.test.tsx src/pages/fresh/__tests__/enquiry-photos.test.ts src/pages/fresh/__tests__/fresh-alert-contrast.test.ts src/pages/fresh/__tests__/fresh.test.tsx src/pages/fresh/__tests__/letter-ink.test.tsx src/pages/fresh/enquiry-photos.ts src/pages/fresh/fresh-copy.ts src/pages/fresh/letter-ink.tsx"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "browser-register-tests",
+     "dir": ".",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "what-moves-above",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/above.spec.ts e2e/above.spec.ts && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/above.spec.ts --reporter=line --workers=2; r=$?; rm e2e/above.spec.ts; exit $r"
+    },
+    {
+     "name": "press-with-the-wait-24-times-busy",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts -g \"a press on Send counts\" --repeat-each=24 --workers=4 --reporter=line; r=$?; kill $spin; exit $r"
+    },
+    {
+     "name": "press-without-the-wait-24-times-busy",
+     "dir": "packages/web",
+     "run": "sed '/document.fonts.ready/d' e2e/enquiry-letter.spec.ts > e2e/press-early.spec.ts; for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/press-early.spec.ts -g \"a press on Send counts\" --repeat-each=24 --workers=4 --reporter=line; r=$?; kill $spin; exit $r"
+    },
+    {
+     "name": "all-four-cases-8-times-busy",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts --repeat-each=8 --workers=4 --reporter=list; r=$?; kill $spin; exit $r"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-cases-that-open-the-public-pages",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/front-door-responsive.spec.ts e2e/navigation.spec.ts e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --test-list-invert=/tmp/not-cpu-tests.txt --update-snapshots=none --reporter=list"
+    }
+   ]
+  }
+ }
+}
