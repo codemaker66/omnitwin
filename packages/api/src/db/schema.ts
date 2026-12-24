@@ -46,6 +46,9 @@ import type {
   CaptureSourceKind,
   CompetitorTier,
   PageCheckOutcome,
+  PaymentDirection,
+  PaymentMethod,
+  PaymentReversalReason,
   PriceBasis,
   VatStatement,
   AnalyticsSnapshotPayload,
@@ -2925,6 +2928,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
   unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
   uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
   index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
+  uniqueIndex("proposal_deposit_requests_id_proposal_venue_idx").on(table.id, table.proposalId, table.venueId),
 ]);
 
 export const depositPayments = pgTable("deposit_payments", {
@@ -2955,6 +2959,50 @@ export const depositPayments = pgTable("deposit_payments", {
   unique("deposit_payments_session_unique").on(table.stripeCheckoutSessionId),
   unique("deposit_payments_payment_intent_unique").on(table.stripePaymentIntentId),
   index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
+]);
+
+/**
+ * What the venue's own people wrote down of money taken by bank, card, cash
+ * or cheque, and of money given back (T-943). Append-only: triggers refuse
+ * every delete and truncate, and every update but the one that takes the free
+ * words out. A mistake is taken back by a `reversal` row, which one key holds
+ * to the same venue, proposal, kind, amount and currency as the row it names,
+ * once per row. The CHECKs and the triggers live in the migration.
+ */
+export const payments = pgTable("payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  proposalId: uuid("proposal_id").notNull(),
+  kind: varchar("kind", { length: 20 }).$type<PaymentDirection | "reversal">().notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  method: varchar("method", { length: 20 }).$type<PaymentMethod>(),
+  paidOn: date("paid_on"),
+  depositRequestId: uuid("deposit_request_id"),
+  reference: varchar("reference", { length: 140 }),
+  note: varchar("note", { length: 500 }),
+  wordsRemovedAt: timestamp("words_removed_at", { withTimezone: true }),
+  reversesId: uuid("reverses_id"),
+  reversesKind: varchar("reverses_kind", { length: 20 }).$type<PaymentDirection>(),
+  reason: varchar("reason", { length: 20 }).$type<PaymentReversalReason>(),
+  idempotencyKey: uuid("idempotency_key").notNull(),
+  /** An id without a key, as a contract's writer is. */
+  recordedBy: uuid("recorded_by").notNull(),
+  /** The clock at the write, not at the transaction's start: the rows' order is the order they were let through. */
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+  foreignKey({ columns: [table.proposalId, table.venueId], foreignColumns: [proposals.id, proposals.venueId], name: "payments_proposal_venue_fk" }),
+  foreignKey({ columns: [table.depositRequestId, table.proposalId, table.venueId], foreignColumns: [proposalDepositRequests.id, proposalDepositRequests.proposalId, proposalDepositRequests.venueId], name: "payments_deposit_request_fk" }),
+  unique("payments_reversal_target_unique").on(table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency),
+  foreignKey({
+    columns: [table.reversesId, table.venueId, table.proposalId, table.reversesKind, table.amountMinor, table.currency],
+    foreignColumns: [table.id, table.venueId, table.proposalId, table.kind, table.amountMinor, table.currency],
+    name: "payments_reverses_fk",
+  }),
+  unique("payments_reversed_once").on(table.reversesId),
+  unique("payments_one_press").on(table.venueId, table.idempotencyKey),
+  index("payments_proposal_idx").on(table.proposalId, table.recordedAt),
+  index("payments_deposit_request_idx").on(table.depositRequestId).where(sql`${table.depositRequestId} IS NOT NULL`),
 ]);
 
 export const proposalContractVersions = pgTable("proposal_contract_versions", {

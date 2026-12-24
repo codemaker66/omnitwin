@@ -16,6 +16,7 @@ at the merge slot, and in production since. Deposits stay off there until the St
 | Stripe boundary | `services/payments/deposit-gateway.ts` (the only code holding the key; stripe-node pinned), `stripe-mode.ts` |
 | Webhook | `routes/stripe-webhook.ts` → `services/payments/deposit-events.ts` (parse, fold) → `deposit-ledger.ts` (once, under lock) |
 | Deposit routes | `routes/deposits.ts`, `services/deposits.ts` |
+| Payments the venue took itself | `packages/types/src/payments.ts`; `drizzle/*_payments.sql`, `db/schema.ts` (`payments`); `routes/payments.ts`; `services/payments/hand-payments.ts` (writes), `recorded-payments.ts` (reads) |
 | Contract routes | `routes/contracts.ts`, `services/contracts.ts`, `services/proposal-client.ts` |
 | Web | `components/proposal/ClientDeposit.tsx`, `ClientContract.tsx` (share page); `components/dashboard/proposals/DepositPanel.tsx`, `ContractPanel.tsx` (desk); `pages/LegalPage.tsx` (privacy) |
 
@@ -59,6 +60,32 @@ at the merge slot, and in production since. Deposits stay off there until the St
   (`currencyReceived`, sent only then), is said as that.
 - **Money held blocks the next request.** A request with a payment that is processing, paid or partly refunded
   cannot be withdrawn, and no new request is made on the proposal (`DEPOSIT_HELD`) until it is refunded in full.
+- **What the venue took itself is a record, never a number somebody edits.** A bank transfer, a card taken over the
+  phone, cash or a cheque is written down on the accepted proposal it is for (or one archived from accepted) by a named
+  colleague of the commercial team: received or given back, the amount, the way, the day on the venue's own calendar
+  (never tomorrow). It needs no Stripe account, sends nothing and confirms nothing in the Diary. A row of `payments` is
+  never changed or deleted, by any role: a trigger refuses it. A mistake is taken back by a second row, once, with a
+  reason; money returned to the client is a row of its own, never more than is recorded as held. The one change let
+  through takes the free words out when an erased person is named in them.
+  - *One press, one row.* `Idempotency-Key` (a uuid) is required. The same press again answers with the record it made, as
+    it stands now; the key with other words is refused (`IDEMPOTENCY_KEY_REUSED`).
+  - *A likely slip is asked about once.* The same amount, way and day as a record that stands, more than the client
+    accepted, or a day over 180 days ago answers 409 `PAYMENT_CHECK` with what was found; the same press naming each
+    check's `key` in `confirmed` records it. The key carries the figures, so a yes is never a yes to something that came
+    up since.
+  - *Against a deposit.* A record names the request the page showed (`depositRequestId`), or none. `depositStandsAt` reads
+    Stripe's attempts and the venue's records together: once the records have come to the whole amount the request is
+    paid, and nothing is due on it; a part leaves it due. A request Stripe has money on takes no record
+    (`DEPOSIT_SETTLING`). While the venue holds money against a request it cannot be withdrawn, no other is asked for
+    (`DEPOSIT_RECORDED`), and the client's card page stays shut: an open one is closed at Stripe after the record is
+    made, and the answer says what became of it (`cardPage`: none, closed, paid, or open, when Stripe could not be
+    reached). The same press again tries the closing again.
+  - *Kept in step.* A record against a request holds the proposal's row and then the request's, the order every deposit
+    route uses. So of a record and a withdrawal, or a record and the client's Pay, in one moment, one waits for the other.
+  - *What it holds in place.* A proposal with a payment stays with its event (`PROPOSAL_EVENT_FIXED`), is not deleted
+    while one stands (`PROPOSAL_HAS_PAYMENTS`), and keeps its client from the erase route and the 24-month pass.
+  - *A card's number is never kept.* Words that hold one are refused before anything is written.
+  - *Stripe's test payments are never added to it.* The two are shown apart.
 - **The client always sees what they paid.** Their link shows the request in force, or else the latest withdrawn
   request that a payment settled on, read only (`payable: false`). An accepted proposal the team archived shows
   its deposit and contract read only.

@@ -155,6 +155,8 @@ export type PipelinePage = NonNullable<PipelineSummary["page"]>;
 const OpportunityCreateResultSchema = z.object({
   opportunity: OpportunitySchema,
   task: FollowUpTaskSchema.nullable(),
+  // An earlier press of the same form made it. Defaulted for an API from before it was said.
+  alreadyOpened: z.boolean().default(false),
 });
 
 export type OpportunityCreateResult = z.infer<typeof OpportunityCreateResultSchema>;
@@ -222,6 +224,8 @@ const OpportunityDetailSchema = z.object({
 export type OpportunityDetail = z.infer<typeof OpportunityDetailSchema>;
 
 export interface CreateOpportunityInput {
+  /** The deal's own id, chosen once for a form: sent again, it opens no second deal. */
+  readonly id?: string;
   readonly venueId: string;
   readonly title: string;
   readonly eventType?: string | null;
@@ -272,7 +276,7 @@ export async function getOpportunity(id: string): Promise<OpportunityDetail> {
   return api.get(`/opportunities/${id}`, OpportunityDetailSchema);
 }
 
-export async function updateOpportunity(id: string, input: Partial<CreateOpportunityInput> & {
+export async function updateOpportunity(id: string, input: Partial<Omit<CreateOpportunityInput, "id">> & {
   readonly stage?: string;
   readonly note?: string | null;
   /** Who won, said only as the deal is marked lost. */

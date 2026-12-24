@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen } from "@omnitwin/types";
+import { isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen, SUPPORTED_CURRENCIES } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { OpportunityLostTo, PriceBasis } from "@omnitwin/types";
 import { LEFT_BLANK, closedAlreadyWords, closingPutAwayWords, savedElsewhereWords, stepPutAwayWords, typedStepWords } from "../changed-elsewhere.js";
 import type { Activity, DealContact, DealQuote, FollowUpTask, Opportunity, StageMove } from "../../../api/crm.js";
 import { getCompetitorNames, type CompetitorNames } from "../../../api/competitor-watch.js";
 import type { StaffProposal } from "../../../api/proposals.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
+import { useFigureFault } from "../../../hooks/use-figure-fault.js";
+import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { poundsTyped } from "../pricing/competitor-watch-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
@@ -227,7 +228,10 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
   const lead = eventLead(deal.preferredDate, nowMs);
   const [editing, setEditing] = useState(false);
   const [pounds, setPounds] = useState("");
-  const [invalid, setInvalid] = useState(false);
+  // A deal kept in another currency (none is opened in one now) is put right
+  // in that currency, and the box says which.
+  const inPounds = deal.currency === SUPPORTED_CURRENCIES[0];
+  const typed = useFigureFault(pounds, parsePoundsToMinor, inPounds ? valueRefusal : otherValueRefusal);
   // The value the editor was opened on, or last shown beside it: what a save
   // says the person saw. A colleague's value saved since stands under theirs.
   const [base, setBase] = useState(deal.estimatedValueMinor);
@@ -244,7 +248,6 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
 
   const open = (): void => {
     setPounds(deal.estimatedValueMinor > 0 ? (deal.estimatedValueMinor / 100).toFixed(2).replace(/\.00$/u, "") : "");
-    setInvalid(false);
     setBase(deal.estimatedValueMinor);
     setElsewhere(null);
     setEditing(true);
@@ -258,7 +261,8 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
     if (saving !== null) return;
     const minor = parsePoundsToMinor(pounds);
     if (minor === null) {
-      setInvalid(true);
+      typed.refuse();
+      inputRef.current?.focus();
       return;
     }
     // Nothing changed: nothing to send.
@@ -298,10 +302,10 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
         {editing ? (
           <form className="pl-value__form" onSubmit={(event) => { event.preventDefault(); save(); }}>
             <label>
-              <span>Estimated value, in pounds</span>
+              <span>Estimated value, in {inPounds ? "pounds" : deal.currency}</span>
               <input ref={inputRef} inputMode="decimal" value={pounds} disabled={saving === "value"}
-                aria-invalid={invalid} aria-describedby={describedBy(invalid ? "pl-value-error" : null, elsewhere === null ? null : hintId)}
-                onChange={(event) => { setPounds(event.target.value); setInvalid(false); }}
+                aria-invalid={typed.fault !== null} aria-describedby={describedBy(typed.fault === null ? null : typed.faultId, elsewhere === null ? null : hintId)}
+                onBlur={typed.leave} onChange={(event) => { setPounds(event.target.value); }}
                 onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }} />
             </label>
             {elsewhere !== null && <p className="enq-next__hint" id={hintId} data-testid="deal-value-elsewhere">{elsewhere}</p>}
@@ -312,7 +316,7 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailu
               </button>
               <button type="button" className="enq-quiet" disabled={saving === "value"} onClick={close}>Cancel</button>
             </div>
-            {invalid && <p className="enq-confirm__error" id="pl-value-error" role="alert">Enter pounds, like 18400 or 18400.50.</p>}
+            {typed.fault !== null && <p className="enq-confirm__error" id={typed.faultId} role="alert">{typed.fault}</p>}
           </form>
         ) : (
           <>
@@ -744,7 +748,7 @@ function ConfirmClose({ title, venueId, form, saving, held, onGive, onConfirm, o
       </label>
       {to === "lost" && (
         <WhoWon venueId={venueId} saving={saving} winner={winner} otherName={otherName} figure={figure} basis={basis}
-          problem={lostTo.problem} onWinner={(chosen) => { onGive({ winner: chosen }); }} onOtherName={(name) => { onGive({ otherName: name }); }}
+          problem={lostTo.about === "figure" ? null : lostTo.problem} onWinner={(chosen) => { onGive({ winner: chosen }); }} onOtherName={(name) => { onGive({ otherName: name }); }}
           onFigure={(given) => { onGive({ figure: given }); }} onBasis={(chosen) => { onGive({ basis: chosen }); }} />
       )}
       <div className="enq-actions">
@@ -758,14 +762,27 @@ function ConfirmClose({ title, venueId, form, saving, held, onGive, onConfirm, o
   );
 }
 
-/** Who won as the API takes it, or what is missing. Saying who won is
- *  optional; a figure only counts with a venue named. */
-function readLostTo(winner: Winner, otherName: string, figure: string, basis: PriceBasis): { readonly value: OpportunityLostTo | null; readonly problem: string | null } {
+function valueRefusal(typed: string): string {
+  return poundsRefusal(typed, "Enter pounds, like 18,400 or 18,400.50.");
+}
+
+/** For a deal kept in another currency, which its label names. */
+function otherValueRefusal(typed: string): string {
+  return poundsRefusal(typed, "Enter an amount, like 18,400 or 18,400.50.", "1,000,000");
+}
+
+function clientFigureRefusal(typed: string): string {
+  return poundsRefusal(typed, "Give the client's figure in pounds, such as 9,500, or leave it blank.");
+}
+
+/** Who won as the API takes it, or what is missing and where. Saying who won
+ *  is optional; a figure only counts with a venue named. */
+function readLostTo(winner: Winner, otherName: string, figure: string, basis: PriceBasis): { readonly value: OpportunityLostTo | null; readonly problem: string | null; readonly about?: "figure" } {
   if (winner.kind === "unsaid") return { value: null, problem: null };
   if (winner.kind === "other" && otherName.trim() === "") return { value: null, problem: "Give the other venue's name, or choose Not said." };
   const typed = figure.trim();
   const minor = typed === "" ? null : poundsTyped(typed);
-  if (typed !== "" && minor === null) return { value: null, problem: "Give the client's figure in pounds, such as 9,500, or leave it blank." };
+  if (typed !== "" && minor === null) return { value: null, problem: clientFigureRefusal(typed), about: "figure" };
   return {
     value: {
       competitorId: winner.kind === "set" ? winner.id : null,
@@ -800,6 +817,7 @@ function WhoWon({ venueId, saving, winner, otherName, figure, basis, problem, on
       .catch(() => { if (!controller.signal.aborted) setRead({ status: "error" }); });
     return () => { controller.abort(); };
   }, [venueId]);
+  const theirs = useFigureFault(figure, poundsTyped, clientFigureRefusal);
   const names = read.status === "ready" ? read.names : [];
   const pressed = (candidate: Winner): boolean => candidate.kind === winner.kind && (candidate.kind !== "set" || (winner.kind === "set" && winner.id === candidate.id));
 
@@ -831,9 +849,12 @@ function WhoWon({ venueId, saving, winner, otherName, figure, basis, problem, on
       {winner.kind !== "unsaid" && (
         <div className="pl-client-figure">
           <label>
-            <span>Their figure, if the client gave one (optional)</span>
-            <input inputMode="decimal" value={figure} disabled={saving} placeholder="£" onChange={(event) => { onFigure(event.target.value); }} />
+            <span>Their figure in pounds, if the client gave one (optional)</span>
+            <input inputMode="decimal" value={figure} disabled={saving} placeholder="£"
+              aria-invalid={theirs.fault !== null} aria-describedby={theirs.fault === null ? undefined : theirs.faultId}
+              onBlur={theirs.leave} onChange={(event) => { onFigure(event.target.value); }} />
           </label>
+          {theirs.fault !== null && <p className="enq-confirm__error" id={theirs.faultId} role="alert">{theirs.fault}</p>}
           <div className="pl-reasons" role="radiogroup" aria-label="The figure is">
             <label className="pl-basis"><input type="radio" name="pl-client-basis" checked={basis === "fixed"} disabled={saving} onChange={() => { onBasis("fixed"); }} />In total</label>
             <label className="pl-basis"><input type="radio" name="pl-client-basis" checked={basis === "per_head"} disabled={saving} onChange={() => { onBasis("per_head"); }} />A head</label>

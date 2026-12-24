@@ -35,6 +35,7 @@ const ROUTES: Readonly<Record<ClientFileEntryKind, (id: string) => string>> = {
   signature: () => `/proposals/${PROPOSAL}/contract`,
   "deposit-request": () => `/proposals/${PROPOSAL}/deposit`,
   "deposit-payment": () => `/proposals/${PROPOSAL}/deposit`,
+  payment: () => `/proposals/${PROPOSAL}/payments`,
   booking: (id) => `/bookings/${id}`,
   event: (id) => `/events/${id}`,
   request: (id) => `/requests/${id}`,
@@ -130,6 +131,11 @@ describe("the words of every record", () => {
       .toBe("Agreement signed | Wedding proposal | by Ailsa Henderson | version 1");
     expect(say("deposit-request", { title: "Wedding proposal", amountMinor: 25_000, currency: "GBP", state: "requested" }))
       .toBe("Deposit asked for | £250.00 | Not paid yet | Wedding proposal");
+    const cheque: ClientFileFacts = { title: "Wedding proposal", amountMinor: 25_000, currency: "GBP", type: "received", method: "cheque", day: "2026-10-30" };
+    expect(say("payment", cheque)).toBe("Payment received | £250.00 | by cheque | on Fri 30 Oct 2026 | Wedding proposal");
+    // One that was written down in error is never read as money the venue holds.
+    expect(say("payment", { ...cheque, state: "taken_back" })).toBe("Payment received | £250.00 | Record taken back | by cheque | on Fri 30 Oct 2026 | Wedding proposal");
+    expect(say("payment", { ...cheque, type: "given_back", method: "by_drone" })).toBe("Money given back | £250.00 | on Fri 30 Oct 2026 | Wedding proposal");
     expect(say("request", { type: "chairs", quantity: 12, text: "By the bar", state: "resolved", outcome: "not_possible" }))
       .toMatch(/^Request \| .+ × 12 \| By the bar \| /u);
     expect(say("conversation", { title: "Menu", type: "client-facing", messages: 1 })).toBe("Conversation | Menu | With the client | 1 message");
@@ -274,14 +280,14 @@ describe("what each reader is offered", () => {
     expect(openings(EVERYTHING)).toEqual({
       enquiry: "enquiry the-enquiry", deal: "deal the-deal", "deal-note": `deal ${DEAL}`, "follow-up": `deal ${DEAL}`,
       proposal: "proposal the-proposal", "proposal-version": `proposal ${PROPOSAL}`, agreement: `proposal ${PROPOSAL}`, signature: `proposal ${PROPOSAL}`,
-      "deposit-request": `proposal ${PROPOSAL}`, "deposit-payment": `proposal ${PROPOSAL}`,
+      "deposit-request": `proposal ${PROPOSAL}`, "deposit-payment": `proposal ${PROPOSAL}`, payment: `proposal ${PROPOSAL}`,
       booking: DAY, event: "/ops/events/the-event", request: `/ops/events/${EVENT}`, conversation: `/ops/events/${EVENT}`,
     });
   });
 
   it("offers no deal or proposal to a hallkeeper, and no event to sales", () => {
     const hallkeeper = openings(HALLKEEPER);
-    for (const kind of ["deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature", "deposit-request", "deposit-payment"]) {
+    for (const kind of ["deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature", "deposit-request", "deposit-payment", "payment"]) {
       expect(hallkeeper[kind], kind).toBeNull();
     }
     expect(hallkeeper["event"]).toBe("/ops/events/the-event");

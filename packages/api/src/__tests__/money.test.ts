@@ -38,6 +38,16 @@ describe("roundToInt", () => {
     expect(roundToInt(2.1, "ceil")).toBe(3);
     expect(roundToInt(2.9, "floor")).toBe(2);
   });
+  it("sees an exact half penny that the computer's own fractions hide", () => {
+    // 126.50000000000001 and 195.49999999999997 as computed; both are ties.
+    expect(roundToInt(115 * 1.1)).toBe(126);
+    expect(roundToInt(170 * 1.15)).toBe(196);
+    expect(roundToInt(170 * 1.15, "half-up")).toBe(196);
+    expect(roundToInt(115 * 1.1, "half-down")).toBe(126);
+    // A whole penny is not lifted or dropped by them either.
+    expect(roundToInt(110 * 1.1, "ceil")).toBe(121);
+    expect(roundToInt(115 * 1.2, "floor")).toBe(138);
+  });
   it("passes through exact integers and non-finite input", () => {
     expect(roundToInt(7)).toBe(7);
     expect(roundToInt(Number.NaN)).toBe(0);

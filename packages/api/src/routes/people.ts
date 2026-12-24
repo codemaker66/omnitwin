@@ -298,7 +298,7 @@ export async function peopleRoutes(
         });
       case "has_contract":
         return reply.status(409).send({
-          error: "This person has a contract or a deposit the venue keeps with its booking records, so they cannot be erased here",
+          error: "This person has a contract, a deposit or a payment the venue keeps with its booking records, so they cannot be erased here",
           code: "PERSON_HAS_CONTRACT",
         });
       case "erased":

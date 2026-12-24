@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { DepositPaymentView, DepositRequestView } from "@omnitwin/types";
-import { depositAskedWords, depositStateWords, depositWithdrawable, pageLeftOpen, parsePercentToBasisPoints, previewPercent } from "../deposit-format.js";
+import type { DepositPaymentView, DepositRequestView, ProposalPayments, RecordedPayment } from "@omnitwin/types";
+import {
+  depositAskedWords, depositStanding, depositStandingWords, depositStateWords, depositWithdrawable, earlierNeedsSight, earlierRequestWords, pageLeftOpen,
+  parsePercentToBasisPoints, previewPercent,
+} from "../deposit-format.js";
+import { withPayment } from "../payment-format.js";
 
 const REQUEST: DepositRequestView = {
   id: "8c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11",
@@ -88,5 +92,79 @@ describe("the deposit on the desk, in the booker's words", () => {
       expect(depositWithdrawable({ ...REQUEST, payments: [attempt({ state })] })).toBe(false);
     }
     expect(depositWithdrawable({ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" })).toBe(false);
+  });
+});
+
+describe("where a deposit stands once the venue has written down money of its own", () => {
+  let n = 0;
+  const money = (amountMinor: number, over: Partial<RecordedPayment> = {}): RecordedPayment => {
+    n += 1;
+    return {
+      id: `1a6d4f7e-1d0b-4e37-9a38-${String(n).padStart(12, "0")}`, direction: "received", amountMinor, currency: "GBP", method: "bank_transfer",
+      paidOn: "2026-10-28", depositRequestId: REQUEST.id, reference: null, note: null, wordsRemoved: false, recordedBy: "Ada Fraser",
+      recordedAt: `2026-10-28T12:00:${String(n % 60).padStart(2, "0")}.000Z`, takenBack: null, ...over,
+    };
+  };
+  const back = (amountMinor: number): RecordedPayment => money(amountMinor, { direction: "given_back" });
+  const onRecord = (...payments: readonly RecordedPayment[]): ProposalPayments => payments.reduce(withPayment, {
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  });
+  const paidByCard = { ...REQUEST, state: "paid" as const, payments: [attempt({ state: "paid", paidAt: "2026-10-27T11:05:00.000Z", amountReceivedMinor: 62_500 })] };
+
+  it("names the one payment that met it, and counts them where there were several", () => {
+    expect(depositStandingWords(REQUEST, onRecord(money(62_500)))).toBe("Paid: £625.00 received by bank transfer on Wed 28 Oct 2026.");
+    expect(depositStandingWords(REQUEST, onRecord(money(20_000), money(42_500, { method: "cash" })))).toBe("Paid: £625.00 received in 2 payments.");
+    expect(depositStanding(REQUEST, onRecord(money(62_500)))).toBe("paid");
+  });
+
+  it("says what is still due after a part, and why the client's card page is shut, only while the client could pay", () => {
+    const part = onRecord(money(20_000));
+    expect(depositStandingWords(REQUEST, part))
+      .toBe("£200.00 of it is received, by the venue's own record. £425.00 is still due, and the client cannot pay that by card while part of it is recorded here.");
+    expect(depositStandingWords(REQUEST, part, true)).toBe("£200.00 of it is received, by the venue's own record.");
+    expect(depositStanding(REQUEST, part)).toBe("requested");
+  });
+
+  it("says what went back, and is not due again for it", () => {
+    expect(depositStandingWords(REQUEST, onRecord(money(62_500), back(10_000))))
+      .toBe("Paid, and since then partly given back: the venue holds £525.00 by its own record.");
+    expect(depositStandingWords(REQUEST, onRecord(money(62_500), back(62_500)))).toBe("Paid, then given back in full, by the venue's own record.");
+    expect(depositStanding(REQUEST, onRecord(money(62_500), back(62_500)))).toBe("refunded");
+  });
+
+  it("counts nothing taken back, and nothing recorded for another deposit or for none", () => {
+    const undone = money(62_500, { takenBack: { reason: "did_not_clear", note: null, wordsRemoved: false, by: "Ada Fraser", at: "2026-10-28T13:00:00.000Z" } });
+    const waiting = "Waiting for the client. They have not opened the payment page.";
+    expect(depositStandingWords(REQUEST, onRecord(undone))).toBe(waiting);
+    expect(depositStandingWords(REQUEST, onRecord(money(62_500, { depositRequestId: null })))).toBe(waiting);
+  });
+
+  it("keeps the two sources apart, and says when both hold money", () => {
+    expect(depositStandingWords(paidByCard, onRecord())).toBe("Paid Tue 27 Oct, 11:05.");
+    const both = depositStandingWords(paidByCard, onRecord(money(62_500)));
+    expect(both).toBe("Paid: £625.00 received by bank transfer on Wed 28 Oct 2026. By card: Paid Tue 27 Oct, 11:05. Both are on record, so one of the two may have to go back.");
+  });
+
+  it("goes by what the API made of the records when this page could not read them", () => {
+    expect(depositStandingWords({ ...REQUEST, state: "paid" }, null)).toBe("Paid, by the venue's own record.");
+    expect(depositStandingWords({ ...REQUEST, state: "refunded" }, null)).toBe("Paid, then given back in full, by the venue's own record.");
+    expect(depositStandingWords(paidByCard, null)).toBe("Paid Tue 27 Oct, 11:05.");
+    expect(depositStanding({ ...REQUEST, state: "paid" }, null)).toBe("paid");
+  });
+
+  it("cannot be withdrawn while the venue holds money for it, and can once it went back", () => {
+    expect(depositWithdrawable(REQUEST, onRecord(money(100)))).toBe(false);
+    expect(depositWithdrawable(REQUEST, onRecord(money(100), back(100)))).toBe(true);
+    expect(depositWithdrawable(REQUEST, onRecord())).toBe(true);
+  });
+
+  it("keeps a withdrawn request in sight while money stands on it", () => {
+    const withdrawn: DepositRequestView = { ...REQUEST, state: "cancelled", cancelledAt: "2026-10-28T09:00:00.000Z" };
+    const at = Date.parse("2026-10-29T09:00:00.000Z");
+    expect(earlierNeedsSight(withdrawn, at, onRecord())).toBe(false);
+    expect(earlierNeedsSight(withdrawn, at, onRecord(money(20_000)))).toBe(true);
+    expect(earlierRequestWords(withdrawn, onRecord(money(62_500))))
+      .toBe("Withdrawn Wed 28 Oct, 09:00. Paid: £625.00 received by bank transfer on Wed 28 Oct 2026.");
+    expect(earlierRequestWords(withdrawn, onRecord())).toBe("Withdrawn Wed 28 Oct, 09:00.");
   });
 });

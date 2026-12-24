@@ -36,6 +36,9 @@ async function serve(page: Page, before: unknown, after: unknown = before, onSig
   let sentSignature = false;
   await page.route(`${API}/proposal-share/${TOKEN}`, (route) => { void route.fulfill({ json: { data: ACCEPTED } }); });
   await page.route(`${API}/proposal-share/${TOKEN}/deposit`, (route) => { void route.fulfill({ status: 404, json: { error: "Not found", code: "NOT_FOUND" } }); });
+  await page.route(`${API}/proposal-share/${TOKEN}/payments`, (route) => {
+    void route.fulfill({ json: { data: { currency: "GBP", receivedMinor: 0, givenBackMinor: 0, payments: [] } } });
+  });
   await page.route(`${API}/proposal-share/${TOKEN}/contract`, (route) => {
     void route.fulfill({ json: { data: { consentStatement: STATEMENT, contract: sentSignature ? after : before } } });
   });

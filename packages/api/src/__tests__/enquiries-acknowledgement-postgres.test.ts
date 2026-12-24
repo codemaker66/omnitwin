@@ -220,7 +220,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // event is made with its phases and linked; first, whether the join decides a deal of it before it (an open
     // deal of its own with no event that no open question holds back: event_link_reviews).
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
-    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.payments, schema.proposalContractVersions,
     schema.eventLinkReviews,
   ];
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];

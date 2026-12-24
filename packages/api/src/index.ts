@@ -56,6 +56,7 @@ import { adminJobsRoutes } from "./routes/admin-jobs.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
+import { proposalPaymentRoutes, proposalSharePaymentRoutes } from "./routes/payments.js";
 import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { hallkeeperSheetRoutes } from "./routes/hallkeeper-sheet.js";
@@ -663,6 +664,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
   await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
   await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });
+  await server.register(proposalPaymentRoutes, { db, payments: depositPayments, prefix: "/proposals" });
+  await server.register(proposalSharePaymentRoutes, { db, prefix: "/proposal-share" });
   // The contract and its simple electronic signature (Plan 19 L5).
   await server.register(proposalContractRoutes, { db, prefix: "/proposals" });
   await server.register(proposalShareContractRoutes, { db, prefix: "/proposal-share" });
