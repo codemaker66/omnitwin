@@ -259,6 +259,49 @@ describe("the dimensioned gap", () => {
     const second = deriveDayBoard(response, NOW).lanes[0]?.slots[1];
     expect(second?.gapBefore).toEqual({ minutes: 30, neededMinutes: null, short: false });
   });
+
+  /** A venue that clears longer for a wedding than for a meeting, and says nothing of any other function. */
+  const BY_TYPE = [
+    { spaceId: null, eventType: "meeting", name: "Meetings", minutes: 15, isActive: true },
+    { spaceId: null, eventType: "wedding", name: "Weddings", minutes: 60, isActive: true },
+  ];
+
+  it("measures the turn-round by the function coming in", () => {
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "meeting" }),
+      booking(45, 240, { id: BOOKING_2, eventType: "wedding" }),
+    ];
+    const [, wedding] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    // Forty-five minutes is plenty after a meeting, and too short before a wedding.
+    expect(wedding?.gapBefore).toEqual({ minutes: 45, neededMinutes: 60, short: true });
+  });
+
+  it("does not ask a small meeting for a wedding's changeover", () => {
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "wedding" }),
+      booking(45, 240, { id: BOOKING_2, eventType: "meeting" }),
+    ];
+    const [, meeting] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    expect(meeting?.gapBefore).toEqual({ minutes: 45, neededMinutes: 15, short: false });
+  });
+
+  it("shows a viewing the changeover of the function before it", () => {
+    const viewing = { kind: "viewing", state: "viewing", eventId: null, eventType: null, title: "Fraser viewing" };
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "wedding" }),
+      booking(45, 75, { ...viewing, id: BOOKING_2 }),
+    ];
+    const [, show] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    // A show-round has no event type to look a rule up by: the room must
+    // still be cleared of the wedding before anyone is shown it.
+    expect(show?.gapBefore?.neededMinutes).toBe(60);
+  });
 });
 
 describe("boundary-exact ticks", () => {

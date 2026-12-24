@@ -23,6 +23,7 @@ import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from ".
 import { boardDate } from "./board-day-date.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board state machine (Day Board S1; goal 19 S3 under D1, D3, D9).
@@ -102,7 +103,9 @@ export interface SlotSegments {
 /** The dimensioned gap between the previous slot's end and this slot's setup. */
 export interface LaneGap {
   readonly minutes: number;
-  /** The turnaround the previous booking needs, or null when uncovered. */
+  /** The turnaround the function coming in needs; before a viewing, the one
+   *  the function before it needs. Null when no rule covers it, or when what
+   *  this slot follows is itself a viewing. */
   readonly neededMinutes: number | null;
   readonly short: boolean;
 }
@@ -503,27 +506,16 @@ export function formatMinutes(totalMinutes: number): string {
   return `${String(hours)}${NO_BREAK_SPACE}h${NO_BREAK_SPACE}${String(rest).padStart(2, "0")}`;
 }
 
-/** The venue's turnaround for a booking: the most specific active rule for
- *  (room, event type), ties toward the largest minutes — the server's own
- *  resolution, repeated so the slab can draw what the engine enforces. */
+/** The minutes of the venue's turnaround rule for a room and an event type,
+ *  or null when none covers them: the one resolution the Diary and the planner
+ *  read too, which mirrors the server's (turnaround-guidelines.ts). A changeover
+ *  is looked up by the function coming in, a slot's own clear-down by its own. */
 export function resolveTurnaroundMinutes(
   rules: readonly CalendarTurnaroundRule[] | undefined,
   spaceId: string,
   eventType: string | null,
 ): number | null {
-  if (rules === undefined) return null;
-  let best: { readonly specificity: number; readonly minutes: number } | null = null;
-  for (const rule of rules) {
-    if (!rule.isActive) continue;
-    const roomMatch = rule.spaceId === null ? 0 : rule.spaceId === spaceId ? 2 : -1;
-    const typeMatch = rule.eventType === null ? 0 : eventType !== null && rule.eventType === eventType ? 1 : -1;
-    if (roomMatch < 0 || typeMatch < 0) continue;
-    const specificity = roomMatch + typeMatch;
-    if (best === null || specificity > best.specificity || (specificity === best.specificity && rule.minutes > best.minutes)) {
-      best = { specificity, minutes: rule.minutes };
-    }
-  }
-  return best?.minutes ?? null;
+  return resolveTurnaroundRule(rules, spaceId, eventType)?.minutes ?? null;
 }
 
 /** A booking runs for days once it lasts most of one or more: an
@@ -877,16 +869,24 @@ export function deriveDayBoard(
       let changeoverFromMs: number | null = null;
       if (previous !== undefined) {
         const previousEnd = Date.parse(previous.endsAt);
-        // After a viewing there is nothing to clear; before one, the room
-        // still needs the previous function's changeover to be shown.
+        // The changeover is the one the function coming in needs, as the
+        // venue's rules, the Diary and the server's check measure it. After a
+        // viewing there is nothing to clear. Before one, which has no event
+        // type and no changeover of its own, the room still needs the
+        // previous function's changeover to be shown.
         const needed = previous.kind === "viewing"
           ? null
-          : resolveTurnaroundMinutes(response.turnaroundRules, room.id, previous.eventType);
+          : resolveTurnaroundMinutes(
+            response.turnaroundRules,
+            room.id,
+            entry.kind === "viewing" ? previous.eventType : entry.eventType,
+          );
         const minutes = Math.max(0, Math.round((setupStartsAtMs - previousEnd) / MIN_MS));
         gapBefore = { minutes, neededMinutes: needed, short: needed !== null && minutes < needed };
-        // The room before this one was seen and has not been cleared: once
-        // the turnaround it needs no longer fits before this setup, this slot
-        // is at risk. An unseen room raises nothing: no signal, no exception.
+        // The booking before this one was seen and its room has not been
+        // cleared: once that changeover no longer fits before this setup,
+        // this slot is at risk. An unseen room raises nothing: no signal,
+        // no exception.
         const previousSeen = latestObservation(factsFor(observationsByBooking, previous.id, room.id));
         if (needed !== null && previousSeen !== null && previousSeen.kind !== "cleaned" && nowMs < startsAtMs) {
           const riskFromMs = Math.max(previousEnd, setupStartsAtMs - needed * MIN_MS);
