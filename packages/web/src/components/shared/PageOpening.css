@@ -1,0 +1,24 @@
+/* A small slip at the foot of the page in use, which stays usable beneath it. */
+.vv-page-opening {
+  position: fixed;
+  z-index: 10000;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  max-width: calc(100vw - 32px);
+  padding: 10px 20px 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--vv-forest) 18%, transparent);
+  border-radius: 999px;
+  background: var(--vv-ivory-3);
+  color: var(--vv-forest);
+  box-shadow: 0 8px 24px rgb(16 32 25 / 16%);
+  font-family: var(--house-sans);
+  font-size: 14px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+@media print {
+  .vv-page-opening {
+    display: none;
+  }
+}
