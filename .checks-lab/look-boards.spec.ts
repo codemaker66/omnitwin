@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventDayOpsBoardSchema, OpsTaskSchema, type EventDayOpsBoard, type OpsTask } from "@omnitwin/types";
+import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventDayIssueSchema, EventDayOpsBoardSchema, OpsTaskSchema, type EventDayIssue, type EventDayOpsBoard, type OpsTask } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
 // The Day Board and the event-day board used with real clicks, at phone and desktop size, route-mocked.
@@ -10,7 +10,7 @@ const LOOK = process.env["LOOK"] ?? "after";
 const VENUE = "20000000-0000-4000-8000-000000000002";
 const uuid = (n: number): string => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const HASH = "d".repeat(64);
-const HALL = "30000000-0000-4000-8000-000000000001", SALOON = "30000000-0000-4000-8000-000000000002";
+const HALL = "30000000-0000-4000-8000-000000000001", SALOON = "30000000-0000-4000-8000-000000000002", GALLERY = "30000000-0000-4000-8000-000000000003";
 const TWICE = uuid(301), WEDDING = uuid(302);
 const at = (hhmm: string): string => new Date(`2026-10-03T${hhmm}:00.000+01:00`).toISOString();
 const json = (route: Route, data: unknown, status = 200): void => { void route.fulfill({ status, json: { data } }); };
@@ -42,12 +42,13 @@ const phase = (id: number, spaceId: string, eventId: string, eventName: string, 
 });
 const DAY = CalendarResponseSchema.parse({
   venueId: VENUE, range: { from: at("00:00"), to: new Date("2026-10-04T00:00:00.000+01:00").toISOString() },
-  rooms: [{ id: HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }, { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 }],
+  rooms: [{ id: HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }, { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 }, { id: GALLERY, name: "North Gallery", slug: "north-gallery", sortOrder: 2 }],
   entries: [
     booking(1, HALL, "Hammermen breakfast", "conference", "08:00", "10:00", TWICE, 60), booking(2, HALL, "Hammermen dinner", "dinner", "18:00", "23:00", TWICE, 180),
     phase(1, HALL, TWICE, "Hammermen day", "Breakfast set-up", "07:00", "08:00"), phase(2, HALL, TWICE, "Hammermen day", "Breakfast served", "08:15", "09:00"),
     phase(3, HALL, TWICE, "Hammermen day", "Dinner set-up", "15:00", "18:00"), phase(4, HALL, TWICE, "Hammermen day", "Speeches", "21:00", "21:30"),
     booking(3, SALOON, "Morning lecture", "conference", "09:00", "14:00", null, 70), booking(4, SALOON, "Anderson wedding", "wedding", "16:30", "23:00", WEDDING, 90),
+    booking(5, GALLERY, "Weavers lunch", "dinner", "11:30", "14:00", null, 40), { ...(booking(6, GALLERY, "Show-round for the Baxters", "dinner", "15:00", "15:30", null, 2) as object), kind: "viewing", state: "viewing", eventType: null, guestCount: null },
   ],
   conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." } } },
   turnaroundRules: [
@@ -57,7 +58,7 @@ const DAY = CalendarResponseSchema.parse({
   ],
 });
 
-function opsBoard(eventId: string, name: string, startsAt: string | null, task: OpsTask): EventDayOpsBoard {
+function opsBoard(eventId: string, name: string, startsAt: string | null, task: OpsTask, issues: readonly EventDayIssue[] = []): EventDayOpsBoard {
   const pack = task.handoffPackId, now = at("13:00"), done = task.status === "done";
   return EventDayOpsBoardSchema.parse({
     event: { id: eventId, venueId: VENUE, createdBy: null, name, eventType: "dinner", status: "ready_for_ops", startsAt, endsAt: null, guestCount: 180, clientName: null, notes: null, createdAt: now, updatedAt: now },
@@ -68,7 +69,7 @@ function opsBoard(eventId: string, name: string, startsAt: string | null, task: 
       beoDocument: { id: uuid(307), handoffPackId: pack, title: "BEO", body: "Internal operations handoff.", sourceSnapshotHash: HASH, safeStatus: "internal_operations_handoff", createdAt: now },
       snapshotDiff: { id: uuid(308), handoffPackId: pack, previousSnapshotHash: null, currentSnapshotHash: HASH, addedCount: 0, removedCount: 0, changedCount: 0, summary: "No changes.", payload: { added: [], removed: [], changed: [] }, createdAt: now },
     },
-    assignments: [], issues: [], statusUpdates: [], supplierArrivals: [], escalationNotes: [], sourceStatus: "ready",
+    assignments: [], issues, statusUpdates: [], supplierArrivals: [], escalationNotes: [], sourceStatus: "ready",
     setupProgress: { totalTasks: 1, doneTasks: done ? 1 : 0, blockedTasks: 0, activeTasks: done ? 0 : 1, percent: done ? 100 : 0 },
     changesSinceLastHandoff: { handoffPackId: pack, summary: "No changes.", added: [], removed: [], changed: [], currentSnapshotHash: HASH, previousSnapshotHash: null },
   });
@@ -82,6 +83,11 @@ class Server {
   private ticks = 0;
   readonly holding: { readonly press: Press; readonly answer: () => void }[] = [];
   hold = false;
+  /** The event's date on record, and its issues. */
+  startsAt: string | null = at("17:00");
+  issues: EventDayIssue[] = [];
+  /** A colleague changes the task just before each of the next presses arrives. */
+  colleague: OpsTask["status"][] = [];
   write(status: OpsTask["status"], key: string): void {
     this.ticks += 1; this.wroteLast = key;
     this.task = { ...this.task, status, updatedAt: new Date(Date.parse(at("12:59")) + this.ticks * 1000).toISOString() };
@@ -89,6 +95,8 @@ class Server {
   take(route: Route): void {
     const press = route.request().postDataJSON() as Press;
     const decide = (): void => {
+      const theirs = this.colleague.shift();
+      if (theirs !== undefined) this.write(theirs, "a colleague's");
       const follows = press.expectedStatus === undefined || press.expectedStatus === this.task.status || (press.earlierPressKeys ?? []).includes(this.wroteLast);
       if (!follows) { void route.fulfill({ status: 409, json: { error: "This task moved on before this status arrived.", code: "TASK_STATUS_CONFLICT", details: { task: this.task } } }); return; }
       if (press.status !== this.task.status) this.write(press.status, press.idempotencyKey);
@@ -110,10 +118,24 @@ async function openOps(page: Page, server: Server): Promise<{ holdReadings: bool
   for (const path of ["change-feed**", "changes-awaiting-acknowledgement", "change-acknowledgements**"]) await page.route(`${API}/events/*/${path}`, (route) => { json(route, []); });
   await page.route(`${API}/calendar?**`, (route) => { json(route, DAY); });
   await page.route(`${API}/events/${TWICE}/ops-board`, (route) => {
-    const board = opsBoard(TWICE, "Hammermen dinner", at("17:00"), server.task);
+    const board = opsBoard(TWICE, "Hammermen dinner", server.startsAt, server.task, server.issues);
     if (readings.holdReadings) readings.late.push(() => { json(route, board); }); else json(route, board);
   });
   await page.route(`${API}/events/${WEDDING}/ops-board`, (route) => { json(route, opsBoard(WEDDING, "Burns supper, date to be agreed", null, server.task)); });
+  await page.route(`${API}/events/${TWICE}/issues`, (route) => {
+    const body = route.request().postDataJSON() as { readonly id?: string; readonly title: string; readonly detail: string; readonly severity: string };
+    const now = new Date().toISOString();
+    const issue = EventDayIssueSchema.parse({ id: body.id ?? uuid(330), eventId: TWICE, phaseId: null, opsTaskId: null, title: body.title, detail: body.detail, status: "open", severity: body.severity, source: "hallkeeper", reportedBy: null, assignedTo: null, escalationNote: null, createdAt: now, updatedAt: now, resolvedAt: null });
+    server.issues = [issue, ...server.issues];
+    json(route, issue, 201);
+  });
+  await page.route(`${API}/events/${TWICE}/issues/*`, (route) => {
+    const change = route.request().postDataJSON() as { readonly status?: EventDayIssue["status"] };
+    const id = new URL(route.request().url()).pathname.split("/").pop();
+    const now = new Date().toISOString();
+    server.issues = server.issues.map((one) => (one.id === id ? { ...one, status: change.status ?? one.status, updatedAt: now, resolvedAt: change.status === undefined ? null : now } : one));
+    json(route, server.issues.find((one) => one.id === id));
+  });
   await page.route(`${API}/ops-tasks/${uuid(303)}/status`, (route) => { server.take(route); });
   await page.goto(`/ops/events/${TWICE}`);
   await expect(page.getByRole("heading", { name: "Hammermen dinner" })).toBeVisible({ timeout: 50_000 });
@@ -151,7 +173,12 @@ for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) 
       console.log(`FAINT ${LOOK} ${w} ${JSON.stringify(await unreadableText(page, ".dayboard", "the Day Board"))}`);
       await expect.soft(phases).toContainText("Dinner set-up");
       await expect.soft(phases, "the dinner lists its own running order").not.toContainText("Breakfast");
+      const viewing = (await page.locator("[aria-label*='Show-round for the Baxters']").first().getAttribute("aria-label") ?? "").replaceAll("\u00a0", " ");
+      console.log(`VIEWING ${LOOK} ${w} ${JSON.stringify(viewing)}`);
+      expect.soft(viewing, "a viewing after a lunch: what that lunch needs").toContain("needs 2 h");
       expect.soft(names.join(" | ").replaceAll("\u00a0", " "), "the wedding's own turn-round").toContain("needs 4 h");
+      // The room's second function is in its list for the day, which starts folded.
+      await page.getByRole("region", { name: "Saloon" }).getByRole("button", { name: /All of today/u }).click();
       await page.getByRole("button", { name: /^Anderson wedding,/u }).first().click();
       await expect(page.getByText("Event plan updated")).toBeVisible();
       await picture(page, "day-board-wedding-open", w);
@@ -198,16 +225,66 @@ for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) 
       await expect(shown(page)).toHaveText("In progress");
     });
 
+    test("refused-three-times", async ({ page }) => {
+      const server = new Server();
+      await openOps(page, server);
+      server.colleague = ["blocked", "in_progress", "blocked"];
+      await press(page, "Done");
+      await expect(page.getByText("Task update was rejected by the server.")).toBeVisible();
+      await page.waitForTimeout(500);
+      await picture(page, "event-day-refused-three-times", w);
+      expect.soft(server.task.status, "the colleague's last change stands").toBe("blocked");
+      await expect(shown(page), "and is what the board shows").toHaveText("Blocked");
+    });
+
+    test("issue-kept", async ({ page }) => {
+      const server = new Server();
+      const readings = await openOps(page, server);
+      const list = page.locator(".event-day-issue-list:not(.is-resolved) h3");
+      readings.holdReadings = true;
+      await expect.poll(() => readings.late.length, { message: "the ten-second reading has set out", timeout: 20_000 }).toBeGreaterThan(0);
+      await page.getByLabel("Title").fill("Fire door propped open");
+      await page.getByLabel("Detail").fill("North stair, beside the cloakroom.");
+      await page.getByRole("button", { name: "Log issue" }).click();
+      await expect(list).toHaveText(["Fire door propped open"]);
+      for (const land of readings.late.splice(0)) land();
+      await page.waitForTimeout(700);
+      await picture(page, "event-day-issue-after-a-late-reading", w);
+      await expect.soft(list, "the issue just logged stays").toHaveText(["Fire door propped open"]);
+      // Then closed, while the next reading is out.
+      await expect(list).toHaveText(["Fire door propped open"], { timeout: 25_000 });
+      await expect.poll(() => readings.late.length, { message: "the next reading has set out", timeout: 20_000 }).toBeGreaterThan(0);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(list).toHaveCount(0);
+      for (const land of readings.late.splice(0)) land();
+      await page.waitForTimeout(700);
+      await expect(list, "the issue just closed stays off the list").toHaveCount(0);
+    });
+
+    test("date-taken-off", async ({ page }) => {
+      const server = new Server();
+      await openOps(page, server);
+      const kicker = page.locator(".event-day-kicker");
+      const when = page.locator(".event-day-hero h1 + p");
+      await expect(when).toContainText("08:00");
+      server.startsAt = null;
+      await expect(kicker).toContainText("Date not set", { timeout: 20_000 });
+      await picture(page, "event-day-date-taken-off", w);
+      console.log(`TAKEN-OFF ${LOOK} ${w} ${JSON.stringify([await kicker.innerText(), await when.innerText()])}`);
+      await expect(when, "no hour of a day it no longer has").not.toContainText(/\d{2}:\d{2}/u);
+    });
+
     test("no-date", async ({ page }) => {
       await openOps(page, new Server());
       const kicker = page.locator(".event-day-kicker");
-      await expect(kicker, "the Diary's hour, not the planned one").toContainText("08:00");
-      const before = await kicker.innerText();
+      const when = page.locator(".event-day-hero h1 + p");
+      await expect(when, "the Diary's hour, not the planned one").toContainText("08:00");
+      const before = await when.innerText();
       await page.evaluate((to) => { window.history.pushState(null, "", to); window.dispatchEvent(new PopStateEvent("popstate")); }, `/ops/events/${WEDDING}`);
       await expect(page.getByRole("heading", { name: "Burns supper, date to be agreed" })).toBeVisible();
       await picture(page, "event-day-no-date", w);
-      console.log(`KICKER ${LOOK} ${w} ${JSON.stringify([before, await kicker.innerText()])}`);
-      await expect(kicker, "an event without a date shows no hour of another").not.toContainText("08:00");
+      console.log(`KICKER ${LOOK} ${w} ${JSON.stringify([before, await kicker.innerText(), await when.innerText()])}`);
+      await expect(when, "an event without a date shows no hour of another").not.toContainText(/\d{2}:\d{2}/u);
     });
   });
 }

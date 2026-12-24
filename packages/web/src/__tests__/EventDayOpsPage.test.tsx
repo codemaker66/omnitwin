@@ -1101,7 +1101,7 @@ describe("EventDayOpsPage", () => {
   // page replays only its own, and never sends a request step as an issue.
   it("leaves the Day Board's request steps and facts in the queue for that screen", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-    mockCreateEventDayIssue.mockResolvedValue(undefined);
+    mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
     const issue = {
       kind: "issue_create" as const, queueKey: "issue:issue-a", eventId: "event-1", queuedAt: "2026-10-29T18:39:00.000Z",
       input: { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const },
@@ -4621,6 +4621,146 @@ describe("EventDayOpsPage", () => {
 
     await screen.findByText("Chair delivery short");
     expect(screen.getByText("No open issues.")).toBeTruthy();
+    expect(screen.getByText("No open issues on this event.")).toBeTruthy();
+  });
+
+  // T-1041: a press joins the reading already out, and that one can hold the
+  // issue as it stood before the press, or not at all.
+  describe("an issue the server has answered for, and a reading that set out before that", () => {
+    const COLLEAGUES: EventDayIssue = { ...openIssueFixture(), id: "00000000-0000-4000-8000-000000003061", title: "Stage lights flicker" };
+    const minutesOn = (minutes: number): string => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+    const reading = (...issues: EventDayIssue[]): EventDayOpsBoard => ({ ...boardFixture(), issues });
+    const titles = (list: Element | null | undefined): (string | null)[] => Array.from(list?.querySelectorAll("h3") ?? [], (title) => title.textContent);
+    const openTitles = (): (string | null)[] => titles(document.querySelector(".event-day-issue-list:not(.is-resolved)"));
+    const resolvedTitles = (): (string | null)[] => titles(document.querySelector(".event-day-issue-list.is-resolved"));
+    const tenSecondsPass = async (): Promise<void> => {
+      await act(async () => { vi.advanceTimersByTime(10_000); await Promise.resolve(); });
+    };
+    /** The board opens on this reading, and the next one, ten seconds on, is held until it is let land. */
+    async function openWithAReadingOut(first: EventDayOpsBoard): Promise<{ readonly land: (board: EventDayOpsBoard) => Promise<void> }> {
+      let landHeld: ((board: EventDayOpsBoard) => void) | undefined;
+      mockGetEventDayOpsBoard
+        .mockResolvedValueOnce(first)
+        .mockImplementationOnce(() => new Promise<EventDayOpsBoard>((resolve) => { landHeld = resolve; }));
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await tenSecondsPass();
+      expect(landHeld).toBeDefined();
+      return { land: async (board) => { await act(async () => { landHeld?.(board); await Promise.resolve(); }); } };
+    }
+    function logIssue(title: string): void {
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: title } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "North stair, beside the cloakroom." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    }
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("keeps an issue just logged on the board, and goes by the first reading that set out after it", async () => {
+      const logged: EventDayIssue = { ...openIssueFixture(), title: "Fire door propped open", createdAt: minutesOn(1), updatedAt: minutesOn(1) };
+      const { land } = await openWithAReadingOut(reading());
+      mockCreateEventDayIssue.mockResolvedValue(logged);
+      logIssue(logged.title);
+      await screen.findByText("Issue logged. Staff and hallkeepers are notified.");
+      expect(openTitles()).toEqual(["Fire door propped open"]);
+
+      await land(reading(COLLEAGUES));
+      await waitFor(() => { expect(openTitles()).toEqual(["Fire door propped open", "Stage lights flicker"]); });
+      expect(screen.getByText("2 open issues.")).toBeTruthy();
+
+      // One that set out since holds it no more: it is gone from the board too.
+      mockGetEventDayOpsBoard.mockResolvedValue(reading(COLLEAGUES));
+      await tenSecondsPass();
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker"]); });
+    });
+
+    it.each([
+      ["Resolve", "resolved", ["Chair delivery short"]],
+      ["Close", "closed", []],
+    ] as const)("keeps an issue off the open ones after %s", async (press, status, resolved) => {
+      const issue = openIssueFixture();
+      const { land } = await openWithAReadingOut(reading(issue, COLLEAGUES));
+      mockUpdateEventDayIssue.mockResolvedValue({ ...issue, status, updatedAt: minutesOn(1), resolvedAt: minutesOn(1) });
+      const row = screen.getByText("Chair delivery short").closest("li");
+      if (row === null) throw new Error("No row for the issue");
+      fireEvent.click(within(row).getByRole("button", { name: press }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker"]); });
+
+      // Read before the press, but after a colleague took the other issue and its words were added to.
+      await land(reading({ ...issue, detail: "Nine chairs missing." }, { ...COLLEAGUES, title: "Stage lights flicker again", updatedAt: minutesOn(0.5) }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker again"]); });
+      expect(resolvedTitles()).toEqual(resolved);
+    });
+
+    it("draws a colleague's later change of the same issue as read", async () => {
+      const issue = openIssueFixture();
+      const { land } = await openWithAReadingOut(reading(issue));
+      mockUpdateEventDayIssue.mockResolvedValue({ ...issue, status: "resolved", updatedAt: minutesOn(1), resolvedAt: minutesOn(1) });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+      await waitFor(() => { expect(resolvedTitles()).toEqual(["Chair delivery short"]); });
+
+      await land(reading({ ...issue, status: "in_progress", updatedAt: minutesOn(2) }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Chair delivery short"]); });
+      expect(resolvedTitles()).toEqual([]);
+    });
+
+    it("keeps an issue closed when the older answer to a double tap that logged it comes last", async () => {
+      const logged: EventDayIssue = { ...openIssueFixture(), title: "Fire door propped open", updatedAt: minutesOn(1) };
+      const { land } = await openWithAReadingOut(reading());
+      let answerSecond: ((issue: EventDayIssue) => void) | undefined;
+      mockCreateEventDayIssue
+        .mockResolvedValueOnce(logged)
+        .mockImplementationOnce(() => new Promise<EventDayIssue>((resolve) => { answerSecond = resolve; }));
+      logIssue(logged.title);
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Fire door propped open"]); });
+      await waitFor(() => { expect(answerSecond).toBeDefined(); });
+      mockUpdateEventDayIssue.mockResolvedValue({ ...logged, status: "closed", updatedAt: minutesOn(2), resolvedAt: minutesOn(2) });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await screen.findByText("Issue closed.");
+      expect(openTitles()).toEqual([]);
+
+      await act(async () => { answerSecond?.(logged); await Promise.resolve(); });
+      await land(reading(COLLEAGUES));
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker"]); });
+    });
+
+    it("shows a report that waited on the device as soon as the server has it, though the sync joins an earlier reading", async () => {
+      const sent: EventDayIssue = { ...openIssueFixture(), title: "Lift unavailable", updatedAt: minutesOn(1) };
+      const { land } = await openWithAReadingOut(reading());
+      let waiting: unknown[] = [{
+        kind: "issue_create", queueKey: "issue:waited", eventId: EVENT_ID, queuedAt: NOW,
+        input: { title: sent.title, detail: sent.detail, severity: "attention" },
+      }];
+      mockListPendingEventDayOps.mockImplementation(() => Promise.resolve(waiting));
+      mockAckEventDayOp.mockImplementation(() => { waiting = []; return Promise.resolve(); });
+      mockCreateEventDayIssue.mockResolvedValue(sent);
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await waitFor(() => { expect(openTitles()).toEqual(["Lift unavailable"]); });
+      await land(reading(COLLEAGUES));
+      await waitFor(() => { expect(openTitles()).toEqual(["Lift unavailable", "Stage lights flicker"]); });
+    });
+  });
+
+  it("puts an issue whose answer comes after another event was opened on neither the wrong board nor its count", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003090";
+    const other: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day" } };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? other : boardFixture()));
+    let answer: ((issue: EventDayIssue) => void) | undefined;
+    mockCreateEventDayIssue.mockReturnValue(new Promise<EventDayIssue>((resolve) => { answer = resolve; }));
+    const { navigateTo } = renderNavigable();
+    await screen.findByText("Blake event day");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Chair delivery short" } });
+    fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Eight chairs missing from the delivery." } });
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(answer).toBeDefined(); });
+    act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
+    // Every later reading of either board is still out.
+    mockGetEventDayOpsBoard.mockReturnValue(new Promise<never>(() => undefined));
+    await act(async () => { answer?.(openIssueFixture()); await Promise.resolve(); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(document.querySelectorAll(".event-day-issue-list h3")).toHaveLength(0);
     expect(screen.getByText("No open issues on this event.")).toBeTruthy();
   });
 
