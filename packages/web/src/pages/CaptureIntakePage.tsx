@@ -111,10 +111,10 @@ function CaptureStatus(props: {
           <span data-status={props.status.qaStatus}>{props.status.qaStatus.replace(/_/gu, " ")}</span>
         </div>
         <div className="capture-intake-metrics">
-          <article><ScanSearch aria-hidden="true" /><strong>{inspection?.inventoryFileCount ?? 0}</strong><span>files inventoried</span></article>
-          <article><FileCheck2 aria-hidden="true" /><strong>{inspection?.plannedFileCount ?? 0}</strong><span>files selected</span></article>
-          <article><Database aria-hidden="true" /><strong>{formatBytes(inspection?.plannedBytes ?? 0)}</strong><span>candidate-source bytes</span></article>
-          <article><FolderLock aria-hidden="true" /><strong>{manifest?.fileCount ?? 0}</strong><span>manifest entries</span></article>
+          <article><ScanSearch aria-hidden="true" /><strong>{inspection?.inventoryFileCount ?? "not available"}</strong><span>files inventoried</span></article>
+          <article><FileCheck2 aria-hidden="true" /><strong>{inspection?.plannedFileCount ?? "not available"}</strong><span>files selected</span></article>
+          <article><Database aria-hidden="true" /><strong>{inspection === null ? "not available" : formatBytes(inspection.plannedBytes)}</strong><span>candidate-source bytes</span></article>
+          <article><FolderLock aria-hidden="true" /><strong>{manifest?.fileCount ?? "not available"}</strong><span>manifest entries</span></article>
         </div>
         <dl className="capture-intake-ledger">
           <div><dt>Consistency</dt><dd>{props.status.consistencyStatus.replace(/_/gu, " ")}</dd></div>
