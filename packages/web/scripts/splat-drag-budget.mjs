@@ -1,5 +1,6 @@
 import { chromium } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // ---------------------------------------------------------------------------
@@ -27,7 +28,7 @@ const BASE_URL = process.env.SPLAT_BUDGET_BASE_URL ?? "http://127.0.0.1:5192";
 const ROOM = process.env.SPLAT_BUDGET_ROOM ?? "grand-hall";
 const LABEL = process.env.SPLAT_BUDGET_LABEL ?? "baseline";
 const QUERY = process.env.SPLAT_BUDGET_QUERY ?? "";
-const OUT_DIR = process.env.SPLAT_BUDGET_OUT_DIR ?? "D:/claude/splat-perf";
+const OUT_DIR = process.env.SPLAT_BUDGET_OUT_DIR ?? join(tmpdir(), "splat-drag-budget");
 const DRAG_MS = Number(process.env.SPLAT_BUDGET_DRAG_MS ?? "4000");
 const SETTLE_MS = Number(process.env.SPLAT_BUDGET_SETTLE_MS ?? "3000");
 const REPEATS = Number(process.env.SPLAT_BUDGET_REPEATS ?? "3");

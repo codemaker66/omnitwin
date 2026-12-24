@@ -22,6 +22,7 @@
 // ---------------------------------------------------------------------------
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -35,7 +36,7 @@ const THROTTLE = Number(option("throttle", "1"));
 const FLOOR = option("floor", "empty");
 const QUERY = option("query", "");
 const SECONDS = Number(option("seconds", "16"));
-const OUT = option("out", "D:/claude/planner-p5-20261026/arrival");
+const OUT = option("out", join(tmpdir(), "arrival-budget"));
 const LABEL = option("label", "arrival");
 const RELOAD = process.argv.includes("--reload");
 /** Keep every shader module's code (`--keep-code`), written to <label>-<run>-shaders.json, to diff what compiled twice. */

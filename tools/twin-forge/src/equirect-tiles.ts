@@ -31,8 +31,8 @@ const EQUIRECT_WEBP_QUALITY: Record<TwinEquirectLod, number> = {
  * - `equirect_8192.webp` (q80, zoom tier) from the supersampled render
  *   `scan_NNN_8192.jpg` (8192×4096).
  *
- * Both sources must be present — a node missing either is reported missing
- * and skipped whole (a partial LOD ladder would break the manifest
+ * Both sources must be present for every node: one missing file stops the run
+ * before anything is written (a partial LOD ladder would break the manifest
  * contract). Sources already at the target size pass through without a
  * resample; anything else is LANCZOS-resized to the exact 2:1 tile size.
  * Idempotent: existing outputs skip.

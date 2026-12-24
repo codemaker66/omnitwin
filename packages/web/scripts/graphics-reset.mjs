@@ -24,7 +24,7 @@
 // twin.venviewer.com).
 //
 // Needs a development server: it reads window.__venPerf.
-//   node scripts/graphics-reset.mjs --base http://127.0.0.1:5231 --out D:/claude/l3c-graphics-reset/run \
+//   node scripts/graphics-reset.mjs --base http://127.0.0.1:5231 --out <folder> \
 //     [--surface planner|planner-walk|room-walk|tour] [--backend webgpu|webgl2|none]
 //     [--loss destroy|lose-restore|lose-never|gpu-crash|error-once|errors|oom-once] [--device desktop|phone] [--entry saved|fresh]
 //     [--layer as|capture|model]   (the planner's view: as it opens, the captured room's splats, or the drawn hall)
@@ -33,6 +33,7 @@
 //     [--trace]   (every 50 ms for 8 s after the loss: GPU errors delivered, frames drawn, the phase)
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function option(name, fallback) {
@@ -47,7 +48,7 @@ const LOSS = option("loss", BACKEND === "none" ? "none" : BACKEND === "webgpu" ?
 const DEVICE = option("device", "desktop");
 const ENTRY = option("entry", "saved");
 const LAYER = option("layer", "as");
-const OUT = option("out", "D:/claude/l3c-graphics-reset/run");
+const OUT = option("out", join(tmpdir(), "graphics-reset"));
 const PROFILE = process.argv.includes("--profile");
 const TRACE = process.argv.includes("--trace");
 const RUN = `${SURFACE}-${BACKEND}-${LOSS}-${DEVICE}${SURFACE.startsWith("planner") && ENTRY === "fresh" ? "-fresh" : ""}${LAYER === "as" ? "" : `-${LAYER}`}${process.argv.includes("--dpr") ? `-dpr${option("dpr", "")}` : ""}`;
@@ -758,3 +759,4 @@ console.log(JSON.stringify({
   newConsoleKinds: [...new Set(report.console.afterLoss)].filter((line) => !report.console.beforeLoss.includes(line)),
   pageErrors: report.pageErrors.length, error: report.error,
 }, null, 2));
+console.log(`written to ${OUT}`);

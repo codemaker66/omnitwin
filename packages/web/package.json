@@ -23,7 +23,8 @@
     "visual-check:when-ribbon": "node scripts/when-ribbon-visual-check.mjs",
     "visual-check:command-centre": "node scripts/command-centre-visual-check.mjs",
     "clean": "rm -rf dist",
-    "voice:generate": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/convener-voice/generate.mjs"
+    "voice:generate": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/convener-voice/generate.mjs",
+    "furniture:parts": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/generate-generated-furniture-part-manifests.ts"
   },
   "dependencies": {
     "@clerk/react": "6.11.0",

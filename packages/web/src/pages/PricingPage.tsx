@@ -56,22 +56,12 @@ if (typeof document !== "undefined" && document.getElementById(KEYFRAMES_ID) ===
       100% { opacity: 1; transform: translateY(0); }
     }
     @media (hover: hover) and (pointer: fine) {
-      .pricing-cta-primary:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 12px 32px rgba(201, 138, 91,0.4);
-      }
       .pricing-addon-card:hover {
         border-color: rgba(201, 138, 91,0.4);
-        transform: translateY(-4px);
       }
       .pricing-scan-card:hover {
         border-color: rgba(201, 138, 91,0.4);
-        transform: translateY(-4px);
-        box-shadow: 0 20px 60px rgba(0,0,0,0.5);
       }
-    }
-    .pricing-cta-primary:active {
-      transform: translateY(0);
     }
     .pricing-faq-item[open] summary {
       color: ${GOLD};
@@ -547,7 +537,6 @@ export function PricingPage(): React.ReactElement {
               letterSpacing: 0.5,
               cursor: "pointer",
               fontFamily: BODY,
-              transition: "transform 0.2s ease, box-shadow 0.2s ease",
               boxShadow: "0 8px 24px rgba(201, 138, 91,0.25)",
               textAlign: "center",
               textDecoration: "none",
@@ -587,7 +576,7 @@ export function PricingPage(): React.ReactElement {
                 border: "1px solid rgba(255,255,255,0.06)",
                 borderRadius: 16,
                 padding: "28px 28px 32px",
-                transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease",
+                transition: "border-color 0.25s ease",
               }}
             >
               <div style={{ fontSize: 13, color: GOLD, letterSpacing: 2, textTransform: "uppercase", fontWeight: 600, marginBottom: 12 }}>
@@ -638,7 +627,7 @@ export function PricingPage(): React.ReactElement {
                 borderRadius: 20,
                 padding: "36px 32px 40px",
                 position: "relative",
-                transition: "transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease",
+                transition: "border-color 0.25s ease",
               }}
             >
               {scan.highlight && (
@@ -723,7 +712,6 @@ export function PricingPage(): React.ReactElement {
                 letterSpacing: 0.5,
                 cursor: "pointer",
                 fontFamily: BODY,
-                transition: "transform 0.2s ease, box-shadow 0.2s ease",
                 whiteSpace: "nowrap",
                 textAlign: "center",
                 textDecoration: "none",

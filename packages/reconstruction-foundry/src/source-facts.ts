@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   E57_PHYSICAL_HEADER_BYTES,
   FoundryFileDetectionSchema,
@@ -27,6 +26,7 @@ import {
   foundrySogShCentroidWidth,
   type FoundrySogSourceFactsOutcome,
 } from "./sog-source-facts.js";
+import { SourceFactsStreamDigest } from "./source-facts-stream-digest.js";
 
 export const FOUNDRY_UNIVERSAL_SOURCE_FACTS_V1 =
   "omnitwin.foundry.universal-source-facts.v1";
@@ -1998,7 +1998,6 @@ export interface UniversalSourceFactsStreamCollector {
 }
 
 class UniversalSourceFactsStreamCollectorImpl implements UniversalSourceFactsStreamCollector {
-  private readonly hash = createHash("sha256");
   private readonly prefix = new Uint8Array(E57_PHYSICAL_HEADER_BYTES);
   private readonly objParser: ObjStreamFactsParser | null;
   private prefixLength = 0;
@@ -2008,7 +2007,10 @@ class UniversalSourceFactsStreamCollectorImpl implements UniversalSourceFactsStr
   private glbHeaderEvaluated = false;
   private finalized = false;
 
-  constructor(private readonly relativePath: string) {
+  constructor(
+    private readonly relativePath: string,
+    private readonly digest = new SourceFactsStreamDigest(),
+  ) {
     this.relativePath = FoundryRelativePathSchema.parse(relativePath);
     this.objParser = extension(relativePath) === ".obj" ? new ObjStreamFactsParser() : null;
   }
@@ -2025,7 +2027,7 @@ class UniversalSourceFactsStreamCollectorImpl implements UniversalSourceFactsStr
       throw new FoundryIntegrityError("SOURCE_FACTS_SIZE_OUT_OF_RANGE", "Source Facts byte count exceeds the safe integer range.");
     }
     const end = this.observedBytes + chunk.length;
-    this.hash.update(chunk);
+    this.digest.update(chunk, absoluteOffset);
     this.copyOverlap(chunk, this.observedBytes, this.prefix);
     this.prefixLength = Math.min(this.prefix.length, end);
     if (!this.glbHeaderEvaluated && this.prefixLength >= GLB_JSON_OFFSET) {
@@ -2053,7 +2055,7 @@ class UniversalSourceFactsStreamCollectorImpl implements UniversalSourceFactsStr
     const identity = UniversalSourceFactsReceiptFileIdentitySchema.parse(identityInput);
     if (identity.path !== this.relativePath) throw new FoundryIntegrityError("SOURCE_FACTS_PATH_MISMATCH", "Source Facts collector path does not match the receipt identity.");
     if (identity.sizeBytes !== this.observedBytes) throw new FoundryIntegrityError("SOURCE_FACTS_SIZE_MISMATCH", "Source Facts byte count does not match the receipt identity.");
-    const observedSha256 = this.hash.digest("hex");
+    const observedSha256 = this.digest.hex();
     if (observedSha256 !== identity.sha256) throw new FoundryIntegrityError("SOURCE_FACTS_SHA256_MISMATCH", "Source Facts byte stream does not match the receipt SHA-256.");
     if (hasCandidate(identity.detection, "xgrids_xbin")) {
       return UniversalSourceFactsFileResultSchema.parse({
@@ -2130,8 +2132,9 @@ class UniversalSourceFactsStreamCollectorImpl implements UniversalSourceFactsStr
 
 export function createUniversalSourceFactsStreamCollector(
   relativePath: string,
+  digest = new SourceFactsStreamDigest(),
 ): UniversalSourceFactsStreamCollector {
-  return new UniversalSourceFactsStreamCollectorImpl(relativePath);
+  return new UniversalSourceFactsStreamCollectorImpl(relativePath, digest);
 }
 
 const E57_DEEP_METADATA_UNKNOWN_CODES = new Set([
