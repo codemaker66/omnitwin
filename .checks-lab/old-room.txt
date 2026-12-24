@@ -1,0 +1,3 @@
+src/pages/__tests__/PlanViewPage.test.tsx
+src/pages/fresh/__tests__/enquiry-fit.test.ts
+src/pages/fresh/__tests__/enquiry-room.test.ts

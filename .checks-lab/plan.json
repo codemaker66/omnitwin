@@ -1,0 +1,509 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "client-on-masters-code",
+     "tests": "old-client.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/api/client.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "guest-figure-on-masters-code",
+     "tests": "old-guests.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
+       "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
+       "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "flow-row-on-masters-code",
+     "tests": "old-flow.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/lib/guest-flow-layout-input.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "standing-on-masters-code",
+     "tests": "old-standing.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/lib/cockpit-guests-model.ts",
+       "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "chairs-on-masters-code",
+     "tests": "old-chairs.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/lib/auto-fill.ts",
+       "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "room-on-masters-code",
+     "tests": "old-room.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/pages/PlanViewPage.tsx",
+       "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+       "packages/web/src/pages/fresh/enquiry-fit.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "front-door-on-masters-code",
+     "tests": "old-door.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+       "packages/web/src/pages/fresh/fresh-copy.ts",
+       "packages/web/src/pages/fresh/fresh.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "notes-on-masters-code",
+     "tests": "old-notes.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/pages/RememberedNotesPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "event-sheet-on-masters-code",
+     "tests": "old-sheet.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/components/editor/EventDetailsPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "board-on-masters-code",
+     "tests": "old-board.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
+       "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+       "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "desks-on-masters-code",
+     "tests": "desks.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "paths": [
+       "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+       "packages/web/src/components/dashboard/LoadoutsView.tsx",
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+       "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "importers-1",
+     "tests": "importers-1.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "enquiry-route-cases",
+     "tests": "api.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=2/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=6/8 --update-snapshots=none --reporter=list"
+    }
+   ],
+   "faults": {
+    "against": "loadouts.txt",
+    "pkg": "web",
+    "names": [
+     "loadout-made-told-failed-when-unread",
+     "loadout-create-told-failed-after-no-answer",
+     "loadout-create-refusal-told-in-doubt",
+     "loadout-made-a-second-time-blind",
+     "loadout-made-again-when-the-list-is-unread",
+     "loadout-of-the-same-name-taken-for-it",
+     "loadout-found-told-as-created",
+     "loadout-remembered-for-another-room",
+     "loadout-change-told-in-doubt-when-unread",
+     "loadout-change-told-failed-after-no-answer",
+     "loadout-change-passed-without-a-look",
+     "loadout-in-doubt-said-as-failed",
+     "loadout-delete-told-failed-after-no-answer",
+     "loadout-delete-passed-without-a-look",
+     "loadout-delete-taken-from-any-failed-read",
+     "loadout-gone-already-told-as-failed",
+     "photo-gone-already-told-as-failed",
+     "loadout-in-doubt-silent-once-left",
+     "loadout-in-doubt-told-twice-while-open",
+     "loadout-notice-for-whoever-is-signed-in",
+     "loadout-not-looked-for-once-left",
+     "loadout-create-in-doubt-silent-once-left",
+     "loadout-create-in-doubt-told-twice-while-open",
+     "loadout-notice-gone-in-four-seconds",
+     "loadout-create-notice-gone-in-four-seconds",
+     "loadout-delete-look-waits-for-ever",
+     "loadout-delete-look-unanswered-taken-as-gone",
+     "older-namesake-not-known-of",
+     "older-namesake-not-said",
+     "list-seen-not-remembered",
+     "first-look-not-remembered",
+     "second-look-not-remembered",
+     "second-look-not-used-for-the-next",
+     "changed-description-dropped-unsaid",
+     "same-description-said-to-differ",
+     "changed-description-silent-once-left",
+     "changed-description-told-twice-while-open",
+     "namesake-silent-once-left"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers-2",
+     "tests": "importers-2.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts src/__tests__/api-client.test.ts src/api/client.ts src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/LoadoutsView.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/dashboard/enquiries/EnquiryReply.tsx src/components/dashboard/inventory/InventoryDemand.tsx src/components/dashboard/inventory/InventoryEditor.tsx src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx src/components/dashboard/inventory/__tests__/InventoryEditor.test.tsx src/components/dashboard/inventory/__tests__/InventoryKeptWords.test.tsx src/components/dashboard/inventory/__tests__/InventoryPanel.test.tsx src/components/dashboard/inventory/inventory-form.ts src/components/editor/EventDetailsPanel.tsx src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/guest-flow-layout-input.ts src/lib/layout-live/__tests__/piece-identity-sessions.test.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/RememberedNotesPage.tsx src/pages/__tests__/PlanViewPage.test.tsx src/pages/__tests__/RememberedNotesPage.test.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/pages/fresh/fresh-copy.ts src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-building-checks.test.tsx src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx src/pages/hallkeeper/lib/use-building-checks.ts src/pages/hallkeeper/lib/use-floor-changes.ts src/pages/hallkeeper/lib/use-supplier-arrivals.ts src/test/client-failure.ts"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=1/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=3/8 --update-snapshots=none --reporter=list"
+    }
+   ],
+   "faults": {
+    "against": "client-words.txt",
+    "pkg": "web",
+    "names": [
+     "unreadable-answer-names-the-request",
+     "unreadable-answer-loses-its-issues",
+     "unreadable-answer-loses-its-request",
+     "unreadable-answer-loses-its-code",
+     "change-told-to-try-again-blind",
+     "read-told-it-reached-us",
+     "timeout-not-told-to-wait",
+     "limiter-said-as-the-api-did",
+     "bare-status-loses-its-number",
+     "refusal-told-to-try-again",
+     "change-in-doubt-told-it-did-not-work",
+     "change-that-timed-out-told-it-did-not-work",
+     "read-that-met-a-502-told-in-doubt",
+     "gateways-own-words-shown",
+     "a-read-taken-for-a-change",
+     "client-ask-left-on",
+     "doubt-left-on",
+     "cut-off-answer-in-the-browsers-words",
+     "cut-off-change-told-to-try-again",
+     "cut-off-change-told-it-reached-us",
+     "stopped-request-given-words",
+     "doubt-known-only-of-an-api-error",
+     "catch-all-said-as-the-api-did",
+     "catch-all-of-a-change-told-as-a-reads",
+     "stock-gives-two-steps-when-unread",
+     "stock-asks-twice",
+     "stock-save-switched-off-while-it-works",
+     "stock-close-switched-off",
+     "stock-cancel-switched-off",
+     "stock-count-switched-off",
+     "stock-storage-switched-off",
+     "demand-check-switched-off",
+     "demand-close-switched-off",
+     "reply-switched-off-while-it-works",
+     "reply-cancel-switched-off",
+     "reply-cancel-takes-a-press-while-working",
+     "reply-told-not-recorded-when-unread",
+     "reply-told-not-recorded-after-no-answer",
+     "reply-refusal-told-in-doubt",
+     "reply-toast-says-not-recorded-when-unread",
+     "reply-notice-gone-in-four-seconds"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "importers-3",
+     "tests": "importers-3.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "typecheck-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit -p e2e"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=4/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=5/8 --update-snapshots=none --reporter=list"
+    }
+   ],
+   "faults": {
+    "against": "guests-sheet.txt",
+    "pkg": "web",
+    "names": [
+     "guests-lens-cuts-to-the-simulation",
+     "flow-lens-cuts-to-the-simulation",
+     "fill-refuses-above-the-simulation",
+     "planner-limit-is-the-simulations",
+     "planner-limit-one-short-of-the-enquirys",
+     "simulation-loses-its-own-limit",
+     "standing-read-as-seated",
+     "standing-still-gets-a-balance",
+     "standing-shows-seat-balance",
+     "chairs-out-blamed-on-the-room",
+     "chairs-out-gives-a-stock-figure",
+     "no-row-blamed-on-the-room",
+     "no-row-blamed-on-the-chairs-always",
+     "flow-row-gives-the-simulations-count",
+     "flow-row-at-the-limit-says-simulated",
+     "both-short-blamed-on-the-chairs",
+     "notes-page-asks-twice",
+     "dietary-note-asks-twice",
+     "notes-page-loses-the-stop",
+     "notes-gone-told-not-removed",
+     "notes-gone-said-removed-today",
+     "notes-remove-switched-off",
+     "notes-remove-takes-a-second-press",
+     "notes-keyboard-left-on-nothing",
+     "notes-catch-all-said-as-the-api-did",
+     "notes-load-catch-all-said-as-the-api-did",
+     "dietary-note-catch-all-said-as-the-api-did",
+     "dietary-note-limit-without-a-step",
+     "dietary-note-said-not-remembered-when-unread",
+     "dietary-note-steps-swapped-when-unread",
+     "dietary-note-unread-says-saved-when-nothing-was",
+     "dietary-note-no-answer-told-not-remembered",
+     "dietary-note-refusal-told-in-doubt",
+     "dietary-note-told-in-doubt-before-it-was-asked",
+     "tick-in-doubt-put-behind-couldnt",
+     "tick-no-answer-told-couldnt",
+     "tick-refusal-told-in-doubt",
+     "arrival-in-doubt-put-behind-couldnt",
+     "arrival-no-answer-told-couldnt",
+     "arrival-refusal-told-in-doubt",
+     "notes-unread-told-not-removed",
+     "notes-no-answer-told-not-removed",
+     "notes-refusal-told-in-doubt",
+     "notes-sign-in-given-two-steps",
+     "dietary-note-gone-told-not-removed",
+     "dietary-note-gone-from-any-404",
+     "dietary-note-gone-still-kept-on-the-sheet",
+     "remember-refused-told-as-done"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "importers-4",
+     "tests": "importers-4.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "lane-cases-under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=7/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=8/8 --update-snapshots=none --reporter=list"
+    }
+   ],
+   "faults": {
+    "against": "door-words.txt",
+    "pkg": "web",
+    "names": [
+     "free-text-taken-as-a-room",
+     "plan-token-in-the-address",
+     "another-venues-room-carried",
+     "room-not-filed",
+     "room-not-named-in-the-letter",
+     "plan-page-loses-its-private-head",
+     "board-asks-twice",
+     "letter-drops-the-size",
+     "letter-says-beyond-when-it-holds",
+     "fit-line-answers-for-the-suggestion",
+     "form-shows-the-suggestion",
+     "too-small-room-said-to-hold",
+     "others-called-also-when-the-room-is-too-small",
+     "plans-room-offered-again",
+     "unread-got-it-stops-the-rest",
+     "unread-got-it-left-waiting",
+     "front-door-unread-told-not-sent",
+     "send-switched-off-while-it-works",
+     "send-takes-a-second-press",
+     "send-stays-busy-after-a-refusal",
+     "busy-send-drawn-pressed",
+     "busy-send-darkens",
+     "got-it-in-doubt-put-behind-couldnt",
+     "got-it-no-answer-told-couldnt",
+     "got-it-refusal-told-in-doubt",
+     "front-door-refusal-asked-to-send-again",
+     "front-door-no-answer-told-not-sent",
+     "front-door-forgets-an-earlier-send",
+     "send-wears-the-browsers-border",
+     "send-squared-by-the-focus-ring",
+     "letter-beyond-on-the-forms-own-number",
+     "fit-line-calls-the-forms-number-theirs",
+     "also-line-before-a-number",
+     "a-typed-number-not-taken-as-theirs",
+     "forms-own-number-taken-from-the-start"
+    ]
+   }
+  }
+ }
+}
