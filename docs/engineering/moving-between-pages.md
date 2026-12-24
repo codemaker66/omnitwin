@@ -48,9 +48,12 @@ Rules that keep this safe:
 - **Data only at the press, and never kept.** Nothing is asked of the API for a page
   someone is only reaching for. An answer asked for at the press
   ([`api/answers-ahead.ts`](../../packages/web/src/api/answers-ahead.ts)) is handed over
-  once, only to the sign-in it was given to, and let go after five seconds, at the next
-  press and at any change sent through the API client. A question that failed is asked
-  again by the page, which then says what went wrong. The page's guard still decides
+  once, only to the sign-in it was given to, and only within a second of its coming: the
+  page writes down the moment it took it as the time it read ("Updated 14:02"). All of
+  them are let go at the next press, at any change sent through the API client or the
+  Diary's live line, and whenever that line comes up or tells of a colleague's change,
+  because the page takes its next read as everything up to then. A question that failed
+  is asked again by the page, which then says what went wrong. The page's guard still decides
   whether it opens. Change what a desk asks first and `staff-questions-ahead.test.tsx`
   fails until the two agree again.
 - **Nobody is sent to another company before they press.** The sign-in form's scripts

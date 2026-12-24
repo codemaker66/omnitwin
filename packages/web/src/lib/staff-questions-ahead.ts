@@ -25,7 +25,8 @@ import { correctedNowMs } from "./clock-offset.js";
 /** The hour each venue's day runs to, as last read: it places the Day Board's
  *  range. Not known yet, the hour a venue starts with is tried; if the settings
  *  then say another, that range is asked for as well and the page never asks
- *  for the first. */
+ *  for the first. The page of a venue outside this time zone asks for its own
+ *  day itself. */
 const boundaryHours = new Map<string, number>();
 
 function dayBoardCalendar(venueId: string, boundaryHour: number): string {
