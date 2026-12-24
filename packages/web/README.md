@@ -45,6 +45,17 @@ Playwright:
 pnpm --filter @omnitwin/web e2e
 ```
 
+Two fuzzers look for what breaks the app; CI runs neither. The first gives every function that
+reads typed, pasted or uploaded text any text at all (seconds). The second is a monkey in a real
+browser: it presses, types, drags and goes back on every page while the API's answers are spoiled
+(about five minutes a group). It needs the journeys' stack running (`e2e/journeys/README.md`),
+and leaves what broke, with the steps before it, under `packages/web/test-results/fuzz-monkey/`.
+
+```bash
+FUZZ_SEED=7 pnpm --filter @omnitwin/web exec vitest run --config vitest.fuzz.config.ts
+FUZZ_SEED=7 FUZZ_SECONDS=10 pnpm --filter @omnitwin/web exec playwright test -c playwright.fuzz.config.ts -g "the Diary"
+```
+
 For the internal Trades Hall visual route:
 
 ```bash
