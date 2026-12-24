@@ -10,7 +10,9 @@ import {
 // useReviewViewers — presence hook for the review detail
 //
 // Powers the "Catherine is viewing this review" badge in ReviewsView.
-// When mounted, starts two interval loops:
+// When a review is opened, starts two loops side by side, each at once
+// and then on its own timer. Neither waits for the other, and neither
+// stops when the other fails:
 //
 //   - heartbeat (every HEARTBEAT_MS): tells the server "I am here".
 //   - poll      (every POLL_MS):      asks "who else is here?".
@@ -50,9 +52,14 @@ export function useReviewViewers(
     // pattern that the linter accepts).
     let cancelled: boolean = false;
 
-    const tick = async (): Promise<void> => {
+    const heartbeat = (): void => {
+      void heartbeatReviewViewers(configId).catch(() => {
+        /* swallow — the next beat will retry */
+      });
+    };
+
+    const poll = async (): Promise<void> => {
       try {
-        await heartbeatReviewViewers(configId);
         const current = await listReviewViewers(configId);
         if (!cancelled) {
           setViewers(current);
@@ -65,18 +72,14 @@ export function useReviewViewers(
       }
     };
 
-    // Fire immediately on mount so the badge appears without waiting
-    // a full poll interval.
-    void tick();
+    // Both fire immediately on mount, so that colleagues see this caller
+    // and the badge appears without waiting a full interval.
+    heartbeat();
+    void poll();
 
-    const heartbeatTimer = window.setInterval(() => {
-      void heartbeatReviewViewers(configId).catch(() => {
-        /* swallow — next tick will retry */
-      });
-    }, HEARTBEAT_MS);
-
+    const heartbeatTimer = window.setInterval(heartbeat, HEARTBEAT_MS);
     const pollTimer = window.setInterval(() => {
-      void tick();
+      void poll();
     }, POLL_MS);
 
     return () => {
