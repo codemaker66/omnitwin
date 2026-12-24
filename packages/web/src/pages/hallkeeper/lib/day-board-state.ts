@@ -577,7 +577,7 @@ export function runningDays(
 
 /** "13:00 – 17:00"; a booking that runs for days names them: "Thu 12 Nov,
  *  10:00 – Mon 16 Nov, 17:00". */
-function slotTimeRange(startsAtMs: number, endsAtMs: number, timeZone: string): string {
+export function slotTimeRange(startsAtMs: number, endsAtMs: number, timeZone: string): string {
   const days = runsForDays(startsAtMs, endsAtMs) && wallDate(startsAtMs, timeZone) !== wallDate(endsAtMs - 1, timeZone);
   if (!days) return `${formatWallTime(startsAtMs, timeZone)} – ${formatWallTime(endsAtMs, timeZone)}`;
   return `${formatWallDay(startsAtMs, timeZone)}, ${formatWallTime(startsAtMs, timeZone)} – ${formatWallDay(endsAtMs, timeZone)}, ${formatWallTime(endsAtMs, timeZone)}`;

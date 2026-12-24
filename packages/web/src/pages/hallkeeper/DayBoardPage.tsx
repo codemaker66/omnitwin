@@ -57,6 +57,7 @@ import {
 import {
   boardSummary,
   dayCounts,
+  nothingBooked,
   roomDay,
   roomInFocus,
   showingLine,
@@ -64,6 +65,7 @@ import {
   type DayCount,
   type SummaryPart,
 } from "./lib/day-board-rooms.js";
+import { roomUses } from "./lib/loose-phases.js";
 import { boardFreshness, useBoardClock, useBreathPhase, useConnectionState } from "./lib/use-board-clock.js";
 import { useVenueClock } from "./lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../../components/hallkeeper/sheet-facts.js";
@@ -903,6 +905,16 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
 
   const zone = useMemo(() => zoneNote(timeZone, deviceZone()), [timeZone]);
   const days = useMemo(() => lanes.map(roomDay), [lanes]);
+  // A phase of an event with no booking in its room today (tomorrow's setup
+  // tonight, drinks in a second room) wants the room too: it is in use, as
+  // the building is, and never free. It is no booking, so whatever counts or
+  // narrows the bookings goes on asking busyLanes.
+  const uses = useMemo(() => roomUses(lanes.flatMap((lane) => lane.slots), dayPhases, nowMs, timeZone), [lanes, dayPhases, nowMs, timeZone]);
+  const loose = useMemo(() => {
+    const wanted = lanes.flatMap((lane) => { const own = uses.get(lane.room.id); return own === undefined ? [] : [own]; });
+    return { rooms: wanted.length, open: wanted.filter((own) => own.some((use) => use.state !== "over")).length };
+  }, [lanes, uses]);
+  const inUse = new Set(lanes.filter((lane) => lane.slots.length > 0 || uses.has(lane.room.id)).map((lane) => lane.room.id));
   const busyLanes = lanes.filter((lane) => lane.slots.length > 0).length;
   // The wall shows every room in use, whatever this screen was narrowed to
   // before it became the wall: it says nothing of a filter and offers no way
@@ -920,11 +932,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // only the rooms it names. The room of an open slot stays whatever the
   // filter says, so the slot never closes under a hand that is using it (a
   // Done that takes a function out of "live").
-  const focusDays = days.filter((day) => (shownRoomId === ""
-    ? day.slots.length > 0 && roomInFocus(day, shownFocus)
-    : day.room.id === shownRoomId));
+  const focusDays = days.filter((day) => {
+    if (shownRoomId !== "") return day.room.id === shownRoomId;
+    return shownFocus === "all" ? inUse.has(day.room.id) : roomInFocus(day, shownFocus);
+  });
   const shownDays = days.filter((day) => focusDays.includes(day) || day.room.id === selected?.room.id);
-  const freeRooms = shownRoomId === "" && shownFocus === "all" ? lanes.filter((lane) => lane.slots.length === 0).map((lane) => lane.room) : [];
+  const freeRooms = shownRoomId === "" && shownFocus === "all" ? lanes.filter((lane) => !inUse.has(lane.room.id)).map((lane) => lane.room) : [];
   const readAt = readAtCorrectedMs === null ? null : formatWallTime(readAtCorrectedMs, timeZone);
   const others = live.presence.filter((person) => person.userId !== user?.id).map((person) => person.name);
   const stages = useMemo(() => dayCounts(lanes), [lanes]);
@@ -963,12 +976,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     return arrivalParts(arrivalNotices(supplierArrivals, onBoard, nowMs), timeZone);
   }, [browsingToday, suppliersRead, lanes, supplierArrivals, nowMs, timeZone]);
   const summary = useMemo(
-    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals })),
-    [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals],
+    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals, loose })),
+    [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals, loose],
   );
   // A day with nothing booked says so in the sentence's own place.
   const headline: readonly SummaryPart[] | null = summary
-    ?? (status !== "error" && board !== null && busyLanes === 0 ? [selectedDate === null ? "Nothing scheduled today." : "Nothing scheduled on this day."] : null);
+    ?? (status !== "error" && board !== null && busyLanes === 0 ? [nothingBooked(selectedDate === null, loose)] : null);
 
   // A venue's own account not connected to one yet is told so, as on every
   // dashboard view, rather than shown a day that can never fill.
@@ -1105,11 +1118,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     ?? null;
   const pictured = !beside || board === null
     ? null
-    : picturedRoom(lanes, nextRoomId, (room) => viewOf(room) !== null, { today: browsingToday, fromMs: range.fromMs }, timeZone);
+    : picturedRoom(lanes, nextRoomId, (room) => viewOf(room) !== null, { today: browsingToday, fromMs: range.fromMs }, timeZone, uses);
   const picturedPhoto = pictured === null ? null : viewOf(pictured.room);
   // Free rooms are pictured where the day leaves space for them: on a wall with
-  // nothing booked, and at the foot of the sheet, less the one on the panel.
-  const pictures = (wall ? busyLanes === 0 : beside) ? freeRooms : [];
+  // no room in use, and at the foot of the sheet, less the one on the panel.
+  const pictures = (wall ? inUse.size === 0 : beside) ? freeRooms : [];
   const restingRooms = pictures.flatMap((room) => {
     const photo = room.id === pictured?.room.id ? null : viewOf(room);
     return photo === null ? [] : [{ room, photo }];
@@ -1254,6 +1267,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           pulses={cues.pulses}
           onPulseEnd={cues.ended}
           crew={crew}
+          uses={uses.get(day.room.id)}
         >
           {!beside && selected !== null && selected.room.id === day.room.id ? detail : null}
         </RoomCard>
@@ -1261,12 +1275,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     </ol>
   );
 
-  // With nothing booked every room is free, and none of them "also". A wall
+  // With no room in use every one is free, and none of them "also". A wall
   // that pictures them has no need of the list.
   const freeWhen = selectedDate === null ? "free today:" : "free this day:";
   const freeLine = freeRooms.length > 0 && !(wall && resting !== null) ? (
     <p className="dayboard-free">
-      <span>{busyLanes > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {freeRooms.map((room) => room.name).join(", ")}.
+      <span>{inUse.size > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {freeRooms.map((room) => room.name).join(", ")}.
     </p>
   ) : null;
 

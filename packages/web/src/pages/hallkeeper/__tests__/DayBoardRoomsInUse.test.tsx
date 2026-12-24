@@ -1,0 +1,243 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import type { CalendarPhaseEntry, CalendarResponse } from "@omnitwin/types";
+import { DayBoardPage } from "../DayBoardPage.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+
+// ---------------------------------------------------------------------------
+// Which rooms the Day Board shows (T-1041). A room somebody is setting up for
+// an event booked elsewhere is in use, not free: it has a card, and the day's
+// sentence, the free rooms, the panel's picture and the wall all say the same.
+// ---------------------------------------------------------------------------
+
+const { getCalendarMock } = vi.hoisted(() => ({
+  getCalendarMock: vi.fn<(venueId: string, from: string, to: string, signal?: AbortSignal) => Promise<CalendarResponse>>(),
+}));
+
+vi.mock("../../../api/diary.js", () => ({ getCalendar: getCalendarMock }));
+vi.mock("../../diary/hooks/useDiaryLive.js", () => ({ useDiaryLive: () => ({ connected: true, dropped: false, presence: [] }) }));
+vi.mock("../../../api/hallkeeper-summary.js", () => ({ getSheetSummary: () => new Promise(() => undefined) }));
+vi.mock("../../../api/operating-settings.js", () => ({
+  getOperatingSettings: () => Promise.resolve(null),
+  updateOperatingSettings: () => Promise.reject(new Error("not in this test")),
+}));
+vi.mock("../../../lib/event-linked-layouts.js", () => ({ resolveEventLinkedLayouts: () => new Promise(() => undefined) }));
+vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: vi.fn() }) }));
+vi.mock("../../../api/spaces.js", () => ({ getVenue: () => Promise.resolve({ id: "venue-1", name: "Trades Hall Glasgow", slug: "trades-hall-glasgow" }) }));
+vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({ NotificationCenter: () => null }));
+vi.mock("../../../api/notifications.js", () => ({
+  listNotifications: () => Promise.resolve([]),
+  getUnreadNotificationCount: () => Promise.resolve(0),
+  acknowledgeEventPlanChange: () => Promise.resolve({}),
+}));
+vi.mock("../../../api/plan-changes.js", () => ({ getAwaitingAcknowledgement: () => Promise.resolve([]) }));
+vi.mock("../../../api/changeover.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/changeover.js")>(),
+  getChangeover: () => new Promise(() => undefined),
+}));
+vi.mock("../../../api/supplier-arrivals.js", () => ({
+  listSupplierArrivals: () => Promise.resolve([]),
+  listBookingSupplierArrivals: () => Promise.resolve({ booking: null, arrivals: [] }),
+  recordSupplierArrivalStep: () => Promise.reject(new Error("not in this test")),
+  createSupplierArrival: () => Promise.reject(new Error("not in this test")),
+  updateSupplierArrival: () => Promise.reject(new Error("not in this test")),
+  removeSupplierArrival: () => Promise.reject(new Error("not in this test")),
+  undoSupplierArrivalStep: () => Promise.reject(new Error("not in this test")),
+}));
+vi.mock("../../../api/building-checks.js", () => ({
+  getBuildingChecks: (_venueId: string, day: string) => Promise.resolve({ day, opening: [], lockup: [] }),
+  markBuildingCheck: () => Promise.reject(new Error("not in this test")),
+  unmarkBuildingCheck: () => Promise.reject(new Error("not in this test")),
+  replaceBuildingChecks: () => Promise.reject(new Error("not in this test")),
+}));
+vi.mock("../../../api/rota.js", () => ({
+  getRotaFloorWeek: (_venueId: string, start: string | null) => Promise.resolve({
+    venueId: VENUE, timeZone: "Europe/London", weekStart: start ?? "", from: new Date().toISOString(), to: new Date().toISOString(), access: "read",
+    people: [], records: [], unavailability: [], rooms: [], accounts: [], shifts: [],
+  }),
+}));
+vi.mock("../../../api/observations.js", () => ({
+  listVenueObservations: () => Promise.resolve([]),
+  recordVenueObservation: () => Promise.reject(new Error("not in this test")),
+}));
+vi.mock("../../../lib/requests-live.js", () => ({
+  subscribeRequestsLive: () => () => undefined,
+  listensForFloorRequests: () => true,
+}));
+
+const VENUE = "00000000-0000-4000-8000-000000000001";
+const GRAND_HALL = "00000000-0000-4000-8000-0000000000a1";
+const SALOON = "00000000-0000-4000-8000-0000000000a2";
+const CONFERENCE = "00000000-0000-4000-8000-0000000000e1";
+const MIN = 60_000;
+
+type Entry = CalendarResponse["entries"][number];
+
+const HALL_AND_SALOON: CalendarResponse["rooms"] = [
+  { id: GRAND_HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 },
+  { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 },
+];
+
+function calendarFixture(entries: readonly Entry[], rooms = HALL_AND_SALOON): CalendarResponse {
+  return {
+    venueId: VENUE,
+    range: { from: new Date(Date.now() - 12 * 60 * MIN).toISOString(), to: new Date(Date.now() + 12 * 60 * MIN).toISOString() },
+    rooms,
+    entries: [...entries],
+    conflicts: {
+      conflicts: [],
+      checks: {
+        inkDoubleBook: { status: "checked" },
+        holdOverlap: { status: "checked" },
+        turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+      },
+    },
+  };
+}
+
+/** An instant today on the venue's clock. */
+function at(clock: string): string {
+  const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+  const instant = wallInputToMs(`${today}T${clock}`, "Europe/London");
+  if (instant === null) throw new Error(`no ${clock} today`);
+  return new Date(instant).toISOString();
+}
+
+function booking(id: string, spaceId: string, title: string, from: string, to: string): Entry {
+  return {
+    entryType: "booking", id: `00000000-0000-4000-8000-0000000000${id}`, spaceId, kind: "ink", status: "active", state: "ink", title, eventType: "dinner",
+    startsAt: at(from), endsAt: at(to), rank: null, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null,
+    eventId: null, seriesId: null,
+  } as Entry;
+}
+
+/** The conference is tomorrow; this is its set-up, in a room it has no booking in today. */
+function conferenceSetup(from = "18:00", to = "21:00", overrides: Partial<CalendarPhaseEntry> = {}): CalendarPhaseEntry {
+  return {
+    entryType: "phase", id: "00000000-0000-4000-8000-0000000000f1", spaceId: SALOON, eventId: CONFERENCE, eventName: "Trades conference", name: "Setup",
+    startsAt: at(from), endsAt: at(to), sortOrder: 0, eventBooking: "ink", ...overrides,
+  };
+}
+
+function renderBoard(path = "/hallkeeper/today"): HTMLElement {
+  return render(<MemoryRouter initialEntries={[path]}><DayBoardPage /></MemoryRouter>).container;
+}
+
+function words(container: HTMLElement, selector: string): string | null {
+  return container.querySelector(selector)?.textContent ?? null;
+}
+
+beforeEach(() => {
+  // 14:00 today on the venue's clock, so nothing placed round now crosses midnight.
+  const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+  vi.useFakeTimers({ toFake: ["Date"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+  getCalendarMock.mockReset();
+  useAuthStore.getState().setUser({
+    id: "00000000-0000-4000-8000-0000000000ff",
+    email: "keeper@example.test",
+    role: "hallkeeper",
+    platformRole: "none",
+    venueId: VENUE,
+    name: "Elaine",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  useAuthStore.getState().logout();
+  vi.useRealTimers();
+});
+
+describe("a room somebody is setting up", () => {
+  it("shows a room being set up for tomorrow as in use, not free", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([booking("b1", GRAND_HALL, "Guild lunch", "13:00", "15:00"), conferenceSetup()]));
+    const container = renderBoard();
+    await screen.findByText("Guild lunch");
+    expect(words(container, ".dayboard-free")).toBeNull();
+    const saloon = screen.getByRole("region", { name: "Saloon" });
+    const line = within(saloon).getByText("Trades conference · Setup · 18:00 – 21:00");
+    // No booking stands behind it, so there is nothing to open.
+    expect(line.closest("button")).toBeNull();
+    expect(screen.queryByText("Nothing scheduled.")).toBeNull();
+    expect(screen.getByText("Two rooms in use")).toBeTruthy();
+    // The counts are of bookings, and the set-up is not one.
+    expect(words(container, ".dayboard-counts")).toBe("1 live");
+  });
+
+  it("says so on a day with nothing booked", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([conferenceSetup()]));
+    const container = renderBoard();
+    await waitFor(() => { expect(words(container, ".dayboard-summary")).toBe("Nothing is booked today. One room in use."); });
+    expect(words(container, ".dayboard-free")).toBe("Also free today: Grand Hall.");
+    expect(within(screen.getByRole("region", { name: "Saloon" })).getByText("Trades conference · Setup · 18:00 – 21:00")).toBeTruthy();
+    // Nothing is booked, so there is no count and no list to narrow by.
+    expect(container.querySelector(".dayboard-counts, .dayboard-rooms-head")).toBeNull();
+  });
+
+  it("tells the wall that the room is in use and not for whom", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([booking("b1", GRAND_HALL, "Guild lunch", "13:00", "15:00"), conferenceSetup()]));
+    renderBoard("/hallkeeper/today?register=wall");
+    await screen.findByText("Guild lunch");
+    const saloon = screen.getByRole("region", { name: "Saloon" });
+    expect(within(saloon).getByText("In use 18:00 – 21:00")).toBeTruthy();
+    expect(saloon.textContent).not.toMatch(/Trades conference|Setup/u);
+  });
+
+  it("leaves a room free when its phase belongs to an enquiry", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([booking("b1", GRAND_HALL, "Guild lunch", "13:00", "15:00"), conferenceSetup("18:00", "21:00", { eventBooking: null })]));
+    const container = renderBoard();
+    await screen.findByText("Guild lunch");
+    expect(screen.queryByRole("region", { name: "Saloon" })).toBeNull();
+    expect(words(container, ".dayboard-free")).toBe("Also free today: Saloon.");
+    expect(screen.getByText("One room in use")).toBeTruthy();
+  });
+
+  it("is an extra line on a room that has another event's booking, and changes none of its counts", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([booking("b1", SALOON, "Guild lunch", "13:00", "15:00"), conferenceSetup()]));
+    const container = renderBoard();
+    await screen.findByText("Guild lunch");
+    const saloon = screen.getByRole("region", { name: "Saloon" });
+    expect(within(saloon).getByRole("button", { name: /^Guild lunch,/u })).toBeTruthy();
+    expect(within(saloon).getByText("Trades conference · Setup · 18:00 – 21:00")).toBeTruthy();
+    expect(words(container, ".dayboard-counts")).toBe("1 live");
+    expect(screen.getByText("One room in use")).toBeTruthy();
+  });
+
+  it("is done for the day once its phases are, and never while one is not", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([conferenceSetup("09:00", "11:00")]));
+    const over = renderBoard();
+    await waitFor(() => { expect(words(over, ".dayboard-summary")).toBe("Nothing is booked today. Every room is done for the day."); });
+    expect(within(screen.getByRole("region", { name: "Saloon" })).getByText("Done for the day.")).toBeTruthy();
+    cleanup();
+
+    // The breakfast is over in the same room, and its evening set-up is to come.
+    getCalendarMock.mockResolvedValue(calendarFixture([booking("b1", SALOON, "Breakfast", "08:00", "10:00"), conferenceSetup()]));
+    const wanted = renderBoard();
+    await waitFor(() => { expect(words(wanted, ".dayboard-summary")).toBe("Every booking is done for the day; one room is not."); });
+    const saloon = screen.getByRole("region", { name: "Saloon" });
+    expect(within(saloon).queryByText("Done for the day.")).toBeNull();
+    expect(within(saloon).getByText("Trades conference · Setup · 18:00 – 21:00")).toBeTruthy();
+  });
+
+  it("is pictured with when it is wanted, never as free, and hangs no free rooms on the wall", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query === "(min-width: 1180px)", media: query, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }));
+    getCalendarMock.mockResolvedValue(calendarFixture([conferenceSetup("18:00", "21:00", { spaceId: GRAND_HALL })]));
+    const desk = renderBoard();
+    await waitFor(() => { expect(words(desk, ".dayboard-panel-picture figcaption")).toBe("Grand HallIn use from 18:00"); });
+    // The Saloon is the one free room at the foot of the sheet.
+    expect([...desk.querySelectorAll(".dayboard-rest-room")].map((room) => room.textContent)).toEqual(["Saloon"]);
+    cleanup();
+
+    const wall = renderBoard("/hallkeeper/today?register=wall");
+    expect(within(await screen.findByRole("region", { name: "Grand Hall" })).getByText("In use 18:00 – 21:00")).toBeTruthy();
+    expect(wall.querySelector(".dayboard-rest")).toBeNull();
+    expect(words(wall, ".dayboard-free")).toBe("Also free today: Saloon.");
+  });
+});
