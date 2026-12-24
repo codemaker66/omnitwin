@@ -3183,6 +3183,36 @@ describe("DiaryBoardPage — a booking that leaves the board while it is being m
     expect(updateBookingAsSeenMock).not.toHaveBeenCalled();
   });
 
+  // Where ended bookings are shown it is drawn still, as a record: its block
+  // hears a press and nothing else from then on.
+  it("says that one being carried has ended where ended bookings are shown, and lets the next one be carried", async () => {
+    updateBookingAsSeenMock.mockReset().mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show released & cancelled" }));
+    const block = await screen.findByRole("button", { name: /^MacLeod wedding — Provisional/u });
+    act(() => { block.focus(); });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    expect(document.querySelector(".diary-ghost")).not.toBeNull();
+    const read = fixture();
+    getCalendarMock.mockResolvedValue({
+      ...read, conflicts: { ...read.conflicts, conflicts: [] },
+      entries: read.entries.map((entry) => (entry.id === HOLD_ID ? { ...entry, status: "released", state: "released" } : entry)),
+    });
+    await colleagueChangeArrives();
+    expect(await screen.findByText("MacLeod wedding has ended since, so it was not moved.")).toBeDefined();
+    expect(document.querySelector(".diary-ghost")).toBeNull();
+    expect(screen.queryByText(/^MacLeod wedding, .* Arrow keys move/u)).toBeNull();
+    // It is on the board still, and the keyboard with it.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^MacLeod wedding — /u }));
+    const other = screen.getByRole("button", { name: /^Chamber dinner — Confirmed/u });
+    fireEvent.keyDown(other, { key: " " });
+    expect(screen.getByText(/^Chamber dinner, .* Arrow keys move/u)).toBeDefined();
+    expect(updateBookingAsSeenMock).not.toHaveBeenCalled();
+  });
+
   it("takes the question about one away, says it, and moves nothing", async () => {
     const block = await lifted(/^Chamber dinner — Confirmed/u);
     fireEvent.keyDown(block, { key: "Enter" });

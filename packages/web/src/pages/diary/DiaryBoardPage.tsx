@@ -1079,11 +1079,14 @@ export function DiaryBoardPage(): ReactElement {
   const presentationKey = `${String(range.fromMs)}:${String(range.toMs)}:${showingOverview ? "overview" : "timeline"}`;
   // A booking being carried, or asked about, that this board no longer shows:
   // a colleague ended it, or moved it to other dates. Its block has gone, and
-  // would never hear it let go, so the move ends here and is said. Not when
-  // the board itself went, to other dates or another venue: that was no change
-  // to the booking.
-  const carriedTitle = drag.state.phase === "idle" || data === null || bookingById.has(drag.state.context.blockId)
-    ? null : drag.state.context.title;
+  // would never hear it let go, so the move ends here and is said. So it is
+  // where ended bookings are shown: the block of one that has ended is drawn
+  // still, and hears only a press. Not when the board itself went, to other
+  // dates or another venue: that was no change to the booking.
+  const carried = drag.state.phase === "idle" || data === null ? null : drag.state.context;
+  const carriedNow = carried === null ? undefined : bookingById.get(carried.blockId);
+  const carriedTitle = carried === null || carriedNow?.status === "active" ? null : carried.title;
+  const carriedStillDrawn = carriedNow !== undefined;
   const boardShown = `${String(boardEpoch)}:${presentationKey}`;
   const dragPresentationRef = useRef(boardShown);
   useEffect(() => {
@@ -1093,10 +1096,11 @@ export function DiaryBoardPage(): ReactElement {
       setEnquiryDrag(null);
     } else if (carriedTitle !== null) {
       drag.cancel();
-      setToast({ key: Date.now(), message: BOARD_COPY.drag.gone(carriedTitle), showUndo: false });
+      const words = carriedStillDrawn ? BOARD_COPY.drag.ended : BOARD_COPY.drag.gone;
+      setToast({ key: Date.now(), message: words(carriedTitle), showUndo: false });
       handBack(() => { (newBookingRef.current ?? goToButtonRef.current)?.focus({ preventScroll: true }); });
     }
-  }, [boardShown, carriedTitle, drag.cancel, handBack]);
+  }, [boardShown, carriedStillDrawn, carriedTitle, drag.cancel, handBack]);
   useEffect(() => {
     if (!enquiryDragActive) return;
     const HOUR = 3_600_000;

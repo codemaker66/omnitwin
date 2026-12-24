@@ -45,7 +45,8 @@
 
 - One let go outside the rooms, or over anything that covers them (the times along the top, the page's header, a panel, a
   notice), stays where it is and says so. It used to move in time on its own row, or into the room hidden beneath.
-- One that leaves the board while it is being moved, because a colleague ended it, is not moved, and the page says so.
+- One that a colleague ends, or takes to other dates, while it is being moved is not moved, and the page says so, also where
+  ended bookings are shown.
 - The question about a confirmed booking names it, and where it stands and would go: the room, the day and the hours.
 
 **Changeovers**

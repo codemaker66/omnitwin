@@ -263,6 +263,9 @@ export const BOARD_COPY = {
     /** One that a colleague took off these dates while it was being moved. */
     gone: (title: string): string =>
       `${title.trim() === "" ? "That booking" : title.trim()} is no longer on the board, so it was not moved.`,
+    /** The same, where ended bookings are shown and it is drawn still. */
+    ended: (title: string): string =>
+      `${title.trim() === "" ? "That booking" : title.trim()} has ended since, so it was not moved.`,
   },
 
   drawer: {
