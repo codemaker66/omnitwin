@@ -334,17 +334,18 @@ describe("a newer revision: who, when and what", () => {
     expect(configApi.authBatchSave).not.toHaveBeenCalled();
   });
 
-  it("shows their version: drops this device's copy and opens the server's", async () => {
+  it("shows their version: opens the server's, and this device keeps its copy of mine while I only look", async () => {
     open([editor(T1, 10, "Table 1"), BASE[1] as EditorObject, BASE[2] as EditorObject], true);
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError());
     vi.mocked(configApi.getConfig).mockResolvedValue(serverConfig(3, THEIRS_WIRE));
     await store().saveToServer(true);
-    expect(localStorage.getItem(signedInPlannerDraftKey(ME.id, CONFIG))).not.toBeNull();
+    const kept = localStorage.getItem(signedInPlannerDraftKey(ME.id, CONFIG));
+    expect(kept).not.toBeNull();
 
     await store().showTheirVersion();
     expect(store().objects).toEqual(THEIRS_WIRE.map((row) => placedObjectToEditor(row)));
-    expect(store()).toMatchObject({ configRevision: 3, isDirty: false, saveConflict: null, keptOnDevice: false, pendingChanges: 0 });
-    expect(localStorage.getItem(signedInPlannerDraftKey(ME.id, CONFIG))).toBeNull();
+    expect(store()).toMatchObject({ configRevision: 3, isDirty: false, saveConflict: null, keptOnDevice: true, pendingChanges: 0 });
+    expect(localStorage.getItem(signedInPlannerDraftKey(ME.id, CONFIG))).toBe(kept);
   });
 });
 

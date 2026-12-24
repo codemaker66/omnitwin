@@ -7,7 +7,7 @@
      "tests": "old-client.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/api/client.ts"
       ]
@@ -19,7 +19,7 @@
      "tests": "old-guests.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
        "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
@@ -33,7 +33,7 @@
      "tests": "old-flow.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/lib/guest-flow-layout-input.ts"
       ]
@@ -45,7 +45,7 @@
      "tests": "old-standing.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/lib/cockpit-guests-model.ts",
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
@@ -58,7 +58,7 @@
      "tests": "old-chairs.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/lib/auto-fill.ts",
        "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
@@ -71,7 +71,7 @@
      "tests": "old-room.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/pages/PlanViewPage.tsx",
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
@@ -85,7 +85,7 @@
      "tests": "old-door.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
        "packages/web/src/pages/fresh/fresh-copy.ts",
@@ -99,7 +99,7 @@
      "tests": "old-notes.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/pages/RememberedNotesPage.tsx"
       ]
@@ -111,7 +111,7 @@
      "tests": "old-sheet.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/components/editor/EventDetailsPanel.tsx"
       ]
@@ -123,7 +123,7 @@
      "tests": "old-board.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
        "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
@@ -137,7 +137,7 @@
      "tests": "desks.txt",
      "pkg": "web",
      "old": {
-      "commit": "bcab5dc4ea5e2c137c9f2c02e54890f6aba09949",
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
       "paths": [
        "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
        "packages/web/src/components/dashboard/LoadoutsView.tsx",

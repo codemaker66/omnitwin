@@ -43,6 +43,18 @@ describe("the start-up sweep", () => {
     expect(localStorage.getItem("omnitwin_my_configs")).toBe("[]");
   });
 
+  it("counts the age from when the work was last kept here, not from when it was changed", () => {
+    const [cameBackTo, leftAlone] = [signedInPlannerDraftKey("user-a", "cfg-opened-since"), signedInPlannerDraftKey("user-a", "cfg-left-alone")];
+    const changed = NOW - MAX_PLANNER_DRAFT_AGE_MS - 1;
+    localStorage.setItem(cameBackTo, JSON.stringify({ version: 1, updatedAtMs: changed, keptAtMs: NOW - 1_000, hasUnsavedLocalChanges: true }));
+    localStorage.setItem(leftAlone, JSON.stringify({ version: 1, updatedAtMs: changed, keptAtMs: changed, hasUnsavedLocalChanges: true }));
+
+    expect(countPlannerDraftsOf("user-a", NOW)).toBe(1);
+    expect(sweepExpiredPlannerDrafts(NOW)).toBe(1);
+    expect(localStorage.getItem(cameBackTo)).not.toBeNull();
+    expect(localStorage.getItem(leftAlone)).toBeNull();
+  });
+
   it("never throws when the browser refuses its storage", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => { throw new Error("blocked"); });
     try {
