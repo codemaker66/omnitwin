@@ -28,7 +28,8 @@ const EnquirySchema = z.object({
   guestName: z.string().nullable(),
   state: z.string(),
   name: z.string(),
-  email: z.string(),
+  /** Null for a caller who gave only a phone number. */
+  email: z.string().nullable(),
   preferredDate: z.string().nullable(),
   eventType: z.string().nullable(),
   estimatedGuests: z.number().nullable(),
