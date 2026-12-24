@@ -72,7 +72,11 @@ import {
   type EnquiryEventKey,
   type EnquiryRoom,
 } from "./enquiry-fit.js";
+import { ENQUIRY_WAITING_PHOTO, enquiryPhoto } from "./enquiry-photos.js";
 import { roomFromQuery } from "./enquiry-room.js";
+import { EnquiryRoomStage } from "./EnquiryRoomStage.js";
+import { LetterInk, tied } from "./letter-ink.js";
+import { LetterGoing, LetterHead, letterMayGo } from "./LetterGoing.js";
 
 // -----------------------------------------------------------------------------
 // FreshEnquiry — the Enquiry Composer, the one real form on the public site.
@@ -243,6 +247,11 @@ function writtenFrom(fields: EnquiryFields, craft: string | null): WrittenEnquir
   return { fields, subject, letter: craft === null ? body : `${body}\n\n${FRESH_ENQUIRY_CRAFT_PREFIX} ${craft}.` };
 }
 
+/** What the letter is signed with: those of the three lines that were given. */
+function signatureOf({ name, email, phone }: EnquiryFields): readonly string[] {
+  return [name, email, phone].map((line) => line.trim()).filter((line) => line !== "");
+}
+
 /** Whether the fields read the same. A room is the same room however they came
  *  to it: its pill reads no differently. */
 function sameFields(a: EnquiryFields, b: EnquiryFields): boolean {
@@ -259,6 +268,42 @@ const CONFIRMATION_LINES: CSSProperties = { display: "grid", gap: "inherit" };
  *  already knows, and not one that arrives with its words in it, as it would
  *  when the change was made while the enquiry was on its way. */
 const LATER_CHANGES_SAID_AFTER_MS = 150;
+
+/** How long the guest count is left alone before the page answers it: 120 is
+ *  typed by way of 12, and the room, its name, the answer and the letter speak
+ *  of the number that was meant, and all at once. */
+const GUESTS_SETTLE_MS = 420;
+
+/** How long what is not the letter takes to go from the sheet before it is
+ *  folded (fresh.css, data-send="taken"). */
+const SHEET_CLEARS_MS = 200;
+
+/** How the sheet lay when it was sent: its height, which it keeps, and how far
+ *  down it was signed. */
+interface SheetAsSent {
+  readonly height: number;
+  readonly signedFrom: number;
+}
+
+/** What a field holds once it is no longer being typed: when it has stood
+ *  unchanged for `ms`, or at once when the field is not the one in hand. The
+ *  second result is for the moment it is left. */
+function useSettled(value: string, field: RefObject<HTMLInputElement>, ms: number): readonly [string, () => void] {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (field.current === null || document.activeElement !== field.current) {
+      setSettled(value);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSettled(value);
+    }, ms);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [value, field, ms]);
+  return [settled, () => { setSettled(value); }];
+}
 
 /** What Send knows of a field that it checks before the email: the guests, and
  *  the date. The form sets noValidate, so it does the browser's part itself. */
@@ -280,8 +325,9 @@ interface FieldCheck {
    *  and says the reason again. */
   readonly focusRequests: number;
   /** Send's look at the field: whether it holds the enquiry here, because the
-   *  control cannot read what it holds or the form refuses it (`refused`). */
-  readonly holdsSend: (refused: boolean) => boolean;
+   *  control cannot read what it holds or the form refuses it (`refused`). The
+   *  first that does takes the focus and is spoken; the others are only named. */
+  readonly holdsSend: (refused: boolean, first: boolean) => boolean;
   /** The visitor changed the field. A change is a value again, or a part
    *  deleted to retype it: either way it is Send that says it is no value. */
   readonly changed: () => void;
@@ -305,12 +351,12 @@ function useFieldCheck(): FieldCheck {
     if (focusRequests > 0) ref.current?.focus();
   }, [focusRequests]);
 
-  const holdsSend = useCallback((refused: boolean): boolean => {
+  const holdsSend = useCallback((refused: boolean, first: boolean): boolean => {
     const cannotRead = ref.current?.validity.badInput === true;
     setUnreadable(cannotRead);
     if (!cannotRead && !refused) return false;
     setChecked(true);
-    setFocusRequests((count) => count + 1);
+    if (first) setFocusRequests((count) => count + 1);
     return true;
   }, []);
   const changed = (): void => {
@@ -321,6 +367,13 @@ function useFieldCheck(): FieldCheck {
     if (unreadable && ref.current?.validity.badInput !== true) changed();
   };
   return { ref, checked, unreadable, focusRequests, holdsSend, changed, lookAgain };
+}
+
+/** A label whose "(optional)" is set apart from its name, as the contact
+ *  fields' is; it is read as the one label it is. */
+function LabelWords({ words }: { readonly words: string }): ReactElement {
+  const aside = words.indexOf("(");
+  return aside < 0 ? <>{words}</> : <>{words.slice(0, aside)}<em>{words.slice(aside)}</em></>;
 }
 
 /** A room asked about from its own window on this page. `request` counts the
@@ -368,6 +421,14 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const sentRef = useRef<HTMLDivElement>(null);
   /** Whether the confirmation has stood long enough for LATER_CHANGES_SAID_AFTER_MS. */
   const [confirmationStands, setConfirmationStands] = useState(false);
+  /** Whether the sent letter is being folded and taken away (LetterGoing). It
+   *  starts only once the enquiry is known to be sent, and nothing waits for it. */
+  const [letterGoing, setLetterGoing] = useState(false);
+  /** Whether the sheet is being cleared of what is not the letter, just before. */
+  const [clearing, setClearing] = useState(false);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLLabelElement>(null);
+  const [sheetAsSent, setSheetAsSent] = useState<SheetAsSent | null>(null);
   const guestsCheck = useFieldCheck();
   const dateCheck = useFieldCheck();
   /** The hidden field no person reaches, and how long the form is open. */
@@ -448,9 +509,22 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
     () => writtenFrom({ eventKey, guestsText, dateISO, room: keptRoom, name, email, phone }, craft),
     [eventKey, guestsText, dateISO, keptRoom, name, email, phone, craft],
   );
-  /** The enquiry as the page shows it, in the letter and in the answer above it. */
-  const shown = sentCopy ?? written;
+  /** The guests once the number is typed, and not one digit at a time. */
+  const [settledGuests, settleGuests] = useSettled(guestsText, guestsCheck.ref, GUESTS_SETTLE_MS);
+  /** The enquiry as the page shows it: in the letter, the answer and the room.
+   *  What Send posts and Copy copies is `written`, to the last digit. */
+  const settled = useMemo(
+    () => settledGuests === guestsText ? written : writtenFrom({ ...written.fields, guestsText: settledGuests }, craft),
+    [written, settledGuests, guestsText, craft],
+  );
+  const shown = sentCopy ?? settled;
   const answer = useMemo(() => answerFor(shown.fields), [shown]);
+  /** The room that answer speaks of, as the hall photographed it. */
+  const photo = useMemo(() => enquiryPhoto({
+    eventKey: shown.fields.eventKey,
+    guests: guestCountFrom(shown.fields.guestsText),
+    room: shown.fields.room?.slug ?? null,
+  }), [shown.fields.eventKey, shown.fields.room, shown.fields.guestsText]);
   /** Said only once it is sent: before that, nobody knows whether it was. */
   const changedSinceSent = confirmationStands && sentCopy !== null && !sameFields(sentCopy.fields, written.fields);
   // The guest's own day, read at each drawing (and again at Send), never the
@@ -476,19 +550,37 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (sending.current) return;
-      // Named in the order they stand in: the guests, the date, the email.
-      if (guestsCheck.holdsSend(guestsRefused(guestsText))) return;
-      if (dateCheck.holdsSend(eventDateRefusal(dateISO, guestToday()) !== null)) return;
+      // All that is wrong is named at once, and the focus goes to the first in
+      // the order they stand in: the guests, the date, the email.
+      const guestsHold = guestsCheck.holdsSend(guestsRefused(guestsText), true);
+      const dateHolds = dateCheck.holdsSend(eventDateRefusal(dateISO, guestToday()) !== null, !guestsHold);
       if (emailProblem !== null) {
         setEmailTouched(true);
-        setEmailFocusRequests((count) => count + 1);
-        return;
+        if (!guestsHold && !dateHolds) setEmailFocusRequests((count) => count + 1);
       }
+      if (guestsHold || dateHolds || emailProblem !== null) return;
       sending.current = true;
       // The copy is what is posted and what the page shows from here on.
       const { fields, letter } = written;
       setSentCopy(written);
       setSendState("sending");
+      /** The hall has it. The sheet is measured as it lies, so that it keeps its
+       *  size and the copy that leaves is signed where it was signed. */
+      const taken = (): void => {
+        const sheet = sheetRef.current;
+        const signature = nameRef.current;
+        setSheetAsSent(sheet === null || signature === null ? null : { height: sheet.offsetHeight, signedFrom: signature.offsetTop });
+        if (!letterMayGo()) {
+          setSendState("sent");
+          return;
+        }
+        setClearing(true);
+        window.setTimeout(() => {
+          setClearing(false);
+          setLetterGoing(true);
+          setSendState("sent");
+        }, SHEET_CLEARS_MS);
+      };
       void submitGuestEnquiry({
         // The DATABASE slug, never the asset slug: the two namespaces differ
         // and posting the asset slug 404s the enquiry. See TRADES_HALL_ASSET_SLUG.
@@ -506,14 +598,12 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         message: letter,
         ...readHiddenTrap(),
       })
-        .then(() => {
-          setSendState("sent");
-        })
+        .then(taken)
         .catch((error: unknown) => {
           // Answered 2xx, though in a shape this page cannot read: the API
           // has stored the enquiry, so it is sent, and never asked for again.
           if (reachedButUnread(error)) {
-            setSendState("sent");
+            taken();
             return;
           }
           sending.current = false;
@@ -543,13 +633,16 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
       refused();
       return;
     }
+    // Signed as the page shows it, with whatever of the three was given.
+    const { fields, subject, letter } = sentCopy ?? written;
+    const copy = [subject, "", letter, ...signatureOf(fields)].join("\n");
     void clipboard
-      .writeText(`${shown.subject}\n\n${shown.letter}`)
+      .writeText(copy)
       .then(() => {
         setCopied(true);
       })
       .catch(refused);
-  }, [shown]);
+  }, [sentCopy, written]);
 
   // Once a field changes, the refusal speaks of a letter that is no longer there.
   useEffect(() => {
@@ -565,6 +658,9 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
       window.clearTimeout(timer);
     };
   }, [copied]);
+
+  const hallNumber = <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>;
+  const callTheHall = <span className="fr-enq-call">{FRESH_ENQUIRY_OR_CALL} {hallNumber}</span>;
 
   return (
     <form className="fr-enq" onSubmit={sendEnquiry} noValidate data-testid="enquiry-composer">
@@ -587,7 +683,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
           </fieldset>
         )}
         <fieldset className="fr-enq-types">
-          <legend>{FRESH_ENQUIRY_EVENT_LABEL}</legend>
+          <legend><LabelWords words={FRESH_ENQUIRY_EVENT_LABEL} /></legend>
           <div className="fr-enq-pills">
             {ENQUIRY_EVENT_TYPES.map((type) => (
               <button
@@ -605,7 +701,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         </fieldset>
         <div className="fr-enq-fields">
           <label className="fr-enq-field">
-            <span>{FRESH_ENQUIRY_GUESTS_LABEL}</span>
+            <span><LabelWords words={FRESH_ENQUIRY_GUESTS_LABEL} /></span>
             <input
               ref={guestsCheck.ref}
               type="number"
@@ -620,7 +716,10 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
                 guestsCheck.changed();
               }}
               onKeyUp={guestsCheck.lookAgain}
-              onBlur={guestsCheck.lookAgain}
+              onBlur={() => {
+                settleGuests();
+                guestsCheck.lookAgain();
+              }}
             />
             {/* Said as the date's problem is, beside it. */}
             {guestsProblem !== null && (
@@ -635,13 +734,14 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
             )}
           </label>
           <label className="fr-enq-field">
-            <span>{FRESH_ENQUIRY_DATE_LABEL}</span>
+            <span><LabelWords words={FRESH_ENQUIRY_DATE_LABEL} /></span>
             <input
               ref={dateCheck.ref}
               type="date"
               min={today}
               max={GUEST_ENQUIRY_LATEST_EVENT_DATE}
               value={dateISO}
+              data-given={dateISO !== ""}
               aria-invalid={dateProblem !== null}
               aria-describedby={dateProblem !== null ? "fr-enq-date-problem" : undefined}
               onChange={(event) => {
@@ -666,88 +766,107 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
             )}
           </label>
         </div>
-        <div className="fr-enq-fields fr-enq-contact">
-          <label className="fr-enq-field">
-            <span>
-              {FRESH_ENQUIRY_NAME_LABEL} <em>{FRESH_ENQUIRY_OPTIONAL}</em>
-            </span>
-            <input
-              type="text"
-              autoComplete="name"
-              maxLength={GUEST_ENQUIRY_LIMITS.nameLength}
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-            />
-          </label>
-          <label className="fr-enq-field">
-            <span>{FRESH_ENQUIRY_EMAIL_LABEL}</span>
-            <input
-              ref={emailRef}
-              type="email"
-              autoComplete="email"
-              inputMode="email"
-              required
-              value={email}
-              aria-invalid={emailTouched && emailProblem !== null}
-              aria-describedby={
-                emailTouched && emailProblem !== null ? "fr-enq-email-problem" : undefined
-              }
-              onChange={(event) => {
-                setEmail(event.target.value);
-                setEmailFocusRequests(0);
-              }}
-              onBlur={() => {
-                setEmailTouched(true);
-              }}
-            />
-            {/* Spoken when Send finds it (review of #405, F1): Enter in this
-                field sends with focus already here, so moving focus says
-                nothing. Each Send makes a new alert, so a repeat is heard
-                again; once the guest edits, it is a plain line again and
-                their typing is not interrupted. */}
-            {emailTouched && emailProblem !== null && (
-              <small
-                key={emailFocusRequests}
-                className="fr-enq-problem"
-                id="fr-enq-email-problem"
-                role={emailFocusRequests > 0 ? "alert" : undefined}
-              >
-                {emailProblem}
-              </small>
-            )}
-          </label>
-          <label className="fr-enq-field">
-            <span>
-              {FRESH_ENQUIRY_PHONE_LABEL} <em>{FRESH_ENQUIRY_OPTIONAL}</em>
-            </span>
-            <input
-              type="tel"
-              autoComplete="tel"
-              maxLength={GUEST_ENQUIRY_LIMITS.phoneLength}
-              value={phone}
-              onChange={(event) => {
-                setPhone(event.target.value);
-              }}
-            />
-          </label>
-        </div>
         <EnquiryTrapField inputRef={hiddenFieldRef} />
       </div>
 
-      <div className="fr-enq-answer" aria-live="polite">
-        <p className="fr-enq-fit">{answer.fit}</p>
-        {answer.also.map((line) => <p key={line} className="fr-enq-also">{line}</p>)}
-      </div>
+      <EnquiryRoomStage photo={photo}>
+        <div className="fr-enq-answer" aria-live="polite">
+          <p className="fr-enq-fit"><span key={answer.fit} className="fr-enq-ink">{tied(answer.fit)}</span></p>
+          {answer.also.map((line) => <p key={line} className="fr-enq-also fr-enq-ink">{tied(line)}</p>)}
+        </div>
+      </EnquiryRoomStage>
 
-      <div className="fr-enq-compose">
-        <p className="fr-enq-subject">{shown.subject}</p>
+      <div
+        ref={sheetRef}
+        className="fr-enq-compose"
+        data-send={clearing ? "taken" : sendState}
+        data-waiting={photo === ENQUIRY_WAITING_PHOTO}
+        data-going={letterGoing}
+        style={sendState === "sent" && sheetAsSent !== null ? { minHeight: sheetAsSent.height } : undefined}
+      >
+        <LetterHead />
+        <p className="fr-enq-subject"><LetterInk text={shown.subject} /></p>
         {/* The message is shown before it is sent, so the Craft the quiz
             drew is visible here too rather than appearing only in the POST
             — a visitor should be able to read everything they are about to
             send. */}
-        <pre className="fr-enq-body">{shown.letter}</pre>
+        <pre className="fr-enq-body"><LetterInk letter text={shown.letter} /></pre>
+        {/* The letter is signed where a letter is signed: under "Thank you,".
+            Once it is sent the fields are gone and what was sent stands there:
+            this is the visitor's copy, and nothing typed on it goes anywhere. */}
+        {sendState === "sent" && sentCopy !== null ? (
+          <div className="fr-enq-signed" data-named={sentCopy.fields.name.trim() !== ""}>
+            {signatureOf(sentCopy.fields).map((line, index) => <p key={index}>{line}</p>)}
+          </div>
+        ) : (
+          <div className="fr-enq-fields fr-enq-contact">
+            <label ref={nameRef} className="fr-enq-field">
+              <span>
+                {FRESH_ENQUIRY_NAME_LABEL} <em>{FRESH_ENQUIRY_OPTIONAL}</em>
+              </span>
+              <input
+                type="text"
+                autoComplete="name"
+                maxLength={GUEST_ENQUIRY_LIMITS.nameLength}
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value);
+                }}
+              />
+            </label>
+            <label className="fr-enq-field">
+              <span>{FRESH_ENQUIRY_EMAIL_LABEL}</span>
+              <input
+                ref={emailRef}
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                required
+                value={email}
+                aria-invalid={emailTouched && emailProblem !== null}
+                aria-describedby={
+                  emailTouched && emailProblem !== null ? "fr-enq-email-problem" : undefined
+                }
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setEmailFocusRequests(0);
+                }}
+                onBlur={() => {
+                  setEmailTouched(true);
+                }}
+              />
+              {/* Spoken when Send finds it (review of #405, F1): Enter in this
+                  field sends with focus already here, so moving focus says
+                  nothing. Each Send makes a new alert, so a repeat is heard
+                  again; once the guest edits, it is a plain line again and
+                  their typing is not interrupted. */}
+              {emailTouched && emailProblem !== null && (
+                <small
+                  key={emailFocusRequests}
+                  className="fr-enq-problem"
+                  id="fr-enq-email-problem"
+                  role={emailFocusRequests > 0 ? "alert" : undefined}
+                >
+                  {emailProblem}
+                </small>
+              )}
+            </label>
+            <label className="fr-enq-field">
+              <span>
+                {FRESH_ENQUIRY_PHONE_LABEL} <em>{FRESH_ENQUIRY_OPTIONAL}</em>
+              </span>
+              <input
+                type="tel"
+                autoComplete="tel"
+                maxLength={GUEST_ENQUIRY_LIMITS.phoneLength}
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                }}
+              />
+            </label>
+          </div>
+        )}
         {sendState === "sent" ? (
           <div className="fr-enq-sent">
             <div
@@ -767,10 +886,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
             <div role="status" className={changedSinceSent ? undefined : "vv-sr-only"}>
               {changedSinceSent && <p className="fr-enq-sent-line">{FRESH_ENQUIRY_CHANGED_SINCE}</p>}
             </div>
-            <span className="fr-enq-call">
-              {FRESH_ENQUIRY_OR_CALL}{" "}
-              <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>
-            </span>
+            {callTheHall}
           </div>
         ) : (
           <>
@@ -780,22 +896,21 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
               </p>
             )}
             <div className="fr-enq-actions">
+              {/* First, and large, when the enquiry did not go: it is what the words above it ask for. */}
+              {sendState === "error" && <span className="fr-enq-call">{hallNumber}</span>}
               <button
                 type="submit"
                 className="fr-cta"
                 aria-disabled={sendState === "sending" || undefined}
                 aria-busy={sendState === "sending"}
               >
-                {sendState === "sending" && <ActivityIndicator size={20} />}
+                {sendState === "sending" && <ActivityIndicator size={24} />}
                 {sendState === "sending" ? FRESH_ENQUIRY_SENDING : FRESH_ENQUIRY_SUBMIT}
               </button>
+              {sendState !== "error" && callTheHall}
               <button type="button" className="fr-enq-copy" onClick={copyEnquiry}>
                 {copied ? FRESH_ENQUIRY_COPIED : FRESH_ENQUIRY_COPY_ACTION}
               </button>
-              <span className="fr-enq-call">
-                {FRESH_ENQUIRY_OR_CALL}{" "}
-                <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>
-              </span>
             </div>
             {/* There from the start and empty, so that a screen reader hears
                 the words when they come. */}
@@ -814,6 +929,17 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
               </a>
             </p>
           </>
+        )}
+        {letterGoing && sentCopy !== null && sheetAsSent !== null && (
+          <LetterGoing
+            subject={sentCopy.subject}
+            letter={sentCopy.letter}
+            signed={[sentCopy.fields.name, sentCopy.fields.email, sentCopy.fields.phone]}
+            signedFrom={sheetAsSent.signedFrom}
+            onGone={() => {
+              setLetterGoing(false);
+            }}
+          />
         )}
       </div>
     </form>
