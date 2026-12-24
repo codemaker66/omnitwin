@@ -1,0 +1,152 @@
+{
+ "api-every-failure-a-conflict": {
+  "file": "packages/api/src/routes/event-mission-control.ts",
+  "from": "sqlStateOf(error) === \"23505\"",
+  "to": "sqlStateOf(error) !== null"
+ },
+ "api-own-refusal-a-conflict": {
+  "file": "packages/api/src/services/reconstruction-foundry.ts",
+  "from": "      if (sqlStateOf(error) === \"23505\") {\n        const concurrent = await channelForScope(\n          this.db,\n          target.venueSlug,",
+  "to": "      if (sqlStateOf(error) !== \"23503\") {\n        const concurrent = await channelForScope(\n          this.db,\n          target.venueSlug,"
+ },
+ "api-one-guest-is-none": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "return row.guestCount <= 0 ?",
+  "to": "return row.guestCount <= 1 ?"
+ },
+ "api-one-guest-taken-away": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "if (after.guestCount <= 0) parts",
+  "to": "if (after.guestCount <= 1) parts"
+ },
+ "board-rule-of-the-one-leaving": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "entry.kind === \"viewing\" ? previous.eventType : entry.eventType,",
+  "to": "previous.eventType,"
+ },
+ "board-no-exception-for-a-viewing": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "entry.kind === \"viewing\" ? previous.eventType : entry.eventType,",
+  "to": "entry.eventType,"
+ },
+ "board-viewing-after-viewing": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "const needed = previous.kind === \"viewing\"",
+  "to": "const needed = previous.kind === \"viewing\" && entry.kind !== \"viewing\""
+ },
+ "board-visit-ends-with-the-last-read": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "last.endsAtMs = Math.max(last.endsAtMs, endsAtMs);",
+  "to": "last.endsAtMs = endsAtMs;"
+ },
+ "board-touching-is-one-visit": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "Date.parse(booking.startsAt) < last.endsAtMs",
+  "to": "Date.parse(booking.startsAt) <= last.endsAtMs"
+ },
+ "board-end-included": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "startsAtMs < candidate.endsAtMs) ??",
+  "to": "startsAtMs <= candidate.endsAtMs) ??"
+ },
+ "board-phases-as-read": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "for (const phase of [...phases].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))) {",
+  "to": "for (const phase of phases) {"
+ },
+ "board-changes-of-own-phases-only": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "const phases = lane.slots.filter((other) => other.eventId === slot.eventId).flatMap((other) => other.phases);",
+  "to": "const phases = slot.phases;"
+ },
+ "board-changes-of-another-event": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "lane.slots.filter((other) => other.eventId === slot.eventId).flatMap(",
+  "to": "lane.slots.flatMap("
+ },
+ "event-hour-of-any-event": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "bookedHour !== null && bookedHour.eventId === boardEventId ?",
+  "to": "bookedHour !== null ?"
+ },
+ "event-hour-kept-without-a-date": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "boardEventId === null) {\n      setBookedHour(null);",
+  "to": "boardEventId === null) {"
+ },
+ "event-hour-kept-with-an-unreadable-date": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (!Number.isFinite(anchor)) {\n      setBookedHour(null);",
+  "to": "if (!Number.isFinite(anchor)) {"
+ },
+ "event-late-reading-drawn": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "setState({ kind: \"ready\", board: drawn });",
+  "to": "setState({ kind: \"ready\", board });"
+ },
+ "event-press-sent-bare": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "void sendLivePress(presses, serverTasks.current, task.id, press)",
+  "to": "void updateOpsTaskStatus(task.id, input)"
+ },
+ "event-overtaken-press-sent-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (standing !== press) {",
+  "to": "if (sends > MAX_LIVE_PRESS_SENDS) {"
+ },
+ "event-four-sends": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "const MAX_LIVE_PRESS_SENDS = 3;",
+  "to": "const MAX_LIVE_PRESS_SENDS = 4;"
+ },
+ "event-overtaken-is-refused": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (held !== null && standingPress(presses, task.id) !== press) {\n          press.outcome = \"unsent\";",
+  "to": "if (held !== null && standingPress(presses, task.id) !== press) {\n          press.outcome = \"refused\";"
+ },
+ "event-no-limit-of-keys": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": ".map((earlier) => earlier.input.idempotencyKey)\n    .slice(-MAX_EARLIER_PRESS_KEYS);",
+  "to": ".map((earlier) => earlier.input.idempotencyKey);"
+ },
+ "event-refusal-not-learnt": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "press.seen = laterWrite(press.seen, { status: held.status, updatedAt: held.updatedAt });",
+  "to": ""
+ },
+ "event-back-to-the-old-task": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "updateTaskInBoard(prev.board, held ?? task)",
+  "to": "updateTaskInBoard(prev.board, task)"
+ },
+ "event-late-reading-keeps-old-fields": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "drawn = updateTaskInBoard(drawn, { ...task, status: known.status, updatedAt: known.updatedAt });",
+  "to": "drawn = updateTaskInBoard(drawn, { ...(boardRef.current?.handoffPack?.opsTasks.find((one) => one.id === task.id) ?? task), status: known.status, updatedAt: known.updatedAt });"
+ },
+ "event-refusal-not-learnt-by-the-page": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      learnServerTask(known, held);",
+  "to": "      void known;"
+ },
+ "event-hour-kept-when-the-diary-fails": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (current) setBookedHour(null);",
+  "to": "        if (current) setBookedHour((hour) => hour);"
+ },
+ "event-hour-kept-when-none-is-booked": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        setBookedHour(booked === undefined ? null : { eventId: boardEventId, startsAt: booked.iso });",
+  "to": "        if (booked !== undefined) setBookedHour({ eventId: boardEventId, startsAt: booked.iso });"
+ },
+ "event-waiting-press-not-told": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "if (standing?.heldBack === true) standing.seen =",
+  "to": "if (standing === undefined) press.seen ="
+ },
+ "event-does-not-wait-for-what-one-goes-against": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      ...earlier.filter((made) => made.outcome === \"sending\").map((made) => made.seen.status),\n",
+  "to": ""
+ }
+}

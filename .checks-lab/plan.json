@@ -1,0 +1,248 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-cases-on-the-code-before",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/api/src/routes/event-mission-control.ts",
+       "packages/api/src/services/reconstruction-foundry.ts",
+       "packages/api/src/services/event-mutations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "races-on-the-code-before",
+     "tests": "ops.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/api/src/routes/event-mission-control.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-the-code-before",
+     "tests": "types-old.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/types/src/supplier-coordination.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-cases",
+     "tests": "api-new.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "races",
+     "tests": "ops.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "races-five-times-under-load",
+     "tests": "ops.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "api-files-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "on-the-platform-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs platform"
+    }
+   ],
+   "faults": {
+    "against": "api-new.txt",
+    "names": [
+     "api-every-failure-a-conflict",
+     "api-own-refusal-a-conflict",
+     "api-one-guest-is-none",
+     "api-one-guest-taken-away"
+    ],
+    "pkg": "api"
+   }
+  },
+  "platform": {
+   "steps": [
+    {
+     "name": "platform-words-on-the-code-before",
+     "tests": "platform-old.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/api/src/services/event-mutations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "platform-files",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "event-day-on-the-code-before",
+     "tests": "eventday.txt",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/web/src/pages/EventDayOpsPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "event-day-every-order",
+     "dir": "packages/web",
+     "run": "env VENVIEWER_FULL_SWEEPS=1 node node_modules/vitest/vitest.mjs run src/__tests__/EventDayOpsPage.test.tsx"
+    }
+   ],
+   "faults": {
+    "against": "eventday.txt",
+    "names": [
+     "event-hour-of-any-event",
+     "event-hour-kept-with-an-unreadable-date",
+     "event-press-sent-bare",
+     "event-four-sends",
+     "event-no-limit-of-keys",
+     "event-back-to-the-old-task",
+     "event-refusal-not-learnt-by-the-page",
+     "event-hour-kept-when-none-is-booked",
+     "event-does-not-wait-for-what-one-goes-against"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/EventDayOpsPage.test.tsx src/pages/EventDayOpsPage.tsx src/pages/hallkeeper/lib/__tests__/day-board-observations.test.ts src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts src/pages/hallkeeper/lib/day-board-signals.ts src/pages/hallkeeper/lib/day-board-state.ts src/pages/hallkeeper/lib/use-floor-changes.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-mission-control.test.ts src/__tests__/floor-change-words.test.ts src/__tests__/floor-changes-postgres.test.ts src/__tests__/ops-phase-postgres.test.ts src/__tests__/services/reconstruction-foundry.test.ts src/__tests__/supplier-coordination-routes.test.ts src/routes/event-mission-control.ts src/services/event-day-ops.ts src/services/event-mutations.ts src/services/reconstruction-foundry.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-day-ops.test.ts src/__tests__/supplier-coordination.test.ts src/event-day-ops.ts src/supplier-coordination.ts"
+    },
+    {
+     "name": "launcher-types",
+     "dir": "tools/credit-runner",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "launcher-tests",
+     "dir": "tools/credit-runner",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    }
+   ],
+   "faults": {
+    "against": "eventday.txt",
+    "names": [
+     "event-hour-kept-without-a-date",
+     "event-late-reading-drawn",
+     "event-overtaken-press-sent-again",
+     "event-overtaken-is-refused",
+     "event-refusal-not-learnt",
+     "event-late-reading-keeps-old-fields",
+     "event-hour-kept-when-the-diary-fails",
+     "event-waiting-press-not-told"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "board-on-the-code-before",
+     "tests": "board.txt",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+       "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "board-notices-without-their-half",
+     "tests": "board.txt",
+     "old": {
+      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "paths": [
+       "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-files-beside",
+     "tests": "web-beside.txt",
+     "workers": 4
+    },
+    {
+     "name": "event-day-six-times-under-load",
+     "tests": "eventday.txt",
+     "times": 6,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "board.txt",
+    "names": [
+     "board-rule-of-the-one-leaving",
+     "board-no-exception-for-a-viewing",
+     "board-viewing-after-viewing",
+     "board-visit-ends-with-the-last-read",
+     "board-touching-is-one-visit",
+     "board-end-included",
+     "board-phases-as-read",
+     "board-changes-of-own-phases-only",
+     "board-changes-of-another-event"
+    ]
+   }
+  }
+ }
+}

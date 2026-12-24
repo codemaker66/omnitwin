@@ -79,7 +79,7 @@ async function drain(items: AsyncIterable<unknown>): Promise<void> {
 async function everyCall(api: SandboxApi, dir: string): Promise<void> {
   await api.createEnvironment({ name: "e" });
   await api.retrieveEnvironment("env_1");
-  await api.createAgent({ name: "a", model: "claude-opus-5-5" });
+  await api.createAgent({ name: "a", model: "claude-opus-5-6" });
   await api.retrieveAgent("agent_1", 1);
   await api.uploadFile("spec.md", "# spec\n");
   await api.createSession({ agent: "agent_1", environment_id: "env_1" });
@@ -97,7 +97,7 @@ async function everyCall(api: SandboxApi, dir: string): Promise<void> {
 async function everyCallBare(client: Anthropic): Promise<void> {
   await client.beta.environments.create({ name: "e" });
   await client.beta.environments.retrieve("env_1");
-  await client.beta.agents.create({ name: "a", model: "claude-opus-5-5" });
+  await client.beta.agents.create({ name: "a", model: "claude-opus-5-6" });
   await client.beta.agents.retrieve("agent_1", { version: 1 });
   await client.files.upload({ file: await toFile(Buffer.from("# spec\n", "utf8"), "spec.md") });
   await client.beta.sessions.create({ agent: "agent_1", environment_id: "env_1" }, { maxRetries: 0, timeout: 60_000 });
@@ -340,7 +340,7 @@ describe("a refused request", () => {
     // createAgent keeps the SDK's two retries; a 302 of its POST is refused once and never re-sent.
     const wire = seam(() => redirect(302, `${ANTHROPIC_API_URL}/v1/agents/elsewhere`));
     const error: unknown = await sdkSandboxApi(KEY, wire.fetch)
-      .createAgent({ name: "a", model: "claude-opus-5-5" })
+      .createAgent({ name: "a", model: "claude-opus-5-6" })
       .catch((caught: unknown) => caught);
     expect(wire.seen).toHaveLength(1);
     expect(error).toBeInstanceOf(Error);
@@ -358,7 +358,7 @@ describe("a refused request", () => {
     for (const [what, status, location, reason] of cases) {
       const wire = seam(() => redirect(status, location));
       const error: unknown = await sdkSandboxApi(KEY, wire.fetch, {})
-        .createAgent({ name: "a", model: "claude-opus-5-5" })
+        .createAgent({ name: "a", model: "claude-opus-5-6" })
         .catch((caught: unknown) => caught);
       expect(wire.seen.map((request) => request.method), what).toEqual(["POST"]);
       expect(error, what).toBeInstanceOf(Error);
@@ -384,7 +384,7 @@ describe("a refused request", () => {
     const wire = seam(() => redirect(302, `${ANTHROPIC_API_URL}/v1/agents/elsewhere`));
     const guard = keyGuard(KEY, wire.fetch);
     const client = new Anthropic({ apiKey: KEY, authToken: null, baseURL: ANTHROPIC_API_URL, fetch: guard.fetch, middleware: [guard.middleware] });
-    const error: unknown = await client.beta.agents.create({ name: "a", model: "claude-opus-5-5" }).catch((caught: unknown) => caught);
+    const error: unknown = await client.beta.agents.create({ name: "a", model: "claude-opus-5-6" }).catch((caught: unknown) => caught);
     expect(wire.seen).toHaveLength(1);
     expect(error).not.toBeInstanceOf(Anthropic.APIConnectionError);
     expect(describeError(error)).toMatch(/refusing to follow a 302 redirect of a POST request/u);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
+import type { CalendarResponse, EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
+import { deriveDayBoard } from "../day-board-state.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith } from "../use-floor-changes.js";
 
 // ---------------------------------------------------------------------------
@@ -108,6 +109,62 @@ describe("floorChangesBySlot", () => {
     expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c13", "c14", "c15"]);
     // The setup between them could be either's, so neither loses it.
     expect(bySlot.get(LUNCH)?.map((item) => item.id)).toEqual(["c14", "c15"]);
+  });
+
+  it("still shows a change to a set-up between two visits on both of them", () => {
+    const LUNCH = "00000000-0000-4000-8000-0000000000b4";
+    const SETUP = "00000000-0000-4000-8000-0000000000f2";
+    const RECEPTION = "00000000-0000-4000-8000-0000000000f3";
+    const SALOON = "00000000-0000-4000-8000-0000000000a2";
+    type Entry = CalendarResponse["entries"][number];
+    const at = (time: string): string => `2026-11-13T${time}:00.000Z`;
+    const booked = (id: string, spaceId: string, title: string, from: string, to: string): Entry => ({
+      entryType: "booking", id, spaceId, kind: "ink", status: "active", state: "ink", title, eventType: "wedding",
+      startsAt: at(from), endsAt: at(to), rank: null, jointFlag: false, decisionAt: null, ownerUserId: null,
+      nextAction: null, nextActionDueAt: null, eventId: WEDDING, seriesId: null,
+    } as Entry);
+    const planned = (id: string, name: string, from: string, to: string): Entry => ({
+      entryType: "phase", id, spaceId: HALL, eventId: WEDDING, eventName: "Wedding", name, startsAt: at(from), endsAt: at(to), sortOrder: 0,
+    } as Entry);
+    // The board as it is read: each visit's slot holds its own phases alone.
+    const { lanes } = deriveDayBoard({
+      venueId: "00000000-0000-4000-8000-000000000001",
+      range: { from: "2026-11-13T00:00:00.000Z", to: "2026-11-14T00:00:00.000Z" },
+      rooms: [{ id: HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }, { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 }],
+      entries: [
+        booked(LUNCH, HALL, "Wedding lunch", "12:00", "15:00"),
+        booked(DINNER, HALL, "Wedding dinner", "18:00", "23:00"),
+        booked(CEREMONY, SALOON, "Wedding ceremony", "10:00", "11:00"),
+        planned(SETUP, "Setup", "16:00", "17:30"),
+        planned(RECEPTION, "Reception", "14:30", "18:30"),
+        planned(SPEECHES, "Speeches", "20:00", "20:20"),
+      ],
+      conflicts: {
+        conflicts: [],
+        checks: {
+          inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" },
+          turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+        },
+      },
+    }, Date.parse(at("09:00")));
+    const bySlot = floorChangesBySlot(lanes,
+      waiting(change("c14", SETUP), change("c15", RECEPTION), change("c13", SPEECHES)), seenWith(undefined, lanes));
+    // The setup is in neither's hours and the reception in both's: each could be waiting to hear of it.
+    expect(bySlot.get(LUNCH)?.map((item) => item.id)).toEqual(["c14", "c15"]);
+    expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c14", "c15", "c13"]);
+    // Nor does the same wedding's ceremony, in another room, answer for the hall's setup.
+    expect(bySlot.get(CEREMONY)).toEqual([]);
+  });
+
+  it("keeps a set-up on its own event's slot when another event's booking overlaps it in the room", () => {
+    const SETUP = "00000000-0000-4000-8000-0000000000f2";
+    const MEETING = "00000000-0000-4000-8000-0000000000b5";
+    const hall = [{ slots: [
+      slot(MEETING, "00000000-0000-4000-8000-0000000000e2", "Trustees' meeting", ["15:00", "17:00"]),
+      slot(DINNER, WEDDING, "Wedding dinner", ["18:00", "23:00"], [phase(SETUP, "16:00", "17:30")]),
+    ] }];
+    const bySlot = floorChangesBySlot(hall, waiting(change("c16", SETUP)), seenWith(undefined, hall));
+    expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c16"]);
   });
 
   it("tells the slots that remain of a booking seen on this day that has moved away", () => {

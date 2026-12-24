@@ -276,6 +276,8 @@ type Lanes = readonly {
   }[];
 }[];
 
+type LanePhase = Lanes[number]["slots"][number]["phases"][number];
+
 /** What a day's board has shown while it has been open: each event with the
  *  title it was seen under, and the bookings and phases seen on the day. */
 export interface SeenOnDay {
@@ -351,13 +353,24 @@ export function floorChangesBySlot(
     for (const phase of slot.phases) own.add(phase.id);
     owners.set(slot.eventId, own);
   }
-  // Each slot lists every phase of its event in its room that day, so a lunch
-  // and a dinner in one room share them. A phase's change is the slots' whose
-  // hours it overlaps; one that overlaps none of them (a setup before, a
-  // clear-down after) stays on each, since a guess could hide it from its own.
+  // A slot lists its own booking's phases alone, and that is too few here: a
+  // lunch and a dinner of one event in one room must each be asked about every
+  // phase of it there. So the event's phases are gathered from all its slots
+  // in the lane, each once. One lane is one room, and they are never joined
+  // across lanes. A phase's change is the slots' whose hours it overlaps; one
+  // that overlaps none of them (a setup before, a clear-down after) stays on
+  // each, since a guess could hide it from its own.
+  const inRoom = new Map<string, readonly LanePhase[]>();
+  for (const lane of lanes) {
+    for (const slot of lane.slots) {
+      if (slot.eventId === null) continue;
+      const phases = lane.slots.filter((other) => other.eventId === slot.eventId).flatMap((other) => other.phases);
+      inRoom.set(slot.bookingId, [...new Map(phases.map((phase) => [phase.id, phase])).values()]);
+    }
+  }
   const overlapping = new Map<string, Set<string>>();
   for (const slot of slots) {
-    for (const phase of slot.phases) {
+    for (const phase of inRoom.get(slot.bookingId) ?? []) {
       if (Date.parse(phase.startsAt) >= slot.endsAtMs || slot.startsAtMs >= Date.parse(phase.endsAt)) continue;
       const held = overlapping.get(phase.id) ?? new Set<string>();
       held.add(slot.bookingId);
@@ -372,7 +385,7 @@ export function floorChangesBySlot(
     if (entry === undefined) continue;
     const day = changesForDay(eventId, entry, seen);
     const named = owners.get(eventId) ?? new Set<string>();
-    const mine = new Set([slot.bookingId, ...slot.phases
+    const mine = new Set([slot.bookingId, ...(inRoom.get(slot.bookingId) ?? [])
       .filter((phase) => overlapping.get(phase.id)?.has(slot.bookingId) ?? true)
       .map((phase) => phase.id)]);
     result.set(slot.bookingId, day.filter((change) => hasNoPlace(eventId, change) || mine.has(change.sourceId) || !named.has(change.sourceId)));

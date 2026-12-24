@@ -419,8 +419,9 @@ function learnServerTask(known: Map<string, ServerTaskWrite>, task: OpsTask): bo
   return true;
 }
 
-/** A status pressed on this page, and what has become of it so far:
- *  on its way, landed, unsent (it failed and may be queued), or refused. */
+/** A status pressed on this page, and what has become of it so far: on its
+ *  way, landed, unsent (it failed and may be queued, or it reached the server
+ *  after a later press here), or refused. */
 interface TaskPress {
   readonly input: { readonly status: OpsTaskStatus; readonly idempotencyKey: string };
   /** When it was pressed, by this device's clock (every tab on the device
@@ -429,8 +430,10 @@ interface TaskPress {
   /** When it was pressed, on the time a queued row's order is stamped with
    *  (deviceStamp), which never runs backwards on the device. */
   readonly order: string;
-  /** The task as the server had last told this page when this was pressed. */
-  readonly seen: ServerTaskWrite;
+  /** The task as the server had last told this page when this was pressed,
+   *  or when it last refused this press, or the one this waits for
+   *  (sendLivePress). */
+  seen: ServerTaskWrite;
   /** Who pressed it, kept with its row if it is queued: the row is sent
    *  under whoever is signed in when it replays. */
   readonly author: QueueAuthor | null;
@@ -468,11 +471,11 @@ function standingPress(presses: TaskPresses, opsTaskId: string): TaskPress | und
   return [...(presses.get(opsTaskId) ?? [])].reverse().find((press) => press.outcome !== "refused");
 }
 
-/** The status a press is replayed against (expectedStatus): what the task
- *  held on the server, as this page knew it, when the press was made, moved
- *  on by any press made here before it that has landed since. Not a status
- *  the page drew for a press of its own that has not landed: the server may
- *  never have held that one. */
+/** The status a press goes against (expectedStatus): what the task held on
+ *  the server, as this page knew it, when the press was made, or when the
+ *  server last refused it, moved on by any press made here before it that
+ *  has landed since. Not a status the page drew for a press of its own that
+ *  has not landed: the server may never have held that one. */
 function expectedStatusFor(presses: TaskPresses, opsTaskId: string, press: TaskPress): OpsTaskStatus {
   const own = presses.get(opsTaskId) ?? [];
   return own.slice(0, Math.max(own.indexOf(press), 0))
@@ -480,17 +483,18 @@ function expectedStatusFor(presses: TaskPresses, opsTaskId: string, press: TaskP
     .status;
 }
 
-/** What is queued for a press: its status and key, the status it is
- *  replayed against, and the keys of this page's earlier presses for the
- *  task that the server may hold as its last write (on their way, failed,
- *  or landed; not refused). The queue adds the keys the replaced row
- *  carried, so a press of this page before a reload, or another tab's,
- *  counts too (#418, ruling A). */
+/** What a press goes with, sent at once or queued: its status and key, the
+ *  status it goes against, and the keys of this page's earlier presses for
+ *  the task that the server may hold as its last write (on their way,
+ *  failed, or landed; not refused), the newest MAX_EARLIER_PRESS_KEYS of
+ *  them. The queue adds the keys the replaced row carried, so a press of
+ *  this page before a reload, or another tab's, counts too (#418, ruling A). */
 function queuedInput(presses: TaskPresses, opsTaskId: string, press: TaskPress): UpdateOpsTaskStatusInput {
   const own = presses.get(opsTaskId) ?? [];
   const earlierPressKeys = own.slice(0, Math.max(own.indexOf(press), 0))
     .filter((earlier) => earlier.outcome !== "refused")
-    .map((earlier) => earlier.input.idempotencyKey);
+    .map((earlier) => earlier.input.idempotencyKey)
+    .slice(-MAX_EARLIER_PRESS_KEYS);
   return {
     ...press.input,
     expectedStatus: expectedStatusFor(presses, opsTaskId, press),
@@ -580,11 +584,11 @@ function queueAuthor(): QueueAuthor | null {
   return user.name.trim() === "" ? { authorUserId: user.id } : { authorUserId: user.id, authorName: user.name };
 }
 
-/** The server refused a replay because the task has moved on since it was
- *  pressed (409, TASK_STATUS_CONFLICT): the task as it stands, if the answer
- *  carries it in the shape the API sends. */
-function movedOnTo(err: ApiError): OpsTask | null {
-  if (err.code !== "TASK_STATUS_CONFLICT") return null;
+/** The server refused a press, sent at once or replayed, because the task has
+ *  moved on since it was made (409, TASK_STATUS_CONFLICT): the task as it
+ *  stands, if the answer carries it in the shape the API sends. */
+function movedOnTo(err: unknown): OpsTask | null {
+  if (!(err instanceof ApiError) || err.code !== "TASK_STATUS_CONFLICT") return null;
   const parsed = UpdateOpsTaskStatusConflictSchema.safeParse(err.details);
   return parsed.success ? parsed.data.task : null;
 }
@@ -604,7 +608,7 @@ function refusedAsUnknownField(err: unknown, field: string): boolean {
 /** Sends an issue under the id this page made for it: the one in the input
  *  when pressed live, the one its queued row keeps beside the input
  *  (issueId) when replayed. A bridge for a web that runs ahead of the API, as
- *  sendQueuedStatus is: an API from before issues carried their own id
+ *  sendTaskStatus is: an API from before issues carried their own id
  *  refuses the field, and the issue is sent once more without it, as it used
  *  to be (a lost answer to that send can still log it twice, as before). To
  *  be removed once the API that knows the id is live and no rollback to one
@@ -620,24 +624,69 @@ async function sendIssue(eventId: string, input: CreateEventDayIssueInput, id: s
   }
 }
 
-/** Sends a queued status. A bridge for a web that runs ahead of the API
- *  (#418, ruling C): one merge publishes both, and this page can be live
- *  before the API's build and pre-deploy step finish, or the API be rolled
- *  back to a build without the fields. Such an API refuses the status a
- *  replay was pressed against, and the earlier-press keys with it, and the
- *  replay is sent once more as it used to be, under the same key, and
- *  applied as on master. An API that knew expectedStatus but not
- *  earlierPressKeys (never deployed) would name only the keys, so this
- *  would not fire and the replay would be refused. To be removed once the
- *  API that knows both fields is live and no rollback to one without them
- *  is planned (task T-733). */
-async function sendQueuedStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput): Promise<OpsTask> {
+/** Sends a status, pressed just now or queued. A bridge for a web that runs
+ *  ahead of the API (#418, ruling C): one merge publishes both, and this page
+ *  can be live before the API's build and pre-deploy step finish, or the API
+ *  be rolled back to a build without the fields. Such an API refuses the
+ *  status a press goes against, and the earlier-press keys with it, and the
+ *  press is sent once more as it used to be, under the same key, and written
+ *  as it arrives. An API that knew expectedStatus but not earlierPressKeys
+ *  (never deployed) would name only the keys, so this would not fire and the
+ *  press would be refused. To be removed once the API that knows both fields
+ *  is live and no rollback to one without them is planned (task T-733). */
+async function sendTaskStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput): Promise<OpsTask> {
   try {
     return await updateOpsTaskStatus(opsTaskId, input);
   } catch (err) {
     if (input.expectedStatus === undefined || !refusedAsUnknownField(err, "expectedStatus")) throw err;
     const { expectedStatus: _unknownToTheOlderApi, earlierPressKeys: _alsoUnknown, ...asBefore } = input;
     return updateOpsTaskStatus(opsTaskId, asBefore);
+  }
+}
+
+/** The most times one live press is sent to a task that keeps moving on. Each
+ *  refusal after the first needs another device to have written in the moment
+ *  between that answer and the next send, so a press that meets three is told
+ *  that it was refused rather than sent for ever. */
+const MAX_LIVE_PRESS_SENDS = 3;
+
+/** Sends a press as it is made, with what a queued one goes with: the status
+ *  the task held and the keys of the presses made here before it. So of two
+ *  quick presses the last one stands, whichever request arrives first: the
+ *  later one is written over the earlier by its key, and the earlier one,
+ *  arriving after it, is refused.
+ *
+ *  Refused because the task has moved on, the press takes what the refusal
+ *  says the task holds, and so does the page (`known`). While it has the last
+ *  word here it is sent again, under the same key, against that: what moved
+ *  the task was not a later press of this page's, and a press made before
+ *  this page had read a colleague's change is written over it, as it always
+ *  was. Once a later press here has the last word, it is over: the refusal is
+ *  thrown, and setTaskStatus says nothing of it. A later press that waits on
+ *  the device for this one's answer (heldBack) takes what the refusal says
+ *  too, so it goes against the task as it now stands, as it would have done
+ *  had it been sent at once. */
+async function sendLivePress(
+  presses: TaskPresses,
+  known: Map<string, ServerTaskWrite>,
+  opsTaskId: string,
+  press: TaskPress,
+): Promise<OpsTask> {
+  for (let sends = 1; ; sends += 1) {
+    try {
+      return await sendTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, press));
+    } catch (err) {
+      const held = movedOnTo(err);
+      if (held === null) throw err;
+      press.seen = laterWrite(press.seen, { status: held.status, updatedAt: held.updatedAt });
+      learnServerTask(known, held);
+      const standing = standingPress(presses, opsTaskId);
+      if (standing !== press) {
+        if (standing?.heldBack === true) standing.seen = laterWrite(standing.seen, { status: held.status, updatedAt: held.updatedAt });
+        throw err;
+      }
+      if (sends >= MAX_LIVE_PRESS_SENDS) throw err;
+    }
   }
 }
 
@@ -683,7 +732,7 @@ async function replayQueuedTaskStatus(
   const byItsAuthor = sentByItsAuthor(op.authorUserId);
   let answer: OpsTask;
   try {
-    answer = await sendQueuedStatus(op.opsTaskId, input);
+    answer = await sendTaskStatus(op.opsTaskId, input);
     heard(false);
   } catch (err) {
     heard(sessionEndedBy(err));
@@ -914,7 +963,9 @@ export function EventDayOpsPage(): ReactElement {
   // metadata that drifts from the Diary — on the seeded wedding the event row
   // says 13:00 while the booking says 09:00 — and a board that disagrees with
   // the sheet printed from it is worse than a board with no time at all.
-  const [bookedStartsAt, setBookedStartsAt] = useState<string | null>(null);
+  // It is kept with the event it was found for, and drawn on that event's
+  // board and no other (bookedStartsAt).
+  const [bookedHour, setBookedHour] = useState<{ readonly eventId: string; readonly startsAt: string } | null>(null);
   const currentUserId = useAuthStore((store) => store.user?.id ?? null);
   const boardRef = useRef<EventDayOpsBoard | null>(null);
   boardRef.current = state.kind === "ready" ? state.board : null;
@@ -936,14 +987,19 @@ export function EventDayOpsPage(): ReactElement {
   // overwrite the last; a Try again joins the read already out.
   const refreshInFlight = useRef<{ readonly eventId: string; readonly read: Promise<BoardRead> } | null>(null);
   // Every status pressed on this page, task by task, with what became of it
-  // (audit hallkeeper-web-6; #418). A live press is sent as pressed. A press
-  // that fails is queued with the status the task held when it was pressed
-  // and the keys of the presses made here before it, and the server writes
-  // its replay only while the task still holds that status, or while the
-  // task's last write was made under one of those keys (409 otherwise):
+  // (audit hallkeeper-web-6; #418; T-1041). A press goes with the status the
+  // task held when it was pressed and the keys of the presses made here
+  // before it, whether it is sent at once or queued after it failed, and the
+  // server writes it only while the task still holds that status, or while
+  // the task's last write was made under one of those keys (409 otherwise):
   // that is what keeps a stale replay from undoing a later press, after a
-  // reload, on another tab or another device too. A press of a status the
-  // task may already hold, made while an earlier press here or this page's
+  // reload, on another tab or another device too, and what leaves two quick
+  // presses as the last one said, whichever request arrives first. A live
+  // press refused so is sent again against what the refusal says the task
+  // holds, unless a later press here has the last word (sendLivePress); a
+  // replay is not sent again. A press of a status the
+  // task may already hold, or that an earlier press on its way goes against,
+  // made while that press here or this page's
   // replay of the task's row is still on its way, waits for it, queued, and
   // is replayed once it settles (R5Q1). This page queues or replays only its
   // latest press that the server did not refuse, acks a row only while it
@@ -957,7 +1013,7 @@ export function EventDayOpsPage(): ReactElement {
   // on and back to the status it was pressed against (order 5).
   const taskPresses = useRef<TaskPresses>(new Map());
   // The latest write the server has told this page of, task by task: what a
-  // press is replayed against, never a status drawn for a press not landed.
+  // press goes against, never a status drawn for a press not landed.
   const serverTasks = useRef<Map<string, ServerTaskWrite>>(new Map());
 
   // The room's acknowledgements are read beside the board, never in front of
@@ -1011,14 +1067,22 @@ export function EventDayOpsPage(): ReactElement {
    *  and only if no read that set out after it has landed first. */
   const landRead = useCallback((forEvent: string, seq: number, board: EventDayOpsBoard, changes: readonly ChangeFeedItem[] | null): BoardRead => {
     if (currentEventRef.current !== forEvent) return "stale";
-    // Whatever the order reads land in, the latest write per task is kept.
-    for (const task of board.handoffPack?.opsTasks ?? []) learnServerTask(serverTasks.current, task);
+    // Whatever the order reads land in, the latest write per task is kept. A
+    // task this read holds as it stood before a write the server has told the
+    // page of since (a press answered while the read was out) is drawn at that
+    // write, and counted so; the rest of the task, and of the board, as read.
+    let drawn = board;
+    for (const task of board.handoffPack?.opsTasks ?? []) {
+      if (learnServerTask(serverTasks.current, task)) continue;
+      const known = serverTasks.current.get(task.id);
+      if (known !== undefined) drawn = updateTaskInBoard(drawn, { ...task, status: known.status, updatedAt: known.updatedAt });
+    }
     const boardFresh = seq >= readsLandedRef.current;
     const feedFresh = seq > feedLandedRef.current && (changes !== null || boardFresh);
     if (!boardFresh && !feedFresh) return "stale";
     if (boardFresh) {
       readsLandedRef.current = seq;
-      setState({ kind: "ready", board });
+      setState({ kind: "ready", board: drawn });
     }
     if (feedFresh) {
       if (changes !== null) feedLandedRef.current = seq;
@@ -1350,10 +1414,21 @@ export function EventDayOpsPage(): ReactElement {
   const eventVenueId = board?.event.venueId ?? null;
   const eventPlannedStart = board?.event.startsAt ?? null;
   const boardEventId = board?.event.id ?? null;
+  // Decided as the board is drawn, not by the effect below, so another
+  // event's hour is not on it even in its first drawing.
+  const bookedStartsAt = bookedHour !== null && bookedHour.eventId === boardEventId ? bookedHour.startsAt : null;
   useEffect(() => {
-    if (eventVenueId === null || eventPlannedStart === null || boardEventId === null) return;
+    // With no day to look on there is no booked hour: one found before the
+    // event's date was taken off goes with it.
+    if (eventVenueId === null || eventPlannedStart === null || boardEventId === null) {
+      setBookedHour(null);
+      return;
+    }
     const anchor = Date.parse(eventPlannedStart);
-    if (!Number.isFinite(anchor)) return;
+    if (!Number.isFinite(anchor)) {
+      setBookedHour(null);
+      return;
+    }
     let current = true;
     const from = new Date(anchor - 36 * 3_600_000).toISOString();
     const to = new Date(anchor + 36 * 3_600_000).toISOString();
@@ -1372,11 +1447,12 @@ export function EventDayOpsPage(): ReactElement {
             : [])
           .filter((entry) => Number.isFinite(entry.ms))
           .sort((a, b) => a.ms - b.ms);
-        setBookedStartsAt(candidates[0]?.iso ?? null);
+        const booked = candidates[0];
+        setBookedHour(booked === undefined ? null : { eventId: boardEventId, startsAt: booked.iso });
       })
       .catch(() => {
         // No Diary read: the hero falls back to the event record and says so.
-        if (current) setBookedStartsAt(null);
+        if (current) setBookedHour(null);
       });
     return () => { current = false; };
   }, [boardEventId, eventPlannedStart, eventVenueId]);
@@ -1420,7 +1496,8 @@ export function EventDayOpsPage(): ReactElement {
     const optimistic = { ...task, status, updatedAt: new Date().toISOString() };
     setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, optimistic) } : prev);
     const input = { status, idempotencyKey: makeIdempotencyKey(task.id, status) };
-    // The rule at taskPresses. A live press is sent as pressed, against nothing.
+    // The rule at taskPresses. A live press goes against what the task last
+    // held, as a queued one does (sendLivePress).
     const presses = taskPresses.current;
     const earlier = presses.get(task.id) ?? [];
     const press: TaskPress = {
@@ -1437,14 +1514,18 @@ export function EventDayOpsPage(): ReactElement {
     // it) while a press here before it, or this page's replay of the task's
     // row, is still on its way (review R5Q1). The server answers a status
     // the task holds with nothing written, so sent now this one would be
-    // answered first, and the earlier one would then land over it. It waits
+    // answered first, and the earlier one would then land over it. So would
+    // one still on its way that goes against this very status: written first,
+    // this press would put the task back to what that one expects. It waits
     // instead, queued: drawn as pressed and counted in the pending sync, then
     // replayed against what the earlier one wrote once it settles. A press of
-    // any other status is written as it arrives, as before.
+    // any other status is sent at once, and stands over the earlier one
+    // whichever of them arrives first.
     const known = serverTasks.current.get(task.id)?.status;
     const mayHold = new Set([
       ...(known === undefined ? [] : [known]),
       ...earlier.filter((made) => made.outcome !== "refused").map((made) => made.input.status),
+      ...earlier.filter((made) => made.outcome === "sending").map((made) => made.seen.status),
     ]);
     if (mayHold.has(status) && (replaying.current.has(task.id) || earlier.some((made) => made.outcome === "sending"))) {
       press.outcome = "unsent";
@@ -1462,7 +1543,7 @@ export function EventDayOpsPage(): ReactElement {
       return;
     }
     setPendingWrites((count) => count + 1);
-    void updateOpsTaskStatus(task.id, input)
+    void sendLivePress(presses, serverTasks.current, task.id, press)
       .then((updated) => {
         heard(false);
         pressLanded(press, updated);
@@ -1479,6 +1560,15 @@ export function EventDayOpsPage(): ReactElement {
       })
       .catch((err: unknown) => {
         heard(sessionEndedBy(err));
+        // The task had moved on when it arrived, and a later press here has
+        // the last word: this one is over, with nothing to say or draw, since
+        // the later press speaks for the task. Unsent, not refused: should
+        // that one be refused, this one has the last word again (refusePress).
+        const held = movedOnTo(err);
+        if (held !== null && standingPress(presses, task.id) !== press) {
+          press.outcome = "unsent";
+          return;
+        }
         if (isRetriableError(err)) {
           press.outcome = "unsent";
           // A status pressed since has the last word, unless the server
@@ -1490,7 +1580,9 @@ export function EventDayOpsPage(): ReactElement {
               setNotice("Task saved on this device and will sync when the connection returns.", task.id, input.idempotencyKey);
             });
         }
-        setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, task) } : prev);
+        // Back to the task as it was before the press, or as the server says it
+        // stands when it kept moving on (MAX_LIVE_PRESS_SENDS).
+        setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, held ?? task) } : prev);
         setNotice(sessionEndedBy(err) === true
           ? "Task not updated: your session has ended. Sign in again, then choose it once more."
           : "Task update was rejected by the server.", task.id);

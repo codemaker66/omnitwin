@@ -1,0 +1,4 @@
+src/__tests__/event-mission-control.test.ts
+src/__tests__/floor-change-words.test.ts
+src/__tests__/services/reconstruction-foundry.test.ts
+src/__tests__/supplier-coordination-routes.test.ts

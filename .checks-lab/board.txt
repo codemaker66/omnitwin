@@ -1,0 +1,3 @@
+src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts
+src/pages/hallkeeper/lib/__tests__/day-board-observations.test.ts
+src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts
