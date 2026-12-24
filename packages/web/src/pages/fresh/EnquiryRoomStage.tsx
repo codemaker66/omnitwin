@@ -5,11 +5,11 @@ import type { EnquiryPhoto } from "./enquiry-photos.js";
 // -----------------------------------------------------------------------------
 // EnquiryRoomStage — the room that answers.
 //
-// One photograph of the hall, and over its foot the room's name and what the
+// One picture of the hall, and over its foot the room's name and what the
 // page answers. The name is always the room the answer speaks of, and no other
-// room's photograph stands behind it: when the answer moves to another room the
+// room's picture stands behind it: when the answer moves to another room the
 // one before it goes dark at once, and the new one's lights come up when its
-// photograph has arrived. If it never does, the page has the dark hall, the
+// picture has arrived. If it never does, the page has the dark hall, the
 // right name and the answer.
 //
 // The same view with other light is laid over the one before it, so that its
@@ -20,7 +20,7 @@ import type { EnquiryPhoto } from "./enquiry-photos.js";
 /** How long a room is left to come up before the ones under it are put away. */
 const LIGHTS_UP_MS = 1500;
 
-/** How wide the photograph is drawn on each layout, which is wider than its
+/** How wide the picture is drawn on each layout, which is wider than its
  *  frame: the frame is tall, so the picture fills its height and is cropped at
  *  the sides (fresh.css). A phone's is drawn wider still than this says, and
  *  takes the smaller file: a size up is twice the weight for no more to see. */
@@ -60,7 +60,7 @@ function changePile(pile: Pile, change: PileChange): Pile {
   }
 }
 
-/** The photograph on the page: the wanted one; until it has come, another of
+/** The picture on the page: the wanted one; until it has come, another of
  *  the same room; else none, and the hall is dark. */
 function shownPhoto({ photos, arrived, wanted }: Pile): EnquiryPhoto | null {
   const came = photos.filter((photo) => arrived.has(photo.id));
@@ -69,7 +69,7 @@ function shownPhoto({ photos, arrived, wanted }: Pile): EnquiryPhoto | null {
 
 interface EnquiryRoomStageProps {
   readonly photo: EnquiryPhoto;
-  /** What the page answers, over the photograph's foot. */
+  /** What the page answers, over the picture's foot. */
   readonly children: ReactNode;
 }
 
