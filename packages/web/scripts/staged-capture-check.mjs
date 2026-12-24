@@ -7,10 +7,11 @@
 // Usage: node scripts/staged-capture-check.mjs [baseUrl] [outDir]
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const BASE = process.argv[2] ?? "http://localhost:5192";
-const OUT = process.argv[3] ?? "D:/claude/splat-check";
+const OUT = process.argv[3] ?? join(tmpdir(), "staged-capture-check");
 const ROOMS = [
   "reception-room",
   "deacon-conveners-room",

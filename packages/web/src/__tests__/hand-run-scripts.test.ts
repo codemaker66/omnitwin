@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -7,6 +7,16 @@ import { describe, expect, it } from "vitest";
 // card that no test has. What they decide without either stands in small files beside them, with
 // Node tests of their own; they run from here, so the site's ordinary test run holds them.
 const SCRIPTS = join(import.meta.dirname, "../../scripts");
+
+/** A drive's letter and a path on it: a place on one computer. An address (http://) has two slashes and passes. */
+const NAMES_A_DRIVE = /\b[A-Za-z]:(?:\/(?!\/)|\\)/u;
+
+/** Every script and every module beside them, subfolders included, but not their tests. */
+function scriptFiles(): string[] {
+  return readdirSync(SCRIPTS, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(?:mjs|ts)$/u.test(file) && !file.endsWith(".test.mjs"))
+    .sort();
+}
 
 /** A script's text without its comment lines: what it does, not what it says about it. */
 function code(file: string): string {
@@ -33,5 +43,22 @@ describe("the scripts that are run by hand", () => {
     expect(source).toContain("result.verdict = phoneDragVerdict(");
     expect(source.match(/\bresult\.verdict\s*=[^=]/gu)).toHaveLength(1);
     expect(source).not.toContain("unmeasured:");
+  });
+
+  it("names no drive, so each one reads and writes where anybody can", () => {
+    const files = scriptFiles();
+    expect(files).toEqual(expect.arrayContaining(["arrival-budget.mjs", "generate-generated-furniture-part-manifests.ts", join("convener-voice", "generate.mjs")]));
+    const named = files.flatMap((file) => readFileSync(join(SCRIPTS, file), "utf8").split("\n")
+      .flatMap((line, index) => (NAMES_A_DRIVE.test(line) ? [`${file}:${String(index + 1)}: ${line.trim()}`] : [])));
+    expect(named).toEqual([]);
+  });
+
+  // Each in two parts: CI refuses an added line that names a drive's folder (public-lines.mjs), an example too.
+  it.each([["D:", "/x"], ["C:", "\\x"], ["file:///C:", "/x"]])("knows %s%s for a place on one computer", (drive, path) => {
+    expect(`${drive}${path}`).toMatch(NAMES_A_DRIVE);
+  });
+
+  it.each(["http://127.0.0.1:5213", "https://example.test/a"])("lets the address %s pass", (text) => {
+    expect(text).not.toMatch(NAMES_A_DRIVE);
   });
 });

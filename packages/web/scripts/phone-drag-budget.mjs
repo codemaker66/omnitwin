@@ -43,6 +43,7 @@
 import { chromium } from "@playwright/test";
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { phoneDragVerdict } from "./phone-drag-verdict.mjs";
 
@@ -55,7 +56,7 @@ const BASE = option("base", "http://127.0.0.1:4173");
 const FLOOR = option("floor", "empty");
 const THROTTLE = Number(option("throttle", "1"));
 const GESTURES = option("gestures", "orbit,place").split(",").filter(Boolean);
-const OUT = option("out", "D:/claude/planner-p-20261025/budget");
+const OUT = option("out", join(tmpdir(), "phone-drag-budget"));
 const MOVES = Number(option("moves", "90"));
 const LABEL = option("label", "run");
 /** Appended to the planner's address, e.g. the feature switches (`pf=`, lib/planner-features.ts). */
@@ -77,9 +78,9 @@ const GHOST_RAISE_PX = DEVICE === "phone" ? 64 : 0;
 const FINGER_CLEARANCE_PX = 18;
 /** How long after a lift the drop is watched: the throttle is off by then, so this counts compiles, not pace. */
 const AFTER_DROP_MS = 1500;
-/** A PNG of the settled view before the gestures, when given (`--shot D:/x.png`). */
+/** A PNG of the settled view before the gestures, when given (`--shot <file.png>`). */
 const SHOT = option("shot", "");
-/** A PNG of the view once the gestures are done (`--shot-end D:/x.png`), to compare two builds' pixels. */
+/** A PNG of the view once the gestures are done (`--shot-end <file.png>`), to compare two builds' pixels. */
 const SHOT_END = option("shot-end", "");
 /** Keep the code of every shader compiled from arming the round on (`--keep-code`), to diff a twice-compiled one. */
 const KEEP_CODE = process.argv.includes("--keep-code") || process.argv.includes("--keep-code-all");
