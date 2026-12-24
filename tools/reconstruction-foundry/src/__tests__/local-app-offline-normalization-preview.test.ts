@@ -45,6 +45,7 @@ import {
 } from "../local-offline-normalization-preview-verifier.js";
 import {
   LOCAL_OFFLINE_NORMALIZATION_PREVIEW_HELPER_RESULT_V0,
+  LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO,
   type CreateLocalOfflineNormalizationPreviewControllerOptions,
   type LocalOfflineNormalizationPreviewDto,
   type LocalOfflineNormalizationPreviewHelperFactory,
@@ -893,6 +894,44 @@ describe("Foundry local app offline normalization preview HTTP routes", () => {
     await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
     expect(helper.terminateCalls).toBeGreaterThanOrEqual(2);
     expect(app.getPhase()).toBe("stopped");
+  });
+
+  it("refuses the private preview once the session is ending", async () => {
+    const fixture = await previewRouteFixture({
+      requestId: "66666666666666666666666666666666",
+    });
+    let resolveHelper!: (helper: StopRetryPreviewHelper) => void;
+    const helperCreated = new Promise<StopRetryPreviewHelper>((resolve) => {
+      resolveHelper = resolve;
+    });
+    const app = await startLocalFoundryApp({
+      source: fixture.sourcePath,
+      offlineNormalizationPreview: {
+        ...fixture.controllerOptions,
+        helperFactory: stopRetryHelperFactory(resolveHelper),
+      },
+    });
+    openApps.push(app);
+
+    await waitForAppReady(app);
+    const requestId = fixture.request.requestId;
+    expect((await postPreviewJson(app, "start", fixture.request)).status).toBe(202);
+    const helper = await helperCreated;
+    expect((await postPreviewJson(app, "status", { requestId })).status).toBe(200);
+
+    await expect(app.stop()).rejects.toThrow(/could not be confirmed stopped/u);
+    const status = await postPreviewJson(app, "status", { requestId });
+    const current = await readState(app);
+    helper.allowTermination = true;
+
+    expect(status.status).toBe(409);
+    expect(JSON.parse(status.body.toString("utf8"))).toEqual({
+      error: "That private preview request is no longer current.",
+    });
+    expect(current.phase).toBe("stopping");
+    expect(current.offlineNormalizationPreview)
+      .toEqual(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO);
+    await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
   });
 
   it("keeps retrying an expired session until helper exit is confirmed", async () => {
