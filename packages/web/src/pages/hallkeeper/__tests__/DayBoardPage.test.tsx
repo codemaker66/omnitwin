@@ -10,7 +10,7 @@ import { DAY_BOARD_LEGEND, DAY_BOARD_RING_LEGEND, formatMinutes } from "../lib/d
 import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
-import { CALENDAR_REUSE_MS } from "../../diary/hooks/useCalendar.js";
+import { CALENDAR_REUSE_MS, NEIGHBOUR_CALM_MS } from "../../diary/hooks/useCalendar.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi, type WaitingStep } from "../../../components/requests/requests-context.js";
 import { ApiError } from "../../../api/client.js";
 import { ackEventDayOp, listPendingEventDayOps } from "../../../lib/event-day-offline-queue.js";
@@ -1471,33 +1471,33 @@ describe("DayBoardPage", () => {
   });
 
   it("lets the wish to step lapse, so a board left alone reads one day per Diary change again", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
-    const flush = async (): Promise<void> => {
-      for (let round = 0; round < 5; round += 1) {
-        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 5); }); });
-      }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"], now: Date.now() });
+    const pass = async (ms: number): Promise<void> => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     };
     try {
       getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
       renderBoard();
-      await flush();
+      await pass(25);
       expect(screen.getByText("Chamber dinner")).toBeTruthy();
       wishToStep();
-      await flush();
+      await pass(25);
       expect(readsOf(dayRange(1))).toBe(1);
 
-      // While the wish stands, a Diary change reads today and both days ahead.
+      // While the wish stands, a Diary change reads today at once, and both
+      // days ahead once the board has been calm.
       let before = getCalendarMock.mock.calls.length;
       act(() => { liveUpdate.current?.(); });
-      await flush();
+      await pass(25);
+      expect(getCalendarMock.mock.calls.length - before).toBe(1);
+      await pass(NEIGHBOUR_CALM_MS);
       expect(getCalendarMock.mock.calls.length - before).toBe(3);
 
-      // Past the reuse window, only today.
-      act(() => { vi.advanceTimersByTime(CALENDAR_REUSE_MS + 30_000); });
-      await flush();
+      // Past the reuse window, only today, however calm it is.
+      await pass(CALENDAR_REUSE_MS + 30_000);
       before = getCalendarMock.mock.calls.length;
       act(() => { liveUpdate.current?.(); });
-      await flush();
+      await pass(25 + NEIGHBOUR_CALM_MS);
       expect(getCalendarMock.mock.calls.length - before).toBe(1);
     } finally {
       vi.useRealTimers();

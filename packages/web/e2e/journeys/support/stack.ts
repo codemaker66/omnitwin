@@ -54,7 +54,7 @@ const Manifest = z.object({
   rooms: z.array(Room).min(1),
   people: z.object({ admin: Person, manager: Person, staff: Person, sales: Person, hallkeeper: Person, client: Person }),
   checkADate: z.object({ clock: Instant, date: z.iso.date(), confirmed: SeededRecord, hold: SeededRecord, freeRoom: Room }),
-  moveAHold: z.object({ clock: Instant, hold: SeededRecord, moveMinutes: z.number().int().positive() }),
+  moveAHold: z.object({ hold: SeededRecord, moveMinutes: z.number().int().positive() }),
   today: z.object({ anchoredAt: Instant, confirmed: SeededRecord, hold: SeededRecord, emptyRoom: Room }),
   findAClient: z.object({
     name: z.string().min(1),

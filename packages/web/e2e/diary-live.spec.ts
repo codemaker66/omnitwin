@@ -246,7 +246,8 @@ test("the exclusion constraint arbitrates a live two-coordinator ink race (T-487
   // INK_SLOT_TAKEN) refuses the double-book and the drawer says so.
   await pageB.getByRole("button", { name: "Add to the diary" }).click();
   await expect(
-    pageB.getByText("That slot was just confirmed by someone else — the board has been refreshed."),
+    // By name where B's board has read A's booking by then.
+    pageB.getByText(/confirmed in (Saloon|that room) at that time, so nothing was changed\.$/u),
   ).toBeVisible({ timeout: 15_000 });
   await pageB.getByRole("button", { name: "Discard" }).click();
 
