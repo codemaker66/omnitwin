@@ -122,6 +122,9 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState("");
+  // The name the field was opened with. It is forgotten once a name is sent:
+  // the answer can be lost, and this name typed again is then a change.
+  const [openedName, setOpenedName] = useState<string | null>(null);
   const [editingCaption, setEditingCaption] = useState<string | null>(null);
   // Captions written and not saved yet are kept by photo (desk-words.ts), so a
   // caption opened after another, or a page that is left, takes none of them.
@@ -335,6 +338,13 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const saveName = async (): Promise<void> => {
     const name = nameValue.trim();
     if (name === "" || loadout === null || busy) return;
+    // Nobody changed it, and a colleague may have since: nothing is sent, and the page shows the name it last read.
+    if (name === openedName?.trim()) {
+      setActionError(null);
+      setEditingName(false);
+      return;
+    }
+    setOpenedName(null);
     setBusyAction("name");
     setActionError(null);
     try {
@@ -656,7 +666,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
             </h2>
             <button
               type="button"
-              onClick={() => { setNameValue(loadout.name); setEditingName(true); }}
+              onClick={() => { setNameValue(loadout.name); setOpenedName(loadout.name); setEditingName(true); }}
               style={{
                 fontSize: 12,
                 color: "#68d8d2",
