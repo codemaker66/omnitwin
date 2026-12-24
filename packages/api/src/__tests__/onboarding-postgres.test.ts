@@ -648,4 +648,56 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect((await pool.query("SELECT id FROM user_invitations")).rowCount).toBe(1);
     });
   });
+
+  // Here the identity is proved too: the tokens are really signed and the real
+  // verifier judges them. What only these cases need is imported beside them.
+  describe("who signs in, and as what", async () => {
+    const { setAuthDb, verifySignIn } = await import("../middleware/auth.js");
+    const { currentClaims, sessionKeys, sessionToken } = await import("./helpers/clerk-session-token.js");
+    const keys = sessionKeys();
+
+    // The outer afterAll puts every stubbed setting back.
+    beforeAll(() => {
+      setAuthDb(db);
+      vi.stubEnv("CLERK_SECRET_KEY", "sk_test_dummy");
+      vi.stubEnv("CLERK_JWT_KEY", keys.publicPem);
+    });
+
+    function signedIn(claims: Readonly<Record<string, unknown>>): { authorization: string } {
+      return { authorization: `Bearer ${sessionToken(keys.privatePem, currentClaims(claims))}` };
+    }
+
+    async function venueName(id: string): Promise<string | undefined> {
+      return (await pool.query<{ name: string }>("SELECT name FROM venues WHERE id = $1", [id])).rows[0]?.name;
+    }
+
+    it("takes role, venue and platform authority from the person's record, whatever the sign-in claims", async () => {
+      const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
+      const claimingMore = signedIn({ sub: CLERK_ID, email: EMAIL, role: "admin", platformRole: "admin", venueId: OTHER_VENUE });
+
+      expect(await verifySignIn({ headers: claimingMore })).toEqual({ ok: true, user: {
+        id, email: EMAIL, name: "Existing fixture user", role: "staff", platformRole: "none", venueId: VENUE } });
+
+      const made = await server.inject({ method: "POST", url: "/venues", headers: claimingMore,
+        payload: { name: "Claimed venue", slug: "claimed-venue", address: "Claimed address" } });
+      expect(made.statusCode, made.body).toBe(403);
+      expect(made.json()).toEqual({ error: "Venviewer platform administrator access required", code: "FORBIDDEN" });
+      expect((await pool.query("SELECT id FROM venues")).rowCount).toBe(2);
+
+      const renamed = await server.inject({ method: "PATCH", url: `/venues/${OTHER_VENUE}`, headers: claimingMore,
+        payload: { name: "Claimed venue" } });
+      expect(renamed.statusCode, renamed.body).toBe(403);
+      expect(renamed.json()).toEqual({ error: "Insufficient permissions", code: "FORBIDDEN" });
+      expect(await venueName(OTHER_VENUE)).toBe("Other venue fixture");
+    });
+
+    it("refuses somebody nobody invited, and keeps no account for them", async () => {
+      const response = await server.inject({ method: "PATCH", url: `/venues/${VENUE}`,
+        headers: signedIn({ sub: "user_uninvited_fixture", email: "uninvited@example.test" }), payload: { name: "Claimed venue" } });
+      expect(response.statusCode, response.body).toBe(403);
+      expect(response.json()).toEqual({ error: "Invitation required", code: "INVITATION_REQUIRED" });
+      expect((await pool.query("SELECT id FROM users WHERE email = $1", ["uninvited@example.test"])).rowCount).toBe(0);
+      expect(await venueName(VENUE)).toBe("Existing venue fixture");
+    });
+  });
 });
