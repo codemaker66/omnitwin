@@ -1,0 +1,53 @@
+# T-1037: people who may do something are let in
+
+- Status: In review
+- In the pull request that adds this file, on top of T-1024 and T-1034; it lands after both. No database change.
+- Impact: 4. Effort: one day. Dependencies: T-933 (`components/auth/leave-device.ts`), T-1001 (`lib/device-answer.ts`).
+- Source: four findings of the December 2026 review, taken by goal 23 ([T-924](T-924-the-house-behind-the-room.md)).
+
+## What went wrong
+
+- A manager opened the event-day board, read a change to the plan and pressed "Acknowledge change": the server refused every
+  press. On the Day Board the same change was shown to a manager with no button at all. The server's rule named hallkeepers,
+  staff and admins; it dated from before managers joined the venue's floor, and the Day Board copied it.
+- A sign-out that the sign-in provider refused, or never answered, said nothing. The page forgot the person first and went to
+  the sign-in page, which found the session still there and let them straight back in. This held for the staff header, for
+  "Use another account" on a refusal and for a client's own home.
+- Find and the Clients desk offered a salesperson every layout the search found. A layout that belongs to somebody else opens
+  only for its owner and the venue's floor, so the planner refused them in a new tab.
+- "Venviewer" at the top of the access card led to the planner, which is behind the same card.
+
+## What changes
+
+- **Anybody who works the venue's floor settles a change for all of it**: hallkeepers, staff, managers and admins, on both
+  boards. The acknowledgement keeps the role of whoever gave it. A Venviewer administrator with no role on that floor is
+  recorded as an administrator. Sales, clients, caterers and another venue's floor are refused, as before.
+- **A sign-out is finished at the provider before the page forgets the person** (`signOutHere` in `leave-device.ts`, used by
+  all four ways out). When it is refused, or has had no answer for fifteen seconds, the page says "Sign out did not finish, so
+  you may still be signed in here. Please try again." where the person pressed. On the staff pages it is said over the page and
+  stays until it is dismissed, since the menu may have been closed. The person stays where they were and the way out is
+  offered again. The button keeps the keyboard's place while it works. If another person has signed in by the time the
+  provider answers, they are left alone.
+- **The search says of each layout whether the planner opens it for whoever searched** (`opens`), by the rule of the planner's
+  own two reads: the floor opens every layout of its venue, an owner their own, and anybody a guest's plan that nobody has
+  claimed. One that would be refused stands on the Clients desk without a link and says "a manager or hallkeeper can open it";
+  in Find it leads there, and a phone gives the line that says so two lines instead of cutting it. An older server says
+  nothing of it, and the link is offered as before.
+- **"Venviewer" on the access card leads to the public front page.**
+
+## Proof
+
+- `floor-changes-postgres.test.ts`: each role of the floor settles a change on a real database, and four others are refused.
+- `client-search-postgres.test.ts`: what the search says of four kinds of layout, for sales and for the floor, is compared
+  with what the planner's two reads then answer.
+- `find-anything.spec.ts`, the phone case: at 390 and 320 pixels the line that says who can open a layout stands whole.
+- `LeavingTheDevice.test.tsx`: a refused and a silent sign-out from each way out, and a second press that works.
+
+## Open
+
+- The planner is still closed to somebody who is signed in with an account that no venue has invited, though a signed-out
+  visitor may use it. That is a question of the planner's own address.
+- "Open their layout" on an enquiry is offered to sales whoever owns the layout.
+- A sign-out that does not finish has already switched this device's alerts off.
+- Words typed at a desk and not saved are let go when somebody agrees to leave them. If the sign-out then does not finish,
+  they are gone although that person is still signed in.
