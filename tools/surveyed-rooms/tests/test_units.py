@@ -3241,7 +3241,8 @@ class Inputs(unittest.TestCase):
         import hashlib
         self.base = os.path.join(T1, "inputs")
         shutil.rmtree(self.base, ignore_errors=True)
-        twin, self.work = os.path.join(self.base, "twin"), os.path.join(self.base, "work")
+        self.twin, self.work = os.path.join(self.base, "twin"), os.path.join(self.base, "work")
+        twin = self.twin
         files = {"mesh/dollhouse.glb": b"glTF fake mesh", "tiles/scan_000/equirect_8192.webp": b"pano 0",
                  "tiles/scan_001/equirect_8192.webp": b"pano 1"}
         for rel, data in files.items():
@@ -3265,6 +3266,15 @@ class Inputs(unittest.TestCase):
         return subprocess.run([sys.executable, "-X", "utf8", os.path.join(ROOMS, "roombuild", "step.py"), "inputs", "room.json", self.url],
                               cwd=self.work, capture_output=True, text=True)
 
+    def read(self, folder, rel):
+        with open(os.path.join(folder, rel), "rb") as f:
+            return f.read()
+
+    def write(self, folder, rel, data):
+        os.makedirs(os.path.dirname(os.path.join(folder, rel)), exist_ok=True)
+        with open(os.path.join(folder, rel), "wb") as f:
+            f.write(data)
+
     def test_fetches_and_checks_every_file(self):
         r = self.step()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -3280,6 +3290,172 @@ class Inputs(unittest.TestCase):
         r = self.step()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("HASH MISMATCH tiles/scan_001/equirect_8192.webp", r.stdout)
+        # the file is as it was, and the person is told what to do about it on the next line
+        self.assertEqual(self.read(self.work, "data/pano8k/scan_001_8192.webp"), b"something else")
+        self.assertIn("HASH MISMATCH tiles/scan_001/equirect_8192.webp\n  data/pano8k/scan_001_8192.webp was here before this run", r.stdout)
+        self.assertIn("Move it aside and run this again", r.stdout)
+
+    def test_a_download_that_is_not_the_manifests_file_does_not_take_its_name(self):
+        remote, local = "tiles/scan_001/equirect_8192.webp", "data/pano8k/scan_001_8192.webp"
+        whole = self.read(self.twin, remote)
+        self.write(self.twin, remote, whole[:3])                     # an answer that broke off half way
+        r = self.step()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"HASH MISMATCH {remote}\n", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.work, local)), "a broken download took the panorama's name")
+        self.assertEqual(self.read(self.work, local + ".part"), whole[:3])
+        self.assertIn(f"HASH MISMATCH {remote}\n  The download is not the manifest's file. It is kept as {local}.part and is not used. Run this again", r.stdout)
+        self.assertIn("1 files are not the manifest's", r.stderr)
+        self.write(self.twin, remote, whole)
+        r = self.step()                                              # nobody had to remove anything by hand
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.read(self.work, local), whole)
+        self.assertFalse(os.path.exists(os.path.join(self.work, local + ".part")))
+
+    def test_a_mesh_that_is_refused_is_said_not_crashed_on(self):
+        self.write(self.twin, "mesh/dollhouse.glb", b"glTF")
+        r = self.step()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("HASH MISMATCH mesh/dollhouse.glb", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "data", "dollhouse.glb")), "a refused mesh took the mesh's name")
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+        self.assertEqual(r.stdout.count("ok "), 2)                   # and the panoramas were still gone through
+        self.assertIn("1 files are not the manifest's", r.stderr)
+
+    def test_a_file_the_manifest_does_not_vouch_for_is_not_fetched(self):
+        manifest = json.loads(self.read(self.twin, "manifest.json"))
+        for sid in ("scan_000", "scan_001"):
+            del manifest["contentHashes"][f"tiles/{sid}/equirect_8192.webp"]
+        self.write(self.twin, "manifest.json", json.dumps(manifest).encode())
+        self.write(self.work, "data/pano8k/scan_000_8192.webp", b"here before")
+        r = self.step()
+        self.assertNotEqual(r.returncode, 0)
+        for sid in ("scan_000", "scan_001"):
+            self.assertIn(f"NO HASH IN MANIFEST tiles/{sid}/equirect_8192.webp", r.stdout)
+        self.assertEqual(os.listdir(os.path.join(self.work, "data", "pano8k")), ["scan_000_8192.webp"])       # nothing was fetched
+        self.assertEqual(self.read(self.work, "data/pano8k/scan_000_8192.webp"), b"here before")
+
+    def test_the_grand_halls_own_script_fetches_a_broken_download_again(self):
+        import hashlib
+        twin, work = os.path.join(self.base, "hall-twin"), os.path.join(self.base, "hall-work")
+        files = {f"tiles/scan_{i:03d}/equirect_8192.webp": b"hall pano %d" % i for i in range(49)}
+        files["mesh/dollhouse.glb"] = b"glTF hall mesh"
+        for rel, data in files.items():
+            self.write(twin, rel, data)
+        hashes = {rel: hashlib.sha256(data).hexdigest() for rel, data in files.items()}
+        self.write(twin, "manifest.json", json.dumps(dict(nodes=[], mesh=dict(path="mesh/dollhouse.glb"), contentHashes=hashes)).encode())
+        os.makedirs(work)
+
+        def fetch_inputs():
+            return subprocess.run([sys.executable, "-X", "utf8", legacy.survey_path("fetch_inputs.py"), "file:///" + twin.replace(os.sep, "/").lstrip("/")],
+                                  cwd=work, capture_output=True, text=True)
+
+        remote, local = "tiles/scan_020/equirect_8192.webp", "data/pano8k/scan_020_8192.webp"
+        self.write(twin, remote, files[remote][:6])
+        r = fetch_inputs()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"HASH MISMATCH {remote}\n", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(work, local)), "a broken download took the panorama's name")
+        self.assertEqual(self.read(work, local + ".part"), files[remote][:6])
+        self.assertIn(f"HASH MISMATCH {remote}\n  The download is not the manifest's file. It is kept as {local}.part and is not used. Run this again", r.stdout)
+        self.assertEqual(r.stdout.count("ok "), 49)                  # the mesh and the 48 others: it went through every file
+        self.assertIn("1 files are not the manifest's", r.stderr)
+        self.write(twin, remote, files[remote])
+        r = fetch_inputs()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.count("ok "), 50)
+        self.assertEqual(self.read(work, local), files[remote])
+        self.assertEqual([n for n in os.listdir(os.path.join(work, "data", "pano8k")) if n.endswith(".part")], [])
+
+
+class DepthMaps(unittest.TestCase):
+    """render-depth.mjs and render-depth-room.mjs as they stand, copied beside a stand-in for the page
+    (the real one needs a browser): it answers with a whole map of the byte 7, or with STAND_IN_BYTES
+    bytes of it. Three stations at size 8, so a map is 6 faces x 8 x 8 x 4 = 1536 bytes."""
+
+    SCRIPTS = {"render-depth.mjs": ("grand-hall-survey", []), "render-depth-room.mjs": ("surveyed-rooms", ["build/stations.json"])}
+    STATIONS = ("scan_000", "scan_001", "scan_002")
+
+    @classmethod
+    def setUpClass(cls):
+        if shutil.which("node") is None:
+            raise unittest.SkipTest("no node")
+
+    def setUp(self):
+        self.base = os.path.join(T1, "depth-maps")
+        shutil.rmtree(self.base, ignore_errors=True)
+        hall, rooms, self.work = (os.path.join(self.base, name) for name in ("grand-hall-survey", "surveyed-rooms", "work"))
+        for folder in (hall, rooms, os.path.join(self.work, "data"), os.path.join(self.work, "build")):
+            os.makedirs(folder)
+        shutil.copyfile(legacy.survey_path("render-depth.mjs"), os.path.join(hall, "render-depth.mjs"))
+        shutil.copyfile(os.path.join(ROOMS, "render-depth-room.mjs"), os.path.join(rooms, "render-depth-room.mjs"))
+        if os.path.exists(legacy.survey_path("depth-file.mjs")):
+            shutil.copyfile(legacy.survey_path("depth-file.mjs"), os.path.join(hall, "depth-file.mjs"))
+        with open(os.path.join(hall, "page-server.mjs"), "w", encoding="utf-8", newline="\n") as f:
+            f.write('const BYTES = process.env.STAND_IN_BYTES === undefined ? undefined : Number(process.env.STAND_IN_BYTES);\n'
+                    'export const openMeasuringPage = async () => ({\n'
+                    '  page: { evaluate: async (_fn, [_station, n]) => Buffer.alloc(BYTES ?? 24 * n * n, 7).toString("base64") },\n'
+                    '  close: async () => {},\n'
+                    '});\n')
+        with open(os.path.join(self.work, "data", "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(nodes=[dict(id=sid, pose=dict(t=[i, 0, 1.5])) for i, sid in enumerate(self.STATIONS)]), f)
+        with open(os.path.join(self.work, "build", "stations.json"), "w", encoding="utf-8") as f:
+            json.dump(self.STATIONS, f)
+
+    def folder(self, script):
+        """A script's own, empty folder for its maps, as the script is given it."""
+        out = f"data/{script}-depth8"
+        os.makedirs(os.path.join(self.work, out))
+        return out
+
+    def render(self, script, out, **env):
+        folder, args = self.SCRIPTS[script]
+        return subprocess.run(["node", os.path.join(self.base, folder, script), *args, "8", out],
+                              cwd=self.work, env=dict(os.environ, **env), capture_output=True, text=True)
+
+    def put(self, path, byte, count):
+        with open(path, "wb") as f:
+            f.write(bytes([byte]) * count)
+
+    def holds(self, path):
+        """(how many bytes, which byte values): these files are one byte over and over, so this is all of them."""
+        with open(path, "rb") as f:
+            data = f.read()
+        return len(data), sorted(set(data))
+
+    def maps(self, out):
+        """What every file in a map folder holds, by name: a .part left behind is seen as well."""
+        return {name: self.holds(os.path.join(self.work, out, name)) for name in os.listdir(os.path.join(self.work, out))}
+
+    def test_renders_a_map_again_that_was_cut_short_and_leaves_a_whole_one_alone(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                out = self.folder(script)
+                self.put(os.path.join(self.work, out, "scan_000.f32"), 5, 700)          # a run was stopped while it wrote this one
+                self.put(os.path.join(self.work, out, "scan_001.f32"), 3, 1536)
+                r = self.render(script, out)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.maps(out), {"scan_000.f32": (1536, [7]), "scan_001.f32": (1536, [3]), "scan_002.f32": (1536, [7])})
+
+    def test_does_not_write_into_a_map_that_is_linked_from_another_folder(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                out, elsewhere = self.folder(script), os.path.join(self.base, f"elsewhere-{script}.f32")
+                self.put(elsewhere, 5, 700)
+                os.link(elsewhere, os.path.join(self.work, out, "scan_000.f32"))
+                r = self.render(script, out)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.maps(out)["scan_000.f32"], (1536, [7]))
+                self.assertEqual(self.holds(elsewhere), (700, [5]), "the other folder's map was written into")
+
+    def test_gives_no_name_to_a_map_that_came_out_short(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                out = self.folder(script)
+                r = self.render(script, out, STAND_IN_BYTES="100")
+                self.assertEqual(self.maps(out), {}, "a short map was written")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertRegex(r.stderr, rf"Error: {re.escape(out)}/scan_000\.f32\b.*\b100\b.*\b1536\b")
 
 
 class ReliefMesh(unittest.TestCase):

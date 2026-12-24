@@ -27,6 +27,10 @@ for ni, n in enumerate(nodes):
 print("nodes with matching vertex count", cnt_ok, "of", sum(1 for n in nodes if "mesh" in n), "| GLB totals", tot_v, "verts", tot_i // 3, "tris")
 print("worst |bbox(dump) - bbox(GLB accessor min/max x node TRS)| =", round(worst * 1000, 3), "mm")
 print("componentTypes", sorted(set((acc[J['meshes'][n['mesh']]['primitives'][0]['attributes']['POSITION']]['componentType'], acc[J['meshes'][n['mesh']]['primitives'][0]['attributes']['POSITION']].get('normalized', False)) for n in nodes if 'mesh' in n)))
-# second dump made independently
-P2 = np.fromfile(ROOT + "/research/pipeline-anatomy/mesh/positions.f32", dtype=np.float32)
-print("two dumps identical:", np.array_equal(P2, P.astype(np.float32).ravel()))
+# second dump made independently, where there is one: nothing in the repository makes it
+second = ROOT + "/research/pipeline-anatomy/mesh/positions.f32"
+if os.path.exists(second):
+    P2 = np.fromfile(second, dtype=np.float32)
+    print("two dumps identical:", np.array_equal(P2, P.astype(np.float32).ravel()))
+else:
+    print("second dump not present, not compared")

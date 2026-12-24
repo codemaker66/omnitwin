@@ -53,7 +53,8 @@ names exists.
 Usage (in the work directory): python3 $SURVEY/label-views.py <window|door|end|fire>
     [--data DIR] [--out proj] [--region U0 U1 V0 V1] [--stats-cache FILE]
 (--region and --stats-cache are for development: one part of a wall, statistics kept between runs; statistics kept
-with one occluder margin are refused with another.)
+with one occluder margin are refused with another. --region needs an --out of its own: proj/ holds the build's labels of
+the whole wall, and a trial is refused there.)
 Writes <out>/labels-<wall>.npz and <out>/labels-<wall>.json."""
 import os
 
@@ -102,6 +103,11 @@ PASS_BLOCKS = 40000       # blocks per sweep pass
 CHUNK = 64                # texel rows per band in the statistics
 
 
+def real_path(path):
+    """One spelling of a folder, whichever way it was written: proj, proj/, ./proj, its absolute path or a link to it."""
+    return os.path.normcase(os.path.realpath(path))
+
+
 def parse():
     a = argparse.ArgumentParser()
     a.add_argument('wall', choices=list(B.WALLS))
@@ -109,7 +115,11 @@ def parse():
     a.add_argument('--region', type=float, nargs=4, default=None, metavar=('U0', 'U1', 'V0', 'V1'))
     a.add_argument('--out', default='proj')
     a.add_argument('--stats-cache', default=None, help='development: reuse (or write) the statistics here')
-    return a.parse_args()
+    args = a.parse_args()
+    # The scripts that read proj/labels-<wall>.npz do not check that it covers the whole wall.
+    if args.region is not None and real_path(args.out) == real_path('proj'):
+        a.error("--region labels only part of a wall, and proj/ holds the build's own labels. Name another folder with --out.")
+    return args
 
 
 def region_blocks(args, grid):

@@ -105,6 +105,10 @@ pnpm --filter @omnitwin/twin-forge forge --refresh-manifest `
   --overrides "C:\Users\blake\omnitwin2\tools\twin-forge\nav-overrides\trades-hall.json"
 ```
 
+It keeps the bundle's own mesh, tiles, venue, name and tier, so it cannot be
+combined with `--mesh`, `--equirects`, `--cubemaps`, `--venue`, `--name` or
+`--tier`.
+
 When a GLB has already passed a separate geometry/material/visual review, replace
 only that prepared mesh without re-running simplification or texture encoding:
 
