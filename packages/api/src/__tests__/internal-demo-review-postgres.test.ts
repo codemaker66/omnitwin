@@ -503,6 +503,29 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     });
   });
 
+  it("dates a layout in review by the booking still to come, and by the last one once all are over", async () => {
+    const submitted = async (name: string, days: readonly string[]): Promise<Fixture> => {
+      const f = await fixture({ name: `${name} plan`, eventName: `${name} event` });
+      await db.insert(schema.bookings).values(days.map((startsAt) => ({
+        venueId: f.venueId, spaceId: f.roomId, eventId: f.eventId, kind: "ink" as const, title: `${name} booking`,
+        startsAt: new Date(startsAt), endsAt: new Date(Date.parse(startsAt) + 4 * 3_600_000),
+      })));
+      expect((await post(f, "submit")).statusCode).toBe(200);
+      return f;
+    };
+    const dateOnTheDesk = async (f: Fixture): Promise<unknown> => {
+      const response = await server.inject({ method: "GET", url: "/configurations/reviews/pending", headers: f.headers });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { entries: Record<string, unknown>[] } }>().data.entries
+        .find((entry) => entry["id"] === f.configId)?.["eventStartsAt"];
+    };
+
+    const returning = await submitted("Returning", ["2020-03-07T18:00:00.000Z", "2030-03-09T18:00:00.000Z"]);
+    expect(await dateOnTheDesk(returning)).toBe("2030-03-09T18:00:00.000Z");
+    const past = await submitted("Past", ["2020-03-07T18:00:00.000Z", "2020-03-09T18:00:00.000Z"]);
+    expect(await dateOnTheDesk(past)).toBe("2020-03-09T18:00:00.000Z");
+  });
+
   it("rejects missing auth and a string false at runtime", async () => {
     const f = await fixture();
     expect((await server.inject({ method: "POST", url: `/configurations/${f.configId}/review/submit`, payload: { notifyTeam: false } })).statusCode).toBe(401);
