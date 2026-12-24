@@ -87,6 +87,14 @@ export const QUEUE_RETRY_MS = 30_000;
  */
 export const SHARED_CHECKS_REFRESH_MS = 60_000;
 
+/**
+ * How long a read of the shared checks may go unanswered before it counts as
+ * failed, and the sheet says from when the checks on screen are: a half-open
+ * connection never answers. An answer that comes after all still lands. The
+ * Day Board gives its rota the same time (`ROTA_READ_TIMEOUT_MS`).
+ */
+export const SHARED_CHECKS_READ_TIMEOUT_MS = 25_000;
+
 /** The IndexedDB key of a queued tick. A tick with no event keeps the key ops
  *  were stored under before ticks belonged to events, so an op already queued
  *  on a device still acks: this format is load-bearing, change it never. */

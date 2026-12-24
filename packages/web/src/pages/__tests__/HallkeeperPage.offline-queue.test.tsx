@@ -11,6 +11,7 @@ import {
   enqueueProgress,
   listPendingProgress,
   QUEUE_RETRY_MS,
+  SHARED_CHECKS_READ_TIMEOUT_MS,
   SHARED_CHECKS_REFRESH_MS,
 } from "../../lib/progress-sync-queue.js";
 
@@ -550,6 +551,181 @@ describe("an open sheet keeps up with the shared checks", () => {
     await showAgain();
     await settle();
     expect((await row(true)).getAttribute("aria-checked")).toBe("true");
+  });
+
+  // The old checks used to stay on screen and on paper looking current, however
+  // long ago they were read: a row a colleague had cleared still read as done.
+  describe("and says from when they are while they cannot be read", () => {
+    /** The device's clock: 7 September 2026, 09:00 at the sheet's venue, unless a case says otherwise. */
+    const startClock = (now = "2026-09-07T08:00:00.000Z"): void => { vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(now) }); };
+    const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const minute = (): Promise<void> => pass(SHARED_CHECKS_REFRESH_MS);
+    const words = (time: string): string => `Other people's checks are as read at ${time}; they could not be read since.`;
+    /** What the sheet says of old checks, or null. */
+    const said = (): string | null => screen.queryByText(/could not be read since/u)?.textContent ?? null;
+    const says = (expected: string | null): Promise<void> => waitFor(() => { expect(said()).toBe(expected); });
+    /** The paper's line for the checks. */
+    const paperLine = (): string => [...document.querySelectorAll(".hk-print-only p")]
+      .map((line) => line.textContent ?? "").find((line) => line.includes("setup rows checked")) ?? "";
+
+    it("says from when other people's checks are while they cannot be read, on screen and on paper", async () => {
+      startClock();
+      let down = false;
+      const server = serve({ onRead: () => (down ? unavailable() : "take") });
+      mount();
+      await row(false);
+      expect(said()).toBeNull();
+      expect(paperLine()).toBe("0 of 2 setup rows checked");
+
+      server.set(CONFIG_A, ROW_KEY, true);
+      down = true;
+      const readsBefore = server.reads();
+      await minute();
+      await minute();
+      expect(server.reads()).toBe(readsBefore + 2);
+      const unticked = await row(false);
+      expect(unticked.getAttribute("aria-disabled")).not.toBe("true");
+      // From when they were asked for, not from when they last could not be read.
+      await says(words("09:00"));
+      expect(screen.getByText(words("09:00")).getAttribute("role")).toBe("status");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(paperLine()).toBe("0 of 2 setup rows checked; other people's checks as read at 09:00");
+
+      down = false;
+      await minute();
+      await row(true);
+      expect(said()).toBeNull();
+      expect(paperLine()).toBe("1 of 2 setup rows checked");
+    });
+
+    it("takes the words away when the answer brings nothing new", async () => {
+      startClock();
+      let down = true;
+      serve({ onRead: (_configId, nth) => (nth > 1 && down ? unavailable() : "take") });
+      mount();
+      await row(false);
+      await minute();
+      await says(words("09:00"));
+
+      down = false;
+      await minute();
+      await says(null);
+      // That read had its answer: its time running out says nothing.
+      await pass(SHARED_CHECKS_READ_TIMEOUT_MS);
+      expect(said()).toBeNull();
+
+      // They are as read then, though nothing had changed.
+      down = true;
+      await minute();
+      await says(words("09:02"));
+    });
+
+    it("says so when the answer never comes, and takes it back when it does", async () => {
+      startClock();
+      const held = deferred<Answer>();
+      const server = serve({ onRead: (_configId, nth) => (nth === 2 ? held.promise : "take") });
+      mount();
+      await row(false);
+      server.set(CONFIG_A, ROW_KEY, true);
+      await minute();
+      expect(server.reads()).toBe(2);
+
+      // The clock also runs by itself while a case waits, so it stops a second short.
+      await pass(SHARED_CHECKS_READ_TIMEOUT_MS - 1_000);
+      expect(said()).toBeNull();
+      await pass(1_000);
+      await says(words("09:00"));
+      await row(false);
+
+      await act(async () => { held.resolve("take"); await held.promise; });
+      await row(true);
+      expect(said()).toBeNull();
+    });
+
+    it("names the day when they were read on another day", async () => {
+      // 23:57 on Monday at the venue. The first two reads that fail are still on Monday.
+      startClock("2026-09-07T22:57:30.000Z");
+      serve({ onRead: (_configId, nth) => (nth > 1 ? unavailable() : "take") });
+      mount();
+      await row(false);
+      await minute();
+      await says(words("23:57"));
+
+      await minute();
+      await minute();
+      await waitFor(() => { expect(said()).toMatch(/ as read at Mon,? 7 Sept?,? 23:57; they could not/u); });
+      expect(paperLine()).toMatch(/; other people's checks as read at Mon,? 7 Sept?,? 23:57$/u);
+    });
+
+    it("does not carry one sheet's words onto another", async () => {
+      startClock();
+      serve({ onRead: (configId, nth) => (configId === CONFIG_A && nth > 1 ? unavailable() : "take") });
+      mount();
+      await row(false);
+      await minute();
+      await says(words("09:00"));
+
+      fireEvent.click(screen.getByRole("link", { name: "Open second sheet" }));
+      await screen.findByText("Second dinner", { exact: true, selector: "p" });
+      await row(false);
+      await settle();
+      expect(said()).toBeNull();
+      expect(paperLine()).toBe("0 of 2 setup rows checked");
+    });
+
+    it("lets a read that a newer one has overtaken say nothing and take nothing away", async () => {
+      startClock();
+      const overtaken = [deferred<Answer>(), deferred<Answer>()] as const;
+      const server = serve({
+        onRead: (_configId, nth) => (nth === 2 ? overtaken[0].promise : nth === 4 ? overtaken[1].promise : nth === 5 ? unavailable() : "take"),
+      });
+      mount();
+      await row(false);
+      await showAgain();
+      await waitFor(() => { expect(server.reads()).toBe(2); });
+      // Shown again while that read is still out: a newer one lands.
+      await showAgain();
+      await waitFor(() => { expect(server.reads()).toBe(3); });
+      await pass(SHARED_CHECKS_READ_TIMEOUT_MS);
+      expect(said()).toBeNull();
+      await act(async () => { overtaken[0].resolve(unavailable()); await overtaken[0].promise; });
+      await settle();
+      expect(said()).toBeNull();
+
+      // The other way round: the newer one fails, and the older then answers.
+      await showAgain();
+      await waitFor(() => { expect(server.reads()).toBe(4); });
+      await showAgain();
+      await says(words("09:00"));
+      expect(server.reads()).toBe(5);
+      await act(async () => { overtaken[1].resolve("take"); await overtaken[1].promise; });
+      await settle();
+      expect(said()).toBe(words("09:00"));
+    });
+
+    it("counts from a reload of the checks, and from an answer that moved them to an event", async () => {
+      startClock();
+      const event = { eventId: "00000000-0000-4000-8000-0000000000e1", linkedEvents: 1 };
+      // The sheet opens without its checks; they are loaded by hand a minute
+      // later. A booking is linked, and its checks arrive after a failed read.
+      const answers = [unavailable(), "take", unavailable(), checksAnswer([ROW_KEY], event), unavailable()] as const;
+      serve({ onRead: (_configId, nth) => answers[nth - 1] ?? unavailable() });
+      mount();
+      await screen.findByText(/Shared checks could not be loaded\./u);
+      expect(said()).toBeNull();
+      await minute();
+      fireEvent.click(screen.getByRole("button", { name: "Reload checks" }));
+      await waitFor(() => { expect(screen.queryByText(/Shared checks could not be loaded\./u)).toBeNull(); });
+      expect(said()).toBeNull();
+
+      await minute();
+      await says(words("09:01"));
+      await minute();
+      await row(true);
+      expect(said()).toBeNull();
+      await minute();
+      await says(words("09:03"));
+    });
   });
 });
 

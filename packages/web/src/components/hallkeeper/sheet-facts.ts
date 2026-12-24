@@ -70,7 +70,8 @@ export function nextPhaseDeadline(deadlines: readonly PhaseDeadline[], nowMs: nu
 }
 
 /** A deadline's time on the venue's clock, with its day when that is not
- *  `day` (the event's day, or today's when the sheet has no event date). */
+ *  `day` (the event's day, or today's when the sheet has no event date); used
+ *  too for when the sheet last read the shared checks, against today. */
 export function deadlineWhen(iso: string, timeZone: string, day: string): string {
   const ms = Date.parse(iso);
   const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
