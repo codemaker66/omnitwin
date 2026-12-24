@@ -79,8 +79,10 @@ describe("Elaine's display-only showcase", () => {
     expect(takesFocus).toHaveBeenLastCalledWith({ preventScroll: true });
 
     // The title leaves with its slide too, and hands the keyboard on.
-    fireEvent.keyDown(document.activeElement ?? document, { key: "ArrowRight" });
-    expectKeyboardOnTitle(3);
+    for (let chapter = 3; chapter <= 8; chapter += 1) {
+      fireEvent.keyDown(document.activeElement ?? document, { key: "ArrowRight" });
+      expectKeyboardOnTitle(chapter);
+    }
   });
 
   it("gives the keyboard to the next title when an arrow key leaves the slide that held it", () => {
@@ -131,6 +133,7 @@ describe("Elaine's display-only showcase", () => {
     const short = within(count).getByText(/^02/u);
     expect(short.textContent).toBe("02 / 08");
     expect(short.getAttribute("aria-hidden")).toBe("true");
+    expect(within(count).getByText("Chapter 2 of 8: The place").classList.contains("vv-sr-only")).toBe(true);
   });
 
   it("fades only the count's total, and rings no title", () => {

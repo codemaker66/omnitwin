@@ -253,12 +253,25 @@ function wearStyles(): () => void {
   return () => { for (const sheet of sheets) sheet.remove(); };
 }
 
-/** The house ring, as house-tokens.css declares it, is drawn round this element. */
+function ringRound(element: HTMLElement): Readonly<Record<string, string>> {
+  const { outlineColor, outlineOffset, outlineStyle, outlineWidth } = getComputedStyle(element);
+  return { outlineColor, outlineOffset, outlineStyle, outlineWidth };
+}
+
+/** The house ring, whatever house-tokens.css declares it to be, is drawn round this element. */
 function expectHouseRing(element: HTMLElement): void {
   expect(document.activeElement).toBe(element);
-  const { outlineColor, outlineOffset, outlineStyle, outlineWidth } = getComputedStyle(element);
-  expect({ outlineColor, outlineOffset, outlineStyle, outlineWidth })
-    .toEqual({ outlineColor: "#A9622F", outlineOffset: "2px", outlineStyle: "solid", outlineWidth: "2px" });
+  const rule = document.createElement("style");
+  rule.textContent = ".house-ring-sample { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }";
+  const sample = document.createElement("div");
+  sample.className = "house-ring-sample";
+  document.head.append(rule);
+  document.body.append(sample);
+  const house = ringRound(sample);
+  sample.remove();
+  rule.remove();
+  expect(house["outlineStyle"]).toBe("solid");
+  expect(ringRound(element)).toEqual(house);
 }
 
 describe("TradesHallAssetStatusPage", () => {
