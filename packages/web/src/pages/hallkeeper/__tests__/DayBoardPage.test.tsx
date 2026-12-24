@@ -3282,10 +3282,23 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     await waitFor(() => { expect(floor.awaiting.mock.calls.length).toBeGreaterThan(calls); });
   });
 
-  it("shows a manager the change to read with no button, as the API takes it only from the floor", async () => {
+  it("lets a manager say Got it, as anybody who works the floor may", async () => {
     const user = useAuthStore.getState().user;
     if (user === null) throw new Error("Expected test user");
     useAuthStore.getState().setUser({ ...user, role: "manager" });
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
+    const section = await screen.findByRole("region", { name: "What changed" });
+    fireEvent.click(within(section).getByRole("button", { name: "Got it" }));
+    await waitFor(() => { expect(floor.acknowledge).toHaveBeenCalledTimes(1); });
+  });
+
+  it("shows somebody who does not work the floor the change to read with no button", async () => {
+    const user = useAuthStore.getState().user;
+    if (user === null) throw new Error("Expected test user");
+    useAuthStore.getState().setUser({ ...user, role: "sales" });
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
     renderBoard();

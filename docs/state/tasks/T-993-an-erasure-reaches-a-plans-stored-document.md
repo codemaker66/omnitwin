@@ -44,4 +44,4 @@ No plan is kept as one document yet, so nothing changes on screen today. This is
 - The save that reads the count is T-926's next release; until then a few statements in the tests stand in for it.
 - A set of event details that already cannot be read still opens empty, and a save is still merged onto nothing: T-1016 has that.
 - A saved revision's rows keep a reworded text that outgrew its field. Nothing reads them back by a schema yet.
-- A sheet that freezes a plan's document will need the same rewording when sheets hold one.
+- A sheet that freezes a plan's document needs the same rewording when sheets hold one: T-1052 adds it, before any does.
