@@ -498,13 +498,14 @@ async function recordTickCopy(
 }
 
 /**
- * A status the event-day board queued on the device and replays now, pressed
- * while the task held `expectedStatus` (#418): written only while the task
- * still holds it, or while the task's last write was made under one of
- * `earlierPressKeys`, the device's own earlier presses (round four, ruling
- * A: a press whose answer was lost, or that landed while this one sat
- * queued). Otherwise it is refused, so a stale replay never undoes a later
- * press.
+ * A status pressed on the event-day board while the task held
+ * `expectedStatus` (#418), sent as it was pressed or queued on the device and
+ * replayed now: written only while the task still holds it, or while the
+ * task's last write was made under one of `earlierPressKeys`, the device's
+ * own earlier presses (round four, ruling A: a press whose answer was lost,
+ * or that landed while this one was on its way or sat queued). Otherwise it
+ * is refused, so neither a stale replay nor a press that arrives late undoes
+ * a later press.
  *
  * One decision under the task's row lock. The task's event is taken first
  * (FOR KEY SHARE), the house order an erasure keeps (people-erasure.ts): it

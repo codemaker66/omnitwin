@@ -373,6 +373,11 @@ describe("EnquirySchema", () => {
 
   // --- Invalid field values ---
 
+  it("holds a caller who gave only a phone number: no email at all, never a blank one", () => {
+    expect(EnquirySchema.safeParse({ ...validEnquiry, email: null, guestEmail: null, guestPhone: "07700 900123" }).success).toBe(true);
+    expect(EnquirySchema.safeParse({ ...validEnquiry, email: "" }).success).toBe(false);
+  });
+
   it("rejects invalid email", () => {
     expect(EnquirySchema.safeParse({ ...validEnquiry, email: "not-email" }).success).toBe(false);
   });
@@ -533,7 +538,8 @@ describe("GuestEnquirySchema", () => {
     }).success).toBe(false);
   });
 
-  it("rejects missing email", () => {
+  it("rejects missing email, and a guest's form that says it has none", () => {
+    expect(GuestEnquirySchema.safeParse({ ...validGuest, email: null, phone: "07700 900123" }).success).toBe(false);
     const { email: _, ...noEmail } = validGuest;
     expect(GuestEnquirySchema.safeParse(noEmail).success).toBe(false);
   });

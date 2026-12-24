@@ -165,7 +165,8 @@ describe.skipIf(target === undefined)("what changed, for the floor, on migrated 
 
     const [waiting] = await awaiting(f, "hallkeeper", [f.eventId]);
     expect(waiting?.changes.map((change) => change.title)).toEqual(["Event plan updated", "Times moved"]);
-    expect(waiting?.changes[0]?.summary).toBe("TEST ONLY wedding dinner: guests 0 to 120.");
+    expect(waiting?.changes[0]?.summary).toBe("TEST ONLY wedding dinner: guests now 120.");
+    expect([waiting?.changes[0]?.beforeSummary, waiting?.changes[0]?.afterSummary]).toEqual(["no guest count set", "120 guests"]);
     expect(waiting?.lastAcknowledgement).toBeNull();
 
     for (const change of waiting?.changes ?? []) {
