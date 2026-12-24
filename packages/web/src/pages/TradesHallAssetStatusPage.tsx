@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Boxes, ExternalLink, ShieldQuestion } from "lucide-react";
+import { AlertTriangle, ArrowRight, Boxes, ShieldQuestion } from "lucide-react";
 import type { RoomAssetStatus } from "@omnitwin/types";
 import { getAdminAssetRooms } from "../api/asset-status.js";
 import { containsUnsafePublicClaim } from "../lib/safe-public-copy.js";
@@ -200,7 +200,7 @@ function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactEleme
         <p>{room.nextAction}</p>
         {room.internalVisualEnabled ? (
           <Link to={url} aria-label={`Open room view for ${room.displayName}`}>
-            Open room view <ExternalLink size={15} aria-hidden="true" />
+            Open room view <ArrowRight size={15} aria-hidden="true" />
           </Link>
         ) : (
           <span>Internal visual disabled</span>

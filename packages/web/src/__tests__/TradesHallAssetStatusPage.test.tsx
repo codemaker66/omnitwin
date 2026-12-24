@@ -317,6 +317,17 @@ describe("TradesHallAssetStatusPage", () => {
     );
   });
 
+  it("gives the link to a room view no sign of leaving the app, which it does not", async () => {
+    mount();
+
+    const link = await screen.findByRole("link", { name: "Open room view for Grand Hall" });
+    expect(link.textContent?.trim()).toBe("Open room view");
+    expect(link.getAttribute("href")).toBe("/dev/trades-hall-visual?venue=trades-hall&room=grand-hall");
+    expect(link.hasAttribute("target")).toBe(false);
+    expect(link.querySelector(".lucide-external-link")).toBeNull();
+    expect(link.querySelector(".lucide-arrow-right")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
   it("keeps asset status copy within safe planning language", async () => {
     mount();
 
