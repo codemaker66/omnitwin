@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { slowFiles } from './api-shard-times.mjs';
 
-const file = (name, seconds, root = '/home/runner/work/app/app') => ({ name: `${root}/packages/api/${name}`, startTime: 1000, endTime: 1000 + seconds * 1000 });
+const file = (name, seconds, root = '/checkout/app') => ({ name: `${root}/packages/api/${name}`, startTime: 1000, endTime: 1000 + seconds * 1000 });
 
 test('the files that take more than a moment are written down, slowest first', () => {
   assert.deepEqual(slowFiles([
