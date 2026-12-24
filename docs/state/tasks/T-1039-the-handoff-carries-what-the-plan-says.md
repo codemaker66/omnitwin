@@ -10,8 +10,9 @@
 - **A long instruction stopped before its end.** Every text of a pack was cut at 3,800 characters and ended in "...". A
   setup task joins the notes of all the pieces in its row, and the event document (BEO) joins the special instructions
   (up to 4,000 characters) and the client's notes (as many again) with its own lines. The last note, or the end of the
-  instructions, and with a long text the client's notes and the review note after it, were on the approved sheet and
-  not in the pack.
+  instructions, was on the approved sheet and not in the pack. With long instructions the client's notes and the
+  document's own review note after them were cut off too. Neither is on the sheet: the client's notes come with the
+  request for the pack.
 - **Chairs at tables were missing from the pick list of an older plan.** A plan approved before 6 September 2026 was
   frozen without its floor plan. Its chairs at tables stand only in the table's name ("Round Table with 8 chairs"), and
   the pack counted the tables and not the chairs. The sheet's own store list has counted them since.
