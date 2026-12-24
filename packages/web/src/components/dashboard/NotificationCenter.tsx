@@ -24,8 +24,11 @@ type LoadState =
       readonly kind: "ready";
       readonly notifications: readonly Notification[];
       readonly refreshing: boolean;
-      /** A reload failed, so the list on screen is the one from before. */
+      /** A reload failed, or brought only what was already read here, so the list on screen is the one from before. */
       readonly refreshFailed: boolean;
+      /** The server may hold unread that is not on this list: its last answer was a whole page, or the live channel has said since
+       *  that something landed. */
+      readonly more: boolean;
     }
   | { readonly kind: "error" };
 
@@ -100,11 +103,17 @@ export function NotificationCenter({
   const load = useCallback((): void => {
     latestLoad.current += 1;
     const request = latestLoad.current;
+    const readWhenAsked = readIds.current.size;
     setState((prev) => prev.kind === "ready" ? { ...prev, refreshing: true } : { kind: "loading" });
     void listNotifications("unread", NOTIFICATION_PAGE)
       .then((notifications) => {
         if (request !== latestLoad.current) return;
         const listed = notifications.filter((item) => !readIds.current.has(item.id));
+        // Only a whole page says there may be more: the server sends no total.
+        const more = notifications.length >= NOTIFICATION_PAGE;
+        // A whole page of what was read before it was asked for: the server
+        // has not caught up, and asking again would bring the same page.
+        const samePage = more && listed.length === 0 && readIds.current.size === readWhenAsked;
         setState((prev) => ({
           kind: "ready",
           // One read elsewhere meanwhile stays while its email holds words of
@@ -112,7 +121,8 @@ export function NotificationCenter({
           notifications: [...listed, ...(prev.kind === "ready" ? prev.notifications : []).filter((item) =>
             !readIds.current.has(item.id) && listed.every((other) => other.id !== item.id) && holdsUnsentEmail(item))],
           refreshing: false,
-          refreshFailed: false,
+          refreshFailed: samePage,
+          more,
         }));
       })
       .catch(() => {
@@ -141,9 +151,21 @@ export function NotificationCenter({
   useEffect(() => {
     if (!listens) return;
     return subscribeRequestsLive((event) => {
+      // Something is there that this list has not read, so an empty one may
+      // not go on saying that nothing waits while it asks.
+      if (event.kind === "notification") setState((prev) => prev.kind === "ready" ? { ...prev, more: true } : prev);
       if (event.kind === "notification" || event.kind === "reconnected") load();
     });
   }, [listens, load]);
+
+  // Working through a page empties the list; when more may wait on the server,
+  // it follows without another click, whether the menu is open or not. After a
+  // failure only a person, or the live channel, asks again.
+  const listRanDry = state.kind === "ready" && state.notifications.length === 0 && state.more
+    && !state.refreshing && !state.refreshFailed;
+  useEffect(() => {
+    if (listRanDry) load();
+  }, [listRanDry, load]);
 
   const notifications = state.kind === "ready" ? state.notifications : [];
   const summary = useMemo(() => {
@@ -247,11 +269,17 @@ export function NotificationCenter({
           {state.kind === "error" && (
             <p className="vv-notifications-note vv-notifications-note--alert">Notifications could not be loaded.</p>
           )}
-          {state.kind === "ready" && state.refreshFailed && (
+          {state.kind === "ready" && state.refreshFailed && notifications.length > 0 && (
             <p className="vv-notifications-note vv-notifications-note--alert">Could not refresh; this list may be out of date.</p>
           )}
+          {/* An empty list says one thing only, and that nothing is waiting
+              only when the server has said so. */}
           {state.kind === "ready" && notifications.length === 0 && (
-            <p className="vv-notifications-note">Nothing waiting on you.</p>
+            state.refreshFailed
+              ? <p className="vv-notifications-note vv-notifications-note--alert">Notifications could not be loaded.</p>
+              : state.more
+                ? <ActivityStatus className="vv-notifications-note">Loading notifications…</ActivityStatus>
+                : <p className="vv-notifications-note">Nothing waiting on you.</p>
           )}
           {notifications.length > 0 && (
             <ul className="vv-notifications-list">

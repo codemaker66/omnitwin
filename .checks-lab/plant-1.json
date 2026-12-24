@@ -1,0 +1,334 @@
+[
+ {
+  "name": "an earlier press's answer drawn raw",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "const shown = asPressed(presses, updated);",
+  "new": "const shown = updated;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a replay's answer drawn raw",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "const shown = asPressed(taskPresses.current, answered);",
+  "new": "const shown = answered;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "the last press stands even when refused",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  const standing = standingPress(presses, task.id);\n  if (standing === undefined\n",
+  "new": "  const standing = [...(presses.get(task.id) ?? [])].pop();\n  if (standing === undefined\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a refused press still hides a colleague's",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "made.outcome !== \"refused\" && made.past !== true &&",
+  "new": "made.past !== true &&",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "later is measured from what a refusal told",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "Date.parse(press.over.updatedAt)",
+  "new": "Date.parse(press.seen.updatedAt)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a landed press is known by its status",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": ": Date.parse(made.landed.updatedAt) === Date.parse(write.updatedAt)",
+  "new": ": made.landed.status === write.status",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a waiting press does not stand",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": " && standing.heldBack !== true && standing.unreadAt",
+  "new": " && standing.unreadAt",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "words under a later press",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        if (hadLastWord) {\n          const known",
+  "new": "        if (true) {\n          const known",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a refused press is not redrawn",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        drawTaskAsKnown(task.id, now?.outcome === \"unsent\" && !(hadLastWord && now.input.status === status) ? now : undefined);\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "the press put back in the queue is not drawn",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        drawTaskAsKnown(task.id, now?.outcome === \"unsent\" && !(hadLastWord && now.input.status === status) ? now : undefined);\n",
+  "new": "        drawTaskAsKnown(task.id);\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an unsaved press still stands",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "          press.outcome = \"refused\";\n          press.heldBack = false;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a press taken and unread is called refused",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "          takenUnread(press, readsIssuedRef.current);\n          if (standing",
+  "new": "          press.outcome = \"refused\";\n          if (standing",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "no reading after an unread answer",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "setNotice(err.message, task.id);\n          readBoardAnew();\n",
+  "new": "setNotice(err.message, task.id);\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a replay refused for good is not put back",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "made.outcome === \"refused\" && made.input.idempotencyKey === op",
+  "new": "made.outcome === \"landed\" && made.input.idempotencyKey === op",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an older answer leaves the drawing",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        } else {\n          drawTaskAsKnown(task.id);\n        }",
+  "new": "        }",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "told to choose what stands already",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  if (stands === pressed && (elsewhere || movedOnTo(err) !== null)) return `It is ${statusLabel(stands)} already: it was changed elsewhere first.`;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "any 404 is a task gone",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "err.status === 404 && err.code === \"NOT_FOUND\"",
+  "new": "err.status === 404",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "the unchecked room is called verified",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "old": ": result.status === \"error\" ? \"The room could not be checked. Retry context in Keep in view above to see its drawing.\" : \"No supplied",
+  "new": ": \"No supplied",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx"
+  ]
+ },
+ {
+  "name": "furniture is spoken of under the drawing",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "old": "<span>{reference ? \"\" : highlightedRowKey",
+  "new": "<span>{highlightedRowKey",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx"
+  ]
+ },
+ {
+  "name": "said to be changed elsewhere when nobody did",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  if (stands === pressed && (elsewhere || movedOnTo(err) !== null)) return `It is ${statusLabel(stands)} already: it was changed elsewhere first.`;\n",
+  "new": "  if (stands === pressed) return `It is ${statusLabel(stands)} already: it was changed elsewhere first.`;\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "the reading joins one already out",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": ".then(() => refreshBoard());\n  }, [refreshBoard]);",
+  "new": ".then(() => undefined);\n    void refreshBoard();\n  }, [refreshBoard]);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ }
+]

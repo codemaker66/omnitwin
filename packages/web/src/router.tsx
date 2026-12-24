@@ -3,7 +3,7 @@ import { useAuthStore } from "./stores/auth-store.js";
 import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
 import { hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
 import {
-  CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
+  CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDashboard, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
 } from "./lib/role-capabilities.js";
 import { CLIENT_HOME_ROUTE } from "./lib/role-routing.js";
 import { ProtectedRoute } from "./components/auth/ProtectedRoute.js";
@@ -597,7 +597,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
       staffPage("/diary", DiaryBoardPage,
         <ProtectedRoute admits={opensDiary}><DiaryBoardPage /></ProtectedRoute>),
       staffPage("/dashboard", DashboardPage,
-        <ProtectedRoute allowedRoles={WORKSPACE_ROLES}><DashboardPage /></ProtectedRoute>),
+        <ProtectedRoute admits={opensDashboard}><DashboardPage /></ProtectedRoute>),
       staffPage("/ops/handoff/:handoffPackId", OpsHandoffPage,
         <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><OpsHandoffPage /></ProtectedRoute>),
       staffPage("/ops/events/:eventId", EventDayOpsPage,
@@ -708,10 +708,11 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     // Room captures — the internal review console for every staged XGRIDS
-    // capture, all rooms, whatever their alignment. Admin-gated in production
-    // because it is a review surface. It is NOT what keeps a misaligned room
-    // from the public: /room/:roomSlug below is public and opens a room only
-    // when data/room-walk-exposure.ts says its walk box can hold it.
+    // capture, all rooms, whatever their alignment. Anyone with the address
+    // can open it, with no sign-in and no role, where withSplatAccess lets
+    // captures be shown at all. That says nothing about a room's alignment:
+    // /room/:roomSlug below opens a room only when data/room-walk-exposure.ts
+    // says its walk box can hold it.
     // Placed above /venues/:venueSlug/rooms/:roomSlug so it can never fall
     // through to the retired showcase address.
     path: "/venues/:venueSlug/captures/:roomSlug?",

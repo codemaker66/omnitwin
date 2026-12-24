@@ -1,0 +1,125 @@
+[
+ {
+  "name": "a draft of a request gets the wrong refusal",
+  "file": "packages/api/src/routes/crm.ts",
+  "old": "if (enquiry.state === \"draft\") return { refused: NO_OPPORTUNITY.ENQUIRY_NOT_SENT };",
+  "new": "if (enquiry.state === \"draft\" && isBookingEnquiry(enquiry.eventType)) return { refused: NO_OPPORTUNITY.ENQUIRY_NOT_SENT };",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/crm-postgres.test.ts",
+   "src/__tests__/deal-next-action.test.ts"
+  ]
+ },
+ {
+  "name": "a request marked done becomes a deal",
+  "file": "packages/api/src/routes/crm.ts",
+  "old": "if (!isBookingEnquiry(enquiry.eventType)) return { refused: NO_OPPORTUNITY.NOT_A_BOOKING_ENQUIRY };",
+  "new": "if (enquiry.state !== \"archived\" && !isBookingEnquiry(enquiry.eventType)) return { refused: NO_OPPORTUNITY.NOT_A_BOOKING_ENQUIRY };",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/crm-postgres.test.ts",
+   "src/__tests__/deal-next-action.test.ts"
+  ]
+ },
+ {
+  "name": "a deleted deal is landed on",
+  "file": "packages/api/src/routes/crm.ts",
+  "old": ".where(and(eq(opportunities.sourceEnquiryId, enquiry.id), isNull(opportunities.deletedAt)))",
+  "new": ".where(eq(opportunities.sourceEnquiryId, enquiry.id))",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/crm-postgres.test.ts",
+   "src/__tests__/deal-next-action.test.ts"
+  ]
+ },
+ {
+  "name": "another venue's clock is used",
+  "file": "packages/api/src/routes/crm.ts",
+  "old": ".where(eq(venues.id, enquiry.venueId))",
+  "new": ".where(sql`${venues.id} <> ${enquiry.venueId}`)",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/crm-postgres.test.ts",
+   "src/__tests__/deal-next-action.test.ts"
+  ]
+ },
+ {
+  "name": "a venue with no zone goes by UTC",
+  "file": "packages/api/src/services/deal-next-action.ts",
+  "old": "const zone = resolveRotaTimeZone(timeZone);",
+  "new": "const zone = resolveRotaTimeZone(timeZone ?? \"UTC\");",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/crm-postgres.test.ts",
+   "src/__tests__/deal-next-action.test.ts"
+  ]
+ },
+ {
+  "name": "the board never tries again, as before",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "    if (!waitsForUs) return;\n    const timer",
+  "new": "    if (waitsForUs || !waitsForUs) return;\n    const timer",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx",
+   "-t",
+   "again by itself"
+  ]
+ },
+ {
+  "name": "a colleague's change is sent over and over",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "setWaitsForUs(waiting.some((op) => op.authorUserId === undefined || sentByItsAuthor(op.authorUserId)));",
+  "new": "setWaitsForUs(waiting.length > 0);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx",
+   "-t",
+   "again by itself"
+  ]
+ },
+ {
+  "name": "it is tried while the device is offline",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "      if (typeof navigator !== \"undefined\" && !navigator.onLine) return;\n      flushQueueRef.current();\n    }, RESEND_INTERVAL_MS);",
+  "new": "      flushQueueRef.current();\n    }, RESEND_INTERVAL_MS);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx",
+   "-t",
+   "again by itself"
+  ]
+ }
+]

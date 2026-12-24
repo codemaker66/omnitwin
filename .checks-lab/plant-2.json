@@ -1,0 +1,336 @@
+[
+ {
+  "name": "an unread earlier press speaks",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "if (standingPress(presses, task.id) === press) setNotice(err.message",
+  "new": "setNotice(err.message",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a waiting press drawn over a colleague's",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "again === undefined || writtenElsewhereSince(presses, opsTaskId, again, known)",
+  "new": "again === undefined",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a refusal under a later press takes that one back",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "now?.outcome === \"unsent\" && !(hadLastWord",
+  "new": "hadLastWord && now?.outcome === \"unsent\" && !(hadLastWord",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "the status just refused is drawn as waiting",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": " && !(hadLastWord && now.input.status === status)",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a press taken unread counts as unsent",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  press.outcome = \"landed\";\n  press.unreadAt",
+  "new": "  press.outcome = \"unsent\";\n  press.unreadAt",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a press taken unread does not stand",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": " && standing.unreadAt === undefined",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an older reading ends an unread press",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "made.unreadAt !== undefined && seq > made.unreadAt",
+  "new": "made.unreadAt !== undefined",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "no reading ends an unread press",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "if (made.unreadAt !== undefined && seq > made.unreadAt) made.unreadAt = undefined;",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a replay taken unread is refused",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "    if (reachedButUnread(err)) {\n      if (press",
+  "new": "    if (false) {\n      if (press",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an unsaved press comes back",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": " && press.notKept !== true)",
+  "new": ")",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an unsaved press loses its key",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        press.notKept = true;\n        drawTask",
+  "new": "        press.outcome = \"refused\";\n        drawTask",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an earlier press the device cannot keep is drawn",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "    standing.notKept = true;\n    return false;",
+  "new": "    standing.notKept = true;\n    return true;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a row another tab sent still waits",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "press.heldBack === true && press.rowKept === true)\n",
+  "new": "false)\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a press kept late is not sent",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "task.id, input.idempotencyKey);\n          sendWaiting();",
+  "new": "task.id, input.idempotencyKey);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a replay on its way is drawn as it was read",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": " === op.input.idempotencyKey) drawTaskAsKnown(op.opsTaskId);",
+  "new": " === op.input.idempotencyKey) void 0;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a refusal's news is not drawn under a later press",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "          drawTaskAsKnown(task.id, later?.outcome === \"unsent\" ? later : undefined);\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an old press claims a colleague's",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "if (made.outcome !== \"sending\" && writtenElsewhereSince(presses, task.id, made, over)) made.past = true;",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a press sent again stays past",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "    press.past = false;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a kept issue taken unread is refused",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        if (reachedButUnread(err)) {\n          await ackEventDayOp",
+  "new": "        if (false) {\n          await ackEventDayOp",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "an issue taken unread is called unlogged",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "        if (reachedButUnread(err)) {\n          clearIfStillSent();",
+  "new": "        if (false) {\n          clearIfStillSent();",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "-t",
+   "a queued task status and a later one|taken and whose answer could not be read|R5Q|DQ1"
+  ]
+ },
+ {
+  "name": "a draft with a layout is offered the button",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "old": "const offersOpportunity = canCreateOpportunity && enquiry.state !== \"approved\" && enquiry.state !== \"draft\";",
+  "new": "const offersOpportunity = canCreateOpportunity && enquiry.state !== \"approved\" && (enquiry.state !== \"draft\" || enquiry.configurationId !== null);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx"
+  ]
+ }
+]

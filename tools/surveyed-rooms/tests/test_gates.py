@@ -30,8 +30,10 @@ synthetic room built for it (seconds each).
   publish carries, and a template the scan has no face for refused.
 - The ceiling relief (B16): a hole beyond the fill's reach takes the reference height, an odd
   size is padded, and the exact spacing is recorded.
+- Faults a config can carry that once stopped a build at its end or gave a wrong wall: check_room refuses each.
 Scratch: SURVEYED_ROOMS_TEST_SCRATCH (default: the system temp folder).
 """
+import copy
 import json
 import os
 import re
@@ -1347,6 +1349,202 @@ class BehindChecks(unittest.TestCase):
             cfg["walls"]["segments"][3]["kind"] = "open"
 
         self.assertIn("wall north has no elevation", self.errors(opened, wall="north"))
+
+
+class ConfigFaults(unittest.TestCase):
+    """check_room on faults that passed it once and then stopped the build at its end, or quietly gave a wrong wall.
+    Configs made up in memory: nothing is built, read from a scan or written."""
+
+    def errors(self, change=None, edits=(), ids=("east", "south", "west", "north")):
+        """check_room's errors for the T4 room with these edits, after `change` is applied to the whole config."""
+        import check_room  # noqa: PLC0415
+        cfg = config(RECT, list(ids), edits=copy.deepcopy(list(edits)))
+        if change:
+            change(cfg)
+        return check_room.check(cfg, roomlib.load(os.path.join(ROOMS, "room.schema.json")), None).errors
+
+    # --- a published file's name, no longer than the web's reader takes ---------------------------------------------
+
+    @staticmethod
+    def too_long(name):
+        return f"survey.outputs: {name[:24]}... is a name of {len(name)} characters (limit 128): give a shorter one"
+
+    def test_1_a_file_name_of_128_characters_passes_and_one_of_129_is_refused_wherever_it_stands(self):
+        from roombuild import publish  # noqa: PLC0415
+        longest, longer = "a" * 123 + ".webp", "a" * 124 + ".webp"
+        self.assertEqual((len(longest), len(longer)), (128, 129))
+        self.assertTrue(publish.FILE_NAME.fullmatch(longest))
+        self.assertFalse(publish.FILE_NAME.fullmatch(longer))
+
+        def picture(name):
+            return [{"file": name, "size": [64, 32]}]
+
+        def dome(cfg, name):
+            cfg["ceiling"]["domes"] = [dict(id="cupola", centre=[0.0, 0.0], profile="cap-on-elliptic-band", footRadius=1.0)]
+            cfg["survey"]["outputs"]["domes"] = {"cupola": picture("cupola.webp") + picture(name)}
+
+        places = {
+            "walls": lambda cfg, name: cfg["survey"]["outputs"]["walls"].extend(picture(name)),
+            "ceiling": lambda cfg, name: cfg["survey"]["outputs"].update(ceiling=picture(name)),
+            "floor": lambda cfg, name: cfg["survey"]["outputs"].update(floor=picture(name)),
+            "domes": dome,
+            "relief": lambda cfg, name: cfg["survey"]["outputs"].update(relief=name),
+            "ceilingRelief": lambda cfg, name: cfg["survey"]["outputs"].update(ceilingRelief=name),
+        }
+        for place, put in places.items():
+            for record in (None, "survey.json"):      # whether or not the room publishes a record
+                def change(cfg, name):
+                    cfg["survey"]["outputs"]["manifest"] = record
+                    put(cfg, name)
+
+                with self.subTest(place=place, record=record):
+                    self.assertEqual(self.errors(lambda cfg: change(cfg, longest)), [])
+                    self.assertEqual(self.errors(lambda cfg: change(cfg, longer)), [self.too_long(longer)])
+
+    def test_2_a_long_name_is_said_once_and_only_of_a_file_the_record_lists(self):
+        name = "b" * 200 + ".bin"
+
+        def twice(cfg):
+            cfg["survey"]["outputs"].update(relief=name, ceilingRelief=name)
+
+        self.assertCountEqual(self.errors(twice), [self.too_long(name), f"survey.outputs: {name} is named twice"])
+
+    def test_2b_a_picture_may_not_take_the_name_of_the_rooms_record(self):
+        # Both are published into the one folder: either would lie over the other.
+        def taken(cfg):
+            cfg["survey"]["outputs"].update(manifest="survey.json", relief="survey.json")
+
+        self.assertEqual(self.errors(taken), ["survey.outputs: survey.json is named twice"])
+
+        def manifest(cfg):              # the record's own copy, which does not list itself
+            cfg["survey"]["outputs"]["manifest"] = "c" * 200 + ".json"
+
+        self.assertEqual(self.errors(manifest), [])
+
+        def thing(cfg):                 # a thing's two files: spoken of with the thing, by its id
+            cfg["things"] = [dict(TABLE, id="t" * 125)]
+
+        said = self.errors(thing, ids=("front", "window", "rear", "fire"))
+        self.assertEqual(len(said), 2)
+        for line in said:
+            self.assertIn("would have a name of", line)
+
+    # --- a wall's survey name, under which its elevation tiles and photographs are filed ------------------------------
+
+    @staticmethod
+    def name_walls(**names):
+        """A change that gives walls of the T4 room survey names, by wall id."""
+        def change(cfg):
+            for segment in cfg["walls"]["segments"]:
+                if segment["id"] in names:
+                    segment["survey"] = {"name": names[segment["id"]]}
+        return change
+
+    @staticmethod
+    def same_name(first, second, name):
+        return (f"walls {first} and {second}: the same survey name '{name}' (survey.name, or the id where there is none): "
+                "one would take over the other's views and photographs")
+
+    @staticmethod
+    def no_relief(cfg):
+        cfg["survey"].pop("relief")
+        cfg["survey"]["outputs"].pop("relief")
+
+    def test_3_two_walls_with_one_survey_name_are_refused(self):
+        both, borrowed = self.name_walls(east="side", west="side"), self.name_walls(east="west")
+        self.assertEqual(self.errors(both), [self.same_name("east", "west", "side")])
+        self.assertEqual(self.errors(borrowed), [self.same_name("east", "west", "west")])   # west has no name but its id
+        self.assertEqual(self.errors(self.name_walls(east="right", south="front", west="left", north="back")), [])
+        self.assertEqual(self.errors(self.name_walls(east="west", west="east")), [])        # crossed, and still one each
+
+        def left_out(cfg):
+            both(cfg)
+            cfg["survey"]["wallViews"]["order"] = ["east", "south", "north"]
+
+        def opened(cfg):
+            both(cfg)
+            cfg["walls"]["segments"][2]["kind"] = "open"
+
+        # The build keeps every wall by its name, whether or not it draws it.
+        self.assertEqual(self.errors(left_out), [self.same_name("east", "west", "side")])
+        self.assertEqual(self.errors(opened), [self.same_name("east", "west", "side")])
+
+    def test_4_it_does_not_hang_on_the_rooms_relief(self):
+        def change(cfg):
+            self.no_relief(cfg)
+            self.name_walls(east="side", west="side")(cfg)
+
+        self.assertEqual(self.errors(self.no_relief), [])
+        self.assertEqual(self.errors(change), [self.same_name("east", "west", "side")])
+
+    def test_5_two_walls_with_one_id_are_said_once_as_that(self):
+        said = self.errors(ids=("east", "south", "east", "north"))
+        self.assertIn("segments: duplicate id east", said)
+        self.assertEqual([line for line in said if "the same survey name" in line], [])
+
+    # --- an edit on a wall the build draws no elevation of --------------------------------------------------------------
+
+    ON_NORTH = {
+        "canvas": dict(type="canvas", id="portrait", wall="north", u=[2.0, 2.5], v=[1.0, 2.0]),
+        "shift": dict(type="patch", wall="north", u=[2.0, 2.5], v=[1.0, 2.0], mode="shift", by=1.0, applies=["photo", "relief"]),
+        "mirror": dict(type="patch", wall="north", u=[2.0, 2.5], v=[1.0, 2.0], mode="mirror", about=3.0, applies=["photo"]),
+        "copy": {"type": "patch", "wall": "north", "u": [2.0, 2.5], "v": [1.0, 2.0], "mode": "copy",
+                 "from": {"wall": "south", "u": 1.0}, "applies": ["photo"]},
+        "recess": dict(type="recess", wall="north", u=[2.0, 2.5], v=[0.0, 2.0], depth=0.1, applies=["relief"]),
+    }
+    FROM_NORTH = dict(ON_NORTH["copy"], wall="south", **{"from": {"wall": "north", "u": 1.0}})
+
+    @staticmethod
+    def ordered(*walls):
+        def change(cfg):
+            cfg["survey"]["wallViews"]["order"] = list(walls)
+        return change
+
+    @staticmethod
+    def north_open(cfg):
+        cfg["walls"]["segments"][3]["kind"] = "open"
+
+    @staticmethod
+    def not_drawn(kind, wall, end="the build would never apply it"):
+        return f"edit 0 ({kind}): wall {wall} has no elevation (survey.wallViews.order leaves it out, or it is open): {end}"
+
+    @staticmethod
+    def no_source(wall):
+        return (f"edit 0 (patch): its source wall {wall} has no elevation (survey.wallViews.order leaves it out, or it is open): "
+                "there is nothing to copy")
+
+    def test_6_an_edit_on_a_wall_with_no_elevation_is_refused(self):
+        without_north = self.ordered("east", "south", "west")
+        for name, edit in self.ON_NORTH.items():
+            with self.subTest(edit=name):
+                refusal = self.not_drawn(edit["type"], "north")
+                self.assertEqual(self.errors(edits=[edit]), [])
+                self.assertEqual(self.errors(without_north, edits=[edit]), [refusal])
+                self.assertEqual(self.errors(self.north_open, edits=[edit]), [refusal])
+        # What else is wrong with the edit is still said.
+        too_high = dict(self.ON_NORTH["recess"], v=[0.0, 3.5])
+        self.assertEqual(self.errors(without_north, edits=[too_high]),
+                         ["edit 0 (recess): v 0.0..3.5 is not inside wall north (0..3.0)", self.not_drawn("recess", "north")])
+        # A `behind` edit has its own sentence, and only that one.
+        behind = dict(type="behind", wall="north", u=[2.0, 2.5], v=[1.0, 2.0], like="right")
+        self.assertEqual(self.errors(without_north, edits=[behind]),
+                         [self.not_drawn("behind", "north", "the corners step would never move its texels")])
+
+    def test_7_a_patch_copied_from_a_wall_with_no_elevation_is_refused(self):
+        without_north = self.ordered("east", "south", "west")
+        self.assertEqual(self.errors(edits=[self.FROM_NORTH]), [])
+        self.assertEqual(self.errors(without_north, edits=[self.FROM_NORTH]), [self.no_source("north")])
+        self.assertEqual(self.errors(self.north_open, edits=[self.FROM_NORTH]), [self.no_source("north")])
+        own = dict(self.ON_NORTH["copy"], **{"from": {"wall": "north", "u": 1.0}})
+        self.assertEqual(self.errors(without_north, edits=[own]), [self.not_drawn("patch", "north")])
+        self.assertEqual(self.errors(self.ordered("east", "west"), edits=[self.ON_NORTH["copy"]]),
+                         [self.not_drawn("patch", "north"), self.no_source("south")])
+
+    def test_8_an_empty_order_and_a_whole_one_leave_no_wall_out(self):
+        for order in ((), ("east", "south", "west", "north")):
+            for name, edit in [*self.ON_NORTH.items(), ("from north", self.FROM_NORTH)]:
+                with self.subTest(order=order, edit=name):
+                    self.assertEqual(self.errors(self.ordered(*order), edits=[edit]), [])
 
 
 # --- B26 in the corners step alone: which texels move, and to what depth --------------------------------------------

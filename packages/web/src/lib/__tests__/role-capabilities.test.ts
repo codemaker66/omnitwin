@@ -37,6 +37,8 @@ import {
   compilesHandoffPack,
   diaryVenueOf,
   hasRole,
+  invitesToVenue,
+  opensDashboard,
   opensDiary,
   replyVenueOf,
 } from "../role-capabilities.js";
@@ -373,6 +375,23 @@ describe("venue administration (dash-ops-2)", () => {
   });
 });
 
+describe("who invites people to a venue's team", () => {
+  // The Enquiries desk sends an access request's reader to Team, which works
+  // on the reader's own venue: only somebody it opens for, at that venue.
+  it("is the venue's own administrators and a platform admin at their own venue, where the Team tab opens for them", () => {
+    for (const role of USER_ROLES) {
+      for (const platformRole of ["none", "operator", "admin"] as const) {
+        const who = `${role} (platformRole ${platformRole})`;
+        const user = { role, venueId: "venue-1", platformRole };
+        expect(invitesToVenue(user, "venue-1"), `${who} at their own venue`).toBe(canOpenDashboardView("team", role, platformRole));
+        expect(invitesToVenue(user, "venue-2"), `${who} at another venue`).toBe(false);
+        expect(invitesToVenue({ ...user, venueId: null }, "venue-1"), `${who} with no venue`).toBe(false);
+      }
+    }
+    expect(invitesToVenue(null, "venue-1")).toBe(false);
+  });
+});
+
 describe("the capability sets themselves", () => {
   it("keeps every administering role on the venue floor", () => {
     for (const role of ["admin", "manager", "staff"]) {
@@ -538,6 +557,36 @@ describe("who opens the Diary", () => {
     const route = /staffPage\("\/diary",[\s\S]*?<\/ProtectedRoute>\)/u.exec(source)?.[0] ?? "";
     expect(route).toContain("<ProtectedRoute admits={opensDiary}>");
     expect(route).not.toContain("allowedRoles");
+  });
+});
+
+// A Venviewer administrator lands on /dashboard?view=onboarding at sign-in
+// (getDefaultRoute) whatever their venue role, and the API's onboarding routes
+// ask for the platform role alone. The route used to check the venue role, so
+// one whose venue role is client was sent there and told "Access needed".
+describe("who opens the dashboard", () => {
+  // Written out by hand: [platform role none, operator, admin].
+  const OPENS: Readonly<Record<(typeof USER_ROLES)[number], readonly [boolean, boolean, boolean]>> = {
+    admin: [true, true, true],
+    manager: [true, true, true],
+    staff: [true, true, true],
+    sales: [true, true, true],
+    hallkeeper: [true, true, true],
+    planner: [true, true, true],
+    client: [false, false, true],
+    caterer: [false, false, false],
+  };
+
+  it.each(USER_ROLES)("gives the %s role its answer beside each platform role", (role) => {
+    const [none, operator, admin] = OPENS[role];
+    expect(opensDashboard({ role, platformRole: "none" })).toBe(none);
+    expect(opensDashboard({ role, platformRole: "operator" })).toBe(operator);
+    expect(opensDashboard({ role, platformRole: "admin" })).toBe(admin);
+  });
+
+  it("stays shut to a visitor who is not signed in", () => {
+    expect(opensDashboard(null)).toBe(false);
+    expect(opensDashboard(undefined)).toBe(false);
   });
 });
 

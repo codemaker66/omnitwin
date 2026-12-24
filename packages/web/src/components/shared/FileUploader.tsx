@@ -148,7 +148,8 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
                 {u.file.name}
               </span>
               {u.status === "uploading" && (
-                <ActivityStatus progress={u.progress}>Uploading {String(Math.round(u.progress))}%</ActivityStatus>
+                // A screen reader reads the whole status again whenever its text changes, so the figure is for the eye alone.
+                <ActivityStatus progress={u.progress}>Uploading <span aria-hidden="true">{String(Math.round(u.progress))}%</span></ActivityStatus>
               )}
               {u.status === "adding" && <ActivityStatus>Uploaded. Adding it…</ActivityStatus>}
               {u.status === "done" && <span style={{ color: "#22c55e" }}>Done</span>}

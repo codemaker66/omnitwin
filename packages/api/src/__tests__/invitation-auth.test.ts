@@ -410,6 +410,22 @@ describe("Clerk invitation access policy", () => {
     });
   });
 
+  it("does not take a look-alike for an approved domain", () => {
+    setEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "approved.example");
+
+    expect(getApprovedDomainGrant("person@sub.approved.example")).toBeNull();
+    expect(getApprovedDomainGrant("person@notapproved.example")).toBeNull();
+    expect(getApprovedDomainGrant("person@approved.example.attacker.example")).toBeNull();
+  });
+
+  // The default is the one in docs/operations/auth-access-policy.md.
+  it("reads the approved list however it was typed", () => {
+    setEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", " @Approved.Example , SECOND.example ");
+
+    expect(getApprovedDomainGrant("person@approved.example")).toEqual({ role: "planner", venueId: null });
+    expect(getApprovedDomainGrant("person@second.example")).toEqual({ role: "planner", venueId: null });
+  });
+
   it("does not fall back to an approved domain when an explicit invitation points to a deleted venue", async () => {
     setEnv("VENVIEWER_APPROVED_AUTH_DOMAINS", "example.com");
     setEnv("VENVIEWER_APPROVED_AUTH_DOMAIN_ROLE", "staff");
@@ -456,18 +472,18 @@ describe("Clerk invitation access policy", () => {
     const existing = userRow({
       id: "77777777-7777-4777-8777-777777777777",
       clerkId: null,
-      email: "blake@venviewer.com",
+      email: "morgan@example.test",
       role: "admin",
       platformRole: "admin",
       venueId: null,
     });
     const { db, state } = makeMockDb({ existingByEmail: existing });
 
-    const user = await getUserByClerkId(db, "clerk_platform_admin", "BLAKE@venviewer.com");
+    const user = await getUserByClerkId(db, "clerk_platform_admin", "MORGAN@example.test");
 
     expect(user).toEqual({
       id: existing.id,
-      email: "blake@venviewer.com",
+      email: "morgan@example.test",
       name: "Invited User",
       role: "admin",
       platformRole: "admin",

@@ -89,6 +89,7 @@ interface AuthorizationOptions {
   readonly remoteTarget?: boolean;
   readonly providerCommandRef?: string | null;
   readonly dispatchDeadline?: string;
+  readonly outputPrefix?: string;
 }
 
 function actionFor(
@@ -135,7 +136,10 @@ function authorization(
   const submitAuthorizationSha256 = commandKind === "provider_submit"
     ? EVIDENCE_SHA256
     : computeFoundryProviderRequestSha256(
-      authorization(providerKind, "provider_submit", { gpu }),
+      authorization(providerKind, "provider_submit", {
+        gpu,
+        outputPrefix: options.outputPrefix,
+      }),
     );
   return FoundryProviderRequestAuthorizationV0Schema.parse({
     schemaVersion: FOUNDRY_PROVIDER_REQUEST_AUTHORIZATION_V0,
@@ -215,7 +219,7 @@ function authorization(
     storage: {
       sourceMountMode: "read_only",
       objectStorageProfile: null,
-      outputPrefix: "foundry/project-001/job-001",
+      outputPrefix: options.outputPrefix ?? "foundry/project-001/job-001",
     },
     runtime: {
       maximumApiCallSeconds: 30,
@@ -333,6 +337,7 @@ function claim(
   const submitProviderRequestSha256 = computeFoundryProviderRequestSha256(
     authorization(providerKind, "provider_submit", {
       gpu: options.gpu ?? providerKind === "local_cuda",
+      outputPrefix: options.outputPrefix,
     }),
   );
   const payload = {
@@ -493,6 +498,12 @@ function adapterOptions(backend: FoundryLocalSandboxBackend) {
     backend,
     now: () => FIXED_NOW,
   };
+}
+
+/** Short folder names joined by "/", exactly `length` characters in all. */
+function outputPrefixOfLength(length: number): string {
+  const folders = "folder/".repeat(Math.floor((length - 1) / 7));
+  return folders + "x".repeat(length - folders.length);
 }
 
 function totalBackendCalls(backend: FoundryLocalSandboxBackend): number {
@@ -737,6 +748,84 @@ describe("Foundry provider-neutral local sandbox command adapter", () => {
       });
     }
     expect(totalBackendCalls(backend)).toBe(0);
+  });
+
+  it("Refuses an output folder whose isolated name would be too long, before the backend is asked", async () => {
+    const backend = backendHarness(() => {
+      throw new Error("backend must remain unreachable");
+    });
+    const adapter = createFoundryLocalCpuCommandAdapter(
+      adapterOptions(backend),
+    );
+    const outputPrefix = outputPrefixOfLength(943);
+    expect(outputPrefix).toHaveLength(943);
+    const command = claim("local_cpu", "provider_submit", { outputPrefix });
+
+    const outcome = await adapter.executeClaimedCommand(
+      command,
+      new AbortController().signal,
+    );
+
+    expect(outcome).toMatchObject({
+      status: "failed",
+      outcomeCode: "local_output_prefix_too_long",
+      providerLifecycle: "not_observed",
+    });
+    expect(validateFoundryProviderOutcomeForCommand(command, outcome)).toEqual({
+      valid: true,
+    });
+    // The executor asks this first, and records the refusal from it.
+    expect(adapter.validateClaimedCommand(command)).toEqual({
+      valid: false,
+      reasonCode: "local_output_prefix_too_long",
+    });
+    expect(totalBackendCalls(backend)).toBe(0);
+  });
+
+  it.each([
+    ["local_cpu", "provider_poll"],
+    ["local_cpu", "provider_checkpoint"],
+    ["local_cpu", "provider_stop"],
+    ["local_cuda", "provider_submit"],
+    ["local_cuda", "provider_poll"],
+  ] as const)("refuses the same folder on %s for %s", (providerKind, commandKind) => {
+    const backend = backendHarness(() => {
+      throw new Error("backend must remain unreachable");
+    });
+    const adapter = providerKind === "local_cpu"
+      ? createFoundryLocalCpuCommandAdapter(adapterOptions(backend))
+      : createFoundryLocalCudaCommandAdapter(adapterOptions(backend));
+    expect(adapter.validateClaimedCommand(
+      claim(providerKind, commandKind, { outputPrefix: outputPrefixOfLength(943) }),
+    )).toEqual({ valid: false, reasonCode: "local_output_prefix_too_long" });
+    expect(adapter.validateClaimedCommand(
+      claim(providerKind, commandKind, { outputPrefix: outputPrefixOfLength(942) }),
+    )).toEqual({ valid: true });
+  });
+
+  it("still asks the backend for the longest output folder whose isolated name fits", async () => {
+    const backend = backendHarness((_operation, request) =>
+      observedResult(request, "queued"));
+    const adapter = createFoundryLocalCpuCommandAdapter(
+      adapterOptions(backend),
+    );
+    const outputPrefix = outputPrefixOfLength(942);
+    expect(outputPrefix).toHaveLength(942);
+
+    await expect(adapter.executeClaimedCommand(
+      claim("local_cpu", "provider_submit", { outputPrefix }),
+      new AbortController().signal,
+    )).resolves.toMatchObject({
+      status: "succeeded",
+      outcomeCode: "local_submit_accepted",
+      providerLifecycle: "queued",
+    });
+
+    expect(backend.submitExact).toHaveBeenCalledTimes(1);
+    expect(totalBackendCalls(backend)).toBe(1);
+    const output = vi.mocked(backend.submitExact).mock.calls[0]?.[0].sandbox.output;
+    expect(output?.authorizedPrefix).toBe(outputPrefix);
+    expect(output?.isolatedPrefix).toHaveLength(1_024);
   });
 
   it("uses the exact durable marker for retry and rejects marker drift", async () => {

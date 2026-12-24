@@ -6,6 +6,7 @@ import {
   crowdedDayOpenRequests,
   crowdedTradesHallDay,
   type CalendarBookingEntry,
+  type CrowdedDay,
 } from "../index.js";
 
 // The crowded day is a fixture other tests and the local demo lean on, so its
@@ -13,16 +14,33 @@ import {
 // contracts say a day can be, it is crowded in the ways the board must
 // survive, and it carries nobody real.
 
-const day = crowdedTradesHallDay();
-const bookings = day.calendar.entries.filter((entry): entry is CalendarBookingEntry => entry.entryType === "booking");
+interface ExampleDay {
+  readonly day: CrowdedDay;
+  readonly bookings: readonly CalendarBookingEntry[];
+}
+
+let kept: ExampleDay | undefined;
+
+/** The day and its bookings, built on first use and kept: a day that cannot be
+ *  built then fails each case that needs it by name, and not the whole file. */
+function exampleDay(): ExampleDay {
+  if (kept === undefined) {
+    const day = crowdedTradesHallDay();
+    const bookings = day.calendar.entries.filter((entry): entry is CalendarBookingEntry => entry.entryType === "booking");
+    kept = { day, bookings };
+  }
+  return kept;
+}
 
 describe("the crowded Trades Hall day", () => {
   it("is the same day, to the id and the minute, every time it is built", () => {
+    const { day } = exampleDay();
     expect(JSON.stringify(crowdedTradesHallDay())).toBe(JSON.stringify(day));
     expect(day.date).toBe(CROWDED_DAY_DEFAULT_DATE);
   });
 
   it("uses every room the venue publishes, and no other", () => {
+    const { day } = exampleDay();
     expect(new Set(day.rooms.map((room) => room.slug))).toEqual(new Set(Object.keys(TRADES_HALL_ROOM_CAPACITIES)));
     expect(day.rooms.map((room) => room.name)).toEqual([
       "Grand Hall", "Saloon", "Reception Room", "Robert Adam Room", "North Gallery", "South Gallery",
@@ -30,6 +48,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("is crowded: twenty-one functions over six lanes, sixteen open requests, every request state the slab knows", () => {
+    const { day, bookings } = exampleDay();
     expect(bookings).toHaveLength(21);
     for (const room of day.rooms) {
       expect(bookings.filter((entry) => entry.spaceId === room.id).length).toBeGreaterThanOrEqual(1);
@@ -45,6 +64,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("never double-books a room: functions in one lane do not overlap", () => {
+    const { day, bookings } = exampleDay();
     for (const room of day.rooms) {
       const lane = bookings.filter((entry) => entry.spaceId === room.id)
         .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
@@ -58,6 +78,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("keeps each function within the room's published capacity", () => {
+    const { day, bookings } = exampleDay();
     for (const entry of bookings) {
       if (entry.guestCount === null || entry.guestCount === undefined) continue;
       const room = day.rooms.find((candidate) => candidate.id === entry.spaceId);
@@ -69,6 +90,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("moves one wedding through three rooms and past midnight, and runs the install over four days", () => {
+    const { day, bookings } = exampleDay();
     const wedding = day.events.find((event) => event.eventType === "wedding");
     const weddingRooms = new Set(bookings.filter((entry) => entry.eventId === wedding?.id).map((entry) => entry.spaceId));
     expect(weddingRooms.size).toBe(3);
@@ -80,6 +102,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("names the one changeover shorter than its room needs, and only that one", () => {
+    const { day, bookings } = exampleDay();
     expect(day.calendar.conflicts.conflicts).toHaveLength(1);
     const [tight] = day.calendar.conflicts.conflicts;
     expect(tight?.type).toBe("insufficient_turnaround");
@@ -88,6 +111,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("carries nobody real: first names only, no phone numbers, every address .invalid", () => {
+    const { day } = exampleDay();
     const addresses = [...day.people.map((person) => person.email), ...day.suppliers.map((supplier) => supplier.email)];
     for (const address of addresses) expect(address).toMatch(/@crowded-day\.invalid$/u);
     for (const person of day.people) expect(person.name).toMatch(/^[A-Z][a-z]+$/u);
@@ -95,6 +119,7 @@ describe("the crowded Trades Hall day", () => {
   });
 
   it("puts every request, fact and supplier on a booking of the day", () => {
+    const { day, bookings } = exampleDay();
     const ids = new Set(bookings.map((entry) => entry.id));
     for (const request of day.requests) expect(ids.has(request.bookingId ?? "")).toBe(true);
     for (const fact of day.observations) expect(ids.has(fact.bookingId)).toBe(true);

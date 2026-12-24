@@ -55,6 +55,11 @@ upgrade brief (`final__judge.json`,
 - Ink carries the meaning: the QR is black on white, and where the sheet uses
   the House copper or brick the words say the same thing, so a mono laser print
   loses nothing.
+- A sheet opened for an event since cancelled or lost says "The requested event
+  is no longer going ahead.": on the PDF under the event's name on page 1 and
+  on the setup's own page, and at the head of the browser's print. It is read
+  when the PDF is made or the page is opened, so paper printed before the
+  cancellation does not say it, and neither does the check behind the code.
 
 ## What the check answers
 
@@ -73,8 +78,11 @@ layout's own approval time.
 the sheet's times (Setup from, Ready by, Guests in) are read from the Diary
 booking and the event's phases at every read (`resolveTiming` in
 `services/hallkeeper-sheet-v2-data.ts`), so a printed copy can be current and
-still carry hours the Diary has since moved. Nothing on the check, the sheet or
-the reviews desk says that the hours have moved since a copy was printed.
+still carry hours the Diary has since moved. For an event booked on several
+days, or a layout that serves several events, these are the hours of the
+booking not yet over when the sheet is opened, so a copy printed on the first
+day carries the first day's. Nothing on the check, the sheet or the reviews
+desk says that the hours have moved since a copy was printed.
 
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").

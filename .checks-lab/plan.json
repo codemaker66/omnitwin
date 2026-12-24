@@ -1,0 +1,60 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "mistakes-planted-in-the-event-day-page-first-half",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "mistakes-planted-in-the-event-day-page-second-half",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "the-server-tests-of-the-change",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash -c \"cd packages/api && node node_modules/vitest/vitest.mjs run src/__tests__/crm-postgres.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/event-spine-proposal-writers-postgres.test.ts src/__tests__/people-enquiry-link-postgres.test.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/people-erasure-given-on-postgres.test.ts src/__tests__/deal-next-action.test.ts\""
+    },
+    {
+     "name": "mistakes-planted-in-the-server",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-3.json"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "the-web-tests-that-changed-three-at-once",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do pnpm exec vitest run src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/RoomCapturesPage.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx > /tmp/load-$n.txt 2>&1 & pids=\"$pids $!\"; done; bad=0; for one in $pids; do wait $one || bad=1; done; for n in 1 2 3; do tail -n 8 /tmp/load-$n.txt; done; exit $bad"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "api-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "changed-files-linted",
+     "dir": "packages/web",
+     "run": "pnpm exec eslint src/pages/EventDayOpsPage.tsx src/pages/RoomCapturesPage.tsx src/components/shared/FileUploader.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/RoomCapturesPage.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx && cd ../api && pnpm exec eslint src/routes/crm.ts src/services/deal-next-action.ts src/__tests__/crm-postgres.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/event-spine-proposal-writers-postgres.test.ts src/__tests__/people-enquiry-link-postgres.test.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/people-erasure-given-on-postgres.test.ts src/__tests__/deal-next-action.test.ts"
+    }
+   ]
+  }
+ }
+}

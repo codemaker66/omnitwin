@@ -1470,6 +1470,88 @@ describe("the board sends what waits when it opens", () => {
   });
 });
 
+describe("the board sends what waits again by itself", () => {
+  /** From here on the board's clocks are run through by `pass`, its regular ones too. */
+  function runClocksByHand(): void {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  }
+
+  function serverTrouble(): ApiError {
+    return new ApiError(503, "The service is restarting.", "SERVICE_UNAVAILABLE");
+  }
+
+  it("sends an issue the server could not take for a moment, with no tap and no reconnect, and once only", async () => {
+    signInAs("00000000-0000-4000-8000-0000000000b1", "First Hallkeeper");
+    api.createEventDayIssue.mockRejectedValue(serverTrouble());
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    runClocksByHand();
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await pass(0);
+    await pass(10_000);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+    const before = api.createEventDayIssue.mock.calls.length;
+
+    // Still in trouble at the first try: it goes on waiting, and is tried again.
+    await pass(30_000);
+    expect(api.createEventDayIssue.mock.calls.length).toBe(before + 1);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    await pass(30_000);
+    expect(api.createEventDayIssue.mock.calls.length).toBe(before + 2);
+    // The same report each time, so the server makes one issue of it.
+    expect(new Set(api.createEventDayIssue.mock.calls.map((call) => (call[1] as CreateEventDayIssueInput).id)).size).toBe(1);
+    expect(await listPendingEventDayOps()).toEqual([]);
+    expect(screen.getByText("Synced")).toBeTruthy();
+
+    await pass(60_000);
+    expect(api.createEventDayIssue.mock.calls.length).toBe(before + 2);
+  });
+
+  it("does not send a colleague's change over and over in someone else's name, and sends it once they are back", async () => {
+    const first = { authorUserId: "00000000-0000-4000-8000-0000000000b1", authorName: "First Hallkeeper" };
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-on-an-earlier-visit" }, first);
+    api.updateOpsTaskStatus.mockRejectedValue(new ApiError(403, "You may not change this task.", "FORBIDDEN"));
+    signInAs("00000000-0000-4000-8000-0000000000b2", "Second Hallkeeper");
+    runClocksByHand();
+    renderPage();
+    for (let tries = 0; tries < 50 && api.updateOpsTaskStatus.mock.calls.length === 0; tries += 1) await pass(0);
+    await pass(90_000);
+    expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+    api.updateOpsTaskStatus.mockResolvedValue(task("done"));
+    signInAs(first.authorUserId, first.authorName);
+    await pass(10_000);
+    await pass(30_000);
+    expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(2);
+    expect(await listPendingEventDayOps()).toEqual([]);
+  });
+
+  it("leaves what waits to the reconnect while the device says it is offline", async () => {
+    const online = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    try {
+      await enqueueEventDayTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-on-an-earlier-visit" }, null);
+      api.updateOpsTaskStatus.mockRejectedValue(noConnection());
+      runClocksByHand();
+      renderPage();
+      for (let tries = 0; tries < 50 && api.updateOpsTaskStatus.mock.calls.length === 0; tries += 1) await pass(0);
+      const asItOpened = api.updateOpsTaskStatus.mock.calls.length;
+      await pass(90_000);
+      expect(api.updateOpsTaskStatus.mock.calls.length).toBe(asItOpened);
+
+      online.mockReturnValue(true);
+      api.updateOpsTaskStatus.mockResolvedValue(task("done"));
+      await pass(30_000);
+      expect(await listPendingEventDayOps()).toEqual([]);
+    } finally {
+      online.mockRestore();
+    }
+  });
+});
+
 // A request can hang for minutes on a hall's connection. The changes behind it
 // wait for nobody, and used to wait for it all the same.
 describe("a send that hangs does not hold up the changes behind it", () => {
@@ -1755,7 +1837,7 @@ describe("what became of a press is said where it was pressed", () => {
     api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [issue] });
     const refused = new ApiError(403, "Forbidden", "FORBIDDEN");
     const presses: readonly (readonly [string, () => void])[] = [
-      ["Task update was rejected by the server.", () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); }],
+      ["Task not updated: your account cannot change this event's tasks. Ask a colleague who can.", () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); }],
       ["That issue change could not be saved. Try again.", () => { fireEvent.click(screen.getByRole("button", { name: "Close" })); }],
       ["Issue could not be logged. Check the wording and try again.", () => {
         typeIssue("Lift unavailable", "Use the north stair.");
@@ -1791,14 +1873,14 @@ describe("what became of a press is said where it was pressed", () => {
       renderPage();
       const region = regionIn((await screen.findByText("Set 12 x Round Table")).closest("article"));
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      expect(await screen.findByText("Task update was rejected by the server.")).toBe(region);
+      expect(await screen.findByText("Task not updated: your account cannot change this event's tasks. Ask a colleague who can.")).toBe(region);
       await waitFor(() => { expect(shown).toHaveBeenCalledTimes(1); });
       expect(shown).toHaveBeenCalledWith(region, { block: "nearest" });
 
       // The task is off the screen altogether by the time the answer comes.
       top = -900;
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      await waitFor(() => { expect(region.textContent).toBe("Task update was rejected by the server."); });
+      await waitFor(() => { expect(region.textContent).toBe("Task not updated: your account cannot change this event's tasks. Ask a colleague who can."); });
       await settle();
       expect(shown).toHaveBeenCalledTimes(1);
     } finally {

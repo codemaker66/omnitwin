@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -52,13 +53,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(overrides: Partial<HallkeeperWorkspaceProps> = {}) {
-  const props: HallkeeperWorkspaceProps = {
+type SheetProps = Omit<HallkeeperWorkspaceProps, "eventContext">;
+
+/** Stands in for the page, which reads the event and hands on what the read gives (here useHallkeeperContext is a stand-in). */
+function SheetWithEvent(props: SheetProps): ReactElement {
+  return <HallkeeperWorkspace {...props} eventContext={useHallkeeperContext(props.data.config.id, null)} />;
+}
+
+function mount(overrides: Partial<SheetProps> = {}) {
+  const props: SheetProps = {
     data: sheet, checks: {}, onToggle: vi.fn(), highlightedRowKey: null, onHighlight: vi.fn(), disabled: false,
     notices: null, details: <p>Office briefing and day-of contact</p>, downloadBusy: false, onDownload: vi.fn(), onPrint: vi.fn(),
     ...overrides,
   };
-  const rendered = render(<MemoryRouter><HallkeeperWorkspace {...props} /></MemoryRouter>);
+  const rendered = render(<MemoryRouter><SheetWithEvent {...props} /></MemoryRouter>);
   return { ...rendered, props };
 }
 
@@ -174,6 +182,35 @@ describe("HallkeeperWorkspace compact working views", () => {
     mount();
     fireEvent.click(screen.getByRole("button", { name: "Brief & contacts" }));
     expect(screen.getByRole("dialog", { name: "Brief & contacts" })).toBeTruthy();
+  });
+
+  it("says that the room could not be checked, never that it was and has no drawing", () => {
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "error", context: null, error: "Context unavailable", retry: vi.fn() });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.getByText("Room reference unavailable")).toBeTruthy();
+    expect(screen.getByText("The room could not be checked. Retry context in Keep in view above to see its drawing.")).toBeTruthy();
+    expect(screen.queryByText(/this verified room/u)).toBeNull();
+    // The button it names stands there.
+    expect(within(screen.getByRole("region", { name: "Keep in view" })).getByRole("button", { name: "Retry context" })).toBeTruthy();
+  });
+
+  it("speaks of furniture to select only under the drawing that has some", () => {
+    const { container } = mount();
+    const foot = (): string => container.querySelector(".hkf-plan-footer > span")?.textContent ?? "";
+    expect(foot()).toBe("Select furniture to find its setup check");
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(foot()).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Event layout" }));
+    expect(foot()).toBe("Select furniture to find its setup check");
+    cleanup();
+
+    mount({ highlightedRowKey: rowKey(1) });
+    expect(screen.getByText("Selected furniture is highlighted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.queryByText("Selected furniture is highlighted")).toBeNull();
+    // What was selected can still be let go from here.
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
   });
 
   it("on a phone gives the work and the plan turns, the work first (roadmap N4)", () => {
