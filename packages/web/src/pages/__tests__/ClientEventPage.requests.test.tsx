@@ -5,6 +5,7 @@ import type { ClientEventSchedule, Message, VenueRequest } from "@omnitwin/types
 import { ApiError } from "../../api/client.js";
 import { forgetUnsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
+import { onEachDrawing } from "../../test/each-drawing.js";
 import { ClientEventPage } from "../ClientEventPage.js";
 
 // The event page around the client's requests: the schedule read again takes
@@ -103,6 +104,7 @@ describe("a link the office has withdrawn", () => {
   /** In a thread the office opened, which answers none of her requests. */
   const officeSaid: Message = { ...reply, id: "00000000-0000-4000-8000-0000000000f1", threadId: "00000000-0000-4000-8000-00000000c002", cursor: 1, authorName: "Fiona", body: "Come in by the Glassford Street door." };
   const REFUSED = new ApiError(403, "Not yours", "FORBIDDEN");
+  const NOT_THEIRS = "This event is no longer linked to your account.";
   const words = (): string => screen.getByRole("main").textContent ?? "";
   // Both reads ask at once when the page is looked at again.
   const lookAgain = (): void => { act(() => { document.dispatchEvent(new Event("visibilitychange")); }); };
@@ -128,8 +130,15 @@ describe("a link the office has withdrawn", () => {
       mocks.list.mockRejectedValue(REFUSED);
       mocks.conversation.mockImplementation(() => new Promise((resolve) => { older = () => { resolve({ eventId: EVENT, threads: [], messages: [{ ...reply, id: "00000000-0000-4000-8000-0000000000f3", cursor: 3 }], cursor: 3, serverNowMs: Date.now() }); }; }));
     }
+    // The sentence never stands beside what it has taken from her, not for one drawing.
+    const besideTheEvent: string[] = [];
+    onEachDrawing(() => {
+      const shown = document.body.textContent ?? "";
+      if (shown.includes(NOT_THEIRS) && shown.includes("Chamber dinner")) besideTheEvent.push(shown);
+    });
     lookAgain();
-    await screen.findByText("This event is no longer linked to your account.");
+    await screen.findByText(NOT_THEIRS);
+    expect(besideTheEvent).toEqual([]);
     const gone = (): void => {
       for (const hidden of ["Chamber dinner", "City rooms", "Speeches", "Banquet 120", "Grand Hall", "Saloon", "Chairs × 10", "We can only spare 6.", "Glassford Street"]) expect(words()).not.toContain(hidden);
       expect(screen.queryByRole("link", { name: /Open layout/u })).toBeNull();
@@ -148,7 +157,7 @@ describe("a link the office has withdrawn", () => {
     await screen.findByText("Speeches");
     mocks.conversation.mockRejectedValue(REFUSED);
     lookAgain();
-    await screen.findByText("This event is no longer linked to your account.");
+    await screen.findByText(NOT_THEIRS);
     expect(words()).not.toContain("Speeches");
     full();
     fireEvent.click(screen.getByRole("button", { name: "Refresh schedule" }));
@@ -161,7 +170,7 @@ describe("a link the office has withdrawn", () => {
     mocks.conversation.mockRejectedValue(REFUSED);
     mocks.list.mockRejectedValue(REFUSED);
     show();
-    await screen.findByText("This event is no longer linked to your account.");
+    await screen.findByText(NOT_THEIRS);
     expect(words()).toContain("Speeches");
     expect(words()).toContain("Banquet 120");
   });

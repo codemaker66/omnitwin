@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { SupplierArrival } from "@omnitwin/types";
+import { keyboardAsDrawn } from "../../../test/each-drawing.js";
 import { SuppliersSection, formsOffTheDay, type SupplierForms, type SupplierTaps } from "../DayBoardSuppliers.js";
 import type { DayBoundary } from "../lib/board-day.js";
 import type { DayBoardSlot } from "../lib/day-board-state.js";
@@ -700,9 +701,12 @@ describe("SuppliersSection", () => {
     fireEvent.click(within(screen.getByRole("form", { name: "Change The Kelvin Reelers" })).getByRole("button", { name: "Cancel" }));
     expect(document.activeElement).toBe(changeButton());
 
+    // An answer brings this one, not a press: the keyboard comes with the button, in the drawing that shows it again.
     fireEvent.click(changeButton());
+    const onChange = keyboardAsDrawn(() => screen.queryByRole("button", { name: "Change The Kelvin Reelers" }));
     fireEvent.click(within(screen.getByRole("form", { name: "Change The Kelvin Reelers" })).getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Change The Kelvin Reelers" })).toBeNull(); });
+    expect(onChange()).toBe(true);
     expect(document.activeElement).toBe(changeButton());
 
     fireEvent.click(addButton());

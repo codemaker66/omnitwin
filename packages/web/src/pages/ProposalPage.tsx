@@ -214,8 +214,10 @@ export function ProposalPage(): ReactElement {
   }, [state]);
 
   // A link that closes while the page is open, or a try again that fails,
-  // takes the focus to the sentence that says so, since what had it is gone.
-  useEffect(() => {
+  // takes the focus to the sentence that says so, since what had it is gone:
+  // as it is drawn, or a quick second try finds this still to be done, and
+  // the sentence after that one is left without it.
+  useLayoutEffect(() => {
     if (state.kind === "loading") return;
     if (state.kind !== "ready" && takesFocus.current) unavailableRef.current?.focus();
     takesFocus.current = state.kind === "ready";

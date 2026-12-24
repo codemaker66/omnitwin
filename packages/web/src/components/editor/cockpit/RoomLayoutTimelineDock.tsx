@@ -948,7 +948,9 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   }, [availableIndices, displayRange, playing]);
 
   // Where the bar is now, for a freeze whose answer comes after it has moved:
-  // the phase the stage shows, or is moving to, else the one chosen here.
+  // the phase the stage is moving to or shows, else the one chosen here. The
+  // stage is asked itself: it shows a phase a moment before this bar is drawn
+  // on it, and an answer that came just then took it back to the one before.
   const barNowRef = useRef<{ readonly rangeKey: string; readonly frame: RoomLayoutTimelineFrame | null; readonly read: RoomLayoutTimelineResponse | null }>({
     rangeKey: freezeRangeKey, frame: null, read: null,
   });
@@ -958,8 +960,8 @@ export function RoomLayoutTimelineDock({ initiallyCollapsed = false }: { readonl
   const { refresh: readTimeline } = timeline;
   const readFreezeBack = useCallback((): void => {
     const { rangeKey, frame, read } = barNowRef.current;
-    const toward = useLayoutTimelinePreviewStore.getState().transition?.toFrame ?? null;
-    const on = toward ?? frame;
+    const stage = useLayoutTimelinePreviewStore.getState();
+    const on = stage.transition?.toFrame ?? stage.activeFrame ?? frame;
     if (on !== null) {
       setFrozenReadBack({ rangeKey, eventId: on.eventId, phaseId: on.phaseId, phaseName: on.phaseName, readBefore: read, landed: false });
     }
