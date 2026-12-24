@@ -149,6 +149,8 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a plan's words in the version th
       const name = "Al Ek";
       const table = standing({ label: filled(name, 80) });
       const sent = await sentPlan(name, documentOf(table), { special: filled(name, 4000) });
+      // It is with the venue: the version of a draft is shown to its owner alone.
+      await f.pool.query("UPDATE configurations SET review_status = 'submitted', submitted_at = now() WHERE id = $1", [sent.id]);
       const open = async (): Promise<string> => {
         const answer = await f.server.inject({ method: "GET", url: `/configurations/${sent.id}/snapshot/latest`, headers: f.bearer("manager") });
         expect(answer.statusCode, answer.body.slice(0, 300)).toBe(200);
