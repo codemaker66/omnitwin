@@ -15,6 +15,8 @@
   none for a room without things, each spoiled block refused, and a publish refused when the files
   are not the step's own.
 - the prover's self-test (including a linked depth map reported as linked, not identical).
+- the survey's hand-run scripts say what stopped them, and a trial on part of a wall leaves the
+  build's labels alone.
 - the driver's refusals before anything is written (--reuse-depth without --inputs-from, --publish
   with another checkout's node modules, a pinned atlas with nothing published to take the alpha
   from), publishing a pinned atlas as build.sh does, the canvases' walls,
@@ -1915,6 +1917,41 @@ class OneBlasThread(unittest.TestCase):
         self.assertIn('OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 "$SURVEY/label-views.py"', build_sh)
         runner = self.source("tests", "run_old.py")
         self.assertLess(runner.index('os.environ[name] = "1"'), runner.index("import project"))
+
+
+class SurveyScripts(unittest.TestCase):
+    """The survey's scripts that a person runs by hand say what stopped them, and a trial on part of a wall leaves
+    the build's labels alone. Every work folder here is made up, in T0."""
+    SURVEY = os.path.join(os.path.dirname(ROOMS), "grand-hall-survey")
+    PART_OF_A_WALL = "--region labels only part of a wall, and proj/ holds the build's own labels. Name another folder with --out."
+
+    def test_a_trial_on_part_of_a_wall_does_not_write_over_the_builds_labels(self):
+        work = os.path.join(T0, "label-trial")
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(os.path.join(work, "proj"))
+        labels = os.path.join(work, "proj", "labels-end.npz")
+        with open(labels, "wb") as f:
+            f.write(b"the whole wall's labels, hours of work")
+
+        def run(*args):
+            r = py(os.path.join(self.SURVEY, "label-views.py"), "end", *args, cwd=work)
+            with open(labels, "rb") as f:
+                self.assertEqual(f.read(), b"the whole wall's labels, hours of work", args)
+            self.assertEqual((os.listdir(work), os.listdir(os.path.dirname(labels))), (["proj"], ["labels-end.npz"]), args)
+            return r
+        trial = ("--region", "1", "2", "1", "2")
+        for out in ((), ("--out", "proj/"), ("--out", "./proj"), ("--out", os.path.join(work, "proj"))):
+            r = run(*trial, *out)
+            self.assertEqual(r.returncode, 2, f"{out}: {r.stderr[-800:]}")
+            # The error line itself: the usage above it names --out whatever the error is.
+            self.assertEqual(r.stderr.splitlines()[-1], f"label-views.py: error: {self.PART_OF_A_WALL}", out)
+        # Another folder for the trial, or the whole wall into proj/, is no such mistake: both get past the refusal, and
+        # end only because this work folder holds nothing of the capture.
+        for args in ((*trial, "--out", "trial"), ()):
+            r = run(*args)
+            self.assertEqual(r.returncode, 1, f"{args}: {r.stderr[-800:]}")
+            self.assertNotIn(self.PART_OF_A_WALL, r.stdout + r.stderr, args)
+            self.assertIn("FileNotFoundError", r.stderr, args)
 
 
 class SubCommands(unittest.TestCase):
