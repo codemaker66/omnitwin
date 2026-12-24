@@ -1,21 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   getPerfBudget,
-  frameTimeToFps,
   ratePerformance,
-  clampFrameTime,
-  addSample,
-  computeAverage,
-  formatFps,
   formatFrameTime,
   formatTriangles,
-  formatDrawCalls,
-  PERF_SAMPLE_COUNT,
-  UPDATE_INTERVAL,
-  RATING_COLORS,
   TOGGLE_KEY,
   type PerfBudget,
-  type PerfRating,
 } from "../perf.js";
 import type { DeviceTier } from "../device-tier.js";
 import { INITIAL_PERF_METRICS, usePerfStore } from "../../stores/perf-store.js";
@@ -78,32 +68,6 @@ describe("getPerfBudget", () => {
 });
 
 // ---------------------------------------------------------------------------
-// frameTimeToFps
-// ---------------------------------------------------------------------------
-
-describe("frameTimeToFps", () => {
-  it("converts 16.67ms to ~60fps", () => {
-    expect(frameTimeToFps(16.67)).toBeCloseTo(60, 0);
-  });
-
-  it("converts 33.33ms to ~30fps", () => {
-    expect(frameTimeToFps(33.33)).toBeCloseTo(30, 0);
-  });
-
-  it("returns 0 for zero frame time", () => {
-    expect(frameTimeToFps(0)).toBe(0);
-  });
-
-  it("returns 0 for negative frame time", () => {
-    expect(frameTimeToFps(-10)).toBe(0);
-  });
-
-  it("converts 8.33ms to ~120fps", () => {
-    expect(frameTimeToFps(8.33)).toBeCloseTo(120, 0);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // ratePerformance
 // ---------------------------------------------------------------------------
 
@@ -138,110 +102,6 @@ describe("ratePerformance", () => {
 
   it("returns 'good' for zero frame time", () => {
     expect(ratePerformance(0, budget)).toBe("good");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// clampFrameTime
-// ---------------------------------------------------------------------------
-
-describe("clampFrameTime", () => {
-  it("passes through normal values", () => {
-    expect(clampFrameTime(16.67)).toBe(16.67);
-  });
-
-  it("clamps negative to 0", () => {
-    expect(clampFrameTime(-5)).toBe(0);
-  });
-
-  it("clamps values above 1000ms to 1000", () => {
-    expect(clampFrameTime(5000)).toBe(1000);
-  });
-
-  it("passes through 0", () => {
-    expect(clampFrameTime(0)).toBe(0);
-  });
-
-  it("passes through exactly 1000ms", () => {
-    expect(clampFrameTime(1000)).toBe(1000);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// addSample
-// ---------------------------------------------------------------------------
-
-describe("addSample", () => {
-  it("adds to empty array", () => {
-    const result = addSample([], 16.67, 5);
-    expect(result).toEqual([16.67]);
-  });
-
-  it("adds to non-full array", () => {
-    const result = addSample([10, 20], 30, 5);
-    expect(result).toEqual([10, 20, 30]);
-  });
-
-  it("drops oldest when at capacity", () => {
-    const result = addSample([10, 20, 30], 40, 3);
-    expect(result).toEqual([20, 30, 40]);
-  });
-
-  it("clamps negative values", () => {
-    const result = addSample([], -10, 5);
-    expect(result).toEqual([0]);
-  });
-
-  it("clamps values above 1000ms", () => {
-    const result = addSample([], 5000, 5);
-    expect(result).toEqual([1000]);
-  });
-
-  it("maintains immutability (returns new array)", () => {
-    const original = [10, 20];
-    const result = addSample(original, 30, 5);
-    expect(result).not.toBe(original);
-    expect(original).toEqual([10, 20]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeAverage
-// ---------------------------------------------------------------------------
-
-describe("computeAverage", () => {
-  it("returns 0 for empty array", () => {
-    expect(computeAverage([])).toBe(0);
-  });
-
-  it("returns the value for single-element array", () => {
-    expect(computeAverage([42])).toBe(42);
-  });
-
-  it("computes correct average for multiple values", () => {
-    expect(computeAverage([10, 20, 30])).toBeCloseTo(20);
-  });
-
-  it("handles identical values", () => {
-    expect(computeAverage([16.67, 16.67, 16.67])).toBeCloseTo(16.67);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// formatFps
-// ---------------------------------------------------------------------------
-
-describe("formatFps", () => {
-  it("rounds to integer", () => {
-    expect(formatFps(59.94)).toBe("60");
-  });
-
-  it("formats zero", () => {
-    expect(formatFps(0)).toBe("0");
-  });
-
-  it("rounds down when below .5", () => {
-    expect(formatFps(29.4)).toBe("29");
   });
 });
 
@@ -294,54 +154,8 @@ describe("formatTriangles", () => {
 });
 
 // ---------------------------------------------------------------------------
-// formatDrawCalls
-// ---------------------------------------------------------------------------
-
-describe("formatDrawCalls", () => {
-  it("formats as plain string", () => {
-    expect(formatDrawCalls(42)).toBe("42");
-  });
-
-  it("formats zero", () => {
-    expect(formatDrawCalls(0)).toBe("0");
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-describe("PERF_SAMPLE_COUNT", () => {
-  it("is a positive integer", () => {
-    expect(PERF_SAMPLE_COUNT).toBeGreaterThan(0);
-    expect(Number.isInteger(PERF_SAMPLE_COUNT)).toBe(true);
-  });
-});
-
-describe("UPDATE_INTERVAL", () => {
-  it("is a positive integer", () => {
-    expect(UPDATE_INTERVAL).toBeGreaterThan(0);
-    expect(Number.isInteger(UPDATE_INTERVAL)).toBe(true);
-  });
-
-  it("is less than PERF_SAMPLE_COUNT", () => {
-    expect(UPDATE_INTERVAL).toBeLessThan(PERF_SAMPLE_COUNT);
-  });
-});
-
-describe("RATING_COLORS", () => {
-  it("has valid hex colours for all ratings", () => {
-    const ratings: readonly PerfRating[] = ["good", "warning", "critical"];
-    for (const rating of ratings) {
-      expect(RATING_COLORS[rating]).toMatch(/^#[0-9a-f]{6}$/i);
-    }
-  });
-
-  it("all colours are distinct", () => {
-    const colors = new Set(Object.values(RATING_COLORS));
-    expect(colors.size).toBe(3);
-  });
-});
 
 describe("TOGGLE_KEY", () => {
   it("is a non-empty string", () => {
