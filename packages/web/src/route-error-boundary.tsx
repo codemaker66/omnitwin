@@ -42,6 +42,11 @@ import { captureBoundaryError } from "./observability/sentry.js";
 // prevents the default: whether a reload would be served is known only once
 // the server has answered, so the import fails on into whoever asked for it.
 // For a page that is the route boundary, which waits on the same answer.
+//
+// A visitor on their way to another page is never taken back by that reload.
+// Firefox breaks off whatever is still loading as soon as they set out, long
+// before the next page is there, so a part of this one "will not load" just
+// then (T-1066).
 // ---------------------------------------------------------------------------
 
 const SCRIPT_LOAD_FAILURE = /dynamically imported module|Importing a module script failed|error loading dynamically imported module/iu;
@@ -120,22 +125,47 @@ async function originAnswers(): Promise<boolean> {
   }
 }
 
+/** How long a page counts as being left once the visitor has set out. By then
+ *  the next one is there, or they stayed after all (they pressed Stop, chose to
+ *  stay when asked about unsaved words, or the link was a download), and
+ *  nothing tells a page that. */
+const LEAVING_MS = 10_000;
+
+/** While the visitor is on their way to another page: settles if they are still
+ *  here when LEAVING_MS is over. */
+let leaving: Promise<void> | null = null;
+
+function noteLeaving(): void {
+  const stayed = new Promise<void>((resolve) => { setTimeout(resolve, LEAVING_MS); });
+  leaving = stayed;
+  void stayed.then(() => { if (leaving === stayed) leaving = null; });
+}
+
 type ReloadOutcome = "reloading" | "unserved" | "refused";
 
 /** The question in flight, shared by Vite's listener and the route boundary,
  *  so one failure that both see asks once and reloads once. */
 let pendingReload: Promise<ReloadOutcome> | null = null;
 
+async function askThenReload(): Promise<ReloadOutcome> {
+  const answered = leaving !== null || await originAnswers();
+  // A reload now would take the visitor back from where they are going.
+  if (leaving !== null) {
+    await leaving;
+    return "unserved";
+  }
+  if (!answered) return "unserved";
+  if (!claimStaleChunkReload()) return "refused";
+  stalePage.reload();
+  return "reloading";
+}
+
 /** Reload for a stale chunk if the server answers and the tab's reload is
- *  still free; "unserved" when the server does not answer. */
+ *  still free; "unserved" when the server does not answer, or when the visitor
+ *  had set out for another page and is still here. */
 function reloadIfServed(): Promise<ReloadOutcome> {
   if (pendingReload !== null) return pendingReload;
-  const attempt = originAnswers().then((answered): ReloadOutcome => {
-    if (!answered) return "unserved";
-    if (!claimStaleChunkReload()) return "refused";
-    stalePage.reload();
-    return "reloading";
-  });
+  const attempt = askThenReload();
   pendingReload = attempt;
   const settle = (): void => { if (pendingReload === attempt) pendingReload = null; };
   void attempt.then(settle, settle);
@@ -174,6 +204,8 @@ export function installStaleChunkReload(target: Window = window): void {
     if (!browserSaysOnline() || !staleChunkReloadFree(Date.now())) return;
     void reloadIfServed();
   });
+  // The other browsers go on loading until the next page is there, and need no listener.
+  if (/Firefox\//u.test(navigator.userAgent)) target.addEventListener("beforeunload", noteLeaving);
 }
 
 function asError(value: unknown): Error {

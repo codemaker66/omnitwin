@@ -139,6 +139,33 @@ test.describe("Navigation", () => {
     await expect(page.locator("body")).toBeVisible();
   });
 
+  test("a page whose first file will not load opens again by itself, and says so when it still will not", async ({ page }) => {
+    const opened = page.locator("h1.lg-title");
+    let asked = 0;
+    let lineDown = false;
+    await page.route(/\/src\/main\.tsx/, async (route) => {
+      asked += 1;
+      if (asked === 1 || lineDown) await route.abort("connectionreset");
+      else await route.continue();
+    });
+
+    // The first script breaks off once: nobody has to press anything (T-1066).
+    await page.goto("/privacy", { waitUntil: "commit" });
+    await expect(opened).toBeVisible();
+    expect(asked).toBe(2);
+
+    // Within the minute the tab has no reload left. The opening screen makes way for words and a way on.
+    lineDown = true;
+    await page.reload({ waitUntil: "commit" });
+    await expect(page.getByRole("heading", { name: "Couldn't reach the server" })).toBeVisible();
+    await expect(page.getByText("Opening Venviewer")).toHaveCount(0);
+    expect(asked).toBe(3);
+
+    lineDown = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(opened).toBeVisible();
+  });
+
   test("page has correct title", async ({ page }) => {
     await page.goto("/");
     // Wait for page to fully load
