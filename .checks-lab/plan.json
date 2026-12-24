@@ -1,0 +1,100 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/plan-new-postgres.test.ts src/services/plan-switches.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "platform-gate-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "plan-switches-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-switches-postgres 1 0 src/__tests__/plan-switches-postgres.test.ts"
+    },
+    {
+     "name": "the-switches-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-switches-under-load 5 3 src/__tests__/plan-switches-postgres.test.ts"
+    },
+    {
+     "name": "plan-new-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-new-postgres 1 0 src/__tests__/plan-new-postgres.test.ts"
+    },
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=1800 bash scripts/check.sh"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "the-command-does-not-look",
+     "run": "bash .checks-lab/fault.sh the-command-does-not-look fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unknown-trigger-is-not-said",
+     "run": "bash .checks-lab/fault.sh an-unknown-trigger-is-not-said fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-trigger-that-is-gone-is-not-said",
+     "run": "bash .checks-lab/fault.sh a-trigger-that-is-gone-is-not-said fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-trigger-switched-off-is-not-said",
+     "run": "bash .checks-lab/fault.sh a-trigger-switched-off-is-not-said fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "closing-is-refused-too",
+     "run": "bash .checks-lab/fault.sh closing-is-refused-too fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-old-preview-was-left",
+     "run": "bash .checks-lab/fault.sh an-old-preview-was-left fresh src/__tests__/plan-new-postgres.test.ts"
+    },
+    {
+     "name": "an-old-preview-was-left-and-the-reach-is-short",
+     "run": "bash .checks-lab/fault.sh an-old-preview-was-left-and-the-reach-is-short fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-clean-database",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "platform-gate-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    }
+   ]
+  }
+ }
+}

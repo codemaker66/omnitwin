@@ -1,0 +1,91 @@
+{
+ "the-id-is-not-asked-about": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "if (standing !== undefined || !mayMakeUnderThisId(making)) return",
+  "to": "if (standing !== undefined) return"
+ },
+ "an-account-may-have-a-secret-s-id": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  return caller.user !== null && !isIdOfASecret(request.id);",
+  "to": "  return caller.user !== null;"
+ },
+ "any-secret-s-id-will-do": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "&& planIdOfSecret(caller.claimSecret) === request.id) return true;",
+  "to": "&& isIdOfASecret(request.id)) return true;"
+ },
+ "a-random-id-will-do-for-nobody": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  return caller.user !== null && !isIdOfASecret(request.id);",
+  "to": "  return !isIdOfASecret(request.id);"
+ },
+ "a-sign-in-since-loses-the-id": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "  if (couldBeClaimSecret(caller.claimSecret) && planIdOfSecret(",
+  "to": "  if (caller.user === null && couldBeClaimSecret(caller.claimSecret) && planIdOfSecret("
+ },
+ "an-account-s-own-secret-turns-its-plan-into-a-preview": {
+  "file": "packages/api/src/services/plan-document-make.ts",
+  "from": "const secretHash = caller.user === null && couldBeClaimSecret(",
+  "to": "const secretHash = couldBeClaimSecret("
+ },
+ "the-command-does-not-look": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "    if (stops.length > 0) throw",
+  "to": "    if (stops.length > 99) throw"
+ },
+ "an-unknown-trigger-is-not-said": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "if (!names.includes(name)) stops.push(",
+  "to": "if (name === \"\") stops.push("
+ },
+ "a-trigger-that-is-gone-is-not-said": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "      if (one === undefined) stops.push(`${table} has lost its trigger ${name}`);\n      else if (!one.runs)",
+  "to": "      if (one !== undefined && !one.runs)"
+ },
+ "a-trigger-switched-off-is-not-said": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "t.tgenabled IN ('O', 'A') AS runs",
+  "to": "true AS runs"
+ },
+ "closing-is-refused-too": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "  if (args.change.saveRoute === \"open\") {",
+  "to": "  if (args.change.saveRoute !== undefined) {"
+ },
+ "the-id-is-the-start-of-the-stored-hash": {
+  "file": "packages/types/src/plan-new-id.ts",
+  "from": "sha256Hex(`${PLAN_NEW_ID_DOMAIN_PREFIX}${claimSecret}`)",
+  "to": "sha256Hex(claimSecret)"
+ },
+ "the-variant-is-left-as-it-fell": {
+  "file": "packages/types/src/plan-new-id.ts",
+  "from": "-${variant}${hash.slice(17, 20)}-",
+  "to": "-${hash.slice(16, 20)}-"
+ },
+ "every-id-is-a-secret-s": {
+  "file": "packages/types/src/plan-new-id.ts",
+  "from": "  return SECRETS_ID.test(id);",
+  "to": "  return id.length === 36;"
+ },
+ "an-old-preview-was-left": {
+  "file": "packages/api/src/__tests__/plan-new-postgres.test.ts",
+  "from": "    bench = await savingBench(target, \"plan_new\");\n",
+  "to": "    bench = await savingBench(target, \"plan_new\");\n    const left = await bench.pool.query(\"UPDATE configurations SET updated_at = '2019-01-01T00:00:00Z' WHERE is_public_preview\");\n    if ((left.rowCount ?? 0) < 1) throw new Error(\"no preview to leave\");\n"
+ },
+ "an-old-preview-was-left-and-the-reach-is-short": {
+  "edits": [
+   {
+    "file": "packages/api/src/__tests__/plan-new-postgres.test.ts",
+    "from": "    bench = await savingBench(target, \"plan_new\");\n",
+    "to": "    bench = await savingBench(target, \"plan_new\");\n    const left = await bench.pool.query(\"UPDATE configurations SET updated_at = '2019-01-01T00:00:00Z' WHERE is_public_preview\");\n    if ((left.rowCount ?? 0) < 1) throw new Error(\"no preview to leave\");\n"
+   },
+   {
+    "file": "packages/api/src/__tests__/plan-new-postgres.test.ts",
+    "from": "make_interval(hours => $1) WHERE",
+    "to": "make_interval(hours => $1::int / 1000) WHERE"
+   }
+  ]
+ }
+}
