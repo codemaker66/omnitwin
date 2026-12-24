@@ -31,7 +31,8 @@
 - **The search says of each layout whether the planner opens it for whoever searched** (`opens`), by the rule of the planner's
   own two reads: the floor opens every layout of its venue, an owner their own, and anybody a guest's plan that nobody has
   claimed. One that would be refused stands on the Clients desk without a link and says "a manager or hallkeeper can open it";
-  in Find it leads there. An older server says nothing of it, and the link is offered as before.
+  in Find it leads there, and a phone gives the line that says so two lines instead of cutting it. An older server says
+  nothing of it, and the link is offered as before.
 - **"Venviewer" on the access card leads to the public front page.**
 
 ## Proof
@@ -39,6 +40,7 @@
 - `floor-changes-postgres.test.ts`: each role of the floor settles a change on a real database, and four others are refused.
 - `client-search-postgres.test.ts`: what the search says of four kinds of layout, for sales and for the floor, is compared
   with what the planner's two reads then answer.
+- `find-anything.spec.ts`, the phone case: at 390 and 320 pixels the line that says who can open a layout stands whole.
 - `LeavingTheDevice.test.tsx`: a refused and a silent sign-out from each way out, and a second press that works.
 
 ## Open
@@ -47,3 +49,5 @@
   visitor may use it. That is a question of the planner's own address.
 - "Open their layout" on an enquiry is offered to sales whoever owns the layout.
 - A sign-out that does not finish has already switched this device's alerts off.
+- Words typed at a desk and not saved are let go when somebody agrees to leave them. If the sign-out then does not finish,
+  they are gone although that person is still signed in.
