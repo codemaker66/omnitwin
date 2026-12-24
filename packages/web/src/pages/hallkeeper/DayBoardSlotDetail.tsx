@@ -11,6 +11,7 @@ import {
   type ObservationKind,
 } from "@omnitwin/types";
 import { getSheetSummary } from "../../api/hallkeeper-summary.js";
+import { correctedNowMs } from "../../lib/clock-offset.js";
 import { formatWallTime } from "../diary/lib/board-time.js";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
@@ -370,6 +371,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   // A change waiting to be read takes the panel's one cream button.
   const changeFirst = onAcknowledge !== null && (changes?.changes.length ?? 0) > 0;
   const waitingHere = observations?.pendingByBooking.get(slot.bookingId) ?? 0;
+  // When what others recorded was read, once it could not be read again.
+  const asReadAtMs = observations?.asReadAtMs ?? null;
   // The latest fact stands as this device's own until the server lists it.
   const latestWaiting = slot.observed !== null && observations !== null
     && observations.observations.some((fact) => fact.bookingId === slot.bookingId && isQueuedObservation(fact) && Date.parse(fact.observedAt) === slot.observed?.atMs);
@@ -459,6 +462,11 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
       <section ref={seenRef} className="dayboard-seen dayboard-detail-section" aria-label="What the room is doing" tabIndex={-1}>
         <h3 className="dayboard-detail-heading">What the room is doing</h3>
         <p className="dayboard-seen-latest">{latest}</p>
+        {asReadAtMs !== null && (
+          <p className="dayboard-changes-unread">
+            What other people recorded here is as read at {formatWallTime(correctedNowMs(asReadAtMs), timeZone)}; it could not be read since.
+          </p>
+        )}
         {observations !== null && nextKinds.length > 0 && (
           <div ref={actionsRef} className="dayboard-seen-actions" role="group" aria-label="Record what the room is doing">
             {nextKinds.map((kind, index) => (
