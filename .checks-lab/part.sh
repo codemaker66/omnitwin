@@ -1,6 +1,6 @@
 set -uo pipefail
 . .checks-lab/lanes.sh
-timed() { local name="$1" s=$SECONDS code; shift; "$@" > "$OUT/$name.log" 2>&1; code=$?; say "$name: $((SECONDS - s)) s, exit $code"; return 0; }
+timed() { local name="${1//\//-}" s=$SECONDS code; shift; "$@" > "$OUT/$name.log" 2>&1; code=$?; say "$name: $((SECONDS - s)) s, exit $code"; return 0; }
 totals() { sed -E 's/\x1b\[[0-9;]*m//g' "$1" | grep -E '^ +(Test Files|Tests|Duration) ' | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"; }
 api() { # first shard, last shard, of
   local s=$SECONDS i k count=$(($2 - $1 + 1))
@@ -48,21 +48,45 @@ web() {
   timed web-five-workers $V --maxWorkers=5; totals "$OUT/web-five-workers.log"
   cd ../..
 }
-browser() {
+browser_setup() {
   export CI=true E2E_CAPTURE_CACHE_DIR=/tmp/captures
   pnpm --filter @omnitwin/web e2e:stage-captures > "$OUT/stage.log" 2>&1
-  pnpm --filter @omnitwin/web exec playwright install --with-deps chromium > "$OUT/install.log" 2>&1
-  cd packages/web; local PW="xvfb-run --auto-servernum pnpm exec playwright test --update-snapshots=none --retries=0"
-  cases() { node -e 'const r=JSON.parse(require("fs").readFileSync("playwright-report/results.json"));const o={};const w=(s,f)=>{for(const x of s.specs??[])for(const t of x.tests){const k=x.file??f;(o[k]??=[]).push(t.results.reduce((a,y)=>a+y.duration,0)/1000+(t.status==="expected"?"":"!"))}for(const c of s.suites??[])w(c,c.file??f)};for(const s of r.suites)w(s,s.file);for(const [f,l] of Object.entries(o))console.log("LAB    "+f+": "+l.join(" "))' | tee -a "$OUT/lab.txt"; cp playwright-report/results.json "$OUT/$1.json" 2>/dev/null; }
-  E2E_WARM_UP=1 timed browser-dev-server $PW editor-interactions.spec.ts plan-event-kind.spec.ts navigation.spec.ts; cases browser-dev-server
-  NODE_ENV=development VITE_CLERK_PUBLISHABLE_KEY= timed build-development node node_modules/vite/bin/vite.js build --mode development --minify false; du -sh dist | sed 's/^/LAB    /'
-  E2E_WEB_SERVER=preview timed browser-built $PW editor-interactions.spec.ts plan-event-kind.spec.ts navigation.spec.ts; cases browser-built
-  local DOM="hallkeeper.spec.ts accessibility-route-audit.spec.ts proposals-desk.spec.ts button-action-audit.spec.ts dashboard-state-visual-performance.spec.ts keyboard-focus-performance.spec.ts"
-  E2E_WARM_UP=1 timed pages-one-worker $PW $DOM; cases pages-one-worker
-  E2E_WARM_UP=1 timed pages-four-workers $PW --workers=4 $DOM; cases pages-four-workers
+  timed playwright-install pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+  cd packages/web; PW="xvfb-run --auto-servernum pnpm exec playwright test --update-snapshots=none --retries=0"
+  export VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck
+}
+cases() { node -e 'const r=JSON.parse(require("fs").readFileSync("playwright-report/results.json"));const o={};const w=(s,f)=>{for(const x of s.specs??[])for(const t of x.tests){const k=x.file??f;(o[k]??=[]).push((t.results.reduce((a,y)=>a+y.duration,0)/1000).toFixed(1)+(t.status==="expected"?"":"!"))}for(const c of s.suites??[])w(c,c.file??f)};for(const s of r.suites)w(s,s.file);for(const [f,l] of Object.entries(o))console.log("LAB    "+f+": "+l.join(" "))' | tee -a "$OUT/lab.txt"; cp playwright-report/results.json "$OUT/$1.json" 2>/dev/null; }
+build_for_cases() { NODE_ENV=development timed build-development node node_modules/vite/bin/vite.js build --mode development --minify false; }
+PLANNER="editor-interactions.spec.ts plan-event-kind.spec.ts navigation.spec.ts"
+PAGES="hallkeeper.spec.ts accessibility-route-audit.spec.ts proposals-desk.spec.ts keyboard-focus-performance.spec.ts"
+browser_built() {
+  browser_setup; build_for_cases; export E2E_WEB_SERVER=preview
+  timed planner-built $PW $PLANNER; cases planner-built
+  timed pages-built-one $PW $PAGES; cases pages-built-one
+  timed pages-built-three $PW --workers=3 $PAGES; cases pages-built-three
   cd ../..
 }
+browser_two() {
+  browser_setup
+  E2E_WARM_UP=1 timed planner-dev-one $PW editor-interactions.spec.ts; cases planner-dev-one
+  E2E_WARM_UP=1 timed planner-dev-two $PW --workers=2 editor-interactions.spec.ts; cases planner-dev-two
+  build_for_cases; export E2E_WEB_SERVER=preview
+  timed planner-built-one $PW editor-interactions.spec.ts; cases planner-built-one
+  timed planner-built-two $PW --workers=2 editor-interactions.spec.ts; cases planner-built-two
+  cd ../..
+}
+whole_app() { # the verify skill's own scripts, as somebody would use them
+  pnpm --filter @omnitwin/web exec playwright install --with-deps chromium > "$OUT/install.log" 2>&1
+  mkdir -p .claude/skills/verify; cp .checks-lab/whole-app.sh .checks-lab/look.mjs .claude/skills/verify/
+  timed whole-app-run bash .claude/skills/verify/whole-app.sh; tail -n 25 "$OUT/whole-app-run.log" | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"
+  say "left behind: containers $(docker ps -aq | wc -l), listeners $(ss -ltnH '( sport = :3183 or sport = :3184 or sport = :5183 or sport = :55477 )' | wc -l)"
+  bash .claude/skills/verify/whole-app.sh --hold > "$OUT/hold.log" 2>&1 & local hold=$!
+  for _ in $(seq 1 150); do grep -q 'Stop it with Ctrl-C' "$OUT/hold.log" && break; sleep 1; done; say "held after ${_} s"
+  for one in "manager /dashboard" "hallkeeper /hallkeeper/today" "guest /" "manager /diary"; do timed "look-${one//[ \/]/-}" node .claude/skills/verify/look.mjs $one || true; sed 's/^/LAB    /' "$OUT/look-${one//[ \/]/-}.log" 2>/dev/null | cut -c1-240 | tee -a "$OUT/lab.txt"; done
+  cp -r packages/web/test-results/look "$OUT/pictures" 2>/dev/null; kill -TERM "$hold"; wait "$hold"; say "stopped with $?"
+  say "left behind: containers $(docker ps -aq | wc -l), listeners $(ss -ltnH '( sport = :3183 or sport = :3184 or sport = :5183 or sport = :55477 )' | wc -l)"
+}
 case "$1" in
-  api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser) browser ;; *) echo "no such part: $1"; exit 2 ;;
+  api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser-built) browser_built ;; browser-two) browser_two ;; whole-app) whole_app ;; *) echo "no such part: $1"; exit 2 ;;
 esac
 echo; grep '^LAB' "$OUT/lab.txt" | tee -a "$GITHUB_STEP_SUMMARY" >/dev/null; rm -f "$OUT"/env-*.sh
