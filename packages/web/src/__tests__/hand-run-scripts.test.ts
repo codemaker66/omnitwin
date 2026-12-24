@@ -30,6 +30,7 @@ describe("the scripts that are run by hand", () => {
   it.each([
     ["the drag check's verdict", "phone-drag-verdict.test.mjs"],
     ["the names of a room's pictures", "room-capture-name.test.mjs"],
+    ["the fonts are replaced only when every new one is there", "self-host-google-fonts.test.mjs"],
   ])("%s (%s)", (_name, file) => {
     const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", join(SCRIPTS, file)], {
       encoding: "utf8",
