@@ -17,6 +17,7 @@ import {
   weddingRateLine,
   weddingScopeNote,
   type EnquiryEventKey,
+  type EnquiryRoom,
 } from "../enquiry-fit.js";
 
 // ---------------------------------------------------------------------------
@@ -134,10 +135,11 @@ describe("composeEnquiry", () => {
   // seated for dinner, so 120 at a wedding is beyond it.
   const LINES_WITHOUT_A_ROOM = "The Grand Hall looks the right scale for our numbers.";
   const PLAN = "We've been looking at a plan of the Saloon.";
+  const ASKED = "We'd like to ask about the Saloon.";
   const BEYOND = " We know we're beyond its published capacity and would value your advice.";
   const letterOf = (...lines: readonly string[]): string =>
     ["Hello,", "", ...lines, "", "Could you tell us about availability and next steps?", "", "Thank you,"].join("\n");
-  type Given = readonly [EnquiryEventKey | null, number | null, string, "plan" | null];
+  type Given = readonly [EnquiryEventKey | null, number | null, string, EnquiryRoom["from"] | null];
   const TABLE: readonly (readonly [...Given, string, readonly string[]])[] = [
     [null, null, "", null, "Enquiry",
       ["We're considering Trades Hall for an event — guest numbers and date still open."]],
@@ -171,6 +173,22 @@ describe("composeEnquiry", () => {
       ["We're considering Trades Hall for a wedding — 120 guests, date still open.", PLAN + BEYOND]],
     ["wedding", 120, "2027-03-14", "plan", "Enquiry — Wedding for 120, 14 March 2027",
       ["We're considering Trades Hall for a wedding — 120 guests, on 14 March 2027.", PLAN + BEYOND]],
+    [null, null, "", "asked", "Enquiry",
+      ["We're considering Trades Hall for an event — guest numbers and date still open.", ASKED]],
+    [null, null, "2027-03-14", "asked", "Enquiry — 14 March 2027",
+      ["We're considering Trades Hall for an event — on 14 March 2027, guest numbers still open.", ASKED]],
+    [null, 120, "", "asked", "Enquiry — 120 guests",
+      ["We're considering Trades Hall for an event — 120 guests, date still open.", ASKED]],
+    [null, 120, "2027-03-14", "asked", "Enquiry — 120 guests, 14 March 2027",
+      ["We're considering Trades Hall for an event — 120 guests, on 14 March 2027.", ASKED]],
+    ["wedding", null, "", "asked", "Enquiry — Wedding",
+      ["We're considering Trades Hall for a wedding — guest numbers and date still open.", ASKED]],
+    ["wedding", null, "2027-03-14", "asked", "Enquiry — Wedding, 14 March 2027",
+      ["We're considering Trades Hall for a wedding — on 14 March 2027, guest numbers still open.", ASKED]],
+    ["wedding", 120, "", "asked", "Enquiry — Wedding for 120",
+      ["We're considering Trades Hall for a wedding — 120 guests, date still open.", ASKED + BEYOND]],
+    ["wedding", 120, "2027-03-14", "asked", "Enquiry — Wedding for 120, 14 March 2027",
+      ["We're considering Trades Hall for a wedding — 120 guests, on 14 March 2027.", ASKED + BEYOND]],
     // The other occasions, each with the article it reads with.
     ["dinner", null, "", null, "Enquiry — Dinner",
       ["We're considering Trades Hall for a dinner — guest numbers and date still open."]],
@@ -185,7 +203,7 @@ describe("composeEnquiry", () => {
       ["We're considering Trades Hall for a drinks reception — 300 guests, date still open.", "We know we're beyond a single room's published capacity and would value your advice."]],
   ];
   it.each(TABLE)("says what is known and names what is open: %s, %s, %s, room %s", (eventKey, guests, dateISO, room, subject, lines) => {
-    expect(composeEnquiry({ eventKey, guests, dateISO, planRoom: room === null ? null : "saloon" }))
+    expect(composeEnquiry({ eventKey, guests, dateISO, room: room === null ? null : { slug: "saloon", from: room } }))
       .toEqual({ subject, body: letterOf(...lines) });
   });
 
@@ -203,16 +221,17 @@ describe("composeEnquiry", () => {
     ["north-gallery", "the North Gallery"],
     ["south-gallery", "the South Gallery"],
   ] as const)("names %s, the room of a plan they were sent, in place of a suggestion, and says when they are beyond it", (planRoom, named) => {
-    const beyond = composeEnquiry({ eventKey: "wedding", guests: 400, dateISO: "", planRoom });
+    const room = { slug: planRoom, from: "plan" } as const;
+    const beyond = composeEnquiry({ eventKey: "wedding", guests: 400, dateISO: "", room });
     expect(beyond.body).toContain(`We've been looking at a plan of ${named}. We know we're beyond its published capacity and would value your advice.\n`);
     expect(beyond.body).not.toMatch(/looks the right scale|beyond a single room/u);
-    const within = composeEnquiry({ eventKey: "wedding", guests: 40, dateISO: "", planRoom });
+    const within = composeEnquiry({ eventKey: "wedding", guests: 40, dateISO: "", room });
     expect(within.body).toContain(`We've been looking at a plan of ${named}.\n`);
     expect(within.body).not.toMatch(/beyond|looks the right scale/u);
   });
 
   it("names no room from a plan when none is given, as before", () => {
-    expect(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "", planRoom: null }).body).toBe(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" }).body);
+    expect(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "", room: null }).body).toBe(composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" }).body);
   });
 });
 

@@ -2130,6 +2130,20 @@ test.describe("SS++ representative button behavior", () => {
     await conference.click();
     await expect(conference).toHaveAttribute("aria-pressed", "false");
     await expect(subject).toHaveText("Enquiry — 40 guests");
+
+    // The same form on /fresh takes the room whose window it was asked from,
+    // and the keyboard with it.
+    await page.goto("/fresh");
+    const saloon = page.locator("article").filter({ has: page.getByRole("heading", { level: 3, name: "The Saloon" }) });
+    await saloon.getByRole("button", { name: "Open the room" }).press("Enter");
+    const dossier = page.getByRole("dialog", { name: "The Saloon" });
+    await dossier.getByRole("link", { name: "Ask about this room" }).press("Enter");
+    await expect(dossier).toBeHidden();
+    const room = composer.getByRole("button", { name: "The Saloon" });
+    await expect(room).toHaveAttribute("aria-pressed", "true");
+    await expect(room).toBeFocused();
+    await expect(room).toBeInViewport();
+    await expect(composer.locator(".fr-enq-body")).toContainText("We'd like to ask about the Saloon.");
   });
 
   test("proposal controls approve, reveal change request, and post token comments", async ({ page }) => {

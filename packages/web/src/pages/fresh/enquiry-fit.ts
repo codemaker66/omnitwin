@@ -106,9 +106,16 @@ function roomInSentence(name: string): string {
   return name.replace(/^The /u, "the ");
 }
 
-/** The room of the plan they were sent, as the report measures it. */
-function planRoomFit(report: FitReport, planRoom: PublishedRoomSlug | null): RoomFit | undefined {
-  return planRoom === null ? undefined : report.rooms.find((room) => room.slug === planRoom);
+/** The room a visitor came from: of a plan they were sent, or one whose own
+ *  window they asked from. The answer treats both alike; the letter says which. */
+export interface EnquiryRoom {
+  readonly slug: PublishedRoomSlug;
+  readonly from: "plan" | "asked";
+}
+
+/** The room they came from, as the report measures it. */
+function ownRoomFit(report: FitReport, ownRoom: PublishedRoomSlug | null): RoomFit | undefined {
+  return ownRoom === null ? undefined : report.rooms.find((room) => room.slug === ownRoom);
 }
 
 /** What a room is published for, before the visitor has given a number: it
@@ -119,12 +126,12 @@ export function publishedForSentence(eventKey: EnquiryEventKey, room: PublishedR
 }
 
 /** One sentence answering the visitor's numbers, from published figures. When
- *  they came from a plan of one room it answers for that room, the one their
- *  letter names and their enquiry is filed under, never for another. */
-export function fitSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null): string {
+ *  they came from one room it answers for that room, the one their letter
+ *  names and their enquiry is filed under, never for another. */
+export function fitSentence(report: FitReport, ownRoom: PublishedRoomSlug | null = null): string {
   const { eventType, guests, suggestion, largest } = report;
   const who = `${String(guests)} ${eventType.formatPhrase}`;
-  const shown = planRoomFit(report, planRoom);
+  const shown = ownRoomFit(report, ownRoom);
   if (shown !== undefined) {
     const name = roomInSentence(shown.name);
     if (shown.capacity === guests) return `For ${who}, ${name} holds exactly your number — published capacity ${String(shown.capacity)}.`;
@@ -149,10 +156,10 @@ function roomList(rooms: readonly RoomFit[]): string {
 }
 
 /** The quieter second line: what else would hold them. Empty when nothing.
- *  From a plan of one room it names the other rooms that would, snuggest
- *  first; when none would and the plan's room does not, it says so. */
-export function alsoFitsSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null): string {
-  const shown = planRoomFit(report, planRoom);
+ *  When they came from one room it names the other rooms that would, snuggest
+ *  first; when none would and their own room does not, it says so. */
+export function alsoFitsSentence(report: FitReport, ownRoom: PublishedRoomSlug | null = null): string {
+  const shown = ownRoomFit(report, ownRoom);
   if (shown === undefined) {
     return report.alsoFits.length === 0 ? "" : `${roomList(report.alsoFits)} would also hold you.`;
   }
@@ -194,8 +201,8 @@ export interface EnquiryDraft {
   readonly guests: number | null;
   /** ISO date (yyyy-mm-dd) from the date input, or empty when undecided. */
   readonly dateISO: string;
-  /** The room of the plan they were sent, when they came from one. */
-  readonly planRoom?: PublishedRoomSlug | null;
+  /** The room they came from, when they came from one and keep it. */
+  readonly room?: EnquiryRoom | null;
 }
 
 export function prettyEnquiryDate(dateISO: string): string | null {
@@ -225,17 +232,20 @@ function numbersAndDate(guests: number | null, when: string | null): string {
 }
 
 /** The letter's line about a room, or null when it has none to say. A letter
- *  about a room they have been shown names that room and no other, and says so
- *  when their numbers are beyond it: true for whoever drew the plan as much as
- *  for whoever was sent it. Without such a room the numbers suggest one, and
- *  only an occasion and a count together are numbers to measure
- *  (`report` is null until both are given). */
-function roomLine(report: FitReport | null, planRoom: PublishedRoomSlug | null): string | null {
-  if (planRoom !== null) {
-    const beyond = report !== null && planRoomFit(report, planRoom)?.fits === false;
-    return `We've been looking at a plan of ${roomInSentence(ENQUIRY_ROOM_NAMES[planRoom])}.${
-      beyond ? " We know we're beyond its published capacity and would value your advice." : ""
-    }`;
+ *  about the room they came from names that room and no other, and says so when
+ *  their numbers are beyond it. That they have been looking at a plan is true
+ *  for whoever drew it as much as for whoever was sent it; somebody who asked
+ *  from the room's own window has seen no plan, and asks about the room.
+ *  Without such a room the numbers suggest one, and only an occasion and a
+ *  count together are numbers to measure (`report` is null until both are
+ *  given). */
+function roomLine(report: FitReport | null, room: EnquiryRoom | null): string | null {
+  if (room !== null) {
+    const name = roomInSentence(ENQUIRY_ROOM_NAMES[room.slug]);
+    const named = room.from === "plan" ? `We've been looking at a plan of ${name}.` : `We'd like to ask about ${name}.`;
+    return report !== null && ownRoomFit(report, room.slug)?.fits === false
+      ? `${named} We know we're beyond its published capacity and would value your advice.`
+      : named;
   }
   if (report === null) return null;
   return report.suggestion === null
@@ -259,9 +269,9 @@ export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
     : guests === null ? occasion : `${occasion} for ${String(guests)}`;
   const known = [about, when].filter((part) => part !== null).join(", ");
   const subject = known === "" ? "Enquiry" : `Enquiry — ${known}`;
-  const room = roomLine(
+  const aboutRoom = roomLine(
     eventKey === null || guests === null ? null : fitReport(eventKey, guests),
-    draft.planRoom ?? null,
+    draft.room ?? null,
   );
   const body = [
     "Hello,",
@@ -269,7 +279,7 @@ export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
     `We're considering Trades Hall for ${
       occasion === null ? "an event" : `a ${occasion.toLowerCase()}`
     } — ${numbersAndDate(guests, when)}.`,
-    ...(room === null ? [] : [room]),
+    ...(aboutRoom === null ? [] : [aboutRoom]),
     "",
     "Could you tell us about availability and next steps?",
     "",
@@ -290,12 +300,17 @@ export function allEnquiryFitCopy(): readonly string[] {
       samples.push(composed.subject, composed.body);
     }
   }
-  // Each occasion and none, with and without a number, a date and a room.
+  // Each occasion and none, with and without a number, a date and a room, and
+  // the room come to in either way.
+  const ownRooms: readonly (EnquiryRoom | null)[] = [
+    ...ROOM_ORDER.flatMap((slug) => [{ slug, from: "plan" }, { slug, from: "asked" }] as const),
+    null,
+  ];
   for (const eventKey of [...ENQUIRY_EVENT_TYPES.map((type) => type.key), null]) {
     for (const guests of [120, null]) {
       for (const dateISO of ["2027-03-14", ""]) {
-        for (const planRoom of [...ROOM_ORDER, null]) {
-          const composed = composeEnquiry({ eventKey, guests, dateISO, planRoom });
+        for (const room of ownRooms) {
+          const composed = composeEnquiry({ eventKey, guests, dateISO, room });
           samples.push(composed.subject, composed.body);
         }
       }
@@ -304,17 +319,17 @@ export function allEnquiryFitCopy(): readonly string[] {
   const rateLines = [2026, 2027, 2028]
     .map((year) => weddingRateLine(year))
     .filter((line): line is string => line !== null);
-  for (const planRoom of ROOM_ORDER) {
+  for (const slug of ROOM_ORDER) {
     for (const type of ENQUIRY_EVENT_TYPES) {
       for (const guests of [40, 60, 61, 150, 250, 400]) {
         const report = fitReport(type.key, guests);
-        samples.push(fitSentence(report, planRoom), alsoFitsSentence(report, planRoom));
-        samples.push(composeEnquiry({ eventKey: type.key, guests, dateISO: "", planRoom }).body);
+        samples.push(fitSentence(report, slug), alsoFitsSentence(report, slug));
+        samples.push(composeEnquiry({ eventKey: type.key, guests, dateISO: "", room: { slug, from: "plan" } }).body);
       }
     }
   }
-  for (const planRoom of ROOM_ORDER) {
-    for (const type of ENQUIRY_EVENT_TYPES) samples.push(publishedForSentence(type.key, planRoom));
+  for (const slug of ROOM_ORDER) {
+    for (const type of ENQUIRY_EVENT_TYPES) samples.push(publishedForSentence(type.key, slug));
   }
   const scopeNote = weddingScopeNote(200);
   return [

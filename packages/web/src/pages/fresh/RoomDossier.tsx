@@ -30,6 +30,8 @@ import {
 interface RoomDossierProps {
   readonly room: FreshRoom | null;
   readonly onClose: () => void;
+  /** "Ask about this room", pressed: the page takes the room to the form. */
+  readonly onAsk: (slug: FreshRoom["slug"]) => void;
 }
 
 /** The room's figures, a line for each stated extent: one for a room given as
@@ -51,7 +53,7 @@ function dimsLines(dims: RoomDimensions): readonly string[] {
   return lines.map((line, index) => (index === lines.length - 1 ? `${line}. ${remark}` : line));
 }
 
-export function RoomDossier({ room, onClose }: RoomDossierProps): ReactElement {
+export function RoomDossier({ room, onClose, onAsk }: RoomDossierProps): ReactElement {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [format, setFormat] = useState<keyof RoomCapacity>("dinner");
 
@@ -171,7 +173,17 @@ export function RoomDossier({ room, onClose }: RoomDossierProps): ReactElement {
           <p className="fr-dossier-prov">{VENUE_TRUTH_PROVENANCE.capacities}</p>
 
           <div className="fr-dossier-actions">
-            <a className="fr-cta" href="#enquire" onClick={onClose}>
+            <a
+              className="fr-cta"
+              href="#enquire"
+              onClick={(event) => {
+                // A press that asks for a new tab or window is the browser's.
+                if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                // The link's own jump knows the form and not the room.
+                event.preventDefault();
+                onAsk(room.slug);
+              }}
+            >
               {FRESH_DOSSIER_CTA}
             </a>
             {room.twinLook !== undefined && (

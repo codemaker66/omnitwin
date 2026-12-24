@@ -383,6 +383,60 @@ describe("FreshEnquiry — nothing is chosen for the visitor", () => {
   });
 });
 
+// The room somebody came from stands in the form, as the occasion does: they
+// see that it is part of the enquiry, and can take it off and put it back.
+describe("FreshEnquiry — the room they came from", () => {
+  it("draws no room where none is known", () => {
+    render(<FreshEnquiry />);
+    expect(screen.queryByRole("group", { name: "The room" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "The Saloon" })).toBeNull();
+  });
+
+  it("draws the room of the plan they were sent first in the form, pressed, by its published name", () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    render(<FreshEnquiry />);
+    const room = screen.getByRole("group", { name: "The room" });
+    expect(document.querySelector(".fr-enq-controls")?.firstElementChild).toBe(room);
+    expect(room.className).toBe("fr-enq-types");
+    expect([...room.querySelectorAll(".fr-enq-pills button")].map((pill) => [pill.textContent, pill.getAttribute("aria-pressed")]))
+      .toEqual([["The Saloon", "true"]]);
+    choose("Dinner");
+    expect(answer()).toEqual(["The Saloon is published for 60 seated for dinner."]);
+    expect(letter()).toContain("We've been looking at a plan of the Saloon.\n");
+  });
+
+  it("names the room nowhere while it is taken off, and names it again when it is put back", () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("40");
+    const pill = screen.getByRole("button", { name: "The Saloon" });
+    const [withRoom, answerWithRoom] = [letter(), answer()];
+    fireEvent.click(pill);
+    expect(pill.getAttribute("aria-pressed")).toBe("false");
+    expect(letter()).not.toContain("Saloon");
+    expect(letter()).toContain("The North Gallery looks the right scale for our numbers.");
+    expect(answer()[0]).toBe("For 40 seated for the wedding breakfast, The North Gallery holds exactly your number — published capacity 40.");
+    fireEvent.click(pill);
+    expect(pill.getAttribute("aria-pressed")).toBe("true");
+    expect([letter(), answer()]).toEqual([withRoom, answerWithRoom]);
+  });
+
+  it.each([
+    ["taken off", 1, undefined],
+    ["taken off and put back", 2, "saloon"],
+  ] as const)("posts the room only while it is kept: %s", async (_case, presses, roomSlug) => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-pill" });
+    render(<FreshEnquiry />);
+    for (let press = 0; press < presses; press += 1) fireEvent.click(screen.getByRole("button", { name: "The Saloon" }));
+    send();
+    const sent = await posted();
+    expect(sent.roomSlug).toBe(roomSlug);
+    expect(String(sent.message).includes("Saloon")).toBe(roomSlug !== undefined);
+  });
+});
+
 // What a guest is told when Send does not go, or goes and its answer cannot be
 // read. Each answer is the one the API's enquiry route, or a proxy in front of
 // it, sends, taken by the real client and the real enquiry call; only the

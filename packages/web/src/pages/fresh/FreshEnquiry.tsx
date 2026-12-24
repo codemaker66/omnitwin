@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -45,6 +46,7 @@ import {
   FRESH_ENQUIRY_PRIVACY_LINK,
   FRESH_ENQUIRY_PRIVACY_NOTE,
   FRESH_ENQUIRY_REFUSED,
+  FRESH_ENQUIRY_ROOM_LABEL,
   FRESH_ENQUIRY_SENDING,
   FRESH_ENQUIRY_SENT_LINE,
   FRESH_ENQUIRY_SENT_TITLE,
@@ -53,6 +55,7 @@ import {
 } from "./fresh-copy.js";
 import {
   ENQUIRY_EVENT_TYPES,
+  ENQUIRY_ROOM_NAMES,
   alsoFitsSentence,
   composeEnquiry,
   enquiryYear,
@@ -62,6 +65,7 @@ import {
   weddingRateLine,
   weddingScopeNote,
   type EnquiryEventKey,
+  type EnquiryRoom,
 } from "./enquiry-fit.js";
 import { roomFromQuery } from "./enquiry-room.js";
 
@@ -185,7 +189,18 @@ function answerFor(
   };
 }
 
-export function FreshEnquiry(): ReactElement {
+/** A room asked about from its own window on this page. `request` counts the
+ *  presses, so that asking about the same room twice is heard twice. */
+export interface AskedRoom {
+  readonly slug: PublishedRoomSlug;
+  readonly request: number;
+}
+
+interface FreshEnquiryProps {
+  readonly askedRoom?: AskedRoom | null;
+}
+
+export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElement {
   /** Null until the visitor presses an occasion, and again when they press it off. */
   const [eventKey, setEventKey] = useState<EnquiryEventKey | null>(null);
   const [guestsText, setGuestsText] = useState("");
@@ -262,10 +277,35 @@ export function FreshEnquiry(): ReactElement {
   const [craft] = useState<string | null>(() => craftFromQuery(window.location.search));
   const craftNote = craft === null ? null : `${FRESH_ENQUIRY_CRAFT_PREFIX} ${craft}.`;
 
-  /** The room of the view-only plan they were sent, arriving as `?room=`: the
-   *  letter names it, and the enquiry is filed under it. Read once, as the
-   *  Craft is; roomFromQuery decides what counts as a room. */
-  const [planRoom] = useState(() => roomFromQuery(window.location.search));
+  /** The room they came from. It begins as the room of the view-only plan they
+   *  were sent, arriving as `?room=` (read once, as the Craft is;
+   *  roomFromQuery decides what counts as a room), and a room asked about from
+   *  its own window takes its place. */
+  const [room, setRoom] = useState<EnquiryRoom | null>(() => {
+    const slug = roomFromQuery(window.location.search);
+    return slug === null ? null : { slug, from: "plan" };
+  });
+  /** Whether that room is part of the enquiry: its pill takes it off and puts it back. */
+  const [roomKept, setRoomKept] = useState(true);
+  const roomPillRef = useRef<HTMLButtonElement>(null);
+  /** The room the answer speaks of, the letter names and the enquiry is filed under. */
+  const keptRoom = roomKept ? room : null;
+
+  // The room is in the form before the page is drawn, and the keyboard goes to
+  // it a frame later: the window that asked closes in this same drawing, and a
+  // closing dialog gives the focus back to the button that opened it. The page
+  // brings the form into view itself, so the focus moves nothing.
+  useLayoutEffect(() => {
+    if (askedRoom === null) return;
+    setRoom({ slug: askedRoom.slug, from: "asked" });
+    setRoomKept(true);
+    const frame = requestAnimationFrame(() => {
+      roomPillRef.current?.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [askedRoom?.slug, askedRoom?.request]);
 
   const guestsParsed = Number.parseInt(guestsText, 10);
   const guests =
@@ -274,12 +314,12 @@ export function FreshEnquiry(): ReactElement {
       : null;
 
   const answer = useMemo(
-    () => answerFor(eventKey, guests, dateISO, planRoom),
-    [eventKey, guests, dateISO, planRoom],
+    () => answerFor(eventKey, guests, dateISO, keptRoom?.slug ?? null),
+    [eventKey, guests, dateISO, keptRoom],
   );
   const composed = useMemo(
-    () => composeEnquiry({ eventKey, guests, dateISO, planRoom }),
-    [eventKey, guests, dateISO, planRoom],
+    () => composeEnquiry({ eventKey, guests, dateISO, room: keptRoom }),
+    [eventKey, guests, dateISO, keptRoom],
   );
   /** The whole letter: what the visitor reads is what is posted and copied. */
   const letter = craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`;
@@ -347,7 +387,7 @@ export function FreshEnquiry(): ReactElement {
         eventDate: dateISO !== "" ? dateISO : undefined,
         eventType: eventKey ?? undefined,
         guestCount: guests ?? undefined,
-        roomSlug: planRoom ?? undefined,
+        roomSlug: keptRoom?.slug,
         message: letter,
         ...readHiddenTrap(),
       })
@@ -367,7 +407,7 @@ export function FreshEnquiry(): ReactElement {
           setSendState("error");
         });
     },
-    [letter, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, planRoom, readHiddenTrap],
+    [letter, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, keptRoom, readHiddenTrap],
   );
 
   const copyEnquiry = useCallback(() => {
@@ -394,6 +434,23 @@ export function FreshEnquiry(): ReactElement {
   return (
     <form className="fr-enq" onSubmit={sendEnquiry} noValidate data-testid="enquiry-composer">
       <div className="fr-enq-controls">
+        {room !== null && (
+          <fieldset className="fr-enq-types">
+            <legend>{FRESH_ENQUIRY_ROOM_LABEL}</legend>
+            <div className="fr-enq-pills">
+              <button
+                ref={roomPillRef}
+                type="button"
+                aria-pressed={roomKept}
+                onClick={() => {
+                  setRoomKept(!roomKept);
+                }}
+              >
+                {ENQUIRY_ROOM_NAMES[room.slug]}
+              </button>
+            </div>
+          </fieldset>
+        )}
         <fieldset className="fr-enq-types">
           <legend>{FRESH_ENQUIRY_EVENT_LABEL}</legend>
           <div className="fr-enq-pills">

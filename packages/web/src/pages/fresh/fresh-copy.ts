@@ -186,6 +186,8 @@ export const FRESH_RATES_NOTE =
 export const FRESH_ENQUIRY_TITLE = "Ask about a date";
 export const FRESH_ENQUIRY_LEDE =
   "Choose an occasion and guest count to find a room.";
+/** Over the room somebody came from, drawn only when one is known. */
+export const FRESH_ENQUIRY_ROOM_LABEL = "The room";
 export const FRESH_ENQUIRY_EVENT_LABEL = "The occasion (optional)";
 export const FRESH_ENQUIRY_GUESTS_LABEL = "Guests (optional)";
 export const FRESH_ENQUIRY_DATE_LABEL = "Date (optional)";
@@ -334,6 +336,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_RATES_NOTE,
     FRESH_ENQUIRY_TITLE,
     FRESH_ENQUIRY_LEDE,
+    FRESH_ENQUIRY_ROOM_LABEL,
     FRESH_ENQUIRY_EVENT_LABEL,
     FRESH_ENQUIRY_GUESTS_LABEL,
     FRESH_ENQUIRY_DATE_LABEL,
