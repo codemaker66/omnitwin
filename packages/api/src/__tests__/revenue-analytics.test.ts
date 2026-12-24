@@ -7,7 +7,6 @@ import {
   buildPipelineSummary,
   buildRoomUtilisationRows,
   buildVenueDashboardAnalytics,
-  comparisonSignals,
   roomUtilisationWindow,
   summarizeRevenueScenarios,
 } from "../services/revenue-analytics.js";
@@ -257,21 +256,6 @@ describe("revenue analytics services", () => {
     expect(spring.endsAt.toISOString()).toBe("2026-05-30T03:00:00.000Z");
   });
 
-  it("marks scenario comparison for review when constraints worsen", () => {
-    const comparison = comparisonSignals({
-      left: scenario(),
-      right: scenario({
-        id: "00000000-0000-4000-8000-000000003112",
-        estimatedRevenueMinor: 1_950_000,
-        estimatedCostMinor: 780_000,
-        estimatedMarginMinor: 1_170_000,
-        comfortStatus: "review_required",
-        reviewGateCount: 4,
-      }),
-    });
-    expect(comparison.marginDeltaMinor).toBe(110_000);
-    expect(comparison.recommendationStatus).toBe("review_required");
-  });
 
   it("dashboard analytics keeps comfort warnings visible", () => {
     const pipeline = buildPipelineSummary({

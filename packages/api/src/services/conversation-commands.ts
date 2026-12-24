@@ -10,7 +10,7 @@ import type {
   VenueRequest,
 } from "@omnitwin/types";
 import { connectionWaitRefusalIn } from "../db/connection-wait.js";
-import { diaryCommands, messages, requests, spaces, threads } from "../db/schema.js";
+import { diaryCommands, messages, requests, spaces } from "../db/schema.js";
 import { captureBackgroundError } from "../observability/sentry.js";
 import type { Database } from "../db/client.js";
 import { canManageVenue } from "../utils/query.js";
@@ -19,7 +19,6 @@ import {
   readThreadCore,
   sendMessageCore,
   serializeMessage,
-  serializeThread,
   type ConversationDeny,
 } from "./conversations.js";
 import {
@@ -489,10 +488,4 @@ export async function executeConversationCommand(
     },
     changed: outcome.changed,
   };
-}
-
-/** The thread a committed message belongs to, for the transport's frame. */
-export async function threadForFrame(db: Database, threadId: string): Promise<Thread | null> {
-  const [row] = await db.select().from(threads).where(eq(threads.id, threadId)).limit(1);
-  return row === undefined ? null : serializeThread(row);
 }

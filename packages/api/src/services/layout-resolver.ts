@@ -40,9 +40,8 @@ import type { Database } from "../db/client.js";
 // only via the direct column (no alias yet) resolves correctly. Writers
 // will populate aliases lazily at create/rename time (Phase 4).
 //
-// Pure functions — `parseLayoutUrlPath` and `buildCanonicalPath` — live
-// alongside the async resolver so test suites can exercise the URL
-// grammar without a database.
+// `parseLayoutUrlPath` is a pure function beside the async resolver, so
+// that test suites can exercise the URL grammar without a database.
 // ---------------------------------------------------------------------------
 
 export type ResolveInput =
@@ -97,24 +96,6 @@ export function parseLayoutUrlPath(path: string): ResolveInput | null {
   }
 
   return null;
-}
-
-/**
- * Build a canonical URL path. Inverse of `parseLayoutUrlPath` — used
- * by the resolver when producing `toPath` on redirects.
- */
-export function buildCanonicalPath(
-  kind: "shortcode" | "user_slug",
-  parts: { shortCode?: string; username?: string; slug?: string },
-): string {
-  if (kind === "shortcode") {
-    if (parts.shortCode === undefined) throw new Error("shortCode required");
-    return `/plan/${parts.shortCode}`;
-  }
-  if (parts.username === undefined || parts.slug === undefined) {
-    throw new Error("username and slug required for user_slug");
-  }
-  return `/${parts.username}/${parts.slug}`;
 }
 
 /**

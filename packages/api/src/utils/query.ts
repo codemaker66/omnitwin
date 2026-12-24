@@ -321,10 +321,6 @@ const CLIENT_SIDE_ROLES: ReadonlySet<string> = new Set(["client", "planner"]);
  *  client's side is admitted by the event link. */
 const WINDOW_PROPOSER_VENUE_ROLES: ReadonlySet<string> = new Set(["staff", "admin"]);
 
-/** Who may raise a request on the floor; the client's side raises on their
- *  own event, by the link. */
-const REQUEST_RAISER_VENUE_ROLES: ReadonlySet<string> = VENUE_FLOOR_ROLES;
-
 /** Who may acknowledge, take, hand over and resolve a request. */
 const REQUEST_HANDLER_ROLES: ReadonlySet<string> = new Set(["hallkeeper", "staff", "admin", "manager"]);
 
@@ -372,18 +368,6 @@ export function canReadRoomDay(
  *  known: the door's cheap refusal. */
 export function canEverReadRoomDay(user: Pick<JwtUser, "role" | "platformRole">): boolean {
   return isPlatformAdmin(user) || CLIENT_SIDE_ROLES.has(user.role) || VENUE_FLOOR_ROLES.has(user.role);
-}
-
-/** Raise a request: the floor at the venue, or the client's side on an event
- *  they hold a live link to. */
-export function canRaiseRequest(
-  user: Pick<JwtUser, "role" | "venueId" | "platformRole">,
-  venueId: string,
-  holdsEventLink = false,
-): boolean {
-  if (isPlatformAdmin(user)) return true;
-  if (CLIENT_SIDE_ROLES.has(user.role)) return holdsEventLink;
-  return REQUEST_RAISER_VENUE_ROLES.has(user.role) && user.venueId === venueId;
 }
 
 /** Acknowledge, take, hand over or resolve a request: the floor only. A
