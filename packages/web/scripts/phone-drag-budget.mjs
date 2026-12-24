@@ -18,6 +18,8 @@
 //     until 300 ms after the lift.
 // A throttled figure is only a measurement on a quiet machine: above 15 %
 // system CPU the 4x verdict is reported as unmeasured (the shared-PC rule).
+// Every other check, and a run that breaks off, fails the run on any machine
+// (phone-drag-verdict.mjs).
 //
 //   node scripts/phone-drag-budget.mjs --base http://127.0.0.1:4173 \
 //     [--device phone|desktop] [--floor empty|three|rounds] [--throttle 1|4] [--gestures orbit,place] \
@@ -42,6 +44,7 @@ import { chromium } from "@playwright/test";
 import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { phoneDragVerdict } from "./phone-drag-verdict.mjs";
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -311,7 +314,8 @@ mkdirSync(OUT, { recursive: true });
 const cpuBefore = systemCpu();
 const browser = await chromium.launch({ channel: "chromium", headless: true, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
 const result = { label: LABEL, base: BASE, query: QUERY, floor: FLOOR, throttle: THROTTLE, budgetMs: BUDGET_MS, startedAt: new Date().toISOString(), cpuBefore, gestures: {}, errors: [] };
-let failed = false;
+/** The run broke off, or the graphics reported errors: a fault on any machine. */
+let hardFault = false;
 try {
   const context = await browser.newContext(DEVICE === "phone"
     ? { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
@@ -559,7 +563,6 @@ try {
     console.log(`${name.padEnd(8)} frames ${String(motion.draws).padStart(4)}  work p50/p95/max ${String(record.workPerFrame.p50)}/${String(record.workPerFrame.p95)}/${String(record.workPerFrame.max)} ms (${DEVICE === "desktop" ? "not judged on the desktop" : `budget ${String(BUDGET_MS)}`})  passes p50/p95 ${String(record.passesPerFrame.p50)}/${String(record.passesPerFrame.p95)}  upload p50/p95 ${String(record.uploadKBPerFrame.p50)}/${String(record.uploadKBPerFrame.p95)} KB  compiled ${JSON.stringify(compiled)}  interval p50 ${String(record.intervalMs.p50)} ms  camera moved ${record.cameraMovedM === null ? "?" : record.cameraMovedM.toExponential(1)} m`);
     for (const pipeline of record.compiledPipelines) console.log(`${name.padEnd(8)}   pipeline at ${String(pipeline.atMs)} ms: ${JSON.stringify(pipeline)}`);
     console.log(`${name.padEnd(8)} after the lift (${String(AFTER_DROP_MS / 1000)} s): compiled ${afterDrop === null ? "?" : JSON.stringify({ shaderModules: afterDrop.shaderModules, pipelines: afterDrop.pipelines })}  longest frame ${String(afterDrop?.longestFrameMs ?? "?")} ms`);
-    if (!Object.values(record.checks).every(Boolean)) failed = true;
     return record;
   }
 
@@ -599,7 +602,6 @@ try {
     record.landing = start.landing;
     record.piecesAdded = before === null ? null : (await pieces()) - before;
     record.checks.placed = record.piecesAdded !== null && record.piecesAdded > 0;
-    if (!record.checks.placed) failed = true;
     console.log(`place    pieces added ${String(record.piecesAdded)} at (${start.landing.map((v) => v.toFixed(1)).join(", ")}) m`);
     // The round stays in hand: put it down before the next gesture.
     await page.keyboard.press("Escape");
@@ -617,7 +619,6 @@ try {
       return was === undefined ? 0 : Math.hypot(place[0] - was[0], place[2] - was[2]);
     }));
     record.checks.lifted = record.liftedM > 0.2;
-    if (!record.checks.lifted) failed = true;
     console.log(`lift     pressed ${piece.name}; the furthest piece moved ${record.liftedM.toFixed(2)} m`);
   }
   if (SHOT_END !== "") {
@@ -630,21 +631,21 @@ try {
   if (TRACE_ARM) result.drawnFromArming = await page.evaluate(() => window.__budget.drawn ?? []);
 } catch (error) {
   result.errors.push(String(error).slice(0, 300));
-  failed = true;
+  hardFault = true;
 } finally {
   await browser.close();
 }
 // A shader that does not compile leaves pieces undrawn and can take the view down: never a pass.
 result.gpuErrors = (result.console ?? []).filter((line) => /Error while parsing WGSL|pipeline creation failed|Invalid ShaderModule|Invalid RenderPipeline/iu.test(line));
 if (result.gpuErrors.length > 0) {
-  failed = true;
+  hardFault = true;
   console.log(`GPU errors ${String(result.gpuErrors.length)}, first: ${result.gpuErrors[0].split("\n")[0]}`);
 }
 result.cpuAfter = systemCpu();
-const loud = [result.cpuBefore, result.cpuAfter].some((cpu) => cpu === null || cpu > QUIET_CPU);
-result.verdict = THROTTLE >= 4 && loud
-  ? `unmeasured: system CPU ${String(result.cpuBefore)} % / ${String(result.cpuAfter)} % (needs < ${String(QUIET_CPU)} %)`
-  : failed ? "fail" : "pass";
+result.verdict = phoneDragVerdict({
+  throttle: THROTTLE, cpuBefore: result.cpuBefore, cpuAfter: result.cpuAfter, quietCpu: QUIET_CPU,
+  hardFault, gestures: Object.values(result.gestures).map((gesture) => gesture.checks),
+});
 const file = join(OUT, `${LABEL}-${FLOOR}-x${String(THROTTLE)}.json`);
 writeFileSync(file, JSON.stringify(result, null, 1));
 console.log(`verdict ${result.verdict}  (${file})${result.errors.length > 0 ? `  errors: ${result.errors.join(" | ")}` : ""}`);
