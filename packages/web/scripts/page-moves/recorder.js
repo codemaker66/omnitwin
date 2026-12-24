@@ -18,7 +18,7 @@
   const absolute = (time) => performance.timeOrigin + time;
 
   /** "seen", or the reason a person cannot see it. */
-  function sight(element) {
+  function sight(element, within) {
     const box = element.getBoundingClientRect();
     if (box.width < 2 || box.height < 2) return "no size";
     const left = Math.max(box.left, 0);
@@ -36,14 +36,16 @@
       if (blur !== null && Number(blur[1]) > 0.5) return `blurred by ${blur[1]} px`;
     }
     const onTop = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-    const clear = onTop !== null && (onTop === element || element.contains(onTop) || onTop.contains(element));
+    // A photograph with the page's own words laid over it is there to see.
+    const itsOwn = within !== undefined && element.closest(within)?.contains(onTop) === true;
+    const clear = onTop !== null && (itsOwn || onTop === element || element.contains(onTop) || onTop.contains(element));
     return clear ? "seen" : `covered by ${onTop?.tagName ?? "nothing"}.${String(onTop?.className ?? "")}`;
   }
   function painted(want) {
     return [...document.querySelectorAll(want.sel)].some((element) => {
       if (want.text !== undefined && !(element.textContent ?? "").includes(want.text)) return false;
       if (want.loaded === true && !(element.complete && element.naturalWidth > 0)) return false;
-      return want.offscreen === true || sight(element) === "seen";
+      return want.offscreen === true || sight(element, want.within) === "seen";
     });
   }
 
@@ -124,7 +126,7 @@
     read,
     painted,
     why: (want) => [...document.querySelectorAll(want.sel)].slice(0, 3)
-      .map((element) => `${sight(element)}: "${(element.textContent ?? "").trim().slice(0, 30)}"`),
+      .map((element) => `${sight(element, want.within)}: "${(element.textContent ?? "").trim().slice(0, 30)}"`),
   };
 
   const move = read();

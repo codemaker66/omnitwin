@@ -18,7 +18,7 @@ export const SEED_USER = {
 };
 
 /** These two open on a photograph, which is most of what there is to see. */
-const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: { sel: "img.rooms__heroPoster", loaded: true } };
+const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: { sel: "img.rooms__heroPoster", loaded: true, within: ".rooms__hero" } };
 /** Its foot, where the browser returns someone who pressed a link there. */
 const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, h1"), main: at(".rooms__footLegal a, #enquire button, .rooms__heroActions a") };
 const ABOUT = { heading: at("h1"), main: { sel: "img.fr-hero-photo", loaded: true } };
