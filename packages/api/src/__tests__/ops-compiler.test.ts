@@ -653,7 +653,7 @@ describe("ops compiler services", () => {
         .toEqual([expect.stringMatching(/^Place in Centre during .+\. Notes: VIP table at the north edge\.$/u)]);
     });
 
-    it("carries the longest special instructions and client's notes to the last word, and still ends with its review lines", () => {
+    it("carries long special instructions and client's notes to the last word, and still ends with its review lines", () => {
       const special = sentences("Instruction", 48);
       const clientNotes = sentences("Wish", 48);
       expect(special.length).toBeGreaterThan(3700);
@@ -704,14 +704,17 @@ describe("ops compiler services", () => {
     });
 
     it.each([
-      ["special instructions", "special"],
-      ["client's notes", "client"],
-    ])("keeps the document's last line whole where only just too long %s stand beside a long text", (_which, just) => {
-      // Parted for a few characters, a text gains the words that say where its rest is.
-      const justTooLong = `${"carry the gold chairs up by the north stair ".repeat(35)}carry the gold chairs`;
-      const long = "carry the gold chairs up by the north stair ".repeat(90).trim();
-      expect([justTooLong.length, long.length]).toEqual([1561, 3959]);
-      const [special, clientNotes] = just === "special" ? [justTooLong, long] : [long, justTooLong];
+      ["special instructions", 1561],
+      ["special instructions", 1600],
+      ["client's notes", 1561],
+      ["client's notes", 1600],
+    ])("keeps the document's last line whole where %s of %i characters stand beside a long text", (which, length) => {
+      // About half the document's room each: one that just fits stands whole.
+      // One that is just too long gains the words that say where its rest is.
+      const words = "carry the gold chairs up by the north stair ".repeat(90);
+      const aboutHalf = words.slice(0, length);
+      const long = words.trim();
+      const [special, clientNotes] = which === "special instructions" ? [aboutHalf, long] : [long, aboutHalf];
       const draft = compile(wordy({ special }), clientNotes);
       expect(draft.beoBody.split("\n").at(-1)).toBe(`Compiler digest: ${draft.digest}.`);
       expect(draft.beoBody.length).toBeLessThanOrEqual(3800);
@@ -722,6 +725,24 @@ describe("ops compiler services", () => {
       };
       expect(whole("Special instructions", "special instructions")).toBe(special);
       expect(whole("Client/event notes", "client's notes")).toBe(clientNotes);
+    });
+
+    it("holds two texts whole while together they fill the document's room, and parts one that is a character longer", () => {
+      const words = (length: number): string => "carry the gold chairs up by the north stair ".repeat(90).slice(0, length - 1).trimEnd().padEnd(length, "s");
+      const reading = (draft: ReturnType<typeof compile>): number => draft.opsTasks.filter((task) => task.title.startsWith("Read the rest of the ")).length;
+      // What the document's other lines leave for the two, less two characters
+      // kept back for a longer count of the setup tasks.
+      const room = 3798 - (compile(wordy({ special: words(100) }), words(100)).beoBody.length - 200);
+      const special = words(1800);
+      const full = compile(wordy({ special }), words(room - 1800));
+      expect(full.beoBody.length).toBe(3798);
+      expect(full.beoBody).toContain(`Special instructions: ${special}\n`);
+      expect(full.beoBody).toContain(`Client/event notes: ${words(room - 1800)}\n`);
+      expect(reading(full)).toBe(0);
+      const over = compile(wordy({ special }), words(room - 1799));
+      expect(over.beoBody.length).toBeLessThanOrEqual(3800);
+      expect(over.beoBody.split("\n").at(-1)).toBe(`Compiler digest: ${over.digest}.`);
+      expect(reading(over)).toBeGreaterThan(0);
     });
 
     it("adds no task where the document holds both texts", () => {
@@ -759,7 +780,7 @@ describe("ops compiler services", () => {
     for (const piece of [
       { name: "AV trolley", category: "equipment", qty: 1 },
       { name: "Trolley", category: "av", qty: 1 },
-      { name: "Wireless microphone", category: "equipment", qty: 2 },
+      { name: "Wireless microphones", category: "equipment", qty: 2 },
       { name: "Stage deck", category: "stage", qty: 4 },
     ]) {
       expect(withPieces(chairs, piece), piece.name).toContain("Technical supplier handoff");

@@ -12,12 +12,12 @@
   (up to 4,000 characters) and the client's notes (as many again) with its own lines. The last note, or the end of the
   instructions, was on the approved sheet and not in the pack. With long instructions the client's notes and the
   document's own review note after them were cut off too. Neither is on the sheet: the client's notes come with the
-  request for the pack.
+  request for the pack, and no page sends any today.
 - **Chairs at tables were missing from the pick list of an older plan.** A plan approved before 6 September 2026 was
   frozen without its floor plan. Its chairs at tables stand only in the table's name ("Round Table with 8 chairs"), and
   the pack counted the tables and not the chairs. The sheet's own store list has counted them since.
-- **Chiavari chairs asked for a technical supplier.** The search for technical items looked for "av" anywhere in a
-  name, and found it in "Chiavari".
+- **Chiavari chairs asked for a technical supplier** where they stood in rows of their own. The search for technical
+  items looked for "av" anywhere in a name, and found it in "Chiavari".
 
 ## What it does now (`packages/api/src/services/ops-compiler.ts`)
 
@@ -44,20 +44,32 @@ nothing technical behind it is gone. Marks on these stay on the earlier pack.
 
 ## Tests
 
-- `packages/api/src/__tests__/ops-compiler.test.ts`: nine long notes to the last word; the longest special instructions
-  and client's notes; one long and one short; one long and none of the other; one only just too long beside a long one;
-  two that fit; where a text is parted; the older plan's chairs; the technical supplier.
+- `packages/api/src/__tests__/ops-compiler.test.ts`: nine long notes to the last word; long special instructions and
+  client's notes together; one long and one short; one long and none of the other; one of about half the room beside a
+  long one; two that fill the document's room, and one character more; where a text is parted; the older
+  plan's chairs; the technical supplier.
 - `packages/api/src/__tests__/ops-handoff-recompile-postgres.test.ts`: the marks on both kinds of further task, on
   PostgreSQL, over the same plan, a newly approved one, and one with a word changed.
 
 ## Left open
 
-- The pack still leaves out a note on a chair set at a table, the accessibility needs, the door times, the deadlines and
-  the day-of contact, and does not say so. They are on the approved sheet; one approved before 18 October 2026 has no
-  note on such a chair either.
-- The pack's words still go through the rule for public claims, also where only staff read them ("fire safe" in a note is
-  reworded). A layout's owner may read a pack bound to no event, so the rule stays until who may read it is decided.
+- The pack still leaves out, among other things, a note on a chair set at a table, the accessibility needs, the door
+  times, the deadlines and the day-of contact, and does not say so. They are on the approved sheet; one approved before
+  18 October 2026 has no note on such a chair either.
+- In an older plan two tables that stood in one group each carry the whole group's chairs in their name, so the pick list
+  counts those chairs once per table. A chair that stood with no table is counted twice in the totals of a plan frozen
+  before 18 October 2026. The sheet's own store list has the same two limits.
+- The next pack of a plan named above is a new one, so an open supplier pass made from the earlier one says that the
+  venue's plan changed, though only the pack's wording did.
+- The pack's words still go through the rule for public claims, also where only staff read them ("fire approved" in a
+  note is reworded). A layout's owner may read a pack bound to no event, so the rule stays until who may read it is
+  decided.
+- Starting an event's mission copies the words of every task, so the rest of a long text is copied there too. The removal
+  of a person's details leaves those copies to be read by hand.
 - A name that falls exactly where a text is parted at a space would be in two tasks. The removal of a person's details
   looks for the name in one text.
-- An instruction whose own words hold " Notes: " and that goes on in a task to read is cut there by the nightly removal of
-  piece notes, after the event. The plan keeps the words.
+- A text whose own words hold " Notes: " and that goes on in a task to read is cut there by the nightly removal of piece
+  notes, after the event. The plan keeps the special instructions; nothing else keeps the client's notes.
+- Where a long text is parted depends on the room the document's other lines leave, so a mark on a task to read can start
+  again though no word of the text changed. It stays when only the first part changed and the text is parted at the same
+  words.
