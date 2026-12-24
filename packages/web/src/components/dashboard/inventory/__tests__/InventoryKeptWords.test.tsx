@@ -156,7 +156,7 @@ describe("the reason for a reservation decision", () => {
     fireEvent.click(confirmation());
     press("Approve reservation");
     await screen.findByText("Result not confirmed");
-    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Close and check later" }).disabled).toBe(false); });
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Close and check later" }).getAttribute("aria-disabled")).not.toBe("true"); });
     press("Close and check later");
     expect(screen.getByText("An earlier action is not confirmed")).toBeTruthy();
     expect(screen.queryByText("Not recorded yet:")).toBeNull();
@@ -279,6 +279,7 @@ describe("an internal request", () => {
     type("Reason for request", WORDS);
     press("Prepare request");
     await screen.findByText(/^Facts changed\./u);
+    await assessedAgain();
     await open(REMEDY);
     expect(field("Request type")).toBe("hire_request");
     type("Requested quantity", "20");
