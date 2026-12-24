@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { eventConfigurationLinks, events, eventPhases, generalAuditLog, layoutVariants, phaseLayoutSnapshots } from "../db/schema.js";
@@ -46,6 +46,13 @@ export async function internalDemoReviewScope(
     .innerJoin(eventPhases, eq(eventPhases.id, phaseLayoutSnapshots.eventPhaseId))
     .innerJoin(events, eq(events.id, eventPhases.eventId))
     .where(eq(phaseLayoutSnapshots.configurationId, config.id));
+  if (lock) {
+    // The events first, then the rows that point at them: whoever moves a phase or a booking
+    // holds the event before it touches the phase, so the two never wait on each other.
+    const linked = [...await query, ...await variants, ...await phases].map((row) => row.id);
+    if (linked.length === 0) return null;
+    await db.select({ id: events.id }).from(events).where(inArray(events.id, [...new Set(linked)])).orderBy(asc(events.id)).for("share");
+  }
   const rows = [
     ...await (lock ? query.for("share") : query),
     ...await (lock ? variants.for("share") : variants),

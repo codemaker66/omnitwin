@@ -51,7 +51,8 @@ export function passKicker(pass: SupplierPassSummary): string {
   if (state === "ended") return "Ended";
   if (pass.acknowledgements.some((ack) => ack.status === "acknowledged")) return "Read";
   if (pass.openedAt !== null) return "Opened";
-  return "Sent";
+  // Making a link sends nothing, and nobody records that it was sent.
+  return "Link ready";
 }
 
 function passTone(pass: SupplierPassSummary): "attention" | "settled" | "quiet" {

@@ -43,14 +43,11 @@ export const BrandColourSchema = z
 // ---------------------------------------------------------------------------
 
 function isValidIanaTimezone(tz: string): boolean {
-  // Intl.supportedValuesOf is Node 18+ / modern browser — checks the
-  // runtime's ICU timezone list. Fall back to constructing a
-  // formatter (older runtimes) which throws for unknown zones.
+  // The formatter itself is asked, not Intl.supportedValuesOf: that list holds
+  // one spelling of each zone and leaves out UTC and names such as US/Eastern.
+  // A bare offset is no place: it would miss the change to summer time.
+  if (/^[+-]/.test(tz)) return false;
   try {
-    const supportedValuesOf = Intl.supportedValuesOf;
-    if (typeof supportedValuesOf === "function") {
-      return supportedValuesOf("timeZone").includes(tz);
-    }
     new Intl.DateTimeFormat("en-GB", { timeZone: tz });
     return true;
   } catch {

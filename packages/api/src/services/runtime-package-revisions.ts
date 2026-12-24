@@ -18,6 +18,9 @@ const RETRYABLE_CONSTRAINTS = new Set([
 export type RuntimePackageRevisionRow = typeof runtimePackages.$inferSelect;
 
 export interface LockedRuntimePackageRevisionStore {
+  /** The connection that holds the room. Whatever is read while it is held is read on it: a
+   *  second connection may never come free when each one is waiting for this room. */
+  readonly connection: Database;
   findByDigest(contentDigest: string): Promise<RuntimePackageRevisionRow | null>;
   findLatestRevision(): Promise<number | null>;
   insertRevision(
@@ -44,7 +47,7 @@ export interface CreatedRuntimePackageRevision {
 
 export interface RuntimePackageRevisionCreationHooks {
   /** Runs only after no exact digest exists and the requested revision is valid. */
-  readonly beforeInsert?: () => Promise<void>;
+  readonly beforeInsert?: (connection: Database) => Promise<void>;
 }
 
 export class RuntimePackageRevisionConflictError extends Error {
@@ -163,7 +166,7 @@ async function createAttempt(
         );
       }
 
-      await hooks.beforeInsert?.();
+      await hooks.beforeInsert?.(lockedStore.connection);
 
       const row = await lockedStore.insertRevision(
         input.package,
@@ -244,6 +247,7 @@ export function createDatabaseRuntimePackageRevisionStore(
         `);
 
         const lockedStore: LockedRuntimePackageRevisionStore = {
+          connection: tx,
           async findByDigest(contentDigest) {
             const [row] = await tx
               .select()
