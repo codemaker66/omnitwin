@@ -507,6 +507,47 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       expect((await pointsOf(una)).map((point) => point.value)).toEqual(["01414960104"]);
     });
 
+    it("gets a record of its own when the desk says it is none of them, and theirs hear nothing of it", async () => {
+      const switchboard = "0141 496 0106";
+      const email = `front.desk.${run}@example.test`;
+      const ailsa = await f.addPerson({ name: "Ailsa Grant", emails: [email], phones: [switchboard] });
+      const byNumber = loggedCall(await press({ name: "Tom Hay", phone: switchboard, newPerson: true }));
+      expect(byNumber.person).toMatchObject({ name: "Tom Hay", isNew: true });
+      expect((await pointsOf(byNumber.person?.contactId ?? "")).map((point) => point.value)).toEqual(["01414960106"]);
+      const byAddress = loggedCall(await press({ name: "Jean Hay", phone: newNumber(), email, newPerson: true }));
+      expect(byAddress.person).toMatchObject({ name: "Jean Hay", isNew: true });
+      expect(new Set([ailsa, byNumber.person?.contactId, byAddress.person?.contactId]).size).toBe(3);
+      expect(await lastHeardFrom(ailsa)).toBeNull();
+      // Two people hold the number now, so nobody is chosen for the next call from it.
+      expect(loggedCall(await press({ name: "Reception", phone: switchboard })).person).toBeNull();
+    });
+
+    it("said to be somebody new, pressed twice at once: one enquiry and one record", async () => {
+      const phone = "0141 496 0107";
+      await f.addPerson({ name: "Isla Orr", phones: [phone] });
+      const before = await written();
+      const key = randomUUID();
+      const call = { name: "Fraser Orr", phone, newPerson: true };
+      const answers = await Promise.all([press(call, { key }), press(call, { key })]);
+      expect(answers.map((res) => res.statusCode).sort()).toEqual([200, 201]);
+      expect(answers[0]?.json()).toEqual(answers[1]?.json());
+      const after = await written();
+      expect([Number(after["enquiries"]), Number(after["people"])]).toEqual([Number(before["enquiries"]) + 1, Number(before["people"]) + 1]);
+    });
+
+    it("said to be somebody new only by the second press: the call is in the list, on the first one's record, and that is said to differ", async () => {
+      const phone = "0141 496 0108";
+      const mairi = await f.addPerson({ name: "Mairi Bell", phones: [phone] });
+      const key = randomUUID();
+      const first = loggedCall(await press({ name: "Mairi Bell", phone, contactId: mairi }, { key }));
+      expect(first.person).toMatchObject({ contactId: mairi, isNew: false });
+      const before = await written();
+      const again = await press({ name: "Mairi Bell", phone, newPerson: true }, { key });
+      expect(again.statusCode, again.body).toBe(409);
+      expect(again.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED", enquiryId: first.enquiryId });
+      expect(await written()).toEqual(before);
+    });
+
     it("chosen, then merged, removed, or another venue's: nothing is logged and the desk is told", async () => {
       const survivor = await f.addPerson({ name: "Kept Record" });
       const merged = await f.addPerson({ name: "Merged Record" });
@@ -854,6 +895,23 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
         more: false,
       });
       expect(await written()).toEqual(before);
+    });
+
+    it("names whoever the venue heard from last first, and those it never heard from at the end", async () => {
+      const phone = "0141 496 0503";
+      const [ailsa, tom, never] = [
+        await f.addPerson({ name: "Ailsa Grant", phones: [phone] }),
+        await f.addPerson({ name: "Tom Hay", phones: [phone] }),
+        await f.addPerson({ name: "Never Rang", phones: [phone] }),
+      ];
+      const heard = async (id: string, day: string): Promise<void> => {
+        await f.pool.query("UPDATE contacts SET last_contact_at = $2 WHERE id = $1", [id, `${day}T10:00:00Z`]);
+      };
+      await heard(ailsa, "2026-11-02");
+      await heard(tom, "2026-12-01");
+      expect((await whoHolds({ phone })).people.map((person) => person.contactId)).toEqual([tom, ailsa, never]);
+      await heard(ailsa, "2026-12-20");
+      expect((await whoHolds({ phone })).people.map((person) => person.contactId)).toEqual([ailsa, tom, never]);
     });
 
     it("finds nobody for a number still being typed, and says when more people hold one than it names", async () => {

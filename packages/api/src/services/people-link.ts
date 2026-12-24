@@ -250,6 +250,18 @@ export async function linkEnquiryToChosenPerson(tx: PeopleTx, enquiry: EnquiryFo
 }
 
 /**
+ * Makes a person of the enquiry though others hold its email or its number:
+ * a colleague looked at them and said it is none of them. It takes the lock
+ * that finding by that key takes, so nobody looking at the same moment finds
+ * one holder where there are about to be two.
+ */
+export async function linkEnquiryToNewPerson(tx: PeopleTx, enquiry: EnquiryForLink): Promise<void> {
+  const key = personKeyOf(enquiry);
+  if (key !== null) await lockKey(tx, enquiry.venueId, key);
+  await makePerson(tx, enquiry, null, true);
+}
+
+/**
  * Links the enquiry to the venue's one live person who holds its email (or,
  * when it has none, its phone number), or
  * makes them from it when nobody does. When two people hold it, "leave"

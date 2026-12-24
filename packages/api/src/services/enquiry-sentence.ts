@@ -32,7 +32,9 @@ import {
 // says why; so is a date beside a year, a month or a week that was said and not
 // used. A day after "called", "rang" or "spoke" is the day of the call, and is
 // not read as the event's; one with its own month is still named, because the
-// caller may have asked for it.
+// caller may have asked for it. Nor is a day somebody will ring again ("ring
+// Tom back tomorrow") or one that has gone by ("was here on Saturday"), which
+// comes back as not understood.
 //
 // Words that are about a day and do not say which are never read as one: a day
 // no month has ("31 June"), and a bound ("before 14 June", "any date except the
@@ -142,6 +144,8 @@ function readEmail(sentence: Sentence): Field<string> | null {
  * ("2027-03-14 07700 900123").
  */
 const PHONE_RUN = /(?<![\w@+.,/£$€]|\d-)(?:\+\s?\d|\(0|0)[\d\s()-]{5,30}\d/gu;
+/** A number with no area code, as a neighbour says it: "552 2418". Three figures and four that are no year, beside no other number. */
+const LOCAL_NUMBER = /(?<![\w@+.,:/£$€-]|\d\s)([2-9]\d{2})[\s-](?!(?:19|20)\d{2}(?!\d))(\d{4})(?![\w%:/-]|[.,]\d|\s\d)/gu;
 /** A date written with hyphens ("07-01-2027"), which a phone run would otherwise take. */
 const DASHED_DATE = /^\d{1,2}-\d{1,2}-(?:\d{4}|\d{2})(?!\d)/u;
 /** The words that make the number before them a guest count. */
@@ -180,6 +184,15 @@ function phoneIn(sentence: string, run: string, offset: number): PhoneHit | null
   return best;
 }
 
+/** A number said without its area code, when no whole one was. */
+function readLocalNumber(sentence: Sentence): Field<string> | null {
+  const [first] = [...matches(sentence.open, LOCAL_NUMBER)]
+    .filter((hit) => !BEFORE_GUEST_NOUN.test(sentence.open.slice(hit.index + hit[0].length)));
+  if (first === undefined) return null;
+  sentence.cover(first.index, first.index + first[0].length);
+  return field(`${first[1] ?? ""}${first[2] ?? ""}`, first[0], "No area code was said.");
+}
+
 function readPhone(sentence: Sentence): Field<string> | null {
   const found: PhoneHit[] = [];
   for (const run of matches(sentence.open, PHONE_RUN)) {
@@ -187,7 +200,7 @@ function readPhone(sentence: Sentence): Field<string> | null {
     if (hit !== null) found.push(hit);
   }
   const [first, ...others] = found;
-  if (first === undefined) return null;
+  if (first === undefined) return readLocalNumber(sentence);
   for (const hit of found) sentence.cover(hit.start, hit.end);
   const from = sentence.words(first.start, first.end);
   const other = others[0];
@@ -277,7 +290,7 @@ const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|jul
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const WEEKDAY_FULL = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)";
-const WEEKDAY_ANY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
+const WEEKDAY_ANY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
 
 function monthNumber(word: string): number | null {
   const lower = word.toLowerCase().replace(/\.$/u, "");
@@ -286,7 +299,7 @@ function monthNumber(word: string): number | null {
 }
 
 function weekdayNumber(word: string): number | null {
-  const lower = word.toLowerCase().replace(/\.$/u, "");
+  const lower = word.toLowerCase().replace(/\.$/u, "").replace(/^weds$/u, "wed");
   const found = WEEKDAYS.findIndex((day) => day === lower || (lower.length >= 3 && day.startsWith(lower)));
   return found === -1 ? null : found;
 }
@@ -299,17 +312,28 @@ const ABBREVIATION = /^\p{Lu}{2,}$/u;
 const NAME_PARTICLES = new Set(["van", "von", "de", "der", "den", "da", "di", "du", "la", "le", "bin", "al"]);
 /** Capitalised words that start a sentence's next thought, never a name. */
 const NOT_NAMES = new Set([
-  "I", "We", "She", "He", "They", "The", "A", "An", "And", "Or", "But", "For", "On", "In", "At", "About", "Re", "Hi", "Hello",
+  "I", "We", "She", "He", "They", "From", "The", "A", "An", "And", "Or", "But", "For", "On", "In", "At", "About", "Re", "Hi", "Hello",
   "Looking", "Calling", "Ringing", "Wedding", "Dinner", "Conference", "Party", "Email", "Phone", "Mobile", "Tel", "Call",
   "Tomorrow", "Today", "Tonight", "Next", "This", "Birthday", "Christening", "Drinks", "Gala", "Meeting", "Concert",
   "Reception", "Ceremony", "Funeral", "Graduation", "Christmas", "Hogmanay", "Boxing", "Halloween", "New", "St",
+  "Easter", "Lent", "Eid", "Diwali", "Hanukkah", "Passover", "Ramadan",
 ]);
 /** Words that make a run of capitals a company, a school or a place of work, not a person. */
 const ORGANISATION_WORDS = new Set([
   "ltd", "limited", "plc", "llp", "inc", "co", "company", "group", "university", "college", "school", "academy", "council",
   "church", "society", "club", "trust", "association", "events", "hotel", "agency", "bank", "partners", "foundation",
-  "institute", "nhs", "services", "solutions", "consulting", "studio", "studios",
+  "institute", "nhs", "services", "solutions", "consulting", "studio", "studios", "opera", "theatre", "theatres", "museum",
+  "museums", "gallery", "galleries", "festival", "ballet", "orchestra", "choir",
 ]);
+/** Words that end a company's name, a place's or a person's: "Glasgow City Chambers", "Sarah Chambers", "Merchant City House". */
+const MAY_BE_ORGANISATION = new Set(["chambers", "house", "hall", "court", "works", "mills"]);
+const MAY_BE_ORGANISATION_WHY = "It may be a company or a place.";
+
+function mayBeOrganisation(words: readonly string[]): boolean {
+  const last = (words[words.length - 1] ?? "").toLowerCase();
+  // Two words that end in one of the others are a person far more often: "Sarah Hall".
+  return MAY_BE_ORGANISATION.has(last) && words.length > (last === "chambers" ? 1 : 2);
+}
 
 interface NameHit extends Hit {
   /** Where the name's own words begin (after "this is", "from" and the like). */
@@ -368,9 +392,13 @@ const NOTE_OPENERS = new Set([
   "caller", "customer", "client", "guest", "lady", "gentleman", "man", "woman", "guy", "somebody", "someone", "planner", "organiser",
   "agent", "ring", "rang", "called", "phoned", "rung", "text", "texted", "contact", "message", "voicemail", "missed", "spoke", "spoken",
   "emailed", "enquiry", "enquirer", "inquiry", "query", "booking", "viewing", "tour", "quote", "urgent", "note", "reminder",
+  "was", "were", "been", "came", "coming", "went", "met", "saw", "got", "engaged", "attended", "visited", "popped", "dropped",
+  "wants", "wanted", "needs", "has", "had", "is", "asked", "asking", "hoping", "would", "could", "please", "budget",
 ]);
 /** "Ring Sarah Jones on …": what is to be done, before the name. */
-const TO_BE_RUNG = /^(?:ring|call|phone|contact|text|email|spoke\s+(?:to|with))(?:\s+back)?\s+/iu;
+const TO_BE_RUNG = /^(?:(?:please|pls)\s+)?(?:ring|call|phone|contact|text|email|spoke\s+(?:to|with))(?:\s+back)?\s+/iu;
+/** "Ring Tom Reid back": the name between the two is whom to ring. */
+const RUNG_BACK = /^\s+back(?![\w])/iu;
 /** What a caller did, straight after their name. */
 const RINGS = new RegExp("^\\s*,?\\s+(?:(?:has|have|is|are|was|just|who)\\s+)*(?:rang|rung|rings|ringing|called|calls|calling|phoned|phones|phoning"
   + "|emailed|enquired|enquiring|asked|asks|asking|wants?|wanted|wanting|needs?|looking|interested|hoping|would\\s+(?:like|love)|left\\s+a"
@@ -394,7 +422,8 @@ function openingName(sentence: Sentence, reachedAt: readonly string[]): NameHit 
   const first = /^\s*/u.exec(sentence.original)?.[0].length ?? 0;
   const opens = contacts.find((contact) => contact.start === first);
   let start = opens === undefined ? first : opens.end + (/^[\s,;:.–—-]*/u.exec(sentence.original.slice(opens.end))?.[0].length ?? 0);
-  start += TO_BE_RUNG.exec(sentence.original.slice(start))?.[0].length ?? 0;
+  const toBeRung = TO_BE_RUNG.exec(sentence.original.slice(start))?.[0].length ?? 0;
+  start += toBeRung;
   const one = nameAt(sentence.open, start);
   if (one === null || one.possessive) return null;
   const joined = /^\s+(?:and|&)\s+/iu.exec(sentence.open.slice(one.end))?.[0].length;
@@ -408,15 +437,37 @@ function openingName(sentence: Sentence, reachedAt: readonly string[]): NameHit 
   if (OCCASIONS.some((occasion) => matches(said, occasion.pattern).next().done !== true)) return null;
   const beside = opens !== undefined || contacts.some((contact) => contact.start >= end && TO_CONTACT.test(sentence.words(end, contact.start)));
   const after = sentence.original.slice(end);
-  const plain = beside || RINGS.test(after);
+  const plain = beside || RINGS.test(after) || (toBeRung > 0 && RUNG_BACK.test(after));
   if (!plain && !(words.length > 1 && (/^\s*(?:$|[,;:(]|[–—-]\s)/u.test(after) || THEIR_COMPANY.test(after)))) return null;
   return {
     start,
     end,
     nameStart: start,
     value: two === null ? one.words.join(" ") : `${one.words.join(" ")} and ${two.words.join(" ")}`,
-    why: plain && words.length > 1 && two === null ? null : "The note opens with it, and it may be a company or a place.",
+    why: !plain || words.length === 1 || two !== null ? "The note opens with it, and it may be a company or a place."
+      : mayBeOrganisation(words) ? MAY_BE_ORGANISATION_WHY : null,
   };
+}
+
+/** Words before a titled name that make somebody else the caller: "PA to Mr Donnelly", "the wife of Dr Grant", "ringing for Mrs Bain". */
+const RINGS_FOR = new RegExp("(?<![\\w])(?:(?:pa|p\\.a\\.|ea|assistant|secretary|clerk|agent|planner|organiser|colleague|friend|neighbour|carer"
+  + "|wife|husband|partner|mum|mother|dad|father|daughter|son|sister|brother|niece|nephew|cousin)\\s+(?:to|for)|behalf\\s+of|office\\s+of|of"
+  + "|(?:rang|rings|ringing|called|calls|calling|phoned|phones|phoning|emailed|emailing|works?|working|acts?|acting|booking)\\s+for)\\s+$", "iu");
+/** "The bride's name is …": whose name it is, when it is said to be somebody's who may not be the caller. */
+const SOMEBODYS = /(?<![\w])(?!(?:caller|customer|client|guest|contact|lady|gentleman|man|woman|person|enquirer)['’])(\p{L}+['’]s)\s+$/iu;
+
+/** Why a name that a cue leads to is a guess; null when it is not. */
+function whyAfterCue(before: string, cue: string, words: readonly string[]): string | null {
+  // "Call from Barclays": one word alone may be a company or a place.
+  if (/^from\s/iu.test(cue) || (words.length === 1 && /\sfrom\s+$/iu.test(cue))) {
+    return `Read after "${cue.trim().replace(/\s+/gu, " ").toLowerCase()}", which can also name a place or a company.`;
+  }
+  const whose = /^name/iu.test(cue) ? SOMEBODYS.exec(before) : null;
+  if (whose !== null) return `Said as the ${(whose[1] ?? "").toLowerCase()} name: the caller may be somebody else.`;
+  // "It's May they want": the month, as likely as her.
+  const [only] = words;
+  if (words.length === 1 && only !== undefined && monthNumber(only) !== null) return `"${only}" may be the month.`;
+  return mayBeOrganisation(words) ? MAY_BE_ORGANISATION_WHY : null;
 }
 
 /** `reachedAt` is the number and the address read, as written. */
@@ -435,7 +486,7 @@ function readName(sentence: Sentence, reachedAt: readonly string[]): Field<strin
       end: name.end,
       nameStart: titled.index,
       value: sentence.words(titled.index, name.end).replace(/\s+/gu, " "),
-      why: null,
+      why: RINGS_FOR.test(sentence.words(0, titled.index)) ? "The caller may be somebody who rings for them." : null,
     });
   }
   for (const hit of found) sentence.cover(hit.start, hit.end);
@@ -451,17 +502,12 @@ function readName(sentence: Sentence, reachedAt: readonly string[]): Field<strin
       continue;
     }
     if (name.words.some((word) => ORGANISATION_WORDS.has(word.toLowerCase()))) continue;
-    const bareFrom = /^from\s/iu.test(cue[0]);
-    // "Call from Barclays": one word alone may be a company or a place.
-    const oneWordFrom = name.words.length === 1 && /\sfrom\s+$/iu.test(cue[0]);
     found.push({
       start: cue.index,
       end: name.end,
       nameStart: start,
       value: name.words.join(" "),
-      why: bareFrom || oneWordFrom
-        ? `Read after "${cue[0].trim().replace(/\s+/gu, " ").toLowerCase()}", which can also name a place or a company.`
-        : null,
+      why: whyAfterCue(sentence.words(0, cue.index), cue[0], name.words),
     });
     sentence.cover(cue.index, name.end);
   }
@@ -586,9 +632,13 @@ const MONTH_DAY = new RegExp(
   `(?<![\\w])(?:(${WEEKDAY_ANY})\\.?,?\\s+)?(${MONTH})\\.?\\s+(?:the\\s+)?(\\d{1,2})${ORDINAL}?(?![\\w])(?!\\s+${GUEST_NOUNS})(?:,?\\s+${YEAR_AFTER})?`,
   "giu",
 );
+/** "7 Oct 28": two bare figures after a day and its month, with nothing between that makes them people. */
+const BARE_YEAR = new RegExp(`^\\s+(\\d{2})(?![\\w%:/'’-]|[.,]\\d)(?!\\s+(?:round\\s+|long\\s+)?(?:${GUEST_NOUNS}|tables?|children|kids)(?![\\w]))`, "iu");
+/** A bookings' year is soon: later two figures are taken for the guests. */
+const BARE_YEARS_AHEAD = 3;
 /** Several days of one month: "3rd to 5th May", "12-13 June", "the 14th or 21st of March", "Fri 4 to Sun 6 June". */
 const RUN_DAY = `(?:${WEEKDAY_ANY}\\.?,?\\s+)?(?:the\\s+)?\\d{1,2}`;
-const RUN_JOIN = "(?:\\s*[-–—/&]\\s*|\\s+(?:to|until|till|through|and|or)\\s+)";
+const RUN_JOIN = "(?:\\s*[-–—/&]\\s*|\\s+(?:to|until|till|through|and|or(?:\\s+(?:else|failing\\s+that|if\\s+not))?)\\s+)";
 /** Only an ordinal may be followed by a comma: "for 12, 14 March" is twelve people, not two days. */
 const RUN_DAYS = `(?:${RUN_DAY}(?:${ORDINAL}?${RUN_JOIN}|${ORDINAL},\\s*(?:(?:and|or)\\s+)?)){1,6}${RUN_DAY}${ORDINAL}?`;
 const RUN_PART = new RegExp(`(?:(${WEEKDAY_ANY})\\.?,?\\s+)?(\\d{1,2})(${ORDINAL})?`, "giu");
@@ -597,7 +647,7 @@ const DAYS_MONTH = new RegExp(
   "giu",
 );
 const MONTH_DAYS = new RegExp(
-  `(?<![\\w])(${MONTH})\\.?\\s+(${RUN_DAYS})(?![\\w/-])(?!\\s+${GUEST_NOUNS})(?!\\s*(?:[.:]\\d|am\\b|pm\\b|a\\.m|p\\.m|o['’]clock|tables?\\b|nights?\\b))(?:,?\\s+${YEAR_AFTER})?`,
+  `(?<![\\w])(?<!\\d(?:st|nd|rd|th)?\\s+(?:of\\s+)?)(${MONTH})\\.?\\s+(${RUN_DAYS})(?![\\w/-])(?!\\s+${GUEST_NOUNS})(?!\\s*(?:[.:]\\d|am\\b|pm\\b|a\\.m|p\\.m|o['’]clock|tables?\\b|nights?\\b))(?:,?\\s+${YEAR_AFTER})?`,
   "giu",
 );
 /** "14/3", "14/03/2027", "12.12.27", "07-01-2027", with or without a weekday before it. */
@@ -888,6 +938,24 @@ const CALL_BEFORE = new RegExp(
 const CALL_NOUN_BEFORE = /(?<![\w])(?:call|message|e-?mail|voicemail|enquiry)(?:\s+from(?:\s+[^\s,.;:!?]+){1,4})?\s+$/iu;
 /** "Today Mrs Jones called": the same, the other way round. */
 const CALL_AFTER = new RegExp(`^\\s+(?:[^\\s,.;:!?]+\\s+){0,3}${IN_TOUCH}(?![\\w])`, "iu");
+/** Words between a verb and its day that do not say the event is what the day is for. */
+const OF_THE_SAME = `(?:\\s+(?!(?:about|re|regarding|for|want\\w*|ask\\w*|look\\w*|need\\w*|book\\w*|hop\\w*|think\\w*|wonder\\w*)(?![\\w]))[^\\s,.;:!?]+)`;
+/** "Ring Tom Reid back ", "will ring again ", "she'll email us ": what follows is when somebody is in touch next. */
+const IN_TOUCH_NEXT = new RegExp(
+  `(?<![\\w])(?:(?:ring|call|phone|text|e-?mail|message)${OF_THE_SAME}{0,4}[\\s-]+(?:back|again)${OF_THE_SAME}{0,3}`
+  + `|get\\s+back(?:\\s+to\\s+[^\\s,.;:!?]+)?|(?:will|to|['’]ll)\\s+(?:confirm|decide|let\\s+(?:us|me|you|him|her|them)\\s+know${OF_THE_SAME}{0,3}|be\\s+in\\s+touch`
+  + `|(?:ring|call|phone|text|e-?mail|message|write)(?!\\s+(?:in|by|over|round)(?![\\w]))${OF_THE_SAME}{0,2}))\\s+$`,
+  "iu",
+);
+/** "Was here ", "Was at the Reid wedding ", "Got engaged ": what follows has gone by. */
+const GONE_BEFORE = new RegExp(
+  `(?<![\\w])(?:(?:was|were|been)\\s+(?:here|there|at|in|with|a\\s+guest|guests|over|round)|came|went|met|engaged|attended|visited|saw|(?:popped|dropped)\\s+in)${OF_THE_SAME}{0,5}\\s+(?:on\\s+(?:the\\s+)?)?$`,
+  "iu",
+);
+/** A day counted from today that can have gone by: "on Saturday", "today". Not "next Saturday". */
+const CAN_HAVE_GONE = /^(?:on\s|today$)/iu;
+/** "14 March, or failing that the 19th": what joins a day with no month to the one before it. */
+const OR_ELSE = /^\s*,?\s*(?:or|and)\s+(?:(?:failing\s+that|if\s+not|else|otherwise|possibly|maybe|perhaps|even)\s*,?\s+)?(?:on\s+)?$/iu;
 const JOINED = new RegExp(`^(?:${RUN_JOIN})(?:(?:the|on)\\s+)?$`, "iu");
 /** Another year joined to a date that carries its own: "14 June 2027 or 2028". */
 const JOINED_YEAR = new RegExp(`^${RUN_JOIN}(?:(?:19|20)\\d{2})(?![\\w%:/-]|[.,]\\d)(?!\\s+${GUEST_NOUNS})`, "iu");
@@ -920,8 +988,11 @@ const LIMIT_BEFORE = `(?:${ANY_DAY}\\s+|(?:some|any)\\s?time\\s+|on\\s+or\\s+|no
 /** Words just before a date that rule it out: "any date except", "not", "can't do", "don't want". "If not 14 June" asks for it first. */
 const RULED_OUT_BEFORE = `(?:${ANY_DAY}\\s+(?:but|not)|(?:${ANY_DAY}\\s+)?(?:except(?:ing)?(?:\\s+for)?|excluding|apart\\s+from|aside\\s+from|other\\s+than)|(?<!\\bif\\s+)not|(?:can['’]?t|cannot|can\\s+not|won['’]t)\\s+(?:do|make|have|manage)|(?:do|does|did)(?:n['’]t|\\s+not)\\s+(?:want|like)|avoid(?:ing)?)`;
 const BOUND_BEFORE = new RegExp(`(?<![\\w])(?:(${LIMIT_BEFORE})|(${RULED_OUT_BEFORE}))\\s+(?:(?:on|the|about|around)\\s+)*$`, "iu");
-/** "14 June onwards", "14 June or later". */
-const LIMIT_AFTER = /^\s*,?\s*(?:onwards?|(?:and|or)\s+(?:later|after|onwards?|earlier|before|sooner)|at\s+the\s+(?:latest|earliest))(?![\w])(?!\s+[\d\uFFFF])/iu;
+/** "14 June onwards", "14 June or later". "And later" is one only where its words end ("14 June and later, for 80"):
+ *  "14 June and later a ceilidh" goes on with the day. */
+const LIMIT_AFTER = new RegExp("^\\s*,?\\s*(?:onwards?|and\\s+onwards?|or\\s+(?:later|after|onwards?|earlier|before|sooner)|at\\s+the\\s+(?:latest|earliest)"
+  + "|and\\s+(?:later|after|earlier|before|sooner)(?=\\s*(?:$|[,.;:!?)]|(?:is|are|would|will|works?|suits?|too|also|if|please|dates?|only|for\\s+(?:about\\s+|around\\s+)?\\d)(?![a-z]))))"
+  + "(?![\\w])(?!\\s+[\\d\\uFFFF])", "iu");
 /** "14 June is no good", "14 June doesn't work". */
 const RULED_OUT_AFTER = /^\s+(?:(?:is|are)\s+(?:no\s+(?:good|use)|out|off|not\s+(?:possible|good|free|available|an\s+option))|(?:is|are|does|do|wo)n['’]t\s+(?:work|suit|do|possible|good|free|available|an\s+option))(?![\w])/iu;
 /** "From 14 June for 3 days": a stay, and that is its first day. */
@@ -978,16 +1049,22 @@ function together(a: Hit, b: Hit): Hit {
 }
 
 /** Every date the sentence says, each covered as it is read, and every day it says that no month has. */
+/** Where words were said, and the words: all that a rule's match has to give. */
+interface SaidAt {
+  readonly index: number;
+  readonly 0: string;
+}
+
 function datesSaid(sentence: Sentence, today: Day): { readonly dates: readonly DateHit[]; readonly none: readonly NoDay[] } {
   const found: DateHit[] = [];
   const none: NoDay[] = [];
-  const take = (hit: RegExpExecArray, reading: DateReading | null, rest: Pick<DateHit, "year" | "inYear" | "dayOnly" | "named" | "occasion">): void => {
+  const take = (hit: SaidAt, reading: DateReading | null, rest: Pick<DateHit, "year" | "inYear" | "dayOnly" | "named" | "occasion">): void => {
     if (reading === null) return;
     found.push({ start: hit.index, end: hit.index + hit[0].length, ...reading, ...rest });
     if (rest.occasion === undefined) sentence.cover(hit.index, hit.index + hit[0].length);
   };
   const withYear = (
-    hit: RegExpExecArray, written: string | undefined, read: (year: number | undefined) => DateReading | null,
+    hit: SaidAt, written: string | undefined, read: (year: number | undefined) => DateReading | null,
     noDay: (year: number | undefined) => string | null = () => null, rest: Pick<DateHit, "named" | "occasion"> = {},
   ): void => {
     const year = fullYear(written);
@@ -1013,6 +1090,15 @@ function datesSaid(sentence: Sentence, today: Day): { readonly dates: readonly D
   }
   for (const hit of matches(sentence.open, DAY_MONTH)) {
     const [day, month] = [Number(hit[2]), monthNumber(hit[3] ?? "") ?? 0];
+    const bare = hit[4] === undefined ? BARE_YEAR.exec(sentence.open.slice(hit.index + hit[0].length)) : null;
+    const year = bare === null ? null : 2000 + Number(bare[1]);
+    const soon = year === null || year > today.year + BARE_YEARS_AHEAD ? null : realDay(year, month, day);
+    if (bare !== null && soon !== null && serial(soon) >= serial(today)) {
+      const reading = dayWithMonth(today, month, day, soon.year, hit[1]);
+      const why = `"${bare[1] ?? ""}" read as the year ${String(soon.year)}; it may be the number of guests.`;
+      take({ index: hit.index, 0: hit[0] + bare[0] }, reading === null ? null : { day: reading.day, why: reasons(why, reading.why) }, { year: "said" });
+      continue;
+    }
     withYear(hit, hit[4], (year) => dayWithMonth(today, month, day, year, hit[1]), (year) => noSuchDay(day, month, year));
   }
   for (const hit of matches(sentence.open, MONTH_DAY)) {
@@ -1172,6 +1258,14 @@ function withYearSaid(sentence: Sentence, open: string, today: Day, hit: DateHit
   };
 }
 
+/** "12 March, or failing that the 19th": the next such day after the one before it, and not after today. */
+function afterTheDayBefore(open: string, hit: DateHit, previous: DateHit | undefined): DateHit {
+  if (hit.dayOnly === undefined || previous === undefined || previous.dayOnly !== undefined || previous.year === "from today") return hit;
+  if (!OR_ELSE.test(open.slice(previous.end, hit.start))) return hit;
+  const reading = readDayOnly(previous.day, hit.dayOnly.day, hit.dayOnly.weekday);
+  return reading === null ? hit : { ...hit, day: reading.day, why: null };
+}
+
 /** Two dates joined ("4 June to 6 June 2028"): the first takes its year from the second. */
 function withNextsYear(open: string, hit: DateHit, next: DateHit | undefined): DateHit {
   if (next === undefined || hit.year !== "filled in" || next.year !== "said" || !JOINED.test(open.slice(hit.end, next.start))) return hit;
@@ -1228,10 +1322,22 @@ function readDate(sentence: Sentence, todayIso: string): DateSaid {
       : { from: sentence.words(firstNotDay.start, firstNotDay.end).trim(), why: `${firstNotDay.why}.` },
   };
   const covered = sentence.open;
+  const elses = new Map<DateHit, "next" | "gone">();
+  everyDate.dates.forEach((hit, at) => {
+    const before = covered.slice(0, hit.start);
+    const previous = everyDate.dates[at - 1];
+    const joined = previous !== undefined && JOINED.test(covered.slice(previous.end, hit.start)) ? elses.get(previous) : undefined;
+    const counted = hit.year === "from today";
+    const gone = (counted ? CAN_HAVE_GONE.test(sentence.words(hit.start, hit.end)) : /\son\s+(?:the\s+)?$/iu.test(before)) && GONE_BEFORE.test(before);
+    const kind = joined ?? (IN_TOUCH_NEXT.test(before.replace(/(\s)on\s+(?:the\s+)?$/iu, "$1")) ? "next" : gone ? "gone" : undefined);
+    if (kind !== undefined && !bounds.has(hit)) elses.set(hit, kind);
+  });
+  // Counted from today, it is the coming day of that name: not theirs, and said back as not used.
+  for (const hit of elses.keys()) if (hit.year === "from today") sentence.withhold(hit.start, hit.end);
   // "Called today, wedding in June": today is the call's. A date with its month may be a note's next
   // words ("Rang 14 June wedding"), so it is let go only when another is said, and else kept as a guess.
   const afterCallNoun = (hit: DateHit): boolean => hit.year === "from today" && CALL_NOUN_BEFORE.test(sentence.words(0, hit.start));
-  const ofTheCall = (hit: DateHit): boolean => CALL_BEFORE.test(covered.slice(0, hit.start)) || CALL_AFTER.test(covered.slice(hit.end))
+  const ofTheCall = (hit: DateHit): boolean => elses.has(hit) || CALL_BEFORE.test(covered.slice(0, hit.start)) || CALL_AFTER.test(covered.slice(hit.end))
     || (afterCallNoun(hit) && serial(hit.day) === serial(today));
   const named = besideNamedDays(sentence, everyDate.dates.filter((hit) => !bounds.has(hit)), (hit) => !ofTheCall(hit));
   const said = named.dates;
@@ -1251,7 +1357,8 @@ function readDate(sentence: Sentence, todayIso: string): DateSaid {
   const kept = dates[0];
   const mayBeTheCalls = onlyTheCalls || (kept !== undefined && afterCallNoun(kept));
   const inOrder = said.filter((hit) => dates.includes(hit) || letGo.includes(hit));
-  const settled = inOrder.map((hit) => letGo.includes(hit) ? hit : withYearSaid(sentence, open, today, withMonthSaid(sentence, open, today, hit, months), years));
+  const settled = inOrder.map((hit) => letGo.includes(hit) ? hit : withYearSaid(sentence, open, today, withMonthSaid(sentence, open, today, hit, months), years))
+    .map((hit, at, all) => afterTheDayBefore(open, hit, all[at - 1]));
   const joined = settled.map((hit, at) => withNextsYear(open, hit, settled[at + 1]));
   const first = joined[inOrder.findIndex((hit) => dates.includes(hit))];
   if (first === undefined) return none;
@@ -1264,7 +1371,8 @@ function readDate(sentence: Sentence, todayIso: string): DateSaid {
   const notDay = notDays.find((words) => words.kind === "no such day" || (words.kind === "bound" && !countedFromToday(words)));
   const why = reasons(
     first.why,
-    mayBeTheCalls ? "It may be the day of the call." : null,
+    kept !== undefined && elses.get(kept) === "gone" ? "It may be a day that has gone by."
+      : mayBeTheCalls ? "It may be the day of the call." : null,
     stays.has(kept ?? first) ? "It may be the first of several days." : null,
     ...saidAndNotUsed(sentence, open, first, months),
     named.why,
@@ -1313,15 +1421,25 @@ function numberValue(written: string): number | null {
 const ISH = "(?:[\\s-]?ish)?";
 /** What may stand between a number and "guests": nothing at all after a figure ("120pax"). */
 const THEN_NOUN = `(?:${ISH}\\s+|(?<=\\d))${GUEST_NOUNS}`;
+/** "80 adults and 12 children": every one of them needs a seat. */
+const ADULTS_AND_CHILDREN = new RegExp(
+  `(?<![\\w£$€.,-])(?:for\\s+)?(${NUMBER})\\s+(?:adults?|grown[\\s-]?ups?)\\s*(?:,|and|plus|with|\\+|&)\\s*(${NUMBER})\\s+(?:children|kids|child|under\\s?\\d{1,2}s)(?![\\w'’])`,
+  "giu",
+);
+/** "12 tables of 10". */
+const TABLES_OF = new RegExp(
+  `(?<![\\w£$€.,-])(?:for\\s+)?(${NUMBER})\\s+(?:(?:round|long|big|small)\\s+)?tables?\\s+of\\s+(${NUMBER})(?:\\s+${GUEST_NOUNS})?(?![\\w%:/-]|[.,]\\d)`,
+  "giu",
+);
 /** More than this is no guest count. */
 const MOST_GUESTS = 100_000;
 
 const ABOUT = "(?:about|around|roughly|approximately|approx\\.?|circa|some|up\\s+to|maximum(?:\\s+of)?|max\\.?|nearly|almost|maybe|possibly|over|under|just\\s+over|just\\s+under)";
 const RANGE = `(?:\\s*(?:-|–|to|or)\\s*|\\s+(?:to|or)\\s+)`;
 /** What makes a number something other than people: a time, a length of stay, tables, money. */
-const COUNTS_OTHER_THINGS = "(?:[.:]\\d|am\\b|pm\\b|a\\.m|p\\.m|%|o['’]clock|nights?\\b|days?\\b|weeks?\\b|months?\\b|years?\\b|yrs\\b|hours?\\b|hrs\\b|mins?\\b|minutes\\b|courses?\\b|rooms?\\b|tables?\\b|pounds\\b|quid\\b|k\\b|st\\b|nd\\b|rd\\b|th\\b)";
-/** A range that ends in a time ("7 to 10 pm") is hours, not people. */
-const NOT_GUESTS_AFTER = `(?!\\s*${COUNTS_OTHER_THINGS})(?!\\s*(?:-|–|to|or|until|till)\\s*\\d{1,2}(?:[.:]\\d{2})?\\s*(?:am|pm|a\\.m|p\\.m)(?![\\w]))`;
+const COUNTS_OTHER_THINGS = "(?:(?:(?:full|whole|long|separate|different|consecutive|more|extra)\\s+)*(?:evenings\\b|afternoons\\b|mornings\\b|weekends?\\b|fortnights?\\b|sessions?\\b|dates\\b|events\\b|occasions\\b|parties\\b|weddings\\b|dinners\\b|meetings\\b|nights?\\b|days?\\b|weeks?\\b|months?\\b|hours?\\b)|[.:]\\d|am\\b|pm\\b|a\\.m|p\\.m|%|o['’]clock|nights?\\b|days?\\b|weeks?\\b|months?\\b|years?\\b|yrs\\b|hours?\\b|hrs\\b|mins?\\b|minutes\\b|courses?\\b|rooms?\\b|tables?\\b|pounds\\b|quid\\b|k\\b|st\\b|nd\\b|rd\\b|th\\b)";
+/** A range that ends in a time ("7 to 10 pm") is hours, not people, and one that ends in a length ("2-3 hours", "two or three days") is that long. */
+const NOT_GUESTS_AFTER = `(?!\\s*${COUNTS_OTHER_THINGS})(?!${RANGE}${NUMBER}\\s*${COUNTS_OTHER_THINGS})(?!\\s*(?:-|–|to|or|until|till)\\s*\\d{1,2}(?:[.:]\\d{2})?\\s*(?:am|pm|a\\.m|p\\.m)(?![\\w]))`;
 const GUESTS_WITH_NOUN = new RegExp(
   `(?<![\\w£$€.,])(?:between\\s+(${NUMBER})\\s+and\\s+(${NUMBER})|(?:${ABOUT}\\s+)?(${NUMBER})(?:${RANGE}(${NUMBER}))?)${THEN_NOUN}(?![\\w])`,
   "giu",
@@ -1348,12 +1466,26 @@ function guestReading(start: number, end: number, low: string | undefined, high:
 
 const ROUGH_CUES = /^(?:about|around|roughly|approximately|approx\.?|circa|some|up\s+to|maximum(?:\s+of)?|max\.?|nearly|almost|maybe|possibly|over|under|just\s+over|just\s+under)$/iu;
 
+/** Words before a number that make it money though no sign says so: "Budget about 5000". */
+const MONEY_BEFORE = /(?<![\w])(?:budget(?:ing)?|spend(?:ing)?|deposit|costs?|price|pay(?:ing)?|paid)(?:\s+(?:is|was|of|at|up|to|them|us))*\s*:?\s+$/iu;
+
 function isYear(value: number): boolean {
   return value >= 1900 && value <= 2100;
 }
 
 function readGuests(sentence: Sentence): Field<number> | null {
   const found: GuestReading[] = [];
+  const together = (pattern: RegExp, count: (one: number, other: number) => number): void => {
+    for (const hit of matches(sentence.open, pattern)) {
+      const [one, other] = [numberValue(hit[1] ?? ""), numberValue(hit[2] ?? "")];
+      if (one === null || other === null || count(one, other) > MOST_GUESTS) continue;
+      const said = hit[0].replace(/^for\s+/iu, "").replace(/\s+/gu, " ");
+      found.push({ start: hit.index, end: hit.index + hit[0].length, value: count(one, other), why: `"${said}" read as ${String(count(one, other))} people.` });
+      sentence.cover(hit.index, hit.index + hit[0].length);
+    }
+  };
+  together(ADULTS_AND_CHILDREN, (adults, children) => adults + children);
+  together(TABLES_OF, (tables, seats) => tables * seats);
   for (const hit of matches(sentence.open, GUESTS_WITH_NOUN)) {
     const reading = hit[1] !== undefined
       ? guestReading(hit.index, hit.index + hit[0].length, hit[1], hit[2])
@@ -1365,9 +1497,11 @@ function readGuests(sentence: Sentence): Field<number> | null {
   for (const hit of matches(sentence.open, GUESTS_AFTER_CUE)) {
     const reading = guestReading(hit.index, hit.index + hit[0].length, hit[3], hit[4]);
     if (reading === null) continue;
-    // A year after "for" is not a guest count, and "about 7" is more often a time.
-    if (isYear(reading.value)) continue;
+    // A year after "for" is not a guest count, and "about 7" is more often a time. "For one of her
+    // clients" and "for one evening" count nobody, and "Budget about 5000" counts money.
+    if (isYear(reading.value) || reading.value === 1) continue;
     const cue = (hit[1] ?? "").trim();
+    if (ROUGH_CUES.test(cue) && MONEY_BEFORE.test(sentence.open.slice(0, hit.index))) continue;
     if (ROUGH_CUES.test(cue) && reading.value < 10) continue;
     // So is "for 8ish"; "for 12ish" may be either.
     const mayBeATime = hit[5] !== undefined && reading.value <= 12 && (/^for$/iu.test(cue) || ROUGH_CUES.test(cue));
@@ -1387,16 +1521,38 @@ function readGuests(sentence: Sentence): Field<number> | null {
   return field(first.value, from, first.why);
 }
 
-const LONE_NUMBER = new RegExp(
-  `(?<![\\w£$€.,:/'’-]|\\b(?:at|from|until|till|by|after|before|no\\.?|number|flat|unit|room)\\s)([1-9]\\d{1,3})${ISH}(?![\\w%:/'’]|[.,]\\d)(?!\\s*${COUNTS_OTHER_THINGS})`,
+/** "250-300", with no word that says of what. */
+const LONE_RANGE = new RegExp(
+  `(?<![\\w£$€.,:/'’-]|\\d\\s)([1-9]\\d{1,3})\\s*(?:-|–|\\sto\\s)\\s*([1-9]\\d{1,3})${ISH}(?![\\w%:/'’-]|[.,]\\d|\\s\\d)(?!\\s*${COUNTS_OTHER_THINGS})`,
   "giu",
 );
+const LONE_NUMBER = new RegExp(
+  `(?<![\\w£$€.,:/'’-]|\\b(?:at|from|until|till|by|after|before|no\\.?|number|flat|unit|room)\\s)([1-9]\\d{1,3})${ISH}(?![\\w%:/'’]|[.,]\\d)${NOT_GUESTS_AFTER}`,
+  "giu",
+);
+const LONE_FEWEST = 10;
+const LONE_MOST = 1500;
+/** Below this a range alone is as likely the hours of the day: "10-12". */
+const LONE_RANGE_FEWEST = 25;
 
 /** A number standing alone, the only one left: the guest count, as a guess. */
 function readLoneNumber(sentence: Sentence): Field<number> | null {
+  const isMoney = (hit: RegExpExecArray): boolean => MONEY_BEFORE.test(sentence.open.slice(0, hit.index));
+  const ranges = [...matches(sentence.open, LONE_RANGE)].filter((hit) => !isMoney(hit));
+  const [range] = ranges;
+  if (range !== undefined) {
+    const reading = guestReading(range.index, range.index + range[0].length, range[1], range[2]);
+    if (ranges.length > 1 || reading === null || reading.value < LONE_RANGE_FEWEST || reading.value > LONE_MOST) return null;
+    sentence.cover(reading.start, reading.end);
+    return field(reading.value, range[0], reasons(reading.why, "Numbers on their own: read as the guest count."));
+  }
+  // Beside another number it does not stand alone, unless that one is a year: "300 2027".
+  const besideAnother = (hit: RegExpExecArray): boolean => [
+    /(\d+)\s$/u.exec(sentence.open.slice(0, hit.index)), /^\s(\d+)/u.exec(sentence.open.slice(hit.index + hit[0].length)),
+  ].some((next) => next !== null && !isYear(Number(next[1])));
   const lone = [...matches(sentence.open, LONE_NUMBER)].filter((hit) => {
     const value = Number(hit[1]);
-    return value >= 10 && value <= 1500 && !isYear(value);
+    return !besideAnother(hit) && value >= LONE_FEWEST && value <= LONE_MOST && !isYear(value) && !isMoney(hit);
   });
   const [only] = lone;
   if (only === undefined || lone.length > 1) return null;
@@ -1422,8 +1578,10 @@ function phrase(source: string): RegExp {
 /** Longer, more particular phrases first: each covers its words before the shorter ones are looked for. */
 const OCCASIONS: readonly OccasionWords[] = [
   { pattern: phrase("(?:\\d{1,2}(?:st|nd|rd|th)\\s+|silver\\s+|golden\\s+|ruby\\s+|pearl\\s+|diamond\\s+)?(?:wedding\\s+)?anniversary(?:\\s+(?:party|dinner|celebration))?"), key: "private" },
+  { pattern: phrase("(?:silver|golden|ruby|pearl|diamond)\\s+wedding(?:\\s+(?:party|dinner|celebration|do))?"), key: "private" },
   { pattern: phrase("(?:\\d{1,3}(?:st|nd|rd|th)\\s+)?birthday(?:\\s+(?:party|dinner|celebration|do))?"), key: "private" },
-  { pattern: phrase("(?:conference|corporate|awards|gala|charity|burns|christmas|festive|anniversary)\\s+dinner(?:\\s+dance)?|dinner\\s+dance|burns\\s+(?:supper|night)|gala"), key: "dinner" },
+  { pattern: phrase("(?:conference|corporate|awards|gala|charity|burns|christmas|festive|anniversary|graduation)\\s+dinner(?:\\s+dance)?|dinner\\s+dance|burns\\s+(?:supper|night)|gala"), key: "dinner" },
+  { pattern: phrase("graduation\\s+(?:ball|party|dance|do)"), key: "private", why: "A graduation ball may be a school's event or a private party." },
   { pattern: phrase("christmas\\s+(?:party|do|night\\s+out)|festive\\s+party"), key: "corporate", why: "A Christmas party may be a work party or a private one." },
   { pattern: phrase("wedding(?:\\s+(?:reception|breakfast|ceremony|dinner|party))?|weddings|getting\\s+married|marriage|nuptials|elopement"), key: "wedding" },
   { pattern: phrase("civil\\s+(?:partnership|ceremony)|naming\\s+ceremony|vow\\s+renewal|renewal\\s+of\\s+vows|graduation(?:\\s+ceremony)?|ceremony"), key: "ceremony" },
@@ -1513,12 +1671,12 @@ function notUnderstood(sentence: Sentence): string[] {
 // A visit to see the rooms: its day is not the event's
 // ---------------------------------------------------------------------------
 
-const VISIT = "(?:viewings?|visit(?:ing)?|show\\s?rounds?|site\\s+visit|tour|look\\s+(?:round|around)|(?:come|pop|drop|call)\\s+(?:in|by|over|round)"
-  + "|(?:come|pop|call)\\s+(?:in\\s+)?(?:and|to)\\s+(?:see|look|view)|(?:see|view)\\s+(?:the\\s+)?(?:rooms?|halls?|venue|place|space|building))";
+const VISIT = "(?:viewings?|visit(?:ing)?|show\\s?rounds?|site\\s+visit|tour|look\\s+(?:round|around)|(?:come|coming|pop|popping|drop|dropping|call)\\s+(?:in|by|over|round)"
+  + "|(?:come|coming|pop|popping|call)\\s+(?:in\\s+)?(?:and|to)\\s+(?:see|look|view)|(?:see|view)\\s+(?:the\\s+)?(?:rooms?|halls?|venue|place|space|building))";
 /** The visit, then its day, in one breath: "come and see the Saloon on Thursday". */
 const VISIT_THEN_DAY = new RegExp(`(?<![\\w])${VISIT}(?![\\w])[^.,;!?]*$`, "iu");
-/** "On Thursday for a viewing". */
-const DAY_THEN_VISIT = new RegExp(`^\\s+(?:for|to)\\s+(?:a\\s+|the\\s+)?(?:quick\\s+)?${VISIT}(?![\\w])`, "iu");
+/** "On Thursday for a viewing", "on Thursday at 2 to see the Saloon". */
+const DAY_THEN_VISIT = new RegExp(`^(?:\\s+(?:morning|afternoon|evening))?(?:\\s+(?:at|about|around)\\s+\\d{1,2}(?:[.:]\\d{2})?\\s?(?:am|pm)?)?\\s+(?:to\\s+(?:see|view)(?![\\w])|(?:for|to)\\s+(?:a\\s+|the\\s+)?(?:quick\\s+)?${VISIT}(?![\\w]))`, "iu");
 const VISIT_WHY = "The note speaks of a visit, and this may be its day and not the event's.";
 
 function dayOrVisit(text: string, date: Field<string> | null): Field<string> | null {

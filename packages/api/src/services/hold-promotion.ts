@@ -273,11 +273,20 @@ export function announcePromotionNotices(
 
 // --- the drafted email -----------------------------------------------------
 
-/** The first word of a name; null for what is no name, such as the number or
- *  the address somebody who gave none is filed under. */
-function firstName(fullName: string): string | null {
+/** A title before a surname: "Mr Smith" is greeted whole, never "Dear Mr,". */
+const TITLE = /^(?:mr|mrs|ms|miss|mx|dr|doctor|prof|professor|sir|dame|lord|lady|rev|reverend|fr|father|sister|cllr|councillor|capt|captain|major|colonel)\.?$/iu;
+
+/** What the letter greets somebody by: the first word of their name, or the
+ *  whole of a name that opens with a title. Null for what is no name, such as
+ *  a title alone, or the number or the address somebody who gave none is filed
+ *  under. */
+function greetedAs(fullName: string): string | null {
   const name = fullName.trim();
-  return readsAsAName(name) ? name.split(/\s+/u)[0] ?? null : null;
+  if (!readsAsAName(name)) return null;
+  const words = name.split(/\s+/u);
+  const first = words[0] ?? "";
+  if (!TITLE.test(first)) return first;
+  return words.length > 1 ? words.join(" ") : null;
 }
 
 function roomPhrase(spaceName: string): string {
@@ -296,7 +305,7 @@ export function composePromotionDraft(input: {
   readonly decisionDay: string | null;
   readonly senderName: string | null;
 }): { readonly subject: string; readonly body: string } {
-  const greetingName = input.contactName === null ? null : firstName(input.contactName);
+  const greetingName = input.contactName === null ? null : greetedAs(input.contactName);
   const position = input.joint ? "joint 1st option" : "1st option";
   const lines = [
     greetingName === null ? "Hello," : `Dear ${greetingName},`,

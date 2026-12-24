@@ -21,6 +21,7 @@ import {
 } from "@omnitwin/types";
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
+import { boardTitle } from "./board-title.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
@@ -797,7 +798,7 @@ export function deriveDayBoard(
   const phases: CalendarPhaseEntry[] = [];
   for (const entry of response.entries) {
     if (entry.entryType === "booking") {
-      if (isBoardWorthy(entry)) bookings.push(entry);
+      if (isBoardWorthy(entry)) bookings.push({ ...entry, title: boardTitle(entry, timeZone) });
     } else {
       phases.push(entry);
     }

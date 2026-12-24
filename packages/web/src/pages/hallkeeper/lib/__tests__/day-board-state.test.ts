@@ -855,6 +855,21 @@ describe("the UNOWNED rail and the next action", () => {
   });
 });
 
+describe("a booking titled by whoever asked", () => {
+  it("is called by what it is, in its own slot and in the words of the one after it", () => {
+    const response = baseResponse();
+    response.turnaroundRules = RULES;
+    response.entries = [
+      booking(-240, -30, { title: "0141 552 2418 — Wedding", eventType: "wedding" }),
+      booking(60, 240, { id: BOOKING_2 }),
+    ];
+    const board = deriveDayBoard(response, NOW, "Europe/London", []);
+    const slots = board.lanes.find((lane) => lane.room.id === GRAND_HALL)?.slots ?? [];
+    expect(slots.map((slot) => slot.title)).toEqual(["Wedding", "Chamber dinner"]);
+    expect(JSON.stringify(board)).not.toContain("552");
+  });
+});
+
 describe("requests reaching the board", () => {
   it("attaches a booking's own requests to its slot and nobody else's", () => {
     const response = baseResponse();

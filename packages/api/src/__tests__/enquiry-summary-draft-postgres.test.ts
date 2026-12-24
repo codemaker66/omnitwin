@@ -78,18 +78,19 @@ describe.skipIf(testUrl === undefined)("enquiry summary drafts built on the serv
     readonly guests?: number | null;
     readonly date?: string | null;
     readonly roomChosen?: boolean;
+    readonly source?: string;
   } = {}): Promise<void> {
     await pool.query(
       `INSERT INTO enquiries (id, venue_id, space_id, name, email, guest_name, guest_email, guest_phone, preferred_date,
-         estimated_guests, event_type, state, room_chosen, message, created_at)
+         estimated_guests, event_type, state, room_chosen, message, source, created_at)
        VALUES ($1, $2, $3, 'Jane Doe', 'jane@example.com', 'Jane Doe', 'jane@example.com', '07700 900123', $4, $5, $6,
-         'submitted', $7, $8, '2026-10-26T23:30:00Z')`,
+         'submitted', $7, $8, $9, '2026-10-26T23:30:00Z')`,
       [values.id ?? ENQUIRY, values.venueId ?? VENUE, values.spaceId ?? HALL,
         values.date === undefined ? "2027-06-01" : values.date,
         values.guests === undefined ? 150 : values.guests,
         values.eventType === undefined ? "wedding" : values.eventType,
         values.roomChosen ?? true,
-        values.message === undefined ? WORDS : values.message],
+        values.message === undefined ? WORDS : values.message, values.source ?? "website"],
     );
   }
 
@@ -216,6 +217,21 @@ describe.skipIf(testUrl === undefined)("enquiry summary drafts built on the serv
     const answer = await ask(headers);
     expect(answer.statusCode).toBe(403);
     expect(answer.body).toMatchObject({ code: "FORBIDDEN" });
+    expect(seen).toEqual([]);
+  });
+
+  // A note of a call opens with the caller and may hold a remark for the office.
+  it("summarises a call a colleague wrote down from its details, and sends nothing of their note", async () => {
+    await enquiry({ source: "phone", message: "Mrs Doe rang, wants the Grand Hall. Haggles, do not go below the list price." });
+    expect((await ask(as("staff", VENUE))).statusCode).toBe(200);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.context).toMatchObject({ occasion: "Wedding", preferredDate: "2027-06-01", estimatedGuests: 150, clientNotes: null });
+    for (const sent of [JSON.stringify(seen[0]?.context), seen[0]?.prompt]) expect(sent).not.toMatch(/Mrs Doe|rang|Haggles|list price/u);
+  });
+
+  it("refuses a call with nothing but a colleague's note, and sends the note nowhere", async () => {
+    await enquiry({ source: "phone", eventType: null, guests: null, date: null });
+    expect(await ask(as("staff", VENUE))).toMatchObject({ statusCode: 422, body: { code: "NOTHING_TO_DRAFT_FROM" } });
     expect(seen).toEqual([]);
   });
 

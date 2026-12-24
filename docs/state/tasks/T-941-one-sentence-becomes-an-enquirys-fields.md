@@ -115,5 +115,9 @@ faults, one decision undone at a time, were all caught; the API's and the types'
   "120ish" and 2027-03-14 are read; a guest count and an email address have a limit; "Mr Smith's daughter" gives no name;
   Hogmanay and other named days are read, also beside a weekday; "before", "after", "by" or "any date except" 14 June gives
   no day. The reading says why no day was read (`dayNotRead`).
+- The box on the desk (the second part of T-1024) was tried with some hundred notes as a colleague would jot them, and the
+  reader was put right where one came back wrong: numbers with no area code, a year of two figures, "Weds", a day to ring
+  back or one that has gone by, a second day "failing that", nights and hours taken for guests, and a company's name or
+  somebody else's taken for the caller's. What it still reads weakly is in T-1024's record.
 - Easter and the days counted from it are not read, nor are Mother's Day and other days that move; they come back as not
   understood. "24/7" is read as 24 July.
