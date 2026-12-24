@@ -35,9 +35,9 @@ import { withDocumentPlans } from "./helpers/document-plan.js";
 // plan's saves are written out below as the code before this change gives
 // them, byte for byte, and the same case is run against that code.
 //
-// No document plan can exist in this release, so every case runs inside
-// withDocumentPlans (helpers/document-plan.ts), which admits format 2 for as
-// long as the case runs and removes what it made. A plan is "adopted" here by
+// No route makes a document plan yet, so every case that needs one runs inside
+// withDocumentPlans (helpers/document-plan.ts), which removes what the case
+// made. A plan is "adopted" here by
 // SQL of the test's own: its format set to 2 in a transaction that holds the
 // plan's row, as the document's writer will.
 //

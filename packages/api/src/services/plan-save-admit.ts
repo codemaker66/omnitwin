@@ -69,13 +69,13 @@ export type AdmittedNewPlan =
 
 export type PlanSaveOutcome =
   | { readonly kind: "saved"; readonly answer: PlanSaveAnswer["data"] }
-  | Refused<401 | 403 | 404 | 409 | 422 | 429>;
+  | Refused<400 | 401 | 403 | 404 | 409 | 422 | 429>;
 
 export type PlanNewOutcome =
   | { readonly kind: "made"; readonly answer: PlanNewAnswer["data"] }
   | Refused<400 | 401 | 403 | 409 | 429>;
 
-/** What the routes do once a request is admitted. The first release has one implementation, which can only refuse. */
+/** What the routes do once a request is admitted: `closedSaving` can only refuse, and services/plan-document-write.ts stores a save. */
 export interface PlanSaving {
   save(admitted: Extract<AdmittedSave, { readonly kind: "admitted" }>, log: FastifyBaseLogger): Promise<PlanSaveOutcome>;
   make(request: PlanNewRequest, caller: PlanCaller, address: string, log: FastifyBaseLogger): Promise<PlanNewOutcome>;
@@ -95,7 +95,7 @@ export interface AdmissionReads {
   readonly open: (planId: string, caller: PlanCaller) => Promise<PlanOpening>;
 }
 
-const refused = <Status extends number>(status: Status, code: string, error: string, details?: unknown): Refused<Status> =>
+export const refused = <Status extends number>(status: Status, code: string, error: string, details?: unknown): Refused<Status> =>
   ({ kind: "refused", status, body: details === undefined ? { error, code } : { error, code, details } });
 
 /**
@@ -103,6 +103,9 @@ const refused = <Status extends number>(status: Status, code: string, error: str
  * with this too (answerPlanError, routes/plans.ts), so that the two are refused alike: a device goes by the status.
  */
 export const BODY_TOO_LARGE: Refused<413> = refused(413, "FST_ERR_CTP_BODY_TOO_LARGE", "Request body is too large");
+
+/** A save, or a new plan, that no switch lets through yet. */
+export const SAVING_NOT_OPEN: Refused<409> = refused(409, "SAVING_NOT_OPEN", "Saving this plan is not open yet. Your changes stay on this device.");
 
 /** The deepest a valid request to make a plan nests, as jsonDepth counts: an object of plain values. */
 const NEW_PLAN_DEPTH = 2;

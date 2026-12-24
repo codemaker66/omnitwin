@@ -27,9 +27,7 @@ import { sourceUnder } from "./pool-work-after-commit.js";
 // that rewrites or empties a table with no statement on its rows, and files
 // outside those two folders or not ending in .ts. The database holds those
 // that write rows: the row guard refuses an insert, an update or a delete of
-// a document plan's rows by whoever does not declare itself, and the check on
-// a plan's format admits no document plan until a migration says so
-// (migration plan_documents).
+// a document plan's rows by whoever does not declare itself.
 // ---------------------------------------------------------------------------
 
 export type Statement = "insert" | "update" | "delete" | "truncate" | "merge" | "copy";
@@ -41,12 +39,13 @@ type GuardedTable = "placed_objects" | "plan_documents" | "plan_document_saves";
  * 1 refuses such a plan, in the transaction that writes. It holds the plan
  *   and judges its format itself (holdEditableRowPlan), or it is a function
  *   that writes for its callers, each of which judges the format in its own
- *   write of the plan (rowPlanAtWrite); then `through` names it;
+ *   write of the plan (rowPlanAtWrite), or is the one that writes a document
+ *   plan's rows and declares itself (DECLARED_CALLERS); then `through` names it;
  * 2 declares itself to the row guard;
  * 3 can only meet a row plan, or no plan at all;
- * 4 declares itself from the release that rewords such plans. Until a
- *   migration admits their format there is none to meet, so it passes with
- *   its declaration or without; from that migration on, it has to declare.
+ * 4 declares itself from the release that rewords such plans. In a tree with
+ *   no migration that admits their format there is none to meet, so it passes
+ *   with its declaration or without; from that migration on, it has to declare.
  */
 export type PieceWriterClass = 1 | 2 | 3 | 4;
 
@@ -67,7 +66,8 @@ export interface PieceRowWriter {
  * since each has to declare itself.
  */
 export const PIECE_ROW_WRITERS: readonly PieceRowWriter[] = [
-  { file: "lib/placed-object-batch.ts", statement: "delete", class: 1, through: "syncPlacedObjectBatch", because: "Both batch routes write the plan first, and only while it is a row plan, so they hold its row and call this for no other" },
+  { file: "lib/placed-object-batch.ts", statement: "delete", class: 1, through: "syncPlacedObjectBatch",
+    because: "Both batch routes write the plan first, and only while it is a row plan, so they hold its row and call this for no other; the document writer declares itself" },
   { file: "lib/placed-object-batch.ts", statement: "update", class: 1, through: "syncPlacedObjectBatch", because: "As its delete" },
   { file: "lib/placed-object-batch.ts", statement: "insert", class: 1, through: "syncPlacedObjectBatch", because: "As its delete" },
   { file: "routes/placed-objects.ts", statement: "insert", class: 1, because: "A single piece added: the plan is locked and its format judged in the same transaction" },
@@ -78,6 +78,9 @@ export const PIECE_ROW_WRITERS: readonly PieceRowWriter[] = [
   { file: "services/people-erasure.ts", statement: "update", class: 4, declares: "erasure", because: "Takes a person's words out of the rows" },
   { file: "services/piece-note-retention.ts", statement: "update", class: 4, declares: "retention", because: "Takes the notes off the rows" },
 ];
+
+/** The callers of such a function that write a document plan's rows, each with the word it declares itself with before the call. */
+const DECLARED_CALLERS: Readonly<Record<string, "document">> = { "services/plan-document-write.ts": "document" };
 
 export interface PlanDocumentWriter {
   readonly file: string;
@@ -304,7 +307,10 @@ function reachedOnlyThrough(node: ts.Node, called: string, on: readonly string[]
   return usesOf(name, node.getSourceFile()).every((use) => reachedOnlyThrough(use, called, [...on, name]));
 }
 
-/** What is wrong with the callers of a function that writes pieces' rows for them: each has judged the plan's format in its own write of the plan. */
+/**
+ * What is wrong with the callers of a function that writes pieces' rows for them: each has judged the plan's format in
+ * its own write of the plan, or is on the list of those that declare themselves, and does.
+ */
 function callerFindings(source: ReadonlyMap<string, string>, called: string): string[] {
   const findings: string[] = [];
   for (const [file, text] of source) {
@@ -315,8 +321,13 @@ function callerFindings(source: ReadonlyMap<string, string>, called: string): st
       if (ts.isImportSpecifier(use.parent) && use.parent.propertyName === undefined) continue;
       const callee = ts.isPropertyAccessExpression(use.parent) && use.parent.name === use ? use.parent : use;
       if (!ts.isCallExpression(callee.parent) || callee.parent.expression !== callee) findings.push(`${at} hands ${called} on, and who calls it cannot be followed`);
-      else if (!formatJudgedBefore(callee.parent, callee.parent.arguments[0]?.getText() ?? "")) {
-        findings.push(`${at} calls ${called} without judging the plan's format in the write that goes before it`);
+      else {
+        const connection = callee.parent.arguments[0]?.getText() ?? "";
+        const word = DECLARED_CALLERS[file];
+        if (word === undefined && !formatJudgedBefore(callee.parent, connection)) {
+          findings.push(`${at} calls ${called} without judging the plan's format in the write that goes before it`);
+        }
+        if (word !== undefined && !declaredBefore(callee.parent, connection, word)) findings.push(`${at} calls ${called} without declaring itself as "${word}" before it`);
       }
     }
   }
@@ -593,18 +604,16 @@ export function planDocumentFindings(tree: PlanTree, list: readonly PlanDocument
 }
 
 /**
- * What would let a document plan come to be in a tree whose database admits
- * none: any file, the document's own writer among them, that inserts into
- * either table or sets a plan's format. Empty in a tree that admits them.
+ * What makes a document plan: any place, the document's own writer among
+ * them, that stores a first document or sets a plan's format.
  */
-export function closedReleaseFindings(tree: PlanTree): string[] {
-  if (migrationThatAdmitsDocumentPlans(tree.migrations) !== undefined) return [];
+export function documentPlansMadeIn(tree: PlanTree): string[] {
   const { writes, formats } = planWritesIn(tree.source);
   const migrations = inOrder(tree.migrations).map(([tag, sql]) => readMigrationWrites(tag, sql));
   return [
-    ...writes.filter((write) => DOCUMENT_TABLES.has(write.table) && ["insert", "merge", "copy"].includes(write.statement)).map(said),
+    ...writes.filter((write) => write.table === "plan_documents" && ["insert", "merge", "copy"].includes(write.statement)).map(said),
     ...formats,
-    ...migrations.flatMap((read) => read.writes.filter((write) => /^(?:insert|merge|copy) plan_document/u.test(write)).map((write) => `${read.tag} ${write}`)),
+    ...migrations.flatMap((read) => read.writes.filter((write) => /^(?:insert|merge|copy) plan_documents$/u.test(write)).map((write) => `${read.tag} ${write}`)),
     ...migrations.filter((read) => read.setsFormat).map((read) => `${read.tag} sets a plan's format`),
   ];
 }

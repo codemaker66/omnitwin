@@ -189,10 +189,11 @@ describe("the id of a save", () => {
     expect(planSaveIdStands(random, SAVE, false)).toBe(false);
     expect(planSaveIdStands(random, { ...SAVE, withheld: ["brief"] }, true)).toBe(false);
 
-    // A worked-out id stands when it is this save's own, whatever the copy was read without, and never otherwise.
+    // A worked-out id stands when it is this save's own and gives no note away: over a note given to a copy read
+    // without notes, it would let whoever sees the id test a guess at the words.
     for (const input of [SAVE, withoutNotes, withoutBoth]) {
       for (const carriesNote of [true, false]) {
-        expect(planSaveIdStands(planSaveId(input), input, carriesNote)).toBe(true);
+        expect(planSaveIdStands(planSaveId(input), input, carriesNote)).toBe(!(carriesNote && input.withheld.includes("notes")));
         expect(planSaveIdStands(planSaveId({ ...input, expectedRevision: 8 }), input, carriesNote)).toBe(false);
         expect(planSaveIdStands(planSaveId({ ...input, planId: OTHER_PLAN }), input, carriesNote)).toBe(false);
         expect(planSaveIdStands(planSaveId({ ...input, digest: sha256("another document") }), input, carriesNote)).toBe(false);
