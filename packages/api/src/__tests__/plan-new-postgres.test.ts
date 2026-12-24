@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PLAN_DOCUMENT_FRAME, PLAN_DOCUMENT_SCHEMA, emptyEventInstructions, planDocumentDigest, type PlanDocumentV1 } from "@omnitwin/types";
+import { planIdOfSecret } from "@omnitwin/types/plan-new-id";
 import { PlanNewAnswerSchema, PlanSaveAnswerSchema, PlanStateAnswerSchema, type PlanNewRequest } from "@omnitwin/types/plan-save";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
@@ -10,7 +11,7 @@ import { setPlanSwitches } from "../services/plan-switches.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { HALL_OUTLINE, PLAN_ASKERS, PLAN_CHAIR, disposablePlatformDatabase, type PlanAsker, type PlanAskerName } from "./helpers/plan-readers.js";
 import {
-  asSent, composeSave, everythingStoredOf, newPlan, savingBench, withPieces, type Answered, type ComposedSave, type DeviceCopy, type SavingBench,
+  asSent, composeSave, everythingStoredOf, newPlan, newPlanFor, savingBench, withPieces, type Answered, type ComposedSave, type DeviceCopy, type SavingBench,
 } from "./helpers/plan-saving.js";
 import { storedPlan } from "./helpers/stored-plans.js";
 
@@ -54,7 +55,7 @@ vi.mock("../services/shortcode.js", async (importOriginal) => {
 const EMPTY: PlanDocumentV1 = {
   schema: PLAN_DOCUMENT_SCHEMA, frame: PLAN_DOCUMENT_FRAME, room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null,
 };
-const TAKEN = { error: "This plan's id is already in use. Your changes stay on this device.", code: "PLAN_ID_TAKEN" };
+const TAKEN = { error: "This plan cannot be made under this id. Your changes stay on this device.", code: "PLAN_ID_TAKEN" };
 const NOT_THIS_ROOM = { error: "A new plan cannot be made in this room here. Your changes stay on this device.", code: "ROOM_NOT_FURNISHED" };
 const NOT_OPEN = { error: "Saving this plan is not open yet. Your changes stay on this device.", code: "SAVING_NOT_OPEN" };
 
@@ -147,10 +148,10 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
     }));
 
   it("without an account it is a public preview under the browser's own secret, which opens by its id and by its code", async () => bench.whileOpen(async () => {
-    const request = newPlan();
     const mine = secret();
+    const request = newPlanFor(withSecret(mine));
     const data = made(await bench.make(request, withSecret(mine)));
-    expect(data).toEqual({ id: request.id, code: expect.stringMatching(/^[0-9A-Za-z]{6}$/u) as unknown, revision: 1, removals: 1, digest: planDocumentDigest(EMPTY), savedAt: new Date().toISOString() });
+    expect(data).toEqual({ id: planIdOfSecret(mine), code: expect.stringMatching(/^[0-9A-Za-z]{6}$/u) as unknown, revision: 1, removals: 1, digest: planDocumentDigest(EMPTY), savedAt: new Date().toISOString() });
 
     const now = await held(request.id);
     expect(now.plan).toMatchObject({ plan_format: 2, revision: 1, layout_style: "custom", user_id: null, is_public_preview: true, visibility: "public", short_code: data.code, venue_id: bench.them.venueId, space_id: bench.them.hallId });
@@ -173,17 +174,18 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   }));
 
   it("a code that is in use already is left with the plan that has it, and another is tried", async () => bench.whileOpen(async () => {
-    const first = made(await bench.make(newPlan(), withSecret(secret())));
+    const browsers = [withSecret(secret()), withSecret(secret()), withSecret(secret())] as const;
+    const [one, second, third] = [newPlanFor(browsers[0]), newPlanFor(browsers[1]), newPlanFor(browsers[2])];
+    const first = made(await bench.make(one, browsers[0]));
     const code = String(first.code);
-    const [second, third] = [newPlan(), newPlan()];
     try {
       codes.next = [code, code];
-      const data = made(await bench.make(second, withSecret(secret())));
+      const data = made(await bench.make(second, browsers[1]));
       expect(data.id).toBe(second.id);
       expect([data.code, codes.next]).toEqual([expect.not.stringMatching(code), []]);
       // Were every one of them in use, no plan would be made, and none said to be.
       codes.next = Array.from({ length: 20 }, () => code);
-      expect((await bench.make(third, withSecret(secret()))).statusCode).toBe(500);
+      expect((await bench.make(third, browsers[2])).statusCode).toBe(500);
     } finally {
       codes.next = [];
     }
@@ -207,8 +209,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   const AGAIN = SINCE.flatMap(([since, who, does]) => (["an account", "a browser"] as const).flatMap((by) => (who === "both" || who === by ? [[by, since, does] as const] : [])));
 
   it.each(AGAIN)("the same request from %s, after %s, is the same plan and changes nothing of it", async (by, _since, does) => bench.whileOpen(async () => {
-    const request = newPlan();
     const headers = by === "an account" ? signedIn("the owner") : withSecret(secret());
+    const request = newPlanFor(headers);
     const first = await bench.make(request, headers);
     await does(made(first), headers);
     const before = await all(request.id);
@@ -222,7 +224,7 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
 
   it("two that arrive at once are one plan, and both are told of it", async () => bench.whileOpen(async () => {
     for (const headers of [signedIn("the owner"), withSecret(secret())]) {
-      const request = newPlan();
+      const request = newPlanFor(headers);
       const [one, other] = await Promise.all([bench.make(request, headers), bench.make(request, headers)]);
       expect(made(one)).toEqual(made(other));
       expect((await held(request.id)).history).toHaveLength(1);
@@ -241,8 +243,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   }));
 
   it("a plan made with no account is still its browser's once somebody signs in there, and its account's once it is claimed", async () => bench.whileOpen(async () => {
-    const request = newPlan();
     const mine = withSecret(secret());
+    const request = newPlanFor(mine);
     const first = made(await bench.make(request, mine));
     const maker = { ...signedIn("somebody signed in"), ...mine };
     expect(made(await bench.make(request, maker))).toEqual(first);
@@ -297,6 +299,63 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
     expect(answers.size).toBe(1);
   }));
 
+  it("with nobody signed in a plan has the id its browser's secret gives, and under any other none is made", async () => bench.whileOpen(async () => {
+    const text = secret();
+    const own = planIdOfSecret(text);
+    for (const [what, id] of [
+      ["a random id", randomUUID()], ["the id another secret gives", planIdOfSecret(secret())], ["its own but for the last letter", `${own.slice(0, -1)}${own.endsWith("0") ? "1" : "0"}`],
+    ] as const) {
+      expect(refusal(await bench.make(newPlan({ id }), withSecret(text))), what).toEqual({ status: 409, body: TAKEN });
+      expect((await held(id)).plan, what).toBeNull();
+    }
+    expect(made(await bench.make(newPlan({ id: own }), withSecret(text))).id).toBe(own);
+  }));
+
+  it("a plan begun with nobody signed in, whose request never arrived, is the account's when the same request comes from somebody signed in there since", async () => bench.whileOpen(async () => {
+    const mine = withSecret(secret());
+    const request = newPlanFor(mine);
+    const since = { ...signedIn("somebody signed in"), ...mine };
+    const plan = made(await bench.make(request, since));
+    expect((await held(request.id)).plan).toMatchObject({ user_id: idOf("somebody signed in"), is_public_preview: false, visibility: "private", short_code: null });
+    expect(await hashesOf(request.id)).toEqual([]);
+    expect(made(await bench.make(request, since))).toEqual(plan);
+    // Signed out again, the secret alone is no proof of an account's plan.
+    expect(refusal(await bench.make(request, mine))).toEqual({ status: 409, body: TAKEN });
+  }));
+
+  it("when the sweep has removed a preview, nobody who holds its old link can make a plan at that address, and its own browser can", async () => bench.whileOpen(async () => {
+    const mine = withSecret(secret());
+    const request = newPlanFor(mine);
+    // Every other preview there is, this suite's own among them, is out of the sweep's reach meanwhile.
+    const reach = (hours: number) => bench.pool.query("UPDATE configurations SET updated_at = updated_at + make_interval(hours => $1) WHERE is_public_preview", [hours]);
+    await reach(1_000);
+    try {
+      made(await bench.make(request, mine));
+      expect(await cleanupPreviewConfigurations(bench.db as never, new Date(Date.now() + 73 * 3_600_000))).toBe(1);
+    } finally {
+      await reach(-1_000);
+    }
+    const answers = new Set<string>();
+    for (const [what, headers] of [
+      ["another browser", withSecret(secret())],
+      ["somebody signed in", signedIn("somebody signed in")],
+      ["somebody signed in, with a secret of their own", { ...signedIn("the owner"), ...withSecret(secret()) }],
+      ["the venue's staff", signedIn("the venue's staff")],
+      ["a platform administrator", signedIn("a platform administrator")],
+    ] as const) {
+      const answer = await bench.make(request, headers);
+      expect(refusal(answer), what).toEqual({ status: 409, body: TAKEN });
+      answers.add(answer.body);
+      expect((await held(request.id)).plan, what).toBeNull();
+    }
+    expect(answers.size).toBe(1);
+    // Whoever opens the old link is told that there is no such plan, and not shown somebody else's.
+    expect((await ask("GET", `/plans/${request.id}`, {})).json()).toMatchObject({ code: "PLAN_NOT_FOUND" });
+    // The browser that made it asks as it asked first, and has its plan again, empty.
+    expect(made(await bench.make(request, mine))).toMatchObject({ id: request.id, revision: 1 });
+    expect((await bench.open(request.id, mine)).access).toMatchObject({ as: "maker", mode: "edit" });
+  }));
+
   // --- The room, and the secret ----------------------------------------------
 
   it("a room no plan can be made in here is one answer, whether it is another venue's, out of use, not furnished or not there", async () => bench.whileOpen(async () => {
@@ -342,8 +401,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
       expect(Object.keys(answer.json<object>()).sort()).toEqual(["code", "error"]);
       expect((await held(request.id)).plan).toBeNull();
     }
-    for (const text of ["s".repeat(16), "s".repeat(256)]) {
-      const request = newPlan();
+    for (const text of [randomUUID().slice(0, 16), randomUUID().padEnd(256, "s")]) {
+      const request = newPlanFor(withSecret(text));
       expect(made(await bench.make(request, withSecret(text))).id).toBe(request.id);
       expect(await hashesOf(request.id)).toEqual([hashClaimSecret(text)]);
     }
@@ -356,7 +415,10 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
       const from = many === "this one" ? "203.0.113.60" : "203.0.113.61";
       const older: string[] = [];
       const ways = {
-        "this one": async () => bench.make(newPlan(), withSecret(secret()), { from }),
+        "this one": async () => {
+          const browser = withSecret(secret());
+          return bench.make(newPlanFor(browser), browser, { from });
+        },
         "the older planner's way": async () => {
           const answer = await bench.server.inject({ method: "POST", url: "/public/configurations", remoteAddress: from, payload: { spaceId: bench.them.hallId } });
           if (answer.statusCode === 201) older.push(answer.json<{ data: { id: string } }>().data.id);
@@ -383,7 +445,7 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   it("a secret is in no log line and no answer, and a public preview's id in no log line, whatever the request comes to", async () => bench.whileOpen(async () => {
     const secrets = [secret(), secret()];
     const [mine, another] = [withSecret(secrets[0] ?? ""), withSecret(secrets[1] ?? "")];
-    const preview = newPlan();
+    const preview = newPlanFor(mine);
     const owned = newPlan();
     const from = bench.lines.length;
     const answers = [
@@ -456,8 +518,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   }));
 
   it("a browser's new plan is saved with its secret, then claimed, and is the account's to save from there", async () => bench.whileOpen(async () => {
-    const request = newPlan();
     const mine = secret();
+    const request = newPlanFor(withSecret(mine));
     const plan = made(await bench.make(request, withSecret(mine)));
     const copy = copyOfNew(plan);
     const first = firstSave(copy);
@@ -477,8 +539,9 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
     const reach = (hours: number) => bench.pool.query("UPDATE configurations SET updated_at = updated_at + make_interval(hours => $1) WHERE is_public_preview", [hours]);
     await reach(1_000);
     try {
-      const [preview, owned] = [newPlan(), newPlan()];
-      made(await bench.make(preview, withSecret(secret())));
+      const mine = withSecret(secret());
+      const [preview, owned] = [newPlanFor(mine), newPlan()];
+      made(await bench.make(preview, mine));
       made(await bench.make(owned, signedIn("the owner")));
       const after = (hours: number) => cleanupPreviewConfigurations(bench.db as never, new Date(Date.now() + hours * 3_600_000));
       expect([await after(71), (await held(preview.id)).plan === null]).toEqual([0, false]);
@@ -507,8 +570,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
       expect(well(await ask("GET", `/configurations/${owned.id}`, headers)).json()).toMatchObject({ data: { id: owned.id, objects: [] } });
     }
 
-    const preview = newPlan();
     const mine = withSecret(secret());
+    const preview = newPlanFor(mine);
     made(await bench.make(preview, mine));
     expect(well(await ask("GET", `/public/configurations/${preview.id}`, mine)).json()).toMatchObject({ data: { id: preview.id, objects: [], notesIncluded: true } });
     const link = well(await ask("POST", `/public/configurations/${preview.id}/view-tokens`, {}), 201).json<{ data: { token: string } }>().data;
