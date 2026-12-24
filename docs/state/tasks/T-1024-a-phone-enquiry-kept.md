@@ -36,8 +36,9 @@ This part keeps the record. It has no screen yet: "Log a call" on the Enquiries 
 - **A call that somebody answered has its event at once.** The call is the venue's first reply, and an enquiry the venue has
   replied to is worked under an event (T-704), made in the same step. An enquiry approved for somebody with no address gets
   its event too. A message left for the team, with nobody spoken to, waits for the first reply as a form's does.
-- **A caller who gave no name is listed by their number.** An event, a proposal or a contract made for them is never named by
-  it: the event takes its occasion and day, and has no client name until somebody gives one. That holds wherever an event is
+- **A caller who gave no name is listed by their number.** An event, a deal, a proposal or a contract made for them is never
+  named by it: the deal takes its occasion, and its proposal, contract and payment take the deal's name; the event takes its
+  occasion and day, and has no client name until somebody gives one. That holds wherever an event is
   made: by the routes, by a hold on the Diary, by a deal or a proposal, and by the nightly join of old records, whose text in
   the database migration 0120 changes in its three places and nowhere else.
 - **Erasure and the 24-month pass** find such an enquiry by its number, when no other live person at the venue holds it.

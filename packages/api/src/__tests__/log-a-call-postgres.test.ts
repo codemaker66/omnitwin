@@ -577,13 +577,13 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       expect(await eventsOf(named.enquiryId)).toEqual([{ name: "Event", client_name: null }]);
     });
 
-    it("a deal from a message left, whose event is named by the occasion and never by the number", async () => {
+    it("a deal from a message left, named by the occasion as its event is, and never by the number", async () => {
       const phone = newNumber();
       const { enquiryId } = loggedCall(await press({ phone, occasion: "wedding", spoke: false }));
       expect(await eventsOf(enquiryId)).toEqual([]);
       const deal = await f.server.inject({ method: "POST", url: `/crm/from-enquiry/${enquiryId}`, headers: f.bearer("staff") });
       expect(deal.statusCode, deal.body).toBe(201);
-      expect(deal.json<{ data: { opportunity: { title: string } } }>().data.opportunity.title).toBe(`Wedding — ${phone}`);
+      expect(deal.json<{ data: { opportunity: { title: string } } }>().data.opportunity.title).toBe("Wedding");
       expect(await eventsOf(enquiryId)).toEqual([{ name: "Wedding", client_name: null }]);
     });
 
