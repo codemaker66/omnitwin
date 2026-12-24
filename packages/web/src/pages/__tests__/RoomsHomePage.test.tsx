@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { ROOM_CARD_SIZES, RoomsHomePage } from "../RoomsHomePage.js";
 import {
   roomSplatBundle,
@@ -56,6 +56,30 @@ describe("RoomsHomePage", () => {
       expect(nav.queryByRole("link", { name: staff }), staff).toBeNull();
     }
     expect(document.querySelector('a[href="/dashboard"], a[href="/diary"], a[href^="/hallkeeper"]')).toBeNull();
+  });
+
+  // The fade held a finished page back for half a second on every return.
+  it("fades in as a visit begins, and stands there at once on the way back", async () => {
+    vi.resetModules();
+    const { RoomsHomePage: FrontDoor } = await import("../RoomsHomePage.js");
+    const router = createMemoryRouter([{ path: "/", element: <FrontDoor /> }, { path: "/login", element: <h1>Sign in</h1> }]);
+    let frames: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+    const resolved = (): boolean | undefined => document.querySelector(".rooms")?.classList.contains("rooms--resolved");
+    try {
+      render(<RouterProvider router={router} />);
+      expect(resolved()).toBe(false);
+      act(() => { const due = frames; frames = []; for (const run of due) run(0); });
+      expect(resolved()).toBe(true);
+      await act(async () => { await router.navigate("/login"); });
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+      frames = [];
+      await act(async () => { await router.navigate(-1); });
+      // No frame has run since: the page came back finished.
+      expect(resolved()).toBe(true);
+    } finally {
+      frame.mockRestore();
+    }
   });
 
   it("fetches a display-sized hero first, exactly as index.html preloads it", () => {

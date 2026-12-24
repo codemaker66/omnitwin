@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import { Fragment, useEffect, useSyncExternalStore, type ReactElement } from "react";
+import { Link } from "react-router-dom";
 import {
   CONTRACT_CONSENT_STATEMENT,
   DIETARY_MEMORY_CONSENT,
@@ -1298,12 +1299,12 @@ export function LegalPage({ type }: LegalPageProps): ReactElement {
       </a>
 
       <header className="lg-header">
-        <a className="lg-home" href="/">
+        <Link className="lg-home" to="/">
           <span className="lg-home-arrow" aria-hidden="true">
             &larr;
           </span>
           {VENUE_NAME}
-        </a>
+        </Link>
       </header>
 
       <main className="lg-main" id="lg-main">
@@ -1352,11 +1353,11 @@ export function LegalPage({ type }: LegalPageProps): ReactElement {
         </p>
         <ul className="lg-footer-links">
           <li>
-            <a href="/">Home</a>
+            <Link to="/">Home</Link>
           </li>
           {others.map((key) => (
             <li key={key}>
-              <a href={SIBLINGS[key].href}>{SIBLINGS[key].label}</a>
+              <Link to={SIBLINGS[key].href}>{SIBLINGS[key].label}</Link>
             </li>
           ))}
         </ul>
