@@ -122,7 +122,8 @@ jobs:
     # request (into the default branch, .github untouched, so that the rule
     # that runs is again the base's reviewed copy): whether every change lies
     # in the web app, or every change lies in the API
-    # (.github/scripts/package-scope.mjs). The two packages share only
+    # (.github/scripts/package-scope.mjs). A record file beside the change is
+    # passed over: no job skipped below reads one. The two packages share only
     # @omnitwin/types and do not import each other. What a job of one side
     # does read in the other (each package's manifest, which pnpm reads in
     # every job, and a few files that tests read across the line) is named in
