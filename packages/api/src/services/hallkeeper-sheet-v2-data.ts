@@ -158,18 +158,16 @@ export async function assembleSheetDataV2(
       scale: placedObjects.scale,
       metadata: placedObjects.metadata,
     }).from(placedObjects).where(eq(placedObjects.configurationId, configId)),
-    // JOIN asset_definitions to key by parent-asset NAME (what the
-    // manifest generator expects).
+    // Keyed below by the parent's catalogue id, never its name: two
+    // catalogue pieces may have the same name.
     db.select({
-      parentName: assetDefinitions.name,
+      parentAssetId: assetAccessories.parentAssetId,
       name: assetAccessories.name,
       category: assetAccessories.category,
       quantityPerParent: assetAccessories.quantityPerParent,
       phase: assetAccessories.phase,
       afterDepth: assetAccessories.afterDepth,
-    })
-      .from(assetAccessories)
-      .innerJoin(assetDefinitions, eq(assetAccessories.parentAssetId, assetDefinitions.id)),
+    }).from(assetAccessories),
   ]);
 
   const [space] = spaceRows;
@@ -206,6 +204,7 @@ export async function assembleSheetDataV2(
     const rawLabel = meta?.["displayLabel"];
     return {
       id: obj.id,
+      assetDefinitionId: obj.assetDefinitionId,
       assetName: asset?.name ?? "Unknown",
       assetCategory: asset?.category ?? "other",
       positionX: Number(obj.positionX),
@@ -224,10 +223,10 @@ export async function assembleSheetDataV2(
 
   const accessoryMap: Map<string, AccessoryRule[]> = new Map();
   for (const row of accessoryRows) {
-    let list = accessoryMap.get(row.parentName);
+    let list = accessoryMap.get(row.parentAssetId);
     if (list === undefined) {
       list = [];
-      accessoryMap.set(row.parentName, list);
+      accessoryMap.set(row.parentAssetId, list);
     }
     list.push({
       name: row.name,

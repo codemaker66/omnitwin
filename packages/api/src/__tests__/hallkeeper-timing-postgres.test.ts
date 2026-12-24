@@ -676,4 +676,28 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const sheet = await assembleSheetDataV2(db, configId, "https://venviewer.test", eventId);
     expect(sheet?.payload.timing?.eventStart).toBe(later);
   });
+
+  it("dresses each piece by its own catalogue entry when two share a name", async () => {
+    const { configId } = await seed();
+    const name = `DEMO ONLY round table ${randomUUID()}`;
+    const oldRound = randomUUID(); const newRound = randomUUID();
+    const table = { name, category: "table", widthM: "1.8", depthM: "1.8", heightM: ".75" };
+    await db.insert(schema.assetDefinitions).values([{ id: oldRound, ...table }, { id: newRound, ...table }]);
+    const cloth = { category: "decor", quantityPerParent: 1, phase: "dress" };
+    await db.insert(schema.assetAccessories).values([
+      { parentAssetId: oldRound, name: "DEMO ONLY ivory cloth", ...cloth },
+      { parentAssetId: newRound, name: "DEMO ONLY black cloth", ...cloth },
+    ]);
+    await db.insert(schema.placedObjects).values([oldRound, oldRound, newRound].map((assetDefinitionId, index) => ({
+      configurationId: configId, assetDefinitionId, positionX: String(index * 2 - 2), positionY: "0", positionZ: "1", coordinateWriteToken: randomUUID(),
+    })));
+
+    const sheet = await assembleSheetDataV2(db, configId, "https://venviewer.test");
+    if (sheet === null) throw new Error("the sheet must assemble");
+    const dressing = new Map<string, number>();
+    for (const row of sheet.payload.phases.flatMap((phase) => phase.zones.flatMap((zone) => zone.rows))) {
+      if (row.isAccessory) dressing.set(row.name, (dressing.get(row.name) ?? 0) + row.qty);
+    }
+    expect(Object.fromEntries(dressing)).toEqual({ "DEMO ONLY ivory cloth": 2, "DEMO ONLY black cloth": 1 });
+  });
 });

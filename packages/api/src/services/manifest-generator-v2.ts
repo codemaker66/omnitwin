@@ -17,13 +17,17 @@ import { classifyZoneV2, zoneSortKey, type RoomDimensions } from "./spatial-clas
 // (loaded from the asset_accessories DB table), NOT a static TypeScript
 // lookup. The generator is pure — it has no DB dependency itself.
 //
-// The caller (hallkeeper-sheet-v2-data.ts) loads the map via one JOIN:
-//   asset_accessories LEFT JOIN asset_definitions ON parent_asset_id
-// and passes it in keyed by parent asset NAME.
+// The caller (hallkeeper-sheet-v2-data.ts) loads the map from
+// asset_accessories and passes it in keyed by parent_asset_id, the id each
+// object carries as `assetDefinitionId`: two catalogue pieces may have the
+// same name, and each brings only its own dressing. A caller whose objects
+// carry no id (sheet-snapshot.ts) keys the map by name instead.
 // ---------------------------------------------------------------------------
 
 export interface ManifestObjectV2 {
   readonly id: string;
+  /** The catalogue piece this is; when given, its accessories are looked up by it. */
+  readonly assetDefinitionId?: string;
   readonly assetName: string;
   readonly assetCategory: string;
   readonly positionX: number;
@@ -56,7 +60,10 @@ export interface AccessoryRule {
   readonly afterDepth: number;
 }
 
-/** Map from parent asset NAME to its accessory rules. */
+/**
+ * Map from a catalogue piece to its accessory rules, keyed by the piece's id;
+ * by its name only where the objects carry no `assetDefinitionId`.
+ */
 export type AccessoryMap = ReadonlyMap<string, readonly AccessoryRule[]>;
 
 interface WorkingRow {
@@ -254,7 +261,9 @@ function addAccessoriesForItem(
   room: RoomDimensions,
   accessories: AccessoryMap,
 ): void {
-  const rules = accessories.get(obj.assetName);
+  // By its id alone when it has one: a piece whose own entry has no rules
+  // brings nothing, whatever another piece of its name brings.
+  const rules = accessories.get(obj.assetDefinitionId ?? obj.assetName);
   if (rules === undefined) return;
   const zone = classifyZoneV2(obj.positionX, obj.positionZ, room);
   for (const acc of rules) {
