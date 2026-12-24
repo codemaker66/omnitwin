@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Camera, Scene, WebGLRenderer } from "three";
 import type { WebGPURenderer } from "three/webgpu";
-import { API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, VENUE, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
+import { API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, VENUE, stubPlannerBootstrap, waitForCurtainGone } from "./support/plan-bootstrap.js";
 import { grandHallDinner180 } from "../src/floor/assembly/fixture.js";
 
 // ---------------------------------------------------------------------------
@@ -374,6 +374,8 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
     // The layout is simply there: Present is offered over it, and nothing has played.
     const present = page.getByRole("button", { name: "Present: watch the room set itself" });
     await expect(present).toBeEnabled({ timeout: 90_000 });
+    // Present is enabled under the arrival's curtain too, which would take the double-click below.
+    await waitForCurtainGone(page);
     await page.waitForTimeout(3_000);
     expect(await page.evaluate(() => window.__assemblySkipSeen)).toBe(false);
     await expect(control).toHaveCount(0);

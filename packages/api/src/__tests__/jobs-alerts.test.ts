@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   buildJobAlerts,
   buildOwnScope,
@@ -68,18 +68,6 @@ function recordingLogger(): JobLogger & { readonly entries: LogEntry[] } {
 
 const ADDRESS_REFUSAL = new Error("refused ada@example.org");
 
-function deadEvent(jobId: string): SentMessage {
-  const { client, sent } = captureSentry();
-  sentryJobAlerts(client, recordingLogger()).jobDead({ id: jobId, kind: "email.send", venueId: "v1", reason: "the provider refused it" });
-  const [event] = sent;
-  if (event === undefined) throw new Error("Nothing was sent");
-  return event;
-}
-
-function fingerprintOf(event: SentMessage): readonly string[] {
-  return event.fingerprint;
-}
-
 describe("jobs: the Sentry reporter", () => {
   it("an alert carries the kind, the job and the venue, and no address", () => {
     const { client, sent } = captureSentry();
@@ -97,9 +85,20 @@ describe("jobs: the Sentry reporter", () => {
     expect(JSON.stringify(sent)).not.toContain("token=abc");
   });
 
-  it("groups one job's alerts together and keeps different jobs apart", () => {
-    expect(fingerprintOf(deadEvent("j1"))).toEqual(fingerprintOf(deadEvent("j1")));
-    expect(fingerprintOf(deadEvent("j1"))).not.toEqual(fingerprintOf(deadEvent("j2")));
+  it("groups dead jobs of one kind together and keeps each job's id as a tag", () => {
+    const { client, sent } = captureSentry();
+    const alerts = sentryJobAlerts(client, recordingLogger());
+    alerts.jobDead({ id: "j1", kind: "email.send", venueId: "v1", reason: "gave up" });
+    alerts.jobDead({ id: "j2", kind: "email.send", venueId: "v1", reason: "gave up" });
+    alerts.jobDead({ id: "j3", kind: "jobs.selftest", venueId: "v1", reason: "gave up" });
+    const [first, second, other] = sent;
+    if (first === undefined || second === undefined || other === undefined) throw new Error("Three alerts expected");
+    expect(first.fingerprint).toEqual(["job.dead", "email.send"]);
+    expect(second.fingerprint).toEqual(first.fingerprint);
+    expect(other.fingerprint).toEqual(["job.dead", "jobs.selftest"]);
+    expect(first.tags["job.id"]).toBe("j1");
+    expect(second.tags["job.id"]).toBe("j2");
+    expect(first.tags["job.id"]).not.toBe(second.tags["job.id"]);
   });
 
   it("keeps a dead job and a lost claim of the same job in different groups", () => {
@@ -108,6 +107,17 @@ describe("jobs: the Sentry reporter", () => {
     alerts.jobDead({ id: "j1", kind: "email.send", venueId: "v1", reason: "gave up" });
     alerts.claimLost({ id: "j1", kind: "email.send", venueId: "v1", lostClaims: 1 });
     expect(sent[0]?.fingerprint).not.toEqual(sent[1]?.fingerprint);
+  });
+
+  it("keeps the lost claims of two jobs of one kind apart, and one job's together", () => {
+    const { client, sent } = captureSentry();
+    const alerts = sentryJobAlerts(client, recordingLogger());
+    alerts.claimLost({ id: "j1", kind: "email.send", venueId: "v1", lostClaims: 1 });
+    alerts.claimLost({ id: "j2", kind: "email.send", venueId: "v1", lostClaims: 1 });
+    alerts.claimLost({ id: "j1", kind: "email.send", venueId: "v1", lostClaims: 2 });
+    expect(sent.map((alert) => alert.fingerprint)).toEqual([
+      ["job.claim-lost", "j1"], ["job.claim-lost", "j2"], ["job.claim-lost", "j1"],
+    ]);
   });
 
   it("a lost claim is a warning with the job's fields and the count", () => {
@@ -223,6 +233,9 @@ describe("jobs: the log reporter", () => {
 });
 
 describe("jobs: a scope of its own for each pass and job run", () => {
+  // Loading the SDK has taken 58 seconds on a busy disk, longer than a case may run and not what these judge.
+  beforeAll(async () => { await import("@sentry/node"); }, 120_000);
+
   it("without a DSN builds no scope, so the worker calls each run as it is", async () => {
     expect(await buildOwnScope({ SENTRY_DSN: undefined })).toBeUndefined();
   });

@@ -491,8 +491,11 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: inside the API", () => {
       if (taken.woke) taken = await measure();
       expect(taken.woke).toBe(false);
       expect(taken.statusCode).toBe(200);
-      expect(taken.body).toMatchObject({ started: true, fault: null, passRunning: false, currentJob: null });
-      expect(typeof (taken.body as { readonly lastPassAt?: unknown }).lastPassAt).toBe("number");
+      // The public body is three facts and nothing of what the worker is doing; the full status is read through
+      // the worker itself, as the administrator's route does.
+      expect(taken.body).toEqual({ worker: "on", started: true, well: true });
+      expect(worker.status()).toMatchObject({ started: true, fault: null, passRunning: false, currentJob: null });
+      expect(typeof worker.status().lastPassAt).toBe("number");
       expect(taken.sent).toEqual([]);
 
       // The count does see a statement when one is sent: the database probe sends one.

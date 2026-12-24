@@ -473,7 +473,7 @@ describe("spines, marks and the crest's companions", () => {
     expect(chromeSaveTrouble({ ...base, dirty: true })).toBeNull();
     expect(chromeSaveTrouble({ ...base, saving: true, saveError: "x" })).toBeNull();
     expect(chromeSaveTrouble({ ...base, configId: null, saveError: "x" })).toBeNull();
-    expect(chromeSaveTrouble({ ...base, conflicted: true })).toBe("Reload layout");
+    expect(chromeSaveTrouble({ ...base, conflicted: true })).toBe("Choose a version");
     expect(chromeSaveTrouble({ ...base, online: false, dirty: true })).toBe("Offline · not saved yet");
     expect(chromeSaveTrouble({ ...base, saveError: "Network error" })).toBe("Retry save");
   });

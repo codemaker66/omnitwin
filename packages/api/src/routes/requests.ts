@@ -13,14 +13,18 @@ import {
   type ConversationCommand,
   type ConversationCommandAck,
   type RequestTransition,
-  type VenueRequest,
 } from "@omnitwin/types";
 import { requestStatusHistory } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { emit } from "../observability/event-bus.js";
 import { canHandleRequests, canManageVenue } from "../utils/query.js";
-import { pushForRequestEscalated, pushForRequestLanded, tell } from "../services/push-triggers.js";
+import {
+  announceEscalation,
+  announceRequestMade,
+  announceRequestStep,
+  pushRequestMade,
+  pushRequestStep,
+} from "../services/request-announcements.js";
 import { executeConversationCommand } from "../services/conversation-commands.js";
 import {
   handoverShiftCore,
@@ -38,7 +42,8 @@ import {
 // The request surface (Ship Friday slice 10, gate line 22).
 //
 // Thin on purpose: parse, delegate to services/requests.ts, shape the reply,
-// and announce the change on the house bus AFTER the core has committed. The
+// and announce the change AFTER the core has committed, through
+// services/request-announcements.ts, as every other door does. The
 // tenancy gate, the audience rule, the idempotency guard and the ladder all
 // live in the core, so any future caller gets the same answers HTTP does.
 // ---------------------------------------------------------------------------
@@ -77,41 +82,6 @@ function actorOf(request: FastifyRequest): RequestActor {
   };
 }
 
-/** Announce a committed change. Two events, deliberately: the request stream
- *  drives the slab, the notification stream drives the inbox and its count. */
-function publishRequestChange(
-  request: FastifyRequest,
-  kind: "request.created" | "request.updated" | "request.escalated",
-  changed: VenueRequest,
-  notificationIds: readonly string[],
-  recipientUserIds: readonly string[] = [],
-): void {
-  const at = new Date().toISOString();
-  emit(request.log, "request.changed", {
-    venueId: changed.venueId,
-    kind,
-    requestId: changed.id,
-    bookingId: changed.bookingId,
-    roomId: changed.roomId,
-    state: changed.state,
-    audienceRoles: changed.audienceRoles,
-    actorUserId: request.user.id,
-    at,
-  });
-  if (notificationIds.length === 0) return;
-  emit(request.log, "notification.created", {
-    venueId: changed.venueId,
-    audienceRoles: changed.audienceRoles,
-    recipientUserIds,
-    notificationIds,
-    title: changed.roomName === null
-      ? "A request was made"
-      : `A request was made in ${changed.roomName}`,
-    severity: changed.urgency === "now" ? "urgent" : "attention",
-    at,
-  });
-}
-
 // --- Keyed steps (L9: the offline queue's replay) ----------------------------
 // A step pressed with no connection is replayed later with the key it was
 // pressed with. Through the ledger, a step the server already took (its
@@ -122,13 +92,14 @@ function publishRequestChange(
 // they may still handle the floor, so a queued press from someone whose
 // access has gone is refused, never applied in their old name.
 
-/** The command a step is on the conversation ledger, with the state and
- *  owner it was pressed against when the press says (a replay from the
+/** The command a step is on the conversation ledger, with the state, owner
+ *  and round it was pressed against when the press says (a replay from the
  *  offline queue). */
 function stepCommand(requestId: string, commandId: string, transition: RequestTransition): ConversationCommand {
   const expected = {
     ...(transition.expectedState === undefined ? {} : { expectedState: transition.expectedState }),
     ...(transition.expectedOwnerUserId === undefined ? {} : { expectedOwnerUserId: transition.expectedOwnerUserId }),
+    ...(transition.expectedRoundStartedAt === undefined ? {} : { expectedRoundStartedAt: transition.expectedRoundStartedAt }),
   };
   switch (transition.to) {
     case "acknowledged":
@@ -185,11 +156,11 @@ async function runKeyedStep(
       code: "IDEMPOTENCY_REQUIRES_VENUE",
     });
   }
-  const execution = await executeConversationCommand(db, actorOf(request), actorVenueId, command);
+  const execution = await executeConversationCommand(db, actorOf(request), actorVenueId, command, undefined, request.log);
   const { ack } = execution;
   if (execution.changed !== null && execution.changed.kind === "request.updated") {
     // Committed now → announced; a replay announces nothing.
-    publishRequestChange(request, "request.updated", execution.changed.request, []);
+    announceRequestStep(request.log, execution.changed.request, execution.changed.notificationIds, request.user.id);
   }
   reply.header("idempotency-replay", String(ack.replay));
   if (ack.outcome === "rejected") {
@@ -250,8 +221,8 @@ export async function venueRequestRoutes(
     // Committed → announced. A replay announces nothing: the same request is
     // already on every board that was listening the first time.
     if (!result.replay) {
-      publishRequestChange(request, "request.created", result.request, result.notificationIds);
-      tell(pushForRequestLanded(db, result.request, { logger: request.log }), request.log, "request.landed");
+      announceRequestMade(request.log, result.request, result.notificationIds, request.user.id);
+      pushRequestMade(db, request.log, result.request);
     }
 
     return reply
@@ -298,7 +269,7 @@ export async function venueRequestRoutes(
     const result = await handoverShiftCore(db, actor, params.data.venueId, body.data.toUserId);
     if (isDeny(result)) return sendDeny(reply, result);
     for (const changed of result.handedOver) {
-      publishRequestChange(request, "request.updated", changed, []);
+      announceRequestStep(request.log, changed, [], request.user.id);
     }
     return { data: HandoverShiftResultSchema.parse({ handedOver: result.handedOver, refused: result.refused, toName: result.toName }) };
   });
@@ -329,10 +300,7 @@ export async function venueRequestRoutes(
     // The pass is house-wide (the claim is per request); every escalation it
     // made is announced to its own venue's boards, and this venue's are counted.
     const pass = await runRequestEscalationPass(db, { logger: request.log });
-    for (const item of pass.escalated) {
-      publishRequestChange(request, "request.escalated", item.request, item.notificationIds);
-      tell(pushForRequestEscalated(db, item.request, item.recipientUserIds, { logger: request.log }), request.log, "request.escalated");
-    }
+    for (const item of pass.escalated) announceEscalation(db, request.log, item);
     // Every escalation is announced first. A request the pass failed on (at
     // its claim, or at its email) makes the run an error, so the caller (a
     // cron) and Sentry hear of it (T-768).
@@ -389,7 +357,8 @@ export async function requestRoutes(
     const result = await transitionRequestCore(db, actorOf(request), params.data.id, parsed.data);
     if (isDeny(result)) return sendDeny(reply, result);
 
-    publishRequestChange(request, "request.updated", result.request, []);
+    announceRequestStep(request.log, result.request, result.notificationIds, request.user.id);
+    pushRequestStep(db, request.log, result.request, request.user);
     return { data: VenueRequestSchema.parse(result.request) };
   });
 

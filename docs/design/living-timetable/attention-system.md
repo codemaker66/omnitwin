@@ -66,7 +66,7 @@ set.
 | `--lt-breath-imminent` | 2s | imminent |
 | `--lt-breath-live` | 4s | live: the room's heartbeat and the liveness signal |
 | `--lt-breath-attention` | 4s | an unowned request's ring, after its arrival |
-| `--lt-pulse-urgent` | 1.5s | urgent, until acknowledged |
+| `--lt-pulse-urgent` | 1.5s | urgent, until somebody takes it |
 | `--lt-arrival` | 200ms | one arrival stamp when a request lands |
 | `--lt-live-amplitude` | 0.12 | the live overlay's peak opacity: at most 12 % luminance change |
 | `--lt-dot-amplitude` | 0.35 | the breathing dot's opacity floor is 1 − this |
@@ -88,8 +88,8 @@ motion; reduced motion keeps the words and loses only the motion.
 | Live | start ≤ now < end | `Radio` · "LIVE · 1 h 12 elapsed"; a booking that runs for days, "LIVE · day 3 of 5" | `--lt-live`, the house ink: a still dot in a thin ring | the ring round the dot breathes, `--lt-breath-live` | "LIVE · 1 h 12 elapsed", steady dot and ring | — |
 | Clear-down | end to the next setup, within the turnaround | `RotateCcw` · "Clear-down · 40 min" | `--lt-sage` hatch, `--lt-sage-ink` label | none | — | — |
 | Done | marked done by a hallkeeper (S5) | `Check` · "Done 17:40" | `--lt-faded` edge | none | — | — |
-| Attention | a request landed and nobody owns it | `Bell` · "1 request · nobody has this" | `--lt-ring` with a count | one `--lt-arrival` stamp, then ring breath `--lt-breath-attention` until acknowledged | steady ring and count | one chime, opt-in |
-| Urgent | an urgent request unacknowledged; an overrun; a changeover at risk | `AlertTriangle` · "URGENT · waiting 3 min" | `--lt-ring`, label `--lt-urgent-label` | ring pulse `--lt-pulse-urgent` until acknowledged | steady ring and "URGENT" | one chime, opt-in |
+| Attention | a request landed and nobody owns it | `Bell` · "1 request · nobody has this" | `--lt-ring` with a count | one `--lt-arrival` stamp, then ring breath `--lt-breath-attention` until somebody takes it | steady ring and count | one chime, opt-in |
+| Urgent | an urgent request nobody has taken; an overrun; a changeover at risk | `AlertTriangle` · "URGENT · waiting 3 min" | `--lt-ring`, label `--lt-urgent-label` | ring pulse `--lt-pulse-urgent` until somebody takes it | steady ring and "URGENT" | one chime, opt-in |
 | Owned | accepted | `UserCheck` · "Elaine has this" | `--lt-ring` steady | none | — | — |
 | Offline or stale | socket down more than 60 s; or data older than 2 min while the socket is down or the last refresh failed (a quiet afternoon with the socket up is live however old its read) | `WifiOff` · "Offline since 14:02 · reconnecting" | `--lt-stale-band`, `--lt-stale-text` | none; every breath on the board stops | — | — |
 
@@ -160,8 +160,11 @@ to them exactly. Nothing observed ever writes a time on the booking.
 3. **Boundary-exact ticks.** The next state transition is scheduled to the millisecond
    with one `setTimeout` from the derivation (the earliest boundary among all slots),
    never polled every 30 s. A tick costs ≤ 2 ms on the main thread with a dense day.
-4. **A pulse exists only for a state a person can act on,** and it quiets on
-   acknowledgement while the unresolved work stays as a steady slab with its ring.
+4. **A pulse exists only for a state a person can act on,** and it quiets once
+   somebody has it, while the unresolved work stays as a steady slab with its ring. Seen is
+   not taken: it says that somebody looked, so the wait goes on, on the board and for the
+   escalation. One handed on waits until its relief takes it; the board says whose it is to
+   take ("handed to Callum, waiting 3 min") and tells nobody else to take it.
 5. **Nothing strobes.** The fastest cadence is 1.5 s (0.67 Hz), far under the
    three-flashes-per-second threshold. Amplitudes are small: live's ring never drops
    under two thirds of its ink, and a dot never drops under 65 % opacity.

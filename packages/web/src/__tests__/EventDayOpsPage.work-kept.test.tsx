@@ -62,8 +62,11 @@ const VENUE_ID = "00000000-0000-4000-8000-000000003004";
 const ISSUE_LOGGED = "Issue logged. Staff and hallkeepers are notified.";
 const ISSUE_SAVED_HERE = "Issue saved on this device and will sync when the connection returns.";
 const ISSUE_NOT_SAVED_HERE = "Issue could not be saved on this device. Please try again.";
+const ISSUE_WAITS_FOR_SIGN_IN = "Issue saved on this device. Sign in again to send it.";
+const SIGN_IN_AGAIN = "Sign in again to send these.";
 const TASK_SAVED_HERE = "Task saved on this device and will sync when the connection returns.";
 const TASK_NOT_SAVED_HERE = "Task could not be saved on this device. Please try again.";
+const TASK_GOES_NEXT = "Task saved on this device. It is sent once the change before it has been answered.";
 /** Where the board's queue keeps its rows, and where it sets refused ones aside. */
 const QUEUE_STORE = "omnitwin-event-day/ops-queue";
 const REFUSED_STORE = "omnitwin-event-day-refused/refused";
@@ -1044,7 +1047,8 @@ describe("an issue is sent though the device never answers for it", () => {
     await act(async () => { second.reject(new ApiError(401, "Sign in again.", "UNAUTHORIZED")); await Promise.resolve(); });
     await pass(0);
     expect(screen.queryByText("Issue could not be logged. Check the wording and try again.")).toBeNull();
-    expect(screen.getByText(said)).toBeTruthy();
+    // Saved here, it now waits for a sign-in, and says so; logged, it stays logged.
+    expect(screen.getByText(logged ? ISSUE_LOGGED : ISSUE_WAITS_FOR_SIGN_IN)).toBeTruthy();
     expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(logged ? 0 : 1);
   });
 
@@ -1224,9 +1228,9 @@ describe("an issue is sent though the device never answers for it", () => {
       logIssue();
       await pass(0);
       expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
-      // The session has ended: the issue is refused, and the device is silent when asked to clear it.
+      // The issue is refused, and the device is silent when asked to clear it.
       silenceDevice("writes");
-      await act(async () => { first.reject(new ApiError(401, "Session expired", "UNAUTHORIZED")); await Promise.resolve(); });
+      await act(async () => { first.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")); await Promise.resolve(); });
       await pass(0);
       expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
       expect(stillSending()).toBe(false);
@@ -1434,6 +1438,23 @@ describe("the board sends what waits when it opens", () => {
     expect(await screen.findByText("Synced")).toBeTruthy();
   });
 
+  it("never says synced before the device has answered, nor of a device that could not be read", async () => {
+    silenceDevice("everything");
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    expect(screen.getByText("Checking this device…")).toBeTruthy();
+    expect(screen.queryByText("Synced")).toBeNull();
+
+    failUnansweredDevice();
+    const label = await screen.findByText("This device could not be read");
+    expect(label.getAttribute("data-pending")).toBe("true");
+    expect(screen.queryByText("Synced")).toBeNull();
+
+    // Read at last, it says what it holds.
+    fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    expect(await screen.findByText("Synced")).toBeTruthy();
+  });
+
   it("starts no sync when nothing of the board's own waits", async () => {
     await enqueueEventDayObservation(VENUE_ID, {
       bookingId: "00000000-0000-4000-8000-00000000b001", kind: "doors-open",
@@ -1446,6 +1467,399 @@ describe("the board sends what waits when it opens", () => {
     // One read of the board, for the page itself: a sync would have read it again.
     expect(api.getEventDayOpsBoard).toHaveBeenCalledTimes(1);
     expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["observation_record"]);
+  });
+});
+
+// A request can hang for minutes on a hall's connection. The changes behind it
+// wait for nobody, and used to wait for it all the same.
+describe("a send that hangs does not hold up the changes behind it", () => {
+  const sync = (): HTMLElement => screen.getByRole("button", { name: "Sync pending event-day changes" });
+  const sent = (): readonly string[] => api.createEventDayIssue.mock.calls.map((call) => (call[1] as CreateEventDayIssueInput).title);
+  const waiting = async (): Promise<readonly string[]> => (await listPendingEventDayOps()).map((op) => (op.kind === "issue_create" ? op.input.title : op.kind));
+
+  it("sends the ones behind an issue whose answer does not come, and settles that one by its own answer", async () => {
+    for (const title of ["First", "Second"]) {
+      await enqueueEventDayIssueCreate(EVENT_ID, { title, detail: "Left by an earlier visit.", severity: "attention" }, null);
+    }
+    const hung = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockImplementation((_eventId: string, input: CreateEventDayIssueInput) => (input.title === "First"
+      ? hung.promise : Promise.resolve(issueFixture(input.title, input.detail))));
+    runWaitsByHand();
+    renderPage();
+    for (let tries = 0; tries < 50 && sent().length === 0; tries += 1) await pass(0);
+    expect(sent()).toEqual(["First"]);
+    await pass(9_000);
+    expect(sent()).toEqual(["First"]);
+
+    await pass(1_500);
+    expect(sent()).toEqual(["First", "Second"]);
+    expect(await waiting()).toEqual(["First"]);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+    expect(sync().getAttribute("aria-busy")).toBe("false");
+
+    // Another sync leaves it to the answer it still waits for.
+    fireEvent.click(sync());
+    await pass(0);
+    expect(sent()).toEqual(["First", "Second"]);
+
+    await act(async () => { hung.resolve(issueFixture("First", "Left by an earlier visit.")); await Promise.resolve(); });
+    await pass(0);
+    expect(await waiting()).toEqual([]);
+    expect(screen.getByText("Synced")).toBeTruthy();
+  });
+
+  it("sends an issue again at the next sync once its hung request has failed", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, { title: "First", detail: "Left by an earlier visit.", severity: "attention" }, null);
+    const hung = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(hung.promise);
+    api.createEventDayIssue.mockResolvedValue(issueFixture("First", "Left by an earlier visit."));
+    runWaitsByHand();
+    renderPage();
+    for (let tries = 0; tries < 50 && sent().length === 0; tries += 1) await pass(0);
+    await pass(10_500);
+    await act(async () => { hung.reject(noConnection()); await Promise.resolve(); });
+    await pass(0);
+    expect(await waiting()).toEqual(["First"]);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+    fireEvent.click(sync());
+    await pass(0);
+    expect(sent()).toEqual(["First", "First"]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("ends a sync whose reading of the board hangs, so that what is kept meanwhile can still be sent, and shows that reading when it comes", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, { title: "First", detail: "Left by an earlier visit.", severity: "attention" }, null);
+    api.createEventDayIssue.mockImplementation((_eventId: string, input: CreateEventDayIssueInput) => Promise.resolve(issueFixture(input.title, input.detail)));
+    const hung = deferred<EventDayOpsBoard>();
+    // The board as the page opens; every reading after that hangs.
+    api.getEventDayOpsBoard.mockReset();
+    api.getEventDayOpsBoard.mockResolvedValueOnce(boardFixture()).mockReturnValue(hung.promise);
+    runWaitsByHand();
+    renderPage();
+    for (let tries = 0; tries < 50 && sent().length === 0; tries += 1) await pass(0);
+    expect(sent()).toEqual(["First"]);
+    await pass(9_000);
+    expect(sync().getAttribute("aria-busy")).toBe("true");
+    await pass(1_500);
+    expect(sync().getAttribute("aria-busy")).toBe("false");
+
+    await enqueueEventDayIssueCreate(EVENT_ID, { title: "Second", detail: "Kept while the reading hung.", severity: "attention" }, null);
+    fireEvent.click(sync());
+    await pass(0);
+    expect(sent()).toEqual(["First", "Second"]);
+
+    await act(async () => { hung.resolve({ ...boardFixture(), issues: [issueFixture("First", "Left by an earlier visit.")] }); await Promise.resolve(); });
+    await pass(0);
+    expect(screen.getByRole("heading", { name: "First" })).toBeTruthy();
+  });
+
+  it("reads the board again once an answer has come that a sync had gone on without", async () => {
+    await enqueueEventDayIssueCreate(EVENT_ID, { title: "First", detail: "Left by an earlier visit.", severity: "attention" }, null);
+    const hung = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(hung.promise);
+    runWaitsByHand();
+    renderPage();
+    for (let tries = 0; tries < 50 && sent().length === 0; tries += 1) await pass(0);
+    await pass(10_500);
+    const logged = issueFixture("First", "Left by an earlier visit.");
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [logged] });
+    expect(screen.queryByRole("heading", { name: "First" })).toBeNull();
+    await act(async () => { hung.resolve(logged); await Promise.resolve(); });
+    await pass(0);
+    expect(screen.getByRole("heading", { name: "First" })).toBeTruthy();
+  });
+});
+
+describe("the count of open issues says only what is known", () => {
+  /** A report kept here whose answer never came: the server may hold it under the same id. */
+  const kept = async (): Promise<string> => {
+    const id = "00000000-0000-4000-8000-0000000030aa";
+    await enqueueEventDayIssueCreate(EVENT_ID, { id, title: "Lift unavailable", detail: "Use the north stair.", severity: "attention" }, null);
+    return id;
+  };
+
+  it("does not count a report again that the board already shows, though its row still waits here", async () => {
+    const id = await kept();
+    api.createEventDayIssue.mockRejectedValue(noConnection());
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [{ ...issueFixture("Lift unavailable", "Use the north stair."), id }] });
+    renderPage();
+    expect(await screen.findByText("1 pending sync")).toBeTruthy();
+    expect(screen.getByText("1 open issue.")).toBeTruthy();
+    expect(screen.queryByText(/more on this device/u)).toBeNull();
+  });
+
+  it("does not say that no issue is open while a report the board shows as resolved still waits here, nor count it as open", async () => {
+    const id = await kept();
+    api.createEventDayIssue.mockRejectedValue(noConnection());
+    api.getEventDayOpsBoard.mockResolvedValue({
+      ...boardFixture(), issues: [{ ...issueFixture("Lift unavailable", "Use the north stair."), id, status: "resolved", resolvedAt: NOW }],
+    });
+    renderPage();
+    expect(await screen.findByText("1 pending sync")).toBeTruthy();
+    expect(screen.getByText("No open issues.")).toBeTruthy();
+  });
+
+  it("reads the board once more when no answer came about a report, since the server may have it", async () => {
+    api.createEventDayIssue.mockRejectedValue(noConnection());
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    api.getEventDayOpsBoard.mockImplementation(() => {
+      const [, input] = api.createEventDayIssue.mock.calls[0] as [string, CreateEventDayIssueInput];
+      return Promise.resolve({ ...boardFixture(), issues: [{ ...issueFixture(input.title, input.detail), id: input.id }] });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    expect(await screen.findByText(ISSUE_SAVED_HERE)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Lift unavailable" })).toBeTruthy();
+    expect(screen.getByText("1 open issue.")).toBeTruthy();
+  });
+
+  it("does not say that no issue is open before the device has answered, nor of a device that could not be read", async () => {
+    silenceDevice("everything");
+    renderPage();
+    await screen.findByText("Issue report");
+    expect(screen.getByText("Checking this device…")).toBeTruthy();
+    expect(screen.queryByText(/^No open issues/u)).toBeNull();
+
+    await act(async () => { failUnansweredDevice(); await Promise.resolve(); });
+    expect(await screen.findByText("This device could not be read")).toBeTruthy();
+    expect(screen.queryByText(/^No open issues/u)).toBeNull();
+    expect(screen.getByText("The venue has no open issue on record. This device could not be read, so a report may still be waiting on it.")).toBeTruthy();
+  });
+});
+
+// The server refuses the person, not the report: the words are kept for the
+// next sign-in, as a queued issue meeting a 401 is.
+describe("an issue pressed after the session has ended is kept for the next sign-in", () => {
+  it("clears the form, counts it, asks for a sign-in, and sends it under the same id once the server takes it", async () => {
+    api.createEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+    expect(await screen.findByText(ISSUE_WAITS_FOR_SIGN_IN)).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
+    expect(await screen.findByText("1 pending sync")).toBeTruthy();
+    expect(screen.getByText(SIGN_IN_AGAIN)).toBeTruthy();
+    const { id } = api.createEventDayIssue.mock.calls[0]?.[1] as CreateEventDayIssueInput;
+
+    api.createEventDayIssue.mockReset();
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(async () => { expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]); });
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(api.createEventDayIssue).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ id, title: "Lift unavailable" }));
+    expect(await screen.findByText("Synced")).toBeTruthy();
+    expect(screen.queryByText(ISSUE_WAITS_FOR_SIGN_IN)).toBeNull();
+  });
+
+  it("gives the words back, and never says saved, on a device that keeps nothing", async () => {
+    setDeviceKeepsWork(false);
+    api.createEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+
+    // To try again would be refused again: the reason is said, and what to do with the words first.
+    expect(await screen.findByText("Issue not logged: your session has ended, and this device could not keep it. Copy your words before you sign in again.")).toBeTruthy();
+    expect(screen.queryByText(ISSUE_NOT_SAVED_HERE)).toBeNull();
+    expect(screen.queryByText(ISSUE_WAITS_FOR_SIGN_IN)).toBeNull();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Lift unavailable");
+  });
+});
+
+// The board is several screens long on a phone. What became of a press used to
+// be said at its top, out of sight of the press, and to no screen reader.
+describe("what became of a press is said where it was pressed", () => {
+  /** The status region that holds a sentence, and that was in the page, empty, before it. */
+  function regionIn(where: Element | null | undefined): HTMLElement {
+    const region = where?.querySelector<HTMLElement>(":scope > .event-day-said");
+    if (region === null || region === undefined) throw new Error("There is no place for it to be said.");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+    return region;
+  }
+
+  it("says in the form that an issue is saved on this device", async () => {
+    api.createEventDayIssue.mockRejectedValue(noConnection());
+    renderPage();
+    await screen.findByText("Issue report");
+    const region = regionIn(screen.getByLabelText("Title").closest("form"));
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    expect(await screen.findByText(ISSUE_SAVED_HERE)).toBe(region);
+  });
+
+  it("says on the task that its status could not be saved", async () => {
+    setDeviceKeepsWork(false);
+    api.updateOpsTaskStatus.mockRejectedValue(noConnection());
+    renderPage();
+    const region = regionIn((await screen.findByText("Set 12 x Round Table")).closest("article"));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(TASK_NOT_SAVED_HERE)).toBe(region);
+  });
+
+  it("says it on the task too of a press held back behind one still on its way", async () => {
+    setDeviceKeepsWork(false);
+    api.updateOpsTaskStatus.mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    const region = regionIn((await screen.findByText("Set 12 x Round Table")).closest("article"));
+    // Start and Done are on their way. Start again, which the first may have left on the server, waits on the device.
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText(TASK_NOT_SAVED_HERE)).toBe(region);
+    expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("says of a press held back, once the device has it, that it goes after the one before it, and stops once the server has answered for it", async () => {
+    const first = deferred<OpsTask>();
+    const second = deferred<OpsTask>();
+    api.updateOpsTaskStatus.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockResolvedValue({ ...task("in_progress"), updatedAt: "2026-06-12T09:05:00.000Z" });
+    renderPage();
+    const region = regionIn((await screen.findByText("Set 12 x Round Table")).closest("article"));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText(TASK_GOES_NEXT)).toBe(region);
+
+    await act(async () => {
+      first.resolve({ ...task("in_progress"), updatedAt: "2026-06-12T09:01:00.000Z" });
+      second.resolve({ ...task("done"), updatedAt: "2026-06-12T09:02:00.000Z" });
+      await Promise.resolve();
+    });
+    await waitFor(() => { expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(3); });
+    await waitFor(() => { expect(screen.queryByText(TASK_GOES_NEXT)).toBeNull(); });
+  });
+
+  it("keeps what it says of a press while the answer that comes is an earlier one's", async () => {
+    await enqueueEventDayTaskStatus(TASK_ID, { status: "in_progress", idempotencyKey: "left-by-an-earlier-visit" }, null, NOW);
+    const replayed = deferred<OpsTask>();
+    api.updateOpsTaskStatus.mockReturnValueOnce(replayed.promise).mockRejectedValueOnce(noConnection()).mockReturnValue(new Promise(() => undefined));
+    renderPage();
+    await waitFor(() => { expect(api.updateOpsTaskStatus).toHaveBeenCalledTimes(1); });
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    expect(await screen.findByText(TASK_SAVED_HERE)).toBeTruthy();
+
+    await act(async () => { replayed.resolve({ ...task("in_progress"), updatedAt: "2026-06-12T09:01:00.000Z" }); await Promise.resolve(); });
+    await settle();
+    expect(screen.getByText(TASK_SAVED_HERE)).toBeTruthy();
+    expect((await listPendingEventDayOps()).map((op) => (op.kind === "task_status" ? op.input.status : op.kind))).toEqual(["done"]);
+  });
+
+  it("takes the words of an earlier press away as the next one is made, so that they are never read as its answer", async () => {
+    const issue = issueFixture("Lift unavailable", "Use the north stair.");
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [issue] });
+    const refused = new ApiError(403, "Forbidden", "FORBIDDEN");
+    const presses: readonly (readonly [string, () => void])[] = [
+      ["Task update was rejected by the server.", () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); }],
+      ["That issue change could not be saved. Try again.", () => { fireEvent.click(screen.getByRole("button", { name: "Close" })); }],
+      ["Issue could not be logged. Check the wording and try again.", () => {
+        typeIssue("Lift unavailable", "Use the north stair.");
+        fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      }],
+    ];
+    renderPage();
+    await screen.findByRole("heading", { name: "Lift unavailable" });
+    // Each is refused, then pressed again with no answer yet: the refusal of the first must not stand beside the second.
+    for (const [said, press] of presses) {
+      for (const call of [api.updateOpsTaskStatus, api.updateEventDayIssue, api.createEventDayIssue]) call.mockRejectedValue(refused);
+      press();
+      const region = await screen.findByText(said);
+      for (const call of [api.updateOpsTaskStatus, api.updateEventDayIssue, api.createEventDayIssue]) call.mockReturnValue(new Promise(() => undefined));
+      press();
+      await waitFor(() => { expect(region.textContent).toBe(""); });
+      await settle();
+      expect(region.textContent).toBe("");
+      cleanup();
+      renderPage();
+      await screen.findByRole("heading", { name: "Lift unavailable" });
+    }
+  });
+
+  it("brings the line into view when it stands below the edge of the screen, unless the person has gone on elsewhere", async () => {
+    api.updateOpsTaskStatus.mockRejectedValue(new ApiError(403, "Forbidden", "FORBIDDEN"));
+    const shown = vi.fn();
+    const scrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    HTMLElement.prototype.scrollIntoView = function show(this: HTMLElement, how?: boolean | ScrollIntoViewOptions): void { shown(this, how); };
+    let top = window.innerHeight - 150;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top, 300, 200));
+    try {
+      renderPage();
+      const region = regionIn((await screen.findByText("Set 12 x Round Table")).closest("article"));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(await screen.findByText("Task update was rejected by the server.")).toBe(region);
+      await waitFor(() => { expect(shown).toHaveBeenCalledTimes(1); });
+      expect(shown).toHaveBeenCalledWith(region, { block: "nearest" });
+
+      // The task is off the screen altogether by the time the answer comes.
+      top = -900;
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() => { expect(region.textContent).toBe("Task update was rejected by the server."); });
+      await settle();
+      expect(shown).toHaveBeenCalledTimes(1);
+    } finally {
+      rect.mockRestore();
+      if (scrollIntoView === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      else Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scrollIntoView);
+    }
+  });
+
+  it("says that an issue is resolved beside the list it has left, in a place that stood there before", async () => {
+    const issue = issueFixture("Lift unavailable", "Use the north stair.");
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [issue] });
+    renderPage();
+    const row = (await screen.findByText("Lift unavailable")).closest("li");
+    const beside = regionIn(row?.closest("ul")?.parentElement);
+    const resolved = { ...issue, status: "resolved" as const, resolvedAt: NOW };
+    api.updateEventDayIssue.mockResolvedValue(resolved);
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [resolved] });
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Resolve" }));
+    expect(await screen.findByText("Issue resolved.")).toBe(beside);
+    expect(beside.isConnected).toBe(true);
+    expect(screen.getByRole("heading", { name: "Resolved" })).toBeTruthy();
+  });
+
+  it("stops saying that a change will sync when the connection returns once the server has answered for it", async () => {
+    api.createEventDayIssue.mockRejectedValue(noConnection());
+    api.updateOpsTaskStatus.mockRejectedValue(noConnection());
+    renderPage();
+    await screen.findByText("Set 12 x Round Table");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(TASK_SAVED_HERE)).toBeTruthy();
+    // A sync that meets no connection either leaves it standing: it is still so.
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await settle();
+    expect(screen.getByText(TASK_SAVED_HERE)).toBeTruthy();
+
+    // The connection is back and the session has ended: a sign-in sends it, not a connection.
+    api.updateOpsTaskStatus.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
+    expect(screen.queryByText(TASK_SAVED_HERE)).toBeNull();
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+  });
+
+  it("says on the issue that its change could not be saved, and beside the list that it is closed", async () => {
+    const issue = issueFixture("Lift unavailable", "Use the north stair.");
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [issue] });
+    api.updateEventDayIssue.mockRejectedValueOnce(new ApiError(403, "Forbidden", "FORBIDDEN"));
+    renderPage();
+    const row = (await screen.findByText("Lift unavailable")).closest("li");
+    const region = regionIn(row);
+    const beside = regionIn(row?.closest("ul")?.parentElement);
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(await screen.findByText("That issue change could not be saved. Try again.")).toBe(region);
+
+    const closed = { ...issue, status: "closed" as const, resolvedAt: NOW };
+    api.updateEventDayIssue.mockResolvedValue(closed);
+    api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [closed] });
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Close" }));
+    await waitFor(() => { expect(beside.textContent).not.toBe(""); });
+    expect(beside.isConnected).toBe(true);
   });
 });
 

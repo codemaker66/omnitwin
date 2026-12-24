@@ -80,6 +80,12 @@ cascades from its venue (`venue_id`). A venue delete is refused anyway while
 any configuration of that venue exists, and every pass has its handoff pack's
 configuration behind it.
 
+## What a part says
+
+A part's note goes on the pass word for word: nothing reads it for a price or a
+client's details. So the sheet that makes a pass shows every note whole, and its
+sentence promises only what the rest of the pass leaves out.
+
 ## Checks
 
 - `packages/api/src/__tests__/supplier-pass-scope-postgres.test.ts`: the
