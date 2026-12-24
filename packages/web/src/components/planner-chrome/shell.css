@@ -158,3 +158,9 @@
     transform: none;
   }
 }
+
+/* On a phone this short the slate's notice reaches down to the door's line, which would lie over the keys that choose
+   between two versions of a layout. The line waits until the notice is answered; a screen reader still hears it. */
+@media (max-width: 767px) and (max-height: 619px) {
+  .pc-shell__zones:has(.pc-slate__notice .pc-notice__actions) .door-clear-notice__card { display: none; }
+}
