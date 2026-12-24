@@ -1,0 +1,427 @@
+{
+ "F5-claims-believed": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "return { ok: true, user };",
+  "to": "return { ok: true, user: { ...user, ...(payload as unknown as Partial<JwtUser>) } };"
+ },
+ "F6-uninvited-is-401": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "refusedSignIn(403, \"Invitation required\", \"INVITATION_REQUIRED\")",
+  "to": "refusedSignIn(401, \"Authentication required\", \"UNAUTHORIZED\")"
+ },
+ "F7-linked-by-address": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "and(eq(users.clerkId, clerkId), notExists(pendingInvitation))",
+  "to": "and(eq(users.email, email), notExists(pendingInvitation))"
+ },
+ "F8-found-by-address": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "where(eq(users.clerkId, clerkId)).limit(1).for(\"update\")",
+  "to": "where(eq(users.email, normalizedEmail)).limit(1).for(\"update\")"
+ },
+ "F9-deleted-only-with-a-row": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "if (await clerkAccountDeleted(tx, clerkId)) return null;",
+  "to": "if (user !== undefined && await clerkAccountDeleted(tx, clerkId)) return null;"
+ },
+ "F10-deleted-workspace": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "and(eq(workspaces.id, membership.workspaceId), isNull(workspaces.deletedAt))",
+  "to": "eq(workspaces.id, membership.workspaceId)"
+ },
+ "F11-only-suspended": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "(workspace.status !== \"active\" && workspace.status !== \"onboarding\")",
+  "to": "workspace.status === \"suspended\""
+ },
+ "F12-another-venues-workspace": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "workspace.primaryVenueId !== invitation.venueId || ",
+  "to": ""
+ },
+ "F13-another-role": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": " || membership.venueRole !== invitation.role",
+  "to": ""
+ },
+ "F14-administrator-lowered": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "const role = user.role === \"admin\" ? \"admin\" : grant?.role ?? user.role;",
+  "to": "const role = grant?.role ?? user.role;"
+ },
+ "F15-any-invitation-changes-a-role": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "(user.role !== invitation.role && invitation.role !== \"admin\" && user.role !== \"admin\")",
+  "to": "false"
+ },
+ "F16-shut-out-by-an-invitation": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "user.role !== \"admin\"))) invitation = null;",
+  "to": "user.role !== \"admin\"))) return null;"
+ },
+ "F17-domain-grant-for-anybody": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "user === undefined && !hadPendingInvitation",
+  "to": "!hadPendingInvitation"
+ },
+ "F18-nobody-named": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "actorUserId: user.id,",
+  "to": "actorUserId: null,"
+ },
+ "r1-deleted-only-without-a-row": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "if (await clerkAccountDeleted(tx, clerkId)) return null;",
+  "to": "if (user === undefined && await clerkAccountDeleted(tx, clerkId)) return null;"
+ },
+ "r2-venue-lost-at-first-link": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "clerkId, role, venueId: grant?.venueId ?? user.venueId, updatedAt: now,",
+  "to": "clerkId, role, venueId: grant?.venueId ?? null, updatedAt: now,"
+ },
+ "r5-moved-to-the-inviting-venue": {
+  "file": "packages/api/src/middleware/auth.ts",
+  "from": "(user.venueId !== invitation.venueId ||",
+  "to": "((user.venueId !== invitation.venueId && user.role === \"admin\") ||"
+ },
+ "p1-one-piece-unjudged": {
+  "file": "packages/api/src/lib/placement-validation.ts",
+  "from": "if (placements.length === 0) return [];",
+  "to": "if (placements.length <= 1) return [];"
+ },
+ "p2-no-floor-refuses": {
+  "file": "packages/api/src/lib/placement-validation.ts",
+  "from": "if (outline === null) return null;",
+  "to": "if (outline === null) return validatePlacementsInPolygon(placements, []);"
+ },
+ "p3-room-never-read": {
+  "file": "packages/api/src/lib/placement-validation.ts",
+  "from": ".limit(1);",
+  "to": ".limit(0);"
+ },
+ "p4-stored-skipped": {
+  "file": "packages/api/src/lib/placement-validation.ts",
+  "from": "if (unique.length === 0) return new Map();",
+  "to": "if (unique.length <= 2) return new Map();"
+ },
+ "p5-only-the-first-named": {
+  "file": "packages/api/src/lib/placement-validation.ts",
+  "from": "details: { invalid },",
+  "to": "details: { invalid: invalid.slice(0, 1) },"
+ },
+ "c1-cached-for-a-cancelled-request": {
+  "file": "packages/api/src/lib/runtime-profile-verified-byte-cache.ts",
+  "from": "    if (signal?.aborted === true) return Promise.reject(abortError(signal.reason));\n\n    const key = cacheKey(identity);\n    const cached = this.cached(key);\n    if (cached !== null) return Promise.resolve(cached);\n",
+  "to": "    const key = cacheKey(identity);\n    const cached = this.cached(key);\n    if (cached !== null) return Promise.resolve(cached);\n    if (signal?.aborted === true) return Promise.reject(abortError(signal.reason));\n"
+ },
+ "c2-forgotten-when-one-leaves": {
+  "file": "packages/api/src/lib/runtime-profile-verified-byte-cache.ts",
+  "from": "        if (flight.state.consumers === 0 && !flight.state.settled) {\n",
+  "to": "        this.flights.delete(flight.key);\n        if (flight.state.consumers === 0 && !flight.state.settled) {\n"
+ },
+ "d1-only-a-submit-refused": {
+  "file": "packages/api/src/services/foundry-local-command-adapter.ts",
+  "from": "  if (\n    isolatedPrefixFor(authorization, markerFor(providerKind, authorization))\n",
+  "to": "  if (command.commandKind === \"provider_submit\" &&\n    isolatedPrefixFor(authorization, markerFor(providerKind, authorization))\n"
+ },
+ "d2-only-the-cpu-refused": {
+  "file": "packages/api/src/services/foundry-local-command-adapter.ts",
+  "from": "  if (\n    isolatedPrefixFor(authorization, markerFor(providerKind, authorization))\n",
+  "to": "  if (providerKind.endsWith(\"cpu\") &&\n    isolatedPrefixFor(authorization, markerFor(providerKind, authorization))\n"
+ },
+ "d3-another-folder-name": {
+  "file": "packages/api/src/services/foundry-local-command-adapter.ts",
+  "from": "/.foundry-sandbox/",
+  "to": "/.foundry-sendbox/"
+ },
+ "s1-over-one-minute-late": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "booking.endsAt.getTime() > now.getTime()) ??",
+  "to": "booking.endsAt.getTime() >= now.getTime()) ??"
+ },
+ "s2-first-once-all-are-over": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "?? held.at(-1) ?? null",
+  "to": "?? held.at(0) ?? null"
+ },
+ "s3-not-by-the-clock": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "  now: Date = new Date(),",
+  "to": "  now: Date = new Date(0),"
+ },
+ "s4-doors-of-the-first-day-only": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "      lt(eventPhases.startsAt, booking.endsAt),",
+  "to": "      lt(eventPhases.startsAt, (held[0] ?? booking).endsAt),"
+ },
+ "s5-the-first-days-turn-round": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "resolveTurnaroundRule(rules, config.spaceId, booking.eventType)",
+  "to": "resolveTurnaroundRule(rules, config.spaceId, held[0]?.eventType ?? null)"
+ },
+ "s6-a-day-back-whatever-was-there": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "    ...held.map((other) => other.endsAt.getTime()).filter((end) => end <= booking.startsAt.getTime()),\n",
+  "to": ""
+ },
+ "s7-the-last-clear-down-opens-it": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": " || (row.templateKey === \"breakdown\" && row.startsAt < booking.startsAt)",
+  "to": ""
+ },
+ "q1-any-order": {
+  "file": "packages/api/src/services/pending-review-facts.ts",
+  "from": "    .orderBy(asc(bookings.startsAt), asc(bookings.id));",
+  "to": "    .orderBy();"
+ },
+ "q2-over-as-it-starts": {
+  "file": "packages/api/src/services/pending-review-facts.ts",
+  "from": "    endsAt: bookings.endsAt,",
+  "to": "    endsAt: bookings.startsAt,"
+ },
+ "q3-not-by-the-clock": {
+  "file": "packages/api/src/services/pending-review-facts.ts",
+  "from": "  now: Date = new Date(),",
+  "to": "  now: Date = new Date(0),"
+ },
+ "q4-another-rooms-booking": {
+  "file": "packages/api/src/services/pending-review-facts.ts",
+  "from": "      && booking.spaceId === row.spaceId && booking.venueId === row.venueId);",
+  "to": "      && booking.venueId === row.venueId);"
+ },
+ "g1-dressed-by-name-after-all": {
+  "file": "packages/api/src/services/manifest-generator-v2.ts",
+  "from": "accessories.get(obj.assetDefinitionId ?? obj.assetName)",
+  "to": "accessories.get(obj.assetDefinitionId ?? \"\") ?? accessories.get(obj.assetName)"
+ },
+ "l1-another-venues-administrator": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "(user.role === \"admin\" && user.venueId === venueId)",
+  "to": "user.role === \"admin\""
+ },
+ "l2-an-unknown-state-is-open": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "return !status.success || !isPlannerEditable(status.data);",
+  "to": "return status.success && !isPlannerEditable(status.data);"
+ },
+ "l3-an-unknown-state-passes": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "if (isPlannerEditable(status)) return;",
+  "to": "if (isPlannerEditable(status) || !CONFIGURATION_REVIEW_STATUSES.includes(status)) return;"
+ },
+ "l4-only-approved-is-locked": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "if (isPlannerEditable(status)) return;",
+  "to": "if (status !== \"approved\") return;"
+ },
+ "l5-a-read-is-refused-nothing": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "if (!reads && !isRowPlanFormat(row.planFormat)) return;",
+  "to": "if (!isRowPlanFormat(row.planFormat)) return;"
+ },
+ "l6-another-letter-in-an-id": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "const UUID_REGEX = /^[0-9a-f]{8}-",
+  "to": "const UUID_REGEX = /^[0-9a-z]{8}-"
+ },
+ "l7-no-reason-in-the-log": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "{ err, configId: id, userId: request.user.id },",
+  "to": "{ configId: id, userId: request.user.id },"
+ },
+ "p3-the-note-whenever-there-is-a-list": {
+  "file": "packages/api/src/services/capture-intake-operator.ts",
+  "from": "options.caveat === \"STAGED_FILES_MISSING_OR_CHANGED\"",
+  "to": "options.manifest !== null"
+ },
+ "g-caterer-let-in": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "(user.platformRole === \"admin\" && !hasRole(EVENT_SCOPED_ROLES, user.role))",
+  "to": "(user.platformRole === \"admin\")"
+ },
+ "h-operator-let-in": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "(user.platformRole === \"admin\" && !hasRole(EVENT_SCOPED_ROLES, user.role))",
+  "to": "(user.platformRole !== \"none\" && !hasRole(EVENT_SCOPED_ROLES, user.role))"
+ },
+ "n1-the-untouched-name-is-sent": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (name === openedName?.trim()) {",
+  "to": "if (name === null) {"
+ },
+ "n2-the-sent-name-is-kept": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "    setOpenedName(null);\n",
+  "to": "    setOpenedName(name);\n"
+ },
+ "n3-capitals-are-no-change": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (name === openedName?.trim()) {",
+  "to": "if (name.toLowerCase() === openedName?.trim().toLowerCase()) {"
+ },
+ "n4-the-shown-name-counts-too": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (name === openedName?.trim()) {",
+  "to": "if (name === openedName?.trim() || name === loadout.name) {"
+ },
+ "n5-not-renewed": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "setOpenedName(loadout.name);",
+  "to": "setOpenedName((before) => before ?? loadout.name);"
+ },
+ "n6-saved-by-an-old-reading": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "readAgain ? shownLoadout.current : null;",
+  "to": "shownLoadout.current;"
+ },
+ "v1-a-late-failure-ends-loading": {
+  "file": "packages/web/src/hooks/use-review-viewers.ts",
+  "from": "if (!cancelled) setLoading(false);",
+  "to": "setLoading(false);"
+ },
+ "v2-names-stay-with-no-review": {
+  "file": "packages/web/src/hooks/use-review-viewers.ts",
+  "from": "setViewers([]);",
+  "to": "setViewers((names) => names);"
+ },
+ "v3-the-list-waits": {
+  "file": "packages/web/src/hooks/use-review-viewers.ts",
+  "from": "        const current = await listReviewViewers(configId);",
+  "to": "        await heartbeatReviewViewers(configId);\n        const current = await listReviewViewers(configId);"
+ },
+ "p1-the-sentence-is-seen": {
+  "file": "packages/web/src/pages/demo/DemoShowcasePage.tsx",
+  "from": "<span className=\"vv-sr-only\">",
+  "to": "<span>"
+ },
+ "p2-a-title-takes-no-keyboard": {
+  "file": "packages/web/src/pages/demo/DemoShowcasePage.tsx",
+  "from": "<h2 id=\"demo-title-5\" tabIndex={-1}>",
+  "to": "<h2 id=\"demo-title-5\">"
+ },
+ "p4-a-figure-of-another-source": {
+  "file": "packages/web/src/pages/CaptureIntakePage.tsx",
+  "from": "{manifest?.fileCount ?? \"not available\"}",
+  "to": "{inspection === null ? \"not available\" : manifest?.fileCount ?? 0}"
+ },
+ "p5-the-heading-takes-the-keyboard-unasked": {
+  "file": "packages/web/src/pages/CaptureIntakePage.tsx",
+  "from": "if (state.kind === \"loading\" || !answersPress.current) return;",
+  "to": "if (state.kind === \"loading\") return;"
+ },
+ "count-starts-afresh": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "if (hereRef.current && unansweredRef.current === null) {",
+  "to": "if (hereRef.current) {\n      stopCounting();"
+ },
+ "old-days-time-kept": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "    landedAskedAtRef.current = null;\n",
+  "to": ""
+ },
+ "time-it-landed-not-asked": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "landedAskedAtRef.current = askedAtMs;",
+  "to": "landedAskedAtRef.current = Date.now();"
+ },
+ "landed-but-still-counting": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "        stopCounting();\n        landedAskedAtRef",
+  "to": "        landedAskedAtRef"
+ },
+ "timer-after-the-page": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "if (hereRef.current && unansweredRef",
+  "to": "if (unansweredRef"
+ },
+ "never-asks-again": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "if (!active || !unread) return;",
+  "to": "if (!active || unread || !unread) return;"
+ },
+ "failed-becomes-loading": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "setStatus((current) => (current === \"idle\" ? \"loading\" : current));",
+  "to": "setStatus((current) => (current === \"ready\" ? \"ready\" : \"loading\"));"
+ },
+ "refresh-does-not-ask": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": " void refreshObservations(); }",
+  "to": " }"
+ },
+ "not-on-the-wall": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "observationsApi.asReadAtMs !== null && busyLanes > 0 ?",
+  "to": "observationsApi.asReadAtMs !== null && busyLanes > 0 && !wall ?"
+ },
+ "on-an-empty-day": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "observationsApi.asReadAtMs !== null && busyLanes > 0 ?",
+  "to": "observationsApi.asReadAtMs !== null ?"
+ },
+ "panel-says-nothing": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "{asReadAtMs !== null && (",
+  "to": "{asReadAtMs === 0 && ("
+ },
+ "called-off-is-a-failure": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": ".catch(() => {\n          if (current.signal.aborted) return;",
+  "to": ".catch(() => {"
+ },
+ "sheet-landed-but-still-counting": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "          window.clearTimeout(unanswered);\n          setSummary({ key",
+  "to": "          setSummary({ key"
+ },
+ "sheet-time-it-landed": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "setSummary({ key, value, askedAtMs, unread: false });",
+  "to": "setSummary({ key, value, askedAtMs: Date.now(), unread: false });"
+ },
+ "sheet-timer-outlives-the-slot": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "      window.clearTimeout(unanswered);\n      reading?.abort();\n    };",
+  "to": "      reading?.abort();\n    };"
+ },
+ "r1-present-time-on-board": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)",
+  "to": "formatWallTime(correctedNowMs(), timeZone)"
+ },
+ "r1b-device-time-on-board": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)",
+  "to": "formatWallTime(observationsApi.asReadAtMs, timeZone)"
+ },
+ "r1c-device-time-in-slot": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "formatWallTime(correctedNowMs(asReadAtMs), timeZone)",
+  "to": "formatWallTime(asReadAtMs, timeZone)"
+ },
+ "r2-overtaken-fails-late": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "        if (sequence !== sequenceRef.current) return;\n        failed();\n",
+  "to": "        failed();\n"
+ },
+ "r3-sheet-device-time": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "formatWallTime(correctedNowMs(read.askedAtMs), timeZone)",
+  "to": "formatWallTime(read.askedAtMs, timeZone)"
+ },
+ "r4-another-sheets-unread": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "setSummary((current) => (current?.key === key ? { ...current, unread: true } : current));",
+  "to": "setSummary((current) => (current !== null ? { ...current, unread: true } : current));"
+ },
+ "r5-timer-left-running": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "        stopCounting();\n        landedAskedAtRef.current = askedAtMs;\n",
+  "to": "        landedAskedAtRef.current = askedAtMs;\n"
+ },
+ "r6-first-failure-never-retried": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "const unread = status === \"failed\" || asReadAtMs !== null;",
+  "to": "const unread = asReadAtMs !== null;"
+ }
+}

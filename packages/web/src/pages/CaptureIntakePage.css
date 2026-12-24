@@ -16,6 +16,12 @@
 .capture-intake-kicker { align-items: center; color: var(--capture-mint); display: flex; font-size: 0.75rem; font-weight: 700; gap: 8px; letter-spacing: .12em; margin: 0 0 12px; text-transform: uppercase; }
 .capture-intake-kicker svg { height: 18px; width: 18px; }
 .capture-intake-hero h1 { font-family: var(--house-serif); font-size: clamp(2.3rem, 6vw, 5.7rem); font-weight: 500; letter-spacing: -.05em; line-height: .93; margin: 0; max-width: 980px; }
+/* These two headings take the keyboard while the ledgers are read again and when the
+   answer comes; a pointer's press shows no ring there. */
+.capture-intake-hero h1[tabindex="-1"]:focus-visible,
+.capture-intake-command h2[tabindex="-1"]:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
+.capture-intake-hero h1[tabindex="-1"]:focus:not(:focus-visible),
+.capture-intake-command h2[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
 .capture-intake-hero > div > p:last-child { color: #b4c6c2; font-size: clamp(.95rem, 1.5vw, 1.15rem); line-height: 1.55; margin: 18px 0 0; max-width: 760px; }
 .capture-intake-trust { align-items: center; border: 1px solid rgba(126, 224, 209, .28); border-radius: 999px; color: var(--capture-mint); display: flex; flex: 0 0 auto; font-size: 0.75rem; font-weight: 700; gap: 8px; padding: 10px 13px; }
 .capture-intake-trust svg { height: 17px; width: 17px; }

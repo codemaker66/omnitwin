@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import {
   bookings,
@@ -8,6 +8,7 @@ import {
   spaces,
   users,
 } from "../db/schema.js";
+import { bookingForSheet } from "./hallkeeper-sheet-v2-data.js";
 
 // ---------------------------------------------------------------------------
 // What the Layout reviews desk shows on each row of its queue (roadmap X2):
@@ -15,11 +16,13 @@ import {
 // the stage it is in, and when. A reviewer weighs a submission by "which
 // day, which room, whose plan, how long has it waited".
 //
-// The event date follows the setup sheet's own rule (resolveTiming in
-// hallkeeper-sheet-v2-data.ts): the earliest live booking that holds this
-// layout's room in its venue, for an event the layout is linked to, either
-// directly or as a layout variant that is not archived. Prospect bookings
-// (the sales pipeline) and released or cancelled rows are not the event.
+// The event date follows the setup sheet's own rule (bookingForSheet in
+// hallkeeper-sheet-v2-data.ts): of the live bookings that hold this layout's
+// room in its venue, for an event the layout is linked to, either directly or
+// as a layout variant that is not archived, the one that starts first among
+// those not over yet; when all are over, the last one to start. Prospect
+// bookings (the sales pipeline) and released or cancelled rows are not the
+// event.
 //
 // Four queries for the whole queue rather than four per row.
 // ---------------------------------------------------------------------------
@@ -52,6 +55,7 @@ const NO_FACTS: PendingReviewFacts = {
 export async function pendingReviewFacts(
   db: Database,
   rows: readonly PendingReviewRow[],
+  now: Date = new Date(),
 ): Promise<ReadonlyMap<string, PendingReviewFacts>> {
   if (rows.length === 0) return new Map();
   const configIds = rows.map((row) => row.id);
@@ -95,6 +99,7 @@ export async function pendingReviewFacts(
     spaceId: bookings.spaceId,
     venueId: bookings.venueId,
     startsAt: bookings.startsAt,
+    endsAt: bookings.endsAt,
   })
     .from(bookings)
     .where(and(
@@ -102,7 +107,8 @@ export async function pendingReviewFacts(
       eq(bookings.status, "active"),
       ne(bookings.kind, "prospect"),
       isNull(bookings.deletedAt),
-    ));
+    ))
+    .orderBy(asc(bookings.startsAt), asc(bookings.id));
 
   const roomName = new Map(roomRows.map((room) => [room.id, room.name]));
   const plannerName = new Map(plannerRows.map((planner) => [planner.id, planner.displayName ?? planner.name]));
@@ -110,20 +116,16 @@ export async function pendingReviewFacts(
   const facts = new Map<string, PendingReviewFacts>();
   for (const row of rows) {
     const events = eventIdsByConfig.get(row.id);
-    let earliest: Date | null = null;
-    if (events !== undefined) {
-      for (const booking of bookingRows) {
-        if (booking.eventId === null || !events.has(booking.eventId)) continue;
-        if (booking.spaceId !== row.spaceId || booking.venueId !== row.venueId) continue;
-        if (earliest === null || booking.startsAt < earliest) earliest = booking.startsAt;
-      }
-    }
+    const held = events === undefined ? [] : bookingRows.filter((booking) =>
+      booking.eventId !== null && events.has(booking.eventId)
+      && booking.spaceId === row.spaceId && booking.venueId === row.venueId);
+    const booking = bookingForSheet(held, now);
     const move = historyRows.find((entry) => entry.configurationId === row.id && entry.toStatus === row.reviewStatus);
     facts.set(row.id, {
       ...NO_FACTS,
       spaceName: roomName.get(row.spaceId) ?? null,
       plannerName: row.userId === null ? null : plannerName.get(row.userId) ?? null,
-      eventStartsAt: earliest === null ? null : earliest.toISOString(),
+      eventStartsAt: booking === null ? null : booking.startsAt.toISOString(),
       stageSince: move === undefined ? null : move.createdAt.toISOString(),
       stageByName: move === undefined ? null : move.changedByDisplayName ?? move.changedByName,
     });

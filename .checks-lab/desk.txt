@@ -1,0 +1,7 @@
+src/lib/__tests__/role-capabilities.test.ts
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/components/dashboard/__tests__/LoadoutsView.test.tsx
+src/hooks/__tests__/use-review-viewers.test.tsx
+src/pages/demo/DemoShowcasePage.test.tsx
+src/__tests__/CaptureIntakePage.test.tsx
+src/__tests__/TradesHallAssetStatusPage.test.tsx

@@ -9,6 +9,7 @@ import { SLOT_SHEET_REFRESH_MS } from "../lib/use-slot-sheet.js";
 import { DAY_BOARD_LEGEND, DAY_BOARD_RING_LEGEND, formatMinutes } from "../lib/day-board-state.js";
 import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
+import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
 import { CALENDAR_REUSE_MS } from "../../diary/hooks/useCalendar.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi, type WaitingStep } from "../../../components/requests/requests-context.js";
 import { ApiError } from "../../../api/client.js";
@@ -137,17 +138,23 @@ vi.mock("../../../api/rota.js", () => ({
   getRotaFloorWeek: (venueId: string, start: string | null) => rotaMock(venueId, start),
 }));
 // The board reads what its rooms were seen doing and listens for new facts
-// (goal 19 S5); this suite stubs both edges and feeds facts per case.
+// (goal 19 S5); this suite stubs both edges, feeds facts per case, and sends
+// the live word that one landed to whoever listens.
+type LiveFact = { readonly kind: "observation"; readonly venueId: string; readonly bookingId: string };
 const seen = vi.hoisted(() => ({
   list: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
   record: vi.fn<(venueId: string, input: unknown) => Promise<unknown>>(),
+  listeners: new Set<(event: LiveFact) => void>(),
 }));
 vi.mock("../../../api/observations.js", () => ({
   listVenueObservations: () => seen.list(),
   recordVenueObservation: (venueId: string, input: unknown) => seen.record(venueId, input),
 }));
 vi.mock("../../../lib/requests-live.js", () => ({
-  subscribeRequestsLive: () => () => undefined,
+  subscribeRequestsLive: (listener: (event: LiveFact) => void) => {
+    seen.listeners.add(listener);
+    return () => { seen.listeners.delete(listener); };
+  },
   listensForFloorRequests: () => true,
 }));
 
@@ -231,6 +238,32 @@ function renderBoard(): void {
     </MemoryRouter>,
   );
 }
+
+/** What the dinner's room was seen doing `minutesAgo`, as the server lists it. */
+function dinnerSeen(kind: "doors-open" | "live" | "done", minutesAgo: number): Record<string, unknown> {
+  const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  return {
+    id: `00000000-0000-4000-8000-00000000f1${String(minutesAgo).padStart(2, "0")}`,
+    venueId: VENUE,
+    bookingId: liveBooking().id,
+    spaceId: GRAND_HALL,
+    kind,
+    observedAt: at,
+    recordedAt: at,
+    actorUserId: null,
+    actorName: "Morag",
+    actorRole: "hallkeeper",
+    idempotencyKey: `00000000-0000-4000-8000-00000000f2${String(minutesAgo).padStart(2, "0")}`,
+  };
+}
+
+/** The live word that something was recorded about the dinner's room. */
+function sayDinnerSeen(): void {
+  act(() => { for (const listener of [...seen.listeners]) listener({ kind: "observation", venueId: VENUE, bookingId: liveBooking().id }); });
+}
+
+/** The words above the rooms once what was recorded there could not be read again. */
+const ROOMS_AS_READ = /^What other people recorded in the rooms is as read at \d{2}:\d{2}; it could not be read since\. The board tries again every 30 seconds\.$/u;
 
 /** A tap on the slab named for `title` opens the slot. */
 async function openSlot(title: string): Promise<void> {
@@ -365,6 +398,7 @@ beforeEach(() => {
   seen.list.mockReset();
   seen.list.mockResolvedValue([]);
   seen.record.mockReset();
+  seen.listeners.clear();
   floor.awaiting.mockReset();
   floor.awaiting.mockResolvedValue([]);
   floor.acknowledge.mockReset();
@@ -700,6 +734,93 @@ describe("DayBoardPage", () => {
     act(() => { read.fail?.(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")); });
     expect((await screen.findByText("What the room was seen doing could not be read.")).className).toBe("dayboard-seen-latest");
     expect(screen.queryByText("Nothing recorded for this room yet.")).toBeNull();
+  });
+
+  it("says above the rooms and in the open slot from when its records are, once they cannot be read again", async () => {
+    liveConnected.current = false;
+    seen.list.mockResolvedValue([dinnerSeen("doors-open", 20)]);
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    renderBoard();
+    await openSlot("Chamber dinner");
+    expect(await screen.findByText(/^Doors open \d{2}:\d{2} · Morag$/u)).toBeTruthy();
+    expect(screen.queryByText(/it could not be read since/u)).toBeNull();
+
+    // A colleague records something, and this screen cannot read what.
+    seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    sayDinnerSeen();
+    const notice = await screen.findByText(ROOMS_AS_READ);
+    expect(notice.closest(".dayboard-notice")?.getAttribute("role")).toBe("status");
+    expect(within(notice.closest(".dayboard-notice") as HTMLElement).queryByRole("button")).toBeNull();
+    // The room stands as last recorded, on its slab and in its panel, and the
+    // panel says so under it.
+    expect(screen.getByRole("button", { name: /^Chamber dinner, .*, Doors open \d{2}:\d{2}$/u })).toBeTruthy();
+    const latest = screen.getByText(/^Doors open \d{2}:\d{2} · Morag$/u);
+    expect(latest.className).toBe("dayboard-seen-latest");
+    const line = screen.getByText(/^What other people recorded here is as read at \d{2}:\d{2}; it could not be read since\.$/u);
+    expect(line.className).toBe("dayboard-changes-unread");
+    expect(latest.nextElementSibling).toBe(line);
+    // One time in both places: when the records on screen were read.
+    const clock = (words: HTMLElement): string => /\d{2}:\d{2}/u.exec(words.textContent ?? "")?.[0] ?? "no time";
+    expect(clock(line)).toBe(clock(notice));
+
+    // Refresh asks for these records too, not at the next 30 seconds.
+    seen.list.mockResolvedValue([dinnerSeen("doors-open", 20), dinnerSeen("live", 2)]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0] as HTMLElement);
+    await waitFor(() => { expect(screen.queryByText(/it could not be read since/u)).toBeNull(); });
+    expect(screen.getByRole("button", { name: /^Chamber dinner, .*, Live \d{2}:\d{2}$/u })).toBeTruthy();
+    expect(screen.getByText(/^Live \d{2}:\d{2} · Morag$/u).className).toBe("dayboard-seen-latest");
+  });
+
+  it("gives the venue's time of that reading, however long ago it was and however wrong this device's clock is", async () => {
+    atMidday();
+    // This device runs six minutes slow: at the venue it is 14:06.
+    observeServerNow(Date.now() + 6 * 60_000);
+    try {
+      liveConnected.current = false;
+      seen.list.mockResolvedValue([dinnerSeen("doors-open", 20)]);
+      getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+      renderBoard();
+      await openSlot("Chamber dinner");
+      await screen.findByText(/^Doors open \d{2}:\d{2} · Morag$/u);
+
+      // Nine minutes on a colleague records something, and it cannot be read.
+      vi.setSystemTime(Date.now() + 9 * 60_000);
+      seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      sayDinnerSeen();
+      expect((await screen.findByText(ROOMS_AS_READ)).textContent).toContain("is as read at 14:06;");
+      expect(screen.getByText("What other people recorded here is as read at 14:06; it could not be read since.")).toBeTruthy();
+    } finally {
+      __resetClockForTests();
+    }
+  });
+
+  it("says it on the wall too", async () => {
+    // The wall prints no records, but takes each room's state from them.
+    seen.list.mockResolvedValue([dinnerSeen("done", 20)]);
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    render(<MemoryRouter initialEntries={["/hallkeeper/today?register=wall"]}><DayBoardPage /></MemoryRouter>);
+    expect(await screen.findByText("Done for the day.")).toBeTruthy();
+    expect(screen.queryByText(/it could not be read since/u)).toBeNull();
+    seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    sayDinnerSeen();
+    expect((await screen.findByText(ROOMS_AS_READ)).closest("[data-register='wall']")).not.toBeNull();
+    expect(screen.getByText("Done for the day.")).toBeTruthy();
+  });
+
+  it("says nothing of it on a day with nothing booked", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([]));
+    renderBoard();
+    expect(await screen.findByText("Nothing scheduled today.")).toBeTruthy();
+    await waitFor(() => { expect(seen.list).toHaveBeenCalledTimes(1); });
+    seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    sayDinnerSeen();
+    await waitFor(() => { expect(seen.list).toHaveBeenCalledTimes(2); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByText(/it could not be read since/u)).toBeNull();
+    // Once the day has a booking, its room has a state to say it of.
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    act(() => { liveUpdate.current?.(); });
+    expect(await screen.findByText(ROOMS_AS_READ)).toBeTruthy();
   });
 
   it("says so when the server refuses a tap, and offers the same facts again (goal 19 S5)", async () => {
@@ -1696,6 +1817,169 @@ describe("DayBoardPage", () => {
     await screen.findByRole("link", { name: /Open setup sheet/u });
     await waitFor(() => { expect(getSummaryMock).toHaveBeenCalledTimes(2); });
     expect(screen.queryByText(/checked$/u)).toBeNull();
+  });
+
+  describe("once the setup sheet cannot be read again", () => {
+    /** The sheet is read each minute while its slot is open. */
+    const MINUTE_MS = 60_000;
+    const RELINKED = "00000000-0000-4000-8000-0000000000c2";
+    const UNREAD = /the setup sheet could not be read since/u;
+    // The clock's own timers are faked, so the page is let settle on the real one.
+    const realTimeout = globalThis.setTimeout;
+
+    beforeEach(() => {
+      const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+      vi.useFakeTimers({
+        toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"],
+        now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now(),
+      });
+      getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+      linkLayout(CONFIG_ID);
+    });
+
+    afterEach(() => {
+      cleanup();
+      vi.useRealTimers();
+    });
+
+    function linkLayout(configurationId: string): void {
+      resolveLayoutsMock.mockResolvedValue({
+        eventName: "Chamber dinner", roomName: "Grand Hall", unavailableCount: 0,
+        layouts: [{ configurationId, name: "Banquet 120", spaceName: "Grand Hall" }],
+      });
+    }
+
+    function sheetWith(checked: number): Record<string, unknown> {
+      return { configId: CONFIG_ID, readyBy: "2026-06-12T15:00:00.000Z", eventStart: "2026-06-12T17:30:00.000Z", total: 43, checked };
+    }
+
+    /** A reading nobody answers; called off, it rejects, as the client's own does. */
+    function unanswered(_configId: string, _eventId: string | null, signal: AbortSignal): Promise<unknown> {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => { reject(new DOMException("The reading was called off.", "AbortError")); });
+      });
+    }
+
+    async function flush(): Promise<void> {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { realTimeout(resolve, 5); }); });
+      }
+    }
+
+    async function pass(ms: number): Promise<void> {
+      act(() => { vi.advanceTimersByTime(ms); });
+      await flush();
+    }
+
+    async function pressDinner(): Promise<void> {
+      fireEvent.click(screen.getByRole("button", { name: /^Chamber dinner,/u }));
+      await flush();
+    }
+
+    it("keeps the sheet's line and says when it was read, once it cannot be read again", async () => {
+      getSummaryMock.mockResolvedValueOnce(sheetWith(12))
+        .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+        .mockResolvedValueOnce(sheetWith(20));
+      renderBoard();
+      await flush();
+      await pressDinner();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+
+      // The line was asked for at two; the reading a minute later fails.
+      await pass(MINUTE_MS);
+      expect(getSummaryMock).toHaveBeenCalledTimes(2);
+      const line = screen.getByText("Ready by 16:00 · 12 of 43 checked").closest(".dayboard-slot-progress");
+      const words = screen.getByText("As read at 14:00; the setup sheet could not be read since.");
+      expect(words.className).toBe("dayboard-changes-unread");
+      expect(line?.nextElementSibling).toBe(words);
+      expect(line?.querySelector(".dayboard-slot-progress-bar")).not.toBeNull();
+
+      await pass(MINUTE_MS);
+      expect(screen.getByText("Ready by 16:00 · 20 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      // Answered, that reading has nothing left to run out.
+      await pass(30_000);
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("gives the venue's time of that reading on a device whose clock is wrong", async () => {
+      // This device runs six minutes slow: at the venue it is 14:06.
+      observeServerNow(Date.now() + 6 * 60_000);
+      try {
+        getSummaryMock.mockResolvedValueOnce(sheetWith(12))
+          .mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+        renderBoard();
+        await flush();
+        await pressDinner();
+        await pass(MINUTE_MS);
+        expect(screen.getByText("As read at 14:06; the setup sheet could not be read since.")).toBeTruthy();
+      } finally {
+        __resetClockForTests();
+      }
+    });
+
+    it("says so when the next reading is never answered", async () => {
+      const late = deferred<unknown>();
+      getSummaryMock.mockResolvedValueOnce(sheetWith(12)).mockReturnValueOnce(late.promise);
+      renderBoard();
+      await flush();
+      await pressDinner();
+      await pass(MINUTE_MS);
+      expect(getSummaryMock).toHaveBeenCalledTimes(2);
+      await pass(24_000);
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      await pass(1_000);
+      expect(screen.getByText("As read at 14:00; the setup sheet could not be read since.")).toBeTruthy();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+
+      // Late, but nothing has asked since: it lands.
+      await act(async () => { late.resolve(sheetWith(15)); await late.promise; });
+      await flush();
+      expect(screen.getByText("Ready by 16:00 · 15 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("shows no line and no words while no reading has landed, however long the first one takes", async () => {
+      getSummaryMock.mockImplementation(unanswered);
+      renderBoard();
+      await flush();
+      await pressDinner();
+      await pass(30_000);
+      expect(getSummaryMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/checked$/u)).toBeNull();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("says nothing when a reading was only called off", async () => {
+      getSummaryMock.mockResolvedValueOnce(sheetWith(12)).mockImplementation(unanswered);
+      renderBoard();
+      await flush();
+      await pressDinner();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+
+      // The office links another layout as the minute's reading goes out: that
+      // reading is called off, and the other sheet has no line of its own yet.
+      linkLayout(RELINKED);
+      await pass(MINUTE_MS);
+      expect(getSummaryMock.mock.calls.map(([configId]) => configId as string)).toEqual([CONFIG_ID, CONFIG_ID, RELINKED]);
+      expect(screen.queryByText(/checked$/u)).toBeNull();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      // And links the first again: its line is back, and no reading of it failed.
+      linkLayout(CONFIG_ID);
+      await pass(MINUTE_MS);
+      expect(getSummaryMock).toHaveBeenLastCalledWith(CONFIG_ID, EVENT_ID, expect.any(AbortSignal));
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+
+      // The slot is closed on a reading still out, and opened again.
+      fireEvent.click(screen.getByRole("button", { name: /^Close, back to/u }));
+      await flush();
+      getSummaryMock.mockResolvedValueOnce(sheetWith(14));
+      await pressDinner();
+      expect(screen.getByText("Ready by 16:00 · 14 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
   });
 
   it("says why there is no sheet yet and what to do instead of rendering nothing", async () => {

@@ -1032,6 +1032,142 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     await waitFor(() => { expect(mocks.updatePhoto).toHaveBeenCalledTimes(1); });
   });
 
+  // T-1045: Save on a name that nobody changed sent the one the field was opened with, over a colleague's newer one.
+  const FIRST_NAME = "Dinner reset reference";
+  const THEIR_NAME = "Winter dinner reset";
+
+  /** Opens "Edit name" on the first name, then saves a caption: that reads the page again, which has a colleague's name by now. */
+  async function openNameThenReadTheirs(): Promise<void> {
+    const caption = "Keep main route clear";
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture())
+      .mockResolvedValue(detailFixture({ name: THEIR_NAME, photos: [detailPhotoFixture({ caption })] }));
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Main entrance" }));
+    const field = screen.getByLabelText("Caption for main.jpg");
+    fireEvent.change(field, { target: { value: caption } });
+    fireEvent.blur(field);
+    expect(await screen.findByRole("button", { name: caption })).toBeTruthy();
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false); });
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText<HTMLInputElement>("Loadout name").value).toBe(FIRST_NAME);
+  }
+
+  /** The field is closed on the colleague's name, and nothing was sent, read or said for it. */
+  async function expectTheirsAndNothingSent(): Promise<void> {
+    expect(await screen.findByRole("heading", { name: THEIR_NAME })).toBeTruthy();
+    expect(mocks.updateLoadout).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Loadout name")).toBeNull();
+    expect(mocks.getLoadout).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  }
+
+  it("sends no name that nobody changed, and shows the one a colleague gave meanwhile", async () => {
+    await openNameThenReadTheirs();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expectTheirsAndNothingSent();
+  });
+
+  it("does the same for Enter, and for spaces typed round the same name", async () => {
+    await openNameThenReadTheirs();
+    fireEvent.keyDown(screen.getByLabelText("Loadout name"), { key: "Enter" });
+    await expectTheirsAndNothingSent();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: `  ${THEIR_NAME} ` } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await expectTheirsAndNothingSent();
+  });
+
+  // The server may have the new name, so the first one is a change by then.
+  it("sends the first name again after a save whose answer was lost", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture()).mockRejectedValue(new Error("detail unavailable"));
+    mocks.updateLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "PATCH"));
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toBe("No clear answer came, so this name may or may not be saved. You can save it again.");
+
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: FIRST_NAME } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(screen.queryByLabelText("Loadout name")).toBeNull(); });
+    expect(mocks.updateLoadout.mock.calls).toEqual([
+      [VENUE_ID, SPACE_ID, LOADOUT_ID, { name: "Wedding reset" }],
+      [VENUE_ID, SPACE_ID, LOADOUT_ID, { name: FIRST_NAME }],
+    ]);
+  });
+
+  // Two answers and both readings lost: the page still shows the first name, from before either save.
+  it("does not call the first name saved by what the page showed before", async () => {
+    const lost = await clientFailure(bareAnswer(502), "PATCH");
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture()).mockRejectedValue(new Error("detail unavailable"));
+    mocks.updateLoadout.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    for (const [index, name] of ["Wedding reset", FIRST_NAME].entries()) {
+      fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => { expect(mocks.updateLoadout).toHaveBeenCalledTimes(index + 1); });
+      await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false); });
+      expect(screen.getByLabelText<HTMLInputElement>("Loadout name").value).toBe(name);
+      expect(screen.getByTestId("loadout-action-error").textContent)
+        .toBe("No clear answer came, so this name may or may not be saved. You can save it again.");
+    }
+  });
+
+  it("sends the same name again when it says that it can be saved again", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(detailFixture()).mockRejectedValue(new Error("detail unavailable"));
+    mocks.updateLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "PATCH"));
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByTestId("loadout-action-error");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(screen.queryByLabelText("Loadout name")).toBeNull(); });
+    expect(mocks.updateLoadout.mock.calls).toEqual([
+      [VENUE_ID, SPACE_ID, LOADOUT_ID, { name: "Wedding reset" }],
+      [VENUE_ID, SPACE_ID, LOADOUT_ID, { name: "Wedding reset" }],
+    ]);
+  });
+
+  it("takes a change of capitals for a change", async () => {
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Dinner Reset Reference" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(screen.queryByLabelText("Loadout name")).toBeNull(); });
+    expect(mocks.updateLoadout.mock.calls).toEqual([[VENUE_ID, SPACE_ID, LOADOUT_ID, { name: "Dinner Reset Reference" }]]);
+  });
+
+  it("sends a name that was changed", async () => {
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(screen.queryByLabelText("Loadout name")).toBeNull(); });
+    expect(mocks.updateLoadout.mock.calls).toEqual([[VENUE_ID, SPACE_ID, LOADOUT_ID, { name: "Wedding reset" }]]);
+  });
+
+  it("takes away what was said of an earlier try when the field, opened anew, is saved untouched", async () => {
+    mocks.updateLoadout.mockRejectedValueOnce(new ApiError(403, "Not yours", "FORBIDDEN"));
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toBe("Not yours");
+    fireEvent.keyDown(screen.getByLabelText("Loadout name"), { key: "Escape" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("heading", { name: FIRST_NAME })).toBeTruthy();
+    expect(mocks.updateLoadout).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+  });
+
   it("previews a photo through the API's signed URL", async () => {
     renderDetail();
     const preview = await screen.findByRole("img", { name: "Main entrance" });

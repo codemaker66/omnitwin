@@ -1,0 +1,11 @@
+src/__tests__/placement-validation-saves.test.ts
+src/__tests__/runtime-profile-verified-byte-cache.test.ts
+src/__tests__/services/foundry-local-command-adapter.test.ts
+src/__tests__/auth-session-token.test.ts
+src/__tests__/invitation-auth.test.ts
+src/__tests__/hallkeeper-timing-postgres.test.ts
+src/__tests__/internal-demo-review-postgres.test.ts
+src/__tests__/manifest-generator-v2.test.ts
+src/__tests__/services/hallkeeper-sheet-v2-data.test.ts
+src/__tests__/middleware/require-editable-config-gate.test.ts
+src/__tests__/capture-intake-operator.test.ts

@@ -1,0 +1,221 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "who-signs-in",
+     "tests": "onboarding.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "who-signs-in-three-times-under-load",
+     "tests": "onboarding.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    }
+   ],
+   "faults": {
+    "against": "onboarding.txt",
+    "names": [
+     "F5-claims-believed",
+     "F6-uninvited-is-401",
+     "F7-linked-by-address",
+     "F8-found-by-address",
+     "F9-deleted-only-with-a-row",
+     "F10-deleted-workspace",
+     "F11-only-suspended",
+     "F12-another-venues-workspace",
+     "F13-another-role",
+     "F14-administrator-lowered",
+     "F15-any-invitation-changes-a-role",
+     "F16-shut-out-by-an-invitation",
+     "F17-domain-grant-for-anybody",
+     "F18-nobody-named",
+     "r1-deleted-only-without-a-row",
+     "r2-venue-lost-at-first-link",
+     "r5-moved-to-the-inviting-venue"
+    ],
+    "pkg": "api"
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-files-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    },
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ],
+   "faults": {
+    "against": "api-beside.txt",
+    "names": [
+     "p1-one-piece-unjudged",
+     "p2-no-floor-refuses",
+     "p3-room-never-read",
+     "p4-stored-skipped",
+     "p5-only-the-first-named",
+     "c1-cached-for-a-cancelled-request",
+     "c2-forgotten-when-one-leaves",
+     "d1-only-a-submit-refused",
+     "d2-only-the-cpu-refused",
+     "d3-another-folder-name",
+     "s1-over-one-minute-late",
+     "s2-first-once-all-are-over",
+     "s3-not-by-the-clock",
+     "s4-doors-of-the-first-day-only",
+     "s5-the-first-days-turn-round",
+     "s6-a-day-back-whatever-was-there",
+     "s7-the-last-clear-down-opens-it",
+     "q1-any-order",
+     "q2-over-as-it-starts",
+     "q3-not-by-the-clock",
+     "q4-another-rooms-booking",
+     "g1-dressed-by-name-after-all",
+     "l1-another-venues-administrator",
+     "l2-an-unknown-state-is-open",
+     "l3-an-unknown-state-passes",
+     "l4-only-approved-is-locked",
+     "l5-a-read-is-refused-nothing",
+     "l6-another-letter-in-an-id",
+     "l7-no-reason-in-the-log",
+     "p3-the-note-whenever-there-is-a-list"
+    ],
+    "pkg": "api"
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js server/card-review-core.mjs server/card-review.test.mjs server/poster-review-core.mjs server/poster-review.test.mjs src/__tests__/CaptureIntakePage.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/api-client.test.ts src/api/client.ts src/api/configuration-reviews.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/hallkeeper/InstructionsBanner.tsx src/components/hallkeeper/__tests__/InstructionsBanner.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/hallkeeper/sheet-facts.ts src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/ChimeToggle.test.tsx src/components/requests/__tests__/RequestsProvider.chime.test.tsx src/components/requests/__tests__/arrival-chime.test.ts src/hooks/__tests__/use-review-viewers.test.tsx src/hooks/use-review-viewers.ts src/lib/__tests__/perf.test.ts src/lib/__tests__/progress-tick-identity.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/perf.ts src/lib/progress-sync-queue.ts src/lib/role-capabilities.ts src/lib/sound-registry.ts src/pages/CaptureIntakePage.tsx src/pages/HallkeeperPage.tsx src/pages/TradesHallAssetStatusPage.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/demo/DemoShowcasePage.test.tsx src/pages/demo/DemoShowcasePage.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx src/pages/hallkeeper/lib/use-slot-observations.ts src/router.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/auth-session-token.test.ts src/__tests__/capture-intake-operator.test.ts src/__tests__/hallkeeper-timing-postgres.test.ts src/__tests__/helpers/clerk-session-token.ts src/__tests__/internal-demo-review-postgres.test.ts src/__tests__/invitation-auth.test.ts src/__tests__/manifest-generator-v2.test.ts src/__tests__/middleware/require-editable-config-gate.test.ts src/__tests__/onboarding-postgres.test.ts src/__tests__/placement-validation-saves.test.ts src/__tests__/pricing-rules-read-guard.test.ts src/__tests__/runtime-profile-verified-byte-cache.test.ts src/__tests__/services/event-sheet-extractor.test.ts src/__tests__/services/foundry-local-command-adapter.test.ts src/__tests__/services/hallkeeper-sheet-v2-data.test.ts src/lib/runtime-profile-verified-byte-cache.ts src/routes/pricing-rules.ts src/services/capture-intake-operator.ts src/services/foundry-local-command-adapter.ts src/services/hallkeeper-sheet-v2-data.ts src/services/manifest-generator-v2.ts src/services/pending-review-facts.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/crowded-day.test.ts src/__tests__/vitest-settings.test.ts vitest.config.ts"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "design-comments",
+     "dir": "packages/web",
+     "run": "node --test server/*.test.mjs"
+    },
+    {
+     "name": "survey-scripts-compile",
+     "dir": ".",
+     "run": "python3 -m py_compile tools/surveyed-rooms/measure/saloon/common.py"
+    },
+    {
+     "name": "whole-web-suite-half-1",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ],
+   "faults": {
+    "against": "desk.txt",
+    "names": [
+     "g-caterer-let-in",
+     "h-operator-let-in",
+     "n1-the-untouched-name-is-sent",
+     "n2-the-sent-name-is-kept",
+     "n3-capitals-are-no-change",
+     "n4-the-shown-name-counts-too",
+     "n5-not-renewed",
+     "n6-saved-by-an-old-reading",
+     "v1-a-late-failure-ends-loading",
+     "v2-names-stay-with-no-review",
+     "v3-the-list-waits",
+     "p1-the-sentence-is-seen",
+     "p2-a-title-takes-no-keyboard",
+     "p4-a-figure-of-another-source",
+     "p5-the-heading-takes-the-keyboard-unasked"
+    ],
+    "pkg": "web"
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "day-board",
+     "tests": "board.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "whole-web-suite-half-2",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ],
+   "faults": {
+    "against": "board.txt",
+    "names": [
+     "count-starts-afresh",
+     "old-days-time-kept",
+     "time-it-landed-not-asked",
+     "landed-but-still-counting",
+     "timer-after-the-page",
+     "never-asks-again",
+     "failed-becomes-loading",
+     "refresh-does-not-ask",
+     "not-on-the-wall",
+     "on-an-empty-day",
+     "panel-says-nothing",
+     "called-off-is-a-failure",
+     "sheet-landed-but-still-counting",
+     "sheet-time-it-landed",
+     "sheet-timer-outlives-the-slot",
+     "r1-present-time-on-board",
+     "r1b-device-time-on-board",
+     "r1c-device-time-in-slot",
+     "r2-overtaken-fails-late",
+     "r3-sheet-device-time",
+     "r4-another-sheets-unread",
+     "r5-timer-left-running",
+     "r6-first-failure-never-retried"
+    ],
+    "pkg": "web"
+   }
+  }
+ }
+}
