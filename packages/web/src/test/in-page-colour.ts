@@ -9,10 +9,11 @@
 // and a colour it does not know stops the check by name; it is never passed
 // over.
 //
-// readColour runs inside the page: e2e/support/in-page.ts sends its source to
-// the browser. So it is self-contained (it uses nothing declared outside
-// itself) and this file imports nothing. It lives under src so that a unit test
-// can run the very same code (src/__tests__/browser-audit-colour.test.ts).
+// Both functions here run inside the page: e2e/support/in-page.ts sends their
+// source to the browser. So each is self-contained (it uses nothing declared
+// outside itself) and this file imports nothing. It lives under src so that a
+// unit test can run the very same code
+// (src/__tests__/browser-audit-colour.test.ts).
 // -----------------------------------------------------------------------------
 
 /** A colour as sRGB bytes, 0 to 255, and its opacity, 0 to 1. */
@@ -21,6 +22,15 @@ export interface Colour {
   readonly g: number;
   readonly b: number;
   readonly a: number;
+}
+
+/** The colours a layer of a background is painted with, as the browser wrote them, for readColour. In a gradient whatever is
+ *  no length counts as a colour, so one in a space that nobody foresaw is named and not passed over. */
+export function coloursNamed(layer: string): readonly string[] {
+  const painted = layer.replace(/url\((?:"[^"]*"|'[^']*'|[^)]*)\)/giu, "");
+  return Array.from(painted.matchAll(/(?<![\w-])([a-z][a-z-]*)\([^()]*\)/giu))
+    .filter(([, name = ""]) => !/^(?:calc|min|max|clamp|env)$/iu.test(name))
+    .map(([said]) => said);
 }
 
 /** What a browser's computed style says of a colour, as sRGB. Throws, naming it, on one it cannot read. */

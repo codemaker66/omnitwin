@@ -372,7 +372,7 @@ async function collectContrastOffenders(
   page: Page,
   thresholds: { readonly body: number; readonly large: number },
 ): Promise<ContrastOffender[]> {
-  return withColours(page, (readColour, { body: bodyThreshold, large: largeThreshold }) => {
+  return withColours(page, (readColour, { body: bodyThreshold, large: largeThreshold }, coloursNamed) => {
     function isVisible(element: Element): boolean {
       const rect = element.getBoundingClientRect();
       const style = window.getComputedStyle(element);
@@ -403,8 +403,7 @@ async function collectContrastOffenders(
     }
 
     function averageLayerColor(layer: string): Colour | null {
-      const colors = Array.from(layer.matchAll(/(?:rgba?|oklab|oklch|color)\([^)]+\)/giu))
-        .map((match) => readColour(match[0]));
+      const colors = coloursNamed(layer).map(readColour);
 
       if (colors.length === 0) return null;
 

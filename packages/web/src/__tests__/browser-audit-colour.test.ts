@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readColour, type Colour } from "../test/in-page-colour.js";
+import { coloursNamed, readColour, type Colour } from "../test/in-page-colour.js";
 
 // ---------------------------------------------------------------------------
 // The browser checks' one reader of a colour.
@@ -44,4 +44,24 @@ describe("what a browser says of a colour", () => {
     const sent: unknown = new Function(`return (${readColour.toString()})("color(srgb 0.13 0.25 0.21)")`)();
     expect(sent).toEqual(readColour("color(srgb 0.13 0.25 0.21)"));
   });
+});
+
+describe("the colours of a background's layer", () => {
+  it.each([
+    ["linear-gradient(90deg, rgb(46, 56, 46) 0%, rgba(0, 0, 0, 0) calc(50% + 2px), color(srgb 1 0 0 / 0.5) 100%)",
+      ["rgb(46, 56, 46)", "rgba(0, 0, 0, 0)", "color(srgb 1 0 0 / 0.5)"]],
+    ["radial-gradient(circle at 50% 0px, oklab(0.5 0.1 0.1) 0px, oklch(0.5 0.1 30) 100%)", ["oklab(0.5 0.1 0.1)", "oklch(0.5 0.1 30)"]],
+    // An address is no colour, whatever stands in it.
+    [`url("data:image/svg+xml,<svg fill='rgb(1, 2, 3)'/>")`, []],
+    ["url(paper.png)", []],
+    ["none", []],
+  ])("finds those of %s", (layer, colours) => {
+    expect(coloursNamed(layer)).toEqual(colours);
+    expect(new Function(`return (${coloursNamed.toString()})(${JSON.stringify(layer)})`)()).toEqual(colours);
+  });
+
+  it.each(["lab(50 20 30)", "lch(50 20 30)", "color(display-p3 1 0 0)", "a-new-space(1 0 0)"])(
+    "stops the check by name at %s in a gradient, and never passes it over", (said) => {
+      expect(() => coloursNamed(`linear-gradient(rgb(1, 2, 3), ${said} 40%)`).map(readColour)).toThrow(`The check cannot read the colour "${said}".`);
+    });
 });
