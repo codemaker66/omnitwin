@@ -997,12 +997,13 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(/^\.fr-cta \{[^}]*\}/mu.exec(css)?.[0]).toMatch(/^ {2}border: 0;/mu);
   });
 
-  it("keeps the shape of Send, and of Copy beside it, while the keyboard is on them", () => {
+  it("keeps the shape of Send, of Copy beside it, and of a room or an occasion, while the keyboard is on them", () => {
     const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
     // The page's focus outline squares the corners of what it is drawn round. Send keeps the keyboard after a failure,
     // so without a rule of its own, after the page's and as strong, it would stay a square block beside a round one.
+    // "Ask about this room" puts the keyboard on the room's button, which was drawn square beside the round occasions.
     const page = css.search(/^\.fr-root :focus-visible \{[^}]*border-radius: 2px;/mu);
-    const own = css.search(/^\.fr-cta:focus-visible,\s*\.fr-enq-copy:focus-visible \{\s*border-radius: 999px;\s*\}/mu);
+    const own = css.search(/^\.fr-cta:focus-visible,\s*\.fr-enq-copy:focus-visible,\s*\.fr-enq-pills button:focus-visible \{\s*border-radius: 999px;\s*\}/mu);
     expect(page, "the page's own rule").toBeGreaterThan(-1);
     expect(own, "after it").toBeGreaterThan(page);
   });

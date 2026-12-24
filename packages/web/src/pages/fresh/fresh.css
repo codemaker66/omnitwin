@@ -402,9 +402,10 @@
 }
 /* The page's focus outline squares the corners of what it is drawn round. Send
    keeps the keyboard after a failure, so it keeps its shape under the outline
-   too, and so does Copy beside it. */
+   too, and so does Copy beside it, and the room or occasion the keyboard is on. */
 .fr-cta:focus-visible,
-.fr-enq-copy:focus-visible {
+.fr-enq-copy:focus-visible,
+.fr-enq-pills button:focus-visible {
   border-radius: 999px;
 }
 /* Not while Send is busy: it keeps the keyboard then, only said to take no
