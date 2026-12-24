@@ -58,6 +58,7 @@ export const LEFT_IN_FULL_SCOPE = Object.freeze({
     'packages/api/emails/',
     'packages/api/src/__tests__/fixtures/price-parity-cases.json',
     'packages/api/src/__tests__/fixtures/served-wedding-sheet.json',
+    'packages/api/src/lib/plan-format.ts',
     'packages/api/src/middleware/auth.ts',
     'packages/api/src/middleware/error-normalizer.ts',
     'packages/api/src/middleware/rate-limits.ts',

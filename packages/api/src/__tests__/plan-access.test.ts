@@ -14,6 +14,7 @@ import {
   SWITCHES_CLOSED,
   openPlanFor,
   planSaveVerdict,
+  planSavedAt,
   rowPlanAdoptable,
   storedPlanFormat,
   withheldFor,
@@ -213,6 +214,19 @@ describe("whether a save of a plan would be accepted", () => {
   });
 });
 
+describe("when a plan was last saved", () => {
+  it("is when its document was, for a plan kept as one, and when its row was written, for any other", () => {
+    const updatedAt = new Date("2026-12-24T09:30:00.000Z");
+    const documentSavedAt = new Date("2026-12-23T18:05:07.008Z");
+    // The row of a plan kept as a document was written since: by being sent, for one.
+    expect(planSavedAt({ planFormat: 2, updatedAt, documentSavedAt })).toBe("2026-12-23T18:05:07.008Z");
+    expect(planSavedAt({ planFormat: 1, updatedAt, documentSavedAt: null })).toBe("2026-12-24T09:30:00.000Z");
+    // A plan kept as a document that has none stored, and a document stored for a plan kept as rows, which is no record of it.
+    expect(planSavedAt({ planFormat: 2, updatedAt, documentSavedAt: null })).toBe("2026-12-24T09:30:00.000Z");
+    expect(planSavedAt({ planFormat: 1, updatedAt, documentSavedAt })).toBe("2026-12-24T09:30:00.000Z");
+  });
+});
+
 describe("finding a plan for a caller", () => {
   const VENUE = "3c1d9b52-8e07-4f6a-b2d4-71a05c9e8f13";
   const OTHER_VENUE = "9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
@@ -223,7 +237,8 @@ describe("finding a plan for a caller", () => {
 
   const record = (roomsVenue: string): PlanRecord => ({
     id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
-    revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, updatedAt: new Date("2026-12-01T10:00:00.000Z"),
+    revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, submittedAt: null,
+    updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
     venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
     space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
   });
