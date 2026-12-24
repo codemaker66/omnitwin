@@ -1940,6 +1940,23 @@ describe("DayBoardPage", () => {
       expect(screen.queryByText(UNREAD)).toBeNull();
     });
 
+    it("dates the line from when it was asked for, not from when a slow answer came", async () => {
+      vi.setSystemTime(Date.now() + 50_000);
+      const slow = deferred<unknown>();
+      getSummaryMock.mockReturnValueOnce(slow.promise)
+        .mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      renderBoard();
+      await flush();
+      await pressDinner();
+      // Asked for ten seconds before 14:01, answered five seconds after it.
+      await pass(15_000);
+      await act(async () => { slow.resolve(sheetWith(12)); await slow.promise; });
+      await flush();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+      await pass(MINUTE_MS);
+      expect(screen.getByText("As read at 14:00; the setup sheet could not be read since.")).toBeTruthy();
+    });
+
     it("shows no line and no words while no reading has landed, however long the first one takes", async () => {
       getSummaryMock.mockImplementation(unanswered);
       renderBoard();

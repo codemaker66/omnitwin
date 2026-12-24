@@ -500,9 +500,10 @@ describe("useSlotObservations", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: OPENED_AT });
     const { result } = renderHook(() => useSlotObservations(VENUE, RANGE, true, "Elaine"));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
-    // While its readings land it asks for nothing on its own.
+    // While its readings land it asks for nothing on its own, and has no old time to tell.
     await pass(QUEUE_RETRY_MS * 3);
     expect(seams.listVenueObservations).toHaveBeenCalledTimes(1);
+    expect(result.current.asReadAtMs).toBeNull();
 
     seams.listVenueObservations.mockRejectedValue(networkError());
     await act(async () => { await result.current.refresh(); });
@@ -519,6 +520,7 @@ describe("useSlotObservations", () => {
     expect(result.current.observations.map((row) => row.kind)).toEqual(["done"]);
     await pass(QUEUE_RETRY_MS * 3);
     expect(seams.listVenueObservations).toHaveBeenCalledTimes(4);
+    expect(result.current.asReadAtMs).toBeNull();
   });
 
   it("counts a reading nobody answers as failed after 25 seconds, however often it is asked again", async () => {
