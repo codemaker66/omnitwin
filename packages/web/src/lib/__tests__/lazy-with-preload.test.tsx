@@ -47,6 +47,26 @@ describe("lazyWithPreload", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("draws a page whose code is already here at once, through every layer, with no waiting line in between", async () => {
+    // React waits up to half a second before it replaces one waiting line with another, so a page behind three
+    // layers of ready code (sign-in, the staff frame, the page) used to open that much late.
+    const [Provider, Frame, Inner] = [
+      lazyWithPreload(() => Promise.resolve({ default: ({ children }: { readonly children: ReactNode }) => <div>{children}</div> })),
+      lazyWithPreload(() => Promise.resolve({ default: ({ children }: { readonly children: ReactNode }) => <main>{children}</main> })),
+      lazyWithPreload(() => Promise.resolve({ default: Page })),
+    ];
+    for (const layer of [Provider, Frame, Inner]) await layer.preloadAhead();
+    const waited = vi.fn();
+    function Waiting(): ReactElement { waited(); return <p>Opening…</p>; }
+    render(
+      <Suspense fallback={<Waiting />}>
+        <Provider><Suspense fallback={<Waiting />}><Frame><Suspense fallback={<Waiting />}><Inner /></Suspense></Frame></Suspense></Provider>
+      </Suspense>,
+    );
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(waited).not.toHaveBeenCalled();
+  });
+
   it("does not render the component when only preloaded", async () => {
     const rendered = vi.fn();
     const LazyPage = lazyWithPreload(() => Promise.resolve({ default: () => { rendered(); return <h1>Loaded page</h1>; } }));
@@ -109,5 +129,57 @@ describe("lazyWithPreload", () => {
   it("never throws from preload, even when the loader throws synchronously", () => {
     const LazyPage = lazyWithPreload<() => ReactElement>(() => { throw new Error("no loader"); });
     expect(() => { LazyPage.preload(); }).not.toThrow();
+  });
+});
+
+describe("preloadAhead", () => {
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+
+  it("shares one import with whatever asks next, and asks only once", async () => {
+    const load = vi.fn(() => Promise.resolve({ default: Page }));
+    const LazyPage = lazyWithPreload(load);
+    await LazyPage.preloadAhead();
+    await LazyPage.preloadAhead();
+    LazyPage.preload();
+    show(<LazyPage />);
+    expect(await screen.findByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles without a word when the code will not come, and the page asks again", async () => {
+    const load = vi.fn<() => Promise<{ default: () => ReactElement }>>()
+      .mockRejectedValueOnce(new Error("Failed to fetch dynamically imported module: /assets/Page.js"))
+      .mockResolvedValueOnce({ default: Page });
+    const LazyPage = lazyWithPreload(load);
+    await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
+    await settle();
+    show(<LazyPage />);
+    expect(await screen.findByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  // Vite asks for a stylesheet once in the life of a page: a second import
+  // would skip it and open the page bare.
+  it("hands a stylesheet's failure to the page, which would otherwise open without its styling", async () => {
+    const failure = new Error("Unable to preload CSS for /assets/Page.css");
+    const load = vi.fn<() => Promise<{ default: () => ReactElement }>>()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ default: Page });
+    const LazyPage = lazyWithPreload(load);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await LazyPage.preloadAhead();
+      await settle();
+      show(<LazyPage />);
+      expect((await screen.findByRole("alert")).textContent).toBe(failure.message);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("never rejects, even when the loader throws synchronously", async () => {
+    const LazyPage = lazyWithPreload<() => ReactElement>(() => { throw new Error("no loader"); });
+    await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
   });
 });

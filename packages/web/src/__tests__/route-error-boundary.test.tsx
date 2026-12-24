@@ -21,6 +21,7 @@ const {
   RouteErrorFallback,
   installStaleChunkReload,
   isChunkLoadError,
+  loadAhead,
   loadOptional,
   stalePage,
   underRouteErrorBoundary,
@@ -292,6 +293,27 @@ describe("Vite's preload failure", () => {
     await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
     settle();
     await load;
+  });
+
+  // Resting a pointer on a link after a deploy asks for a file that is gone. The
+  // page someone is typing on must not reload for that.
+  it.each([
+    ["script", "Failed to fetch dynamically imported module: https://venviewer.com/assets/DiaryBoardPage-3f9a1c.js"],
+    ["stylesheet", "Unable to preload CSS for /assets/DiaryBoardPage-3f9a1c.css"],
+  ])("never reloads the page in use for a %s of a page nobody has opened yet", async (_what, message) => {
+    const target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    const gone = new Error(message);
+    await expect(loadAhead(() => {
+      target.dispatchEvent(preloadError(gone));
+      return Promise.reject(gone);
+    })).rejects.toBe(gone);
+    expect(origin).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // The same failure of a page that has been opened still does.
+    target.dispatchEvent(preloadError(gone));
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
   });
 });
 

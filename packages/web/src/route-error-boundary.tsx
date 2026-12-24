@@ -33,7 +33,9 @@ import { captureBoundaryError } from "./observability/sentry.js";
 //
 // Vite's own preload failure (`vite:preloadError`) takes the same one reload,
 // asked for the same way, except a script's failure while optional code loads
-// (loadOptional): a measurement that will not load costs only itself. It never
+// (loadOptional): a measurement that will not load costs only itself; and any
+// failure while a page nobody has opened loads ahead (loadAhead): the page in
+// use must not reload because a pointer rested on a link. It never
 // prevents the default: whether a reload would be served is known only once
 // the server has answered, so the import fails on into whoever asked for it.
 // For a page that is the route boundary, which waits on the same answer.
@@ -60,10 +62,15 @@ function isScriptLoadError(error: unknown): boolean {
   return error instanceof Error && SCRIPT_LOAD_FAILURE.test(error.message);
 }
 
+/** True for Vite's error when a page's stylesheet will not load. */
+export function isStylesheetLoadError(error: unknown): boolean {
+  return error instanceof Error && STYLESHEET_PRELOAD_FAILURE.test(error.message);
+}
+
 /** True for the errors raised when a code-split chunk will not load: the
  *  browser's own for a script, and Vite's for a page's stylesheet. */
 export function isChunkLoadError(error: unknown): boolean {
-  return isScriptLoadError(error) || (error instanceof Error && STYLESHEET_PRELOAD_FAILURE.test(error.message));
+  return isScriptLoadError(error) || isStylesheetLoadError(error);
 }
 
 /** Whether this tab's one reload is free: none taken in the last minute, and
@@ -161,10 +168,31 @@ export async function loadOptional<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
+/** How many loads of pages nobody has opened yet are under way. */
+let aheadLoads = 0;
+
+/**
+ * Loads a page's code before anyone has opened the page (lazy-with-preload.ts).
+ * While it loads, no chunk that fails, script or stylesheet, takes the reload
+ * here: whoever is reading or typing on the present page keeps it. If the page
+ * is opened after all, its own failure reaches the route boundary, which takes
+ * that same one reload.
+ */
+export async function loadAhead<T>(load: () => Promise<T>): Promise<T> {
+  aheadLoads += 1;
+  try {
+    return await load();
+  } finally {
+    aheadLoads -= 1;
+  }
+}
+
 /** Vite's preload failure: the same one reload, once the server has answered,
- *  except a script's failure while optional code loads (loadOptional). */
+ *  except a script's failure while optional code loads (loadOptional) and any
+ *  failure while a page nobody has opened loads ahead (loadAhead). */
 export function installStaleChunkReload(target: Window = window): void {
   target.addEventListener("vite:preloadError", (event) => {
+    if (aheadLoads > 0 && isChunkLoadError(event.payload)) return;
     if (optionalLoads > 0 && isScriptLoadError(event.payload)) return;
     if (!browserSaysOnline() || !staleChunkReloadFree(Date.now())) return;
     void reloadIfServed();
