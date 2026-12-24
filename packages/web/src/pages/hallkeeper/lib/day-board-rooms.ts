@@ -227,8 +227,10 @@ function riskParts(lanes: readonly DayBoardLane[], today: boolean): readonly Sum
   return overrun ? [named, " is running over."] : [named, "’s changeover is at risk."];
 }
 
-function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number): readonly SummaryPart[] {
+function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
   if (unowned.length === 0) {
+    // An old list with nobody waiting does not say that nobody waits now.
+    if (unread) return [];
     const anyOpen = lanes.some((lane) => lane.slots.some((slot) => slot.attention !== null));
     return anyOpen ? ["Every request is in hand."] : [];
   }
@@ -346,16 +348,17 @@ export function boardSummary(input: {
   readonly arrivals?: { readonly late: readonly SummaryPart[]; readonly soon: readonly SummaryPart[] };
   /** Rooms wanted by a phase whose event has no booking in them today. */
   readonly loose?: LooseRooms;
+  /** The requests could not be read when last asked for: these are from before. */
+  readonly requestsUnread?: boolean;
 }): readonly SummaryPart[] | null {
-  const { lanes, unowned, today, nowMs } = input;
-  const loose = input.loose ?? NO_LOOSE_ROOMS;
+  const { lanes, unowned, today, nowMs, loose = NO_LOOSE_ROOMS, requestsUnread = false } = input;
   const changed = changedParts(input.changed ?? []);
   const crew = crewParts(input.unstaffed ?? []);
   const late = input.arrivals?.late ?? [];
   const soon = input.arrivals?.soon ?? [];
   const bookings = lanes.reduce((sum, lane) => sum + lane.slots.length, 0);
   // A request can wait on a day with nothing booked, and is said first there too.
-  if (bookings === 0) return today && unowned.length > 0 ? sentences([requestParts(lanes, unowned, nowMs), [nothingBooked(true, loose)]]) : null;
+  if (bookings === 0) return today && unowned.length > 0 ? sentences([requestParts(lanes, unowned, nowMs, requestsUnread), [nothingBooked(true, loose)]]) : null;
   const risk = riskParts(lanes, today);
   if (!today) {
     const rooms = lanes.filter((lane) => lane.slots.length > 0).length;
@@ -366,7 +369,7 @@ export function boardSummary(input: {
       crew,
     ]);
   }
-  const parts = sentences([risk, changed, late, crew, requestParts(lanes, unowned, nowMs), soon, activityParts(lanes, loose)]);
+  const parts = sentences([risk, changed, late, crew, requestParts(lanes, unowned, nowMs, requestsUnread), soon, activityParts(lanes, loose)]);
   return parts.length === 0 ? null : parts;
 }
 

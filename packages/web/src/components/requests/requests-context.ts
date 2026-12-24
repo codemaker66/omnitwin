@@ -163,7 +163,13 @@ export interface AskAnswer {
 export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
 
 export interface SlotRequestsApi {
+  /** "error" from the first reading that fails, or that nobody answers, until
+   *  one lands: the list is asked for again by itself meanwhile. */
   readonly status: "loading" | "ready" | "error";
+  /** While the list could not be read again: when the one that stands was
+   *  asked for (device clock). Null while the list is current, and when none
+   *  has ever landed. */
+  readonly asReadAtMs?: number | null;
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
    *  arrival is always judged against a current instant. */
   readonly nowMs: number;

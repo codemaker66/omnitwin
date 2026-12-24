@@ -27,7 +27,14 @@ import { VenueNotConnected } from "../../components/dashboard/VenueNotConnected.
 import { deskGreeting } from "../../components/dashboard/enquiries/enquiry-desk-format.js";
 import { VENUE_FLOOR_ROLES, administersVenue, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
 import { clockIsCorrected, correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
-import { mayTakeRequest, projectRequest, stepWords, useSlotRequests } from "../../components/requests/requests-context.js";
+import {
+  SLOT_REQUESTS_UNAVAILABLE,
+  mayTakeRequest,
+  projectRequest,
+  stepWords,
+  useSlotRequests,
+  type SlotRequestsApi,
+} from "../../components/requests/requests-context.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
@@ -257,13 +264,32 @@ function railWords(item: UnownedRequest): ReactElement {
   );
 }
 
+/** What the board knows of the venue's requests, for the words above them:
+ *  as the provider last read them ("ready"), being read for the first time,
+ *  not read when last asked for, or none of this person's business. */
+interface RequestsReading {
+  readonly status: SlotRequestsApi["status"] | "not theirs";
+  /** While they could not be read again: when those listed were read, as a
+   *  wall time; null when none ever were. */
+  readonly readAt: string | null;
+}
+
+/** How many wait, and no more than the board knows: that nobody waits is said
+ *  only of a list that was read, and of an old one only for when it was. */
+function waitingWords(waiting: number, { status, readAt }: RequestsReading): string {
+  if (status === "error" && readAt === null) return "Could not be read.";
+  if (waiting > 0) return `${String(waiting)} waiting`;
+  return status === "error" ? `Nobody was waiting at ${readAt ?? ""}.` : "Nobody is waiting.";
+}
+
 /** The requests nobody has, today's whichever day is on screen: urgent
  *  first, then the longest wait, as the note under the heading says. The one
  *  the next action already names is not listed again. The first few show,
  *  then the rest on a press. The wall shows none of it: its band names the
  *  first. */
-function Rail({ unowned, excludeId, today, onOpen }: {
+function Rail({ unowned, reading, excludeId, today, onOpen }: {
   readonly unowned: readonly UnownedRequest[];
+  readonly reading: RequestsReading;
   /** The request the next action names, or null. */
   readonly excludeId: string | null;
   readonly today: boolean;
@@ -282,12 +308,25 @@ function Rail({ unowned, excludeId, today, onOpen }: {
   return (
     <aside className="dayboard-rail" aria-label="Unclaimed requests" data-count={unowned.length}>
       <h2 className="dayboard-rail-title">Unclaimed requests</h2>
-      <p className="dayboard-rail-count">
-        <span>{unowned.length === 0 ? "Nobody is waiting." : `${String(unowned.length)} waiting`}</span>
-        {urgent > 0 && <span className="dayboard-rail-urgent">{urgent === 1 ? "1 urgent" : `${String(urgent)} urgent`}</span>}
-      </p>
-      {unowned.length > 0 && <p className="dayboard-rail-note">{note}</p>}
-      {!today && <p className="dayboard-rail-note">Today’s requests.</p>}
+      {reading.status === "not theirs"
+        ? <p className="dayboard-rail-note">Requests are for the venue’s floor team.</p>
+        : (
+          <>
+            {reading.status === "loading"
+              ? <ActivityStatus>Loading requests…</ActivityStatus>
+              : (
+                <p className="dayboard-rail-count">
+                  <span>{waitingWords(unowned.length, reading)}</span>
+                  {urgent > 0 && <span className="dayboard-rail-urgent">{urgent === 1 ? "1 urgent" : `${String(urgent)} urgent`}</span>}
+                </p>
+              )}
+            {reading.status === "error" && reading.readAt !== null && unowned.length > 0 && (
+              <p className="dayboard-rail-note">As read at {reading.readAt}.</p>
+            )}
+            {unowned.length > 0 && <p className="dayboard-rail-note">{note}</p>}
+            {!today && <p className="dayboard-rail-note">Today’s requests.</p>}
+          </>
+        )}
       {shown.length > 0 && (
         <ul className="dayboard-rail-list">
           {shown.map((item) => (
@@ -787,10 +826,14 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const rota = useRotaDay(venueId, range, timeZone, venueId !== null && !wall);
   const refreshRota = rota.refresh;
   useEffect(() => { if (data !== null) refreshRota(); }, [data, refreshRota]);
-  // Refresh reads the day now: the bookings, and with them the rota and what
-  // was recorded in the rooms.
+  // Refresh reads the day now: the bookings, and with them the rota, what was
+  // recorded in the rooms and what people in them have asked for.
   const refreshObservations = observationsApi.refresh;
-  const refreshDay = useCallback(() => { refetch(); refreshRota(true); void refreshObservations(); }, [refetch, refreshRota, refreshObservations]);
+  const retryRequests = requestsApi.retry;
+  const refreshDay = useCallback(
+    () => { refetch(); refreshRota(true); void refreshObservations(); void retryRequests(); },
+    [refetch, refreshRota, refreshObservations, retryRequests],
+  );
   const rotaShifts = rota.shifts;
   const rotaPeople = rota.people;
   const crew = useMemo(
@@ -983,9 +1026,17 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     const onBoard = new Set(lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)));
     return arrivalParts(arrivalNotices(supplierArrivals, onBoard, nowMs), timeZone);
   }, [browsingToday, suppliersRead, lanes, supplierArrivals, nowMs, timeZone]);
+  // The requests could not be read when last asked for: those shown, if any,
+  // are as they were read before, which each place that speaks of them says.
+  const requestsUnread = requestsApi.status === "error";
+  const requestsAsReadAtMs = requestsApi.asReadAtMs ?? null;
+  const requestsReading: RequestsReading = {
+    status: requestsApi === SLOT_REQUESTS_UNAVAILABLE ? "not theirs" : requestsApi.status,
+    readAt: requestsAsReadAtMs === null ? null : formatWallTime(correctedNowMs(requestsAsReadAtMs), timeZone),
+  };
   const summary = useMemo(
-    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals, loose })),
-    [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals, loose],
+    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals, loose, requestsUnread })),
+    [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals, loose, requestsUnread],
   );
   // A day with nothing booked says so in the sentence's own place.
   const headline: readonly SummaryPart[] | null = summary
@@ -1141,7 +1192,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     </div>
   );
   const rail = board === null ? null : (
-    <Rail unowned={board.unowned} excludeId={nextAction?.requestId ?? null} today={browsingToday} onOpen={openRequest} />
+    <Rail unowned={board.unowned} reading={requestsReading} excludeId={nextAction?.requestId ?? null} today={browsingToday} onOpen={openRequest} />
   );
 
   // Honest about how fresh the day is: the socket reconnects by itself, and
@@ -1216,6 +1267,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       {observationsApi.asReadAtMs !== null && busyLanes > 0 ? (
         <div className="dayboard-notice" role="status">
           <p>What other people recorded in the rooms is as read at {formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)}; it could not be read since. The board tries again every 30 seconds.</p>
+        </div>
+      ) : null}
+      {/* Somebody may wait whom nobody knows about, so it is said for the
+          office and for the wall, whatever the day holds; it needs no press. */}
+      {requestsUnread ? (
+        <div className="dayboard-notice" role="status">
+          <p>{requestsReading.readAt === null
+            ? "The requests could not be read, so any that wait are not shown. The board tries again every 30 seconds."
+            : `The requests are as read at ${requestsReading.readAt}; they could not be read since. The board tries again every 30 seconds.`}</p>
         </div>
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
