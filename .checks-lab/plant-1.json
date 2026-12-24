@@ -1,0 +1,262 @@
+[
+ {
+  "name": "lab-glides-for-everybody",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "const arrives = hasCameraArrival && !prefersReducedMotion();",
+  "new": "const arrives = hasCameraArrival;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "lab-glides-for-nobody",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "const arrives = hasCameraArrival && !prefersReducedMotion();",
+  "new": "const arrives = false;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "lab-starts-far-but-does-not-glide",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "arrivalActiveRef.current = arrives;",
+  "new": "arrivalActiveRef.current = false;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "lab-glide-goes-on-under-a-cut",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "arrivalActiveRef.current = arrives;",
+  "new": "arrivalActiveRef.current = hasCameraArrival;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "draft-stays-under-another-kind-of-target",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "                  selectedTruthTarget.targetType,\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.draft.test.tsx"
+  ]
+ },
+ {
+  "name": "draft-stays-under-another-target",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "                  selectedTruthTarget.targetId,\n                  activeMode,",
+  "new": "                  activeMode,",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.draft.test.tsx"
+  ]
+ },
+ {
+  "name": "draft-stays-in-another-mode",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "                  activeMode,\n                  phase.id,\n                ].join",
+  "new": "                  phase.id,\n                ].join",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.draft.test.tsx"
+  ]
+ },
+ {
+  "name": "draft-stays-in-another-phase",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "                  phase.id,\n                ].join",
+  "new": "                ].join",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.draft.test.tsx"
+  ]
+ },
+ {
+  "name": "staged-for-an-unknown-room",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "        && runtimeTarget.error === null\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "staged-for-another-venue",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "        && runtimeTarget.venue === GENERATED_VENUE_SLUG,",
+  "new": "        ,",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "staged-for-nobody",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "allowStagedCapture: searchParams.get(\"staged\") === \"1\"",
+  "new": "allowStagedCapture: searchParams.get(\"staged\") === \"yes\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "late-package-keeps-the-old-place",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "() => runtimeAssetViewTransformForRoom(runtimeTarget.room, assetDecision.source),\n    [assetDecision.source, runtimeTarget.room],",
+  "new": "() => runtimeAssetViewTransformForRoom(runtimeTarget.room, assetDecision.source),\n    [runtimeTarget.room],",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "late-package-keeps-the-old-camera",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "() => runtimeAssetCameraViewForRoom(runtimeTarget.room, assetDecision.source),\n    [assetDecision.source, runtimeTarget.room],",
+  "new": "() => runtimeAssetCameraViewForRoom(runtimeTarget.room, assetDecision.source),\n    [runtimeTarget.room],",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "slider-before-the-first-picture",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "opacity={splatReadiness.drawn.has(splatUrl) ? opacity : 1}",
+  "new": "opacity={opacity}",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "slider-does-nothing",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "opacity={splatReadiness.drawn.has(splatUrl) ? opacity : 1}",
+  "new": "opacity={1}",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "slider-waits-for-every-layer",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "opacity={splatReadiness.drawn.has(splatUrl) ? opacity : 1}",
+  "new": "opacity={activeSplatUrls.every((url) => splatReadiness.drawn.has(url)) ? opacity : 1}",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ },
+ {
+  "name": "settings-types-not-checked",
+  "file": "packages/web/package.json",
+  "old": " && tsc -p tsconfig.config-files.json --noEmit",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/config-files-are-checked.test.ts"
+  ]
+ },
+ {
+  "name": "settings-not-linted",
+  "file": "packages/web/package.json",
+  "old": "src/ e2e/ *.config.ts",
+  "new": "src/ e2e/",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/config-files-are-checked.test.ts"
+  ]
+ },
+ {
+  "name": "settings-list-names-one-file",
+  "file": "packages/web/tsconfig.config-files.json",
+  "old": "\"include\": [\"*.config.ts\"]",
+  "new": "\"include\": [\"vite.config.ts\"]",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/config-files-are-checked.test.ts"
+  ]
+ },
+ {
+  "name": "settings-not-strict",
+  "file": "packages/web/tsconfig.config-files.json",
+  "old": "\"noEmit\": true,",
+  "new": "\"noEmit\": true, \"strict\": false,",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/config-files-are-checked.test.ts"
+  ]
+ }
+]

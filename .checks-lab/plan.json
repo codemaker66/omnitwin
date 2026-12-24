@@ -1,0 +1,110 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "mistakes-planted",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "a-build-of-the-site",
+     "dir": "packages/web",
+     "run": "pnpm run build"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "types-of-the-app-1",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node node_modules/typescript/bin/tsc --noEmit; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "types-of-the-specs-1",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node node_modules/typescript/bin/tsc -p e2e --noEmit; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "types-of-the-settings-1",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node node_modules/typescript/bin/tsc -p tsconfig.config-files.json --noEmit; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "lint-as-it-was-1",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "lint-with-the-settings-1",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/ *.config.ts; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "lint-as-it-was-2",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "lint-with-the-settings-2",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/ *.config.ts; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "types-of-the-settings-2",
+     "dir": "packages/web",
+     "run": "S=$(date +%s%N); node node_modules/typescript/bin/tsc -p tsconfig.config-files.json --noEmit; R=$?; echo \"seconds: $(( ($(date +%s%N) - S) / 10000000 ))e-2\"; exit $R"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "whole-web-suite-half-1",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "whole-web-suite-half-2",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  }
+ }
+}
