@@ -276,11 +276,12 @@ const HardwareSchema = z
 
 /**
  * Whether the address of a repository carries a password or a token between
- * `://` and its path, query or fragment. It is read as plain text: `new URL`
- * changes what it reads and throws on some addresses.
+ * `://` and the next `/`. It is read as plain text: `new URL` changes what it
+ * reads and throws on some addresses. A `?` or a `#` does not end the search,
+ * because a password that nobody encoded can hold one.
  */
 function embedsCredentials(remote: string): boolean {
-  const address = /^(https|ssh):\/\/([^/?#]*)/u.exec(remote);
+  const address = /^(https|ssh):\/\/([^/]*)/u.exec(remote);
   if (address === null) return false;
   const [, scheme, authority = ""] = address;
   const userEnd = authority.lastIndexOf("@");

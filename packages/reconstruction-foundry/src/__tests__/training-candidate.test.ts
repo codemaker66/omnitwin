@@ -451,6 +451,8 @@ describe("D-014 training-candidate verification", () => {
     { remote: "ssh://user%3Asecret@host/org/repo.git", secret: "secret" },
     { remote: "ssh://user@corp%3asecret@host/org/repo.git", secret: "secret" },
     { remote: "https://token@host", secret: "token" },
+    { remote: "https://user:pa#cret@host/org/repo", secret: "cret" },
+    { remote: "ssh://user:pa?cret@host/org/repo.git", secret: "cret" },
   ])(
     "refuses an address that carries a secret, and does not repeat it: $remote",
     async ({ remote, secret }) => {
