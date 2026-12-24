@@ -148,5 +148,40 @@
   "file": "packages/web/src/pages/EventDayOpsPage.tsx",
   "from": "      ...earlier.filter((made) => made.outcome === \"sending\").map((made) => made.seen.status),\n",
   "to": ""
+ },
+ "event-issue-reading-drawn-as-read": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "drawn = { ...drawn, issues: issuesAsTold(drawn.issues, told.filter((one) => seq <= one.readsOut).map((one) => one.issue)) };",
+  "to": ""
+ },
+ "event-issue-over-a-colleagues-later-change": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    if (Date.parse(row.updatedAt) > Date.parse(issue.updatedAt)) return issues;\n",
+  "to": ""
+ },
+ "event-issue-on-another-events-board": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    if (currentEventRef.current !== forEvent) return;\n    setState((prev) => prev.kind === \"ready\"\n      ? { kind: \"ready\", board: { ...prev.board, issues: issuesAsTold",
+  "to": "    setState((prev) => prev.kind === \"ready\"\n      ? { kind: \"ready\", board: { ...prev.board, issues: issuesAsTold"
+ },
+ "event-issue-synced-not-shown": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "showIssue(op.eventId, await sendIssue(op.eventId, op.input, op.issueId));",
+  "to": "await sendIssue(op.eventId, op.input, op.issueId);"
+ },
+ "event-issue-detail-from-the-answer": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "{ ...issue, detail: one.detail } : one",
+  "to": "issue : one"
+ },
+ "event-issue-older-answer-last": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    if (before !== undefined && Date.parse(before.updatedAt) > Date.parse(issue.updatedAt)) return;\n",
+  "to": ""
+ },
+ "event-issue-laid-over-later-readings": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "issuesAsTold(drawn.issues, told.filter((one) => seq <= one.readsOut).map((one) => one.issue))",
+  "to": "issuesAsTold(drawn.issues, told.map((one) => one.issue))"
  }
 }

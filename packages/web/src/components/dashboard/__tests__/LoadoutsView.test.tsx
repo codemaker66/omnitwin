@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Loadout, LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto, LoadoutPhoto } from "../../../api/loadouts.js";
 import type { Space } from "../../../api/spaces.js";
+import { ApiError } from "../../../api/client.js";
 import { forgetAllDeskWords } from "../desk-words.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 import { LoadoutsView } from "../LoadoutsView.js";
+import { bareAnswer, clientFailure, cutOffFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000008001";
 const SPACE_ID = "00000000-0000-4000-8000-000000008002";
@@ -293,8 +295,326 @@ describe("LoadoutsView", () => {
     expect(screen.getByRole("button", { name: "Open reference loadout Saloon drinks" })).toBeTruthy();
   });
 
+  // Answered 2xx, though in a shape this page cannot read: the loadout is made. It is never told as failed over a
+  // filled form that a second press would make twice.
+  it("says a loadout the API made is made, and closes its form, though the answer could not be read", async () => {
+    mocks.createLoadout.mockRejectedValueOnce(await clientFailure(unreadableAnswer(201), "POST"));
+    render(<LoadoutsView />);
+    fireEvent.click(await screen.findByRole("button", { name: "New loadout" }));
+    fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New reference loadout" })).toBeNull(); });
+    expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]);
+    expect(screen.queryByTestId("loadout-create-error")).toBeNull();
+    await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(2); });
+  });
+
+  // No clear answer: the API may have made it before what stands in front of it gave up. The list says whether it did,
+  // so that a second press never makes it twice.
+  describe("a create that no clear answer came to", () => {
+    const MADE = loadoutFixture({ id: "00000000-0000-4000-8000-000000008030", name: "Wedding reset", description: null });
+    const create = async (): Promise<void> => {
+      render(<LoadoutsView />);
+      await screen.findByRole("button", { name: "Open reference loadout Dinner reset reference" });
+      fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+      fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    };
+    const IN_DOUBT = "No clear answer came, so “Wedding reset” may or may not have been made. Try again: it is made only if the list does not show it.";
+    const OTHER_WORDS = "“Wedding reset” is on the list, but with the description sent first. The description as it stands here is not saved. Cancel leaves the list as it is; Create makes another, as written here.";
+
+    it.each([
+      ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
+      ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
+      ["a page that is not the API's, or an answer cut off", () => cutOffFailure("POST")],
+    ])("goes on as made when the list has it after %s", async (_case, failure) => {
+      mocks.createLoadout.mockRejectedValueOnce(await failure());
+      mocks.listLoadouts.mockResolvedValueOnce([loadoutFixture()]).mockResolvedValue([loadoutFixture(), MADE]);
+      await create();
+      await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New reference loadout" })).toBeNull(); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+      expect(mocks.addToast.mock.calls).toEqual([["“Wedding reset” is on the list", "success"]]);
+      expect(await screen.findByRole("button", { name: "Open reference loadout Wedding reset" })).toBeTruthy();
+    });
+
+    it("says it may or may not be made when the list does not have it, and looks again before a second press makes one", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      expect((await screen.findByTestId("loadout-create-error")).textContent).toContain(IN_DOUBT);
+      expect(mocks.addToast).not.toHaveBeenCalled();
+      // It landed late: the second press finds it, and makes no other.
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New reference loadout" })).toBeNull(); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    });
+
+    it("makes it on a second press when the list still does not have it", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(2);
+    });
+
+    it("makes nothing on a second press while the list cannot be read, and says so", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      mocks.listLoadouts.mockRejectedValueOnce(new Error("loadouts offline"));
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("loadout-create-error").textContent)
+          .toContain("No clear answer came to say whether “Wedding reset” was made, and the list could not be read. Try again: it is made only if the list does not show it.");
+      });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    });
+
+    it("tells the person who made it, by name, once the desk has been left", async () => {
+      let fail: (error: Error) => void = () => undefined;
+      mocks.createLoadout.mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { fail = reject; }));
+      await create();
+      await waitFor(() => { expect(mocks.createLoadout).toHaveBeenCalledTimes(1); });
+      cleanup();
+      fail(await clientFailure(bareAnswer(502), "POST"));
+      await waitFor(() => {
+        expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the loadout “Wedding reset” was made", "error", { person: authState.user?.id, stay: true }]]);
+      });
+    });
+
+    // One of that name in another room is another loadout: the one in doubt is looked for in its own room alone.
+    it("makes one of the same name in another room, whatever the first room's list shows by then", async () => {
+      const OTHER_ROOM_ID = "00000000-0000-4000-8000-000000008031";
+      mocks.listSpaces.mockResolvedValue([spaceFixture(), spaceFixture({ id: OTHER_ROOM_ID, name: "Saloon", slug: "saloon" })]);
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      // The first room's landed late; the other room has none.
+      mocks.listLoadouts.mockImplementation((_venue: string, room: string) => Promise.resolve(room === SPACE_ID ? [loadoutFixture(), MADE] : []));
+      fireEvent.click(screen.getByRole("button", { name: "Saloon" }));
+      await screen.findByText("No reference loadouts yet.");
+      fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+      fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+      expect(mocks.createLoadout.mock.calls.map((call): unknown[] => call.slice(1, 3))).toEqual([[SPACE_ID, "Wedding reset"], [OTHER_ROOM_ID, "Wedding reset"]]);
+    });
+
+    // The one of that name that stood there before is not the one sent.
+    it("does not take an older loadout of the same name for it", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+      await create();
+      expect((await screen.findByTestId("loadout-create-error")).textContent).toContain(IN_DOUBT);
+    });
+
+    // New loadout works while the list loads and after it failed: what stood in it before is then not known.
+    describe("sent before the room's list was on the page", () => {
+      const NAMESAKE = "No clear answer came, so “Wedding reset” may or may not have been made. The list shows a loadout of that name, which may be an older one: look at it before you try again, which makes another.";
+      const createUnlisted = async (): Promise<void> => {
+        mocks.listLoadouts.mockRejectedValueOnce(new Error("loadouts offline"));
+        render(<LoadoutsView />);
+        await screen.findByTestId("loadouts-list-error");
+        mocks.addToast.mockClear();
+        fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+        fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      };
+
+      it("is not called made because an older loadout has its name, and makes another only once that was said", async () => {
+        mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+        mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+        await createUnlisted();
+        expect((await screen.findByTestId("loadout-create-error")).textContent).toBe(NAMESAKE);
+        // The list on the page has the one they are asked to look at.
+        expect(await screen.findByRole("button", { name: "Open reference loadout Wedding reset" })).toBeTruthy();
+        expect(mocks.addToast).not.toHaveBeenCalled();
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(2);
+      });
+
+      it("is not called made while the list was still loading either", async () => {
+        mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+        mocks.listLoadouts.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue([loadoutFixture(), MADE]);
+        render(<LoadoutsView />);
+        await screen.findByText("Loading setup packs…");
+        fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+        fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        expect((await screen.findByTestId("loadout-create-error")).textContent).toBe(NAMESAKE);
+        expect(mocks.addToast).not.toHaveBeenCalled();
+      });
+
+      it("is found when it landed late on a list that had none of its name", async () => {
+        mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+        mocks.listLoadouts.mockResolvedValue([loadoutFixture()]);
+        await createUnlisted();
+        expect((await screen.findByTestId("loadout-create-error")).textContent).toBe(IN_DOUBT);
+        mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["“Wedding reset” is on the list", "success"]]); });
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+      });
+
+      it("makes nothing on the next press when only then the list shows one of its name", async () => {
+        mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+        mocks.listLoadouts.mockRejectedValue(new Error("loadouts offline"));
+        await createUnlisted();
+        expect((await screen.findByTestId("loadout-create-error")).textContent).toBe(IN_DOUBT);
+        mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        await waitFor(() => { expect(screen.getByTestId("loadout-create-error").textContent).toBe(NAMESAKE); });
+        expect(await screen.findByRole("button", { name: "Open reference loadout Wedding reset" })).toBeTruthy();
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+        expect(mocks.addToast).not.toHaveBeenCalled();
+        // That was said, so one more press makes another.
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(2);
+      });
+
+      it("is known for the one sent when the list had none of its name before a second create was lost too", async () => {
+        mocks.createLoadout.mockRejectedValue(await clientFailure(bareAnswer(502), "POST"));
+        mocks.listLoadouts.mockRejectedValue(new Error("loadouts offline"));
+        await createUnlisted();
+        await screen.findByTestId("loadout-create-error");
+        mocks.listLoadouts.mockResolvedValueOnce([loadoutFixture()]).mockResolvedValue([loadoutFixture(), MADE]);
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["“Wedding reset” is on the list", "success"]]); });
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    // The one in doubt is looked for by the name it was sent with.
+    it("makes one of another name when the name was changed since, whatever the list shows of the first", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+      fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Ceilidh reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+      expect(mocks.createLoadout.mock.calls.map((call): unknown => call[2])).toEqual(["Wedding reset", "Ceilidh reset"]);
+    });
+
+    // Cancel is off while a create works, so the look for it cannot last for ever.
+    it("gives up a list that does not come after fifteen seconds, says so, and lets go of the form", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+        mocks.listLoadouts.mockResolvedValueOnce([loadoutFixture()]).mockReturnValue(new Promise(() => undefined));
+        await create();
+        await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(2); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect((await screen.findByTestId("loadout-create-error")).textContent).toBe(IN_DOUBT);
+        expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(false);
+        fireEvent.click(screen.getByRole("button", { name: "Create" }));
+        await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(3); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        expect((await screen.findByTestId("loadout-create-error")).textContent)
+          .toBe("No clear answer came to say whether “Wedding reset” was made, and the list could not be read. Try again: it is made only if the list does not show it.");
+        expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says so of a description taken out since, and makes none without a word", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), { ...MADE, description: "Top table by the door" }]);
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(screen.getByTestId("loadout-create-error").textContent).toBe(OTHER_WORDS); });
+      expect(mocks.addToast).not.toHaveBeenCalled();
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a description changed since on the form when the first one landed late, and says that it is not saved", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+      fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Top table by the windows" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(screen.getByTestId("loadout-create-error").textContent).toBe(OTHER_WORDS); });
+      expect(screen.getByLabelText<HTMLTextAreaElement>("Description").value).toBe("Top table by the windows");
+      expect(mocks.addToast).not.toHaveBeenCalled();
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole("button", { name: "Open reference loadout Wedding reset" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+      expect(mocks.createLoadout.mock.calls[1]?.slice(2)).toEqual(["Wedding reset", "Top table by the windows"]);
+    });
+
+    // The desk can be left while the list is looked at again, and nothing on it is read then.
+    it.each([
+      ["the first one is on the list with another description", true, "“Wedding reset” is on the list, but with the description sent first: your last change to it is not saved"],
+      ["the list shows one of its name that may be older", false, "No clear answer came to say whether the loadout “Wedding reset” was made"],
+    ])("tells the person, by name, when the desk was left as they tried again and %s", async (_case, listShown, notice) => {
+      if (!listShown) mocks.listLoadouts.mockRejectedValue(new Error("loadouts offline"));
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      render(<LoadoutsView />);
+      await (listShown ? screen.findByRole("button", { name: "Open reference loadout Dinner reset reference" }) : screen.findByTestId("loadouts-list-error"));
+      fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+      fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await screen.findByTestId("loadout-create-error");
+      mocks.addToast.mockClear();
+      let show: (items: Loadout[]) => void = () => undefined;
+      const looks = mocks.listLoadouts.mock.calls.length;
+      mocks.listLoadouts.mockImplementation(() => new Promise((resolve: (items: Loadout[]) => void) => { show = resolve; }));
+      fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Top table by the windows" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(looks + 1); });
+      cleanup();
+      show([loadoutFixture(), MADE]);
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person: authState.user?.id, stay: true }]]); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    });
+
+    it("tells the person, by name, when the desk was left as they tried again and the list could not be read", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      let fail: (error: Error) => void = () => undefined;
+      const looks = mocks.listLoadouts.mock.calls.length;
+      mocks.listLoadouts.mockImplementation(() => new Promise((_resolve, reject: (error: Error) => void) => { fail = reject; }));
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(looks + 1); });
+      cleanup();
+      fail(new Error("loadouts offline"));
+      await waitFor(() => {
+        expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the loadout “Wedding reset” was made", "error", { person: authState.user?.id, stay: true }]]);
+      });
+    });
+  });
+
+  // What is typed while it works would be in neither the loadout nor, once it is made, the form.
+  it("takes no typing while a loadout is being made, and takes it again when it was refused", async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    mocks.createLoadout.mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { refuse = reject; }));
+    render(<LoadoutsView />);
+    await screen.findByRole("button", { name: "Open reference loadout Dinner reset reference" });
+    fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+    fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+    const held = (): boolean[] => [screen.getByLabelText<HTMLInputElement>("Name *").readOnly, screen.getByLabelText<HTMLTextAreaElement>("Description").readOnly];
+    expect(held()).toEqual([false, false]);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => { expect(held()).toEqual([true, true]); });
+    refuse(await clientFailure(jsonAnswer({ error: "Not yours", code: "FORBIDDEN" }, 403), "POST"));
+    await waitFor(() => { expect(held()).toEqual([false, false]); });
+    expect(screen.getByLabelText<HTMLInputElement>("Name *").value).toBe("Wedding reset");
+  });
+
   it("keeps create-loadout failures inside the modal", async () => {
-    mocks.createLoadout.mockRejectedValueOnce(new Error("create rejected"));
+    mocks.createLoadout.mockRejectedValueOnce(new ApiError(400, "create rejected", "VALIDATION_ERROR"));
 
     render(<LoadoutsView />);
 
@@ -335,7 +655,7 @@ describe("LoadoutDetail", () => {
   });
 
   it("keeps failed detail mutations visible", async () => {
-    mocks.updatePhoto.mockRejectedValueOnce(new Error("caption write rejected"));
+    mocks.updatePhoto.mockRejectedValueOnce(new ApiError(400, "caption write rejected", "VALIDATION_ERROR"));
 
     render(
       <LoadoutDetail
@@ -360,10 +680,313 @@ describe("LoadoutDetail", () => {
   });
 });
 
+// Each change to a loadout that the API answered 2xx went through, though in a shape this page cannot read: it goes on
+// as done and the loadout is read again. Never "Failed to…", nor the client's words beside it.
+describe("LoadoutDetail never tells a change the API took as failed", () => {
+  const SIDE_ID = "00000000-0000-4000-8000-000000008014";
+  it.each([
+    ["a new name", "updateLoadout", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+      fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }],
+    ["a caption", "updatePhoto", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+      fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }],
+    ["a new order", "reorderPhotos", "POST", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Move main.jpg down" }));
+    }],
+  ] as const)("goes on with %s as done", async (_change, call, method, change) => {
+    mocks.getLoadout.mockResolvedValue(detailFixture({
+      photos: [detailPhotoFixture(), detailPhotoFixture({ id: SIDE_ID, filename: "side.jpg", caption: "Side door", sortOrder: 1 })],
+    }));
+    mocks[call].mockRejectedValueOnce(await clientFailure(unreadableAnswer(), method));
+    render(<LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={() => undefined} />);
+    await change();
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    expect(mocks[call]).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(mocks.addToast.mock.calls.filter(([, kind]) => kind === "error")).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // T-635 N5, item 15: leaving a caption field keeps what was typed, and the
 // delete says what it does (the loadout is only marked deleted).
 // ---------------------------------------------------------------------------
+// No clear answer came to a change: the loadout read again says whether it was made. It is never told as failed.
+describe("LoadoutDetail looks before it says how a change without a clear answer went", () => {
+  const SIDE_ID = "00000000-0000-4000-8000-000000008014";
+  const side = detailPhotoFixture({ id: SIDE_ID, filename: "side.jpg", caption: "Side door", sortOrder: 1 });
+  const before = detailFixture({ photos: [detailPhotoFixture(), side] });
+  const errorToasts = (): unknown[] => mocks.addToast.mock.calls.filter(([, kind]) => kind === "error");
+  const CHANGES = [
+    ["a new name", "updateLoadout", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+      fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }, detailFixture({ name: "Wedding reset", photos: [detailPhotoFixture(), side] }),
+    "No clear answer came, so this name may or may not be saved. You can save it again."],
+    ["a new order", "reorderPhotos", "POST", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Move main.jpg down" }));
+    }, detailFixture({ photos: [side, detailPhotoFixture()] }),
+    "No clear answer came, so the new order may or may not be saved. You can move the photo again."],
+    ["a removed photo", "deletePhoto", "DELETE", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Remove main.jpg" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    }, detailFixture({ photos: [side] }),
+    "No clear answer came, so this photo may or may not be removed. You can remove it again."],
+  ] as const;
+  const open = (onDeleted: () => void = () => undefined): void => {
+    render(<LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={onDeleted} />);
+  };
+
+  it.each(CHANGES)("goes on with %s as done when the loadout shows it", async (_change, call, method, change, after) => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(after);
+    mocks[call].mockRejectedValueOnce(await clientFailure(bareAnswer(502), method));
+    open();
+    await change();
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); });
+    expect(mocks[call]).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it.each(CHANGES)("says %s may or may not be made when the loadout does not show it", async (_change, call, method, change, _after, said) => {
+    mocks.getLoadout.mockResolvedValue(before);
+    mocks[call].mockRejectedValueOnce(await clientFailure(bareAnswer(502), method));
+    open();
+    await change();
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toContain(said);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it.each(CHANGES)("looks for %s in the loadout when a page that is not the API's came back, or an answer cut off", async (_change, call, method, change, after) => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(after);
+    mocks[call].mockRejectedValueOnce(await cutOffFailure(method));
+    open();
+    await change();
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); });
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(errorToasts()).toEqual([]);
+  });
+
+  // A caption is kept with its photo until it is on record (LoadoutPhotos.test.tsx), so it has words of its own.
+  const CAPTION = "Keep main route clear";
+  const saveCaption = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: CAPTION } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+  it.each([
+    ["no clear answer came", () => clientFailure(bareAnswer(502), "PATCH")],
+    ["a page that is not the API's came back, or an answer cut off", () => cutOffFailure("PATCH")],
+  ])("goes on with a caption as saved when the loadout shows it, though %s", async (_case, unheard) => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(detailFixture({ photos: [detailPhotoFixture({ caption: CAPTION }), side] }));
+    mocks.updatePhoto.mockRejectedValueOnce(await unheard());
+    open();
+    await saveCaption();
+    expect(await screen.findByRole("button", { name: CAPTION })).toBeTruthy();
+    await waitFor(() => { expect(screen.queryByText("Saving…")).toBeNull(); });
+    expect(screen.queryByText(/Not saved yet|May not be saved/u)).toBeNull();
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(mocks.updatePhoto).toHaveBeenCalledTimes(1);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("keeps a caption the loadout does not show, and says once what came of it", async () => {
+    mocks.getLoadout.mockResolvedValue(before);
+    mocks.updatePhoto.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "PATCH"));
+    open();
+    await saveCaption();
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toBe(`The caption “${CAPTION}” for main.jpg is not saved. No clear answer came back (error 502).`);
+    expect(screen.getByLabelText<HTMLInputElement>("Caption for main.jpg").value).toBe(CAPTION);
+  });
+
+  it("says it may or may not be made when the loadout cannot be read again either", async () => {
+    const [, call, method, change, , said] = CHANGES[0];
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValue(new Error("detail unavailable"));
+    mocks[call].mockRejectedValueOnce(await clientFailure(bareAnswer(502), method));
+    open();
+    await change();
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toContain(said);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  const deleteIt = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Loadout" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+  };
+  const GONE = (): Promise<ApiError> => clientFailure(jsonAnswer({ error: "Loadout not found", code: "NOT_FOUND" }, 404), "GET");
+
+  it("goes on as deleted when the API no longer has the loadout", async () => {
+    const onDeleted = vi.fn();
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValueOnce(await GONE());
+    mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+    open(onDeleted);
+    await deleteIt();
+    await waitFor(() => { expect(onDeleted).toHaveBeenCalledTimes(1); });
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("goes on as deleted when a second delete finds it gone", async () => {
+    const onDeleted = vi.fn();
+    mocks.deleteLoadout.mockRejectedValueOnce(await GONE());
+    open(onDeleted);
+    await deleteIt();
+    await waitFor(() => { expect(onDeleted).toHaveBeenCalledTimes(1); });
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("says a delete may or may not be made while the API still has the loadout", async () => {
+    const onDeleted = vi.fn();
+    mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+    open(onDeleted);
+    await deleteIt();
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(errorToasts()).toEqual([]);
+  });
+
+  // Only the API's own answer that it has no such loadout says that it is deleted.
+  it.each([
+    ["the connection is down", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
+    ["a server's failure comes back", () => clientFailure(bareAnswer(502), "GET")],
+    ["a 404 that is not the API's comes back", () => clientFailure(bareAnswer(404), "GET")],
+  ])("never takes the loadout for deleted when it cannot be read: %s", async (_case, unread) => {
+    const onDeleted = vi.fn();
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValue(await unread());
+    mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+    open(onDeleted);
+    await deleteIt();
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("says a delete may or may not be made when the loadout's own reading gives no answer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.getLoadout.mockResolvedValueOnce(before).mockReturnValue(new Promise(() => undefined));
+      mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+      open();
+      await deleteIt();
+      await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect((await screen.findByTestId("loadout-action-error")).textContent)
+        .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Back works while a change is saving, and what the page would have said is then read by nobody.
+  describe("once the page has been left while the change was on its way", () => {
+    const person = authState.user?.id;
+    const LEFT = [
+      [...CHANGES[0], "No clear answer came to say whether “Dinner reset reference” was renamed “Wedding reset”"],
+      [...CHANGES[1], "No clear answer came to say whether the new photo order of “Dinner reset reference” was saved"],
+      [...CHANGES[2], "No clear answer came to say whether main.jpg was removed from “Dinner reset reference”"],
+      ["a deleted loadout", "deleteLoadout", "DELETE", () => deleteIt(), null, "", "No clear answer came to say whether “Dinner reset reference” was deleted"],
+    ] as const;
+    const leaveThenFail = async (call: (typeof LEFT)[number][1], change: () => Promise<void>, failure: Error): Promise<void> => {
+      let fail: (error: Error) => void = () => undefined;
+      mocks[call].mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { fail = reject; }));
+      const page = render(<LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={() => undefined} />);
+      await change();
+      await waitFor(() => { expect(mocks[call]).toHaveBeenCalledTimes(1); });
+      page.unmount();
+      fail(failure);
+    };
+
+    it.each(LEFT)("tells the person who made it, by name, of %s with no clear answer", async (_change, call, method, change, _after, _said, notice) => {
+      mocks.getLoadout.mockResolvedValue(before);
+      await leaveThenFail(call, change, await clientFailure(bareAnswer(502), method));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person, stay: true }]]); });
+    });
+
+    it("tells them after fifteen seconds when the loadout's own reading gives no answer", async () => {
+      const [, call, method, change, , , notice] = LEFT[0];
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mocks.getLoadout.mockResolvedValueOnce(before).mockReturnValue(new Promise(() => undefined));
+        await leaveThenFail(call, change, await clientFailure(bareAnswer(502), method));
+        await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+        await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person, stay: true }]]); });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says nothing is in doubt when the loadout, read again, shows the change", async () => {
+      const [, call, method, change, after] = CHANGES[0];
+      mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(after);
+      await leaveThenFail(call, change, await clientFailure(bareAnswer(502), method));
+      await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+      await act(async () => { await Promise.resolve(); });
+      expect(mocks.addToast).not.toHaveBeenCalled();
+    });
+
+    it("still says that a change was refused", async () => {
+      const [, call, method, change] = CHANGES[0];
+      mocks.getLoadout.mockResolvedValue(before);
+      await leaveThenFail(call, change, await clientFailure(jsonAnswer({ error: "Not yours", code: "FORBIDDEN" }, 403), method));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Failed to update name", "error"]]); });
+    });
+  });
+
+  it("takes a photo the API no longer has as removed", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(detailFixture({ photos: [side] }));
+    mocks.deletePhoto.mockRejectedValueOnce(await clientFailure(jsonAnswer({ error: "Photo not found", code: "NOT_FOUND" }, 404), "DELETE"));
+    open();
+    await CHANGES[2][3]();
+    await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Photo removed", "success"]]); });
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+  });
+
+  // The API answers the same for the photo and for the loadout, and a deleted loadout keeps its photos.
+  it("does not call a photo removed when it is the loadout that is gone", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValue(await GONE());
+    mocks.deletePhoto.mockRejectedValueOnce(await clientFailure(jsonAnswer({ error: "Loadout not found", code: "NOT_FOUND" }, 404), "DELETE"));
+    open();
+    await CHANGES[2][3]();
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toBe("Loadout not found");
+    expect(mocks.addToast.mock.calls).toEqual([["Failed to delete photo", "error"]]);
+  });
+
+  it("says a photo may or may not be removed when nothing tells which of the two is gone", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValue(new Error("detail unavailable"));
+    mocks.deletePhoto.mockRejectedValueOnce(await clientFailure(jsonAnswer({ error: "Photo not found", code: "NOT_FOUND" }, 404), "DELETE"));
+    open();
+    await CHANGES[2][3]();
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toBe(CHANGES[2][5]);
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("takes no typing in the name while it is being saved", async () => {
+    let answer: (saved: LoadoutDetailData) => void = () => undefined;
+    mocks.updateLoadout.mockImplementationOnce(() => new Promise((resolve: (saved: LoadoutDetailData) => void) => { answer = resolve; }));
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+    const field = screen.getByLabelText<HTMLInputElement>("Loadout name");
+    fireEvent.change(field, { target: { value: "Wedding reset" } });
+    expect(field.readOnly).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(field.readOnly).toBe(true); });
+    answer(detailFixture({ name: "Wedding reset" }));
+    await waitFor(() => { expect(screen.queryByLabelText("Loadout name")).toBeNull(); });
+  });
+});
+
 describe("LoadoutDetail keeps what is typed and says what a delete does", () => {
   function renderDetail(): void {
     render(

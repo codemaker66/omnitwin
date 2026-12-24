@@ -403,6 +403,28 @@ interface ServerTaskWrite {
   readonly updatedAt: string;
 }
 
+/** An issue as the server's answer to a press here gave it. */
+interface ToldIssue {
+  readonly eventId: string;
+  readonly issue: EventDayIssue;
+  /** The last reading of the board that had set out when that answer came.
+   *  One that set out later holds the issue as it stands. */
+  readonly readsOut: number;
+}
+
+/** A reading's issues, with what the server has told the page of since that
+ *  reading set out: an issue it does not hold yet is on the list, and one it
+ *  holds as it stood before a change stands as changed. A later write in the
+ *  reading, a colleague's, is kept as read, and so is the detail (changeIssue). */
+function issuesAsTold(read: readonly EventDayIssue[], told: readonly EventDayIssue[]): EventDayIssue[] {
+  return told.reduce<EventDayIssue[]>((issues, issue) => {
+    const row = issues.find((one) => one.id === issue.id);
+    if (row === undefined) return [issue, ...issues];
+    if (Date.parse(row.updatedAt) > Date.parse(issue.updatedAt)) return issues;
+    return issues.map((one) => (one.id === issue.id ? { ...issue, detail: one.detail } : one));
+  }, [...read]);
+}
+
 /** The later of two writes; the second when they are the same write. */
 function laterWrite(a: ServerTaskWrite, b: ServerTaskWrite): ServerTaskWrite {
   return Date.parse(b.updatedAt) >= Date.parse(a.updatedAt) ? b : a;
@@ -1015,6 +1037,9 @@ export function EventDayOpsPage(): ReactElement {
   // The latest write the server has told this page of, task by task: what a
   // press goes against, never a status drawn for a press not landed.
   const serverTasks = useRef<Map<string, ServerTaskWrite>>(new Map());
+  // The same for its issues: each as the server's last answer here gave it,
+  // until a reading that set out after that answer has landed.
+  const toldIssues = useRef<Map<string, ToldIssue>>(new Map());
 
   // The room's acknowledgements are read beside the board, never in front of
   // it: a slow read must not hold the board on its loading state. They are
@@ -1077,6 +1102,10 @@ export function EventDayOpsPage(): ReactElement {
       const known = serverTasks.current.get(task.id);
       if (known !== undefined) drawn = updateTaskInBoard(drawn, { ...task, status: known.status, updatedAt: known.updatedAt });
     }
+    // So is an issue logged or changed here while the read was out.
+    const told = [...toldIssues.current.values()].filter((one) => one.eventId === forEvent);
+    for (const { issue, readsOut } of told) if (seq > readsOut) toldIssues.current.delete(issue.id);
+    drawn = { ...drawn, issues: issuesAsTold(drawn.issues, told.filter((one) => seq <= one.readsOut).map((one) => one.issue)) };
     const boardFresh = seq >= readsLandedRef.current;
     const feedFresh = seq > feedLandedRef.current && (changes !== null || boardFresh);
     if (!boardFresh && !feedFresh) return "stale";
@@ -1090,6 +1119,19 @@ export function EventDayOpsPage(): ReactElement {
     }
     return changes === null ? "failed" : "read";
   }, [applyChangeFeed]);
+
+  /** An issue as the server's answer gives it, drawn at once on its own
+   *  event's board, and kept for the readings that had set out by then. */
+  const showIssue = useCallback((forEvent: string, issue: EventDayIssue) => {
+    const before = toldIssues.current.get(issue.id)?.issue;
+    // Two answers can come in the other order: the later write stands.
+    if (before !== undefined && Date.parse(before.updatedAt) > Date.parse(issue.updatedAt)) return;
+    toldIssues.current.set(issue.id, { eventId: forEvent, issue, readsOut: readsIssuedRef.current });
+    if (currentEventRef.current !== forEvent) return;
+    setState((prev) => prev.kind === "ready"
+      ? { kind: "ready", board: { ...prev.board, issues: issuesAsTold(prev.board.issues, [issue]) } }
+      : prev);
+  }, []);
 
   const refreshPendingCount = useCallback(() => {
     void listPendingEventDayOps()
@@ -1259,7 +1301,7 @@ export function EventDayOpsPage(): ReactElement {
         }
         // Under the id it was logged with, if its row has one: a report
         // whose first answer never came is answered with the issue it made.
-        await sendIssue(op.eventId, op.input, op.issueId);
+        showIssue(op.eventId, await sendIssue(op.eventId, op.input, op.issueId));
         heardOfRow(false);
         await ackEventDayOp(op.queueKey);
       } catch (err) {
@@ -1312,7 +1354,7 @@ export function EventDayOpsPage(): ReactElement {
       refreshPendingCount();
       drained();
     });
-  }, [eventId, landRead, readAcknowledgements, refreshBoard, refreshPendingCount, heard, setAsideRefused, readRefused]);
+  }, [eventId, landRead, readAcknowledgements, refreshBoard, refreshPendingCount, showIssue, heard, setAsideRefused, readRefused]);
   flushQueueRef.current = flushQueue;
 
   /** A press here has settled, landed or not: a later press of this page
@@ -1684,9 +1726,7 @@ export function EventDayOpsPage(): ReactElement {
         // notifications; say who hears, so nobody assumes more or less.
         setNotice("Issue logged. Staff and hallkeepers are notified.", "issue-form");
         // Once, though a double tap answers it twice.
-        setState((prev) => prev.kind === "ready"
-          ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)] } }
-          : prev);
+        showIssue(eventId, issue);
         void refreshBoard();
         onDevice = letGo;
       })
@@ -1768,7 +1808,7 @@ export function EventDayOpsPage(): ReactElement {
           refreshPendingCount();
         });
       });
-  }, [eventId, issueDraft, refreshBoard, refreshPendingCount, heard, setNotice]);
+  }, [eventId, issueDraft, refreshBoard, refreshPendingCount, showIssue, heard, setNotice]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
     if (eventId === undefined || ackBusyId !== null) return;
@@ -1808,9 +1848,7 @@ export function EventDayOpsPage(): ReactElement {
         // A change never touches the detail. The answer gives it with each
         // refused phrase held together for any page (api/event-day-ops.ts),
         // so the detail shown stays the staff's own words, as last read.
-        setState((prev) => prev.kind === "ready"
-          ? { kind: "ready", board: { ...prev.board, issues: prev.board.issues.map((row) => row.id === updated.id ? { ...updated, detail: row.detail } : row) } }
-          : prev);
+        showIssue(eventId, updated);
         // A closed issue leaves the list, and a resolved one goes to the other:
         // its row there is a new one, whose line nobody would hear.
         setNotice(doneNotice, updated.status === "closed" || updated.status === "resolved" ? "issues" : issue.id);
@@ -1824,7 +1862,7 @@ export function EventDayOpsPage(): ReactElement {
         if (unknown) void refreshBoard();
       })
       .finally(() => { setIssueBusyId(null); });
-  }, [eventId, issueBusyId, refreshBoard, setNotice]);
+  }, [eventId, issueBusyId, refreshBoard, showIssue, setNotice]);
 
   if (state.kind === "loading") {
     return (

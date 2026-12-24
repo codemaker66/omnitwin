@@ -7,7 +7,7 @@
      "tests": "api-new.txt",
      "pkg": "api",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/api/src/routes/event-mission-control.ts",
        "packages/api/src/services/reconstruction-foundry.ts",
@@ -21,7 +21,7 @@
      "tests": "ops.txt",
      "pkg": "api",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/api/src/routes/event-mission-control.ts"
       ]
@@ -33,7 +33,7 @@
      "tests": "types-old.txt",
      "pkg": "types",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/types/src/supplier-coordination.ts"
       ]
@@ -71,6 +71,16 @@
      "name": "on-the-platform-database",
      "dir": ".",
      "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs platform"
+    },
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
     }
    ],
    "faults": {
@@ -91,7 +101,7 @@
      "tests": "platform-old.txt",
      "pkg": "api",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/api/src/services/event-mutations.ts"
       ]
@@ -112,7 +122,7 @@
      "name": "event-day-on-the-code-before",
      "tests": "eventday.txt",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/web/src/pages/EventDayOpsPage.tsx"
       ]
@@ -123,6 +133,16 @@
      "name": "event-day-every-order",
      "dir": "packages/web",
      "run": "env VENVIEWER_FULL_SWEEPS=1 node node_modules/vitest/vitest.mjs run src/__tests__/EventDayOpsPage.test.tsx"
+    },
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
     }
    ],
    "faults": {
@@ -136,7 +156,10 @@
      "event-back-to-the-old-task",
      "event-refusal-not-learnt-by-the-page",
      "event-hour-kept-when-none-is-booked",
-     "event-does-not-wait-for-what-one-goes-against"
+     "event-does-not-wait-for-what-one-goes-against",
+     "event-issue-over-a-colleagues-later-change",
+     "event-issue-synced-not-shown",
+     "event-issue-older-answer-last"
     ]
    }
   },
@@ -176,6 +199,21 @@
      "name": "guard-tests",
      "dir": ".",
      "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "package-scope-script",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
     }
    ],
    "faults": {
@@ -188,7 +226,11 @@
      "event-refusal-not-learnt",
      "event-late-reading-keeps-old-fields",
      "event-hour-kept-when-the-diary-fails",
-     "event-waiting-press-not-told"
+     "event-waiting-press-not-told",
+     "event-issue-reading-drawn-as-read",
+     "event-issue-on-another-events-board",
+     "event-issue-detail-from-the-answer",
+     "event-issue-laid-over-later-readings"
     ]
    }
   },
@@ -198,7 +240,7 @@
      "name": "board-on-the-code-before",
      "tests": "board.txt",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
        "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts"
@@ -210,7 +252,7 @@
      "name": "board-notices-without-their-half",
      "tests": "board.txt",
      "old": {
-      "commit": "dc8757ad2600ad8cfc51bd203812e9d7d8c3db5f",
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
       "paths": [
        "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts"
       ]
@@ -227,6 +269,11 @@
      "tests": "eventday.txt",
      "times": 6,
      "busy": 3
+    },
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
     }
    ],
    "faults": {
