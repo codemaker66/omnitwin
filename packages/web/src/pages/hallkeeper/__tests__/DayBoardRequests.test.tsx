@@ -4,15 +4,15 @@ import { MemoryRouter } from "react-router-dom";
 import { summariseRequest, type CalendarResponse, type VenueRequest } from "@omnitwin/types";
 import type { ReactElement } from "react";
 import { DayBoardPage } from "../DayBoardPage.js";
-import { formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
+import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi } from "../../../components/requests/requests-context.js";
 
 // ---------------------------------------------------------------------------
 // The requests on the Day Board (T-1041), for the hallkeeper at the desk:
 // what people in the rooms have asked for is never said to be nothing when it
-// could not be read, and every request on the board opens, with or without a
-// booking today. Against a mocked calendar and the requests lane as the
+// could not be read, every request on the board opens, with or without a
+// booking today, and the keyboard goes where it opened and comes back. Against a mocked calendar and the requests lane as the
 // provider hands it over; the provider's own reading, and what became of a
 // step kept offline, are proved in RequestsProvider.retry.test.tsx.
 // ---------------------------------------------------------------------------
@@ -242,6 +242,51 @@ function wideDesk(): { readonly mockRestore: () => void } {
     addEventListener: () => undefined, removeEventListener: () => undefined,
     addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
   }));
+}
+
+interface DayRead { readonly from: string; readonly to: string }
+
+/** Today as the board asks for it: from the venue's midnight to the next. */
+function todaysRead(): DayRead {
+  const range = boardRange(Date.now(), "day", "Europe/London");
+  return { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString() };
+}
+
+/** Today's reads answer from `queue` in turn, then with the dinner; any other
+ *  day is quiet. */
+function serveToday(queue: Promise<CalendarResponse>[]): void {
+  const today = todaysRead();
+  getCalendarMock.mockImplementation((_venueId, from) =>
+    from === today.from ? queue.shift() ?? Promise.resolve(calendarFixture([liveBooking()])) : Promise.resolve(calendarFixture([])));
+}
+
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => { resolve = settle; });
+  return { promise, resolve };
+}
+
+/** Presses a button as the keyboard does: it has the focus first. */
+function press(button: HTMLElement): void {
+  act(() => { button.focus(); });
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+}
+
+/** Moves the keyboard to an element, as Tab does. */
+function goTo(place: HTMLElement): void {
+  act(() => { place.focus(); });
+  expect(document.activeElement).toBe(place);
+}
+
+/** The dinner's opened slot. */
+function dinnerSlot(): HTMLElement {
+  return screen.getByRole("region", { name: "Grand Hall: Chamber dinner" });
+}
+
+/** The heading of the list of requests. */
+function railHeading(): HTMLElement {
+  return within(rail()).getByRole("heading", { name: "Unclaimed requests" });
 }
 
 const UNREAD = "The requests could not be read, so any that wait are not shown. The board tries again every 30 seconds.";
@@ -559,5 +604,239 @@ describe("every request on the board opens", () => {
         else Object.defineProperty(HTMLElement.prototype, name, before);
       }
     }
+  });
+});
+
+describe("the keyboard's place on a narrower screen", () => {
+  it("goes into the booking under its room, and back to the line above the rooms", async () => {
+    const dinner = venueRequest();
+    renderWithRequests(requestsLane([TABLES(), dinner]));
+    await screen.findByText("Chamber dinner");
+    press(line(dinner));
+    expect(document.activeElement).toBe(dinnerSlot());
+    // The list stays above the rooms: a second press on the line goes there again.
+    press(line(dinner));
+    expect(document.activeElement).toBe(dinnerSlot());
+    press(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
+    expect(document.activeElement).toBe(line(dinner));
+  });
+});
+
+describe("the keyboard's place on a wide desk", () => {
+  let wide: { readonly mockRestore: () => void };
+  beforeEach(() => { wide = wideDesk(); });
+  afterEach(() => { wide.mockRestore(); });
+
+  /** Six requests for the dinner: the one the next action names, four listed,
+   *  and the sixth behind "Show 1 more". */
+  const six = (): VenueRequest[] => [6, 5, 4, 3, 2, 1].map((minutes) => venueRequest({
+    id: `00000000-0000-4000-8000-0000000000e${String(minutes)}`, quantity: minutes, createdAt: ago(minutes),
+  }));
+
+  /** The board on the next day with today still to be read again, its read
+   *  held until `land`. */
+  async function fromTheNextDay(lane: SlotRequestsApi): Promise<{ readonly land: () => Promise<void>; readonly draw: (lane: SlotRequestsApi) => void }> {
+    const again = deferred<CalendarResponse>();
+    serveToday([Promise.resolve(calendarFixture([liveBooking()])), again.promise]);
+    const { draw } = renderWithRequests(lane);
+    await screen.findByText("Chamber dinner");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    await screen.findByText("Nothing scheduled on this day.");
+    // The Diary changes meanwhile, so today as it was read is not shown again.
+    await act(async () => { liveUpdate.current?.(); await Promise.resolve(); });
+    return {
+      draw,
+      land: async () => { await act(async () => { again.resolve(calendarFixture([liveBooking()])); await again.promise; }); },
+    };
+  }
+
+  it("goes into the booking the request opened, and back to its line on Close", async () => {
+    const requests = six();
+    const sixth = requests[5] ?? venueRequest();
+    renderWithRequests(requestsLane(requests));
+    await screen.findByText("Chamber dinner");
+    fireEvent.click(within(rail()).getByRole("button", { name: "Show 1 more" }));
+
+    press(line(sixth));
+    expect(document.activeElement).toBe(dinnerSlot());
+    press(within(dinnerSlot()).getByRole("button", { name: "Close, back to the requests" }));
+    // The list stands as it was left, or its line would not be there to go to.
+    expect(within(rail()).getByRole("button", { name: "Show fewer" })).toBeTruthy();
+    expect(document.activeElement).toBe(line(sixth));
+
+    press(line(sixth));
+    expect(document.activeElement).toBe(dinnerSlot());
+    fireEvent.keyDown(dinnerSlot(), { key: "Escape" });
+    expect(document.activeElement).toBe(line(sixth));
+  });
+
+  it("goes into the open request and back", async () => {
+    const loose = LOOSE();
+    const { draw } = renderWithRequests(requestsLane([TABLES(), loose]));
+    await screen.findByText("Chamber dinner");
+    press(line(loose));
+    expect(document.activeElement).toBe(openedRequest(LOOSE_NAME));
+    press(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
+    expect(document.activeElement).toBe(line(loose));
+    press(line(loose));
+    fireEvent.keyDown(openedRequest(LOOSE_NAME) ?? document.body, { key: "Escape" });
+    expect(document.activeElement).toBe(line(loose));
+
+    // Taken from its card, its line is under the reader's own.
+    press(line(loose));
+    const mine = { ...loose, state: "accepted" as const, ownerUserId: ELAINE, ownerName: "Elaine" };
+    draw(requestsLane([TABLES(), mine]));
+    press(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
+    expect(document.activeElement).toBe(line(mine));
+
+    // Settled while the keyboard is on its card, it has no line to go back to.
+    press(line(mine));
+    goTo(within(rail()).getByRole("button", { name: "Finish" }));
+    draw(requestsLane([TABLES()]));
+    expect(document.activeElement).toBe(railHeading());
+  });
+
+  it("goes into the one the next action's words opened, and to the heading when it closes", async () => {
+    const loose = LOOSE({ createdAt: ago(20) });
+    renderWithRequests(requestsLane([loose, TABLES()]));
+    await screen.findByText("Chamber dinner");
+    press(nextWords());
+    expect(document.activeElement).toBe(openedRequest(LOOSE_NAME));
+    press(within(rail()).getByRole("button", { name: "Close, back to the requests" }));
+    expect(document.activeElement).toBe(railHeading());
+  });
+
+  it("waits on the day's sentence while today is read", async () => {
+    const dinner = venueRequest();
+    const { land } = await fromTheNextDay(requestsLane([TABLES(), dinner]));
+    press(line(dinner));
+    expect(screen.getByText("Loading the day’s bookings…")).toBeTruthy();
+    // No sentence stands while the day is read, so the board's title holds it.
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "The Day Board" }));
+    await land();
+    expect(document.activeElement).toBe(dinnerSlot());
+  });
+
+  it("goes to the heading when the request was settled while today was read, and waits no longer", async () => {
+    const loose = LOOSE();
+    const { land, draw } = await fromTheNextDay(requestsLane([TABLES(), loose]));
+    press(line(loose));
+    draw(requestsLane([TABLES()]));
+    await land();
+    expect(document.activeElement).toBe(railHeading());
+    // Reopened later, it is a line in the list and takes nobody's place.
+    draw(requestsLane([TABLES(), loose]));
+    expect(document.activeElement).toBe(railHeading());
+  });
+
+  it("goes to the heading when a colleague takes the request whose line holds the keyboard", async () => {
+    const dinner = venueRequest();
+    const { draw } = renderWithRequests(requestsLane([TABLES(), dinner]));
+    await screen.findByText("Chamber dinner");
+    goTo(line(dinner));
+    draw(requestsLane([TABLES(), { ...dinner, state: "accepted", ownerUserId: GRAHAM, ownerName: "Graham" }]));
+    expect(listed()).toEqual([]);
+    expect(document.activeElement).toBe(railHeading());
+  });
+
+  it("goes to the heading when what became of a step is put away", async () => {
+    const notices = [{ id: "step-1", bookingId: null, requestId: LOOSE().id, message: "Your “I’ll do it” on Chairs × 10 was not sent. Graham has this." }];
+    const { draw } = renderWithRequests(requestsLane([TABLES()], { notices }));
+    await screen.findByText("Chamber dinner");
+    press(within(rail()).getByRole("button", { name: "OK" }));
+    draw(requestsLane([TABLES()], { notices: [] }));
+    expect(document.activeElement).toBe(railHeading());
+  });
+
+  it("stays in the request that is open when its booking is moved off today", async () => {
+    const dinner = venueRequest();
+    renderWithRequests(requestsLane([TABLES(), dinner]));
+    await screen.findByText("Chamber dinner");
+    press(line(dinner));
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([])));
+    act(() => { liveUpdate.current?.(); });
+    await waitFor(() => { expect(openedRequest(LOOSE_NAME)).not.toBeNull(); });
+    expect(document.activeElement).toBe(openedRequest(LOOSE_NAME));
+  });
+
+  it("goes back to the booking on its room's card when no line opened it, or to the fold that holds it", async () => {
+    const ceilidh = {
+      ...liveBooking(), id: TOMORROWS, title: "Ceilidh",
+      startsAt: new Date(Date.now() + 3 * 3_600_000).toISOString(), endsAt: new Date(Date.now() + 5 * 3_600_000).toISOString(),
+    } as CalendarResponse["entries"][number];
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([liveBooking(), ceilidh])));
+    renderWithRequests(requestsLane([]));
+    const slab = await screen.findByRole("button", { name: /^Chamber dinner,/u });
+    press(slab);
+    press(screen.getByRole("button", { name: "Close, back to the requests" }));
+    expect(document.activeElement).toBe(slab);
+
+    const fold = screen.getByRole("button", { name: /^All of today/u });
+    fireEvent.click(fold);
+    press(screen.getByRole("button", { name: /^Ceilidh,/u }));
+    fireEvent.click(fold);
+    goTo(within(screen.getByRole("region", { name: "Grand Hall: Ceilidh" })).getByRole("button", { name: "Close, back to the requests" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(document.activeElement).toBe(fold);
+  });
+
+  it("comes back though the browser says that it left while what held it is taken away", async () => {
+    // Chrome says so in the middle of the render that removes it; the page these
+    // cases run in says nothing, so it is said for it here.
+    const takeAway = Reflect.get(Node.prototype, "removeChild") as (this: Node, child: Node) => Node;
+    const said = vi.spyOn(Node.prototype, "removeChild").mockImplementation(function <T extends Node>(this: Node, child: T): T {
+      const active = document.activeElement;
+      if (active !== null && active !== document.body && child.contains(active)) active.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      return takeAway.call(this, child) as T;
+    });
+    try {
+      const dinner = venueRequest();
+      const { draw } = renderWithRequests(requestsLane([TABLES(), dinner]));
+      await screen.findByText("Chamber dinner");
+      press(line(dinner));
+      press(within(dinnerSlot()).getByRole("button", { name: "Close, back to the requests" }));
+      expect(document.activeElement).toBe(line(dinner));
+      draw(requestsLane([TABLES()]));
+      expect(document.activeElement).toBe(railHeading());
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("gives nothing back to somebody who had left what closes", async () => {
+    const dinner = venueRequest();
+    renderWithRequests(requestsLane([TABLES(), dinner]));
+    await screen.findByText("Chamber dinner");
+    press(line(dinner));
+    // A click on an empty part of the page: the keyboard is nowhere, by choice.
+    await act(async () => { dinnerSlot().blur(); await Promise.resolve(); });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("leaves the keyboard on the slab that opened a booking", async () => {
+    renderWithRequests(requestsLane([TABLES()]));
+    const slab = await screen.findByRole("button", { name: /^Chamber dinner,/u });
+    press(slab);
+    expect(dinnerSlot()).toBeTruthy();
+    expect(document.activeElement).toBe(slab);
+    // Closed from outside it, the keyboard is left where the person has it.
+    const previous = screen.getByRole("button", { name: "Previous day" });
+    goTo(previous);
+    fireEvent.keyDown(previous, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeNull();
+    expect(document.activeElement).toBe(previous);
+  });
+
+  it("does not take it from somebody who has moved on", async () => {
+    const dinner = venueRequest();
+    const { land } = await fromTheNextDay(requestsLane([TABLES(), dinner]));
+    press(line(dinner));
+    const previous = screen.getByRole("button", { name: "Previous day" });
+    goTo(previous);
+    await land();
+    expect(dinnerSlot()).toBeTruthy();
+    expect(document.activeElement).toBe(previous);
   });
 });

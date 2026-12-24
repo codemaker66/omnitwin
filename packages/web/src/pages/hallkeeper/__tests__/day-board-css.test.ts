@@ -185,6 +185,22 @@ describe("the Day Board's stylesheet", () => {
       .toEqual(["static", "auto", "auto", "none", "visible"]);
   });
 
+  it("rings what the keyboard is taken to when a request opens or its line has left, in the ink of what it lies on", () => {
+    const ring = (selector: string): readonly (string | undefined)[] => {
+      const shown = cascaded(SHEET, `${selector}:focus-visible`);
+      return [cascaded(SHEET, `${selector}:focus`).get("outline"), shown.get("outline"), shown.get("outline-offset")];
+    };
+    const onPaper = ["none", "2px solid var(--lt-focus)", "2px"];
+    expect(ring(".dayboard-rail-open")).toEqual(onPaper);
+    expect(ring(".dayboard-rail-title")).toEqual(onPaper);
+    // The slot clips what leans past its edge, so its ring is drawn inside it.
+    expect(ring(".dayboard-detail")).toEqual(["none", "2px solid var(--house-forest-ink-1)", "-2px"]);
+    expect(cascaded(SHEET, ".dayboard-detail").get("overflow")).toBe("clip");
+    for (const selector of [".dayboard-panel .dayboard-rail-open:focus-visible", ".dayboard-panel .dayboard-rail-title:focus-visible"]) {
+      expect(cascaded(SHEET, selector).get("outline-color")).toBe("var(--house-forest-ink-1)");
+    }
+  });
+
   it("prints every room and every slot in words, hiding only the screen's chrome", () => {
     const print = atBlocks(/@media\s+print\s*\{/u).flatMap(rules);
     const hidden = new Set(print

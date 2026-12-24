@@ -422,6 +422,9 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   return (
     <section
       className={`dayboard-detail dayboard-tone-${slot.tone}`}
+      // Out of the tab order but focusable: a request that opens the slot
+      // takes the keyboard and a screen reader here (useOpenedPlace).
+      tabIndex={-1}
       aria-label={`${room.name}: ${slot.title}`}
       data-state={slot.state}
       data-register="forest"

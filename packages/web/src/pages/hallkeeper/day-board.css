@@ -1221,6 +1221,14 @@ button.dayboard-slab:active { transform: translateY(1px); }
   letter-spacing: -0.01em;
 }
 
+/* Out of the tab order but focusable, as a room's card is: the keyboard goes
+   to the heading when the line it was on has left, and into a request that has
+   been opened. */
+.dayboard-rail-title:focus,
+.dayboard-rail-open:focus { outline: none; }
+.dayboard-rail-title:focus-visible,
+.dayboard-rail-open:focus-visible { outline: 2px solid var(--lt-focus); outline-offset: 2px; }
+
 .dayboard-rail-count {
   display: flex;
   flex-wrap: wrap;
@@ -1473,6 +1481,8 @@ button.dayboard-rail-item { cursor: pointer; }
 .dayboard-panel .dayboard-detail::before { display: none; }
 
 .dayboard-panel .dayboard-rail-title { color: var(--house-forest-ink-1); }
+.dayboard-panel .dayboard-rail-title:focus-visible,
+.dayboard-panel .dayboard-rail-open:focus-visible { outline-color: var(--house-forest-ink-1); }
 .dayboard-panel .dayboard-rail-note { color: var(--house-forest-ink-2); }
 .dayboard-panel .dayboard-rail-list li + li { border-top-color: var(--house-forest-rule); }
 .dayboard-panel .dayboard-rail-item { color: var(--house-forest-ink-1); }
@@ -1501,6 +1511,11 @@ button.dayboard-rail-item { cursor: pointer; }
   background: var(--house-forest);
   color: var(--house-forest-ink-1);
 }
+
+/* A request that opens the slot takes the keyboard to it. What leans past the
+   slot's edge is clipped, so its ring is drawn inside. */
+.dayboard-detail:focus { outline: none; }
+.dayboard-detail:focus-visible { outline: 2px solid var(--house-forest-ink-1); outline-offset: -2px; }
 
 /* The skewed inner frame every decision panel wears. */
 .dayboard-detail::before {

@@ -88,6 +88,7 @@ import { boardFreshness, useBoardClock, useBreathPhase, useConnectionState } fro
 import { useVenueClock } from "./lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../../components/hallkeeper/sheet-facts.js";
 import { boardDayAnchorMs, boardDayRange, useDayBoundary } from "./lib/board-day.js";
+import { useOpenedPlace } from "./lib/use-opened-place.js";
 import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomCard, StateIcon, roomAnchor } from "./DayBoardRooms.js";
@@ -95,7 +96,7 @@ import { dayBoardRoomView } from "./lib/day-board-photo.js";
 import { picturedRoom } from "./lib/pictured-room.js";
 import type { RoomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
-import { FormLeftTheDay, formsOffTheDay, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
+import { FormLeftTheDay, formsOffTheDay, leavesAFormUnsaved, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
 import {
   DayBoardSlotRequestsContext,
   type SlotRequestsComponent,
@@ -328,12 +329,16 @@ function OpenRequest({ request, nowMs, sectionRef, onClose }: {
  *  in full: the request that is open, what became of a step kept offline, and
  *  what the reader has taken, which would else be nowhere. The wall shows
  *  none of it: its band names the first. */
-function Rail({ unowned, reading, excludeId, today, opened, openedRef, yours, notices, nowMs, noSlotToday, onOpen, onClose, onDismiss }: {
+function Rail({ unowned, reading, excludeId, today, all, onAll, opened, openedRef, yours, notices, nowMs, noSlotToday, onOpen, onClose, onDismiss }: {
   readonly unowned: readonly UnownedRequest[];
   readonly reading: RequestsReading;
   /** The request the next action names, or null. */
   readonly excludeId: string | null;
   readonly today: boolean;
+  /** Every one is listed, not the first few: kept by the page, so the list
+   *  comes back as it was left once a slot opened in its place has closed. */
+  readonly all: boolean;
+  readonly onAll: () => void;
   /** The request that is open here, or null. */
   readonly opened: VenueRequest | null;
   readonly openedRef: RefObject<HTMLElement>;
@@ -345,11 +350,10 @@ function Rail({ unowned, reading, excludeId, today, opened, openedRef, yours, no
   readonly nowMs: number;
   /** Whether a booking has no slot on today's board: its request opens here. */
   readonly noSlotToday: (bookingId: string | null) => boolean;
-  readonly onOpen: (id: string, bookingId: string | null) => void;
+  readonly onOpen: (id: string, bookingId: string | null, line: HTMLElement) => void;
   readonly onClose: () => void;
   readonly onDismiss: (noticeId: string) => void;
 }): ReactElement {
-  const [all, setAll] = useState(false);
   const listed = excludeId === null ? unowned : unowned.filter((item) => item.id !== excludeId);
   const shown = all ? listed : listed.slice(0, RAIL_PREVIEW);
   const urgent = unowned.filter((item) => item.urgency === "now").length;
@@ -361,7 +365,7 @@ function Rail({ unowned, reading, excludeId, today, opened, openedRef, yours, no
   const note = listed.length === 0 ? `It is ${lead}.` : above ? `After ${lead}: ${order}` : order;
   return (
     <aside className="dayboard-rail" aria-label="Unclaimed requests" data-count={unowned.length}>
-      <h2 className="dayboard-rail-title">Unclaimed requests</h2>
+      <h2 className="dayboard-rail-title" tabIndex={-1}>Unclaimed requests</h2>
       {reading.status === "not theirs"
         ? <p className="dayboard-rail-note">Requests are for the venue’s floor team.</p>
         : (
@@ -404,7 +408,7 @@ function Rail({ unowned, reading, excludeId, today, opened, openedRef, yours, no
                 data-request={item.id}
                 data-urgency={item.urgency}
                 aria-expanded={noSlotToday(item.bookingId) ? item.id === opened?.id : undefined}
-                onClick={() => { onOpen(item.id, item.bookingId); }}
+                onClick={(event) => { onOpen(item.id, item.bookingId, event.currentTarget); }}
               >
                 <Bell size={14} aria-hidden="true" />
                 {railWords(item)}
@@ -414,7 +418,7 @@ function Rail({ unowned, reading, excludeId, today, opened, openedRef, yours, no
         </ul>
       )}
       {listed.length > RAIL_PREVIEW && (
-        <button type="button" className="dayboard-rail-more" aria-expanded={all} onClick={() => { setAll((open) => !open); }}>
+        <button type="button" className="dayboard-rail-more" aria-expanded={all} onClick={onAll}>
           {all ? "Show fewer" : `Show ${String(listed.length - RAIL_PREVIEW)} more`}
         </button>
       )}
@@ -429,7 +433,7 @@ function Rail({ unowned, reading, excludeId, today, opened, openedRef, yours, no
                   className="dayboard-rail-item"
                   data-request={request.id}
                   aria-expanded={request.id === opened?.id}
-                  onClick={() => { onOpen(request.id, request.bookingId); }}
+                  onClick={(event) => { onOpen(request.id, request.bookingId, event.currentTarget); }}
                 >
                   <Bell size={14} aria-hidden="true" />
                   <span className="dayboard-rail-words">{summariseRequest(request)}</span>
@@ -491,7 +495,7 @@ function NextActionLine({ action, offer, request = null, arrived, frozen, onOpen
   readonly offer: TakeOffer | null;
   /** For a request with no slot on today's board: whether it is open on the
    *  panel, and the press that opens it or puts it away. */
-  readonly request?: { readonly open: boolean; readonly press: () => void } | null;
+  readonly request?: { readonly open: boolean; readonly press: (line: HTMLElement) => void } | null;
   readonly arrived: boolean;
   readonly frozen: boolean;
   readonly onOpen: (bookingId: string | null) => void;
@@ -525,7 +529,7 @@ function NextActionLine({ action, offer, request = null, arrived, frozen, onOpen
         </span>
         {action.label !== null && <strong className="dayboard-next-label">{action.label}</strong>}
         {request !== null && !wall && !busy
-          ? <button type="button" className="dayboard-next-line" id={wordsId} aria-expanded={request.open} onClick={request.press}>{action.words}</button>
+          ? <button type="button" className="dayboard-next-line" id={wordsId} aria-expanded={request.open} onClick={(event) => { request.press(event.currentTarget); }}>{action.words}</button>
           : opens
             ? <button type="button" className="dayboard-next-line" onClick={() => { onOpen(action.bookingId); }}>{action.words}</button>
             : <span className="dayboard-next-line" id={wordsId}>{action.words}</span>}
@@ -763,7 +767,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // one today, and the request itself otherwise. Null for a slot opened from
   // its own room.
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
-  const closeOpened = useCallback((): void => { setSelectedId(null); setOpenRequestId(null); }, []);
+  // Whether the list of requests shows every one ("Show 3 more").
+  const [allRequests, setAllRequests] = useState(false);
   // The office's open supplier forms, kept above the slot's panel: a panel
   // drawn afresh, when the day is read again once the venue's night hours
   // arrive, opens its form as it was left.
@@ -986,30 +991,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const freshness = boardFreshness(nowMs, readAtCorrectedMs, connection.droppedAtMs, refreshFailedAtMs !== null);
   const frozen = freshness.kind !== "live" || (connection.everConnected && !live.connected);
 
-  // ← Today → (roadmap N4): tomorrow's rooms are a key away, not a picker.
-  // The keys are the board's while focus rests on it or on nothing.
   const boardRef = useRef<HTMLDivElement>(null);
   useKeptSlabFocus(boardRef);
-  const moveDay = useCallback((days: number): void => {
-    wishToStep();
-    const next = stepDay(shownDate, days);
-    setSelectedDate(next === today ? null : next);
-  }, [shownDate, today, wishToStep]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.altKey || event.ctrlKey || event.metaKey || typingInto(event.target)) return;
-      const onBoard = event.target === document.body || (event.target instanceof Node && boardRef.current?.contains(event.target) === true);
-      if (!onBoard) return;
-      if (event.key === "ArrowLeft") moveDay(-1);
-      else if (event.key === "ArrowRight") moveDay(1);
-      else if (event.key === "t") setSelectedDate(null);
-      else if (event.key === "Escape") closeOpened();
-      else return;
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); };
-  }, [moveDay, closeOpened]);
 
   // An opened slot comes into view; a slot that left the day closes itself.
   // Nothing opens on the wall (D11).
@@ -1057,24 +1040,71 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     const opened = detailRef.current ?? requestRef.current;
     if (opened !== null && typeof opened.scrollIntoView === "function") opened.scrollIntoView({ block: "nearest" });
   }, [openedKey, beside]);
+  // A request's line gives the keyboard to what it opened, and has it back.
+  const { follow: followOpened, stop: stopFollowing } = useOpenedPlace(
+    boardRef,
+    { slot: selected?.slot.bookingId ?? null, request: requestShown?.id ?? null, openedBy: openRequestId },
+    {
+      todayShown: browsingToday && board !== null,
+      focusTheDay,
+      saidInANotice: (bookingId) => !slotsHere.has(bookingId) && leavesAFormUnsaved(supplierForms, shownDate, bookingId),
+    },
+  );
+  const closeOpened = useCallback((): void => {
+    stopFollowing();
+    setSelectedId(null);
+    setOpenRequestId(null);
+  }, [stopFollowing]);
+  // A day somebody turns to is where they are now: the keyboard does not wait
+  // there for what they had asked to open.
+  const showDay = useCallback((date: string | null): void => {
+    stopFollowing();
+    setSelectedDate(date);
+  }, [stopFollowing]);
+
+  // ← Today → (roadmap N4): tomorrow's rooms are a key away, not a picker.
+  // The keys are the board's while focus rests on it or on nothing.
+  const moveDay = useCallback((days: number): void => {
+    wishToStep();
+    const next = stepDay(shownDate, days);
+    showDay(next === today ? null : next);
+  }, [shownDate, today, wishToStep, showDay]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.altKey || event.ctrlKey || event.metaKey || typingInto(event.target)) return;
+      const onBoard = event.target === document.body || (event.target instanceof Node && boardRef.current?.contains(event.target) === true);
+      if (!onBoard) return;
+      if (event.key === "ArrowLeft") moveDay(-1);
+      else if (event.key === "ArrowRight") moveDay(1);
+      else if (event.key === "t") showDay(null);
+      else if (event.key === "Escape") closeOpened();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); };
+  }, [moveDay, showDay, closeOpened]);
+
   const openSlot = useCallback((bookingId: string | null): void => {
     if (wall) return;
+    stopFollowing();
     setOpenRequestId(null);
     setSelectedId((current) => (bookingId === null ? current : bookingId === current ? null : bookingId));
-  }, [wall]);
+  }, [wall, stopFollowing]);
   // A request on the panel belongs to today: reach it from whichever day is
   // on screen.
-  const openRequest = useCallback((id: string, bookingId: string | null): void => {
+  const openRequest = useCallback((id: string, bookingId: string | null, line: HTMLElement): void => {
     if (wall) return;
+    followOpened(line);
     setSelectedDate(null);
     setSelectedId(bookingId);
     setOpenRequestId(id);
-  }, [wall]);
+  }, [wall, followOpened]);
   // A press on a request's line opens it; on the one open on the panel, it
   // puts it away.
-  const pressRequest = (id: string, bookingId: string | null): void => {
+  const pressRequest = (id: string, bookingId: string | null, line: HTMLElement): void => {
     if (requestShown?.id === id) closeOpened();
-    else openRequest(id, bookingId);
+    else openRequest(id, bookingId, line);
   };
 
   const zone = useMemo(() => zoneNote(timeZone, deviceZone()), [timeZone]);
@@ -1207,7 +1237,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const nextArrived = nextWaitingSinceMs !== null && nowMs - nextWaitingSinceMs >= 0 && nowMs - nextWaitingSinceMs < REQUEST_PULSE_WINDOW_MS;
   const nextOpens = nextRequest === null || !noSlotToday(nextRequest.bookingId) ? null : {
     open: requestShown?.id === nextRequest.id,
-    press: () => { pressRequest(nextRequest.id, nextRequest.bookingId); },
+    press: (line: HTMLElement) => { pressRequest(nextRequest.id, nextRequest.bookingId, line); },
   };
   const nextLine = nextAction === null ? null : (
     <NextActionLine action={nextAction} offer={offer} request={nextOpens} arrived={nextArrived} frozen={frozen} onOpen={openSlot} wall={wall} />
@@ -1338,6 +1368,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       reading={requestsReading}
       excludeId={nextAction?.requestId ?? null}
       today={browsingToday}
+      all={allRequests}
+      onAll={() => { setAllRequests((open) => !open); }}
       opened={requestShown}
       openedRef={requestRef}
       yours={yours}
@@ -1595,11 +1627,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
                   onFocus={(event) => { if (keyboardFocus(event.target)) wishToStep(); }}
                 >
                   <button type="button" aria-label="Previous day" onClick={() => { moveDay(-1); }}><ArrowLeft size={16} aria-hidden="true" /></button>
-                  <button type="button" aria-pressed={selectedDate === null} onClick={() => { setSelectedDate(null); }}>Today</button>
+                  <button type="button" aria-pressed={selectedDate === null} onClick={() => { showDay(null); }}>Today</button>
                   <button type="button" aria-label="Next day" onClick={() => { moveDay(1); }}><ArrowRight size={16} aria-hidden="true" /></button>
                   <label className="dayboard-day-field">
                     <span className="dayboard-sr">Day</span>
-                    <input type="date" value={shownDate} onChange={(event) => { if (event.target.value !== "") setSelectedDate(event.target.value === today ? null : event.target.value); }} />
+                    <input type="date" value={shownDate} onChange={(event) => { if (event.target.value !== "") showDay(event.target.value === today ? null : event.target.value); }} />
                   </label>
                 </div>
                 {statusLine}
