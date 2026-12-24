@@ -372,6 +372,14 @@ describe("the rows a stored document is written as", () => {
     }
   });
 
+  it("a stack member's row names no group, whatever the server kept for the piece, and names it again off the stack", () => {
+    const carried = { groupId: "top table", other: 1 };
+    const [, above] = projectPlanDocument(stored([piece(1, { groupId: "grp-7", stacked: [member(2, { carried })] })]));
+    expect(above?.metadata).toEqual({ other: 1, stackBaseId: id(1), stackLevel: 1 });
+    const [, taken] = projectPlanDocument(stored([piece(1), piece(2, { carried })]));
+    expect(taken?.metadata).toEqual({ groupId: "top table", other: 1 });
+  });
+
   it("a group that travelled under an opaque id is written as its stored text, and never as the id", () => {
     const opaque = planOpaqueGroupId(PLAN, "top table");
     expect(opaque).toMatch(/^g-[0-9a-f]{32}$/u);
@@ -709,7 +717,7 @@ describe("whether a save moved the layout", () => {
     expect(after((pieces) => first(pieces, { positionZ: 3.001 }))).toBe(true);
     expect(after((pieces) => first(pieces, { positionY: 0.4 }))).toBe(true);
     expect(after((pieces) => first(pieces, { rotationY: 0.6 }))).toBe(true);
-    // What a piece covers of the floor changes with its size, its tilt and its kind too, where it stands or not.
+    // What a piece covers of the floor changes with its size, its tilt and its kind too, though it stays where it is.
     expect(after((pieces) => first(pieces, { scale: 1.5 }))).toBe(true);
     expect(after((pieces) => first(pieces, { rotationX: 0.2 }))).toBe(true);
     expect(after((pieces) => first(pieces, { rotationZ: 0.2 }))).toBe(true);
