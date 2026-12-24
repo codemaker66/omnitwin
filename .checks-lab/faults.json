@@ -1,0 +1,317 @@
+{
+ "a-reason-covers-anything": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "return known.about === standing.about && standing.over <= known.over;",
+  "to": "return true;"
+ },
+ "a-reason-covers-another-shift": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "return known.about === standing.about && standing.over <= known.over;",
+  "to": "return standing.over <= known.over;"
+ },
+ "a-reason-covers-worse": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "return known.about === standing.about && standing.over <= known.over;",
+  "to": "return known.about === standing.about;"
+ },
+ "a-reason-covers-only-the-same-size": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "standing.over <= known.over;",
+  "to": "standing.over === known.over;"
+ },
+ "an-older-reason-is-thrown-away": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (known === undefined || standing === undefined) return true;",
+  "to": "if (known === undefined || standing === undefined) return false;"
+ },
+ "the-earlier-reason-is-lost": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "{ ...finding, kept: null, keptBefore: entry }",
+  "to": "{ ...finding, kept: null }"
+ },
+ "the-rest-says-nothing-of-how-short": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "extent: { about: lastBefore.shift.id, over: needed - gap },",
+  "to": "extent: { about: lastBefore.shift.id, over: 0 },"
+ },
+ "the-rest-names-its-own-shift": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "extent: { about: lastBefore.shift.id, over: needed - gap },",
+  "to": "extent: { about: shift.id, over: needed - gap },"
+ },
+ "an-absence-is-any-absence": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "extent: { about: `${away.reason} ${away.startsAt} ${away.endsAt}`, over: 0 },",
+  "to": "extent: { about: \"away\", over: 0 },"
+ },
+ "a-later-check-counts": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (shift.status === \"draft\" && person.rightToWorkCheckedOn !== null && person.rightToWorkCheckedOn > current.date) {",
+  "to": "if (shift.status === \"draft\" && person.rightToWorkCheckedOn !== null && person.rightToWorkCheckedOn > \"9999-12-31\") {"
+ },
+ "a-check-on-the-day-does-not-count": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "person.rightToWorkCheckedOn !== null && person.rightToWorkCheckedOn > current.date) {",
+  "to": "person.rightToWorkCheckedOn !== null && person.rightToWorkCheckedOn >= current.date) {"
+ },
+ "a-follow-up-check-accuses-a-published-shift": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (shift.status === \"draft\" && person.rightToWorkCheckedOn !== null && person",
+  "to": "if (person.rightToWorkCheckedOn !== null && person"
+ },
+ "a-later-check-puts-them-on-a-published-shift": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (shiftDate === null || person.rightToWorkCheckedOn <= shiftDate) return null;",
+  "to": "return null;"
+ },
+ "a-record-put-right-is-refused": {
+  "file": "packages/types/src/staff-rota-checks.ts",
+  "from": "if (shiftDate === null || person.rightToWorkCheckedOn <= shiftDate) return null;",
+  "to": "if (shiftDate !== null && person.rightToWorkCheckedOn <= shiftDate) return null;"
+ },
+ "a-grown-warning-is-kept-unread": {
+  "file": "packages/api/src/services/rota.ts",
+  "from": "  if (!rotaExtentCovers(extent, standing.extent)) return { kind: \"changed\", shift: view };\n",
+  "to": ""
+ },
+ "the-size-is-not-stored": {
+  "file": "packages/api/src/services/rota.ts",
+  "from": "code, ...(standing.extent === undefined ? {} : { extent: standing.extent }),",
+  "to": "code,"
+ },
+ "the-page-is-not-asked-what-it-read": {
+  "file": "packages/api/src/routes/rota.ts",
+  "from": "extent: body.data.extent, actor",
+  "to": "extent: undefined, actor"
+ },
+ "a-newcomer-with-a-later-check-is-let-on": {
+  "file": "packages/api/src/services/rota.ts",
+  "from": "if (newcomerId !== null) return rotaRightToWorkRefusal(person, nextDay);",
+  "to": "if (newcomerId !== null) return rotaRightToWorkRefusal(person, null);"
+ },
+ "a-shift-is-moved-to-before-the-check": {
+  "file": "packages/api/src/services/rota.ts",
+  "from": "const checkedId = newcomerId ?? movedBefore;",
+  "to": "const checkedId = newcomerId;"
+ },
+ "a-follow-up-check-holds-a-shift-still": {
+  "file": "packages/api/src/services/rota.ts",
+  "from": "return checked === null || checked > day(before.startsAt) ? null : rotaRightToWorkRefusal(person, nextDay);",
+  "to": "return checked === null ? null : rotaRightToWorkRefusal(person, nextDay);"
+ },
+ "every-move-is-asked-about": {
+  "file": "packages/api/src/services/rota.ts",
+  "from": "nextDay !== null && nextDay < day(before.startsAt)",
+  "to": "nextDay !== null"
+ },
+ "the-size-read-is-not-sent": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "reasonFor(code).trim(), issue.extent);",
+  "to": "reasonFor(code).trim());"
+ },
+ "a-grown-warning-is-a-changed-shift": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "error.code === \"WARNING_CHANGED\"",
+  "to": "error.code === \"NEVER\""
+ },
+ "the-earlier-reason-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "{issue.kept === null && issue.keptBefore !== undefined && (",
+  "to": "{issue.kept !== null && issue.keptBefore !== undefined && ("
+ },
+ "a-later-check-reads-as-none": {
+  "file": "packages/web/src/components/dashboard/rota/rota-format.ts",
+  "from": "issue.code === \"right_to_work_missing\" && issue.extent !== undefined",
+  "to": "issue.code === \"young_small_hours\" && issue.extent !== undefined"
+ },
+ "an-unread-queue-is-empty": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "const counts = queue.status !== \"ready\" && entries.length === 0 ? null : countStages(entries);",
+  "to": "const counts = queue.status === \"loading\" && entries.length === 0 ? null : countStages(entries);"
+ },
+ "a-failed-quiet-read-is-silent": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "        if (reload.quiet) {\n          setQueue((previous) => previous.status === \"ready\" ? { ...previous, behind: true } : previous);\n",
+  "to": "        if (reload.quiet) {\n"
+ },
+ "an-unanswered-quiet-read-is-silent": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "else if (unanswered) setQueue(",
+  "to": "else if (unanswered && reload.count < 0) setQueue("
+ },
+ "a-moments-wait-is-said": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "const QUIET_READ_PATIENCE_MS = 20_000;",
+  "to": "const QUIET_READ_PATIENCE_MS = 1_000;"
+ },
+ "asking-again-hides-the-wait": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "if (!reload.quiet || askedAtRef.current === null) askedAtRef.current = Date.now();",
+  "to": "askedAtRef.current = Date.now() + 100_000;"
+ },
+ "an-old-empty-queue-is-all-done": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "{unread && entries.length === 0 ? \"No layout was waiting",
+  "to": "{unread && entries.length < 0 ? \"No layout was waiting"
+ },
+ "the-overview-says-all-caught-up": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewOverview.tsx",
+  "from": "{unread ? \"All caught up when last read\" : \"All caught up\"}",
+  "to": "{unread ? \"All caught up\" : \"All caught up\"}"
+ },
+ "the-overview-asks-for-a-choice": {
+  "file": "packages/web/src/components/dashboard/reviews/ReviewOverview.tsx",
+  "from": "if (counts === null && unread) {",
+  "to": "if (counts === null && !unread) {"
+ },
+ "a-lost-answer-is-nothing-recorded": {
+  "file": "packages/web/src/components/dashboard/TeamView.tsx",
+  "from": "  if (words !== null) return { message: words, uncertain: false };\n",
+  "to": "  if (words !== null) return { message: words, uncertain: false };\n  if (!(error instanceof ApiError)) return { message: \"The invitation could not be sent. Nothing was recorded.\", uncertain: false };\n"
+ },
+ "the-next-address-is-cleared": {
+  "file": "packages/web/src/components/dashboard/TeamView.tsx",
+  "from": "setEmail((current) => current === email ? \"\" : current);",
+  "to": "setEmail(\"\");"
+ },
+ "the-sent-address-stays": {
+  "file": "packages/web/src/components/dashboard/TeamView.tsx",
+  "from": "setEmail((current) => current === email ? \"\" : current);",
+  "to": ""
+ },
+ "the-next-role-is-cleared": {
+  "file": "packages/web/src/components/dashboard/TeamView.tsx",
+  "from": "if (roleChoices.current === choicesAtSend) setRole(null);",
+  "to": "setRole(null);"
+ },
+ "the-sent-role-is-carried-over": {
+  "file": "packages/web/src/components/dashboard/TeamView.tsx",
+  "from": "if (roleChoices.current === choicesAtSend) setRole(null);",
+  "to": ""
+ },
+ "the-issues-are-read-once": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "const timer = window.setInterval(read, OPS_READ_INTERVAL_MS);",
+  "to": "const timer = window.setInterval(() => undefined, OPS_READ_INTERVAL_MS);"
+ },
+ "a-failed-read-is-silent": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "        if (mine !== latest) return;\n        unanswered = false;\n        update({ opsBehind: true });",
+  "to": "        if (mine !== latest) return;\n        unanswered = false;"
+ },
+ "an-unanswered-read-is-silent": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "      if (unanswered) update({ opsBehind: true });\n",
+  "to": ""
+ },
+ "a-late-answer-undoes-a-newer-one": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "        verifyBoard(next, requestedEventId, venueId);\n        if (mine !== latest) return;\n",
+  "to": "        verifyBoard(next, requestedEventId, venueId);\n"
+ },
+ "a-sheet-out-of-sight-keeps-asking": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "      if (document.visibilityState === \"hidden\") return;\n",
+  "to": ""
+ },
+ "the-signal-returns-unheard": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "    window.addEventListener(\"online\", read);\n",
+  "to": ""
+ },
+ "coming-back-asks-nothing": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "    document.addEventListener(\"visibilitychange\", onShown);\n",
+  "to": ""
+ },
+ "another-events-answer-is-shown": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "        verifyBoard(next, requestedEventId, venueId);\n        if (mine",
+  "to": "        if (mine"
+ },
+ "a-good-read-does-not-clear-it": {
+  "file": "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+  "from": "opsReadAt: Date.now(), opsBehind: false });",
+  "to": "opsReadAt: Date.now() });"
+ },
+ "none-open-is-said-of-an-old-read": {
+  "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+  "from": "{behind === null ? \"No open issues.\" : \"No open issues when last read.\"}",
+  "to": "{behind === null ? \"No open issues.\" : \"No open issues.\"}"
+ },
+ "the-list-does-not-say-from-when": {
+  "file": "packages/web/src/components/hallkeeper/KeepInView.tsx",
+  "from": "    <span className=\"hkf-keep-note\">{open[0]?.title}</span>\n    {behind}\n",
+  "to": "    <span className=\"hkf-keep-note\">{open[0]?.title}</span>\n"
+ },
+ "live-is-said-of-a-dead-read": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "{isLiveEdge ? behind ? ",
+  "to": "{isLiveEdge ? behind && readAt === \"\" ? "
+ },
+ "a-dead-read-turns-nothing-off": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "data-live={isLiveEdge && !behind}",
+  "to": "data-live={isLiveEdge}"
+ },
+ "a-failed-poll-is-silent": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "      if (silent) setBehind(true);\n      else setLoadState(\"error\");",
+  "to": "      if (!silent) setLoadState(\"error\");"
+ },
+ "a-good-poll-does-not-clear-it": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "      setBehind(false);\n    } catch",
+  "to": "    } catch"
+ },
+ "a-poll-without-an-answer-is-waited-for": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "const POLL_PATIENCE_MS = 15_000;",
+  "to": "const POLL_PATIENCE_MS = 15_000_000;"
+ },
+ "an-unanswered-poll-is-silent": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "        asked.controller.abort();\n        setBehind(true);",
+  "to": "        asked.controller.abort();"
+ },
+ "an-unanswered-poll-is-left-open": {
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "from": "        asked.controller.abort();\n        setBehind(true);",
+  "to": "        setBehind(true);"
+ },
+ "the-paper-is-asked-about-once": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "    document.addEventListener(\"visibilitychange\", onShown);\n",
+  "to": ""
+ },
+ "a-glance-away-asks-again": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "const ANSWER_STANDS_MS = 30_000;",
+  "to": "const ANSWER_STANDS_MS = 0;"
+ },
+ "a-page-in-view-never-asks": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "const timer = window.setInterval(whileInView, ASK_AGAIN_MS);",
+  "to": "const timer = window.setInterval(() => undefined, ASK_AGAIN_MS);"
+ },
+ "a-page-in-view-asks-out-loud": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "else setAsk((last) => ({ count: last.count + 1, quiet: true }));",
+  "to": "else retry();"
+ },
+ "an-unanswered-ask-leaves-current-standing": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "if (quietAskOut.current) retry();",
+  "to": "if (quietAskOut.current) return;"
+ },
+ "a-pocket-keeps-asking": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "      if (document.visibilityState !== \"visible\") return;\n      // The last",
+  "to": "      // The last"
+ },
+ "the-answer-has-no-time": {
+  "file": "packages/web/src/pages/SheetCheckPage.tsx",
+  "from": "{checkedAt === null ? \"\" : `Checked at ${CLOCK.format(checkedAt)}. `}",
+  "to": ""
+ }
+}

@@ -1,0 +1,3 @@
+src/components/dashboard/rota/__tests__/ShiftEditor.test.tsx
+src/components/dashboard/rota/__tests__/rota-format.test.ts
+src/components/dashboard/rota/__tests__/RotaView.test.tsx

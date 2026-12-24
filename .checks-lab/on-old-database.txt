@@ -1,0 +1,5 @@
+the staff rota on isolated PostgreSQL > warnings and the legal blocks > opens a kept warning again when another shift leaves less rest, and says the reason it was kept for
+the staff rota on isolated PostgreSQL > warnings and the legal blocks > keeps nothing when the warning has grown since it was read, and answers with how it stands
+the staff rota on isolated PostgreSQL > warnings and the legal blocks > will not publish a draft from before the day the right-to-work check was made
+the staff rota on isolated PostgreSQL > warnings and the legal blocks > will not give a published shift to someone whose check comes after it, nor move theirs to before it
+the staff rota on isolated PostgreSQL > warnings and the legal blocks > lets a published shift move earlier when a follow-up check, not the first one, is what came after it

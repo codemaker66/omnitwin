@@ -1,0 +1,22 @@
+ShiftEditor > keeps the warning as it was read, and when it has grown since says so and keeps the reason typed
+ShiftEditor > says a warning has changed since it was kept, by whom and why, and offers to keep it as it is now
+publishPlan > says a check made after the shift apart from one never recorded
+the queue > never says all is done of a queue it has not read
+the queue > says from when the queue is once a quiet read of it fails, and drops that at the next answer
+the queue > keeps the rows it read, and says so, when a quiet read has had no answer
+TeamView: inviting someone > keeps the next colleague's address and role when the one before has been sent
+TeamView: inviting someone > carries no role over when only the next address has been typed
+TeamView: inviting someone > does not say nothing was recorded when the answer broke off
+Keep in view: the event's issues > says from when the issues are once they can no longer be read, and never that none are open now
+useHallkeeperContext > while the sheet stays open > reads the event's issues again each minute, and the rest of the context once
+useHallkeeperContext > while the sheet stays open > keeps what it last read when a later read fails, says so, and is right again at the next answer
+useHallkeeperContext > while the sheet stays open > says so when a later read is never answered, and does not let its late answer undo a newer one
+useHallkeeperContext > while the sheet stays open > asks nothing while the page is out of sight, and at once when it is looked at again or the signal returns
+useHallkeeperContext > while the sheet stays open > never shows another event's answer
+EventMissionControl > while its reads stop coming back > stops saying Live now when a read fails, says from when the page is, and says it again once a read comes back
+EventMissionControl > while its reads stop coming back > gives up a read that is never answered, says so and asks again
+SheetCheckPage left open > asks again when the phone comes out of a pocket, and says when it asked
+SheetCheckPage left open > does not ask again for a glance away
+SheetCheckPage left open > asks now and then while it stays in view, without a word until the answer changes
+SheetCheckPage left open > stops saying the copy is current when it can no longer ask
+SheetCheckPage left open > stops saying the copy is current when a later ask is never answered

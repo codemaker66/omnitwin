@@ -162,6 +162,18 @@ describe("publishPlan", () => {
     expect(plan.heldBack).toBeNull();
   });
 
+  it("says a check made after the shift apart from one never recorded", () => {
+    const later: RotaIssue = {
+      ...NO_CHECK, short: "Right-to-work check is later", extent: { about: "2026-10-12", over: 0 },
+      message: "Callum Reid's right-to-work check is recorded for 12 October 2026, after this shift. It cannot be published until a check from before the shift is recorded.",
+    };
+    const held = (shifts: readonly RotaShift[]): string | null => publishPlan({ ...WEEK, people: PEOPLE, shifts: [shift({ staffMemberId: MORAG }), ...shifts] }).heldBack;
+    expect(held([shift({ staffMemberId: CALLUM, issues: [later] })]))
+      .toBe("Callum Reid has no right-to-work check from before the shift, so 1 shift stays in draft until one is recorded.");
+    expect(held([shift({ staffMemberId: CALLUM, issues: [later] }), shift({ staffMemberId: JAMIE, issues: [NO_CHECK] })]))
+      .toBe("Callum Reid and Jamie Kerr have no right-to-work check from before their shifts, so 2 shifts stay in draft until one is recorded.");
+  });
+
   it("gives each kind of legal block its own reason", () => {
     const young = publishPlan({ ...WEEK, people: PEOPLE, shifts: [shift({ staffMemberId: MORAG }), shift({ staffMemberId: PRIYA, issues: [SMALL_HOURS] })] });
     expect(young.heldBack).toBe("1 shift stays in draft: nobody under 18 may work between midnight and 04:00.");

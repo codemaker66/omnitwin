@@ -1,0 +1,5 @@
+src/__tests__/rota-access.test.ts
+src/__tests__/rota-schema.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/sheet-paper-check.test.ts
+src/__tests__/venue-team.test.ts
