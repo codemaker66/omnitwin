@@ -304,6 +304,51 @@ describe("scrubErrorMessage", () => {
     ];
     for (const message of namesOnly) expect(scrubErrorMessage(message)).toBe(message);
   });
+
+  it("takes the email address and the telephone number an error's own words quote out of them", () => {
+    // One of the endings reserved for tests, as a mail server writes a name in another script.
+    const testEnding = "xn--zckzah";
+    const quoting: readonly (readonly [string, string])[] = [
+      ["The address jane.guest+wedding@example.test bounced", "The address [email address] bounced"],
+      ["550 <jane@mail.example.test>: no such user", "550 <[email address]>: no such user"],
+      ["refused: jane@example.test.", "refused: [email address]."],
+      ["returned to bounce+jane=example.test@mail.test", "returned to [email address]"],
+      [`Sent to jörg@exämple.test, then ada@example.${testEnding}`, "Sent to [email address], then [email address]"],
+      ["GET https://mail.example.test/send?to=jane%40example.test failed", "GET https://mail.example.test/send?[email address] failed"],
+      ["No answer from 0141 552 2418", "No answer from [phone number]"],
+      ["(0141) 552-2418 is not a mobile number", "[phone number] is not a mobile number"],
+      ["The number +44 (0)7700 900123: refused", "The number [phone number]: refused"],
+      ["to +447700900123.", "to [phone number]."],
+      ["phone=07700900123&retry=1", "phone=[phone number]&retry=1"],
+    ];
+    for (const [message, scrubbed] of quoting) expect(scrubErrorMessage(message), message).toBe(scrubbed);
+  });
+
+  it("leaves what only looks like one: a package's version, a record's id, a date, a time, a count, an amount", () => {
+    const harmless = [
+      "    at run (file:///app/node_modules/.pnpm/fastify@5.12.0/node_modules/fastify/lib/hooks.js:12:34)",
+      "    at async f (/app/node_modules/.pnpm/drizzle-orm@0.45.2_pg@8.16.0/node_modules/drizzle-orm/pg-core/session.js:101:9)",
+      "    at x (node_modules/.pnpm/@fastify+rate-limit@10.3.0/node_modules/@fastify/rate-limit/index.js:01:02)",
+      "Booking 00000000-0000-4000-8000-000000000001 was not found",
+      "Booking 01234567-0123-4123-8123-012345678901 was not found",
+      "digest 0123456789abcdef0123456789abcdef",
+      "due 2026-12-24T09:05:04.123456+00:00, read at 09:05:04.0123456789",
+      "moved from 01-02-2026 to 03-02-2026",
+      "canceling statement due to statement timeout (57014) after 0.0123456789 s",
+      "Job 1798102047000 was tried 12 times and waited 5522418 ms",
+      "SQLSTATE 42P01, 08006 and 00000",
+      "10.0.0.1:55476 and 010.020.030.040",
+      "a@b, @venue and x @ y",
+    ];
+    for (const message of harmless) expect(scrubErrorMessage(message), message).toBe(message);
+  });
+
+  it("reads a very long text without a space in it quickly", () => {
+    const startedAt = performance.now();
+    expect(scrubErrorMessage("a".repeat(400_000))).toHaveLength(400_000);
+    expect(scrubErrorMessage("0 ".repeat(200_000))).not.toBe("");
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+  });
 });
 
 describe("errorLogSerializer", () => {
@@ -407,6 +452,23 @@ describe("errorLogSerializer", () => {
     // Still diagnosable: the constraint and code survive.
     expect(redacted).toContain(CONSTRAINT);
     expect(redacted).toContain("23505");
+  });
+});
+
+describe("an error whose own words quote a guest", () => {
+  const refused = (): Error => new Error(`The provider refused ${EMAIL} (${PHONE})`, { cause: new Error(`no mailbox for ${EMAIL}`) });
+
+  it("names nobody in the log: neither in its message, nor its stack, nor its cause", () => {
+    const text = JSON.stringify(errorLogSerializer(refused()));
+    expect(text).toContain("The provider refused [email address] ([phone number])");
+    expect(text).toContain("no mailbox for [email address]");
+    expect(text).not.toContain(EMAIL);
+    expect(text).not.toContain(PHONE);
+  });
+
+  it("names nobody in an error report", () => {
+    const event = scrubErrorEvent({ type: undefined, exception: { values: [{ type: "Error", value: refused().message }] } });
+    expect(event.exception?.values?.[0]?.value).toBe("The provider refused [email address] ([phone number])");
   });
 });
 

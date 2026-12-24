@@ -3,6 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { authenticate, authorizePlatformAdmin } from "../middleware/auth.js";
+import { longPass } from "../middleware/long-request.js";
+import { describeFailure } from "../observability/failure-name.js";
+import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { cleanupPreviewConfigurations, cleanupOrphanedFiles, type UploadObjectStore } from "../services/cleanup.js";
 import {
   DEFAULT_SNAPSHOT_RETENTION,
@@ -106,59 +109,95 @@ export async function adminRoutes(
 
   // POST /admin/cleanup — trigger manual cleanup of stale preview configs,
   // orphaned uploads, guests' allergy notes past their retention, remembered
-  // allergy notes unused for the period the client agreed to, and suppliers'
-  // contacts and notes a year after their booking ends.
+  // allergy notes unused for the period the client agreed to, people and lone
+  // enquiries past 24 months, and suppliers' contacts and notes a year after
+  // their booking ends.
+  //
+  // Every pass runs even when one before it could not, as in the nightly job
+  // (scripts/run-cleanup.ts): each keeps a promise of its own. The answer is
+  // then 500 CLEANUP_INCOMPLETE, naming the passes that could not run by their
+  // failure's class and SQLSTATE only, with what the others did under the
+  // names a whole run gives them and null where nobody knows.
   server.post("/cleanup", {
     preHandler: [authenticate, authorizePlatformAdmin()],
-  }, async () => {
-    const deletedConfigs = await cleanupPreviewConfigurations(db);
-    const orphanedFiles = await cleanupOrphanedFiles(db, uploadObjects);
-    const deletedFiles = orphanedFiles.deleted;
-    const dietaryNotes = await removeLapsedDietaryNotes(db);
-    const rememberedNotes = await removeUnusedRememberedNotes(db);
-    const people = await eraseLapsedPeople(db);
-    const supplierContacts = await clearLapsedSupplierContacts(db);
-    return {
-      data: {
-        deletedConfigs,
-        deletedFiles,
-        keptOrphanedFiles: orphanedFiles.kept,
-        dietaryNotes,
-        rememberedNotes,
-        people,
-        supplierContacts,
-        message: `Cleaned up ${String(deletedConfigs)} stale preview configuration(s) and ${String(deletedFiles)} orphaned file(s); `
-          + `removed the allergy note from ${String(dietaryNotes.layouts)} layout(s) and ${String(dietaryNotes.sheets)} event sheet(s)`
-          + ` past their retention, and from ${String(dietaryNotes.actionLog)} logged change(s)`
-          + allergyFailureSentences(dietaryNotes).map((kept) => `; ${kept}`).join("")
-          + `; removed the notes on single pieces from ${String(dietaryNotes.pieceNotes.layouts)} layout(s)`
-          + sentence(pieceNoteFailureSentence(dietaryNotes.pieceNotes))
-          + `; removed ${String(rememberedNotes.removed)} remembered note(s) unused for the agreed period`
-          + (people.off
-            ? `; the 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])})`
-            : `; erased ${String(people.people)} person(s) and ${String(people.enquiries)} enquiry(ies) 24 months after the last contact`
-              + `, leaving ${String(people.deferred.people + people.deferred.enquiries)} for another run`
-              + sentence(peopleFailureSentence(people)))
-          + `; cleared the contact and note from ${String(supplierContacts.arrivals)} supplier arrival(s) past their retention`,
-      },
+  }, (request, reply) => longPass(request, async () => {
+    const did: string[] = [];
+    const failures: { readonly pass: string; readonly why: string }[] = [];
+    async function pass<T>(name: string, run: () => Promise<T>, say: (result: T) => string): Promise<T | null> {
+      try {
+        const result = await run();
+        did.push(say(result));
+        return result;
+      } catch (error) {
+        failures.push({ pass: name, why: describeFailure(error) });
+        reportFailureAfterWrite(request.log, error, {
+          event: "cleanup.pass_failed",
+          message: "A clean-up pass could not run; the passes after it still run",
+          fields: { pass: name },
+          tags: { "cleanup.pass": name },
+        });
+        return null;
+      }
+    }
+
+    const deletedConfigs = await pass("stale preview configurations", () => cleanupPreviewConfigurations(db),
+      (count) => `deleted ${String(count)} stale preview configuration(s)`);
+    const orphanedFiles = await pass("orphaned files", () => cleanupOrphanedFiles(db, uploadObjects),
+      (files) => `deleted ${String(files.deleted)} orphaned file(s)`);
+    const dietaryNotes = await pass("allergy notes", () => removeLapsedDietaryNotes(db),
+      (notes) => `removed the allergy note from ${String(notes.layouts)} layout(s) and ${String(notes.sheets)} event sheet(s)`
+        + ` past their retention, and from ${String(notes.actionLog)} logged change(s)`
+        + allergyFailureSentences(notes).map((kept) => `; ${kept}`).join("")
+        + `; removed the notes on single pieces from ${String(notes.pieceNotes.layouts)} layout(s)`
+        + sentence(pieceNoteFailureSentence(notes.pieceNotes)));
+    const rememberedNotes = await pass("remembered allergy notes", () => removeUnusedRememberedNotes(db),
+      (notes) => `removed ${String(notes.removed)} remembered note(s) unused for the agreed period`);
+    const people = await pass("24-month people", () => eraseLapsedPeople(db),
+      (lapsed) => (lapsed.off
+        ? `the 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])})`
+        : `erased ${String(lapsed.people)} person(s) and ${String(lapsed.enquiries)} enquiry(ies) 24 months after the last contact`
+          + `, leaving ${String(lapsed.deferred.people + lapsed.deferred.enquiries)} for another run`
+          + sentence(peopleFailureSentence(lapsed))));
+    const supplierContacts = await pass("supplier contacts", () => clearLapsedSupplierContacts(db),
+      (contacts) => `cleared the contact and note from ${String(contacts.arrivals)} supplier arrival(s) past their retention`);
+
+    const counts = {
+      deletedConfigs,
+      deletedFiles: orphanedFiles?.deleted ?? null,
+      keptOrphanedFiles: orphanedFiles?.kept ?? null,
+      dietaryNotes,
+      rememberedNotes,
+      people,
+      supplierContacts,
     };
-  });
+    if (failures.length === 0) return { data: { ...counts, message: `Clean-up done: ${did.join("; ")}` } };
+    const passes = String(did.length + failures.length);
+    const named = failures.map((failure) => `${failure.pass}: ${failure.why}`).join("; ");
+    return reply.status(500).send({
+      error: (did.length === 0
+        ? `None of the ${passes} clean-up passes could run: ${named}.`
+        : `${String(failures.length)} of the ${passes} clean-up passes could not run: ${named}. The others ran: ${did.join("; ")}.`)
+        + " Run it again once the cause is cleared.",
+      code: "CLEANUP_INCOMPLETE",
+      details: { ...counts, failedPasses: failures.map((failure) => failure.pass) },
+    });
+  }));
 
   // POST /admin/retention/supplier-contacts — what the supplier contact pass
   // would clear now, changing nothing. The rehearsal before a real pass.
   server.post("/retention/supplier-contacts", {
     preHandler: [authenticate, authorizePlatformAdmin()],
-  }, async () => ({ data: await clearLapsedSupplierContacts(db, { dryRun: true }) }));
+  }, (request) => longPass(request, async () => ({ data: await clearLapsedSupplierContacts(db, { dryRun: true }) })));
 
   // POST /admin/retention/dietary-notes — what the retention pass would
   // remove now, changing nothing. The rehearsal before a real pass.
   server.post("/retention/dietary-notes", {
     preHandler: [authenticate, authorizePlatformAdmin()],
-  }, async () => {
+  }, (request) => longPass(request, async () => {
     const layoutNotes = await removeLapsedDietaryNotes(db, { dryRun: true });
     const rememberedNotes = await removeUnusedRememberedNotes(db, { dryRun: true });
     return { data: { ...layoutNotes, rememberedNotes } };
-  });
+  }));
 
   // POST /admin/retention/people — what the 24-month pass would do now,
   // changing nothing: every step runs inside one transaction that is rolled
@@ -167,7 +206,7 @@ export async function adminRoutes(
   // hand, docs/operations/erasure-requests.md); the nightly log carries counts.
   server.post("/retention/people", {
     preHandler: [authenticate, authorizePlatformAdmin()],
-  }, async () => ({
+  }, (request) => longPass(request, async () => ({
     data: {
       ...await eraseLapsedPeople(db, { dryRun: true }),
       // POST /admin/cleanup's own setting, from the API's environment: the
@@ -175,7 +214,7 @@ export async function adminRoutes(
       // job reads the repository variable instead, and its log says its own.
       firstDay: peopleRetentionSwitch(process.env[PEOPLE_RETENTION_START_VARIABLE], new Date()),
     },
-  }));
+  })));
 
   // -------------------------------------------------------------------------
   // POST /admin/prune-snapshots — retention for `configuration_sheet_snapshots`
@@ -210,9 +249,10 @@ export async function adminRoutes(
       });
     }
     const keep = body.data.keep ?? DEFAULT_SNAPSHOT_RETENTION;
-    const result = body.data.configId !== undefined
-      ? await pruneSnapshotsForConfig(db, body.data.configId, keep)
-      : await pruneArchivedConfigSnapshots(db, keep);
+    const { configId } = body.data;
+    const result = await longPass(request, () => (configId !== undefined
+      ? pruneSnapshotsForConfig(db, configId, keep)
+      : pruneArchivedConfigSnapshots(db, keep)));
     return {
       data: {
         scope: body.data.configId !== undefined ? "single-config" : "all-archived",
@@ -285,7 +325,7 @@ export async function adminRoutes(
         code: "EMAIL_NOT_CONFIGURED",
       });
     }
-    const summary = await runHoldReminderPass({ db, dryRun, logger: request.log });
+    const summary = await longPass(request, () => runHoldReminderPass({ db, dryRun, logger: request.log }));
     return { data: { ...summary, emailDelivery } };
   });
 
@@ -324,13 +364,13 @@ export async function adminRoutes(
     preHandler: [authenticateOrPageCheckCron, platformAdminOrPageCheckCron],
   }, async (request) => {
     const scheduled = pageCheckCron.has(request);
-    const run = await runPageChecks(db, {
+    const run = await longPass(request, () => runPageChecks(db, {
       venueId: null,
       now: new Date(),
       fetcher: pageFetcher,
       runBy: scheduled ? "schedule" : "person",
       triggeredBy: scheduled ? null : request.user.id,
-    });
+    }));
     const outcomes: Record<string, number> = {};
     for (const result of run.results) outcomes[result.outcome] = (outcomes[result.outcome] ?? 0) + 1;
     return { data: { checkedAt: run.checkedAt, pages: run.results.length, outcomes } };

@@ -1,0 +1,17 @@
+src/__tests__/admin-dietary-retention.test.ts
+src/__tests__/env-reads.test.ts
+src/__tests__/env.test.ts
+src/__tests__/event-brief-drafts-route.test.ts
+src/__tests__/health.test.ts
+src/__tests__/long-request.test.ts
+src/__tests__/migration-readiness.test.ts
+src/__tests__/observability-redact.test.ts
+src/__tests__/public-mcp-budget.test.ts
+src/__tests__/public-mcp.test.ts
+src/__tests__/role-vocabulary-routes.test.ts
+src/__tests__/run-cleanup.test.ts
+src/__tests__/unreachable-reason.test.ts
+src/__tests__/run-plan-nightly.test.ts
+src/__tests__/integration-layer.test.ts
+src/__tests__/admin-jobs-refusals.test.ts
+src/__tests__/connection-wait-route.test.ts

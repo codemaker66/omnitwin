@@ -113,13 +113,15 @@ validates `env.ts` on startup, exits with a clear error).
 | `NODE_ENV`              | Set to `production`                                        |
 | `DATABASE_URL`          | Neon console → branch `production` → Pooled connection     |
 | `JWT_SECRET`            | `openssl rand -hex 32`                                     |
-| `CLERK_PUBLISHABLE_KEY` | Clerk dashboard → API Keys (`pk_live_...`)                 |
 | `CLERK_SECRET_KEY`      | Clerk dashboard → API Keys (`sk_live_...`)                 |
 | `CLERK_WEBHOOK_SECRET`  | Clerk dashboard → Webhooks → endpoint → Signing Secret (`whsec_...`) |
 | `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://omnitwin-web.vercel.app` |
 | `FRONTEND_URL`          | Production value: `https://omnitwin-web.vercel.app`        |
 | `RESEND_API_KEY`        | Resend dashboard → API Keys                                |
 | `EMAIL_FROM`            | Verified sender address (use `onboarding@resend.dev` for testing, a verified domain for production) |
+| `EMAIL_REPLY_TO`        | Optional. The inbox somebody reads, where a reply to one of these emails goes. Unset: the `EMAIL_FROM` address |
+| `ENQUIRY_FALLBACK_EMAIL` | Optional. Who is emailed about an enquiry at a venue where nobody is (no sales, manager or hallkeeper account); it learns which venue and nothing of the guest. Unset: nobody, and the team has its notice in the app |
+| `TWIN_PUBLIC_VENUE_SLUGS` | Optional. The venues whose public forms take an enquiry, by slug, comma-separated. Unset: Trades Hall Glasgow alone |
 | `R2_*`                  | Cloudflare R2 dashboard → bucket `omnitwin-uploads`        |
 
 ### Setting a var
@@ -223,7 +225,7 @@ that note describes April, not now. This section was corrected on 11 November
    - **Missing env var** — crashed with `Environment validation failed: XYZ`. Fix: Blake sets it on Railway's site.
    - **Missing table/column** — `relation "..." does not exist` or `column "..." does not exist`. The deploy applies migrations (see above): read the Railway deployment log for the pre-deploy line and why it failed. Do not apply the SQL by hand.
    - **DB connection** — `ECONNREFUSED`, `password authentication failed`. Fix: check Neon dashboard → project suspended? Password rotated? `DATABASE_URL` still valid?
-   - **Clerk auth** — `Invalid publishable key`. Fix: confirm `CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` match the active Clerk instance.
+   - **Clerk auth** — `Invalid publishable key`. Fix: confirm that the API's `CLERK_SECRET_KEY` and the web app's `VITE_CLERK_PUBLISHABLE_KEY` belong to the same, active Clerk instance.
 
 ---
 

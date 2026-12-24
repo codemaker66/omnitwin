@@ -24,8 +24,8 @@
 
 import { createDb, type Database } from "../db/client.js";
 import { startedWithThisFile } from "../lib/operator-script.js";
+import { describeFailure } from "../observability/failure-name.js";
 import { pruneOldSaveRecords, verifyPlanProjections } from "../services/plan-verify.js";
-import { describeFailure } from "./run-cleanup.js";
 
 /** How long the record of an accepted save is kept (docs/engineering/studio-bridge.md 8.1). */
 const SAVE_RECORDS_KEPT_DAYS = 30;

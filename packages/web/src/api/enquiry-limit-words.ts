@@ -15,9 +15,9 @@ import { ApiError } from "./client.js";
 //
 // A refusal is an answer in the 400s: the API gives those before it stores
 // anything, so the enquiry was not sent. Any other end (no answer, a server
-// error, an answer that cannot be read) may come after it was stored, and the
-// route cannot tell a second enquiry from the first: "not sent" is never said
-// of it, and the person is told before they send again.
+// error, an answer that cannot be read) may come after it was stored: "not
+// sent" is never said of it. The person is told that it may have arrived, and
+// that sent again unchanged it goes once (./enquiry-send-key.ts, T-1050).
 // ---------------------------------------------------------------------------
 
 /** The longest wait the route's limits give, in seconds: the hour they are counted over. */

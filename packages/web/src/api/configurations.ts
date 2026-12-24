@@ -2,6 +2,8 @@ import { z } from "zod";
 import { ConfigurationReviewStatusSchema, type EventInstructions, type GangwayReview, type GuestEnquiry, type PlannerEventKindSchema } from "@omnitwin/types";
 import { api } from "./client.js";
 import { trackedClaimSecret } from "../lib/tracked-claim-secret.js";
+import { enquiryWasRefused } from "./enquiry-limit-words.js";
+import { enquirySend } from "./enquiry-send-key.js";
 
 // ---------------------------------------------------------------------------
 // Response schemas — Zod validation at the API boundary
@@ -370,8 +372,21 @@ export async function patchConfigMetadata(
  * then counts the plan as its own sender, apart from everyone else on the same
  * network (an open evening on the venue's Wi-Fi). Any other enquiry sends none
  * and is counted by the email address it gives (T-963).
+ *
+ * The same words sent again after no answer came carry the key they had, and
+ * the API answers with the enquiry it already keeps, so the venue never gets
+ * one enquiry twice (./enquiry-send-key.ts, T-1050).
  */
 export async function submitGuestEnquiry(input: GuestEnquiryInput): Promise<GuestEnquiryResponse> {
   const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);
-  return api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema, maker);
+  const send = enquirySend(input);
+  try {
+    const answer = await api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema, { ...maker, idempotencyKey: send.key });
+    send.arrived();
+    return answer;
+  } catch (error) {
+    if (enquiryWasRefused(error)) send.refused();
+    else send.unanswered();
+    throw error;
+  }
 }

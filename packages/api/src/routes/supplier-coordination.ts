@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import {
   CreateSupplierAcknowledgementInputSchema,
@@ -72,6 +72,14 @@ import {
  * section shows who has opened and read each pass.
  */
 export const SUPPLIER_RESPONSE_AUDIENCE: readonly EventPlanAudienceRole[] = STAFF_AUDIENCE_ROLES;
+
+/**
+ * How long a supplier's reply stands for the same one sent again. An answer
+ * lost on a poor signal is asked for again within minutes, and the venue then
+ * has one reply and one notice, not two. The same question asked again the
+ * next day is a supplier still waiting, and is told as a new one.
+ */
+export const SAME_SUPPLIER_REPLY_MS = 60 * 60_000;
 
 const IdParam = z.object({ id: z.uuid() });
 const EventParam = z.object({ eventId: z.uuid() });
@@ -889,21 +897,50 @@ export async function supplierShareRoutes(
       .from(supplierCoordinationPackItems)
       .where(eq(supplierCoordinationPackItems.packId, resolved.pack.id))
       .orderBy(supplierCoordinationPackItems.sortOrder);
+    const sent = {
+      packId: resolved.pack.id,
+      shareTokenId: resolved.shareToken.id,
+      status: parsed.data.status,
+      acknowledgedByName: parsed.data.acknowledgedByName ?? null,
+      acknowledgedByEmail: parsed.data.acknowledgedByEmail ?? null,
+      note: parsed.data.note ?? null,
+    };
+    const packStatus = sent.status === "acknowledged" ? "acknowledged" : "changes_requested";
     const result = await db.transaction(async (tx) => {
-      const [acknowledgement] = await tx.insert(supplierAcknowledgements).values({
-        packId: resolved.pack.id,
-        shareTokenId: resolved.shareToken.id,
-        status: parsed.data.status,
-        acknowledgedByName: parsed.data.acknowledgedByName ?? null,
-        acknowledgedByEmail: parsed.data.acknowledgedByEmail ?? null,
-        note: parsed.data.note ?? null,
-      }).returning();
+      // Replies to one pass are written one at a time, so of the same one sent
+      // twice at once the second finds the first. The pass is read again under
+      // the lock: one withdrawn meanwhile takes no reply and stays withdrawn.
+      const [pack] = await tx.select({
+        status: supplierCoordinationPacks.status,
+        acknowledgedAt: supplierCoordinationPacks.acknowledgedAt,
+        revokedAt: supplierCoordinationPacks.revokedAt,
+      }).from(supplierCoordinationPacks)
+        .where(eq(supplierCoordinationPacks.id, resolved.pack.id))
+        .for("no key update");
+      if (pack === undefined || pack.revokedAt !== null || pack.status === "revoked") return null;
+
+      const [last] = await tx.select().from(supplierAcknowledgements)
+        .where(eq(supplierAcknowledgements.packId, resolved.pack.id))
+        .orderBy(desc(supplierAcknowledgements.createdAt))
+        .limit(1);
+      if (last !== undefined
+        && pack.status === packStatus
+        && now.getTime() - last.createdAt.getTime() < SAME_SUPPLIER_REPLY_MS
+        && last.shareTokenId === sent.shareTokenId
+        && last.status === sent.status
+        && last.acknowledgedByName === sent.acknowledgedByName
+        && last.acknowledgedByEmail === sent.acknowledgedByEmail
+        && last.note === sent.note) {
+        return { acknowledgement: last, replay: true };
+      }
+
+      const [acknowledgement] = await tx.insert(supplierAcknowledgements).values(sent).returning();
       if (acknowledgement === undefined) throw new Error("supplier acknowledgement insert returned no row");
 
       await tx.update(supplierCoordinationPacks)
         .set({
-          status: parsed.data.status === "acknowledged" ? "acknowledged" : "changes_requested",
-          acknowledgedAt: parsed.data.status === "acknowledged" ? (resolved.pack.acknowledgedAt ?? now) : resolved.pack.acknowledgedAt,
+          status: packStatus,
+          acknowledgedAt: sent.status === "acknowledged" ? (pack.acknowledgedAt ?? now) : pack.acknowledgedAt,
           updatedAt: now,
         })
         .where(eq(supplierCoordinationPacks.id, resolved.pack.id));
@@ -936,8 +973,14 @@ export async function supplierShareRoutes(
         },
       });
 
-      return acknowledgement;
+      return { acknowledgement, replay: false };
     });
+    if (result === null) {
+      return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
+    }
+    reply.header("idempotency-replay", String(result.replay));
+    // The venue was told of it when it first came.
+    if (result.replay) return reply.status(201).send({ data: serializeAcknowledgement(result.acknowledgement) });
 
     // The response is saved whatever happens here: a notification that
     // cannot be written is logged, never turned into a failed response. A
@@ -968,6 +1011,6 @@ export async function supplierShareRoutes(
       }
     });
 
-    return reply.status(201).send({ data: serializeAcknowledgement(result) });
+    return reply.status(201).send({ data: serializeAcknowledgement(result.acknowledgement) });
   });
 }

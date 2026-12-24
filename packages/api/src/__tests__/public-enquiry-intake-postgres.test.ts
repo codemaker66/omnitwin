@@ -183,8 +183,8 @@ describe.skipIf(target === undefined)("the public enquiry route on the migrated 
     return server.inject({ method: "POST", url: "/public/configurations", payload: { spaceId } });
   }
 
-  function enquire(payload: Record<string, unknown>): Promise<LightMyRequestResponse> {
-    return server.inject({ method: "POST", url: "/public/enquiries", payload });
+  function enquire(payload: Record<string, unknown>, headers: Record<string, string> = {}): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "POST", url: "/public/enquiries", headers, payload });
   }
 
   function idOf(response: LightMyRequestResponse, key: "id" | "enquiryId"): string {
@@ -535,6 +535,135 @@ describe.skipIf(target === undefined)("the public enquiry route on the migrated 
     } finally {
       await pool.query("DELETE FROM email_sends WHERE idempotency_key = ANY($1::text[])", [[heldBack, letGo]]);
     }
+  });
+
+  // T-1050. The answer to a Send was lost, and the guest sent it again.
+  describe("the same Send again", () => {
+    const asked = { venueSlug: liveVenue, source: "website", name: "TEST ONLY Ailsa Grant", phone: "0141 496 0100", eventType: "wedding", eventDate: "2027-06-12", guestCount: 120, message: "TEST ONLY our wedding" };
+    const guest = (name: string): string => `test-only-${name}-${run}@example.test`;
+
+    /** What is held of a guest: enquiries, their history, their lead, and the person made from them. */
+    async function heldOf(email: string): Promise<Record<string, number>> {
+      const { rows } = await pool.query<{ enquiries: number; history: number; leads: number; people: number }>(
+        `SELECT (SELECT count(*)::int FROM enquiries WHERE guest_email = $1) AS enquiries,
+                (SELECT count(*)::int FROM enquiry_status_history h JOIN enquiries e ON e.id = h.enquiry_id WHERE e.guest_email = $1) AS history,
+                (SELECT count(*)::int FROM guest_leads WHERE email = $1) AS leads,
+                (SELECT count(*)::int FROM contacts WHERE email = $1) AS people`,
+        [email],
+      );
+      const [row] = rows;
+      if (row === undefined) throw new Error("no counts");
+      return { ...row };
+    }
+    const ONE = { enquiries: 1, history: 1, leads: 1, people: 1 };
+
+    it("is answered with the enquiry it made: one enquiry, one notice, one email each", async () => {
+      const team = guest("again-team");
+      process.env["ENQUIRY_FALLBACK_EMAIL"] = team;
+      const noticesBefore = vi.mocked(notifyCommercialTeam).mock.calls.length;
+      try {
+        const key = { "idempotency-key": randomUUID() };
+        const email = guest("again");
+        const first = await enquire({ ...asked, email, trap: "", openMs: 9_000 }, key);
+        const id = idOf(first, "enquiryId");
+        expect(await acknowledgementOf(id)).toBe("sent");
+        await expectHanded(team, 1);
+
+        // The form was open longer by then, and the key may be written in capitals.
+        const again = await enquire({ ...asked, email, trap: "", openMs: 95_000 }, { "idempotency-key": key["idempotency-key"].toUpperCase() });
+        expect(again.json()).toEqual(first.json());
+        expect([first.headers["idempotency-replay"], again.headers["idempotency-replay"]]).toEqual(["false", "true"]);
+        await new Promise((resolve) => { setTimeout(resolve, 300); });
+        expect(await heldOf(email)).toEqual(ONE);
+        expect(vi.mocked(notifyCommercialTeam).mock.calls.length - noticesBefore).toBe(1);
+        expect([handedCount(email), handedCount(team)]).toEqual([1, 1]);
+        expect(logged.filter((line) => line.includes("enquiry.sent_again") && line.includes(id))).toHaveLength(1);
+      } finally {
+        delete process.env["ENQUIRY_FALLBACK_EMAIL"];
+      }
+    });
+
+    it("is one enquiry when both arrive at the same moment", async () => {
+      await acknowledgementsSettled();
+      const email = guest("at-once");
+      const key = { "idempotency-key": randomUUID() };
+      // Writes to enquiries wait behind this lock and reads pass it, so both
+      // have looked for the key, and found nothing, before either is kept.
+      const blocker = new Client({ connectionString: target, options: "-c lock_timeout=20000" });
+      await blocker.connect();
+      let both: LightMyRequestResponse[] = [];
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query("LOCK TABLE enquiries IN SHARE MODE");
+        const sent = Promise.all([enquire({ ...asked, email }, key), enquire({ ...asked, email }, key)]);
+        await expect.poll(async () => {
+          const { rows } = await pool.query<{ waiting: number }>(
+            "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [applicationName],
+          );
+          return rows[0]?.waiting;
+        }, { timeout: 10_000 }).toBe(2);
+        await blocker.query("ROLLBACK");
+        both = await sent;
+      } finally {
+        await blocker.end();
+      }
+      const ids = both.map((response) => idOf(response, "enquiryId"));
+      expect(ids[1]).toBe(ids[0]);
+      expect(both.map((response) => response.headers["idempotency-replay"]).sort()).toEqual(["false", "true"]);
+      expect(await heldOf(email)).toEqual(ONE);
+    });
+
+    it("keeps other words under a known key as an enquiry of their own, whichever word it is", async () => {
+      const plan = idOf(await newPlan(liveRoom), "id");
+      const email = guest("other-words");
+      const key = { "idempotency-key": randomUUID() };
+      const ids = new Set([idOf(await enquire({ ...asked, email }, key), "enquiryId")]);
+      const { venueSlug: _venue, source: _source, ...withoutVenue } = asked;
+      const others: Record<string, unknown>[] = [
+        { ...asked, email, message: "TEST ONLY our wedding, and a ceilidh" },
+        { ...asked, email, guestCount: 130 },
+        { ...asked, email, eventDate: "2027-06-19" },
+        { ...asked, email, eventType: "ceilidh" },
+        { ...asked, email, phone: "0141 496 0199" },
+        { ...asked, email, name: "TEST ONLY Ailsa Reid" },
+        { ...asked, email: guest("other-address") },
+        { ...asked, email, roomSlug: "saloon" },
+        { ...withoutVenue, email, configurationId: plan },
+      ];
+      for (const other of others) {
+        const response = await enquire(other, key);
+        expect(response.headers["idempotency-replay"], JSON.stringify(other)).toBe("false");
+        ids.add(idOf(response, "enquiryId"));
+      }
+      expect(ids.size).toBe(1 + others.length);
+    });
+
+    it("keeps what a guest sends again after the team changed the enquiry, since it no longer says the same", async () => {
+      const email = guest("edited");
+      const key = { "idempotency-key": randomUUID() };
+      const first = idOf(await enquire({ ...asked, email }, key), "enquiryId");
+      await pool.query("UPDATE enquiries SET estimated_guests = 90 WHERE id = $1", [first]);
+      expect(idOf(await enquire({ ...asked, email }, key), "enquiryId")).not.toBe(first);
+      expect((await heldOf(email))["enquiries"]).toBe(2);
+    });
+
+    it("never reaches another venue's enquiry, and a key it cannot read costs nobody theirs", async () => {
+      const email = guest("elsewhere");
+      const key = { "idempotency-key": randomUUID() };
+      const here = idOf(await enquire({ ...asked, email }, key), "enquiryId");
+      // A room in use there, for the venue path to file it against.
+      await pool.query(
+        `INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline, sort_order)
+         VALUES ($1, $2, 'TEST ONLY New Room', 'new', 10, 10, 3, '[]', 9)`, [randomUUID(), bareVenue],
+      );
+      const there = await enquire({ ...asked, venueSlug: bareVenue, email }, key);
+      expect([idOf(there, "enquiryId") === here, there.headers["idempotency-replay"]]).toEqual([false, "false"]);
+
+      const unreadable = { "idempotency-key": "not a key" };
+      const one = idOf(await enquire({ ...asked, email }, unreadable), "enquiryId");
+      const two = idOf(await enquire({ ...asked, email }, unreadable), "enquiryId");
+      expect(new Set([here, one, two]).size).toBe(3);
+    });
   });
 
   it("acknowledges two enquiries from one address sent at the same moment once", async () => {

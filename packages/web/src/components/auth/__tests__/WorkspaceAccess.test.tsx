@@ -210,7 +210,7 @@ describe("authoritative account access", () => {
     ["the server failed", new ApiError(503, "Unavailable", "SERVER_ERROR")],
     // An answer that came and could not be read is not a refusal: the request may be recorded.
     ["the answer could not be read", new SyntaxError("Unexpected end of JSON input")],
-  ])("says a request may have arrived when %s, since sending again may record it twice", async (_case, failure) => {
+  ])("says a request may have arrived when %s, and that sent again unchanged it goes once", async (_case, failure) => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockRejectedValueOnce(failure).mockResolvedValueOnce({ id: "enq-5" });
     render(<FlowAt path="/v/city-rooms/plan" />);
@@ -218,7 +218,7 @@ describe("authoritative account access", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect((await screen.findByText(/could not confirm/)).textContent)
-      .toBe("We could not confirm that this request arrived. Sending it again may record it twice.");
+      .toBe("We could not confirm that this request arrived. Send it again: unchanged, it goes once.");
     expect(screen.queryByText(/did not send/)).toBeNull();
     expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
     // The choice stays the person's.
@@ -402,7 +402,7 @@ describe("authoritative account access", () => {
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-    await screen.findByText("We could not confirm that this request arrived. Sending it again may record it twice.");
+    await screen.findByText("We could not confirm that this request arrived. Send it again: unchanged, it goes once.");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     const words = "That request did not send. Please try again. An earlier one you sent may have arrived.";
     expect((await screen.findByText(/did not send/)).textContent).toBe(words);

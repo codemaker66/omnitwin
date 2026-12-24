@@ -37,8 +37,7 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   PORT: z.coerce.number().int().positive().default(3001),
-  // Clerk — auth provider
-  CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),
+  // Clerk — auth provider. The publishable key is the web app's setting.
   CLERK_SECRET_KEY: z.string().min(1).optional(),
   CLERK_WEBHOOK_SECRET: z.string().min(1).optional(),
   // Optional auth domain policy. Empty by default: invitation/pre-provisioned
@@ -524,6 +523,9 @@ const EnvSchema = z.object({
 });
 
 export type Env = z.infer<typeof EnvSchema>;
+
+/** Every setting checked at start-up, by name. */
+export const DECLARED_SETTINGS: readonly string[] = Object.keys(EnvSchema.shape);
 
 /**
  * Validates environment variables and returns a typed object.

@@ -102,4 +102,44 @@ describe.skipIf(target === undefined)("GET /health/ready on migrated PostgreSQL"
     expect(after.status).toBe(200);
     expect(after.body.migrations?.applied).toBe(journalTags.length);
   });
+
+  it("answers 503 and says that the record of migrations cannot be read, not a server error, while the database itself answers", async () => {
+    await pool.query("ALTER TABLE drizzle.__drizzle_migrations RENAME COLUMN created_at TO created_at_elsewhere");
+    try {
+      const { status, body } = await ready();
+      expect(status).toBe(503);
+      expect(body).toEqual({
+        status: "degraded",
+        code: "MIGRATIONS_UNREADABLE",
+        message: "The database answers, but its record of applied migrations could not be read: error (SQLSTATE 42703).",
+      });
+      expect((await server.inject({ method: "GET", url: "/health/db" })).statusCode).toBe(200);
+    } finally {
+      await pool.query("ALTER TABLE drizzle.__drizzle_migrations RENAME COLUMN created_at_elsewhere TO created_at");
+    }
+    expect((await ready()).status).toBe(200);
+  });
+
+  it("answers fifty asked at once with one reading of the record", async () => {
+    const reads = async (): Promise<number> => Number((await pool.query<{ n: string }>(
+      "SELECT seq_scan + COALESCE(idx_scan, 0) AS n FROM pg_stat_user_tables WHERE schemaname = 'drizzle' AND relname = '__drizzle_migrations'",
+    )).rows[0]?.n ?? "0");
+    const settledReads = async (): Promise<number> => {
+      // A session hands its counts over at most once a second.
+      let last = -1;
+      for (let same = 0; same < 3;) {
+        await new Promise((done) => { setTimeout(done, 700); });
+        const now = await reads();
+        same = now === last ? same + 1 : 0;
+        last = now;
+      }
+      return last;
+    };
+    await ready();
+    const before = await settledReads();
+    const answers = await Promise.all(Array.from({ length: 50 }, () => ready()));
+    expect(answers.map((answer) => answer.status)).toEqual(Array.from({ length: 50 }, () => 200));
+    // One reading for all of them; one more would be a check asked after the first had been answered.
+    expect(await settledReads() - before).toBeLessThanOrEqual(2);
+  }, 60_000);
 });
