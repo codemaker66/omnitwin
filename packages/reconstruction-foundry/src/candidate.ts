@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import {
@@ -12,8 +11,8 @@ import {
 } from "@omnitwin/types";
 import { stableCanonicalJson, toCanonicalJson } from "./canonical-json.js";
 import { FoundryIntegrityError } from "./errors.js";
-import { parseGlbHeader, type GlbInspection } from "./glb.js";
-import { sha256Bytes, sha256RegularFile } from "./hash.js";
+import { FOUNDRY_GLB_MAX_BYTES, parseGlbHeader, type GlbInspection } from "./glb.js";
+import { sha256Bytes } from "./hash.js";
 import {
   FOUNDRY_MAX_BUNDLE_BYTES,
   FOUNDRY_MAX_FILE_BYTES,
@@ -50,7 +49,7 @@ import {
   parseTwinManifestText,
 } from "./qa.js";
 import { buildPreparedReleaseEvidence } from "./release.js";
-import { inspectWebpBytes, type WebpDimensions } from "./webp.js";
+import { FOUNDRY_WEBP_MAX_BYTES, inspectWebpBytes, type WebpDimensions } from "./webp.js";
 
 const MAX_JSON_SIDECAR_BYTES = 4 * 1024 * 1024;
 
@@ -115,6 +114,7 @@ async function readBoundedCandidateObject(
   assertSafeCandidateKey(key);
   const result = await store.get(key);
   if (result.contentLength !== null && (result.contentLength <= 0 || result.contentLength > maxBytes)) {
+    result.discard?.();
     throw new FoundryIntegrityError("CANDIDATE_SIZE_OUT_OF_BOUNDS", `Candidate object size is out of bounds: ${key}.`);
   }
   const digest = createHash("sha256");
@@ -151,36 +151,27 @@ async function readVerifiedCandidateObject(
   }
   const result = await store.get(expected.key);
   if (result.contentLength !== null && result.contentLength !== expected.sizeBytes) {
+    result.discard?.();
     throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate byte length mismatch for ${expected.key}.`);
   }
   const digest = createHash("sha256");
-  const capturedParts: Buffer[] = [];
-  let capturedBytes = 0;
+  // The one copy held in memory. It is handed out only once every byte has been checked.
+  const captured = Buffer.allocUnsafe(Math.min(captureBytes, expected.sizeBytes));
   let sizeBytes = 0;
   for await (const chunk of result.body) {
+    const offset = sizeBytes;
     sizeBytes += chunk.byteLength;
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes > expected.sizeBytes) {
       throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate object exceeded its declared size: ${expected.key}.`);
     }
-    const bytes = Buffer.from(chunk);
-    digest.update(bytes);
-    if (capturedBytes < captureBytes) {
-      const remaining = captureBytes - capturedBytes;
-      const captured = bytes.subarray(0, remaining);
-      capturedParts.push(captured);
-      capturedBytes += captured.length;
-    }
+    digest.update(chunk);
+    if (offset < captured.length) captured.set(chunk.subarray(0, captured.length - offset), offset);
   }
   const sha256 = digest.digest("hex");
   if (sizeBytes !== expected.sizeBytes || sha256 !== expected.sha256) {
     throw new FoundryIntegrityError("CANDIDATE_DIGEST_MISMATCH", `Candidate readback verification failed for ${expected.key}.`);
   }
-  return {
-    key: expected.key,
-    sha256,
-    sizeBytes,
-    captured: Buffer.concat(capturedParts, capturedBytes),
-  };
+  return { key: expected.key, sha256, sizeBytes, captured };
 }
 
 function mediaKindForReleaseFile(file: ReconstructionReleaseFile): FoundryMediaKind {
@@ -258,6 +249,18 @@ export async function verifyRemoteCandidateRelease(input: {
     if (mediaKind === "manifest" && file.sizeBytes > MAX_JSON_SIDECAR_BYTES) {
       throw new FoundryIntegrityError("MANIFEST_TOO_LARGE", "Twin source manifest exceeds the Foundry size limit.");
     }
+    if (mediaKind === "webp" && file.sizeBytes > FOUNDRY_WEBP_MAX_BYTES) {
+      throw new FoundryIntegrityError(
+        "WEBP_SIZE_OUT_OF_BOUNDS",
+        `WebP must be no larger than ${String(FOUNDRY_WEBP_MAX_BYTES)} bytes.`,
+      );
+    }
+    if (mediaKind === "glb" && file.sizeBytes > FOUNDRY_GLB_MAX_BYTES) {
+      throw new FoundryIntegrityError(
+        "GLB_SIZE_OUT_OF_BOUNDS",
+        `GLB must be no larger than ${String(FOUNDRY_GLB_MAX_BYTES)} bytes.`,
+      );
+    }
     const key = `${input.candidatePrefix}/${file.path}`;
     const captured = await readVerifiedCandidateObject(
       input.store,
@@ -332,6 +335,18 @@ export async function verifyRemoteCandidateRelease(input: {
   };
 }
 
+function localSourceDrift(path: string): FoundryIntegrityError {
+  return new FoundryIntegrityError(
+    "LOCAL_SOURCE_DRIFT",
+    `Local source changed before it could be uploaded: ${path}.`,
+  );
+}
+
+/**
+ * Sends the very bytes that were checked. The key is made from the content and
+ * can be written only once, so a file that changed on disk must be refused
+ * before it is sent: afterwards the wrong bytes would hold that place for good.
+ */
 async function putLocalFile(input: {
   readonly store: CandidateObjectStore;
   readonly key: string;
@@ -340,27 +355,21 @@ async function putLocalFile(input: {
   readonly sha256: string;
   readonly sizeBytes: number;
 }): Promise<"created" | "exists"> {
-  const body = createReadStream(input.path, { highWaterMark: 8 * 1024 * 1024 });
-  try {
-    const result = await input.store.putIfAbsent({
-      key: input.key,
-      contentType: input.contentType,
-      contentLength: input.sizeBytes,
-      body,
-    });
-    const after = await sha256RegularFile(input.path);
-    if (after.sha256 !== input.sha256 || after.sizeBytes !== input.sizeBytes) {
-      throw new FoundryIntegrityError("LOCAL_SOURCE_DRIFT", `Local source changed while candidate upload was in progress: ${input.path}.`);
-    }
-    await verifyCandidateObject(input.store, {
-      key: input.key,
-      sha256: input.sha256,
-      sizeBytes: input.sizeBytes,
-    });
-    return result;
-  } finally {
-    body.destroy();
+  const metadata = await lstat(input.path);
+  if (metadata.isSymbolicLink() || !metadata.isFile() || metadata.size !== input.sizeBytes) {
+    throw localSourceDrift(input.path);
   }
+  const bytes = await readFile(input.path);
+  if (bytes.length !== input.sizeBytes || sha256Bytes(bytes) !== input.sha256) {
+    throw localSourceDrift(input.path);
+  }
+  return putBuffer({
+    store: input.store,
+    key: input.key,
+    bytes,
+    contentType: input.contentType,
+    sha256: input.sha256,
+  });
 }
 
 async function putBuffer(input: {
@@ -473,6 +482,7 @@ export async function transferImmutableCandidateObject(input: {
   assertSafePublicReleaseKey(input.destinationKey);
   const sourceResult = await input.sourceStore.get(input.sourceKey);
   if (sourceResult.contentLength !== null && sourceResult.contentLength !== input.sizeBytes) {
+    sourceResult.discard?.();
     throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate source size mismatch for ${input.sourceKey}.`);
   }
   const sourceBody = Readable.from(sourceResult.body);
@@ -486,6 +496,8 @@ export async function transferImmutableCandidateObject(input: {
     });
   } finally {
     sourceBody.destroy();
+    // Public storage may have answered without reading the source.
+    sourceResult.discard?.();
   }
   const [source, destination] = await Promise.all([
     verifyCandidateObject(input.sourceStore, {

@@ -4,10 +4,10 @@
 //   node scripts/twin-robust-probe.mjs <scenario>
 import { chromium } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const OUT = process.env.OUT_DIR ??
-  "C:/Users/blake/AppData/Local/Temp/claude/c--Users-blake-omnitwin2/e3af228b-ecee-468f-811b-f4ef5913c4b4/scratchpad/ssplus";
+const OUT = process.env.OUT_DIR ?? join(tmpdir(), "twin-robust-probe");
 mkdirSync(OUT, { recursive: true });
 const BASE = "http://localhost:5173/venues/trades-hall/twin";
 const scenario = process.argv[2] ?? "baseline";
@@ -232,6 +232,7 @@ async function run() {
 
   console.log(JSON.stringify({ scenario, ...log }, null, 2));
   await browser.close();
+  console.log(`screenshots go to ${OUT}`);
 }
 
 run();
