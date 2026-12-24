@@ -1,0 +1,47 @@
+# Flake lab (T-1055): proof only, never merged.
+# Runs only on pushes to branches named claude/t1055-flakes-lab-*. It reads no secret, deploys nothing and changes
+# nothing outside its own runner. Each part shows a fault going red with the old text put back, then green.
+name: "Flake lab"
+
+on:
+  push:
+    branches:
+      - "claude/t1055-flakes-lab-*"
+
+concurrency:
+  group: flakes-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        part: [emails, pages, foundry, camera, database]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - name: Prove
+        timeout-minutes: 24
+        run: bash .checks-lab/flakes.sh "${{ matrix.part }}"
