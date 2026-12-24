@@ -2131,6 +2131,14 @@ test.describe("SS++ representative button behavior", () => {
     await expect(conference).toHaveAttribute("aria-pressed", "false");
     await expect(subject).toHaveText("Enquiry — 40 guests");
 
+    // A refusal beside the guests leaves the date where it was.
+    const date = composer.getByLabel(/^Date/u);
+    const before = await date.boundingBox();
+    await composer.getByLabel("Guests").fill("1200");
+    await composer.getByRole("button", { name: "Send enquiry" }).click();
+    await expect(composer.getByText("Enter a whole number from 2 to 999, or leave it empty.")).toBeVisible();
+    expect((await date.boundingBox())?.x).toBe(before?.x);
+
     // The same form on /fresh takes the room whose window it was asked from,
     // and the keyboard with it.
     await page.goto("/fresh");

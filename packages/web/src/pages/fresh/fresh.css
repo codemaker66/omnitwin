@@ -1440,6 +1440,19 @@
   font-size: 13px;
   color: var(--fr-alert);
 }
+/* Beside a field a message runs on under the row in one line. Its margin
+   gives back the width it takes, so the fields after it stay where they are.
+   Two at once stand on two lines. On a phone each field has the whole column,
+   and its message wraps. */
+@media (min-width: 641px) {
+  .fr-enq-field > .fr-enq-problem {
+    width: max-content;
+    margin-inline-end: -100vw;
+  }
+  .fr-enq-field:has(> .fr-enq-problem) + .fr-enq-field > .fr-enq-problem {
+    margin-top: calc(6px + 1lh);
+  }
+}
 .fr-enq-problem-send {
   margin: 0 0 14px;
   max-width: 52ch;
