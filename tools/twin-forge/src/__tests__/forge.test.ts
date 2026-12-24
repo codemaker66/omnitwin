@@ -308,4 +308,72 @@ describe("forge CLI", () => {
       expect(failed.stderr).toContain("cannot be combined");
     }
   });
+
+  it("refuses a new mesh with --refresh-manifest and leaves the bundle as it was", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "forge-cli-refresh-"));
+    const src = join(parent, "source");
+    const out = join(parent, "published");
+    const poses = join(parent, "poses.json");
+    const mesh = join(parent, "new.glb");
+    await mkdir(src);
+    await makeCompleteCube(src);
+    await forgeBundle(baseOptions(src, out, "2026-07-10T00:00:00.000Z"));
+    await writeFile(poses, JSON.stringify(RAW_POSES));
+    await writeFile(mesh, Buffer.from([0x67, 0x6c, 0x54, 0x46, 1, 2, 3, 4]));
+    const manifestBytes = await readFile(join(out, "manifest.json"));
+    const refresh = ["--refresh-manifest", "--poses", poses, "--out", out];
+
+    const failed = await runCli([...refresh, "--mesh", mesh]);
+    expect(failed.stderr).toContain("cannot be combined with --mesh\n");
+    expect(failed.code).not.toBe(0);
+    expect(await readFile(join(out, "manifest.json"))).toEqual(manifestBytes);
+
+    const refreshed = await runCli(refresh);
+    expect(refreshed).toEqual({ code: 0, stderr: "" });
+    expect(await readFile(join(out, "manifest.json"))).not.toEqual(manifestBytes);
+  });
+
+  it.each([
+    ["--mesh", "new.glb"],
+    ["--equirects", "equirects"],
+    ["--cubemaps", "cubemaps"],
+    ["--venue", "trades-hall"],
+    ["--name", "Trades Hall Glasgow"],
+    ["--tier", "ops-grade-2cm"],
+  ])("refuses %s with --refresh-manifest before it reads the poses", async (option, value) => {
+    const parent = await mkdtemp(join(tmpdir(), "forge-cli-refresh-refused-"));
+
+    const failed = await runCli([
+      "--refresh-manifest",
+      "--poses", join(parent, "not-there.json"),
+      "--out", join(parent, "published"),
+      option, value,
+    ]);
+    expect(failed.stderr).toBe(
+      "forge failed: --refresh-manifest keeps the bundle's own mesh, tiles, venue, name and tier: " +
+        `it cannot be combined with ${option}\n`,
+    );
+    expect(failed.code).not.toBe(0);
+  });
+
+  it("still forges an ops-grade-2cm bundle when no tier is given", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "forge-cli-tier-"));
+    const src = join(parent, "source");
+    const out = join(parent, "published");
+    const poses = join(parent, "poses.json");
+    await mkdir(src);
+    await makeCompleteCube(src);
+    await writeFile(poses, JSON.stringify(RAW_POSES));
+
+    const result = await runCli([
+      "--cubemaps", src,
+      "--poses", poses,
+      "--out", out,
+      "--venue", "trades-hall",
+      "--name", "Trades Hall Glasgow",
+    ]);
+    expect(result).toEqual({ code: 0, stderr: "" });
+    const manifest = TwinManifestSchema.parse(JSON.parse(await readFile(join(out, "manifest.json"), "utf8")));
+    expect(manifest.tier).toBe("ops-grade-2cm");
+  });
 });
