@@ -1,4 +1,4 @@
-# T-1039: the hallkeeper's handoff pack carries what the plan says
+# T-1039: the hallkeeper's handoff pack carries long instructions whole, and an older plan's chairs
 
 - Status: built on 23 December 2026, not merged, not deployed.
 - Impact: 3. Effort: half a day. Dependencies: none.
@@ -51,6 +51,9 @@ nothing technical behind it is gone. Marks on these stay on the earlier pack.
 
 ## Left open
 
+- The pack still leaves out a note on a chair set at a table, the accessibility needs, the door times, the deadlines and
+  the day-of contact, and does not say so. They are on the approved sheet; one approved before 18 October 2026 has no
+  note on such a chair either.
 - The pack's words still go through the rule for public claims, also where only staff read them ("fire safe" in a note is
   reworded). A layout's owner may read a pack bound to no event, so the rule stays until who may read it is decided.
 - A name that falls exactly where a text is parted at a space would be in two tasks. The removal of a person's details
