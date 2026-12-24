@@ -597,6 +597,10 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     { label: "suspended workspace", statement: "UPDATE workspaces SET status = 'suspended'" },
     { label: "suspended membership", statement: "UPDATE workspace_memberships SET status = 'suspended'" },
     { label: "deleted venue", statement: "UPDATE venues SET deleted_at = now()" },
+    { label: "deleted workspace", statement: "UPDATE workspaces SET deleted_at = now()" },
+    { label: "archived workspace", statement: "UPDATE workspaces SET status = 'archived'" },
+    { label: "workspace that now belongs to another venue", statement: `UPDATE workspaces SET primary_venue_id = '${OTHER_VENUE}'` },
+    { label: "membership whose role is not the invitation's", statement: "UPDATE workspace_memberships SET venue_role = 'staff'" },
   ])("does not grant account access through a $label", async ({ statement }) => {
     const created = await createWorkspace();
     await pool.query(statement);
