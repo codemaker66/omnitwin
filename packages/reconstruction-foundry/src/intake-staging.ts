@@ -30,6 +30,7 @@ import {
   stableCanonicalJson,
   toCanonicalJson,
 } from "./canonical-json.js";
+import { compareCanonicalStrings } from "./canonical-order.js";
 import { FoundryIntegrityError } from "./errors.js";
 import { sha256Bytes, sha256RegularFile } from "./hash.js";
 import { admitUniversalIntakeReceipt } from "./intake-admission.js";
@@ -809,7 +810,7 @@ export async function stageUniversalIntakeDraft(
         result.manifest,
       ),
     );
-    indexed.sort((left, right) => left.path.localeCompare(right.path));
+    indexed.sort((left, right) => compareCanonicalStrings(left.path, right.path));
     const payload = StagingIndexPayloadSchema.parse({
       schemaVersion: FOUNDRY_INTAKE_STAGING_INDEX_V0,
       receiptSha256: receipt.receiptSha256,

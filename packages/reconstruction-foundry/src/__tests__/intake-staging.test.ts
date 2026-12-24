@@ -21,8 +21,13 @@ import {
   finalizeFoundryIntakeAdmissionReview,
 } from "@omnitwin/types";
 import { domainSeparatedSha256, toCanonicalJson } from "../canonical-json.js";
+import { compareCanonicalStrings } from "../canonical-order.js";
 import { sha256Bytes } from "../hash.js";
-import { inspectUniversalIntake, type FoundryUniversalIntakeReceipt } from "../intake-receipt.js";
+import {
+  inspectUniversalIntake,
+  type FoundryUniversalIntakeFile,
+  type FoundryUniversalIntakeReceipt,
+} from "../intake-receipt.js";
 import {
   FoundryIntakeStagingIndexV0Schema,
   stageUniversalIntakeDraft,
@@ -120,27 +125,80 @@ async function createDirectoryAlias(target: string, path: string): Promise<void>
   await symlink(target, path, process.platform === "win32" ? "junction" : "dir");
 }
 
-async function stagingFixture(): Promise<{
-  workspace: string;
-  source: string;
-  output: string;
-  receipt: FoundryUniversalIntakeReceipt;
-  review: ReturnType<typeof finalizeFoundryIntakeAdmissionReview>;
-}> {
+interface StagingFixture {
+  readonly workspace: string;
+  readonly source: string;
+  readonly output: string;
+  readonly receipt: FoundryUniversalIntakeReceipt;
+  readonly review: ReturnType<typeof finalizeFoundryIntakeAdmissionReview>;
+}
+
+function admittedE57Asset(file: FoundryUniversalIntakeFile, id: string): Record<string, unknown> {
+  return {
+    id,
+    sourceRootId: "staged-drop",
+    relativePath: file.path,
+    inputType: "generic_e57",
+    mediaType: "model/e57",
+    sizeBytes: file.sizeBytes,
+    sha256: `sha256:${file.sha256}`,
+    immutable: true,
+    captureState: "raw_capture",
+    accessState: "direct",
+    capturedAt: null,
+    coordinateFrameId: null,
+    calibrationAssetIds: [],
+    parentAssetIds: [],
+    rights: {
+      basis: "unknown",
+      commercialUse: "unknown",
+      modelTrainingUse: "unknown",
+      redistribution: "unknown",
+      termsReviewedAt: null,
+      termsReference: null,
+      restrictions: ["Rights remain unreviewed."],
+    },
+    provenanceClass: "captured",
+    evidenceKinds: [],
+    inspection: {
+      geometryValue: "unknown",
+      appearanceValue: "unknown",
+      calibrationValue: "unknown",
+      scaleValue: "unknown",
+      metadataKeys: [],
+      decisiveNextTest: "Run a bounded E57 metadata inspection.",
+    },
+    notes: [],
+  };
+}
+
+function admitE57(file: FoundryUniversalIntakeFile, id: string): Record<string, unknown> {
+  return {
+    action: "admit",
+    path: file.path,
+    classification: {
+      method: "accepted_detector_candidate",
+      rationale: "ASTM E57 signature accepted for draft local staging.",
+      evidenceReferences: ["intake-receipt:bounded-signature"],
+    },
+    asset: admittedE57Asset(file, id),
+  };
+}
+
+async function reviewedDelivery(
+  contents: Readonly<Record<string, Buffer>>,
+  decide: (file: FoundryUniversalIntakeFile, index: number) => Record<string, unknown>,
+): Promise<StagingFixture> {
   const workspace = await mkdtemp(join(tmpdir(), "foundry-staging-"));
   cleanup.push(workspace);
   const source = join(workspace, "source-drop");
   const output = join(workspace, "staged-draft");
   await mkdir(source);
-  await writeFile(join(source, "capture.e57"), Buffer.from("ASTM-E57\0stage-fixture", "ascii"));
-  await writeFile(join(source, "view.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
-  await Promise.all([
-    utimes(join(source, "capture.e57"), FIXED_TIME, FIXED_TIME),
-    utimes(join(source, "view.jpg"), FIXED_TIME, FIXED_TIME),
-  ]);
+  for (const [name, bytes] of Object.entries(contents)) {
+    await writeFile(join(source, name), bytes);
+    await utimes(join(source, name), FIXED_TIME, FIXED_TIME);
+  }
   const receipt = await inspectUniversalIntake(source);
-  const capture = receipt.files.find((file) => file.path === "capture.e57");
-  if (capture === undefined) throw new Error("missing capture fixture");
   const payload = FoundryIntakeAdmissionReviewPayloadSchema.parse({
     schemaVersion: FOUNDRY_INTAKE_ADMISSION_REVIEW_V0,
     receiptSha256: receipt.receiptSha256,
@@ -157,59 +215,7 @@ async function stagingFixture(): Promise<{
     },
     coordinateFrames: [],
     transforms: [],
-    decisions: [
-      {
-        action: "admit",
-        path: capture.path,
-        classification: {
-          method: "accepted_detector_candidate",
-          rationale: "ASTM E57 signature accepted for draft local staging.",
-          evidenceReferences: ["intake-receipt:bounded-signature"],
-        },
-        asset: {
-          id: "capture-e57",
-          sourceRootId: "staged-drop",
-          relativePath: capture.path,
-          inputType: "generic_e57",
-          mediaType: "model/e57",
-          sizeBytes: capture.sizeBytes,
-          sha256: `sha256:${capture.sha256}`,
-          immutable: true,
-          captureState: "raw_capture",
-          accessState: "direct",
-          capturedAt: null,
-          coordinateFrameId: null,
-          calibrationAssetIds: [],
-          parentAssetIds: [],
-          rights: {
-            basis: "unknown",
-            commercialUse: "unknown",
-            modelTrainingUse: "unknown",
-            redistribution: "unknown",
-            termsReviewedAt: null,
-            termsReference: null,
-            restrictions: ["Rights remain unreviewed."],
-          },
-          provenanceClass: "captured",
-          evidenceKinds: [],
-          inspection: {
-            geometryValue: "unknown",
-            appearanceValue: "unknown",
-            calibrationValue: "unknown",
-            scaleValue: "unknown",
-            metadataKeys: [],
-            decisiveNextTest: "Run a bounded E57 metadata inspection.",
-          },
-          notes: [],
-        },
-      },
-      {
-        action: "exclude",
-        path: "view.jpg",
-        reason: "provenance_unknown",
-        rationale: "Image class and rights require operator review before admission.",
-      },
-    ],
+    decisions: receipt.files.map(decide),
     provenanceEdges: [],
     generatedRegions: [],
     legalReviewState: "requires_review",
@@ -224,6 +230,35 @@ async function stagingFixture(): Promise<{
     receipt,
     review: finalizeFoundryIntakeAdmissionReview(payload),
   };
+}
+
+/** One admitted scan and one picture that is left out. */
+async function stagingFixture(): Promise<StagingFixture> {
+  return reviewedDelivery(
+    {
+      "capture.e57": Buffer.from("ASTM-E57\0stage-fixture", "ascii"),
+      "view.jpg": Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+    },
+    (file) =>
+      file.path === "capture.e57"
+        ? admitE57(file, "capture-e57")
+        : {
+            action: "exclude",
+            path: file.path,
+            reason: "provenance_unknown",
+            rationale: "Image class and rights require operator review before admission.",
+          },
+  );
+}
+
+/** Scans under the given names, each with its own contents and every one admitted. */
+async function admittedScansFixture(names: readonly string[]): Promise<StagingFixture> {
+  return reviewedDelivery(
+    Object.fromEntries(
+      names.map((name) => [name, Buffer.from(`ASTM-E57\0${name}`, "ascii")] as const),
+    ),
+    (file, index) => admitE57(file, `scan-${String(index)}`),
+  );
 }
 
 describe("universal intake local staging", () => {
@@ -306,6 +341,25 @@ describe("universal intake local staging", () => {
     expect(disk.renameTargets).toEqual([]);
     // Neither the output folder nor a .partial- folder is left beside the source.
     expect(await readdir(fixture.workspace)).toEqual([basename(fixture.source)]);
+  });
+
+  it("copies a delivery whose names begin with capitals and small letters", async () => {
+    const names = ["DJI_0001.e57", "calibration.e57", "scan-1.e57", "scan_2.e57"];
+    const fixture = await admittedScansFixture(names);
+
+    const staged = await stageUniversalIntakeDraft({
+      sourcePath: fixture.source,
+      outputDirectory: fixture.output,
+      receipt: fixture.receipt,
+      review: fixture.review,
+    });
+
+    expect(await verifyUniversalIntakeStage(fixture.output)).toEqual(staged.index);
+    const paths = staged.index.files.map((file) => file.path);
+    expect(paths).toEqual([...paths].sort());
+    expect(paths.filter((path) => path.startsWith("source/"))).toEqual(
+      names.map((name) => `source/${name}`),
+    );
   });
 
   it("rejects source-byte drift even when size and mtime are restored", async () => {
@@ -423,7 +477,7 @@ describe("universal intake local staging", () => {
         sizeBytes: extraBytes.length,
         sha256: sha256Bytes(extraBytes),
       },
-    ].sort((left, right) => left.path.localeCompare(right.path));
+    ].sort((left, right) => compareCanonicalStrings(left.path, right.path));
     const forged = withStagingDigest({
       ...staged.index,
       stagedAssetCount: staged.index.stagedAssetCount + 1,
