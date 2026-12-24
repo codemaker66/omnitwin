@@ -293,6 +293,47 @@ describe("the queue", () => {
     expect(mocks.listPendingReviews).toHaveBeenCalledTimes(2);
   });
 
+  it("never says all is done of a queue it has not read", async () => {
+    mocks.listPendingReviews.mockRejectedValueOnce(new Error("review registry offline")).mockResolvedValueOnce([]);
+    render(<ReviewsView />);
+    expect(await screen.findByTestId("reviews-load-error")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "The queue has not been read" })).toBeDefined();
+    expect(screen.queryByText(/all caught up/iu)).toBeNull();
+    expect(screen.queryByTestId("reviews-summary")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+  });
+
+  it("says from when the queue is once a quiet read of it fails, and drops that at the next answer", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("offline")).mockResolvedValue([pendingReview()]);
+    render(<ReviewsView />);
+    expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect((await screen.findByTestId("reviews-behind")).textContent).toMatch(/^The queue could not be read again, so this is how it stood at [0-9]{2}:[0-9]{2}\./u);
+    expect(screen.getByTestId("reviews-summary").textContent).toBe("No layout was waiting for review when the queue was last read.");
+    expect(screen.getByRole("heading", { name: "All caught up when last read" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "No layouts were waiting" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    expect(await findRow("Reception Room review pack")).toBeDefined();
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+  });
+
+  it("keeps the rows it read, and says so, when a quiet read has had no answer", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]).mockReturnValue(new Promise(() => undefined));
+    render(<ReviewsView />);
+    await findRow("Reception Room review pack");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+    // A glance back a moment later is not yet a wait worth a word.
+    vi.setSystemTime(new Date(NOW).getTime() + 5_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+    vi.setSystemTime(new Date(NOW).getTime() + 65_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByTestId("reviews-behind")).toBeDefined();
+    expect(row("Reception Room review pack")).toBeDefined();
+  });
+
   it("says when nothing is waiting", async () => {
     mocks.listPendingReviews.mockResolvedValue([]);
     render(<ReviewsView />);

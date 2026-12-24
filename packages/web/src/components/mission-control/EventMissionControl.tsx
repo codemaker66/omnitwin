@@ -76,6 +76,8 @@ type MissionLoadState = "loading" | "absent" | "ready" | "error";
 
 const EMPTY_INCIDENT: IncidentDraft = { title: "", detail: "", severity: "attention" };
 const POLL_INTERVAL_MS = 5_000;
+/** How long a read may go unanswered before it is given up and asked again. */
+const POLL_PATIENCE_MS = 15_000;
 const PRESENCE_INTERVAL_MS = 10_000;
 const MAX_TIMELINE_PAGES = 20;
 
@@ -344,6 +346,10 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   const [sessionId] = useState(createUuid);
   const latestSequenceRef = useRef(0);
+  // When the mission was last read, and whether a later read has failed or
+  // gone unanswered: "Live now" is said only while the reads come back.
+  const [readAt, setReadAt] = useState(() => new Date().toISOString());
+  const [behind, setBehind] = useState(false);
   const timelineRef = useRef<EventMissionTimeline | null>(null);
 
   useEffect(() => {
@@ -387,6 +393,8 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         : loadedTimeline;
       timelineRef.current = nextTimeline;
       setTimeline(nextTimeline);
+      setReadAt(new Date().toISOString());
+      setBehind(false);
     } catch (error) {
       if (signal?.aborted === true) return;
       if (error instanceof ApiError && error.status === 404) {
@@ -397,7 +405,8 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
         setLoadState("absent");
         return;
       }
-      if (!silent) setLoadState("error");
+      if (silent) setBehind(true);
+      else setLoadState("error");
     }
   }, [applyBoard, props.eventId]);
 
@@ -413,13 +422,22 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
 
   useEffect(() => {
     if (board === null) return;
-    let inFlight = false;
+    let asked: { readonly at: number; readonly controller: AbortController } | null = null;
     const interval = window.setInterval(() => {
-      if (inFlight) return;
-      inFlight = true;
-      void loadMission(undefined, true).finally(() => { inFlight = false; });
+      if (asked !== null) {
+        if (Date.now() - asked.at < POLL_PATIENCE_MS) return;
+        // No answer at all: say so, and ask again rather than wait for ever.
+        asked.controller.abort();
+        setBehind(true);
+      }
+      const read = { at: Date.now(), controller: new AbortController() };
+      asked = read;
+      void loadMission(read.controller.signal, true).finally(() => { if (asked === read) asked = null; });
     }, POLL_INTERVAL_MS);
-    return () => { window.clearInterval(interval); };
+    return () => {
+      window.clearInterval(interval);
+      asked?.controller.abort();
+    };
   }, [board?.mission.id, loadMission]);
 
   const heartbeatMissionId = board?.mission.id ?? null;
@@ -753,14 +771,18 @@ export function EventMissionControl(props: EventMissionControlProps): ReactEleme
           <h2 id="mission-heading" tabIndex={-1}>{missionHeading}</h2>
         </div>
         <div className="mission-command-actions">
-          <div className="mission-live-state" data-live={isLiveEdge}>
-            <span /> {isLiveEdge ? "Live now" : replay !== null ? `Replay · #${String(viewingSequence)}` : board.mission.status === "cancelled" ? "Cancelled" : "Complete"}
+          <div className="mission-live-state" data-live={isLiveEdge && !behind}>
+            <span /> {isLiveEdge ? behind ? `As at ${formatMissionTime(readAt)}` : "Live now" : replay !== null ? `Replay · #${String(viewingSequence)}` : board.mission.status === "cancelled" ? "Cancelled" : "Complete"}
           </div>
           {board.mission.status === "live" && replay === null && (
             <button type="button" id="mission-finish" className="mission-complete-trigger" onClick={() => { setEndConfirm(true); }}>Finish mission</button>
           )}
         </div>
       </header>
+
+      <p className="mission-behind" role="status">
+        {behind ? `Mission Control could not be read again, so this is how it stood at ${formatMissionTime(readAt)}. It keeps trying.` : ""}
+      </p>
 
       {endConfirm && (
         <section className="mission-complete-confirm" role="alert">

@@ -90,7 +90,16 @@ interface QueueState {
   /** The latest queue; kept while it is read again. */
   readonly entries: readonly PendingReviewEntry[];
   readonly message: string | null;
+  /** When the queue was last read; null until it has been. */
+  readonly readAt: number | null;
+  /** A later read has failed, or has had no answer: the rows are as last read. */
+  readonly behind: boolean;
 }
+
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** How long a quiet read may go unanswered before the page says so. */
+const QUIET_READ_PATIENCE_MS = 20_000;
 
 interface PendingFocus {
   readonly kind: "panel" | "row" | "action" | "recorded";
@@ -113,7 +122,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const addToast = useToastStore((s) => s.addToast);
   const userName = useAuthStore((s) => s.user?.name ?? null);
   const viewerId = useAuthStore((s) => s.user?.id ?? null);
-  const [queue, setQueue] = useState<QueueState>({ status: "loading", entries: [], message: null });
+  const [queue, setQueue] = useState<QueueState>({ status: "loading", entries: [], message: null, readAt: null, behind: false });
   // A read the reader asked for shows it is reading; a quiet one (each minute,
   // and when the tab is looked at again) keeps the queue current unseen.
   const [reload, setReload] = useState<{ readonly count: number; readonly quiet: boolean }>({ count: 0, quiet: false });
@@ -145,6 +154,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const appliedLinkRef = useRef<string | null>(null);
   const openingRef = useRef<string | null>(null);
   const savingIdRef = useRef<string | null>(null);
+  const askedAtRef = useRef<number | null>(null);
 
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
 
@@ -157,19 +167,29 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   // The queue, read on arrival and on Try again; the rows stay while it is re-read.
   useEffect(() => {
     let current = true;
+    const unanswered = askedAtRef.current !== null && Date.now() - askedAtRef.current >= QUIET_READ_PATIENCE_MS;
     if (!reload.quiet) setQueue((previous) => ({ ...previous, status: "loading", message: null }));
+    else if (unanswered) setQueue((previous) => previous.status === "ready" ? { ...previous, behind: true } : previous);
+    // Counted from the first read with no answer, so that asking again does not hide the wait.
+    if (!reload.quiet || askedAtRef.current === null) askedAtRef.current = Date.now();
     void listPendingReviews()
       .then((entries) => {
         if (!current) return;
+        askedAtRef.current = null;
         const open = selectedIdRef.current;
         const departed = open === null || entries.some((entry) => entry.id === open) || savingIdRef.current === open
           ? undefined : entriesRef.current.find((entry) => entry.id === open);
-        setQueue({ status: "ready", entries, message: null });
+        setQueue({ status: "ready", entries, message: null, readAt: Date.now(), behind: false });
         if (departed !== undefined) void explainDepartureRef.current(departed);
       })
       .catch((error: unknown) => {
-        // A quiet read that fails leaves the queue as it was.
-        if (!current || reload.quiet) return;
+        if (!current) return;
+        askedAtRef.current = null;
+        // A quiet read that fails leaves the queue as it was, and says from when it is.
+        if (reload.quiet) {
+          setQueue((previous) => previous.status === "ready" ? { ...previous, behind: true } : previous);
+          return;
+        }
         setQueue((previous) => ({ ...previous, status: "error",
           message: error instanceof Error ? error.message : "The queue could not be read." }));
       });
@@ -568,7 +588,9 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const retryContext = useCallback((): void => { setContextVersion((version) => version + 1); }, []);
   const retrySnapshot = useCallback((): void => { setSnapshotVersion((version) => version + 1); }, []);
 
-  const counts = queue.status === "loading" && entries.length === 0 ? null : countStages(entries);
+  // With no rows to stand on, only an answer says that nothing is waiting.
+  const counts = queue.status !== "ready" && entries.length === 0 ? null : countStages(entries);
+  const unread = queue.status === "error" || (queue.status === "ready" && queue.behind);
   const longestWaiting = orderQueue(entries, "to_start")[0] ?? null;
   const summary = counts === null ? null : queueSummary(counts, longestWaiting, nowMs);
   const year = venueYear(nowMs);
@@ -605,7 +627,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
           <div className="enq-summary">
             {summary !== null && (
               <p data-testid="reviews-summary">
-                {summary.map((part, index) => typeof part === "string" ? part
+                {unread && entries.length === 0 ? "No layout was waiting for review when the queue was last read." : summary.map((part, index) => typeof part === "string" ? part
                   : <strong key={index} data-tone={part.tone}>{part.strong}</strong>)}
               </p>
             )}
@@ -622,6 +644,15 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
 
           {queue.status === "loading" && entries.length > 0 && <ActivityStatus className="enq-sheet__activity">Reading the queue again…</ActivityStatus>}
 
+          <div role="status">
+            {queue.status === "ready" && queue.behind && queue.readAt !== null && (
+              <div className="enq-notice" data-testid="reviews-behind">
+                <p>The queue could not be read again, so this is how it stood at {CLOCK.format(queue.readAt)}.</p>
+                <button type="button" className="enq-button" onClick={() => { setReload((previous) => ({ count: previous.count + 1, quiet: false })); }}>Read it again</button>
+              </div>
+            )}
+          </div>
+
           {queue.status === "error" && (
             <div className="enq-notice enq-notice--alert" role="alert" data-testid="reviews-load-error">
               <p>The queue could not be read{queue.message === null ? "." : `: ${queue.message}`}</p>
@@ -631,7 +662,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
 
           {queue.status === "ready" && rows.length === 0 && (
             <div className="enq-empty">
-              <h2>{filter === "all" ? "No layouts waiting" : "None at this stage"}</h2>
+              <h2>{filter !== "all" ? "None at this stage" : unread ? "No layouts were waiting" : "No layouts waiting"}</h2>
               <p>{filter === "all" ? "Layouts appear here as planners submit them for review." : "Choose All to see every layout waiting."}</p>
             </div>
           )}
@@ -668,6 +699,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
       ) : (wide || recorded !== null) ? (
         <ReviewOverview
           counts={counts}
+          unread={unread}
           next={longestWaiting}
           nowMs={nowMs}
           recorded={recorded}

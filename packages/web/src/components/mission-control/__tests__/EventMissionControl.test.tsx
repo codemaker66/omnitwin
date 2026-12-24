@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   EventMissionAcknowledgement,
@@ -325,6 +325,63 @@ describe("EventMissionControl", () => {
     expect(screen.getAllByText("Mission started")).toHaveLength(1);
   });
 
+  describe("while its reads stop coming back", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      vi.setSystemTime(Date.parse("2026-10-10T17:20:00.000Z"));
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    async function open(): Promise<void> {
+      mocks.getMission.mockResolvedValue(board);
+      render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+      expect(await screen.findByText("Live now")).toBeTruthy();
+    }
+    const pass = async (ms: number): Promise<void> => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    };
+    const behind = (): string => screen.getAllByRole("status").map((node) => node.textContent).join(" ");
+
+    it("stops saying Live now when a read fails, says from when the page is, and says it again once a read comes back", async () => {
+      await open();
+      expect(behind()).not.toContain("could not be read again");
+      mocks.getMission.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      await pass(5_000);
+      expect(screen.queryByText("Live now")).toBeNull();
+      expect(screen.getByText(/^As at \d\d:20:00$/u).closest("[data-live]")?.getAttribute("data-live")).toBe("false");
+      expect(behind()).toMatch(/Mission Control could not be read again, so this is how it stood at \d\d:20:00\. It keeps trying\./u);
+      // The board as last read stays, and its words do not change at every failed try.
+      expect(screen.getByText("Reception point")).toBeTruthy();
+      await pass(10_000);
+      expect(behind()).toMatch(/how it stood at \d\d:20:00\./u);
+
+      mocks.getMission.mockResolvedValue(board);
+      await pass(5_000);
+      expect(screen.getByText("Live now")).toBeTruthy();
+      expect(behind()).not.toContain("could not be read again");
+    });
+
+    it("gives up a read that is never answered, says so and asks again", async () => {
+      await open();
+      const signals: AbortSignal[] = [];
+      mocks.getMission.mockImplementation((_event: string, signal?: AbortSignal) => {
+        if (signal !== undefined) signals.push(signal);
+        return new Promise(() => undefined);
+      });
+      await pass(15_000);
+      expect(signals).toHaveLength(1);
+      expect(screen.getByText("Live now")).toBeTruthy();
+      await pass(5_000);
+      expect(signals).toHaveLength(2);
+      expect(signals[0]?.aborted).toBe(true);
+      expect(screen.queryByText("Live now")).toBeNull();
+      mocks.getMission.mockResolvedValue(board);
+      await pass(20_000);
+      expect(screen.getByText("Live now")).toBeTruthy();
+    });
+  });
+
   it("requires confirmation before making the mission terminal", async () => {
     const completedMission = {
       ...board.mission,
@@ -419,7 +476,7 @@ describe("EventMissionControl", () => {
     await waitFor(() => { expect(screen.queryByRole("region", { name: "Waiting for acknowledgement" })).toBeNull(); });
     await waitFor(() => { expect(mocks.getMission).toHaveBeenCalledTimes(2); });
     expect(screen.queryByRole("region", { name: "Waiting for acknowledgement" })).toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getAllByRole("status").map((region) => region.textContent)).toEqual([""]);
   });
 
   it("keeps a failed acknowledgement beside its event, and takes a conflict as already acknowledged", async () => {
@@ -503,7 +560,7 @@ describe("EventMissionControl", () => {
     fireEvent.click(await within(rail).findByRole("button", { name: "Go live" }));
     await waitFor(() => { expect(within(rail).queryByRole("alert")).toBeNull(); });
     expect(screen.queryByText(/is now/u)).toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getAllByRole("status").map((region) => region.textContent)).toEqual([""]);
   });
 
   it("resolves an incident in place, seals the list when none is open, and can reopen it", async () => {

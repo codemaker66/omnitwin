@@ -6,6 +6,7 @@ import {
   rotaClock,
   rotaDurationShort,
   rotaDurationWords,
+  rotaExtentCovers,
   rotaInstant,
   rotaLocalDate,
   rotaMondayOf,
@@ -21,7 +22,7 @@ import {
   type RotaCheckShift,
   type RotaFinding,
 } from "../staff-rota-checks.js";
-import type { RotaShiftStatus, RotaSkill } from "../staff-rota.js";
+import type { RotaKeptWarning, RotaShiftStatus, RotaSkill } from "../staff-rota.js";
 
 // ---------------------------------------------------------------------------
 // The rota's working-time checks: each rule in the venue's own clock, in the
@@ -133,6 +134,7 @@ describe("rest between shifts", () => {
       code: "short_rest", severity: "warning",
       message: "Morag would have 9 hours between Friday's bar shift and Saturday's set-up; 11 are needed.",
       short: "9 h rest before; 11 needed",
+      extent: { about: friday.id, over: 120 },
     }]);
   });
 
@@ -172,6 +174,7 @@ describe("rest between shifts", () => {
       code: "double_booked", severity: "warning",
       message: "Morag is also on Saturday's set-up, 12:00 to 18:00.",
       short: "Overlaps another shift",
+      extent: { about: one.id, over: 60 },
     }]);
   });
 
@@ -189,6 +192,7 @@ describe("breaks within a shift", () => {
       code: "no_break", severity: "warning",
       message: "Morag's set-up on Saturday runs 8 hours 30 minutes with no break; 20 minutes are needed over 6 hours.",
       short: "No break; 20 min needed",
+      extent: { about: "this shift", over: 20 },
     }]);
     const rested = shift("2026-10-10", "09:00", "17:30", { breakMinutes: 20 });
     expect(codes(check(MORAG, [rested]).get(rested.id))).toEqual([]);
@@ -212,6 +216,7 @@ describe("breaks within a shift", () => {
       code: "no_break", severity: "warning",
       message: "Morag's shifts on Saturday run on from each other, 09:00 to 17:00, with no break; 20 minutes are needed over 6 hours.",
       short: "No break; 20 min needed",
+      extent: { about: "shifts that run on", over: 500 },
     }]);
     // At the limit is not over it.
     const short = shift("2026-10-10", "13:00", "15:00", { role: "bar" });
@@ -245,6 +250,7 @@ describe("breaks within a shift", () => {
       code: "no_break", severity: "warning",
       message: "Morag's shifts on Saturday run on from each other, 09:00 to 17:15, with no break longer than 15 minutes; 20 minutes are needed over 6 hours.",
       short: "Break 15 min; 20 needed",
+      extent: { about: "shifts that run on", over: 500 },
     }]);
   });
 
@@ -305,6 +311,7 @@ describe("a day off in each week", () => {
       code: "no_day_off", severity: "warning",
       message: "Morag would not have 24 hours off in the week of 5 October; the longest break is 16 hours.",
       short: "No 24 hours off this week",
+      extent: { about: "2026-10-05", over: 480 },
     }]);
     expect([...found.keys()]).toEqual([last.id]);
   });
@@ -338,6 +345,7 @@ describe("the 48-hour average", () => {
       code: "long_average", severity: "warning",
       message: "Morag's hours would average 50 a week over the 17 weeks to 11 October; the limit is 48 unless Morag opts out in writing.",
       short: "Averages 50 hours a week",
+      extent: { about: "2026-10-05", over: 120 },
     }]);
   });
 
@@ -435,12 +443,42 @@ describe("the law before the first shift", () => {
   });
 
   it("refuses someone with no check for a published shift, and nobody with one", () => {
-    expect(rotaRightToWorkRefusal({ displayName: "Callum", rightToWorkCheckedOn: null })).toEqual({
+    expect(rotaRightToWorkRefusal({ displayName: "Callum", rightToWorkCheckedOn: null }, "2026-10-10")).toEqual({
       code: "right_to_work_missing", severity: "block",
       message: "Callum has no right-to-work check recorded, so cannot be put on a published shift until one is. Nothing has changed.",
       short: "No right-to-work check",
     });
-    expect(rotaRightToWorkRefusal({ displayName: "Morag", rightToWorkCheckedOn: "2025-02-01" })).toBeNull();
+    expect(rotaRightToWorkRefusal({ displayName: "Callum", rightToWorkCheckedOn: null }, null)?.short).toBe("No right-to-work check");
+    expect(rotaRightToWorkRefusal({ displayName: "Morag", rightToWorkCheckedOn: "2025-02-01" }, "2026-10-10")).toBeNull();
+  });
+
+  it("blocks a draft before the day the check was made, and says the date", () => {
+    const draft = shift("2026-10-10", "09:00", "13:00");
+    const late = { ...MORAG, rightToWorkCheckedOn: "2026-10-12" };
+    expect(check(late, [draft]).get(draft.id)).toEqual([{
+      code: "right_to_work_missing", severity: "block",
+      message: "Morag's right-to-work check is recorded for 12 October 2026, after this shift. It cannot be published until a check from before the shift is recorded.",
+      short: "Right-to-work check is later",
+      extent: { about: "2026-10-12", over: 0 },
+    }]);
+    // A check made on the morning of the shift is made before the work.
+    expect(check({ ...late, rightToWorkCheckedOn: "2026-10-10" }, [draft]).get(draft.id)).toBeUndefined();
+  });
+
+  it("says nothing of a follow-up check against a shift already published, since the record keeps one date", () => {
+    const published = shift("2026-10-10", "09:00", "13:00", { status: "published" });
+    expect(check({ ...MORAG, rightToWorkCheckedOn: "2026-10-12" }, [published]).get(published.id)).toBeUndefined();
+  });
+
+  it("refuses someone whose check comes after a published shift still to come, not one being put right afterwards", () => {
+    const late = { displayName: "Callum", rightToWorkCheckedOn: "2026-10-12" };
+    expect(rotaRightToWorkRefusal(late, "2026-10-10")).toEqual({
+      code: "right_to_work_missing", severity: "block",
+      message: "Callum's right-to-work check is recorded for 12 October 2026, after this shift, which is already published. Nothing has changed.",
+      short: "Right-to-work check is later",
+    });
+    expect(rotaRightToWorkRefusal(late, "2026-10-12")).toBeNull();
+    expect(rotaRightToWorkRefusal(late, null)).toBeNull();
   });
 
   it("warns once the check has run out", () => {
@@ -494,5 +532,67 @@ describe("keeping a warning", () => {
     ]);
     expect(kept[0]?.kept?.reason).toBe("Swapped with Callum; rest given on Monday");
     expect(kept[1]?.kept).toBeNull();
+    expect(kept[1]).not.toHaveProperty("keptBefore");
+  });
+
+  const SATURDAY = "2026-10-10";
+  /** What a manager keeps: the warning as it stood, with their reason. */
+  function keptAs(finding: RotaFinding | undefined): RotaKeptWarning {
+    if (finding === undefined || finding.code !== "short_rest" && finding.code !== "unavailable" && finding.code !== "double_booked") {
+      throw new Error("expected a warning that can be kept");
+    }
+    return { code: finding.code, extent: finding.extent, reason: "Agreed with Morag", byUserId: null, byName: "Elaine", at: "2026-10-01T09:00:00.000Z" };
+  }
+
+  it("covers the rest it was given for and longer, and is open again when the rest gets shorter", () => {
+    const friday = (until: string): RotaCheckShift => shift("2026-10-09", "17:00", until, { id: "friday-bar", role: "bar", breakMinutes: 20 });
+    const saturday = shift(SATURDAY, "08:30", "16:00", { breakMinutes: 20 });
+    const rest = (until: string): readonly RotaFinding[] => check(MORAG, [friday(until), saturday]).get(saturday.id) ?? [];
+    const reason = keptAs(rest("23:30")[0]);
+
+    expect(withKeptWarnings(rest("23:30"), [reason])[0]?.kept).toEqual(reason);
+    // Friday ends sooner: ten hours' rest, less short than what was accepted.
+    expect(withKeptWarnings(rest("22:30"), [reason])[0]?.kept).toEqual(reason);
+    // Friday runs on past midnight: seven hours, which nobody has accepted.
+    const worse = withKeptWarnings(rest("01:30"), [reason])[0];
+    expect(worse?.message).toContain("7 hours");
+    expect(worse?.kept).toBeNull();
+    expect(worse?.keptBefore).toEqual(reason);
+  });
+
+  it("does not carry a reason over to another shift or another absence", () => {
+    const saturday = shift(SATURDAY, "08:30", "16:00", { breakMinutes: 20 });
+    const before = shift("2026-10-09", "17:00", "23:30", { breakMinutes: 20 });
+    const reason = keptAs(check(MORAG, [before, saturday]).get(saturday.id)?.[0]);
+    // The same rest to the minute, after a different shift.
+    const instead = shift("2026-10-09", "18:00", "23:30", { role: "bar", breakMinutes: 20 });
+    expect(withKeptWarnings(check(MORAG, [instead, saturday]).get(saturday.id) ?? [], [reason])[0]?.kept).toBeNull();
+
+    const away = (kind: RotaCheckAbsence["reason"], from: string, to: string): RotaCheckAbsence => ({
+      reason: kind, startsAt: new Date(rotaInstant(from, 0, LONDON)).toISOString(), endsAt: new Date(rotaInstant(to, 0, LONDON)).toISOString(),
+    });
+    const dayOff = away("unavailable", SATURDAY, "2026-10-11");
+    const agreed = keptAs(check(MORAG, [saturday], [dayOff]).get(saturday.id)?.[0]);
+    expect(withKeptWarnings(check(MORAG, [saturday], [dayOff]).get(saturday.id) ?? [], [agreed])[0]?.kept).toEqual(agreed);
+    const holiday = away("leave", "2026-10-09", "2026-10-12");
+    const nowOnLeave = withKeptWarnings(check(MORAG, [saturday], [holiday]).get(saturday.id) ?? [], [agreed])[0];
+    expect([nowOnLeave?.kept, nowOnLeave?.keptBefore]).toEqual([null, agreed]);
+  });
+
+  it("goes on covering a warning kept before the extent was recorded", () => {
+    const older: RotaKeptWarning = { code: "short_rest", reason: "Agreed", byUserId: null, byName: "Elaine", at: "2026-10-01T09:00:00.000Z" };
+    const before = shift("2026-10-09", "17:00", "23:30", { breakMinutes: 20 });
+    const saturday = shift(SATURDAY, "08:30", "16:00", { breakMinutes: 20 });
+    expect(withKeptWarnings(check(MORAG, [before, saturday]).get(saturday.id) ?? [], [older])[0]?.kept).toEqual(older);
+  });
+
+  it("compares what is known with what stands: the same thing, and no worse", () => {
+    const known = { about: "a", over: 60 };
+    expect(rotaExtentCovers(known, { about: "a", over: 60 })).toBe(true);
+    expect(rotaExtentCovers(known, { about: "a", over: 30 })).toBe(true);
+    expect(rotaExtentCovers(known, { about: "a", over: 61 })).toBe(false);
+    expect(rotaExtentCovers(known, { about: "b", over: 0 })).toBe(false);
+    expect(rotaExtentCovers(undefined, known)).toBe(true);
+    expect(rotaExtentCovers(known, undefined)).toBe(true);
   });
 });

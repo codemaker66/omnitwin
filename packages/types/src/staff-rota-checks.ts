@@ -4,6 +4,7 @@ import type {
   RotaKeptWarning,
   RotaShiftStatus,
   RotaSkill,
+  RotaWarningExtent,
   StaffUnavailabilityReason,
 } from "./staff-rota.js";
 
@@ -263,6 +264,9 @@ export interface RotaFinding {
   readonly severity: RotaIssueSeverity;
   readonly message: string;
   readonly short: string;
+  /** What a warning is about and how far past the line. Of the blocks only a
+   *  check dated after the shift has one: the date on record. */
+  readonly extent?: RotaWarningExtent;
 }
 
 interface Timed {
@@ -417,6 +421,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
         code: "short_rest", severity: "warning",
         message: `${name} would have ${rotaDurationWords(gap)} between ${label(lastBefore)} and ${label(first)}; ${neededWords}.`,
         short: `${rotaDurationShort(gap)} rest before; ${String(needed / 60)} needed`,
+        extent: { about: lastBefore.shift.id, over: needed - gap },
       });
     }
   }
@@ -432,6 +437,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
         code: "double_booked", severity: "warning",
         message: `${name} is also on ${label(clash)}, ${span(clash)}.`,
         short: "Overlaps another shift",
+        extent: { about: clash.shift.id, over: (Math.min(clash.end, current.end) - current.start) / MINUTE_MS },
       });
     }
 
@@ -453,6 +459,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
         code: "no_break", severity: "warning",
         message: `${name}'s ${ROTA_ROLE_NOUNS[shift.role]} on ${rotaWeekdayName(current.date)} runs ${rotaDurationWords((current.end - current.start) / MINUTE_MS)} with ${has}; ${rule}.`,
         short: shift.breakMinutes === 0 ? `No break; ${String(breakNeeded)} min needed` : `Break ${String(shift.breakMinutes)} min; ${String(breakNeeded)} needed`,
+        extent: { about: "this shift", over: breakNeeded - shift.breakMinutes },
       });
     } else if (stretch.work > breakAfter && stretch.longestBreak < breakNeeded && !stretch.said && clash === undefined) {
       const { date, start, end, longestBreak } = stretch;
@@ -462,6 +469,8 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
         code: "no_break", severity: "warning",
         message: `${name}'s shifts on ${rotaWeekdayName(date)} run on from each other, ${rotaClock(start, timeZone)} to ${rotaClock(end, timeZone)}, with ${has}; ${rule}.`,
         short: longestBreak === 0 ? `No break; ${String(breakNeeded)} min needed` : `Break ${String(longestBreak)} min; ${String(breakNeeded)} needed`,
+        // The stretch is what was kept: a longer one, or a shorter break in it, is more.
+        extent: { about: "shifts that run on", over: (end - start) / MINUTE_MS + breakNeeded - longestBreak },
       });
     }
 
@@ -480,6 +489,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
           code: "young_night", severity: "warning",
           message: `${name} is under 18 and this shift runs ${span(current)}. Work between 22:00 and 06:00 is for when no adult can do it, with an adult supervising and the rest given back.`,
           short: "Late or early for an under-18",
+          extent: { about: "this shift", over: 0 },
         });
       }
     }
@@ -487,7 +497,16 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
     // The right to work, before anything is published. A published shift can
     // lose its check (the date was cleared after publishing), and it is said
     // there too, so it is not hidden once the shift is out.
-    if (person.rightToWorkCheckedOn === null) {
+    if (shift.status === "draft" && person.rightToWorkCheckedOn !== null && person.rightToWorkCheckedOn > current.date) {
+      // Said of drafts alone: the record keeps one date, so a follow-up check
+      // recorded today says nothing against a shift already out or worked.
+      add(shift.id, {
+        code: "right_to_work_missing", severity: "block",
+        message: `${name}'s right-to-work check is recorded for ${rotaDayMonthYear(person.rightToWorkCheckedOn)}, after this shift. It cannot be published until a check from before the shift is recorded.`,
+        short: "Right-to-work check is later",
+        extent: { about: person.rightToWorkCheckedOn, over: 0 },
+      });
+    } else if (person.rightToWorkCheckedOn === null) {
       add(shift.id, {
         code: "right_to_work_missing", severity: "block",
         message: shift.status === "draft"
@@ -500,6 +519,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
         code: "right_to_work_expired", severity: "warning",
         message: `${name}'s right-to-work check ran to ${rotaDayMonthYear(person.rightToWorkExpiresOn)}; a follow-up check is needed before this shift.`,
         short: "Right to work has expired",
+        extent: { about: person.rightToWorkExpiresOn, over: 0 },
       });
     }
 
@@ -510,12 +530,14 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
           code: "bar_training", severity: "warning",
           message: `${name} has no bar training recorded. Anyone who sells alcohol needs it first.`,
           short: "No bar training recorded",
+          extent: { about: "no training", over: 0 },
         });
       } else if (person.barTrainedOn > current.date) {
         add(shift.id, {
           code: "bar_training", severity: "warning",
           message: `${name}'s bar training is recorded for ${rotaDayMonthYear(person.barTrainedOn)}, after this shift. Anyone who sells alcohol needs it first.`,
           short: "Bar training comes after this",
+          extent: { about: person.barTrainedOn, over: 0 },
         });
       }
     }
@@ -530,6 +552,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
           ? `${name} is on leave ${absenceWords(away, timeZone)}.`
           : `${name} is marked unavailable ${absenceWords(away, timeZone)}.`,
         short: away.reason === "leave" ? "On leave" : "Marked unavailable",
+        extent: { about: `${away.reason} ${away.startsAt} ${away.endsAt}`, over: 0 },
       });
     }
   }
@@ -554,6 +577,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
         code: "young_long_day", severity: "warning",
         message: `${name} is under 18, so should work no more than 8 hours a day; ${rotaWeekdayName(date)}'s shifts come to ${rotaDurationWords(total)}.`,
         short: "Over 8 hours in a day",
+        extent: { about: date, over: total - YOUNG_DAY_MINUTES },
       });
     }
   }
@@ -570,6 +594,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
           code: "young_long_week", severity: "warning",
           message: `${name} is under 18, so should work no more than 40 hours a week; the week of ${rotaDayMonth(week)} comes to ${rotaDurationWords(total)}.`,
           short: "Over 40 hours this week",
+          extent: { about: week, over: total - YOUNG_WEEK_MINUTES },
         });
       }
     }
@@ -595,6 +620,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
           ? `${name} would not have ${hours} hours off in the week of ${rotaDayMonth(week)}, as under-18s need; the longest break is ${rotaDurationWords(longest / MINUTE_MS)}.`
           : `${name} would not have ${hours} hours off in the week of ${rotaDayMonth(week)}; the longest break is ${rotaDurationWords(longest / MINUTE_MS)}.`,
         short: `No ${hours} hours off this week`,
+        extent: { about: week, over: neededRest - longest / MINUTE_MS },
       });
     }
 
@@ -610,6 +636,8 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
           code: "long_average", severity: "warning",
           message: `${name}'s hours would average ${averageWords(average)} a week over the 17 weeks to ${rotaDayMonth(addRotaDays(week, 6))}; the limit is 48 unless ${name} opts out in writing.`,
           short: `Averages ${averageWords(average)} hours a week`,
+          // In tenths of an hour, as the sentence says it.
+          extent: { about: week, over: Math.max(0, Math.round(average / 6) * 6 - AVERAGE_LIMIT_MINUTES) },
         });
       }
     }
@@ -632,10 +660,21 @@ export function rotaSaveBlocks(findings: readonly RotaFinding[]): readonly RotaF
 /**
  * The refusal for putting someone with no right-to-work check on a shift that
  * is already published: the person would be told of the shift at once, and a
- * published shift never passes the publish block again.
+ * published shift never passes the publish block again. `shiftDate` is the
+ * venue's date of a shift still to come, which a check dated after it does
+ * not cover; null for one already begun, whose record is being put right.
  */
-export function rotaRightToWorkRefusal(person: Pick<RotaCheckPerson, "displayName" | "rightToWorkCheckedOn">): RotaFinding | null {
-  if (person.rightToWorkCheckedOn !== null) return null;
+export function rotaRightToWorkRefusal(
+  person: Pick<RotaCheckPerson, "displayName" | "rightToWorkCheckedOn">, shiftDate: string | null,
+): RotaFinding | null {
+  if (person.rightToWorkCheckedOn !== null) {
+    if (shiftDate === null || person.rightToWorkCheckedOn <= shiftDate) return null;
+    return {
+      code: "right_to_work_missing", severity: "block",
+      message: `${person.displayName}'s right-to-work check is recorded for ${rotaDayMonthYear(person.rightToWorkCheckedOn)}, after this shift, which is already published. Nothing has changed.`,
+      short: "Right-to-work check is later",
+    };
+  }
   return {
     code: "right_to_work_missing", severity: "block",
     message: `${person.displayName} has no right-to-work check recorded, so cannot be put on a published shift until one is. Nothing has changed.`,
@@ -648,15 +687,32 @@ export function rotaPublishBlocks(findings: readonly RotaFinding[]): readonly Ro
   return findings.filter((finding) => finding.severity === "block");
 }
 
-/** Attach each kept warning to its finding. A block is never kept. */
+/**
+ * Whether a warning read, or kept, at one extent still covers it as it stands:
+ * about the same thing, and no worse. A reason kept before the extent was
+ * recorded covers its warning until the shift changes, as it always has.
+ */
+export function rotaExtentCovers(known: RotaWarningExtent | undefined, standing: RotaWarningExtent | undefined): boolean {
+  if (known === undefined || standing === undefined) return true;
+  return known.about === standing.about && standing.over <= known.over;
+}
+
+/**
+ * Attach each kept warning to its finding. A block is never kept, and a reason
+ * kept for less than the warning now says does not cover it: it goes along as
+ * the reason kept before, and the warning is open again.
+ */
 export function withKeptWarnings(
   findings: readonly RotaFinding[],
   kept: readonly RotaKeptWarning[],
-): readonly (RotaFinding & { readonly kept: RotaKeptWarning | null })[] {
-  return findings.map((finding) => ({
-    ...finding,
-    kept: finding.severity === "block" ? null : kept.find((entry) => entry.code === finding.code) ?? null,
-  }));
+): readonly (RotaFinding & { readonly kept: RotaKeptWarning | null; readonly keptBefore?: RotaKeptWarning })[] {
+  return findings.map((finding) => {
+    const entry = finding.severity === "block" ? undefined : kept.find((one) => one.code === finding.code);
+    if (entry === undefined) return { ...finding, kept: null };
+    return rotaExtentCovers(entry.extent, finding.extent)
+      ? { ...finding, kept: entry }
+      : { ...finding, kept: null, keptBefore: entry };
+  });
 }
 
 /** Days apart, for tests and callers that reason in days. */
