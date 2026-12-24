@@ -744,12 +744,13 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       expect(converted.statusCode, converted.body).toBe(201);
       expect(await held()).toEqual([{ spaceId: chosenRoom, title: "Elaine Fraser — Corporate event" }]);
 
-      // A guest who chose a room keeps it when none is sent.
+      // A guest who chose a room keeps it when none is sent. The room's first
+      // option for that time is Elaine Fraser's, so this one is the second.
       const [chosen] = await db.insert(schema.enquiries).values({
         venueId: a.venueId, spaceId: chosenRoom, state: "submitted", name: "Ross MacLeod", email: "r@hot-paths.invalid",
       }).returning({ id: schema.enquiries.id });
       const kept = await server.inject({
-        method: "POST", url: "/bookings/from-enquiry", headers: bearer(staff), payload: hold({ enquiryId: chosen?.id }),
+        method: "POST", url: "/bookings/from-enquiry", headers: bearer(staff), payload: hold({ enquiryId: chosen?.id, rank: 2 }),
       });
       expect(kept.statusCode, kept.body).toBe(201);
       expect(kept.json<{ data: { spaceId: string; title: string } }>().data).toMatchObject({ spaceId: chosenRoom, title: "Ross MacLeod" });
