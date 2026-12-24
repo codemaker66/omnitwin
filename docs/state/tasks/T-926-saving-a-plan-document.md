@@ -247,31 +247,35 @@ Nobody is told anything before that press.
 ## The writer, shipped closed (a release of its own, before saving opens)
 
 **For a person: nothing.** Both switches stand closed after the deploy, and no route of this release makes a plan that is
-kept as one document or turns an older one into one. So every address answers as it did, and every save of today's
-planner goes the way it went.
+kept as one document or turns an older one into one. Every save of today's planner goes the way it went. Two answers change,
+on addresses that no page calls yet: a save under a worked-out id, of a document that carries a note on a copy read without
+notes, is 400 `DIGEST_MISMATCH` where it was 409 `SAVING_NOT_OPEN`; and the load of a plan and its state read now read the
+switches, and fail when that table cannot be read.
 
 **What it adds.**
 
 - **The database** (migration `plan_format_two`). The check on a plan's format admits 2. One new table of one row,
   `plan_save_switches`, holds the two switches of section 8.5 of the contract: whether a save of a plan document is taken,
-  and which older plans a save may adopt. Both start closed, and a missing row reads as closed.
+  and which older plans a save may adopt. Both start closed, and a missing row reads as closed. The record of a save gains one
+  column that may be empty, `stands_for`: what was stored under the save's id.
 - **The writer** (`services/plan-document-write.ts`): steps 4 to 8 of the contract's order of work. It judges a save once
   without holding anything, charges a visitor's allowance, then holds the plan's row, judges the save again by the plan as
   it is then, and stores the document, its rows, its record and its history entry in one transaction. After the commit it
   announces `layout.changed`, because an open planner reads a plan again only when it is told of a change. The order of
   the locks, and the two ways left to a deadlock, are written at the head of that file.
 - **The switches** (`services/plan-switches.ts`) and the operator's command (`scripts/set-plan-switches.ts`), which prints
-  the row, says what a change would be, and makes it only with `--apply`. Opening one on production is the owner's decision.
+  the row, says what a change would be, and makes it only with `--apply`. It opens and closes the save route; adoption it can
+  only close, because nothing adopts yet. Opening a switch on production is the owner's decision.
 - **The nightly check** goes on when one plan cannot be compared, and counts and names it. It also holds the digest kept
   beside a document to the document, and names a row plan that has a stored document.
 
-**What was owed, and is in.** The writer refuses a plan whose room is not one of its venue's. A save id worked out from a
-note its copy was not shown is refused. A document that names a group by an opaque id is refused. A piece of another size
-counts as moved, so the venue's gangway review does not outlive it. The details of three refusals have schemas. A plan
-format this version does not know is judged after who is asking, so a stranger gets a stranger's answer. Where Event
-details or a guest count are sent for a document plan, the format is named first for the count, then the review, and only
-then the missing or stale opening copy. A member of a stack is written to its row without a group, and has it again once
-it is off the stack.
+**What was owed, and is in.** The writer refuses a plan whose room is not one of its venue's. A worked-out save id is
+refused for a document that carries a note, on a copy read without notes. A document that names a group by an opaque id is
+refused. A piece of another size counts as moved, so the venue's gangway review does not outlive it. The details of three
+refusals have schemas. A plan format this version does not know is judged after who is asking, so a stranger gets a
+stranger's answer. Where Event details or a guest count are sent for a document plan, the format is named first for the
+count, then the review, and only then the missing or stale opening copy. A member of a stack is written to its row without
+a group, and has it again once it is off the stack.
 
 **Left for the next part.** `POST /plans` (making a plan), `GET /plans/new` answering open, and the adoption of a row plan
 with everything the contract asks of it: the entry that keeps the older rows, the plan whose table numbers would change,
@@ -284,8 +288,16 @@ whatever the row holds. With no document plan to save, opening the save route ch
   everything else stands on.
 - A save that was answered already is answered again with the digest of the document received, not of the plan as it
   stands: the plan may have moved on, and `currentRevision` says so.
-- A caller who is not shown notes is told `cannot-say` of a save whose id was worked out from one, whatever ids they send,
-  so nobody can test a guess at a note.
+- A save that comes again is answered as saved only for what its record says was stored: the version it was made from, the
+  document received, and what its sender was not shown. The id alone does not say it. A random id is only the device's word:
+  sent again from the same version with a table moved since, it was answered as saved and the move was nowhere. And a
+  worked-out id takes the request's word for what was withheld: somebody by the link who says that nothing was has their save
+  stored with the notes kept, under the id by which the plan's maker clears them. The record keeps one id worked out from
+  all of it, so one comparison covers both. A digest of the document alone would have missed the second.
+- A caller who is not shown notes is told `cannot-say` of a save whose id was worked out from one, whatever ids they send, so
+  a conflict tells nobody whether a guess at a note was right. (A save itself still does: under Open.)
+- Each insert and update of a save is held to the rows it had to write. A trigger can pass a row over with no error, and one
+  that stands on a plan's own row does so for a quarantined picture; a save that lost a row is undone and fails.
 - Who the caller is to the plan decides how large a save may be, whose allowance it draws on and which notes it may touch.
   A save whose caller became somebody else in between, as when the plan is claimed, is answered `RETRY` and judged whole
   when it is sent again.
@@ -302,14 +314,15 @@ whatever the row holds. With no document plan to save, opening the save route ch
   exactly when the load says the plan can be changed.
 - `plan-save-races-postgres.test.ts`: a save stopped before its statements in turn while another writer of the plan runs,
   and the other writer stopped while the save runs: a second save, the same save, a claim, a submit, an approval, a
-  withdrawal, a deletion, a rename, Event details, today's planner, a freeze, the sweep, the switch, the note-keeping pass,
-  an erasure and an account's deletion. Each other writer also goes all the way once between the save's two judgements, and
-  what the save is then answered is named for each.
+  withdrawal, a deletion, a rename, Event details, a freeze, the sweep, the switch, the note-keeping pass, an erasure and an
+  account's deletion. Today's planner is met one way only, because it is refused before it opens a transaction. Each of them
+  also goes all the way once between the save's two judgements, and what the save is then answered is named for each. Two
+  writers of a plan's row are in none of these races: under Open.
 - The gate has time for a cover of these two: a third of the places, others for each writer, and each asker at a third of
   the plans that no save can be stored in. `VENVIEWER_PLAN_SAVE_RUN=whole` in the environment runs every one, and is due
   when the writer, its order of locks or another writer of a plan changes.
 - `plan-save-failures-postgres.test.ts`: the connection ended before each statement, the answer lost, and each of the five
-  tables refusing the write: nothing or the whole save, and the same request then settles it.
+  tables refusing the write or passing it over with no error: nothing or the whole save, and the same request then settles it.
 - `plan-switches-postgres.test.ts`: the row, a missing row, and the operator's command.
 
 **How it is taken back.** While neither switch has been opened on production: by a revert that goes forward and keeps
@@ -322,6 +335,17 @@ closing it, and never by an earlier API ([the standing rule](../../operations/de
   read with the operator's command, says closed and closed.
 - **Before a switch is opened on production**: the guard on opening of 8.5 whole, a schedule for the nightly check, and
   the owner's word.
+- **When the table of the switches cannot be read**, the load, the state read and the save fail with a 500. Nothing opens by
+  it, and no case holds it. To be decided before the Studio planner opens plans through this load, which it could go on doing
+  with the switches read as closed.
+- **Two writers of a plan's row are not raced against a save**: the keeping date of an allergy note
+  (`services/dietary-retention.ts`) and a public preview's picture (`routes/public-configs.ts`). Each is one change of the
+  row, and safe by reading. Today's planner has to be raced for real by the part that adopts older plans, because only there
+  do the two write the same plan.
+- **A guess at a withheld note** sent as that piece's note is stored when it is right and refused when it is wrong. That is
+  today's rule for a public plan (`lib/guest-plan-notes.ts`), at one save a guess, and the contract keeps it (4.6).
+- **Today's public preview is named in a log line** when a conflict cannot read who changed it (`routes/public-configs.ts`):
+  the save of a document no longer does so, and the older route can say the same.
 - **After the deploy.** Nothing but the last of these changes anything. `GET /health/version` names the release.
   `GET /plans/new` answers `open: false`. The load of a plan gives `removals: 1` and `format: 1`, and the state read
   agrees. A save in the contract's form is answered 409 `SAVING_NOT_OPEN`. The last one is a write: a plan made for the
