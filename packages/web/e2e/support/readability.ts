@@ -28,12 +28,12 @@ export async function unreadableOnPaper(page: Page, scope: string, state: string
 /**
  * Waits for every change of look under way to end. Halfway through a button's change from dark on pale to pale on
  * dark, neither colour is one anybody designed, and a reading taken there says the words cannot be read. What never
- * ends (a breath) is left alone, and so is what is paused.
+ * ends (a breath) is left alone, and so are what is paused and what follows the scroll, which only a scroll moves on.
  */
 async function settled(page: Page): Promise<void> {
   await page.evaluate(async () => {
-    const ending = (): Animation[] => document.getAnimations()
-      .filter((animation) => animation.playState === "running" && animation.effect?.getComputedTiming().endTime !== Infinity);
+    const ending = (): Animation[] => document.getAnimations().filter((animation) =>
+      animation.playState === "running" && animation.timeline === document.timeline && animation.effect?.getComputedTiming().endTime !== Infinity);
     for (let under = ending(); under.length > 0; under = ending()) await Promise.allSettled(under.map((animation) => animation.finished));
   });
 }
