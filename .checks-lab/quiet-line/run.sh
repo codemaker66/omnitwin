@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Runs wire.mjs against a real browser: Safari on this Mac, Safari on an iPhone in Apple's simulator, or Chrome on Linux
-# (whose answers are known, so it shows that the test itself is sound). For a hosted runner only.
-#   bash run.sh mac|iphone|chrome <seconds to watch>
+# (whose own network log is read afterwards). For a hosted runner only.
+#   bash run.sh mac|iphone|chrome|chrome-nc <seconds to watch>        nc: without component updates in the middle of the test
 set -euo pipefail
 cd "$(dirname "$0")"
-where="$1"; seconds="${2:-150}"; work="${RUNNER_TEMP:?for a hosted runner only}/quiet-line"; mkdir -p "$work"
-node --version; if [ "$where" = chrome ]; then google-chrome --version; else sw_vers; /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist || true; fi
+where="$1"; seconds="${2:-130}"; work="${RUNNER_TEMP:?for a hosted runner only}/quiet-line"; mkdir -p "$work"
+node --version
+if [[ "$where" = chrome* ]]; then google-chrome --version; else sw_vers; /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist || true; fi
 
 # A certificate of our own, made here and trusted on this runner only.
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -subj "/CN=Quiet line lab" -keyout "$work/ca.key" -out "$work/ca.pem" \
@@ -14,12 +15,16 @@ openssl req -newkey rsa:2048 -sha256 -nodes -subj "/CN=localhost" -keyout "$work
 printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > "$work/leaf.txt"
 openssl x509 -req -sha256 -days 30 -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -extfile "$work/leaf.txt" -out "$work/cert.pem" 2>/dev/null
 
-serve() { node wire.mjs "$1" "$seconds" 24000 "$work" & server=$!; for _ in $(seq 1 40); do curl -sf --cacert "$work/ca.pem" https://localhost:24000/ >/dev/null && return; sleep 0.5; done; echo "the lab's server did not start"; exit 1; }
+serve() {
+  node wire.mjs "$1" "$seconds" 24000 "$work" & server=$!
+  for _ in $(seq 1 60); do nc -z localhost 24000 2>/dev/null && return; sleep 0.5; done
+  echo "the lab's server did not start"; exit 1
+}
 
-if [ "$where" = chrome ]; then
-  serve "chrome-linux"
-  google-chrome --headless=new --no-first-run --ignore-certificate-errors --user-data-dir="$work/profile" "https://localhost:24000/hub" >/dev/null 2>&1 & chrome=$!
-  trap 'kill "$chrome" 2>/dev/null || true' EXIT
+if [[ "$where" = chrome* ]]; then
+  serve "$where-linux"
+  more=(--no-first-run); [ "$where" = chrome-nc ] && more+=(--disable-component-update)
+  google-chrome --headless=new --ignore-certificate-errors "${more[@]}" --user-data-dir="$work/profile" --log-net-log="$work/net.json" "https://localhost:24000/hub" >/dev/null 2>&1 & chrome=$!
 elif [ "$where" = mac ]; then
   sudo security authorizationdb write com.apple.trust-settings.admin allow || true
   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$work/ca.pem"
@@ -39,4 +44,8 @@ else
   sleep 25; xcrun simctl io "$udid" screenshot "$work/screen.png" || true
 fi
 wait "$server"
-rm -f "$work"/*.key "$work/key.pem"
+if [[ "$where" = chrome* ]]; then
+  kill "$chrome" || true; sleep 4; echo "Chrome's own log:"
+  node -e 'import(process.argv[1]).then((m) => console.log(m.netlog(process.argv[2])))' "$PWD/netlog.mjs" "$work/net.json" || true
+fi
+rm -f "$work/ca.key" "$work/key.pem"

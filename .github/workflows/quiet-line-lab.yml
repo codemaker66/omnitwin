@@ -1,23 +1,17 @@
-# Quiet-line lab (T-1059): measuring only, never merged.
-# Runs only on pushes to branches named claude/t1059-quiet-line-lab-*. It reads no secret, deploys nothing and changes
-# nothing outside its own runner. It asks what Safari does when the line under an open page goes dead without a word.
-name: "Quiet line lab"
+# Measuring only, never merged: what real browsers do when a line goes dead, and what a page can do about it (T-1059).
+name: Quiet line lab
 
 on:
   push:
     branches:
       - "claude/t1059-quiet-line-lab-*"
 
-concurrency:
-  group: quiet-line-lab-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
-defaults:
-  run:
-    shell: bash
+concurrency:
+  group: quiet-line-lab-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   measure:
@@ -28,17 +22,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { image: ubuntu-24.04, where: chrome }
+          - { image: ubuntu-24.04, where: chrome-nc }
           - { image: macos-26, where: mac }
           - { image: macos-26, where: iphone }
           - { image: macos-15, where: iphone }
-          - { image: ubuntu-24.04, where: chrome }
     steps:
       - uses: actions/checkout@v5
         with:
-          persist-credentials: false
           sparse-checkout: .checks-lab
+          persist-credentials: false
       - name: Measure
-        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 170
+        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 130
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -46,5 +41,4 @@ jobs:
           path: |
             ${{ runner.temp }}/quiet-line/results-*.json
             ${{ runner.temp }}/quiet-line/screen.png
-          if-no-files-found: warn
           retention-days: 7
