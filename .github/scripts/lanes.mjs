@@ -112,6 +112,14 @@ async function pull(docker, image, wait) {
   }
 }
 
+/**
+ * Starts a lane's PostgreSQL with its databases; answers the process whose network the lane is.
+ *
+ * --init puts a small first process in front of PostgreSQL. Without it PostgreSQL is the container's first process and is
+ * handed every process whose parent has gone, such as a health probe that outlived its time limit. When one of those ends
+ * with a code other than 0 or 1, PostgreSQL takes it for a crash of its own, ends every session and recovers, in the middle
+ * of the tests (T-989).
+ */
 async function openLane(docker, name, { image, port }, databases) {
   await docker('run', '--detach', '--name', name, '--network', 'none', '--init', '--shm-size=256m', '--tmpfs', '/var/lib/postgresql/data:rw,size=3g',
     '--env', 'POSTGRES_USER=postgres', '--env', 'POSTGRES_PASSWORD=postgres',

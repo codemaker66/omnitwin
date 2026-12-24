@@ -83,6 +83,7 @@ test('the step passes when every lane does, and shows what each of them said', a
   assert.equal(code, 0);
   for (const shard of ['1/4', '2/4', '3/4', '4/4']) assert.ok(printed.includes(`this is ${shard}`), shard);
   assert.equal(asked.filter((line) => line.startsWith('run ') && line.includes('--network none')).length, 4, 'no lane can reach another');
+  assert.equal(asked.filter((line) => line.startsWith('run ') && line.includes(' --init ')).length, 4, 'a first process in front of each PostgreSQL (T-989)');
   assert.equal(asked.filter((line) => line.includes('CREATE DATABASE venviewer_a_test')).length, 4);
   assert.equal(asked.filter((line) => line.startsWith('rm --force --volumes lane-')).length, 4, 'nothing is left behind');
 });
