@@ -278,15 +278,25 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
     const seats = FIGURE_WORDS[format](guests);
     const fitting = day.rooms.filter((room) => holdsGuests(room.id));
     const free = fitting.filter((room) => room.free).map((room) => room.name);
-    if (fitting.length === 0) {
+    if (free.length > 0) {
+      return standing(`Free and ${seats}: ${LIST.format(free)}`, "free",
+        `No room was chosen. Free that day and ${seats}: ${LIST.format(free)}.`);
+    }
+    // A room with no published figure is not a room that is too small: it is
+    // named when it is free, and while it is taken nobody can say that no
+    // room of the venue holds the guests.
+    const unrecorded = day.rooms.filter((room) => figureOf(room.id) === null);
+    const unrecordedFree = unrecorded.filter((room) => room.free).map((room) => room.name);
+    if (unrecordedFree.length > 0) {
+      const names = LIST.format(unrecordedFree);
+      return standing(`Free, capacity not recorded: ${names}`, "none",
+        `No room was chosen. By the published figures, no room that ${seats} is free that day. Free, with no capacity recorded: ${names}.${unsaid}`);
+    }
+    if (fitting.length === 0 && unrecorded.length === 0) {
       return standing(`No room ${seats}`, "taken", `No room was chosen, and no room ${seats}.${unsaid}`);
     }
-    if (free.length === 0) {
-      return standing(`No room that ${seats} is free`, "taken",
-        `No room was chosen. No room that ${seats} is free that day.${unsaid}`);
-    }
-    return standing(`Free and ${seats}: ${LIST.format(free)}`, "free",
-      `No room was chosen. Free that day and ${seats}: ${LIST.format(free)}.`);
+    return standing(`No room that ${seats} is free`, "taken",
+      `No room was chosen. No room that ${seats} is free that day.${unsaid}`);
   }
   const count = freeRoomsSaid(day.rooms, true);
   const anyFree = day.rooms.some((room) => room.free);

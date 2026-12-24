@@ -23,7 +23,9 @@ const ROOMS: readonly CalendarRoom[] = [
   { id: NORTH, name: "North Gallery", slug: "north-gallery", sortOrder: 4 },
   { id: SOUTH, name: "South Gallery", slug: "south-gallery", sortOrder: 5 },
 ];
-const ROOM_MAP = new Map(ROOMS.map((room) => [room.id, { name: room.name, slug: room.slug }]));
+/** Rooms the venue lets with no figure published for them. */
+const WINE_CELLAR: CalendarRoom = { id: "00000000-0000-4000-8000-0000000000a7", name: "Wine Cellar", slug: "wine-cellar", sortOrder: 6 };
+const VESTIBULE: CalendarRoom = { id: "00000000-0000-4000-8000-0000000000a8", name: "Vestibule", slug: "vestibule", sortOrder: 7 };
 
 /** Friday 14 May 2027, midnight to midnight in Glasgow (BST). */
 const DAY = { startMs: Date.parse("2027-05-13T23:00:00.000Z"), endMs: Date.parse("2027-05-14T23:00:00.000Z") };
@@ -74,12 +76,15 @@ function standingFor(options: {
   readonly own?: readonly Booking[];
   readonly published?: boolean;
   readonly noDay?: boolean;
+  /** Rooms of the venue beside the six, all of which have figures. */
+  readonly extraRooms?: readonly CalendarRoom[];
 } = {}) {
+  const venueRooms = [...ROOMS, ...options.extraRooms ?? []];
   return enquiryStanding({
     enquiry: { ...ENQUIRY, ...options.enquiry },
-    day: options.noDay === true ? null : { rooms: dayAnswer(options.entries ?? [], ROOMS, DAY, NOW), ...DAY },
+    day: options.noDay === true ? null : { rooms: dayAnswer(options.entries ?? [], venueRooms, DAY, NOW), ...DAY },
     own: options.own ?? [],
-    rooms: ROOM_MAP,
+    rooms: new Map(venueRooms.map((room) => [room.id, { name: room.name, slug: room.slug }])),
     published: options.published ?? true,
     nowMs: NOW,
   });
@@ -325,6 +330,49 @@ describe("no room chosen", () => {
     expect([taken.fact, taken.mark]).toEqual(["No room that seats 140 for dinner is free", "taken"]);
     expect(taken.approve).toBe("No room was chosen. No room that seats 140 for dinner is free that day. The email does not mention it.");
     expect(standingFor({ enquiry: { ...roomless, estimatedGuests: 300 } }).fact).toBe("No room seats 300 for dinner");
+  });
+
+  it("does not call a room too small when its capacity is not recorded", () => {
+    const extraRooms = [WINE_CELLAR];
+    const party = { ...roomless, estimatedGuests: 300 };
+    const tooMany = standingFor({ enquiry: party, extraRooms });
+    expect([tooMany.fact, tooMany.mark]).toEqual(["Free, capacity not recorded: Wine Cellar", "none"]);
+    expect(tooMany.approve).toBe("No room was chosen. By the published figures, no room that seats 300 for dinner is free that day. "
+      + "Free, with no capacity recorded: Wine Cellar. The email does not mention it.");
+    // The one room known to hold the guests is taken.
+    const hallTaken = standingFor({ enquiry: roomless, entries: [entry({})], extraRooms });
+    expect([hallTaken.fact, hallTaken.mark]).toEqual(["Free, capacity not recorded: Wine Cellar", "none"]);
+    expect(hallTaken.approve).toBe("No room was chosen. By the published figures, no room that seats 140 for dinner is free that day. "
+      + "Free, with no capacity recorded: Wine Cellar. The email does not mention it.");
+    expect(standingFor({ enquiry: { ...party, eventType: "reception" }, extraRooms }).approve)
+      .toBe("No room was chosen. By the published figures, no room that holds 300 standing is free that day. "
+        + "Free, with no capacity recorded: Wine Cellar. The email does not mention it.");
+    const two = standingFor({ enquiry: party, extraRooms: [WINE_CELLAR, VESTIBULE] });
+    expect(two.fact).toBe("Free, capacity not recorded: Wine Cellar and Vestibule");
+    expect(two.approve).toBe("No room was chosen. By the published figures, no room that seats 300 for dinner is free that day. "
+      + "Free, with no capacity recorded: Wine Cellar and Vestibule. The email does not mention it.");
+    // Only those that are free that day are named.
+    expect(standingFor({
+      enquiry: party, entries: [entry({ spaceId: WINE_CELLAR.id })], extraRooms: [WINE_CELLAR, VESTIBULE],
+    }).fact).toBe("Free, capacity not recorded: Vestibule");
+    // Nobody is emailed about a caller who gave no address, so no email is spoken of.
+    expect(standingFor({ enquiry: { ...party, ...RANG }, extraRooms }).approve)
+      .toBe("No room was chosen. By the published figures, no room that seats 300 for dinner is free that day. "
+        + "Free, with no capacity recorded: Wine Cellar.");
+  });
+
+  it("does not say that no room holds them while a room with no recorded capacity is taken", () => {
+    const standing = standingFor({
+      enquiry: { ...roomless, estimatedGuests: 300 }, entries: [entry({ spaceId: WINE_CELLAR.id })], extraRooms: [WINE_CELLAR],
+    });
+    expect([standing.fact, standing.mark]).toEqual(["No room that seats 300 for dinner is free", "taken"]);
+    expect(standing.approve).toBe("No room was chosen. No room that seats 300 for dinner is free that day. The email does not mention it.");
+  });
+
+  it("names the rooms known to hold the guests, and no others beside them", () => {
+    const standing = standingFor({ enquiry: roomless, extraRooms: [WINE_CELLAR] });
+    expect([standing.fact, standing.mark]).toEqual(["Free and seats 140 for dinner: Grand Hall", "free"]);
+    expect(standing.approve).toBe("No room was chosen. Free that day and seats 140 for dinner: Grand Hall.");
   });
 
   it("counts the free rooms without a guest count, a format or published figures", () => {
