@@ -1,6 +1,6 @@
 import { roomPosterSources } from "../lib/room-posters.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigationType } from "react-router-dom";
 import {
   roomCardFacts,
   roomsWithCardFacts,
@@ -215,6 +215,9 @@ function CapacityTable(): ReactElement {
   );
 }
 
+/** Whether this visit has had the front door on the screen already. */
+let frontDoorShown = false;
+
 export function RoomsHomePage(): ReactElement {
   const slugs = useMemo(() => roomsWithCardFacts(), []);
   const heroBundle = roomCardFacts(HERO_ROOM);
@@ -253,10 +256,14 @@ export function RoomsHomePage(): ReactElement {
       ?.setAttribute("content", HOME_META_DESCRIPTION);
   }, []);
 
-  // Resolve the page in once, on mount: the house motion rule is that things
-  // resolve in place rather than arriving from somewhere.
-  const [resolved, setResolved] = useState(false);
+  // Resolve the page in once, as the visit begins: the house motion rule is
+  // that things resolve in place rather than arriving from somewhere. Someone
+  // who comes here from another page, or comes back, gets it at once: the fade
+  // would hold a finished page back for half a second each time.
+  const cameFromAPage = useNavigationType() !== "POP";
+  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage);
   useEffect(() => {
+    frontDoorShown = true;
     const frame = requestAnimationFrame(() => { setResolved(true); });
     return () => { cancelAnimationFrame(frame); };
   }, []);
@@ -384,7 +391,7 @@ export function RoomsHomePage(): ReactElement {
         </nav>
         <nav className="rooms__footLegal" aria-label="Legal">
           {HOME_LEGAL_LINKS.map((link) => (
-            <a key={link.href} href={link.href}>{link.label}</a>
+            <Link key={link.href} to={link.href}>{link.label}</Link>
           ))}
         </nav>
         <p className="rooms__footNote">{HOME_FOOT_SCAN_NOTE}</p>

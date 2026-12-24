@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, type FocusEvent, type PointerEvent } from "react";
+import { dataSaverOn } from "./connection.js";
 import { currentDeviceContext, deviceFormFactor, type DeviceContext } from "./device-tier.js";
 
 // ---------------------------------------------------------------------------
@@ -83,12 +84,6 @@ export const PLANNER_IDLE_CAP_MS = 15_000;
 /** Whether this visit may spend data on the planner unasked: a phone, with Data Saver off. */
 export function plannerIdlePrefetchAllowed(context: DeviceContext, saveData: boolean): boolean {
   return deviceFormFactor(context) === "phone" && !saveData;
-}
-
-/** Whether the browser says Data Saver is on (Chrome's navigator.connection); false where it cannot say. */
-function dataSaverOn(): boolean {
-  const connection: unknown = (navigator as { readonly connection?: unknown }).connection;
-  return typeof connection === "object" && connection !== null && "saveData" in connection && connection.saveData === true;
 }
 
 /**

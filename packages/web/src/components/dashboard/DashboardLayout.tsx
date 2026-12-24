@@ -18,6 +18,7 @@ import type { FindPlace, FindSource, FindTarget } from "./find/find-model.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
 import { leaveThisDevice } from "../auth/leave-device.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
+import { usePlannerIntent } from "../../lib/planner-intent.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
   diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, opensDiary, PLANNER_ROLES,
@@ -99,6 +100,13 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   // answers platform administrators alone.
   { view: "stuckWork", label: "Stuck work", capability: "platformAdmin" },
 ];
+
+/** Where a view lives. The buttons below open it without being links, so they
+ *  name it in `data-opens`, as a link names its address: reaching for one asks
+ *  for the page's code (lib/route-ahead.ts). */
+function addressOf(view: DashboardView): string {
+  return `/dashboard?view=${view}`;
+}
 
 /** Venue names already read, by venue. Every page wears its own copy of the
  *  shell, so without this each move between Enquiries, the Diary and the
@@ -296,6 +304,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     // presses to leave it, as with the header's own links.
     void navigate(target.href, { replace: target.href === `${location.pathname}${location.search}` });
   }, [findSource, location.pathname, location.search, navigate]);
+  const plannerIntent = usePlannerIntent();
   const closeFind = useCallback(() => {
     putFindAway.current = true;
     setFindOpen(false);
@@ -330,7 +339,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       onViewChange(view);
       return;
     }
-    void navigate(`/dashboard?view=${view}`);
+    void navigate(addressOf(view));
   };
 
   /** A cross-route nav link is "current" when its route is the one showing.
@@ -535,9 +544,9 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     if (canPlan) places.push({ id: "plan", label: "Plan", href: "/plan" });
     if (canOpenDiary) places.push({ id: "diary", label: "Diary", href: "/diary" });
     if (canOpenHallkeeperDay) places.push({ id: "hallkeeper", label: "Hallkeeper", href: "/hallkeeper" });
-    if (canOpenRota) places.push({ id: "rota", label: "Rota", href: "/dashboard?view=rota" });
-    if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: "/dashboard?view=inventory" });
-    for (const item of moreItems) places.push({ id: item.view, label: item.label, href: `/dashboard?view=${item.view}` });
+    if (canOpenRota) places.push({ id: "rota", label: "Rota", href: addressOf("rota") });
+    if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: addressOf("inventory") });
+    for (const item of moreItems) places.push({ id: item.view, label: item.label, href: addressOf(item.view) });
     if (platformRole === "admin") places.push({ id: "capture", label: "Capture Factory", href: "/dev/capture-intake" });
     return places;
   }, [canManageStock, canOpenDiary, canOpenHallkeeperDay, canOpenRota, canPlan, moreItems, platformRole]);
@@ -574,7 +583,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
           </div>
         </div>
         <nav className="dashboard-layout-navigation" aria-label="Staff dashboard">
-          {canPlan && <Link className={routeLinkClass("/plan")} to="/plan"
+          {canPlan && <Link {...plannerIntent} className={routeLinkClass("/plan")} to="/plan"
             aria-current={isRouteActive("/plan") ? "page" : undefined}>Plan</Link>}
           {canOpenDiary && <Link className={routeLinkClass("/diary")} to="/diary"
             aria-current={isRouteActive("/diary") ? "page" : undefined}>Diary</Link>}
@@ -582,11 +591,11 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
             aria-current={isRouteActive("/hallkeeper") ? "page" : undefined}>Hallkeeper</Link>}
           {canOpenRota && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "rota" ? " dashboard-layout-nav-item--active" : ""}`}
-            aria-current={activeView === "rota" ? "page" : undefined}
+            aria-current={activeView === "rota" ? "page" : undefined} data-opens={addressOf("rota")}
             onClick={() => { selectView("rota"); }}>Rota</button>}
           {canManageStock && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "inventory" ? " dashboard-layout-nav-item--active" : ""}`}
-            aria-current={activeView === "inventory" ? "page" : undefined}
+            aria-current={activeView === "inventory" ? "page" : undefined} data-opens={addressOf("inventory")}
             onClick={() => { selectView("inventory"); }}>Inventory</button>}
           <div className="dashboard-layout-disclosure dashboard-layout-more" ref={moreRef}>
             {unreadShown > 0 && <button type="button"
@@ -616,7 +625,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
               <div className="dashboard-layout-more-links">
                 {moreItems.map((item) => <button key={item.view} type="button"
                   className={`dashboard-layout-menu-link${activeView === item.view ? " dashboard-layout-menu-link--active" : ""}`}
-                  aria-current={activeView === item.view ? "page" : undefined}
+                  aria-current={activeView === item.view ? "page" : undefined} data-opens={addressOf(item.view)}
                   onClick={() => { selectView(item.view); }}>{item.label}</button>)}
                 {/* Event Architect is hidden for R1 (goal 18 §6 decision 8).
                     The route and the page stay; only the way in is closed, so

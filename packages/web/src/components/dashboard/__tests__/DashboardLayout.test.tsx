@@ -148,6 +148,20 @@ describe("DashboardLayout navigation", () => {
     expect(screen.getByLabelText("Current route").textContent).toBe("/dashboard?view=enquiries");
   });
 
+  // A button is no link, so it says where it leads for the page's code to be
+  // asked for before the press (lib/route-ahead.ts).
+  it("names the address each button opens, and the same one it goes to", async () => {
+    renderShell({ path: "/diary" });
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const opens = [...document.querySelectorAll<HTMLElement>("[data-opens]")];
+    expect(opens.map((button) => button.textContent)).toEqual(expect.arrayContaining(["Rota", "Inventory", "Enquiries", "Proposals", "Clients"]));
+    for (const link of document.querySelectorAll(".dashboard-layout-more-links button")) expect(link.getAttribute("data-opens"), link.textContent).not.toBeNull();
+    const proposals = screen.getByRole("button", { name: "Proposals" });
+    fireEvent.click(proposals);
+    expect(screen.getByLabelText("Current route").textContent).toBe(proposals.dataset["opens"]);
+  });
+
   it("dismisses the disclosure on Escape and returns focus to its trigger", async () => {
     renderShell();
     await screen.findByText("Trades Hall");

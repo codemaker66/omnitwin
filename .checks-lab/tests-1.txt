@@ -1,0 +1,13 @@
+src/lib/__tests__/route-ahead.test.tsx
+src/lib/__tests__/lazy-with-preload.test.tsx
+src/lib/__tests__/new-page.test.tsx
+src/components/auth/__tests__/clerk-scripts.test.ts
+src/components/shared/__tests__/PageOpening.test.tsx
+src/__tests__/route-error-boundary.test.tsx
+src/components/auth/__tests__/GuardedPagePreload.test.tsx
+src/__tests__/front-door-routes.test.tsx
+src/pages/__tests__/RoomsHomePage.test.tsx
+src/pages/fresh/__tests__/fresh.test.tsx
+src/pages/fresh/__tests__/fresh-targets.test.ts
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/lib/__tests__/clerk-session-hint.test.ts

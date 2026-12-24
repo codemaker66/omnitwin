@@ -1,0 +1,159 @@
+import { useEffect } from "react";
+import { matchRoutes, type RouteObject } from "react-router-dom";
+import { connectionIsSlow, dataSaverOn } from "./connection.js";
+import type { AheadLoadable } from "./lazy-with-preload.js";
+
+// ---------------------------------------------------------------------------
+// Has a page's code ready before the press that opens it. Every page is a
+// chunk of its own, and without this its download starts with the press: the
+// whole wait is then spent on the press. Two things bring the code sooner.
+//
+// Reaching for a link. One listener on the document serves every link in the
+// app: a pointer resting on it or the keyboard arriving at it for
+// ROUTE_REST_MS, or the press itself (a finger's or a mouse's: about a tenth
+// of a second passes before the click). The router's own table says which code
+// the address needs (`handle.code`), so a new page needs one line there and
+// nothing at its links. A control that opens a page without being a link names
+// the address in `data-opens`.
+//
+// Finishing a page. A page may name the few places people go to from it
+// (useCodeWhenIdle); their code comes once the page is quiet, one at a time.
+// A phone has no hover, so there this is the only head start.
+//
+// Only code is asked for, never data: the page's guard still decides whether
+// it opens and what it reads. The planner's routes name no code here. Its Plan
+// links have their own way (planner-intent.ts).
+// ---------------------------------------------------------------------------
+
+/** What a route carries so that its code can be asked for before it opens. */
+export interface RouteCodeHandle {
+  readonly code: readonly AheadLoadable[];
+}
+
+export function isRouteCodeHandle(handle: unknown): handle is RouteCodeHandle {
+  return typeof handle === "object" && handle !== null && "code" in handle && Array.isArray(handle.code);
+}
+
+/** The code of the page at an address: every matched route's, outermost first.
+ *  Nothing for another site's address, or the page already showing. */
+export function codeForAddress(routes: RouteObject[], address: string): readonly AheadLoadable[] {
+  const here = window.location;
+  let url: URL;
+  try {
+    url = new URL(address, here.href);
+  } catch {
+    return [];
+  }
+  if (url.origin !== here.origin || url.pathname === here.pathname) return [];
+  return (matchRoutes(routes, url.pathname) ?? [])
+    .flatMap(({ route }) => (isRouteCodeHandle(route.handle) ? route.handle.code : []));
+}
+
+/** How long a pointer or the keyboard stays on a link before it counts as
+ *  reaching for it, so that crossing a row of links fetches nothing. */
+export const ROUTE_REST_MS = 65;
+
+/** The address a control opens in this tab, or null when it opens none. */
+function addressAt(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  const control = target.closest<HTMLElement>("a[href], [data-opens]");
+  if (control === null) return null;
+  if (!(control instanceof HTMLAnchorElement)) return control.dataset["opens"] ?? null;
+  if (control.hasAttribute("download") || (control.target !== "" && control.target !== "_self")) return null;
+  return control.href;
+}
+
+/** Asks for a page's code when someone reaches for any link to it. */
+export function installRouteIntent(routes: RouteObject[], page: Document = document): () => void {
+  let waiting: { readonly address: string; readonly timer: number } | null = null;
+
+  function ask(address: string, pressed: boolean): void {
+    for (const code of codeForAddress(routes, address)) void code.preloadAhead(pressed);
+  }
+  function forget(): void {
+    if (waiting !== null) window.clearTimeout(waiting.timer);
+    waiting = null;
+  }
+  function restOn(address: string | null): void {
+    if (address !== null && waiting?.address === address) return;
+    forget();
+    // With Data Saver on, a link someone is only considering costs nothing.
+    if (address === null || dataSaverOn()) return;
+    waiting = { address, timer: window.setTimeout(() => { waiting = null; ask(address, false); }, ROUTE_REST_MS) };
+  }
+  function onPointerOver(event: PointerEvent): void {
+    // A finger has no hover: its landing is the press, below.
+    if (event.pointerType !== "touch") restOn(addressAt(event.target));
+  }
+  function onFocusIn(event: FocusEvent): void {
+    restOn(addressAt(event.target));
+  }
+  function onPointerDown(event: PointerEvent): void {
+    if (event.button !== 0) return;
+    const address = addressAt(event.target);
+    if (address === null) return;
+    // A finger's landing may be the start of a scroll, so Data Saver waits for the click.
+    if (event.pointerType === "touch" && dataSaverOn()) return;
+    forget();
+    ask(address, true);
+  }
+
+  page.addEventListener("pointerover", onPointerOver, { passive: true });
+  page.addEventListener("focusin", onFocusIn, { passive: true });
+  page.addEventListener("pointerdown", onPointerDown, { passive: true });
+  return () => {
+    forget();
+    page.removeEventListener("pointerover", onPointerOver);
+    page.removeEventListener("focusin", onFocusIn);
+    page.removeEventListener("pointerdown", onPointerDown);
+  };
+}
+
+/** How long a page has been up, with everything it first loads, before the
+ *  code of the places people go to from it is asked for. */
+export const ROUTE_IDLE_MS = 1_000;
+
+/**
+ * Asks for these pages' code once this one has finished: its load event has
+ * fired, ROUTE_IDLE_MS have passed and the browser has a moment to spare. One
+ * page at a time, so that running one never delays a press for long. Not from
+ * a tab nobody is looking at, not with Data Saver on and not on a slow line,
+ * where the visitor's next request needs all of it. Pass a stable list.
+ */
+export function useCodeWhenIdle(code: readonly AheadLoadable[]): void {
+  useEffect(() => {
+    if (code.length === 0 || dataSaverOn() || connectionIsSlow()) return;
+    let over = false;
+    let timer: number | null = null;
+    let idle: number | null = null;
+
+    function whenSpare(run: () => void): void {
+      // Safari has no requestIdleCallback; the wait before it has to do there.
+      if (typeof window.requestIdleCallback === "function") idle = window.requestIdleCallback(run, { timeout: 2_000 });
+      else timer = window.setTimeout(run, 50);
+    }
+    function next(index: number): void {
+      const page = code[index];
+      if (over || page === undefined) return;
+      if (document.visibilityState === "hidden") {
+        document.addEventListener("visibilitychange", () => { next(index); }, { once: true });
+        return;
+      }
+      whenSpare(() => {
+        void page.preloadAhead().then(() => { next(index + 1); });
+      });
+    }
+    function begin(): void {
+      if (!over) timer = window.setTimeout(() => { next(0); }, ROUTE_IDLE_MS);
+    }
+
+    if (document.readyState === "complete") begin();
+    else window.addEventListener("load", begin, { once: true });
+    return () => {
+      over = true;
+      if (timer !== null) window.clearTimeout(timer);
+      if (idle !== null && typeof window.cancelIdleCallback === "function") window.cancelIdleCallback(idle);
+      window.removeEventListener("load", begin);
+    };
+  }, [code]);
+}

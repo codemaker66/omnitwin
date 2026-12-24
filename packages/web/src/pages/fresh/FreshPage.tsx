@@ -5,6 +5,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import { Link } from "react-router-dom";
 import {
   CAPACITY_FORMATS,
   TRADES_HALL_ROOM_CAPACITIES,
@@ -368,8 +369,8 @@ export function FreshPage(): ReactElement {
             and it takes a signed-in person straight to their workspace. */}
         <nav className="fr-primary-nav" aria-label="Primary">
           <a className="fr-primary-plan" href="/plan?space=grand-hall">Plan an event</a>
-          <a href="/">Rooms</a>
-          <a className="fr-primary-login" href="/login">Log in</a>
+          <Link to="/">Rooms</Link>
+          <Link className="fr-primary-login" to="/login">Log in</Link>
         </nav>
       </header>
 
@@ -430,9 +431,9 @@ export function FreshPage(): ReactElement {
                 {FRESH_CTA_ROOMS}
               </a>
               {FRESH_TOUR_ENABLED && (
-                <a className="fr-cta-quiet" href={FRESH_TOUR_HREF}>
+                <Link className="fr-cta-quiet" to={FRESH_TOUR_HREF}>
                   {FRESH_CTA_TOUR}
-                </a>
+                </Link>
               )}
             </div>
           </div>
@@ -518,9 +519,9 @@ export function FreshPage(): ReactElement {
                 <h3>{FRESH_TOUR_TITLE}</h3>
                 <p>{FRESH_TOUR_LINE}</p>
               </div>
-              <a className="fr-cta" href={FRESH_TOUR_HREF}>
+              <Link className="fr-cta" to={FRESH_TOUR_HREF}>
                 {FRESH_TOUR_CTA}
-              </a>
+              </Link>
             </div>
           </aside>
         </section>
@@ -617,9 +618,9 @@ export function FreshPage(): ReactElement {
         </div>
         <nav className="fr-legal" aria-label="Legal">
           {FRESH_LEGAL_LINKS.map((link) => (
-            <a key={link.href} href={link.href}>
+            <Link key={link.href} to={link.href}>
               {link.label}
-            </a>
+            </Link>
           ))}
         </nav>
         <p className="fr-footer-note">{FRESH_FOOTER_NOTE}</p>

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router-dom";
+import { codeForAddress } from "../lib/route-ahead.js";
 
 // ---------------------------------------------------------------------------
 // The public addresses Blake settled on 26 September 2026 (T-616), driven
@@ -39,6 +40,37 @@ describe("the retired home pages", () => {
     expect(screen.getByTestId("enquiry-composer")).toBeTruthy();
     router.dispose();
   });
+});
+
+// Every page is a chunk of its own. A public page's links ask for the next
+// page's code as someone reaches for them, which is what brings the page inside
+// half a second of the press (lib/route-ahead.ts); a link whose route names no
+// code quietly goes back to starting its download with the press. The Plan
+// links are whole-page loads with a way of their own (lib/planner-intent.ts).
+describe("the public pages' links", () => {
+  it.each([
+    ["the front door", "/", "Grand Hall", ["/login", "/tour", "/fresh", "/privacy", "/terms"]],
+    ["the about page", "/fresh", /lit for/u, ["/", "/login", "/tour", "/privacy"]],
+    ["the privacy policy", "/privacy", "Privacy Policy", ["/", "/terms", "/accessibility"]],
+  ] as const)("on %s each name the code of the page they open", async (_page, address, heading, main) => {
+    const router = createMemoryRouter(routes, { initialEntries: [address] });
+    render(<RouterProvider router={router} />);
+    await screen.findByRole("heading", { name: heading, level: 1 }, FIRST_RENDER);
+    const addresses = [...document.querySelectorAll<HTMLAnchorElement>("a[href^='/']")]
+      .map((link) => link.getAttribute("href") ?? "")
+      .filter((href) => !href.startsWith("/plan"));
+    expect(addresses).toEqual(expect.arrayContaining([...main]));
+    for (const href of addresses) expect(codeForAddress(routes, href), href).not.toEqual([]);
+    router.dispose();
+  });
+});
+
+describe("the staff pages' addresses", () => {
+  // The header's buttons and links (DashboardLayout.tsx) name these.
+  it.each(["/dashboard?view=enquiries", "/diary", "/hallkeeper", "/hallkeeper/today", "/hallkeeper/a-layout", "/pricing"])(
+    "%s names its page's code", (address) => {
+      expect(codeForAddress(routes, address)).not.toEqual([]);
+    });
 });
 
 // The not-found page's tab title and robots tag are written by its effect,

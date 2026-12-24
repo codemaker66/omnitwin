@@ -1,0 +1,236 @@
+// ---------------------------------------------------------------------------
+// How long from pressing a link to the next page being there to use?
+//
+// Presses each main link of a BUILT site the way a person does (the pointer
+// comes over, rests, goes down, comes up; or a finger) and times it from the
+// press to the frame in which the new page's own heading and main content are
+// painted. The clock is in the page (recorder.js), never this script's. Three
+// times for each run, in a new browser profile:
+//   cold   nothing of the site loaded before but the page the press is on;
+//   back   the browser's Back button, to that page again;
+//   warm   the same press once more, with the code now in hand.
+//
+// Build once, from packages/web (the API's address is server.mjs's, and the
+// staff pages open without signing in, as the browser tests' build does):
+//
+//   VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck VITE_ENABLE_E2E_AUTH_BYPASS=true \
+//   VITE_API_URL=https://api.localhost:48444 pnpm exec vite build --outDir <folder>
+//
+//   node scripts/page-moves/measure.mjs --dist <folder>
+//     --moves public     which: public, staff, 3d, all, or names (home>login,desk>diary)
+//     --profile desktop  desktop       1440x900, an office line: 50 Mbit/s, 20 ms round trip
+//                        desktop-slow  the same on a hall's shared Wi-Fi: 5 Mbit/s, 80 ms
+//                        phone         390x844, touch, CPU slowed 4 times, good 4G: 9 Mbit/s, 60 ms
+//                        phone-slow    the same phone on weak 4G: 1.6 Mbit/s, 150 ms
+//     --runs 10          counted runs of each move, after one that is not
+//     --rest 120         ms the pointer rests on the link before the press
+//     --settle 1500      ms the start page stands finished before the first press. 0 is someone
+//                        who presses at once, before anything can have been fetched ahead
+//     --public <folder>  the pictures and media beside the build (default: this package's public/)
+//     --out <folder>     every run's marks, files and long tasks as JSON (default: the temporary folder)
+//     --pictures         a picture of each page as it counted as there
+//     --plant 300        makes every API answer this much later. The moves that wait for an answer
+//                        must come out later by as much: the check that this measures anything
+//     --refuse <pattern> the API answers these addresses with 503
+//     --card             draws on the graphics card, for the 3D pages
+//     --returning        a browser that has been to sign-in before, and is signed out
+//   node scripts/page-moves/measure.mjs --live https://venviewer.com --moves home>signinform
+//     the real site's public pages. Read only: no other host but its sign-in
+//     service can be reached, its API included, so nothing can be written.
+//   node scripts/page-moves/measure.mjs --dist <folder> --as https://venviewer.com --moves home>signinform
+//     a build under the real site's name, for the sign-in form: the service that
+//     draws it answers only there. The build needs the site's own publishable
+//     key, which every visitor's browser is sent.
+//
+// The API's own time is 60 ms on top of the round trip: the live API answers
+// 95 in 100 requests within 42 ms and the slowest within about 260 ms.
+// It prints median / 90th percentile in milliseconds. It is no pass or fail,
+// and belongs in no required check: a busy computer is slower. What must not
+// slip back is held by tests of what is loaded ahead (lib/route-ahead.ts).
+// ---------------------------------------------------------------------------
+
+import { chromium } from "@playwright/test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { MOVES, movesNamed, SEED_USER } from "./moves.mjs";
+import { SITE, startServer } from "./server.mjs";
+
+function arg(name, fallback) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index >= 0 && index + 1 < process.argv.length ? process.argv[index + 1] : fallback;
+}
+const flag = (name) => process.argv.includes(`--${name}`);
+const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
+
+const DESKTOP = { viewport: { width: 1440, height: 900 } };
+const PHONE = {
+  viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+  userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36",
+};
+const PROFILES = {
+  desktop: { page: DESKTOP, cpu: 1, rtt: 20, mbps: 50 },
+  "desktop-slow": { page: DESKTOP, cpu: 1, rtt: 80, mbps: 5 },
+  phone: { page: PHONE, cpu: 4, rtt: 60, mbps: 9 },
+  "phone-slow": { page: PHONE, cpu: 4, rtt: 150, mbps: 1.6 },
+};
+const API_MS = 60;
+/** From the press to the lift, for a mouse button and a finger alike. */
+const HELD_MS = 60;
+/** How long the start page stands finished before the first press. */
+const SETTLE_MS = Number(arg("settle", "1500"));
+/** And each page after it, before the next. */
+const BETWEEN_MS = 600;
+
+const profileName = arg("profile", "desktop");
+const profile = PROFILES[profileName];
+if (profile === undefined) throw new Error(`--profile is one of ${Object.keys(PROFILES).join(", ")}`);
+const live = arg("live", null);
+const dist = arg("dist", null);
+if ((live === null) === (dist === null)) throw new Error("Name a built site with --dist, or the real one with --live");
+const names = movesNamed(arg("moves", "public"));
+const runs = Number(arg("runs", "10"));
+const rest = Number(arg("rest", "120"));
+const plantMs = Number(arg("plant", "0"));
+const refuse = arg("refuse", null);
+const out = resolve(arg("out", join(tmpdir(), "page-moves")));
+mkdirSync(out, { recursive: true });
+const fileFor = (name, ending) => join(out, `${profileName}-${name.replace(/[^a-z0-9]+/giu, "-")}${ending}`);
+
+const server = live === null
+  ? await startServer({ dist: resolve(dist), publicDir: resolve(arg("public", join(import.meta.dirname, "../../public"))) }) : null;
+/** The real site's name, when it is served here under it or visited itself. */
+const named = live ?? arg("as", null);
+const base = named === null ? SITE : new URL(named).origin;
+const reachable = [
+  ...(live === null ? ["*.localhost", "127.0.0.1"] : [new URL(live).hostname]),
+  ...(named === null ? [] : [`clerk.${new URL(named).hostname}`]),
+];
+const here = live === null && named !== null ? `MAP ${new URL(named).hostname}:443 127.0.0.1:${new URL(SITE).port}, ` : "";
+const browser = await chromium.launch({
+  channel: "chromium",
+  args: [
+    `--host-resolver-rules=${here}MAP * ~NOTFOUND, ${reachable.map((host) => `EXCLUDE ${host}`).join(", ")}`,
+    ...(server === null ? [] : [`--ignore-certificate-errors-spki-list=${server.spki}`]),
+    ...(flag("card") ? ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"] : []),
+  ],
+});
+const recorder = readFileSync(join(import.meta.dirname, "recorder.js"), "utf8");
+
+/** Signs the made-up member of staff in before the app starts, as the browser tests do. */
+function signIn(user) {
+  Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true });
+  Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: user });
+  localStorage.setItem(`venviewer:diary-welcome-seen:${user.id}`, "1");
+}
+
+const thereToUse = (page, want) => page.waitForFunction(
+  ({ heading, main }) => window.pageMoves?.painted(heading) === true && window.pageMoves.painted(main), want, { polling: "raf", timeout: 20_000 });
+const timed = async (page) => {
+  await page.waitForFunction(() => window.pageMoves?.read()?.total !== undefined, undefined, { polling: 100, timeout: 20_000 });
+  return page.evaluate(() => window.pageMoves.read());
+};
+
+async function pressAndTime(page, devtools, move) {
+  const target = page.locator(move.press.sel).first();
+  if (move.press.open !== undefined) {
+    await page.locator(move.press.open).first()[profile.page.hasTouch ? "tap" : "click"]();
+    await target.waitFor({ state: "visible" });
+    await sleep(200);
+  }
+  await target.scrollIntoViewIfNeeded();
+  await page.evaluate((dest) => { window.pageMoves.arm(dest); }, move.dest);
+  const box = await target.boundingBox();
+  if (box === null) throw new Error("There is nothing to press");
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  if (profile.page.hasTouch) {
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await sleep(HELD_MS);
+    await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await page.mouse.move(x - 160, y + 60);
+    await page.mouse.move(x, y, { steps: 6 });
+    await sleep(rest);
+    await page.mouse.down();
+    await sleep(HELD_MS);
+    await page.mouse.up();
+  }
+  return timed(page);
+}
+
+/** The Back button has no press in the page to start the clock, so it starts as the page is told to go back. */
+async function backAndTime(page, move) {
+  await page.evaluate((dest) => {
+    window.pageMoves.arm(dest);
+    window.pageMoves.start(performance.now());
+    history.back();
+  }, { path: `^${move.start.replace(/[?.]/gu, "\\$&")}$`, ...(move.wayBack ?? move.ready) });
+  return timed(page);
+}
+
+/** One new profile, three moves. `keep` is false for the rehearsal, which only fills the server's own file cache. */
+async function run(name, move, got, { keep, picture }) {
+  const context = await browser.newContext({ ...profile.page, reducedMotion: "no-preference" });
+  const page = await context.newPage();
+  if (keep) page.on("pageerror", (error) => got.faults.push(`the page threw: ${String(error).slice(0, 200)}`));
+  await page.addInitScript({ content: recorder });
+  if (move.group === "staff") await page.addInitScript(signIn, SEED_USER);
+  // The mark that the sign-in service leaves in a browser that has signed out (lib/clerk-session-hint.ts).
+  if (flag("returning")) await context.addCookies([{ name: "__client_uat", value: "0", url: base }]);
+  const devtools = await context.newCDPSession(page);
+  try {
+    server?.setNet({ rtt: profile.rtt, apiMs: API_MS, plantMs, refuse: refuse === null ? null : new RegExp(refuse, "u") });
+    await devtools.send("Network.enable");
+    await devtools.send("Network.emulateNetworkConditions", {
+      // The delay is the server's; a real site has its own, and a phone's line adds to it.
+      offline: false, latency: live !== null && profile.rtt >= 60 ? profile.rtt - 20 : 0, downloadThroughput: profile.mbps * 125_000, uploadThroughput: profile.mbps * 62_500,
+    });
+    await devtools.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
+    await page.goto(base + move.start, { waitUntil: "commit", timeout: 20_000 });
+    await thereToUse(page, move.ready);
+    await sleep(SETTLE_MS);
+    const cold = await pressAndTime(page, devtools, move);
+    if (picture) await page.screenshot({ path: fileFor(name, ".png") });
+    await sleep(BETWEEN_MS);
+    const back = await backAndTime(page, move);
+    await sleep(BETWEEN_MS);
+    const warm = await pressAndTime(page, devtools, move);
+    if (keep) for (const [kind, result] of Object.entries({ cold, back, warm })) got[kind].push(result);
+  } catch (error) {
+    // Say what kept the page from counting: a wanted element that is covered, faded or not there.
+    const state = await page.evaluate(({ ready, dest }) => ({
+      at: location.href, marks: window.pageMoves?.read()?.marks,
+      start: [ready.heading, ready.main].map((want) => window.pageMoves?.why(want)), next: [dest.heading, dest.main].map((want) => window.pageMoves?.why(want)),
+    }), move).catch(() => null);
+    got.faults.push(`${String(error).split("\n")[0].slice(0, 160)} ${JSON.stringify(state)}`);
+    await page.screenshot({ path: fileFor(name, "-fault.png"), timeout: 8_000 }).catch(() => undefined);
+  }
+  await context.close();
+}
+
+/** The value that this share of the runs came in at or under: nearest rank, so always a time that was measured. */
+function percentile(times, share) {
+  const sorted = [...times].sort((a, b) => a - b);
+  return sorted.length === 0 ? Number.NaN : sorted[Math.max(0, Math.ceil(share * sorted.length) - 1)];
+}
+
+const results = {};
+console.log(`${profileName}, ${String(runs)} runs, median / 90th percentile in ms${plantMs > 0 ? `, every API answer ${String(plantMs)} ms late` : ""}`);
+for (const name of names) {
+  const got = { cold: [], warm: [], back: [], faults: [] };
+  if (server !== null) await run(name, MOVES[name], got, { keep: false, picture: false });
+  for (let n = 0; n < runs; n += 1) await run(name, MOVES[name], got, { keep: true, picture: n === 0 && flag("pictures") });
+  results[name] = got;
+  const shown = ["cold", "warm", "back"].map((kind) => {
+    const times = got[kind].map((result) => result.total);
+    return `${kind} ${[0.5, 0.9].map((share) => String(Math.round(percentile(times, share))).padStart(5)).join(" /")}`;
+  });
+  console.log(`${name.padEnd(17)} ${shown.join("   ")}${got.faults.length > 0 ? `\n  ${String(got.faults.length)} went wrong: ${got.faults.join("\n  ")}` : ""}`);
+}
+if (server !== null && server.notAnswered.size > 0) console.log(`Asked of the API and not answered here: ${[...server.notAnswered].join(", ")}`);
+const record = join(out, `${profileName}-${String(Date.now())}.json`);
+writeFileSync(record, JSON.stringify({ at: new Date().toISOString(), site: live ?? dist, as: named, returning: flag("returning"), profile: profileName, runs, rest, settle: SETTLE_MS, apiMs: API_MS, plantMs, results }));
+console.log(`Every run: ${record}`);
+await browser.close();
+await server?.stop();
+if (Object.values(results).some((got) => got.cold.length < runs)) process.exitCode = 1;

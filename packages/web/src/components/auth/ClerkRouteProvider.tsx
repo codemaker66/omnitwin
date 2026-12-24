@@ -5,6 +5,7 @@ import { WorkspaceAccessGate } from "./WorkspaceAccessGate.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
 import { VENVIEWER_CLERK_APPEARANCE } from "./clerk-appearance.js";
 import { VENVIEWER_CLERK_LOCALIZATION } from "./clerk-localization.js";
+import { requestClerkScripts } from "./clerk-scripts.js";
 
 interface ClerkRouteProviderProps {
   readonly children: ReactNode;
@@ -29,6 +30,11 @@ function clerkPublishableKey(): string {
     );
   }
   return key ?? "";
+}
+
+/** Asks for the sign-in form's scripts before the page that shows it mounts the provider. */
+export function requestSignInForm(): void {
+  if (!isE2EAuthBypassEnabled()) requestClerkScripts(clerkPublishableKey());
 }
 
 export function ClerkRouteProvider({ children }: ClerkRouteProviderProps): ReactElement {

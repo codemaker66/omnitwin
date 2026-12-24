@@ -111,3 +111,55 @@ describe("lazyWithPreload", () => {
     expect(() => { LazyPage.preload(); }).not.toThrow();
   });
 });
+
+describe("preloadAhead", () => {
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+
+  it("shares one import with whatever asks next, and asks only once", async () => {
+    const load = vi.fn(() => Promise.resolve({ default: Page }));
+    const LazyPage = lazyWithPreload(load);
+    await LazyPage.preloadAhead();
+    await LazyPage.preloadAhead();
+    LazyPage.preload();
+    show(<LazyPage />);
+    expect(await screen.findByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles without a word when the code will not come, and the page asks again", async () => {
+    const load = vi.fn<() => Promise<{ default: () => ReactElement }>>()
+      .mockRejectedValueOnce(new Error("Failed to fetch dynamically imported module: /assets/Page.js"))
+      .mockResolvedValueOnce({ default: Page });
+    const LazyPage = lazyWithPreload(load);
+    await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
+    await settle();
+    show(<LazyPage />);
+    expect(await screen.findByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  // Vite asks for a stylesheet once in the life of a page: a second import
+  // would skip it and open the page bare.
+  it("hands a stylesheet's failure to the page, which would otherwise open without its styling", async () => {
+    const failure = new Error("Unable to preload CSS for /assets/Page.css");
+    const load = vi.fn<() => Promise<{ default: () => ReactElement }>>()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ default: Page });
+    const LazyPage = lazyWithPreload(load);
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await LazyPage.preloadAhead();
+      await settle();
+      show(<LazyPage />);
+      expect((await screen.findByRole("alert")).textContent).toBe(failure.message);
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("never rejects, even when the loader throws synchronously", async () => {
+    const LazyPage = lazyWithPreload<() => ReactElement>(() => { throw new Error("no loader"); });
+    await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
+  });
+});
