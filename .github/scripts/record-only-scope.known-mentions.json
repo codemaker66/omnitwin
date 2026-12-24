@@ -30,9 +30,19 @@
         "const head = repo.commit({ 'docs/note.md': 'note\\n' }, 'docs');"
       ]
     },
-    ".github/scripts/package-scope.test.mjs": {
-      "why": "Leaves markdown out of its search for one package reading the other, and says so again where a test holds what the search reads to the tracked tree: prose is not a check. It lists no record file and reads none.",
+    ".github/scripts/package-scope.mjs": {
+      "why": "The pattern of a task's own record in the package scope rule, which passes over one beside a change. It matches changed paths and opens no file.",
       "lines": [
+        "return isRecordPath(path) && /^docs\\/state\\/tasks\\/T-[^/]+\\.md$/u.test(path);"
+      ]
+    },
+    ".github/scripts/package-scope.test.mjs": {
+      "why": "Leaves markdown out of its search for one package reading the other, and says so again where a test holds what the search reads to the tracked tree: prose is not a check. The paths are made up, for the rule that passes over a task's own record. It lists no record file and reads none.",
+      "lines": [
+        "const RECORD = 'docs/state/tasks/T-1-a-short-name.md';",
+        "const NOT_A_RECORD = ['docs/state/tasks/T-1 a.md', 'docs/state/tasks/T-1:a.md', 'docs/state/tasks/T-1-caf\\u00e9.md', 'docs/state/tasks/con.md',",
+        "'docs/state/tasks/notes.md', 'docs/state/tasks/T-1.json', 'docs/state/tasks/older/T-1.md', 'docs/state/tasks/T-.md/page.md',",
+        "'docs/state/T-1.md', 'docs/state/tasks.md', 'docs/sessions/2026-12-01.md', 'docs/engineering/T-1.md',",
         "const searchPathspec = (paths) => ['--', ...paths, ':(exclude,glob)**/*.md'];",
         "const owed = new Set(trackedUnder(SEARCHED[side]).filter((path) => !binary.has(path) && !path.endsWith('.md')));"
       ]

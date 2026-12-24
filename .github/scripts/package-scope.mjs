@@ -2,7 +2,7 @@ import { appendFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decideFromGit as gpuScopeFromGit } from '../gpu/gpu-scope.mjs';
-import { changesBetween, hasSafeSegments, isPlainChange } from './record-only-scope.mjs';
+import { changesBetween, hasSafeSegments, isPlainChange, isRecordPath } from './record-only-scope.mjs';
 
 // The web app and the API are two packages that share only @omnitwin/types. This file answers
 // one question for CI's change scope job: between two commits, did every change fall inside
@@ -14,6 +14,12 @@ import { changesBetween, hasSafeSegments, isPlainChange } from './record-only-sc
 //          skipped: the browser shards, the web app's Vitest shards, the GPU scope job and the
 //          browser release gate.
 //   full - anything else, and every job runs.
+//
+// A task's own record, a plain docs/state/tasks/T-*.md, is on neither side and is passed over. Every
+// task keeps one, so a change nearly always has one beside it. No job that either path skips reads
+// one: the record rule (record-only-scope.mjs) skips them all, and more, for a change of records
+// alone. The one check that does read them, the committed-source policy, runs on both paths. A
+// change of records alone is not this rule's to answer: here it is full.
 //
 // It is one of the conditions, and the workflow holds the others (see the `changes` job in
 // .github/workflows/ci.yml): the run is for a pull request into the default branch that leaves
@@ -115,6 +121,11 @@ export function packageSideOf(path) {
   return LEFT_IN_FULL_SCOPE[side].some((left) => isOrIsUnder(path, left)) ? null : side;
 }
 
+/** Whether a path is one task's own record. The shared task list and the session logs are not: nothing new goes into them. */
+export function isTaskRecord(path) {
+  return isRecordPath(path) && /^docs\/state\/tasks\/T-[^/]+\.md$/u.test(path);
+}
+
 /**
  * Decides which side a change set is on.
  * `changes` lists `{ status, path, oldMode, newMode }` rows as `git diff --raw --no-renames` gives them.
@@ -125,16 +136,19 @@ export function packageScope(changes) {
   const sides = new Set();
   const outside = [];
   for (const change of changes) {
+    if (isPlainChange(change) && isTaskRecord(change.path)) continue;
     const side = isPlainChange(change) ? packageSideOf(change.path) : null;
     if (side === null) outside.push(change);
     else sides.add(side);
   }
   if (outside.length > 0)
     return { scope: 'full', reason: 'the change reaches beyond the plain files of one package', outside: outside.slice(0, SHOWN) };
+  if (sides.size === 0)
+    return { scope: 'full', reason: 'only task records changed, which is for the record rule to answer', outside: [] };
   if (sides.size !== 1)
     return { scope: 'full', reason: 'the change touches both the web app and the API', outside: [] };
   const [scope] = sides;
-  return { scope, reason: scope === 'web' ? 'every changed file is a plain file of the web app' : 'every changed file is a plain file of the API', outside: [] };
+  return { scope, reason: `every changed file is a plain file of ${scope === 'web' ? 'the web app' : 'the API'}, or a record beside it`, outside: [] };
 }
 
 const decided = (base, head, decision, changedFiles) => ({ schemaVersion: 1, policy: PACKAGE_SCOPE_POLICY,
