@@ -1,0 +1,186 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "pnpm run typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "compiler",
+     "tests": "compiler.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "compiler-on-old-code",
+     "tests": "compiler.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6ae6982f8950b48dc949be7ff311e7d7709005e0",
+      "paths": [
+       "packages/api/src/services/ops-compiler.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "compiler-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/compiler-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-compiler.txt"
+    },
+    {
+     "name": "faults-in-the-compiler-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-handoff.spec.ts packages/web/e2e/look-handoff.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-handoff.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-handoff.spec.ts; exit $c"
+    },
+    {
+     "name": "the-pack-on-paper",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/ops-handoff-print.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "compiler.txt",
+    "pkg": "api",
+    "names": [
+     "the-rest-of-the-notes-is-dropped",
+     "the-first-notes-do-not-say-there-is-more",
+     "the-next-task-reads-as-more-pieces",
+     "the-rest-of-the-notes-is-not-found-when-its-time-is-up",
+     "the-rest-of-the-notes-loses-its-row",
+     "the-rest-of-the-instructions-is-dropped",
+     "the-rest-of-the-clients-notes-is-dropped",
+     "the-rest-is-read-after-the-room-is-set",
+     "the-tasks-lose-their-order",
+     "a-missing-text-is-reckoned-as-empty",
+     "the-document-forgets-its-own-lines",
+     "the-document-does-not-say-where-the-rest-is",
+     "two-texts-that-fit-are-parted",
+     "one-text-does-not-get-the-others-room",
+     "a-text-just-over-its-half-stands-whole",
+     "two-texts-that-just-fit-are-parted",
+     "one-character-too-many-is-kept-whole",
+     "a-text-is-parted-anywhere",
+     "words-go-before-notes",
+     "a-text-is-parted-within-a-character",
+     "an-older-plans-chairs-are-left-out",
+     "an-older-plans-chairs-are-counted-once-a-row",
+     "an-older-plans-tables-keep-their-long-name",
+     "chiavari-is-technical",
+     "av-is-not-technical",
+     "microphones-are-not-technical"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "database-beside",
+     "tests": "database-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6ae6982f8950b48dc949be7ff311e7d7709005e0",
+      "paths": [
+       "packages/api/src/services/ops-compiler.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "database-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/database-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-database.txt"
+    },
+    {
+     "name": "faults-on-the-database-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "database.txt",
+    "pkg": "api",
+    "names": [
+     "the-mark-on-the-rest-of-the-instructions-is-lost"
+    ]
+   }
+  }
+ }
+}

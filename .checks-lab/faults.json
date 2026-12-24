@@ -1,0 +1,137 @@
+{
+ "the-rest-of-the-notes-is-dropped": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "        moreNotes.forEach((part, index) => {",
+  "to": "        moreNotes.slice(0, 0).forEach((part, index) => {"
+ },
+ "the-first-notes-do-not-say-there-is-more": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "${moreNotes.length > 0 ? MORE_BELOW : \"\"}",
+  "to": "${moreNotes.length > 99 ? MORE_BELOW : \"\"}"
+ },
+ "the-next-task-reads-as-more-pieces": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "The same pieces as in the task before, not more of them. Notes: ${part}",
+  "to": "Notes: ${part}"
+ },
+ "the-rest-of-the-notes-is-not-found-when-its-time-is-up": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "not more of them. Notes: ${part}",
+  "to": "not more of them. ${part}"
+ },
+ "the-rest-of-the-notes-loses-its-row": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "            sortOrder: tasks.length,\n            dueLabel: null,\n            sourceRef: row.key,\n            spatialAnchors: [],\n          });\n        });",
+  "to": "            sortOrder: tasks.length,\n            dueLabel: null,\n            sourceRef: null,\n            spatialAnchors: [],\n          });\n        });"
+ },
+ "the-rest-of-the-instructions-is-dropped": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    ...compileReadingTasks(\"special instructions\", texts.special, SPECIAL_INSTRUCTIONS_SOURCE),\n",
+  "to": ""
+ },
+ "the-rest-of-the-clients-notes-is-dropped": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    ...compileReadingTasks(\"client's notes\", texts.notes, CLIENT_NOTES_SOURCE),\n",
+  "to": ""
+ },
+ "the-rest-is-read-after-the-room-is-set": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    ...compileReadingTasks(\"special instructions\", texts.special, SPECIAL_INSTRUCTIONS_SOURCE),\n    ...compileReadingTasks(\"client's notes\", texts.notes, CLIENT_NOTES_SOURCE),\n    ...rowTasks,",
+  "to": "    ...rowTasks,\n    ...compileReadingTasks(\"special instructions\", texts.special, SPECIAL_INSTRUCTIONS_SOURCE),\n    ...compileReadingTasks(\"client's notes\", texts.notes, CLIENT_NOTES_SOURCE),"
+ },
+ "the-tasks-lose-their-order": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  ].map((task, index) => ({ ...task, sortOrder: index }));",
+  "to": "  ].map((task) => ({ ...task }));"
+ },
+ "a-missing-text-is-reckoned-as-empty": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "specialInstructions: special === \"\" ? [] : [\"\"], clientNotes: notes === \"\" ? [] : [\"\"],",
+  "to": "specialInstructions: [\"\"], clientNotes: [\"\"],"
+ },
+ "the-document-forgets-its-own-lines": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  const room = LONGEST_TEXT - others;",
+  "to": "  const room = LONGEST_TEXT + others - others;"
+ },
+ "the-document-does-not-say-where-the-rest-is": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "const REST_IN_TASKS = \" (the rest is in the setup tasks)\";",
+  "to": "const REST_IN_TASKS = \"\";"
+ },
+ "two-texts-that-fit-are-parted": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  if (special.length + notes.length <= room) return",
+  "to": "  if (special.length + notes.length <= 10) return"
+ },
+ "one-text-does-not-get-the-others-room": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "half : Math.max(half, room - other.length) - REST_IN_TASKS.length;",
+  "to": "half : half - REST_IN_TASKS.length;"
+ },
+ "a-text-just-over-its-half-stands-whole": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    own.length <= half ? half",
+  "to": "    own.length <= half + 30 ? half + 30"
+ },
+ "two-texts-that-just-fit-are-parted": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  if (special.length + notes.length <= room) return",
+  "to": "  if (special.length + notes.length < room) return"
+ },
+ "one-character-too-many-is-kept-whole": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "  if (special.length + notes.length <= room) return",
+  "to": "  if (special.length + notes.length <= room + 1) return"
+ },
+ "a-text-is-parted-anywhere": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    for (const parting of PARTINGS) {",
+  "to": "    for (const parting of PARTINGS.slice(0, 0)) {"
+ },
+ "words-go-before-notes": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "    for (const parting of PARTINGS) {",
+  "to": "    for (const parting of [...PARTINGS].reverse()) {"
+ },
+ "a-text-is-parted-within-a-character": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "if (end === next && /[\\uD800-\\uDBFF]/u.test(rest.charAt(end - 1)))",
+  "to": "if (end < 0)"
+ },
+ "an-older-plans-chairs-are-left-out": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "      add(SEATED_CHAIRS, \"chair\", entry.qty * Number(seated[2]));\n",
+  "to": ""
+ },
+ "an-older-plans-chairs-are-counted-once-a-row": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "entry.qty * Number(seated[2])",
+  "to": "Number(seated[2])"
+ },
+ "an-older-plans-tables-keep-their-long-name": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "      add(seated[1], entry.category, entry.qty);\n",
+  "to": "      add(entry.name, entry.category, entry.qty);\n"
+ },
+ "chiavari-is-technical": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "needle.length > 2 ? haystack.includes(needle) : words.includes(needle)",
+  "to": "haystack.includes(needle)"
+ },
+ "av-is-not-technical": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "needle.length > 2 ? haystack.includes(needle) : words.includes(needle)",
+  "to": "needle.length > 2 && haystack.includes(needle)"
+ },
+ "microphones-are-not-technical": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "needle.length > 2 ? haystack.includes(needle) : words.includes(needle)",
+  "to": "words.includes(needle)"
+ },
+ "the-mark-on-the-rest-of-the-instructions-is-lost": {
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "from": "      if (task.sourceRef !== null && READING_TASK_SOURCES.has(task.sourceRef)) return \"\";\n",
+  "to": ""
+ }
+}
