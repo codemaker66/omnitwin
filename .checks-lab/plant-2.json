@@ -1,0 +1,30 @@
+[
+ {
+  "name": "an old list is not read again after a press went through",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "if (readingRef.current !== null || listLandedSince || unreadRef.current) void refresh();",
+  "new": "if (readingRef.current !== null || listLandedSince) void refresh();",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "a current list is read again after every press",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "        unreadRef.current = false;\n        landedAskedAtRef",
+  "new": "        landedAskedAtRef",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ }
+]

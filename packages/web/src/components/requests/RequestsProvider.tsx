@@ -84,16 +84,24 @@ import {
 // socket or the browser comes back, and every 30 s while anything waits:
 // a step the server already had is a replay of that step, never a second
 // one; a step someone else's move overtook, or one the server refuses this
-// person, leaves the queue and is said on its slot ("Graham has this"); a
-// step that still cannot be sent stops the replay, so the order holds. A
-// step pressed by someone else waits for them: it is never sent in the name
-// of whoever is signed in now.
+// person, leaves the queue and is said on its slot ("Graham has this"), or on
+// the board's list of requests when it has none; a step that still cannot be
+// sent stops the replay, so the order holds. A step pressed by someone else
+// waits for them: it is never sent in the name of whoever is signed in now.
+//
+// A reading that fails, or that nobody answers for 25 seconds, keeps the list
+// last read and says when that was asked for; until one lands, the provider
+// asks again every 30 seconds.
 // ---------------------------------------------------------------------------
 
 const CLOCK_TICK_MS = 30_000;
 const REFETCH_DEBOUNCE_MS = 120;
 /** How often the queue is tried again while a step waits and no reconnect comes. */
 const STEP_RETRY_MS = 30_000;
+/** How often the list is asked for again while it could not be read. */
+const REQUESTS_RETRY_MS = 30_000;
+/** How long the list may go unanswered before that counts as failed: a half-open connection never answers. */
+const REQUESTS_READ_TIMEOUT_MS = 25_000;
 
 const NO_STEPS: readonly WaitingStep[] = [];
 const NO_NOTICES: readonly ReplayNotice[] = [];
@@ -157,6 +165,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
 
   const [requests, setRequests] = useState<readonly VenueRequest[]>([]);
   const [status, setStatus] = useState<SlotRequestsApi["status"]>("loading");
+  const [asReadAtMs, setAsReadAtMs] = useState<number | null>(null);
   // The venue's clock, as the board reads it, never this device's own.
   const [nowMs, setNowMs] = useState(() => correctedNowMs());
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -173,6 +182,16 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // answer to a press looks at both to know which of the two is newer.
   const readingRef = useRef<number | null>(null);
   const landedRef = useRef(0);
+  // Whether the last question about the list failed, or had no answer in its
+  // time, and no list has landed since.
+  const unreadRef = useRef(false);
+  // When the last list that landed was asked for; null before one has.
+  const landedAskedAtRef = useRef<number | null>(null);
+  // Runs from the first question still without an answer to its 25 seconds.
+  const unansweredRef = useRef<number | null>(null);
+  // Whether the board is still here: a replay or a press may outlive it and
+  // ask once more, and that question starts no timer.
+  const hereRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
   // The chime's memory of the last snapshot (goal 19 S4): which requests
   // were already known, and which were already escalated. Null until the
@@ -183,6 +202,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // One replay of the queue at a time; a second caller waits for the first.
   const drainRef = useRef<Promise<void> | null>(null);
 
+  const stopCounting = useCallback((): void => {
+    if (unansweredRef.current === null) return;
+    window.clearTimeout(unansweredRef.current);
+    unansweredRef.current = null;
+  }, []);
+
   // Resolves once the answer, or the failure, has landed, so a slot's
   // "Try again" shows work for exactly as long as there is work.
   const refresh = useCallback((): Promise<void> => {
@@ -190,11 +215,31 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     sequenceRef.current += 1;
     const sequence = sequenceRef.current;
     readingRef.current = sequence;
+    const askedAtMs = Date.now();
+    // The list last read stands, from when it was asked for. It stays "error"
+    // while it is tried again: the words, and a screen reader, would else
+    // change every 30 seconds.
+    const failed = (): void => {
+      stopCounting();
+      unreadRef.current = true;
+      setAsReadAtMs(landedAskedAtRef.current);
+      setStatus("error");
+    };
+    // Live words ask again every few seconds, so a new question never starts
+    // the 25 seconds afresh. One that is only late is still being read: the
+    // newest may be answered after them, and then it lands as usual.
+    if (hereRef.current && unansweredRef.current === null) {
+      unansweredRef.current = window.setTimeout(failed, REQUESTS_READ_TIMEOUT_MS);
+    }
     return listVenueRequests(venueId, { status: "open" })
       .then((snapshot) => {
         if (sequence !== sequenceRef.current) return;
+        stopCounting();
         readingRef.current = null;
         landedRef.current += 1;
+        unreadRef.current = false;
+        landedAskedAtRef.current = askedAtMs;
+        setAsReadAtMs(null);
         setRequests(snapshot);
         setStatus("ready");
         // The clock moves with the snapshot, so a request that has just
@@ -211,15 +256,29 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       .catch(() => {
         if (sequence !== sequenceRef.current) return;
         readingRef.current = null;
-        setStatus("error");
+        failed();
       });
-  }, [venueId, isStaff, userId, userRole]);
+  }, [venueId, isStaff, userId, userRole, stopCounting]);
+
+  // No question's 25 seconds outlive the venue it was about, or the board,
+  // and neither does the time a list was read. It stands above the first
+  // read, which must find the board here to be timed at all.
+  useEffect(() => {
+    hereRef.current = true;
+    landedAskedAtRef.current = null;
+    setAsReadAtMs(null);
+    return () => {
+      hereRef.current = false;
+      stopCounting();
+    };
+  }, [enabled, venueId, stopCounting]);
 
   useEffect(() => {
     if (!enabled) {
       // A read asked for the last person or venue is nobody's now.
       sequenceRef.current += 1;
       readingRef.current = null;
+      unreadRef.current = false;
       setRequests([]);
       setStatus("loading");
       chimeMemory.current = null;
@@ -228,6 +287,14 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     }
     void refresh();
   }, [enabled, refresh]);
+
+  // A list that could not be read is asked for again every so often until one
+  // lands: a live word or a reconnect may be a long time coming.
+  useEffect(() => {
+    if (!enabled || status !== "error") return;
+    const timer = window.setInterval(() => { void refresh(); }, REQUESTS_RETRY_MS);
+    return () => { window.clearInterval(timer); };
+  }, [enabled, status, refresh]);
 
   // The queue is the truth about what waits: this venue's steps, by request,
   // in the order they were pressed.
@@ -327,8 +394,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     }
     // A list still travelling was asked for before this step was made, and
     // would put the card back as it stood; and where one landed on the way,
-    // the two are told apart by asking. Either way the list is read again.
-    if (readingRef.current !== null || listLandedSince) void refresh();
+    // the two are told apart by asking. And where the list could not be read,
+    // the house has just answered. Each time the list is read again.
+    if (readingRef.current !== null || listLandedSince || unreadRef.current) void refresh();
   }, [refresh]);
 
   // Replay this venue's waiting steps, as the person who pressed them, in the
@@ -343,7 +411,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     const overtaken = new Set<string>();
     let answered = false;
     const say = (op: QueuedRequestStep, message: string): void => {
-      if (op.bookingId !== null) refused.push({ id: op.commandId, bookingId: op.bookingId, requestId: op.requestId, message });
+      refused.push({ id: op.commandId, bookingId: op.bookingId, requestId: op.requestId, message });
     };
     const run = drainEventDayOps((op) => {
       if (op.kind !== "request_step" || op.venueId !== venueId) return Promise.resolve("left" as const);
@@ -574,13 +642,13 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const value = useMemo<SlotRequestsApi>(
     () => enabled
       ? {
-        status, nowMs, requests, requestsFor, retry: refresh, ask, move, busyId, askingKeys, failure, handlers,
-        waitingSteps, replayNotices, dismissNotice,
+        status, asReadAtMs, nowMs, requests, requestsFor, retry: refresh, ask, move, busyId, askingKeys, failure, handlers,
+        waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
-      enabled, status, nowMs, requests, requestsFor, refresh, ask, move, busyId, askingKeys, failure, handlers,
-      waitingSteps, replayNotices, dismissNotice,
+      enabled, status, asReadAtMs, nowMs, requests, requestsFor, refresh, ask, move, busyId, askingKeys, failure, handlers,
+      waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );
 

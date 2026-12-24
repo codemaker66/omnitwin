@@ -850,7 +850,7 @@ describe("the UNOWNED rail and the next action", () => {
     });
     const onlyLater = baseResponse();
     onlyLater.entries = [booking(200, 400)];
-    expect(deriveDayBoard(onlyLater, NOW).nextAction.line).toBe("Next: Grand Hall · Chamber dinner · setup 16:20 (3\u00a0h\u00a020)");
+    expect(deriveDayBoard(onlyLater, NOW).nextAction.line).toBe("Next: Grand Hall · Chamber dinner · doors 16:20 (3\u00a0h\u00a020)");
     expect(deriveDayBoard(baseResponse(), NOW).nextAction).toEqual({ kind: "quiet", label: null, words: "Nothing scheduled.", urgent: false, line: "Nothing scheduled.", bookingId: null, requestId: null });
   });
 });

@@ -1,0 +1,43 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "pictures",
+     "dir": ".",
+     "run": "cp .checks-lab/look-board.spec.ts packages/web/e2e/look-board.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-board.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-board.spec.ts; exit $c"
+    },
+    {
+     "name": "the-mended-test",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+    },
+    {
+     "name": "changed-files-linted",
+     "dir": "packages/web",
+     "run": "pnpm exec eslint src/components/requests/RequestsProvider.tsx src/components/requests/SlotRequests.tsx src/components/requests/requests-context.ts src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardRooms.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/DayBoardSuppliers.tsx src/pages/hallkeeper/lib/building-day.ts src/pages/hallkeeper/lib/day-board-rooms.ts src/pages/hallkeeper/lib/day-board-state.ts src/pages/hallkeeper/lib/loose-phases.ts src/pages/hallkeeper/lib/pictured-room.ts src/pages/hallkeeper/lib/setup-from.ts src/pages/hallkeeper/lib/use-opened-place.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx src/pages/hallkeeper/__tests__/day-board-css.test.ts src/pages/hallkeeper/lib/__tests__/day-board-observations.test.ts src/pages/hallkeeper/lib/__tests__/day-board-rooms.test.ts src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts src/pages/hallkeeper/lib/__tests__/loose-phases.test.ts src/pages/hallkeeper/lib/__tests__/setup-from.test.ts e2e/day-board.spec.ts"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "the-two-mistakes-of-the-list",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json"
+    }
+   ]
+  }
+ }
+}

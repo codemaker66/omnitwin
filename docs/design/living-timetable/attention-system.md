@@ -82,7 +82,7 @@ motion; reduced motion keeps the words and loses only the motion.
 | State | Trigger | Icon · verb | Colour | Motion | Reduced motion | Sound |
 |---|---|---|---|---|---|---|
 | Scheduled | more than 60 min before setup | `Clock` · "Scheduled 13:00" | ink on the lane, `--lt-hairline` | none | — | — |
-| Organisers due | setup within 60 min | `Wrench` · "Organisers · 48 min" | `--lt-green` | dot breath, `--lt-breath-organisers` | "Organisers · 48 min", steady dot | — |
+| Organisers due | setup within 60 min | `Wrench` · "Organisers · 48 min"; "Setting up · doors 18:00" once the set-up has begun by the sheet's own time; "Doors · 48 min" when nothing says when it begins | `--lt-green` | dot breath, `--lt-breath-organisers` | "Organisers · 48 min", steady dot | — |
 | Guests due | doors within 30 min | `Users` · "Guests · 22 min" | `--lt-amber` | dot breath, `--lt-breath-guests` | "Guests · 22 min" | — |
 | Imminent | doors within 10 min | `DoorOpen` · "Doors · 6 min" | `--lt-amber-deep` | dot breath, `--lt-breath-imminent` | "Doors · 6 min" | — |
 | Live | start ≤ now < end | `Radio` · "LIVE · 1 h 12 elapsed"; a booking that runs for days, "LIVE · day 3 of 5" | `--lt-live`, the house ink: a still dot in a thin ring | the ring round the dot breathes, `--lt-breath-live` | "LIVE · 1 h 12 elapsed", steady dot and ring | — |
