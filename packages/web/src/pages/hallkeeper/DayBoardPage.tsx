@@ -27,7 +27,16 @@ import { VenueNotConnected } from "../../components/dashboard/VenueNotConnected.
 import { deskGreeting } from "../../components/dashboard/enquiries/enquiry-desk-format.js";
 import { VENUE_FLOOR_ROLES, administersVenue, awaitsVenue, hasRole } from "../../lib/role-capabilities.js";
 import { clockIsCorrected, correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
-import { mayTakeRequest, projectRequest, stepWords, useSlotRequests } from "../../components/requests/requests-context.js";
+import {
+  SLOT_REQUESTS_UNAVAILABLE,
+  mayTakeRequest,
+  projectRequest,
+  stepWords,
+  useSlotRequests,
+  type ReplayNotice,
+  type SlotRequestsApi,
+} from "../../components/requests/requests-context.js";
+import { RequestCard } from "../../components/requests/SlotRequests.js";
 import { listensForFloorRequests } from "../../lib/requests-live.js";
 import { useSlotObservations } from "./lib/use-slot-observations.js";
 import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, useFloorChanges, type SeenOnDay } from "./lib/use-floor-changes.js";
@@ -38,7 +47,16 @@ import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
 import { boardSignals } from "./lib/day-board-signals.js";
 import { useCuePulses } from "./lib/use-cue-pulses.js";
 import { useSupplierArrivals } from "./lib/use-supplier-arrivals.js";
-import { SUPPLIER_ARRIVAL_STAY_MS, buildingTickDays, type CalendarPhaseEntry, type CalendarRoom } from "@omnitwin/types";
+import {
+  SUPPLIER_ARRIVAL_STAY_MS,
+  buildingTickDays,
+  isOpenRequest,
+  isUnownedRequest,
+  summariseRequest,
+  type CalendarPhaseEntry,
+  type CalendarRoom,
+  type VenueRequest,
+} from "@omnitwin/types";
 import { buildingDay } from "./lib/building-day.js";
 import { useBuildingChecks } from "./lib/use-building-checks.js";
 import { BuildingSection } from "./DayBoardBuilding.js";
@@ -57,6 +75,7 @@ import {
 import {
   boardSummary,
   dayCounts,
+  nothingBooked,
   roomDay,
   roomInFocus,
   showingLine,
@@ -64,10 +83,12 @@ import {
   type DayCount,
   type SummaryPart,
 } from "./lib/day-board-rooms.js";
+import { roomUses } from "./lib/loose-phases.js";
 import { boardFreshness, useBoardClock, useBreathPhase, useConnectionState } from "./lib/use-board-clock.js";
 import { useVenueClock } from "./lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../../components/hallkeeper/sheet-facts.js";
 import { boardDayAnchorMs, boardDayRange, useDayBoundary } from "./lib/board-day.js";
+import { useOpenedPlace } from "./lib/use-opened-place.js";
 import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomCard, StateIcon, roomAnchor } from "./DayBoardRooms.js";
@@ -75,7 +96,7 @@ import { dayBoardRoomView } from "./lib/day-board-photo.js";
 import { picturedRoom } from "./lib/pictured-room.js";
 import type { RoomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
-import { FormLeftTheDay, formsOffTheDay, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
+import { FormLeftTheDay, formsOffTheDay, hasFormOpen, leavesAFormUnsaved, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
 import {
   DayBoardSlotRequestsContext,
   type SlotRequestsComponent,
@@ -115,10 +136,11 @@ interface DriftStyle extends CSSProperties {
 // order, two to a row, each with the room pictured empty, what it is doing
 // now, the function, why it is at risk, what comes then, and All of today
 // for every other slot. The forest panel beside the sheet holds the requests
-// nobody has, or the slot a tap opened. Narrower screens put the requests
-// above the rooms and unfold an opened slot under its own room. The wall
-// (`?register=wall`) frames the cards on forest, says the counts and the
-// next action in words, and opens nothing (D11).
+// nobody has, or the slot a tap opened. A request with no slot on today's
+// board opens in that list, on the card a slot shows for it. Narrower screens
+// put the requests above the rooms and unfold an opened slot under its own
+// room. The wall (`?register=wall`) frames the cards on forest, says the
+// counts and the next action in words, and opens nothing (D11).
 //
 // Motion is the attention system (D3): a breath on the dot as the room's
 // moment approaches, live's ink ring breathing as the room's heartbeat and
@@ -255,19 +277,84 @@ function railWords(item: UnownedRequest): ReactElement {
   );
 }
 
+/** What the board knows of the venue's requests, for the words above them:
+ *  as the provider last read them ("ready"), being read for the first time,
+ *  not read when last asked for, or none of this person's business. */
+interface RequestsReading {
+  readonly status: SlotRequestsApi["status"] | "not theirs";
+  /** While they could not be read again: when those listed were read, as a
+   *  wall time; null when none ever were. */
+  readonly readAt: string | null;
+}
+
+/** How many wait, and no more than the board knows: that nobody waits is said
+ *  only of a list that was read, and of an old one only of that list. What
+ *  this person has taken since is off it, so it says nothing of who waited. */
+function waitingWords(waiting: number, { status, readAt }: RequestsReading): string {
+  if (status === "error" && readAt === null) return "Could not be read.";
+  if (waiting > 0) return `${String(waiting)} waiting`;
+  return status === "error" ? `Nobody is left waiting on the list read at ${readAt ?? ""}.` : "Nobody is waiting.";
+}
+
+/** Where a request with no slot on today's board belongs. */
+function whereWords(request: Pick<VenueRequest, "bookingId" | "roomName">): string {
+  const words = request.bookingId === null ? "no booking" : "its booking is not on today’s board";
+  return request.roomName === null || request.roomName === ""
+    ? `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`
+    : `${request.roomName} · ${words}`;
+}
+
+/** A request open on the panel itself, on the card its booking's slot would
+ *  show for it, drawn for paper and so on the slot's ivory slip. */
+function OpenRequest({ request, nowMs, sectionRef, onClose }: {
+  readonly request: VenueRequest;
+  readonly nowMs: number;
+  readonly sectionRef: RefObject<HTMLElement>;
+  readonly onClose: () => void;
+}): ReactElement {
+  return (
+    <section className="dayboard-rail-open" ref={sectionRef} tabIndex={-1} aria-label={`Request: ${summariseRequest(request)}`}>
+      <p className="dayboard-rail-note">{whereWords(request)}</p>
+      <div className="dayboard-slot-requests" data-register="ivory">
+        <ul className="vv-request-list"><RequestCard key={request.id} request={request} nowMs={nowMs} /></ul>
+      </div>
+      <button type="button" className="dayboard-rail-more" onClick={onClose}>Close, back to the requests</button>
+    </section>
+  );
+}
+
 /** The requests nobody has, today's whichever day is on screen: urgent
  *  first, then the longest wait, as the note under the heading says. The one
  *  the next action already names is not listed again. The first few show,
- *  then the rest on a press. The wall shows none of it: its band names the
- *  first. */
-function Rail({ unowned, excludeId, today, onOpen }: {
+ *  then the rest on a press. What has no slot on today's board is said here
+ *  in full: the request that is open, what became of a step kept offline, and
+ *  what the reader has taken, which would else be nowhere. The wall shows
+ *  none of it: its band names the first. */
+function Rail({ unowned, reading, excludeId, today, all, onAll, opened, openedRef, yours, notices, nowMs, noSlotToday, onOpen, onClose, onDismiss }: {
   readonly unowned: readonly UnownedRequest[];
+  readonly reading: RequestsReading;
   /** The request the next action names, or null. */
   readonly excludeId: string | null;
   readonly today: boolean;
-  readonly onOpen: (bookingId: string | null) => void;
+  /** Every one is listed, not the first few: kept by the page, so the list
+   *  comes back as it was left once a slot opened in its place has closed. */
+  readonly all: boolean;
+  readonly onAll: () => void;
+  /** The request that is open here, or null. */
+  readonly opened: VenueRequest | null;
+  readonly openedRef: RefObject<HTMLElement>;
+  /** What the reader has taken and no slot of today shows. */
+  readonly yours: readonly VenueRequest[];
+  /** What the offline queue's replay could not do and no slot here says. */
+  readonly notices: readonly ReplayNotice[];
+  /** The clock the request's card reads. */
+  readonly nowMs: number;
+  /** Whether a booking has no slot on today's board: its request opens here. */
+  readonly noSlotToday: (bookingId: string | null) => boolean;
+  readonly onOpen: (id: string, bookingId: string | null, line: HTMLElement) => void;
+  readonly onClose: () => void;
+  readonly onDismiss: (noticeId: string) => void;
 }): ReactElement {
-  const [all, setAll] = useState(false);
   const listed = excludeId === null ? unowned : unowned.filter((item) => item.id !== excludeId);
   const shown = all ? listed : listed.slice(0, RAIL_PREVIEW);
   const urgent = unowned.filter((item) => item.urgency === "now").length;
@@ -279,13 +366,39 @@ function Rail({ unowned, excludeId, today, onOpen }: {
   const note = listed.length === 0 ? `It is ${lead}.` : above ? `After ${lead}: ${order}` : order;
   return (
     <aside className="dayboard-rail" aria-label="Unclaimed requests" data-count={unowned.length}>
-      <h2 className="dayboard-rail-title">Unclaimed requests</h2>
-      <p className="dayboard-rail-count">
-        <span>{unowned.length === 0 ? "Nobody is waiting." : `${String(unowned.length)} waiting`}</span>
-        {urgent > 0 && <span className="dayboard-rail-urgent">{urgent === 1 ? "1 urgent" : `${String(urgent)} urgent`}</span>}
-      </p>
-      {unowned.length > 0 && <p className="dayboard-rail-note">{note}</p>}
-      {!today && <p className="dayboard-rail-note">Today’s requests.</p>}
+      <h2 className="dayboard-rail-title" tabIndex={-1}>Unclaimed requests</h2>
+      {reading.status === "not theirs"
+        ? <p className="dayboard-rail-note">Requests are for the venue’s floor team.</p>
+        : (
+          <>
+            {reading.status === "loading"
+              ? <ActivityStatus>Loading requests…</ActivityStatus>
+              : (
+                <p className="dayboard-rail-count">
+                  <span>{waitingWords(unowned.length, reading)}</span>
+                  {urgent > 0 && <span className="dayboard-rail-urgent">{urgent === 1 ? "1 urgent" : `${String(urgent)} urgent`}</span>}
+                </p>
+              )}
+            {reading.status === "error" && reading.readAt !== null && unowned.length > 0 && (
+              <p className="dayboard-rail-note">As read at {reading.readAt}.</p>
+            )}
+            {unowned.length > 0 && <p className="dayboard-rail-note">{note}</p>}
+            {!today && <p className="dayboard-rail-note">Today’s requests.</p>}
+          </>
+        )}
+      {notices.length > 0 && (
+        <div className="dayboard-slot-requests" data-register="ivory">
+          <ul className="vv-request-notices">
+            {notices.map((notice) => (
+              <li key={notice.id} className="vv-request-notice" role="status">
+                <p>{notice.message}</p>
+                <button type="button" className="vv-request-action" onClick={() => { onDismiss(notice.id); }}>OK</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {opened !== null && <OpenRequest request={opened} nowMs={nowMs} sectionRef={openedRef} onClose={onClose} />}
       {shown.length > 0 && (
         <ul className="dayboard-rail-list">
           {shown.map((item) => (
@@ -293,9 +406,10 @@ function Rail({ unowned, excludeId, today, onOpen }: {
               <button
                 type="button"
                 className="dayboard-rail-item"
+                data-request={item.id}
                 data-urgency={item.urgency}
-                disabled={item.bookingId === null}
-                onClick={() => { onOpen(item.bookingId); }}
+                aria-expanded={noSlotToday(item.bookingId) ? item.id === opened?.id : undefined}
+                onClick={(event) => { onOpen(item.id, item.bookingId, event.currentTarget); }}
               >
                 <Bell size={14} aria-hidden="true" />
                 {railWords(item)}
@@ -305,9 +419,30 @@ function Rail({ unowned, excludeId, today, onOpen }: {
         </ul>
       )}
       {listed.length > RAIL_PREVIEW && (
-        <button type="button" className="dayboard-rail-more" aria-expanded={all} onClick={() => { setAll((open) => !open); }}>
+        <button type="button" className="dayboard-rail-more" aria-expanded={all} onClick={onAll}>
           {all ? "Show fewer" : `Show ${String(listed.length - RAIL_PREVIEW)} more`}
         </button>
+      )}
+      {yours.length > 0 && (
+        <>
+          <p className="dayboard-rail-note">Yours, with no booking on today’s board:</p>
+          <ul className="dayboard-rail-list">
+            {yours.map((request) => (
+              <li key={request.id}>
+                <button
+                  type="button"
+                  className="dayboard-rail-item"
+                  data-request={request.id}
+                  aria-expanded={request.id === opened?.id}
+                  onClick={(event) => { onOpen(request.id, request.bookingId, event.currentTarget); }}
+                >
+                  <Bell size={14} aria-hidden="true" />
+                  <span className="dayboard-rail-words">{summariseRequest(request)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </aside>
   );
@@ -350,14 +485,18 @@ interface TakeOffer {
  *  label ("URGENT" for an urgent request, "Take now" for any other, "Not
  *  taken yet" for one that waits for the colleague it was handed to), the
  *  words, and Take it when this person may take the request; otherwise the
- *  words open the slot. The visible line is not a live region, because its
- *  minutes tick; a hidden region says each NEW action once, assertively only
- *  when it is urgent. A request nobody has keeps the attention system's
- *  halo on the line's mark. On the wall it is words only: nothing opens
- *  there. */
-function NextActionLine({ action, offer, arrived, frozen, onOpen, wall }: {
+ *  words open the slot. The words of a request with no slot on today's board
+ *  open the request itself, also beside Take it. The visible line is not a
+ *  live region, because its minutes tick; a hidden region says each NEW action
+ *  once, assertively only when it is urgent. A request nobody has keeps the
+ *  attention system's halo on the line's mark. On the wall it is words only:
+ *  nothing opens there. */
+function NextActionLine({ action, offer, request = null, arrived, frozen, onOpen, wall }: {
   readonly action: NextAction;
   readonly offer: TakeOffer | null;
+  /** For a request with no slot on today's board: whether it is open on the
+   *  panel, and the press that opens it or puts it away. */
+  readonly request?: { readonly open: boolean; readonly press: (line: HTMLElement) => void } | null;
   readonly arrived: boolean;
   readonly frozen: boolean;
   readonly onOpen: (bookingId: string | null) => void;
@@ -390,9 +529,11 @@ function NextActionLine({ action, offer, arrived, frozen, onOpen, wall }: {
           {action.kind === "request" ? <Bell size={18} aria-hidden="true" /> : <Clock size={18} aria-hidden="true" />}
         </span>
         {action.label !== null && <strong className="dayboard-next-label">{action.label}</strong>}
-        {opens
-          ? <button type="button" className="dayboard-next-line" onClick={() => { onOpen(action.bookingId); }}>{action.words}</button>
-          : <span className="dayboard-next-line" id={wordsId}>{action.words}</span>}
+        {request !== null && !wall && !busy
+          ? <button type="button" className="dayboard-next-line" id={wordsId} aria-expanded={request.open} onClick={(event) => { request.press(event.currentTarget); }}>{action.words}</button>
+          : opens
+            ? <button type="button" className="dayboard-next-line" onClick={() => { onOpen(action.bookingId); }}>{action.words}</button>
+            : <span className="dayboard-next-line" id={wordsId}>{action.words}</span>}
         {takes && (
           <button type="button" className="dayboard-take" aria-describedby={wordsId} onClick={offer.take}>Take it</button>
         )}
@@ -623,6 +764,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const [roomId, setRoomIdState] = useState("");
   const [focus, setFocusState] = useState<BoardFocus>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The request whose line was pressed: its booking's slot opens when it has
+  // one today, and the request itself otherwise. Null for a slot opened from
+  // its own room.
+  const [openRequestId, setOpenRequestId] = useState<string | null>(null);
+  // Whether the list of requests shows every one ("Show 3 more").
+  const [allRequests, setAllRequests] = useState(false);
   // The office's open supplier forms, kept above the slot's panel: a panel
   // drawn afresh, when the day is read again once the venue's night hours
   // arrive, opens its form as it was left.
@@ -645,10 +792,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     setRoomIdState("");
   }, []);
   // The day's sentence names a room whatever a count or the list has narrowed
-  // the rooms to, so a room they hide has its card drawn before it is reached.
+  // the rooms to, so a room they hide has its card shown before it is reached:
+  // one hidden for paper is in the page, and takes neither the eye nor focus.
   const reachRoom = useCallback((id: string): void => {
     const anchor = roomAnchor(id);
-    if (document.getElementById(anchor) === null) flushSync(() => { chooseRoom(""); });
+    const drawn = document.getElementById(anchor);
+    if (drawn === null || drawn.hidden) flushSync(() => { chooseRoom(""); });
     const card = document.getElementById(anchor);
     card?.scrollIntoView({ block: "start" });
     // The reader goes where the link points: the keyboard and a screen
@@ -674,7 +823,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => (readingAhead ? [shiftRange(range, 1, timeZone), shiftRange(range, -1, timeZone)] : NO_DAYS),
     [readingAhead, range, timeZone],
   );
-  const { data, status, error, refetch, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  const { data, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
   // The office reads which screens are on (S7): the wall says so; a narrow
   // screen is a phone in a pocket; anything else is a desk. The wall is read
   // live, so a screen made a wall display after loading says so at once and
@@ -688,7 +837,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // ten minutes (S8 item 14); nowMs ticks at least once a minute.
   const drift = wall ? driftOffset(nowMs) : null;
   const driftStyle: DriftStyle | undefined = drift === null ? undefined : { "--lt-drift-x": `${String(drift.x)}px`, "--lt-drift-y": `${String(drift.y)}px` };
-  const live = useDiaryLive(venueId !== null, refetch, { device });
+  // Whatever was committed before this screen's line was up is read again on
+  // every hello, and the line counts as up once that read has ended.
+  const live = useDiaryLive(venueId !== null, refetchAndWait, { device });
   // The calendar stamps its reads with the device clock; the board compares
   // and prints them on the corrected one (D9).
   const readAtCorrectedMs = readAtMs === null ? null : correctedNowMs(readAtMs);
@@ -781,10 +932,14 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const rota = useRotaDay(venueId, range, timeZone, venueId !== null && !wall);
   const refreshRota = rota.refresh;
   useEffect(() => { if (data !== null) refreshRota(); }, [data, refreshRota]);
-  // Refresh reads the day now: the bookings, and with them the rota and what
-  // was recorded in the rooms.
+  // Refresh reads the day now: the bookings, and with them the rota, what was
+  // recorded in the rooms and what people in them have asked for.
   const refreshObservations = observationsApi.refresh;
-  const refreshDay = useCallback(() => { refetch(); refreshRota(true); void refreshObservations(); }, [refetch, refreshRota, refreshObservations]);
+  const retryRequests = requestsApi.retry;
+  const refreshDay = useCallback(
+    () => { refetch(); refreshRota(true); void refreshObservations(); void retryRequests(); },
+    [refetch, refreshRota, refreshObservations, retryRequests],
+  );
   const rotaShifts = rota.shifts;
   const rotaPeople = rota.people;
   const crew = useMemo(
@@ -829,7 +984,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => buildingDay(lanes, [...earlierArrivals, ...dayArrivals], { date: shownDate, dayBoundaryHour, timeZone }, dayPhases),
     [lanes, earlierArrivals, dayArrivals, shownDate, dayBoundaryHour, timeZone, dayPhases],
   );
-  const acknowledgesChanges = !wall && user !== null && (user.role === "hallkeeper" || user.role === "staff" || user.role === "admin");
+  // As the API takes it: from anybody who works the venue's floor.
+  const acknowledgesChanges = !wall && user !== null && hasRole(VENUE_FLOOR_ROLES, user.role);
 
   // Live, offline or stale (D10); and every breath stops the instant the
   // socket drops after it has been up (D3 law 6), a minute before the band.
@@ -837,30 +993,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const freshness = boardFreshness(nowMs, readAtCorrectedMs, connection.droppedAtMs, refreshFailedAtMs !== null);
   const frozen = freshness.kind !== "live" || (connection.everConnected && !live.connected);
 
-  // ← Today → (roadmap N4): tomorrow's rooms are a key away, not a picker.
-  // The keys are the board's while focus rests on it or on nothing.
   const boardRef = useRef<HTMLDivElement>(null);
   useKeptSlabFocus(boardRef);
-  const moveDay = useCallback((days: number): void => {
-    wishToStep();
-    const next = stepDay(shownDate, days);
-    setSelectedDate(next === today ? null : next);
-  }, [shownDate, today, wishToStep]);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.altKey || event.ctrlKey || event.metaKey || typingInto(event.target)) return;
-      const onBoard = event.target === document.body || (event.target instanceof Node && boardRef.current?.contains(event.target) === true);
-      if (!onBoard) return;
-      if (event.key === "ArrowLeft") moveDay(-1);
-      else if (event.key === "ArrowRight") moveDay(1);
-      else if (event.key === "t") setSelectedDate(null);
-      else if (event.key === "Escape") setSelectedId(null);
-      else return;
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); };
-  }, [moveDay]);
 
   // An opened slot comes into view; a slot that left the day closes itself.
   // Nothing opens on the wall (D11).
@@ -874,33 +1008,126 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     }
     return null;
   }, [wall, selectedId, board]);
-  // Beside the sheet the panel is always in view: it starts the slot from
-  // its top. Under its room the slot is brought into view once.
-  const openedId = selected?.slot.bookingId ?? null;
+  // The bookings with a slot on the day on screen.
+  const slotsHere = useMemo(() => new Set(lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId))), [lanes]);
+  // Whether a request's booking is known to have no slot today: only today's
+  // own board can tell that of a booking.
+  const noSlotToday = useCallback(
+    (bookingId: string | null): boolean => bookingId === null || (browsingToday && board !== null && !slotsHere.has(bookingId)),
+    [browsingToday, board, slotsHere],
+  );
+  // The request open on the panel itself. From the venue's whole list, not
+  // from those nobody has: it stays open for whoever has just taken it, and
+  // goes when it leaves the list.
+  const requestShown = wall || !browsingToday || board === null || openRequestId === null
+    ? null
+    : requestsApi.requests.find((request) => request.id === openRequestId && noSlotToday(request.bookingId)) ?? null;
+  // A settled one is let go: reopened later, it waits on its line like any
+  // other, and does not open by itself under whoever is reading. Nor does its
+  // booking, if that has no slot on the day shown and comes onto it later.
+  const requestSettled = openRequestId !== null && requestsApi.status === "ready"
+    && !requestsApi.requests.some((request) => request.id === openRequestId);
+  const settledWithNoSlot = requestSettled && board !== null && selected === null;
   useEffect(() => {
-    if (openedId === null) return;
+    if (requestSettled) setOpenRequestId(null);
+    if (settledWithNoSlot) setSelectedId(null);
+  }, [requestSettled, settledWithNoSlot]);
+  // Beside the sheet the panel is always in view: it starts what opened from
+  // its top. Elsewhere a slot under its room, or a request in the list above
+  // the rooms, is brought into view once.
+  const requestRef = useRef<HTMLElement>(null);
+  const openedKey = selected !== null ? `slot:${selected.slot.bookingId}` : requestShown !== null ? `request:${requestShown.id}` : null;
+  useEffect(() => {
+    if (openedKey === null) return;
     if (beside) {
       const body = panelRef.current;
       if (body !== null && typeof body.scrollTo === "function") body.scrollTo({ top: 0 });
       return;
     }
-    const panel = detailRef.current;
-    if (panel !== null && typeof panel.scrollIntoView === "function") panel.scrollIntoView({ block: "nearest" });
-  }, [openedId, beside]);
+    const opened = detailRef.current ?? requestRef.current;
+    if (opened !== null && typeof opened.scrollIntoView === "function") opened.scrollIntoView({ block: "nearest" });
+  }, [openedKey, beside]);
+  // A request's line gives the keyboard to what it opened, and has it back.
+  const { follow: followOpened, stop: stopFollowing } = useOpenedPlace(
+    boardRef,
+    { slot: selected?.slot.bookingId ?? null, request: requestShown?.id ?? null, openedBy: openRequestId },
+    {
+      todayShown: browsingToday && board !== null,
+      focusTheDay,
+      formHasIt: (bookingId) => (board === null
+        ? hasFormOpen(supplierForms, shownDate, bookingId)
+        : !slotsHere.has(bookingId) && leavesAFormUnsaved(supplierForms, shownDate, bookingId)),
+    },
+  );
+  const closeOpened = useCallback((): void => {
+    stopFollowing();
+    setSelectedId(null);
+    setOpenRequestId(null);
+  }, [stopFollowing]);
+  // A day somebody turns to is where they are now: the keyboard does not wait
+  // there for what they had asked to open.
+  const showDay = useCallback((date: string | null): void => {
+    stopFollowing();
+    setSelectedDate(date);
+  }, [stopFollowing]);
+
+  // ← Today → (roadmap N4): tomorrow's rooms are a key away, not a picker.
+  // The keys are the board's while focus rests on it or on nothing.
+  const moveDay = useCallback((days: number): void => {
+    wishToStep();
+    const next = stepDay(shownDate, days);
+    showDay(next === today ? null : next);
+  }, [shownDate, today, wishToStep, showDay]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.altKey || event.ctrlKey || event.metaKey || typingInto(event.target)) return;
+      const onBoard = event.target === document.body || (event.target instanceof Node && boardRef.current?.contains(event.target) === true);
+      if (!onBoard) return;
+      if (event.key === "ArrowLeft") moveDay(-1);
+      else if (event.key === "ArrowRight") moveDay(1);
+      else if (event.key === "t") showDay(null);
+      else if (event.key === "Escape") closeOpened();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); };
+  }, [moveDay, showDay, closeOpened]);
+
   const openSlot = useCallback((bookingId: string | null): void => {
     if (wall) return;
+    stopFollowing();
+    setOpenRequestId(null);
     setSelectedId((current) => (bookingId === null ? current : bookingId === current ? null : bookingId));
-  }, [wall]);
+  }, [wall, stopFollowing]);
   // A request on the panel belongs to today: reach it from whichever day is
   // on screen.
-  const openRequest = useCallback((bookingId: string | null): void => {
-    if (wall || bookingId === null) return;
+  const openRequest = useCallback((id: string, bookingId: string | null, line: HTMLElement): void => {
+    if (wall) return;
+    followOpened(line);
     setSelectedDate(null);
     setSelectedId(bookingId);
-  }, [wall]);
+    setOpenRequestId(id);
+  }, [wall, followOpened]);
+  // A press on a request's line opens it; on the one open on the panel, it
+  // puts it away.
+  const pressRequest = (id: string, bookingId: string | null, line: HTMLElement): void => {
+    if (requestShown?.id === id) closeOpened();
+    else openRequest(id, bookingId, line);
+  };
 
   const zone = useMemo(() => zoneNote(timeZone, deviceZone()), [timeZone]);
   const days = useMemo(() => lanes.map(roomDay), [lanes]);
+  // A phase of an event with no booking in its room today (tomorrow's setup
+  // tonight, drinks in a second room) wants the room too: it is in use, as
+  // the building is, and never free. It is no booking, so whatever counts or
+  // narrows the bookings goes on asking busyLanes.
+  const uses = useMemo(() => roomUses(lanes.flatMap((lane) => lane.slots), dayPhases, nowMs, timeZone), [lanes, dayPhases, nowMs, timeZone]);
+  const loose = useMemo(() => {
+    const wanted = lanes.flatMap((lane) => { const own = uses.get(lane.room.id); return own === undefined ? [] : [own]; });
+    return { rooms: wanted.length, open: wanted.filter((own) => own.some((use) => use.state !== "over")).length };
+  }, [lanes, uses]);
+  const inUse = new Set(lanes.filter((lane) => lane.slots.length > 0 || uses.has(lane.room.id)).map((lane) => lane.room.id));
   const busyLanes = lanes.filter((lane) => lane.slots.length > 0).length;
   // The wall shows every room in use, whatever this screen was narrowed to
   // before it became the wall: it says nothing of a filter and offers no way
@@ -918,11 +1145,18 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // only the rooms it names. The room of an open slot stays whatever the
   // filter says, so the slot never closes under a hand that is using it (a
   // Done that takes a function out of "live").
-  const focusDays = days.filter((day) => (shownRoomId === ""
-    ? day.slots.length > 0 && roomInFocus(day, shownFocus)
-    : day.room.id === shownRoomId));
+  const focusDays = days.filter((day) => {
+    if (shownRoomId !== "") return day.room.id === shownRoomId;
+    return shownFocus === "all" ? inUse.has(day.room.id) : roomInFocus(day, shownFocus);
+  });
   const shownDays = days.filter((day) => focusDays.includes(day) || day.room.id === selected?.room.id);
-  const freeRooms = shownRoomId === "" && shownFocus === "all" ? lanes.filter((lane) => lane.slots.length === 0).map((lane) => lane.room) : [];
+  // Narrowing is for the screen alone. Every room in use is drawn, and those
+  // the screen leaves out are hidden there and printed: whoever prints the day
+  // gets the day, and nothing has to be drawn again as printing begins.
+  const chosen = shownRoomId !== "" || shownFocus !== "all";
+  const drawnDays = days.filter((day) => inUse.has(day.room.id) || shownDays.includes(day));
+  const undrawnRooms = days.filter((day) => !drawnDays.includes(day)).map((day) => day.room);
+  const freeRooms = chosen ? [] : undrawnRooms;
   const readAt = readAtCorrectedMs === null ? null : formatWallTime(readAtCorrectedMs, timeZone);
   const others = live.presence.filter((person) => person.userId !== user?.id).map((person) => person.name);
   const stages = useMemo(() => dayCounts(lanes), [lanes]);
@@ -960,13 +1194,21 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     const onBoard = new Set(lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)));
     return arrivalParts(arrivalNotices(supplierArrivals, onBoard, nowMs), timeZone);
   }, [browsingToday, suppliersRead, lanes, supplierArrivals, nowMs, timeZone]);
+  // The requests could not be read when last asked for: those shown, if any,
+  // are as they were read before, which each place that speaks of them says.
+  const requestsUnread = requestsApi.status === "error";
+  const requestsAsReadAtMs = requestsApi.asReadAtMs ?? null;
+  const requestsReading: RequestsReading = {
+    status: requestsApi === SLOT_REQUESTS_UNAVAILABLE ? "not theirs" : requestsApi.status,
+    readAt: requestsAsReadAtMs === null ? null : formatWallTime(correctedNowMs(requestsAsReadAtMs), timeZone),
+  };
   const summary = useMemo(
-    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals })),
-    [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals],
+    () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals, loose, requestsUnread })),
+    [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals, loose, requestsUnread],
   );
   // A day with nothing booked says so in the sentence's own place.
   const headline: readonly SummaryPart[] | null = summary
-    ?? (status !== "error" && board !== null && busyLanes === 0 ? [selectedDate === null ? "Nothing scheduled today." : "Nothing scheduled on this day."] : null);
+    ?? (status !== "error" && board !== null && busyLanes === 0 ? [nothingBooked(selectedDate === null, loose)] : null);
 
   // A venue's own account not connected to one yet is told so, as on every
   // dashboard view, rather than shown a day that can never fill.
@@ -1002,8 +1244,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     ? board?.unowned.find((request) => request.id === nextAction.requestId)?.waitingSinceMs ?? null
     : null;
   const nextArrived = nextWaitingSinceMs !== null && nowMs - nextWaitingSinceMs >= 0 && nowMs - nextWaitingSinceMs < REQUEST_PULSE_WINDOW_MS;
+  const nextOpens = nextRequest === null || !noSlotToday(nextRequest.bookingId) ? null : {
+    open: requestShown?.id === nextRequest.id,
+    press: (line: HTMLElement) => { pressRequest(nextRequest.id, nextRequest.bookingId, line); },
+  };
   const nextLine = nextAction === null ? null : (
-    <NextActionLine action={nextAction} offer={offer} arrived={nextArrived} frozen={frozen} onOpen={openSlot} wall={wall} />
+    <NextActionLine action={nextAction} offer={offer} request={nextOpens} arrived={nextArrived} frozen={frozen} onOpen={openSlot} wall={wall} />
   );
   // The shown day by name: "Saturday 14 November", the overline's capitals the stylesheet's.
   const dayName = deskGreeting(selectedMs, null, timeZone).date;
@@ -1065,7 +1311,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         timeZone={timeZone}
         slotRequests={slotRequestsComponent}
         observations={wall ? null : observationsApi}
-        onClose={() => { setSelectedId(null); }}
+        onClose={closeOpened}
         closeLabel={beside ? "Close, back to the requests" : "Close, back to the rooms"}
         changes={selectedChanges}
         nowMs={nowMs}
@@ -1103,11 +1349,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     ?? null;
   const pictured = !beside || board === null
     ? null
-    : picturedRoom(lanes, nextRoomId, (room) => viewOf(room) !== null, { today: browsingToday, fromMs: range.fromMs }, timeZone);
+    : picturedRoom(lanes, nextRoomId, (room) => viewOf(room) !== null, { today: browsingToday, fromMs: range.fromMs }, timeZone, uses);
   const picturedPhoto = pictured === null ? null : viewOf(pictured.room);
   // Free rooms are pictured where the day leaves space for them: on a wall with
-  // nothing booked, and at the foot of the sheet, less the one on the panel.
-  const pictures = (wall ? busyLanes === 0 : beside) ? freeRooms : [];
+  // no room in use, and at the foot of the sheet, less the one on the panel.
+  const pictures = (wall ? inUse.size === 0 : beside) ? freeRooms : [];
   const restingRooms = pictures.flatMap((room) => {
     const photo = room.id === pictured?.room.id ? null : viewOf(room);
     return photo === null ? [] : [{ room, photo }];
@@ -1117,18 +1363,46 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       {restingRooms.map((entry) => <RoomPicture key={entry.room.id} className="dayboard-rest-room" name={entry.room.name} photo={entry.photo} />)}
     </div>
   );
+  // A request leaves the list of those nobody has as soon as somebody takes
+  // it: the reader's own with no slot today is kept under it.
+  const yours = browsingToday && meId !== null
+    ? requestsApi.requests.filter((request) => request.ownerUserId === meId && isOpenRequest(request) && !isUnownedRequest(request) && noSlotToday(request.bookingId))
+    : [];
+  // What became of a step pressed offline is said on its booking's slot; with
+  // no slot on the day shown, it is said on the panel.
+  const noticesWithNoSlot = (requestsApi.notices ?? []).filter((notice) => notice.bookingId === null || !slotsHere.has(notice.bookingId));
   const rail = board === null ? null : (
-    <Rail unowned={board.unowned} excludeId={nextAction?.requestId ?? null} today={browsingToday} onOpen={openRequest} />
+    <Rail
+      unowned={board.unowned}
+      reading={requestsReading}
+      excludeId={nextAction?.requestId ?? null}
+      today={browsingToday}
+      all={allRequests}
+      onAll={() => { setAllRequests((open) => !open); }}
+      opened={requestShown}
+      openedRef={requestRef}
+      yours={yours}
+      notices={noticesWithNoSlot}
+      nowMs={requestsApi.nowMs}
+      noSlotToday={noSlotToday}
+      onOpen={pressRequest}
+      onClose={closeOpened}
+      onDismiss={requestsApi.dismissNotice}
+    />
   );
 
   // Honest about how fresh the day is: the socket reconnects by itself, and
   // Refresh reads the day now. With no venue there is no socket to
-  // reconnect, so nothing is said of one.
+  // reconnect, so nothing is said of one. Live is said only of a day that was
+  // read and whose last read landed: a line that is up beside a day that could
+  // not be read again says from when the day is, and beside no day at all it
+  // says nothing, since the page already says what happened and what to press.
+  const saysLive = live.connected && readAt !== null && refreshFailedAtMs === null;
   const statusLine = venueId === null ? null : (
     <div className="dayboard-status" role="status">
-      <span className={`dayboard-live-dot${live.connected ? " is-connected" : ""}`} aria-hidden="true" />
+      <span className={`dayboard-live-dot${saysLive ? " is-connected" : ""}`} aria-hidden="true" />
       {live.connected
-        ? <span>{readAt === null ? "Live" : `Live · updated ${readAt}`}</span>
+        ? readAt !== null && <span>{saysLive ? `Live · updated ${readAt}` : `Updated ${readAt}`}</span>
         : <>
           <span>{readAt === null ? "Reconnecting…" : `Updated ${readAt} · reconnecting…`}</span>
           <button type="button" className="dayboard-refresh" onClick={refreshDay}>Refresh</button>
@@ -1191,6 +1465,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           <p>What other people recorded in the rooms is as read at {formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)}; it could not be read since. The board tries again every 30 seconds.</p>
         </div>
       ) : null}
+      {/* Somebody may wait whom nobody knows about, so it is said for the
+          office and for the wall, whatever the day holds; it needs no press. */}
+      {requestsUnread ? (
+        <div className="dayboard-notice" role="status">
+          <p>{requestsReading.readAt === null
+            ? "The requests could not be read, so any that wait are not shown. The board tries again every 30 seconds."
+            : `The requests are as read at ${requestsReading.readAt}; they could not be read since. The board tries again every 30 seconds.`}</p>
+        </div>
+      ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what
           concerns the day stays here until the floor has it. */}
       <LeftTheDayList
@@ -1228,12 +1511,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     </>
   );
 
-  const rooms = board === null || shownDays.length === 0 ? null : (
-    <ol className="dayboard-rooms" data-count={shownDays.length > 6 ? "many" : "few"}>
-      {shownDays.map((day) => (
+  const rooms = board === null || drawnDays.length === 0 ? null : (
+    <ol className="dayboard-rooms" data-count={shownDays.length > 6 ? "many" : "few"} hidden={shownDays.length === 0}>
+      {drawnDays.map((day) => ({ day, shown: shownDays.includes(day) })).map(({ day, shown }) => (
         <RoomCard
-          key={day.room.id}
+          // Off the screen and back, a room comes as a new card, All of today
+          // folded, as when narrowing took it out of the page.
+          key={shown ? day.room.id : `${day.room.id}:hidden`}
           day={day}
+          hidden={!shown}
           nowMs={nowMs}
           timeZone={timeZone}
           venueSlug={venue.slug}
@@ -1248,6 +1534,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           pulses={cues.pulses}
           onPulseEnd={cues.ended}
           crew={crew}
+          uses={uses.get(day.room.id)}
         >
           {!beside && selected !== null && selected.room.id === day.room.id ? detail : null}
         </RoomCard>
@@ -1255,12 +1542,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     </ol>
   );
 
-  // With nothing booked every room is free, and none of them "also". A wall
+  // With no room in use every one is free, and none of them "also". A wall
   // that pictures them has no need of the list.
   const freeWhen = selectedDate === null ? "free today:" : "free this day:";
-  const freeLine = freeRooms.length > 0 && !(wall && resting !== null) ? (
-    <p className="dayboard-free">
-      <span>{busyLanes > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {freeRooms.map((room) => room.name).join(", ")}.
+  const freeLine = undrawnRooms.length > 0 && !(wall && resting !== null) ? (
+    <p className="dayboard-free" hidden={chosen}>
+      <span>{inUse.size > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {undrawnRooms.map((room) => room.name).join(", ")}.
     </p>
   ) : null;
 
@@ -1349,11 +1636,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
                   onFocus={(event) => { if (keyboardFocus(event.target)) wishToStep(); }}
                 >
                   <button type="button" aria-label="Previous day" onClick={() => { moveDay(-1); }}><ArrowLeft size={16} aria-hidden="true" /></button>
-                  <button type="button" aria-pressed={selectedDate === null} onClick={() => { setSelectedDate(null); }}>Today</button>
+                  <button type="button" aria-pressed={selectedDate === null} onClick={() => { showDay(null); }}>Today</button>
                   <button type="button" aria-label="Next day" onClick={() => { moveDay(1); }}><ArrowRight size={16} aria-hidden="true" /></button>
                   <label className="dayboard-day-field">
                     <span className="dayboard-sr">Day</span>
-                    <input type="date" value={shownDate} onChange={(event) => { if (event.target.value !== "") setSelectedDate(event.target.value === today ? null : event.target.value); }} />
+                    <input type="date" value={shownDate} onChange={(event) => { if (event.target.value !== "") showDay(event.target.value === today ? null : event.target.value); }} />
                   </label>
                 </div>
                 {statusLine}
@@ -1396,7 +1683,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           {/* The rooms, and which of them the counts or the list beside show. */}
           {board !== null && busyLanes > 0 && (
             <div className="dayboard-rooms-head">
-              <p className="dayboard-showing" aria-live="polite">{roomId === "" ? showingLine(focusDays.map((day) => day.room.name), focus) : "One room, chosen from the list"}</p>
+              <p className="dayboard-showing" data-narrowed={chosen ? "true" : undefined} aria-live="polite">{roomId === "" ? showingLine(focusDays.map((day) => day.room.name), focus) : "One room, chosen from the list"}</p>
+              {chosen && <p className="dayboard-showing-paper">{showingLine(days.filter((day) => inUse.has(day.room.id)).map((day) => day.room.name), "all")}</p>}
               <label className="dayboard-room-field">Room<select value={roomId} onChange={(event) => { chooseRoom(event.target.value); }}><option value="">All rooms</option>{lanes.map((lane) => <option key={lane.room.id} value={lane.room.id}>{lane.room.name}</option>)}</select></label>
             </div>
           )}

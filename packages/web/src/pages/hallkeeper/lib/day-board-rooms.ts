@@ -147,6 +147,11 @@ export function listed(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] ?? ""}`;
 }
 
+/** "Six rooms in use", "One room in use". */
+function roomsInUse(count: number): string {
+  return `${countWord(count)} ${plural(count, "room", "rooms")} in use`;
+}
+
 /** What the list of rooms shows under the counts. It names the rooms (the
  *  counts are of functions, so a second count here would only disagree):
  *  "Six rooms in use", "Live now in Saloon and North Gallery". */
@@ -154,7 +159,7 @@ export function showingLine(rooms: readonly string[], focus: BoardFocus): string
   const where = rooms.length > 3 ? `${countWord(rooms.length).toLowerCase()} rooms` : listed(rooms);
   const none = rooms.length === 0;
   switch (focus) {
-    case "all": return `${countWord(rooms.length)} ${plural(rooms.length, "room", "rooms")} in use`;
+    case "all": return roomsInUse(rooms.length);
     case "risk": return none ? "Nothing is at risk" : `At risk in ${where}`;
     case "live": return none ? "Nothing is live" : `Live now in ${where}`;
     case "setup": return none ? "Nothing is setting up" : `Setting up in ${where}`;
@@ -178,6 +183,21 @@ export type SummaryPart =
   | string
   | { readonly strong: string; readonly tone?: "risk" | "copper"; readonly roomId?: string }
   | { readonly room: string; readonly roomId: string };
+
+/** Rooms with a phase and no booking of its event there: how many, and in how many one is not over yet. */
+export interface LooseRooms {
+  readonly rooms: number;
+  readonly open: number;
+}
+const NO_LOOSE_ROOMS: LooseRooms = { rooms: 0, open: 0 };
+
+/** A day with no booking on it. Nothing is scheduled only when nobody needs a
+ *  room either: one set up for another day's event is said to be in use. */
+export function nothingBooked(today: boolean, loose: LooseRooms): string {
+  if (loose.rooms === 0) return today ? "Nothing scheduled today." : "Nothing scheduled on this day.";
+  if (today && loose.open === 0) return "Nothing is booked today. Every room is done for the day.";
+  return `Nothing is booked ${today ? "today" : "on this day"}. ${roomsInUse(loose.rooms)}.`;
+}
 
 /** The rooms as runs of the sentence: "A, B and C". */
 function listedRooms(rooms: readonly CalendarRoom[]): readonly SummaryPart[] {
@@ -207,8 +227,10 @@ function riskParts(lanes: readonly DayBoardLane[], today: boolean): readonly Sum
   return overrun ? [named, " is running over."] : [named, "’s changeover is at risk."];
 }
 
-function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number): readonly SummaryPart[] {
+function requestParts(lanes: readonly DayBoardLane[], unowned: readonly UnownedRequest[], nowMs: number, unread: boolean): readonly SummaryPart[] {
   if (unowned.length === 0) {
+    // An old list with nobody waiting does not say that nobody waits now.
+    if (unread) return [];
     const anyOpen = lanes.some((lane) => lane.slots.some((slot) => slot.attention !== null));
     return anyOpen ? ["Every request is in hand."] : [];
   }
@@ -276,7 +298,7 @@ function downForNow(slots: readonly DayBoardSlot[]): readonly SummaryPart[] {
 /** Functions, as the rooms hold them: a room can have a live function and the
  *  next one getting ready, and both are said. Only a confirmed booking, or a
  *  room seen in use, is a function: an option may never be taken up. */
-function activityParts(lanes: readonly DayBoardLane[]): readonly SummaryPart[] {
+function activityParts(lanes: readonly DayBoardLane[], loose: LooseRooms): readonly SummaryPart[] {
   const slots = lanes.flatMap((lane) => lane.slots);
   const functions = slots.filter(certain);
   const live = functions.filter((slot) => slot.state === "live").length;
@@ -294,7 +316,11 @@ function activityParts(lanes: readonly DayBoardLane[]): readonly SummaryPart[] {
   if (clearing > 0) return sentences([others, [`${countWord(clearing)} ${plural(clearing, "room is", "rooms are")} clearing down.`]]);
   // Nobody clears down after an option that was not taken up.
   const busy = slots.some((slot) => slot.state !== "done" && (slot.state !== "clear-down" || certain(slot)));
-  return busy ? others : ["Every room is done for the day."];
+  if (busy) return others;
+  // The bookings are done, and a room may still be wanted by a phase of an event booked elsewhere.
+  return [loose.open === 0
+    ? "Every room is done for the day."
+    : `Every booking is done for the day; ${countWord(loose.open).toLowerCase()} ${plural(loose.open, "room is", "rooms are")} not.`];
 }
 
 /** Clauses one after another, a space between each. */
@@ -320,15 +346,19 @@ export function boardSummary(input: {
   readonly unstaffed?: readonly string[];
   /** Today's suppliers: who is late, and who is due within the hour (supplier-notices.ts). */
   readonly arrivals?: { readonly late: readonly SummaryPart[]; readonly soon: readonly SummaryPart[] };
+  /** Rooms wanted by a phase whose event has no booking in them today. */
+  readonly loose?: LooseRooms;
+  /** The requests could not be read when last asked for: these are from before. */
+  readonly requestsUnread?: boolean;
 }): readonly SummaryPart[] | null {
-  const { lanes, unowned, today, nowMs } = input;
+  const { lanes, unowned, today, nowMs, loose = NO_LOOSE_ROOMS, requestsUnread = false } = input;
   const changed = changedParts(input.changed ?? []);
   const crew = crewParts(input.unstaffed ?? []);
   const late = input.arrivals?.late ?? [];
   const soon = input.arrivals?.soon ?? [];
   const bookings = lanes.reduce((sum, lane) => sum + lane.slots.length, 0);
   // A request can wait on a day with nothing booked, and is said first there too.
-  if (bookings === 0) return today && unowned.length > 0 ? sentences([requestParts(lanes, unowned, nowMs), ["Nothing scheduled today."]]) : null;
+  if (bookings === 0) return today && unowned.length > 0 ? sentences([requestParts(lanes, unowned, nowMs, requestsUnread), [nothingBooked(true, loose)]]) : null;
   const risk = riskParts(lanes, today);
   if (!today) {
     const rooms = lanes.filter((lane) => lane.slots.length > 0).length;
@@ -339,7 +369,7 @@ export function boardSummary(input: {
       crew,
     ]);
   }
-  const parts = sentences([risk, changed, late, crew, requestParts(lanes, unowned, nowMs), soon, activityParts(lanes)]);
+  const parts = sentences([risk, changed, late, crew, requestParts(lanes, unowned, nowMs, requestsUnread), soon, activityParts(lanes, loose)]);
   return parts.length === 0 ? null : parts;
 }
 

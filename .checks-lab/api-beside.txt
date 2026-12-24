@@ -1,0 +1,3 @@
+src/__tests__/event-plan-lifecycle-routes.test.ts
+src/__tests__/client-search.test.ts
+src/__tests__/required-postgres-suites-check.test.ts

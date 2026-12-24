@@ -1,0 +1,6 @@
+src/components/auth/__tests__/LeavingTheDevice.test.tsx
+src/components/auth/__tests__/WorkspaceAccess.test.tsx
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/components/dashboard/__tests__/ClientsDesk.test.tsx
+src/components/dashboard/find/__tests__/find-model.test.ts
+src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx

@@ -3,6 +3,7 @@ import { useClerk } from "@clerk/react";
 import { Link, NavigationType, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Bell, ChevronDown, Search } from "lucide-react";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useToastStore } from "../../stores/toast-store.js";
 import { ToastContainer } from "../shared/ToastContainer.js";
 import * as spacesApi from "../../api/spaces.js";
 import { NotificationCenter } from "./NotificationCenter.js";
@@ -16,7 +17,7 @@ import { SignOutAskContext, StaffShellContext, useInStaffShell, useShellFrame, t
 import { FindPalette } from "./find/FindPalette.js";
 import type { FindPlace, FindSource, FindTarget } from "./find/find-model.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
-import { leaveThisDevice } from "../auth/leave-device.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../auth/leave-device.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
@@ -162,9 +163,17 @@ interface SignOutButtonProps {
 }
 
 function ClerkSignOutButton(props: SignOutButtonProps): React.ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [leaving, setLeaving] = useState(false);
+  const finish = async (): Promise<void> => {
+    const person = useAuthStore.getState().user?.id ?? null;
+    const out = await signOutHere({ provider: clerk, next: "/", onThisPage: props.onLocalSignOut });
+    // Said over the page: the menu this button is in may have been closed since.
+    if (!out) useToastStore.getState().addToast(SIGN_OUT_UNFINISHED, "error", { stay: true, person });
+    setLeaving(false);
+  };
   const handleSignOut = (): void => {
+    if (leaving) return;
     // Asked first; then this device's alerts are forgotten, while the token
     // still works; the sign-out itself never waits on that for long. Every
     // other way out takes the same path (leave-device.ts). Once the person is
@@ -173,12 +182,12 @@ function ClerkSignOutButton(props: SignOutButtonProps): React.ReactElement {
       askFirst: props.askFirst,
       onLeaving: () => { setLeaving(true); },
       onOvertaken: () => { setLeaving(false); },
-      signOut: () => { props.onLocalSignOut(); void signOut(); },
+      signOut: () => { void finish(); },
     });
   };
 
   return (
-    <button type="button" onClick={handleSignOut} className="dashboard-layout-signout" disabled={leaving} aria-busy={leaving}>
+    <button type="button" onClick={handleSignOut} className="dashboard-layout-signout" aria-disabled={leaving} aria-busy={leaving}>
       {leaving && <ActivityIndicator size={16} />}
       {leaving ? "Signing out…" : "Sign Out"}
     </button>

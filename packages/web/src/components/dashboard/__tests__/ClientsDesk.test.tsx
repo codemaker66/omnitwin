@@ -246,6 +246,19 @@ describe("the search", () => {
     expect(still.tagName).toBe("DIV");
   });
 
+  it("shows a layout the planner would refuse this person, and who can open it, with no way in", async () => {
+    mocks.searchClients.mockResolvedValue(results({ configurations: [
+      { id: LAYOUT, name: "Henderson top table", spaceName: "Grand Hall", userName: "Ailsa Henderson", createdAt: "2026-06-01T09:00:00.000Z", opens: false },
+    ] }));
+    renderDesk({ initialQuery: "henderson" });
+    const still = await screen.findByRole("group", { name: "Henderson top table, layout, Grand Hall · Ailsa Henderson · a manager or hallkeeper can open it" });
+    expect(still.tagName).toBe("DIV");
+    expect(still.textContent).toContain("a manager or hallkeeper can open it");
+    expect(document.querySelector(`a[href="/plan/${LAYOUT}"]`)).toBeNull();
+    // Nothing to land on: the arrow keys pass it by.
+    expect(document.querySelectorAll("[data-row-key]")).toHaveLength(0);
+  });
+
   it("does not search a single letter", async () => {
     const seen = renderDesk();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search clients" }), { target: { value: "h" } });
