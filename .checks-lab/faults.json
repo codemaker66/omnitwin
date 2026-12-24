@@ -1,0 +1,47 @@
+{
+ "no-hold": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "        .limit(1)\n        .for(\"update\");",
+  "to": "        .limit(1);"
+ },
+ "a-hold-an-event-passes": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": ".for(\"update\")",
+  "to": ".for(\"no key update\")"
+ },
+ "the-review-lock-forgotten": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "if (lockHolds(user, layout.venueId, layout.reviewStatus))",
+  "to": "if (false as boolean)"
+ },
+ "an-events-link-forgotten": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "if (link !== undefined) return true;",
+  "to": "if (link !== undefined && configurationId === \"\") return true;"
+ },
+ "an-events-candidate-forgotten": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "return variant !== undefined;",
+  "to": "return variant !== undefined && link !== undefined;"
+ },
+ "the-office-refused-too": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "if (used && !office)",
+  "to": "if (used)"
+ },
+ "anybody-at-the-venue": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "const office = canWriteEvents(user, layout.venueId);",
+  "to": "const office = canWriteEvents(user, layout.venueId) || user.venueId === layout.venueId;"
+ },
+ "any-venues-staff": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "const office = canWriteEvents(user, layout.venueId);",
+  "to": "const office = canWriteEvents(user, user.venueId ?? layout.venueId);"
+ },
+ "no-line": {
+  "file": "packages/api/src/services/layout-removal.ts",
+  "from": "await tx.insert(generalAuditLog)",
+  "to": "if (now.getTime() < 0) await tx.insert(generalAuditLog)"
+ }
+}
