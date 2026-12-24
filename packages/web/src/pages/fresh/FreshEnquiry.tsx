@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type ReactElement,
   type RefObject,
@@ -25,6 +26,7 @@ import { guestToday } from "../../lib/guest-today.js";
 import {
   FRESH_CONTACT_PHONE_DISPLAY,
   FRESH_CONTACT_PHONE_HREF,
+  FRESH_ENQUIRY_CHANGED_SINCE,
   FRESH_ENQUIRY_COPIED,
   FRESH_ENQUIRY_COPY_ACTION,
   FRESH_ENQUIRY_CRAFT_PREFIX,
@@ -191,12 +193,11 @@ interface EnquiryAnswer {
 /** An occasion and a count are answered with the rooms' published figures; an
  *  occasion and a room of theirs with what that room is published for. Until
  *  then the reply asks for the one that is missing. */
-function answerFor(
-  eventKey: EnquiryEventKey | null,
-  guests: number | null,
-  dateISO: string,
-  room: PublishedRoomSlug | null,
-): EnquiryAnswer {
+function answerFor(fields: EnquiryFields): EnquiryAnswer {
+  const { eventKey, dateISO } = fields;
+  // Null too while what stands in the field is no count: it is then not given.
+  const guests = guestCountFrom(fields.guestsText);
+  const room = fields.room?.slug ?? null;
   if (eventKey === null) {
     return { fit: guests === null ? FRESH_ENQUIRY_GUESTS_PROMPT : FRESH_ENQUIRY_OCCASION_PROMPT, also: [] };
   }
@@ -213,6 +214,44 @@ function answerFor(
     also: [alsoFitsSentence(report, room), rates, scope].filter((line): line is string => line !== null && line !== ""),
   };
 }
+
+/** The form's fields, as the visitor left them. */
+interface EnquiryFields {
+  readonly eventKey: EnquiryEventKey | null;
+  readonly guestsText: string;
+  readonly dateISO: string;
+  /** The room they came from, or null when none is known or it is taken off. */
+  readonly room: EnquiryRoom | null;
+  readonly name: string;
+  readonly email: string;
+  readonly phone: string;
+}
+
+/** An enquiry written out: the fields it is made from, its subject and its letter. */
+interface WrittenEnquiry {
+  readonly fields: EnquiryFields;
+  readonly subject: string;
+  /** The whole letter, the Craft's note with it: what the visitor reads is
+   *  what is posted and what is copied. */
+  readonly letter: string;
+}
+
+function writtenFrom(fields: EnquiryFields, craftNote: string | null): WrittenEnquiry {
+  const { eventKey, guestsText, dateISO, room } = fields;
+  const { subject, body } = composeEnquiry({ eventKey, guests: guestCountFrom(guestsText), dateISO, room });
+  return { fields, subject, letter: craftNote === null ? body : `${body}\n\n${craftNote}` };
+}
+
+/** Whether the fields read the same. A room is the same room however they came
+ *  to it: its pill reads no differently. */
+function sameFields(a: EnquiryFields, b: EnquiryFields): boolean {
+  return a.eventKey === b.eventKey && a.guestsText === b.guestsText && a.dateISO === b.dateISO
+    && a.room?.slug === b.room?.slug && a.name === b.name && a.email === b.email && a.phone === b.phone;
+}
+
+/** The confirmation's two lines stand as far apart as the box's other rows
+ *  (.fr-enq-sent), whose gap this takes. */
+const CONFIRMATION_LINES: CSSProperties = { display: "grid", gap: "inherit" };
 
 /** What Send knows of a field that it checks before the email: the guests, and
  *  the date. The form sets noValidate, so it does the browser's part itself. */
@@ -299,6 +338,10 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const [phone, setPhone] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
+  /** What the last press of Send took with it: the page shows it while the
+   *  enquiry is on its way and once it is sent, whatever is changed in the
+   *  fields meanwhile. Null before a Send, and again after one that failed. */
+  const [sentCopy, setSentCopy] = useState<WrittenEnquiry | null>(null);
   /** What the last Send that did not go is told, while sendState is "error". */
   const [sendProblem, setSendProblem] = useState("");
   /** Gives those words; it remembers a Send with no answer, which a later refusal must not call unsent. */
@@ -377,23 +420,20 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
     };
   }, [askedRoom?.slug, askedRoom?.request]);
 
-  /** Null while the field is empty, and while what stands in it is no count:
-   *  the answer and the letter then treat it as not given. */
-  const guests = guestCountFrom(guestsText);
   const guestsProblem = guestsCheck.checked && (guestsCheck.unreadable || guestsRefused(guestsText))
     ? FRESH_ENQUIRY_GUESTS_REFUSED
     : null;
 
-  const answer = useMemo(
-    () => answerFor(eventKey, guests, dateISO, keptRoom?.slug ?? null),
-    [eventKey, guests, dateISO, keptRoom],
+  /** The enquiry as the fields are now. */
+  const written = useMemo(
+    () => writtenFrom({ eventKey, guestsText, dateISO, room: keptRoom, name, email, phone }, craftNote),
+    [eventKey, guestsText, dateISO, keptRoom, name, email, phone, craftNote],
   );
-  const composed = useMemo(
-    () => composeEnquiry({ eventKey, guests, dateISO, room: keptRoom }),
-    [eventKey, guests, dateISO, keptRoom],
-  );
-  /** The whole letter: what the visitor reads is what is posted and copied. */
-  const letter = craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`;
+  /** The enquiry as the page shows it, in the letter and in the answer above it. */
+  const shown = sentCopy ?? written;
+  const answer = useMemo(() => answerFor(shown.fields), [shown]);
+  /** Said only once it is sent: before that, nobody knows whether it was. */
+  const changedSinceSent = sendState === "sent" && sentCopy !== null && !sameFields(sentCopy.fields, written.fields);
   // The guest's own day, read at each drawing (and again at Send), never the
   // UTC date: the picker's earliest day, and the day a checked date is read against.
   const today = guestToday();
@@ -426,6 +466,9 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         return;
       }
       sending.current = true;
+      // The copy is what is posted and what the page shows from here on.
+      const { fields, letter } = written;
+      setSentCopy(written);
       setSendState("sending");
       void submitGuestEnquiry({
         // The DATABASE slug, never the asset slug: the two namespaces differ
@@ -434,13 +477,13 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         // The venue path was the walkthrough's; without this the enquiry is
         // recorded as having come from the twin.
         source: "website",
-        email: emailTrimmed,
-        name: name.trim() !== "" ? name.trim() : undefined,
-        phone: phone.trim() !== "" ? phone.trim() : undefined,
-        eventDate: dateISO !== "" ? dateISO : undefined,
-        eventType: eventKey ?? undefined,
-        guestCount: guests ?? undefined,
-        roomSlug: keptRoom?.slug,
+        email: fields.email.trim(),
+        name: fields.name.trim() !== "" ? fields.name.trim() : undefined,
+        phone: fields.phone.trim() !== "" ? fields.phone.trim() : undefined,
+        eventDate: fields.dateISO !== "" ? fields.dateISO : undefined,
+        eventType: fields.eventKey ?? undefined,
+        guestCount: guestCountFrom(fields.guestsText) ?? undefined,
+        roomSlug: fields.room?.slug,
         message: letter,
         ...readHiddenTrap(),
       })
@@ -455,24 +498,27 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
             return;
           }
           sending.current = false;
+          // The page cannot call that copy sent: the letter follows the fields
+          // again, and the next Send posts them as they are then.
+          setSentCopy(null);
           // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
           setSendProblem(failureWords.current(error));
           setSendState("error");
         });
     },
-    [letter, guestsText, guests, guestsCheck.holdsSend, dateCheck.holdsSend, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, keptRoom, readHiddenTrap],
+    [written, guestsText, dateISO, guestsCheck.holdsSend, dateCheck.holdsSend, emailProblem, readHiddenTrap],
   );
 
   const copyEnquiry = useCallback(() => {
     const clipboard = navigator.clipboard as Clipboard | undefined;
     if (clipboard === undefined) return;
     void clipboard
-      .writeText(`${composed.subject}\n\n${letter}`)
+      .writeText(`${shown.subject}\n\n${shown.letter}`)
       .then(() => {
         setCopied(true);
       })
       .catch(() => undefined);
-  }, [composed.subject, letter]);
+  }, [shown]);
 
   useEffect(() => {
     if (!copied) return;
@@ -660,22 +706,31 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
       </div>
 
       <div className="fr-enq-compose">
-        <p className="fr-enq-subject">{composed.subject}</p>
+        <p className="fr-enq-subject">{shown.subject}</p>
         {/* The message is shown before it is sent, so the Craft the quiz
             drew is visible here too rather than appearing only in the POST
             — a visitor should be able to read everything they are about to
             send. */}
-        <pre className="fr-enq-body">{letter}</pre>
+        <pre className="fr-enq-body">{shown.letter}</pre>
         {sendState === "sent" ? (
-          <div
-            className="fr-enq-sent"
-            role="status"
-            ref={sentRef}
-            tabIndex={-1}
-            aria-labelledby="fr-enq-sent-title"
-          >
-            <p className="fr-enq-sent-title" id="fr-enq-sent-title">{FRESH_ENQUIRY_SENT_TITLE}</p>
-            <p className="fr-enq-sent-line">{FRESH_ENQUIRY_SENT_LINE}</p>
+          <div className="fr-enq-sent">
+            <div
+              role="status"
+              ref={sentRef}
+              tabIndex={-1}
+              aria-labelledby="fr-enq-sent-title"
+              style={CONFIRMATION_LINES}
+            >
+              <p className="fr-enq-sent-title" id="fr-enq-sent-title">{FRESH_ENQUIRY_SENT_TITLE}</p>
+              <p className="fr-enq-sent-line">{FRESH_ENQUIRY_SENT_LINE}</p>
+            </div>
+            {/* A status of its own, beside the confirmation and not in it, so
+                that a screen reader hears these words when they come and does
+                not hear the confirmation again. It is there from the start for
+                that; empty, it is out of the box's rows and takes no room. */}
+            <div role="status" className={changedSinceSent ? undefined : "vv-sr-only"}>
+              {changedSinceSent && <p className="fr-enq-sent-line">{FRESH_ENQUIRY_CHANGED_SINCE}</p>}
+            </div>
             <span className="fr-enq-call">
               {FRESH_ENQUIRY_OR_CALL}{" "}
               <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>

@@ -562,6 +562,134 @@ describe("FreshEnquiry — a guest count is a whole number from 2 to 999", () =>
   });
 });
 
+// A number changed after Send used to stand above "Enquiry sent", though the
+// hall never received it. From the press of Send the page shows what it sent;
+// the fields stay open, and what is changed in them later is said not to be.
+describe("FreshEnquiry — after Send the page shows what was sent", () => {
+  const CHANGED = "Your later changes were not sent.";
+
+  /** An answer the test holds back, and gives when it is ready. */
+  function heldAnswer(): { readonly arrive: () => void; readonly fail: (error: Error) => void } {
+    let arrive: (answer: unknown) => void = () => undefined;
+    let fail: (error: Error) => void = () => undefined;
+    mocks.submitGuestEnquiry.mockImplementationOnce(() => new Promise((resolve, reject) => { arrive = resolve; fail = reject; }));
+    return { arrive: () => { arrive({ enquiryId: "enq-held" }); }, fail: (error) => { fail(error); } };
+  }
+  const confirmation = (): HTMLElement => screen.getByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
+
+  it("goes on showing the 80 that was sent while the field is changed and emptied, before the answer and after it", async () => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("80");
+    const asSent = [subject(), letter(), ...answer()];
+    expect(asSent[1]).toContain("80 guests, date still open.");
+    send();
+    expect(await posted()).toMatchObject({ guestCount: 80, message: asSent[1] });
+    for (const later of ["120", ""]) {
+      giveGuests(later);
+      expect([subject(), letter(), ...answer()], `"${later}" typed while it is on its way`).toEqual(asSent);
+      expect(screen.queryByText(CHANGED), "nobody knows yet whether it was sent").toBeNull();
+    }
+    giveGuests("120");
+    // Pressed again on its way, with the new number in the field: nothing more is sent.
+    fireEvent.click(screen.getByRole("button", { name: FRESH_ENQUIRY_SENDING }));
+    held.arrive();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(CHANGED)).toBeTruthy();
+    for (const later of ["", "120", "1"]) {
+      giveGuests(later);
+      expect([subject(), letter(), ...answer()], `"${later}" typed after it was sent`).toEqual(asSent);
+      expect(confirmation().textContent).toContain(FRESH_ENQUIRY_SENT_LINE);
+      expect(screen.getByText(CHANGED)).toBeTruthy();
+    }
+    giveGuests("80");
+    expect(screen.queryByText(CHANGED), "the fields are as they were sent").toBeNull();
+    expect(confirmation()).toBeTruthy();
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that a later change to any of the fields was not sent, until the field is as it was", async () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-fields" });
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    giveGuests("40");
+    const text = (name: RegExp, value: string) => (): void => { fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } }); };
+    const date = (value: string) => (): void => { fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value } }); };
+    text(/^Your name/u, "Ailsa")();
+    text(/^Phone/u, "0141 000 0000")();
+    date("2099-03-14")();
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    const asSent = [subject(), letter()];
+    const changes: readonly (readonly [string, () => void, () => void])[] = [
+      ["the room", () => { choose("The Saloon"); }, () => { choose("The Saloon"); }],
+      ["the occasion", () => { choose("Wedding"); }, () => { choose("Dinner"); }],
+      ["the occasion, taken off", () => { choose("Dinner"); }, () => { choose("Dinner"); }],
+      ["the guests", () => { giveGuests("41"); }, () => { giveGuests("40"); }],
+      ["the date", date(""), date("2099-03-14")],
+      ["the name", text(/^Your name/u, ""), text(/^Your name/u, "Ailsa")],
+      ["the email", text(/^Your email/u, "other@example.test"), text(/^Your email/u, "couple@example.test")],
+      ["the telephone", text(/^Phone/u, "0141 000 0001"), text(/^Phone/u, "0141 000 0000")],
+    ];
+    for (const [field, change, putBack] of changes) {
+      change();
+      expect(screen.queryByText(CHANGED), `after a change to ${field}`).not.toBeNull();
+      expect([subject(), letter()], field).toEqual(asSent);
+      putBack();
+      expect(screen.queryByText(CHANGED), `with ${field} as it was`).toBeNull();
+    }
+  });
+
+  it("says so in a status of its own, there and empty from the moment the confirmation is, under its line and above the telephone", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-status" });
+    render(<FreshEnquiry />);
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    const box = document.querySelector(".fr-enq-sent");
+    const statuses = [...(box?.querySelectorAll<HTMLElement>("[role='status']") ?? [])];
+    expect(statuses).toHaveLength(2);
+    const [said, later] = statuses;
+    if (said === undefined || later === undefined) throw new Error("The confirmation and the later changes are two statuses");
+    expect(said).toBe(confirmation());
+    expect(later.textContent).toBe("");
+    // Outside the confirmation, so that its words do not have it read again.
+    expect(said.contains(later)).toBe(false);
+    giveGuests("120");
+    expect(later.textContent, "the same element, now with the words").toBe(CHANGED);
+    expect(later.querySelector(".fr-enq-sent-line")).not.toBeNull();
+    const telephone = box?.querySelector('a[href^="tel:"]') ?? null;
+    if (telephone === null) throw new Error("No telephone beside the confirmation");
+    expect(said.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(later.compareDocumentPosition(telephone) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("follows the fields again when a Send fails, and the next Send posts them as they are then", async () => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("80");
+    send();
+    giveGuests("120");
+    expect(letter()).toContain("80 guests");
+    held.fail(new ApiError(500, "Internal server error.", "INTERNAL_ERROR"));
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
+    expect(subject()).toBe("Enquiry — Wedding for 120");
+    expect(letter()).toContain("120 guests");
+    expect(answer()[0]).toMatch(/^For 120 /u);
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-second" });
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(2);
+    expect(mocks.submitGuestEnquiry.mock.calls[1]?.[0]).toMatchObject({ guestCount: 120, message: letter() });
+    expect(screen.queryByText(CHANGED)).toBeNull();
+  });
+});
+
 // What a guest is told when Send does not go, or goes and its answer cannot be
 // read. Each answer is the one the API's enquiry route, or a proxy in front of
 // it, sends, taken by the real client and the real enquiry call; only the
@@ -610,6 +738,18 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(screen.queryByRole("button", { name: "Send enquiry" })).toBeNull();
     await waitFor(() => { expect(document.activeElement).toBe(confirmation); });
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what was sent after an answer it could not read, as after one it could", async () => {
+    await answeredWith(json({ data: { enquiryId: "00000000-0000-4000-8000-0000000000e8" } }, 201));
+    render(<FreshEnquiry />);
+    giveGuests("80");
+    send();
+    await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
+    giveGuests("120");
+    expect(subject()).toBe("Enquiry — 80 guests");
+    expect(letter()).toContain("80 guests, date still open.");
+    expect(screen.getByText("Your later changes were not sent.")).toBeTruthy();
   });
 
   it.each([
@@ -1076,7 +1216,7 @@ describe("FreshEnquiry — what a keyboard and a screen reader are told", () => 
     const sendButton = screen.getByRole("button", { name: "Send enquiry" });
     sendButton.focus();
     fireEvent.click(sendButton);
-    const confirmation = await screen.findByRole("status");
+    const confirmation = await screen.findByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE });
     await waitFor(() => {
       expect(document.activeElement, "focus after sending").toBe(confirmation);
     });

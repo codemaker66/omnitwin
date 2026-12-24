@@ -235,6 +235,9 @@ export const FRESH_ENQUIRY_DATE_NOT_A_DATE = "Choose a date from the calendar.";
 export const FRESH_ENQUIRY_SENT_TITLE = "Enquiry sent";
 export const FRESH_ENQUIRY_SENT_LINE =
   "The events team will reply by email.";
+/** Said under the confirmation when a field no longer holds what was sent. The
+ *  letter above it stays the one the hall received. */
+export const FRESH_ENQUIRY_CHANGED_SINCE = "Your later changes were not sent.";
 /** Said when the API refused the enquiry in a way another Send would meet
  *  again (what it was sent, or the venue it names): another go cannot help.
  *  The phone number sits on screen beside this line and is the fallback that
@@ -363,6 +366,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_NOT_A_DATE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
+    FRESH_ENQUIRY_CHANGED_SINCE,
     FRESH_ENQUIRY_REFUSED,
     FRESH_ENQUIRY_UNANSWERED,
     FRESH_ENQUIRY_CRAFT_PREFIX,
