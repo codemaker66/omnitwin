@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 474 cases. Eight hosted CPU shards execute
-468 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 475 cases. Eight hosted CPU shards execute
+469 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -419,6 +419,11 @@ Enter on the line of a request with no booking puts the keyboard on its card and
 Escape puts it back; and the printed day holds every room though the screen was
 narrowed to one (`day-board.spec.ts`). This changes the inventory from 473 to
 474 and the CPU partition from 467 to 468.
+
+On 24 December 2026 one more ordinary case is admitted to the Day Board's spec
+(T-1057). In a page the browser has translated, the board goes on to the next day
+and back, and no error is left uncaught (`day-board.spec.ts`). This changes the
+inventory from 474 to 475 and the CPU partition from 468 to 469.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

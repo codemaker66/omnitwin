@@ -1245,6 +1245,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1440 by 900, as a member of staff against intercepted answers with the clock held at 13:00: it does not cover the wall, a phone, a request whose booking is on another day, or a list that could not be read, which the component tests hold. Paper is the browser's print styles on the screen, not a printed sheet. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "In a page the browser had translated, going to another day on the Day Board lost the whole page: translation takes each text out and puts its own element there, and React then failed to remove a text that had gone. What the browser's own tree refuses is the browser's to show, so one browser case steps the board forward and back in a translated page.",
+      "sourceCommit": "06fc3872d2d26329b6a74bdb0dd339d35b032a18",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "0bcfb699461f390085cc6957033800ee4a768d565975f0ab008fef7c3fd65161",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "678e6cf2baa88f49d683e331796b4f0deb35456f75cb521b781a58948952edf6",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-268a291c304373d1dce8"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. The case imitates what a translation does to the page's texts; no browser's own translation runs in it. It runs at one desk size, 1000 by 900, as a hallkeeper against intercepted answers with the clock held at 13:00. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6303,6 +6317,17 @@
       "id": "1b07f1b6eeb3a7bdbe8c-5f32695fbb8a24881926",
       "file": "day-board.spec.ts",
       "title": "opens a request that has no booking and gives the keyboard back, and prints the whole day whatever the screen was narrowed to",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-268a291c304373d1dce8",
+      "file": "day-board.spec.ts",
+      "title": "goes on from day to day in a page the browser has translated",
       "suitePath": [
         "day-board.spec.ts",
         "Day Board"
