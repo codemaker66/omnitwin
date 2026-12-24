@@ -4,7 +4,7 @@ import { roundHalfEven, settledOnHalf } from "../whole-minor.js";
 describe("a price times a percentage, in whole pennies", () => {
   it.each([
     // [pence, multiplier, the even penny of the exact half]
-    [115, 1.1, 126], [170, 1.15, 196], [5, 0.9, 4], [15, 0.9, 14], [250, 1.15 * 1.2, 345], [4, 1.1 * 1.25, 6],
+    [115, 1.1, 126], [170, 1.15, 196], [5, 0.9, 4], [15, 0.9, 14], [50, 1.1 * 1.1, 60], [4, 1.1 * 1.25, 6],
   ])("takes %i pence times %f to the even penny when it lands on a half", (pence, multiplier, whole) => {
     expect(roundHalfEven(pence * multiplier)).toBe(whole);
   });
