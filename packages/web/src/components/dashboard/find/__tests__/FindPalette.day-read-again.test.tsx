@@ -98,6 +98,8 @@ describe("a day that Find has read", () => {
 
     shown = "hidden";
     await act(async () => { await vi.advanceTimersByTimeAsync(10 * DAY_STANDS_MS); });
+    // A read asked for in those minutes would leave now, once the typing's pause is over.
+    await settle();
     expect(mocks.calendar).toHaveBeenCalledTimes(2);
     mocks.calendar.mockResolvedValue(day(false));
     shown = "visible";
