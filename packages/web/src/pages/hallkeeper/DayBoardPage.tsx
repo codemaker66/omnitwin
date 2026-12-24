@@ -674,7 +674,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => (readingAhead ? [shiftRange(range, 1, timeZone), shiftRange(range, -1, timeZone)] : NO_DAYS),
     [readingAhead, range, timeZone],
   );
-  const { data, status, error, refetch, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
+  const { data, status, error, refetch, refetchAndWait, isRefreshing, refreshFailedAtMs, readAtMs } = useCalendar(venueId, range, neighbours);
   // The office reads which screens are on (S7): the wall says so; a narrow
   // screen is a phone in a pocket; anything else is a desk. The wall is read
   // live, so a screen made a wall display after loading says so at once and
@@ -688,7 +688,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // ten minutes (S8 item 14); nowMs ticks at least once a minute.
   const drift = wall ? driftOffset(nowMs) : null;
   const driftStyle: DriftStyle | undefined = drift === null ? undefined : { "--lt-drift-x": `${String(drift.x)}px`, "--lt-drift-y": `${String(drift.y)}px` };
-  const live = useDiaryLive(venueId !== null, refetch, { device });
+  // Whatever was committed before this screen's line was up is read again on
+  // every hello, and the line counts as up once that read has ended.
+  const live = useDiaryLive(venueId !== null, refetchAndWait, { device });
   // The calendar stamps its reads with the device clock; the board compares
   // and prints them on the corrected one (D9).
   const readAtCorrectedMs = readAtMs === null ? null : correctedNowMs(readAtMs);
@@ -1123,12 +1125,16 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
 
   // Honest about how fresh the day is: the socket reconnects by itself, and
   // Refresh reads the day now. With no venue there is no socket to
-  // reconnect, so nothing is said of one.
+  // reconnect, so nothing is said of one. Live is said only of a day that was
+  // read and whose last read landed: a line that is up beside a day that could
+  // not be read again says from when the day is, and beside no day at all it
+  // says nothing, since the page already says what happened and what to press.
+  const saysLive = live.connected && readAt !== null && refreshFailedAtMs === null;
   const statusLine = venueId === null ? null : (
     <div className="dayboard-status" role="status">
-      <span className={`dayboard-live-dot${live.connected ? " is-connected" : ""}`} aria-hidden="true" />
+      <span className={`dayboard-live-dot${saysLive ? " is-connected" : ""}`} aria-hidden="true" />
       {live.connected
-        ? <span>{readAt === null ? "Live" : `Live · updated ${readAt}`}</span>
+        ? readAt !== null && <span>{saysLive ? `Live · updated ${readAt}` : `Updated ${readAt}`}</span>
         : <>
           <span>{readAt === null ? "Reconnecting…" : `Updated ${readAt} · reconnecting…`}</span>
           <button type="button" className="dayboard-refresh" onClick={refreshDay}>Refresh</button>
