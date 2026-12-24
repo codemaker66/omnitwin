@@ -148,6 +148,8 @@ function option(name, otherwise) {
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const unknown = process.argv.slice(2).find((word) => word.startsWith('-') && word !== '--days' && word !== '--json');
+  if (unknown !== undefined) { console.error('Usage: node .github/scripts/ci-health.mjs [--days <1 to 60>] [--json <file>]'); process.exit(2); }
   const days = Number(option('days', '7'));
   if (!Number.isInteger(days) || days < 1 || days > 60) throw new Error('--days takes a whole number from 1 to 60');
   const gh = (...words) => execFileSync('gh', words, { encoding: 'utf8' }).trim();

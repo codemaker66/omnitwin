@@ -80,7 +80,8 @@ fi
 pnpm --filter @omnitwin/types build
 (cd packages/api && VENVIEWER_JOURNEYS_DATABASE_URL=$address exec node --import tsx src/scripts/journeys-stack.ts) > "$logs/stack.log" 2>&1 &
 stack=$!
-waits 180 "The API" "$stack" "$logs/stack.log" curl --silent --fail --max-time 2 http://127.0.0.1:3184/journeys/ready
+# Loading everything from a slow disk takes minutes; a server that stops is noticed at once.
+waits 600 "The API" "$stack" "$logs/stack.log" curl --silent --fail --max-time 2 http://127.0.0.1:3184/journeys/ready
 echo "The API and its database are up, with the made-up venue in them."
 
 if [ "$mode" = run ]; then
@@ -91,7 +92,7 @@ fi
 
 (cd packages/web && VITE_API_URL=http://127.0.0.1:3183 exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5183 --strictPort) > "$logs/web.log" 2>&1 &
 web=$!
-waits 120 "The web app" "$web" "$logs/web.log" curl --silent --fail --max-time 2 http://127.0.0.1:5183/
+waits 600 "The web app" "$web" "$logs/web.log" curl --silent --fail --max-time 2 http://127.0.0.1:5183/
 echo
 echo "The app is at http://127.0.0.1:5183 (its API at http://127.0.0.1:3183)."
 echo "To look at a page as a member of staff, on a computer and on a phone, from another terminal:"
