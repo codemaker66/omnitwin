@@ -1,0 +1,48 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "races-on-the-route-before",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh races-on-the-route-before 1 0 src/__tests__/plan-save-races-postgres.test.ts",
+     "old": {
+      "commit": "04381b38952be4ddf2abb90b18e7d345bdbfef0f",
+      "paths": [
+       "packages/api/src/routes/configurations.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "one-address",
+     "dir": "packages/api",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/routes-inventory.test.ts src/__tests__/configurations.test.ts"
+    },
+    {
+     "name": "races-at-every-place",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh races-at-every-place 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh under-load 5 3 src/__tests__/plan-save-races-postgres.test.ts src/__tests__/layout-removal-postgres.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "check-sh",
+     "run": "env $(env | sed -n 's/^\\(VENVIEWER_[A-Z0-9_]*\\)=.*/-u \\1/p') -u CI -u GITHUB_ACTIONS CHECK_SECONDS=2000 bash scripts/check.sh"
+    }
+   ]
+  }
+ }
+}
