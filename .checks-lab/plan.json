@@ -232,7 +232,20 @@
      "same-description-said-to-differ",
      "changed-description-silent-once-left",
      "changed-description-told-twice-while-open",
-     "namesake-silent-once-left"
+     "namesake-silent-once-left",
+     "create-looked-for-under-another-name",
+     "list-still-loading-taken-as-read",
+     "create-name-typed-while-it-works",
+     "create-description-typed-while-it-works",
+     "create-look-never-ends",
+     "namesake-not-on-the-page-second-press",
+     "namesake-not-on-the-page-first-press",
+     "unread-list-silent-once-left",
+     "description-taken-out-not-noticed",
+     "photo-called-removed-with-its-loadout-gone",
+     "photo-called-removed-though-nothing-tells",
+     "loadout-name-typed-while-it-saves",
+     "look-after-leaving-never-ends"
     ]
    }
   },

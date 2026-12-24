@@ -467,11 +467,16 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
         addToast("Photo removed", "success");
         setShowDeletePhoto(null);
       };
-      await changeAndRead(() => loadoutsApi.deletePhoto(loadoutId, photoId).then(removed, (error: unknown) => {
+      const inDoubt = new InDoubt("this photo", "removed. You can remove it again.", `${fileOf(photoId)} was removed from ${named}`);
+      await changeAndRead(() => loadoutsApi.deletePhoto(loadoutId, photoId).then(removed, async (error: unknown) => {
         if (!isGone(error)) throw error;
+        // The API answers the same for a photo that is gone and for a loadout that is, and a deleted loadout keeps its photos.
+        const read = await answeredWithin(loadoutsApi.getLoadout(venueId, spaceId, loadoutId)
+          .then(() => "here" as const, (failed: unknown) => (isGone(failed) ? "gone" as const : "unread" as const)), READ_LIMIT_MS);
+        if (read.answered && read.value === "gone") throw error;
+        if (!read.answered || read.value === "unread") throw inDoubt;
         removed();
-      }), (now) => !now.photos.some((photo) => photo.id === photoId),
-      new InDoubt("this photo", "removed. You can remove it again.", `${fileOf(photoId)} was removed from ${named}`));
+      }), (now) => !now.photos.some((photo) => photo.id === photoId), inDoubt);
       // No clear answer came, and the loadout read again no longer has it.
       removed();
     } catch (error: unknown) {
@@ -628,6 +633,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
               aria-label="Loadout name"
               value={nameValue}
               onChange={(e) => { setNameValue(e.target.value); }}
+              readOnly={busyAction === "name"}
               style={{
                 fontSize: 20,
                 fontWeight: 700,

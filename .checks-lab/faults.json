@@ -791,13 +791,13 @@
  },
  "changed-description-silent-once-left": {
   "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
-  "from": "if (!onScreen.current) addToast(`“${name}” is on the list, but not",
-  "to": "if (name === \"\") addToast(`“${name}” is on the list, but not"
+  "from": "if (!onScreen.current) addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, \"error\", { person, stay: true });",
+  "to": "addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, \"error\", { person, stay: true });"
  },
  "changed-description-told-twice-while-open": {
   "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
-  "from": "if (!onScreen.current) addToast(`“${name}” is on the list, but not",
-  "to": "if (name !== \"\") addToast(`“${name}” is on the list, but not"
+  "from": "if (!onScreen.current) addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, \"error\", { person, stay: true });",
+  "to": "addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, \"error\", { person, stay: true });"
  },
  "namesake-silent-once-left": {
   "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
@@ -808,5 +808,70 @@
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
   "from": "if (step === \"forget\" && err instanceof ApiError && err.status === 404",
   "to": "if (err instanceof ApiError && err.status === 404"
+ },
+ "create-looked-for-under-another-name": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name",
+  "to": "unheardCreate.current?.spaceId === selectedSpaceId"
+ },
+ "list-still-loading-taken-as-read": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "before: loadoutsState === \"loaded\" ?",
+  "to": "before: loadoutsState !== \"error\" ?"
+ },
+ "create-name-typed-while-it-works": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "value={createName} onChange={(e) => { setCreateName(e.target.value); }}\n                readOnly={createBusy}",
+  "to": "value={createName} onChange={(e) => { setCreateName(e.target.value); }}\n                readOnly={false}"
+ },
+ "create-description-typed-while-it-works": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "value={createDesc} onChange={(e) => { setCreateDesc(e.target.value); }}\n                readOnly={createBusy}",
+  "to": "value={createDesc} onChange={(e) => { setCreateDesc(e.target.value); }}\n                readOnly={false}"
+ },
+ "create-look-never-ends": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "const LOOK_LIMIT_MS = 15_000;",
+  "to": "const LOOK_LIMIT_MS = 600_000;"
+ },
+ "namesake-not-on-the-page-second-press": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "          tellIfLeft();\n          loadSelectedLoadouts(false);\n          return;",
+  "to": "          tellIfLeft();\n          return;"
+ },
+ "namesake-not-on-the-page-first-press": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "          if (look?.namesake === true) loadSelectedLoadouts(false);\n",
+  "to": ""
+ },
+ "unread-list-silent-once-left": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "Try again: it is made only if the list does not show it.`);\n          tellIfLeft();\n          return;",
+  "to": "Try again: it is made only if the list does not show it.`);\n          return;"
+ },
+ "description-taken-out-not-noticed": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "if (listed !== null && (listed.description ?? \"\") !== description) {",
+  "to": "if (listed !== null && description !== \"\" && (listed.description ?? \"\") !== description) {"
+ },
+ "photo-called-removed-with-its-loadout-gone": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        if (read.answered && read.value === \"gone\") throw error;\n",
+  "to": ""
+ },
+ "photo-called-removed-though-nothing-tells": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        if (!read.answered || read.value === \"unread\") throw inDoubt;\n",
+  "to": ""
+ },
+ "loadout-name-typed-while-it-saves": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "              readOnly={busyAction === \"name\"}\n",
+  "to": ""
+ },
+ "look-after-leaving-never-ends": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null), READ_LIMIT_MS);",
+  "to": "loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null), 600_000);"
  }
 }
