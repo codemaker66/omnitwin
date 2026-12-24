@@ -11,8 +11,10 @@ import {
   FIRST_RESPONSE_BACKDATING_ROLES,
   FIRST_RESPONSE_FUTURE_SKEW_MS,
   FIRST_RESPONSE_REPORT_WINDOW_DAYS,
+  GUEST_ENQUIRY_LIMITS,
   NON_BOOKING_ENQUIRY_TYPES,
   RecordFirstResponseSchema,
+  isCalendarDate,
   type EnquiryEventResult,
   type RecordFirstResponseResult,
   type ReplyAlarm,
@@ -42,6 +44,10 @@ import { outerColumn } from "../utils/outer-column.js";
 
 const IdParam = z.object({ id: z.uuid() });
 
+/** As on the guest's own form (GuestEnquirySchema): a day there is, and no more guests than it takes. */
+const PreferredDate = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
+const EstimatedGuests = z.number().int().nonnegative().max(GUEST_ENQUIRY_LIMITS.guestCount);
+
 const CreateEnquiryBody = z.object({
   configurationId: z.uuid(),
   venueId: z.uuid(),
@@ -49,8 +55,8 @@ const CreateEnquiryBody = z.object({
   name: z.string().trim().min(1).max(200),
   email: z.string().trim().check(z.email()).max(255),
   eventType: z.string().trim().max(100).nullable().optional(),
-  preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  estimatedGuests: z.number().int().nonnegative().nullable().optional(),
+  preferredDate: PreferredDate.nullable().optional(),
+  estimatedGuests: EstimatedGuests.nullable().optional(),
   message: z.string().max(2000).nullable().optional(),
 });
 
@@ -58,8 +64,8 @@ const UpdateEnquiryBody = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   email: z.string().trim().check(z.email()).max(255).optional(),
   eventType: z.string().trim().max(100).nullable().optional(),
-  preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  estimatedGuests: z.number().int().nonnegative().nullable().optional(),
+  preferredDate: PreferredDate.nullable().optional(),
+  estimatedGuests: EstimatedGuests.nullable().optional(),
   message: z.string().max(2000).nullable().optional(),
 });
 

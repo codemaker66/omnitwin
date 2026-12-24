@@ -333,6 +333,12 @@ describe("public MCP endpoint, in-memory store", () => {
       expect(response.status).toBe(413);
     });
 
+    it("refuses a body nested so deep that it cannot be written out again", async () => {
+      const response = await post({}, "[".repeat(30_000) + "]".repeat(30_000));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32600 } });
+    });
+
     it("has no session stream to open", async () => {
       const response = await fetch(url, { method: "GET", headers: { accept: "text/event-stream" } });
       expect(response.status).toBe(405);

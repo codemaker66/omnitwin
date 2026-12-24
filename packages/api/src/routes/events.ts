@@ -57,6 +57,7 @@ import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEven
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import { updateEventCore } from "../services/event-mutations.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 
@@ -423,6 +424,11 @@ export function violatesPhaseTemplateUnique(error: unknown): boolean {
   return sqlStateOf(error) === "23505" && constraintOf(error) === "event_phases_event_template_unique";
 }
 
+/** A layout that is already a variant of the event: it is linked as one only once. */
+function violatesVariantLinkUnique(error: unknown): boolean {
+  return sqlStateOf(error) === "23505" && constraintOf(error) === "event_configuration_links_unique";
+}
+
 function eventPhaseSpaceMismatch(reply: FastifyReply): FastifyReply {
   return reply.status(422).send({
     error: "Event phase room must be an active room at the event venue",
@@ -520,6 +526,12 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         code: "VENUE_SCOPE_MISMATCH",
       });
     }
+    const startsAt = dateOrNull(parsed.data.startsAt), endsAt = dateOrNull(parsed.data.endsAt);
+    // The same words as an edit's (updateEventCore), which refuses it too.
+    if (startsAt !== null && endsAt !== null && endsAt <= startsAt) {
+      return reply.status(400).send({ error: "Event end must be after its start", code: "VALIDATION_ERROR" });
+    }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
 
     const created = await db.transaction(async (tx) => {
       const [eventRow] = await tx.insert(events).values({
@@ -528,8 +540,8 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         name: parsed.data.name,
         eventType: parsed.data.eventType ?? null,
         status: parsed.data.status,
-        startsAt: dateOrNull(parsed.data.startsAt),
-        endsAt: dateOrNull(parsed.data.endsAt),
+        startsAt,
+        endsAt,
         guestCount: parsed.data.guestCount,
         clientName: parsed.data.clientName ?? null,
         notes: parsed.data.notes ?? null,
@@ -893,6 +905,9 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         });
       }
       return variant;
+    }).catch((error: unknown) => {
+      if (!violatesVariantLinkUnique(error)) throw error;
+      return { ok: false, status: 409, body: { error: "This layout is already one of this event's variants", code: "LAYOUT_ALREADY_A_VARIANT" } } as const;
     });
     if (created !== null && "ok" in created) return reply.status(created.status).send(created.body);
 

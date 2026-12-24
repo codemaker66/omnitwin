@@ -249,6 +249,12 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
       .toEqual([expect.objectContaining({ fromState: "hold", toState: "ink" })]);
   });
 
+  it("gives up a hold's place on the ladder when the admin puts it back to a prospect", async () => {
+    const f = await fixture("hold"), row = first(f);
+    expect(await transitionBookingCore(db, f.actor, row.id, { toState: "prospect" })).toMatchObject({ ok: true });
+    expect(await stored(row.id)).toMatchObject({ kind: "prospect", status: "active", rank: null });
+  });
+
   // --- What the person saw (the owner's decision of 5 December 2026) --------
   // A write says what the person saw of each field it changes; a field stored
   // as neither that nor what it sets was changed by someone else since, and
