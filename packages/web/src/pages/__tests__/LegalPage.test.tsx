@@ -721,3 +721,62 @@ describe("the page shell", () => {
     expect(document.querySelector(".lg-root")?.hasAttribute("data-theme")).toBe(false);
   });
 });
+
+// A page printed from the dark theme put its pale letters on white paper
+// (T-1036). happy-dom applies no print rule, so the stylesheet is read as
+// text. A rule wins over one of the same weight that stands before it, so the
+// print rule has to list each selector that opens the dark theme, word for
+// word: `.lg-root` alone is lighter than either and would lose.
+describe("in print", () => {
+  const sheet = readFileSync(resolve(import.meta.dirname, "../LegalPage.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
+  // The whole condition: one that also asked for a light device would leave the dark ones out.
+  const printAt = sheet.indexOf("@media print {");
+  const printEnd = sheet.indexOf("\n}", printAt);
+  const screenRules = sheet.slice(0, printAt);
+  const printRules = sheet.slice(printAt, printEnd);
+
+  /** What the rules that list exactly `selector` set, a later one over an earlier. */
+  function setBy(rules: string, selector: string): Map<string, string> {
+    const found = new Map<string, string>();
+    for (const [, selectors = "", declarations = ""] of rules.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+      if (!selectors.split(",").some((one) => one.trim() === selector)) continue;
+      for (const [, name = "", value = ""] of declarations.matchAll(/([\w-]+)\s*:\s*([^;]+);/gu)) found.set(name, value.trim());
+    }
+    return found;
+  }
+
+  /** The two ways into the dark theme: the device's setting, and the choice made on the home page. */
+  const DARK_WAYS = ['.lg-root:not([data-theme="light"])', '.lg-root[data-theme="dark"]'];
+  const light = setBy(screenRules, ".lg-root");
+  const darkened = [...new Set(DARK_WAYS.flatMap((way) => [...setBy(screenRules, way).keys()]))].filter((name) => name.startsWith("--"));
+
+  it.each([".lg-root", ...DARK_WAYS])("sets every colour the dark theme changes back to the light theme's, on white paper: %s", (selector) => {
+    expect(darkened).toContain("--lg-ink");
+    const printed = setBy(printRules, selector);
+    expect(Object.fromEntries(darkened.map((name) => [name, printed.get(name)])))
+      .toEqual(Object.fromEntries(darkened.map((name) => [name, name === "--lg-paper" ? "#fff" : light.get(name)])));
+    expect(printed.get("color-scheme")).toBe("light");
+    expect(printed.get("background")).toBe("#fff");
+    expect(printed.get("color")).toBe("#000");
+    // Nothing after the print rules turns the page dark again.
+    expect(setBy(sheet.slice(printEnd), selector).size).toBe(0);
+  });
+
+  it("prints its terms, their answers and its links at 4.5 to 1 or more on white", () => {
+    const channel = (hex: string): number => {
+      const s = Number.parseInt(hex, 16) / 255;
+      return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    const onWhite = (colour: string): number => {
+      const [, r, g, b] = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/iu.exec(colour) ?? [];
+      if (r === undefined || g === undefined || b === undefined) throw new Error(`Not a #rrggbb colour: ${colour}`);
+      return 1.05 / (0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b) + 0.05);
+    };
+    for (const way of DARK_WAYS) {
+      const printed = setBy(printRules, way);
+      for (const name of ["--lg-ink", "--lg-ink-2", "--lg-green"]) {
+        expect(onWhite(printed.get(name) ?? "nothing set in print"), `${name} from ${way}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});

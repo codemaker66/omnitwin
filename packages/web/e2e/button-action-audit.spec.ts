@@ -2108,17 +2108,42 @@ test.describe("SS++ representative button behavior", () => {
   test("front door enquiry buttons choose the occasion and keep the draft in step", async ({ page }) => {
     await page.goto("/#enquire");
     const composer = page.getByTestId("enquiry-composer");
-    await expect(composer.getByText("Enquiry — Wedding for 100")).toBeVisible();
+    const subject = composer.locator(".fr-enq-subject");
+    // Nothing is chosen for the visitor: no occasion is pressed, and the
+    // subject names none.
+    await expect(subject).toHaveText("Enquiry");
+    for (const occasion of ["Wedding", "Dinner", "Conference", "Drinks reception"]) {
+      await expect(composer.getByRole("button", { name: occasion })).toHaveAttribute("aria-pressed", "false");
+    }
 
     const conference = composer.getByRole("button", { name: "Conference" });
     await conference.click();
     await expect(conference).toHaveAttribute("aria-pressed", "true");
     await expect(composer.getByRole("button", { name: "Wedding" })).toHaveAttribute("aria-pressed", "false");
-    await expect(composer.getByText("Enquiry — Conference for 100")).toBeVisible();
+    await expect(subject).toHaveText("Enquiry — Conference");
 
     await composer.getByLabel("Guests").fill("40");
-    await expect(composer.getByText("Enquiry — Conference for 40")).toBeVisible();
+    await expect(subject).toHaveText("Enquiry — Conference for 40");
     await expect(composer.getByRole("button", { name: "Send enquiry" })).toBeEnabled();
+
+    // Pressed again, the occasion comes off, and the number stays.
+    await conference.click();
+    await expect(conference).toHaveAttribute("aria-pressed", "false");
+    await expect(subject).toHaveText("Enquiry — 40 guests");
+
+    // The same form on /fresh takes the room whose window it was asked from,
+    // and the keyboard with it.
+    await page.goto("/fresh");
+    const saloon = page.locator("article").filter({ has: page.getByRole("heading", { level: 3, name: "The Saloon" }) });
+    await saloon.getByRole("button", { name: "Open the room" }).press("Enter");
+    const dossier = page.getByRole("dialog", { name: "The Saloon" });
+    await dossier.getByRole("link", { name: "Ask about this room" }).press("Enter");
+    await expect(dossier).toBeHidden();
+    const room = composer.getByRole("button", { name: "The Saloon" });
+    await expect(room).toHaveAttribute("aria-pressed", "true");
+    await expect(room).toBeFocused();
+    await expect(room).toBeInViewport();
+    await expect(composer.locator(".fr-enq-body")).toContainText("We'd like to ask about the Saloon.");
   });
 
   test("proposal controls approve, reveal change request, and post token comments", async ({ page }) => {
