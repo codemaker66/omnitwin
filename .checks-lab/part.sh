@@ -98,12 +98,29 @@ shard_built() { # the whole of CI's browser list, one of eight shards, against t
   E2E_WEB_SERVER=built E2E_WARM_UP=1 PWTEST_SHARD_WEIGHTS="117:20:37:67:31:49:97:27" timed "shard-$1" xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu.txt --shard="$1/8" --update-snapshots=none --retries=0
   cases "shard-$1"; grep -E "^\s+[0-9]+ (passed|failed|flaky|skipped)|^  \[chromium\] ›" "$OUT/shard-$1.log" | sort -u | sed 's/^/LAB    /' | tee -a "$OUT/lab.txt"; cd ../..
 }
+open_planner() { # where the planner's opening spends its time, and whether another software renderer draws it sooner
+  export CI=true E2E_CAPTURE_CACHE_DIR=/tmp/captures VITE_CLERK_PUBLISHABLE_KEY= E2E_WEB_SERVER=built E2E_WARM_UP=1
+  pnpm --filter @omnitwin/web e2e:stage-captures > "$OUT/stage.log" 2>&1 & local captures=$!
+  (cd packages/web && timed build-for-cases pnpm exec vite build --config e2e/vite.built.config.ts --mode development) & local building=$!
+  timed playwright-install pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; wait "$building"; wait "$captures"; cd packages/web
+  local one name
+  while IFS='|' read -r name one; do [ "$name" = "$1" ] || continue
+    export LAB_NAME="$name"; read -r -a pairs <<<"$one"; say "== $name: ${pairs[*]}"
+    timed "open-$name" env "${pairs[@]}" xvfb-run --auto-servernum pnpm exec playwright test zz-lab-open.spec.ts --update-snapshots=none --retries=0; grep -a LABOPEN "$OUT/open-$name.log" | sed 's/LABOPEN/LAB  /' | cut -c1-1500 | tee -a "$OUT/lab.txt"
+    timed "cases-$name" env "${pairs[@]}" xvfb-run --auto-servernum pnpm exec playwright test editor-interactions.spec.ts --update-snapshots=none --retries=0; cases "cases-$name"
+  done <<'LIST'
+as-it-is|X=1
+mesa-egl|LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe E2E_BROWSER_ARGS=--use-angle=gl-egl
+mesa-x|LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe E2E_BROWSER_ARGS=--use-angle=gl
+LIST
+  cp /tmp/open-*.cpuprofile "$OUT/"; cd ../..
+}
 check_code() {
   timed types pnpm --filter @omnitwin/web exec tsc -p e2e --noEmit
   timed lint-e2e pnpm --filter @omnitwin/web exec eslint e2e playwright.config.ts
   tail -40 "$OUT/types.log" "$OUT/lint-e2e.log" | sed 's/^/LAB  /'
 }
 case "$1" in
-  api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser-built) browser_built ;; browser-two) browser_two ;; whole-app) whole_app ;; built-*) shard_built "${1#built-}" ;; code) check_code ;; *) echo "no such part: $1"; exit 2 ;;
+  api-a) api 1 4 8 ;; api-b) api 5 8 8 ;; gates) gates 4 ;; lint) lint ;; web) web ;; browser-built) browser_built ;; browser-two) browser_two ;; whole-app) whole_app ;; built-*) shard_built "${1#built-}" ;; code) check_code ;; open-*) open_planner "${1#open-}" ;; *) echo "no such part: $1"; exit 2 ;;
 esac
 echo; grep '^LAB' "$OUT/lab.txt" | tee -a "$GITHUB_STEP_SUMMARY" >/dev/null; rm -f "$OUT"/env-*.sh

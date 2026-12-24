@@ -20,10 +20,10 @@ import { caseModulesPlugin } from "./support/case-modules.js";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 
-export default defineConfig(async (asked) => {
+export default defineConfig((asked) => {
   // Vite builds for production unless told otherwise before it has read this file's answer.
   process.env["NODE_ENV"] = "development";
-  return mergeConfig(await appConfig(asked), {
+  return mergeConfig(appConfig(asked), {
     plugins: [caseModulesPlugin(web)],
     build: { outDir: "node_modules/.cache/built-for-cases", emptyOutDir: true, minify: false, reportCompressedSize: false },
   });

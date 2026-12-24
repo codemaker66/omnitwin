@@ -104,6 +104,7 @@ export default defineConfig({
         // Venue-facing visual and date assertions must not depend on the CI
         // runner's host timezone. Trades Hall operates in Europe/London.
         timezoneId: "Europe/London",
+        launchOptions: { args: (process.env["E2E_BROWSER_ARGS"] ?? "").split(" ").filter((one) => one !== "") },
         ...(BROWSER_CHANNEL === undefined ? {} : { channel: BROWSER_CHANNEL }),
       },
     },
