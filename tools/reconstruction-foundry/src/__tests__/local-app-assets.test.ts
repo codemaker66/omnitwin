@@ -405,6 +405,23 @@ describe("Foundry local app follows a file check", () => {
     expect(page.waits).toEqual([]);
   });
 
+  it("counts failures anew after each answer that can be read", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    for (const filesChecked of [2, 3, 4]) {
+      page.fails();
+      page.fails();
+      await page.endWait();
+      // One failure after a good answer is the first again: tried again soon, and not said.
+      expect(page.waits.map((wait) => wait.delayMs)).toEqual([1300]);
+      expect(page.error.hidden).toBe(true);
+      page.answers(shownCheck({ revision: 3 + filesChecked, filesChecked }));
+      await page.endWait();
+      expect(page.filesShown).toBe(`${String(filesChecked)} of 9`);
+      expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
+    }
+  });
+
   it("leaves a check that was started here alone when the first question fails", async () => {
     const page = new CheckPage();
     const answer = page.answersLater();
