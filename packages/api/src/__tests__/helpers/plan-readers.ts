@@ -173,6 +173,9 @@ export const PLAN_WORDS = {
   name: "CANARYNAME the winter dinner",
 } as const;
 
+/** When each planted plan last went to the venue, whatever state it is in: nothing takes that off a plan's row again. */
+export const PLAN_SENT_AT = "2026-12-18T14:32:05.678Z";
+
 const CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
 export async function plantPlansAndReaders(pool: Pool, db: NodePgDatabase<typeof schema>, savedAt: Date): Promise<PlansAndReaders> {
@@ -225,7 +228,7 @@ export async function plantPlansAndReaders(pool: Pool, db: NodePgDatabase<typeof
     await db.insert(schema.configurations).values({
       id, shortCode: code, venueId: plan.venueId ?? venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: PLAN_WORDS.name,
       isPublicPreview: plan.preview ?? false, visibility: plan.preview === true ? "public" : "private", layoutStyle: "custom",
-      reviewStatus: plan.review ?? "draft", reviewNote: PLAN_WORDS.reviewNote, guestCount: 48, revision: 7,
+      reviewStatus: plan.review ?? "draft", reviewNote: PLAN_WORDS.reviewNote, submittedAt: new Date(PLAN_SENT_AT), guestCount: 48, revision: 7,
       thumbnailUrl: "data:image/png;base64,CANARYPICTURE", metadata: { instructions: { accessNotes: PLAN_WORDS.instructions } }, updatedAt: savedAt,
       deletedAt: plan.deleted === true ? savedAt : null,
     });

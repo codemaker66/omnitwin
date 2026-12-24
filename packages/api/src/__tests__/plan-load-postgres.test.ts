@@ -84,6 +84,8 @@ const LONG_NOTE = `CANARYLONGNOTE ${"an invented note that runs on ".repeat(20)}
 const LABEL = "CANARYLABEL Top table";
 const CENTREPIECE = "CANARYCENTREPIECE low winter greens";
 const REVIEW_NOTE = "CANARYREVIEW move the bar off the fire exit";
+/** When each planted plan last went to the venue, whatever state it is in: nothing takes that off a plan's row again. */
+const SENT_AT = "2026-12-18T14:32:05.678Z";
 const INSTRUCTIONS = "CANARYINSTRUCTIONS two wheelchair users at the top table";
 const CARRIED = "CANARYCARRIED another service's word";
 const UNFIT = `CANARYUNFIT${"x".repeat(80)}`;
@@ -161,8 +163,10 @@ interface PlanKind {
   readonly class: PlanClass;
   readonly verdicts: readonly Verdict[];
   readonly review: ConfigurationReviewStatus;
-  /** Why a reader the review lock holds may only look. Null: the lock holds nobody. */
+  /** Why a reader the review lock holds may only look. Null: the lock holds nobody, and the plan is not said to have been sent. */
   readonly held: PlanViewReason | null;
+  /** The venue has answered with a note of its own: in any other state the note on the plan's row is not said to be the venue's. */
+  readonly answered?: true;
   readonly owner: "owner" | "departed" | null;
   readonly deleted?: true;
   readonly room?: "saloon";
@@ -176,12 +180,12 @@ const PLANS = {
   "a public preview, sent": { ...PREVIEW, review: "submitted", held: "sent" },
   "a public preview, approved": { ...PREVIEW, review: "approved", held: "approved" },
   "a claimed plan": { ...CLAIMED, review: "draft", held: null },
-  "a claimed plan, sent back": { ...CLAIMED, review: "changes_requested", held: null },
+  "a claimed plan, sent back": { ...CLAIMED, review: "changes_requested", held: null, answered: true },
   "a claimed plan, sent": { ...CLAIMED, review: "submitted", held: "sent" },
   "a claimed plan, in review": { ...CLAIMED, review: "under_review", held: "in-review" },
   "a claimed plan, approved": { ...CLAIMED, review: "approved", held: "approved" },
   "a claimed plan, archived": { ...CLAIMED, review: "archived", held: "archived" },
-  "a claimed plan, turned down": { ...CLAIMED, review: "rejected", held: null },
+  "a claimed plan, turned down": { ...CLAIMED, review: "rejected", held: null, answered: true },
   "a claimed plan, taken back": { ...CLAIMED, review: "withdrawn", held: null },
   "a claimed plan in a room that is not furnished": { ...CLAIMED, review: "draft", held: null, room: "saloon" },
   // The review comes before the room, for whoever it holds.
@@ -315,7 +319,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
   interface NewPlan {
     readonly rows?: readonly PlanRow[]; readonly ownerId?: string | null; readonly preview?: boolean; readonly name?: string;
     readonly review?: ConfigurationReviewStatus; readonly spaceId?: string; readonly deleted?: boolean; readonly guestCount?: number;
-    readonly code?: string; readonly secret?: string; readonly venueId?: string;
+    readonly code?: string; readonly secret?: string; readonly venueId?: string; readonly sentAt?: Date | null;
   }
 
   async function insertPlan(plan: NewPlan): Promise<{ id: string; code: string; savedAt: string; secret: string }> {
@@ -326,7 +330,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     await db.insert(schema.configurations).values({
       id, shortCode: code, venueId: plan.venueId ?? venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: plan.name ?? "TEST ONLY plan",
       isPublicPreview: plan.preview ?? false, visibility: plan.preview === true ? "public" : "private", layoutStyle: "custom",
-      reviewStatus: plan.review ?? "draft", reviewNote: REVIEW_NOTE, guestCount: plan.guestCount ?? 48, revision: 7,
+      reviewStatus: plan.review ?? "draft", reviewNote: REVIEW_NOTE, submittedAt: plan.sentAt === undefined ? new Date(SENT_AT) : plan.sentAt, guestCount: plan.guestCount ?? 48, revision: 7,
       thumbnailUrl: PICTURE, metadata: { instructions: { accessNotes: INSTRUCTIONS } }, updatedAt: savedAt,
       deletedAt: plan.deleted === true ? savedAt : null,
     });
@@ -553,7 +557,10 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
               withheld: byLink ? ["notes", "brief"] : [],
               can: { claim: false, send: null, withdraw: await mayWithdrawToday(stored.id, caller) },
             },
-            review: { status: kind.review, note: byLink ? null : REVIEW_NOTE, sentVersion: null, approvedVersion: null },
+            review: {
+              status: kind.review, note: kind.answered === true && !byLink ? REVIEW_NOTE : null,
+              sentAt: kind.held === null || byLink ? null : SENT_AT, savedSinceSent: null, sentVersion: null, approvedVersion: null,
+            },
             basis: "live",
             limits: { pieces: 1000, bodyBytes: byLink || verdict === "maker" ? 1_048_576 : 2_000_000, schemas: ["plan-document.v1"] },
             document,
@@ -571,9 +578,14 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           // answer that is in none of theirs, and the words a planner shows
           // are in both or in neither.
           const todays = JSON.stringify(told);
-          for (const word of [NOTE, LABEL, CENTREPIECE, REVIEW_NOTE]) {
+          for (const word of [NOTE, LABEL, CENTREPIECE]) {
             expect(answer.body.includes(word), `${where}: ${word}`).toBe(todays.includes(word));
           }
+          // Today's answer gives the note on the plan's row in every state, whoever wrote it, to whoever is shown it;
+          // the new one gives it as the venue's, so only where it is the venue's. When the plan was sent is told to
+          // nobody who is not told it today.
+          expect(answer.body.includes(REVIEW_NOTE), `${where}: ${REVIEW_NOTE}`).toBe(todays.includes(REVIEW_NOTE) && kind.answered === true);
+          expect(answer.body.includes(SENT_AT) && !todays.includes(SENT_AT), `${where}: when it was sent`).toBe(false);
           const secrets = [stored.secret, hashClaimSecret(stored.secret), anotherPlansSecret, hashClaimSecret(anotherPlansSecret)];
           for (const word of [LONG_NOTE, INSTRUCTIONS, CARRIED, UNFIT, PICTURE, ...secrets, OWNER.id, OWNER.email, DEPARTED.id]) {
             expect(answer.body.includes(word.slice(0, 40)), `${where}: ${word.slice(0, 40)}`).toBe(false);
@@ -653,8 +665,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const made = await insertPlan({ ownerId: owner.id, review: "submitted" });
         const { id } = made;
         const { access, review } = envelopeOf(await open(id, headersFor({ user: owner, secret: "its own" }, made)));
-        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note })
-          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: REVIEW_NOTE });
+        expect({ who, as: access.as, viewReason: access.viewReason, withdraw: access.can.withdraw, note: review.note, sentAt: review.sentAt })
+          .toEqual({ who, as, viewReason, withdraw: await mayWithdrawToday(id, { user: owner }), note: null, sentAt: SENT_AT });
       }
     });
 
@@ -1241,6 +1253,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         const [noted] = plan.stored.room.pieces;
         if (noted === undefined) throw new Error("no piece");
         const watched = await watchedRoute("plan_load_document_interrupted");
+        const savedAt = (version: number): string => new Date(NOON - 60 * MINUTE_MS + version * 1_000).toISOString();
         /** What a save of a document does: the revision moves, the document and the plan's rows are written, in one transaction. */
         const save = async (version: number): Promise<void> => {
           const document = { ...plan.stored, room: { ...plan.stored.room, pieces: plan.stored.room.pieces.map((piece) => ({ ...piece, positionX: version })) }, counts: { plannedGuests: version } };
@@ -1249,7 +1262,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
             await client.query("BEGIN");
             await client.query("SELECT set_config($1, 'document', true)", [PLAN_ROWS_WRITER_SETTING]);
             await client.query("UPDATE configurations SET revision = $2, guest_count = $2 WHERE id = $1", [plan.id, version]);
-            await client.query("UPDATE plan_documents SET document = $2::jsonb WHERE configuration_id = $1", [plan.id, JSON.stringify(document)]);
+            await client.query("UPDATE plan_documents SET document = $2::jsonb, updated_at = $3 WHERE configuration_id = $1", [plan.id, JSON.stringify(document), savedAt(version)]);
             await client.query("UPDATE placed_objects SET metadata = metadata || jsonb_build_object('notes', $2::text) WHERE id = $1", [noted.id, `version ${String(version)}`]);
             await client.query("COMMIT");
           } finally {
@@ -1262,9 +1275,9 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
           const read = readPlanLoadResponse(response.json());
           if (read.kind !== "whole") throw new Error("A document this version cannot read");
           const { plan: opened, document } = read.envelope;
-          return { revision: opened.revision, guests: [opened.guestCount, document.counts.plannedGuests], at: [...new Set(document.room.pieces.map((piece) => piece.positionX))], note: document.room.pieces[0]?.notes };
+          return { revision: opened.revision, savedAt: opened.savedAt, guests: [opened.guestCount, document.counts.plannedGuests], at: [...new Set(document.room.pieces.map((piece) => piece.positionX))], note: document.room.pieces[0]?.notes };
         };
-        const version = (n: number): unknown => ({ revision: n, guests: [n, n], at: [n], note: `version ${String(n)}` });
+        const version = (n: number): unknown => ({ revision: n, savedAt: savedAt(n), guests: [n, n], at: [n], note: `version ${String(n)}` });
         try {
           await save(2);
           expect(await picture()).toEqual(version(2));
@@ -1291,10 +1304,90 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     }, 30_000);
   });
 
+  // The row keeps one note and one time of sending for the whole of a review (T-923). The moves are today's own routes,
+  // made as the planner and the venue make them, so what is on the row is what those routes leave there.
+  describe("a plan that has been through a review", () => {
+    const OWN_WORDS = "CANARYOWN could we have the window side";
+    /** A table and a chair, as a planner leaves them. */
+    const planOf = (more: Omit<NewPlan, "rows"> = {}) => insertPlan({ ownerId: OWNER.id, rows: pieces().rows.slice(0, 2), ...more });
+    /** A move of the review, a minute on. When it was made. */
+    async function move(id: string, by: TestUser, to: string, note?: string): Promise<string> {
+      nextMinute();
+      const answer = await server.inject({ method: "POST", url: `/configurations/${id}/review/${to}`, headers: headersFor({ user: by }), payload: note === undefined ? {} : { note } });
+      expect(answer.statusCode, `${to}: ${answer.body.slice(0, 300)}`).toBe(200);
+      return new Date(clock).toISOString();
+    }
+    const told = async (id: string, by: TestUser = OWNER) => envelopeOf(await open(id, headersFor({ user: by })));
+    const rowOf = async (id: string) => (await pool.query<{ note: string | null; sentAt: Date | null; updatedAt: Date }>(
+      `SELECT review_note AS note, submitted_at AS "sentAt", updated_at AS "updatedAt" FROM configurations WHERE id = $1`, [id])).rows[0];
+
+    it("an organiser is not shown their own words as the venue's", async () => {
+      const { id } = await planOf();
+      const steps: readonly (readonly [TestUser, string, string | null, string | null])[] = [
+        // What the planner writes with a send, or with taking the plan back, is on the row and is not the venue's note.
+        [OWNER, "submit", OWN_WORDS, null], [OWNER, "withdraw", OWN_WORDS, null], [OWNER, "submit", OWN_WORDS, null],
+        [MANAGER, "start-review", null, null], [MANAGER, "request-changes", REVIEW_NOTE, REVIEW_NOTE],
+        [OWNER, "submit", OWN_WORDS, null], [MANAGER, "start-review", null, null], [MANAGER, "reject", REVIEW_NOTE, REVIEW_NOTE],
+      ];
+      for (const [index, [by, to, written, shown]] of steps.entries()) {
+        await move(id, by, to, written ?? undefined);
+        const where = `step ${String(index + 1)}, ${to}`;
+        expect((await rowOf(id))?.note, where).toBe(written);
+        for (const reader of [OWNER, STAFF, HALLKEEPER, PLATFORM]) {
+          const answer = await open(id, headersFor({ user: reader }));
+          expect(envelopeOf(answer).review.note, `${reader.name} after ${where}`).toBe(shown);
+          expect(answer.body.includes("CANARYOWN"), `${reader.name} after ${where}`).toBe(false);
+        }
+      }
+    });
+
+    it("a row plan in review says when it was sent", async () => {
+      const { id } = await planOf({ sentAt: null });
+      expect((await told(id)).review).toMatchObject({ status: "draft", sentAt: null, savedSinceSent: null });
+      const first = await move(id, OWNER, "submit");
+      expect((await told(id)).review).toMatchObject({ status: "submitted", sentAt: first, savedSinceSent: null });
+      await move(id, OWNER, "withdraw");
+      // Taken back it is with nobody, though the row still holds when it went.
+      expect((await rowOf(id))?.sentAt?.toISOString()).toBe(first);
+      expect((await told(id)).review).toMatchObject({ status: "withdrawn", sentAt: null, savedSinceSent: null });
+      // Sent again it went again, and the venue's own steps with it change nothing of when.
+      const second = await move(id, OWNER, "submit");
+      expect(second).not.toBe(first);
+      expect((await told(id)).review).toMatchObject({ status: "submitted", sentAt: second });
+      for (const [to, status] of [["start-review", "under_review"], ["approve", "approved"], ["archive", "archived"]] as const) {
+        await move(id, ADMIN, to);
+        for (const reader of [OWNER, STAFF]) expect((await told(id, reader)).review, `${reader.name} after ${to}`).toMatchObject({ status, note: null, sentAt: second, savedSinceSent: null });
+      }
+      // A plan sent before anybody kept the time, as a row written by hand can be: nobody makes one up.
+      const untimed = await planOf({ review: "submitted", sentAt: null });
+      expect((await told(untimed.id)).review).toMatchObject({ status: "submitted", sentAt: null });
+    });
+
+    it("a document plan is saved when its document was, and not when it was sent", async () => {
+      await withDocumentPlans(pool, async () => {
+        const id = randomUUID();
+        const { stored, notes } = storedPlan("stack-of-ten");
+        await plantDocumentPlan(pool, { id, venueId, spaceId: hallId, ownerId: OWNER.id, isPublicPreview: false, stored, notes });
+        const savedAt = "2026-12-18T08:15:30.250Z";
+        await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, savedAt]);
+        const sent = await move(id, OWNER, "submit");
+        expect(await told(id)).toMatchObject({ plan: { format: 2, savedAt }, review: { status: "submitted", sentAt: sent } });
+        const started = await move(id, MANAGER, "start-review");
+        expect((await rowOf(id))?.updatedAt.toISOString()).toBe(started);
+        expect(await told(id)).toMatchObject({ plan: { savedAt }, review: { status: "under_review", sentAt: sent } });
+        // Saved once more, by the venue's own admin while the venue has it: that is a save.
+        const again = "2026-12-19T07:00:00.001Z";
+        await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, again]);
+        expect((await told(id)).plan.savedAt).toBe(again);
+      });
+    });
+  });
+
   describe("a save that lands in the middle of a load", () => {
     it("is wholly in the answer or wholly out of it", async () => {
       const made = pieces();
-      const { id, secret } = await insertPlan({ rows: made.rows, preview: true });
+      // Sent back, so that the note on its row is the venue's and in the answer: each save here writes that too.
+      const { id, secret } = await insertPlan({ rows: made.rows, preview: true, review: "changes_requested" });
 
       // One connection for the load, whose statements this suite can stand between.
       const watched = await watchedRoute("plan_load_interrupted");

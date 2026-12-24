@@ -1,0 +1,177 @@
+{
+ "note-of-any-state": {
+  "file": "packages/api/src/services/plan-review-facts.ts",
+  "from": "return status === \"changes_requested\" || status === \"rejected\" ? note : null;",
+  "to": "return note;"
+ },
+ "sent-at-after-withdraw": {
+  "file": "packages/api/src/services/plan-review-facts.ts",
+  "from": "return submittedAt === null || isPlannerEditable(status) ? null : submittedAt.toISOString();",
+  "to": "return submittedAt === null ? null : submittedAt.toISOString();"
+ },
+ "saved-at-from-the-plans-row": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return (ofDocument ?? plan.updatedAt).toISOString();",
+  "to": "return plan.updatedAt.toISOString();"
+ },
+ "state-read-forgets-sent-at": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "sentAt: reader === \"link\" ? null : sentAtOf(reviewStatus, plan.submittedAt),",
+  "to": "sentAt: null,"
+ },
+ "frozen-plan-reworded-as-a-sheet": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "if (!isRecord(payload) || !Object.hasOwn(payload, \"plan\")) return rewordSheet(payload);",
+  "to": "if (payload !== undefined) return rewordSheet(payload);\n  if (!isRecord(payload)) return payload;"
+ },
+ "frozen-digest-made-again": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded.some(([, value], index) => value !== parts[index]?.[1]) ? Object.fromEntries(reworded) : plan;",
+  "to": "return reworded.some(([, value], index) => value !== parts[index]?.[1])\n    ? { ...Object.fromEntries(reworded), contentDigest: planDocumentWithoutNames(plan[\"document\"], names)?.contentDigest ?? plan[\"contentDigest\"] } : plan;"
+ },
+ "frozen-plan-dropped": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded === sheet && plan === frozen ? payload : { ...reworded, plan };",
+  "to": "return reworded === sheet && plan === frozen ? payload : reworded;"
+ },
+ "removal-counted-twice": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    touched.add(sheet.configurationId);\n",
+  "to": "    touched.add(sheet.configurationId);\n    await tx.update(configurations).set({ removals: sql`${configurations.removals} + 1` }).where(eq(configurations.id, sheet.configurationId));\n"
+ },
+ "newer-format-told-to-try-again": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "case \"PLAN_FORMAT_NEWER\":",
+  "to": "case \"PLAN_FORMAT_NOBODY_SENDS\":"
+ },
+ "only-a-change-asked-for-carries-the-note": {
+  "file": "packages/api/src/services/plan-review-facts.ts",
+  "from": "return status === \"changes_requested\" || status === \"rejected\" ? note : null;",
+  "to": "return status === \"changes_requested\" ? note : null;"
+ },
+ "sent-only-until-the-venue-looks": {
+  "file": "packages/api/src/services/plan-review-facts.ts",
+  "from": "return submittedAt === null || isPlannerEditable(status) ? null : submittedAt.toISOString();",
+  "to": "return submittedAt === null || status !== \"submitted\" ? null : submittedAt.toISOString();"
+ },
+ "a-row-plans-stray-document-is-its-save": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "const ofDocument = plan.planFormat === 2 ? plan.documentSavedAt : null;",
+  "to": "const ofDocument = plan.documentSavedAt;"
+ },
+ "no-stored-document-no-time": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "return (ofDocument ?? plan.updatedAt).toISOString();",
+  "to": "return (ofDocument ?? new Date(0)).toISOString();"
+ },
+ "the-document-of-any-plan": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "${outerColumn(configurations.id)})`",
+  "to": "${planDocuments.configurationId} order by ${planDocuments.updatedAt} limit 1)`"
+ },
+ "the-load-forgets-sent-at": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "sentAt: byLink ? null : sentAtOf(reviewStatus, plan.submittedAt),",
+  "to": "sentAt: null,"
+ },
+ "the-load-keeps-the-rows-time": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "savedAt: planSavedAt(plan),",
+  "to": "savedAt: plan.updatedAt.toISOString(),"
+ },
+ "the-state-read-keeps-the-rows-time": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "savedAt: planSavedAt(plan),",
+  "to": "savedAt: plan.updatedAt.toISOString(),"
+ },
+ "the-load-tells-a-link-when-it-was-sent": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "sentAt: byLink ? null : sentAtOf(",
+  "to": "sentAt: sentAtOf("
+ },
+ "the-load-tells-a-link-the-note": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "note: byLink ? null : venueNoteOf(",
+  "to": "note: venueNoteOf("
+ },
+ "the-state-read-tells-a-link-when-it-was-sent": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "sentAt: reader === \"link\" ? null : sentAtOf(",
+  "to": "sentAt: sentAtOf("
+ },
+ "the-load-guesses-that-nothing-was-saved-since": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "savedSinceSent: null,",
+  "to": "savedSinceSent: false,"
+ },
+ "the-state-read-guesses-that-nothing-was-saved-since": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "savedSinceSent: null,",
+  "to": "savedSinceSent: false,"
+ },
+ "the-venues-own-words-go-with-them": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "new Set([\"venue\", \"space\", \"catalogue\"])",
+  "to": "new Set([])"
+ },
+ "an-unknown-part-goes-on-naming-them": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return [part, deepWithoutNames(value, names)];",
+  "to": "return [part, value];"
+ },
+ "a-frozen-plan-of-no-known-shape-is-left": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "if (!isRecord(plan)) return deepWithoutNames(plan, names);",
+  "to": "if (!isRecord(plan)) return plan;"
+ },
+ "a-payload-is-always-a-new-one": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "return reworded === sheet && plan === frozen ? payload : { ...reworded, plan };",
+  "to": "return { ...reworded, plan };"
+ },
+ "the-erasure-forgets-the-frozen-plan": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const payload = sheetPayloadWithoutNames(sheet.payload, (part) => readableSheet(part, documentWithoutThem(part, names, records.phones)), names);",
+  "to": "const payload = readableSheet(sheet.payload, documentWithoutThem(sheet.payload, names, records.phones));"
+ },
+ "withdraw-is-told-to-send": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "Open it there to ${move === \"submit\" ? \"send\" : \"withdraw\"} it.",
+  "to": "Open it there to send it."
+ },
+ "a-load-may-leave-the-time-out": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "sentAt: z.iso.datetime().nullable(),",
+  "to": "sentAt: z.iso.datetime().nullable().optional(),"
+ },
+ "a-load-may-leave-out-whether-it-was-saved-since": {
+  "file": "packages/types/src/plan-envelope.ts",
+  "from": "savedSinceSent: z.boolean().nullable(),",
+  "to": "savedSinceSent: z.boolean().nullable().optional(),"
+ },
+ "a-state-may-leave-the-time-out": {
+  "file": "packages/types/src/plan-save.ts",
+  "from": "sentAt: MomentSchema.nullable(),",
+  "to": "sentAt: MomentSchema.nullable().optional(),"
+ },
+ "a-state-may-leave-out-whether-it-was-saved-since": {
+  "file": "packages/types/src/plan-save.ts",
+  "from": "savedSinceSent: z.boolean().nullable(),",
+  "to": "savedSinceSent: z.boolean().nullable().optional(),"
+ },
+ "the-allergy-pass-takes-the-frozen-plan": {
+  "file": "packages/api/src/services/dietary-retention.ts",
+  "from": "payload: sql`jsonb_set(${configurationSheetSnapshots.payload}, ${NOTE_PATH}, '\"\"'::jsonb)`,",
+  "to": "payload: sql`jsonb_set(${configurationSheetSnapshots.payload}, ${NOTE_PATH}, '\"\"'::jsonb) - 'plan'`,"
+ },
+ "the-note-pass-takes-the-frozen-plan": {
+  "file": "packages/api/src/services/piece-note-retention.ts",
+  "from": "        )),\n      };\n    });\n  }\n  return found.note ? next : null;",
+  "to": "        )),\n      };\n    });\n  }\n  return found.note ? omit(next, \"plan\") : null;"
+ },
+ "the-frozen-plan-goes-out-with-the-sheet": {
+  "file": "packages/api/src/services/layout-coordinate-space.ts",
+  "from": "if (coordinateSpace === REAL_METRE_COORDINATE_SPACE) return parsed.data;",
+  "to": "if (coordinateSpace === REAL_METRE_COORDINATE_SPACE) return candidate as HallkeeperSheetV2;"
+ }
+}
