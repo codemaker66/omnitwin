@@ -1,0 +1,54 @@
+# T-1056: the checks answer sooner, with nothing left out
+
+- Status: in review, in the pull request that adds this file.
+- Impact: 4. Effort: one day. Dependencies: none. No product code, no migration.
+- Source: the owner, 24 December 2026: "optimize 90th percentile ci time to be <5 mins, and keep tuning it weekly".
+
+## Where the time went
+
+Read from the 1,049 runs of 3 to 24 December. A pull request waited 18.8 minutes for its answer in the middle case and 31.0
+in the slowest tenth; a push to master 15.7 and 25.2. A run by itself on the machines took 14.4 minutes and 143 minutes of
+machine time. Three things made it so:
+
+- **Machines used on one core of four.** The API's suites, the database gates, the smaller packages and lint each worked
+  through one file at a time, and each shard spent a minute being set up first.
+- **The browser cases did the same work again for every case.** The development server sent a page of the staff desk as several
+  hundred requests, and the browser's own software renderer built the planner's shaders anew: 6 to 7 of a case's 10 seconds.
+- **The Ubuntu mirror.** In one run in ten a browser shard waited two to three minutes for nine fonts.
+
+## What changes
+
+1. **Lanes** (`.github/scripts/lanes.mjs`). Several shards of a PostgreSQL suite run side by side on one machine, each in a
+   network of its own with its own PostgreSQL at the one address the suites accept. No suite had to change. The three database
+   gates are one job of six lanes; the API is three machines of four lanes.
+2. **API files dealt out by measured time** (`helpers/shards-by-time.ts`), so that no lane waits for one that got three slow files.
+3. **Lint on every core**, and the smaller packages three at a time, the slowest of them in two halves.
+4. **The browser cases open the app built once** (`e2e/vite.built.config.ts`): the same development build, hooks and checks
+   included. A case that imports one of the app's modules still shares the app's own instance.
+5. **The planner drawn by Mesa** in those cases, as the capture cases always were: it keeps the shaders it has built.
+6. **Chromium without `--with-deps`** in the shards, the built-site job and the journeys. Recording baselines keeps the fonts.
+7. **The web app's own tests in four shards**, not two.
+
+Three tests that a busy machine could fail are mended at the cause: a stopwatch reads the quickest of three tries, a contrast
+check waits for a colour's change to end, and a database case no longer makes its ten connections under a one-second limit.
+
+## What it rests on
+
+Every figure is from hosted machines on 24 December, against the same commit's ordinary run.
+
+| Part | Before | After | The same work? |
+| --- | --- | --- | --- |
+| Browser cases, all 467, one at a time | 2,665 s | 1,539 s | the same outcome for each, but for one contrast check, mended since |
+| Database gates | 3 machines | 1 machine, 232 s of tests | 2,584, 72 and 49 tests, all passed, as before |
+| API | 4 machines, 311 to 501 s | 3 machines, 175 to 225 s of tests | all 107 required suites ran every test |
+| Lint | 386 s | 298 s | the same 2,718 files, none left out |
+| Smaller packages | 459 s | 191 s | the same number of tests |
+
+- The installer without fonts: 106 shards of December ended up without them after the wait; 100 ran to their end and all passed.
+- The release gate is as strict as it was: the same 467 cases, each once, one worker, no second try counted as a pass.
+
+## What it does not do
+
+It does not bring the slowest tenth under five minutes. The work of a run is about a third less, so a run by itself should
+answer in about seven minutes, and waiting behind other runs shrinks with it. What would close the rest is the owner's or the
+release lead's to choose, and is listed in the hand-over.

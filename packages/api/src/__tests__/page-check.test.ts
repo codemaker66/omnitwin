@@ -42,6 +42,22 @@ function fakeFetcher(answers: Readonly<Record<string, FetchAnswer>>): PageFetche
   };
 }
 
+/**
+ * The quickest of up to three tries. Work that is slow by itself is slow every time; a try that shared its core
+ * with another process, or came before the code was compiled, is not. A slow one is not tried for long.
+ */
+function quickest<T>(work: () => T): { readonly answer: T; readonly ms: number } {
+  const began = performance.now();
+  let best: { readonly answer: T; readonly ms: number } | null = null;
+  for (let tries = 0; best === null || (tries < 3 && performance.now() - began < 1500); tries += 1) {
+    const started = performance.now();
+    const answer = work();
+    const ms = performance.now() - started;
+    if (best === null || ms < best.ms) best = { answer, ms };
+  }
+  return best;
+}
+
 const HTML = (price: string): string => `<!doctype html><html><head><title>Weddings</title><script>var t=${String(Date.now())}</script></head>
   <body><header>Book now</header><nav>Home · Rooms</nav><main><h1>Wedding packages</h1><p>Grand Central Package ${price} per person</p></main>
   <footer>© 2026</footer></body></html>`;
@@ -84,9 +100,7 @@ describe("robots.txt (RFC 9309)", () => {
   ] as const)("reads 2 MB of %s in linear time", (_shape, unit, tail) => {
     const timed = (bytes: number): number => {
       const robots = `User-agent: *\n${unit.repeat(Math.ceil(bytes / unit.length))}${tail}`;
-      const started = performance.now();
-      robotsAllows(robots, PAGE_CHECK_PRODUCT_TOKEN, "/weddings/");
-      return performance.now() - started;
+      return quickest(() => robotsAllows(robots, PAGE_CHECK_PRODUCT_TOKEN, "/weddings/")).ms;
     };
     // As for the page's text below: 128 KB first, so the old code fails
     // promptly there instead of hanging on 2 MB.
@@ -240,9 +254,8 @@ describe("the page's text and its hash", () => {
 
   /** pageTextHash on a body, with how long it took. */
   function timedHash(body: string): { readonly hash: string; readonly ms: number } {
-    const started = performance.now();
-    const hash = pageTextHash(body);
-    return { hash, ms: performance.now() - started };
+    const { answer, ms } = quickest(() => pageTextHash(body));
+    return { hash: answer, ms };
   }
 
   it.each([

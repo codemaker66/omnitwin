@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 import { RECEIPT_FILE, verdictLine } from './api-required-suites.mjs';
+import { databasesNamed, shardsOfJob } from './lanes.mjs';
 import { decideFromGit as packageDecisionFromGit, packageScope, packageSideOf } from './package-scope.mjs';
 import { decideFromGit, isRecordPath, recordOnly, RECORD_ONLY_POLICY } from './record-only-scope.mjs';
 import { repository } from './scope-test-repository.mjs';
@@ -996,6 +997,12 @@ test('the browser shards are the number the release gate requires, in the job, t
   const each = shares[0].split(':');
   assert.equal(each.length, count);
   for (const share of each) assert.match(share, /^[1-9]\d*$/u);
+  // The cases run against the app built once in this job, by the config the run serves it with, and no other step builds or serves.
+  const built = commandOf(job, "Build the app the cases open, and install Playwright's Chromium");
+  assert.deepEqual(built, ['node .github/scripts/side-by-side.mjs',
+    '"pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"',
+    '"pnpm --filter @omnitwin/web exec playwright install chromium"']);
+  assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WEB_SERVER: built'), 'the run step serves the built app');
   // The warm-up's switch is on the step that runs the cases and nowhere else in the workflow: a listing launches no
   // browser, and no other job's run is given it.
   assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WARM_UP: "1"'), 'the run step asks for the warm-up');
@@ -1050,28 +1057,53 @@ test('the built-site job serves the Build job dist and runs only the built-site 
     assert.ok(verify.includes(line), line);
 });
 
-test('the API shards are one number in the job, the run, each shard\'s check and the check across them', () => {
+/** The words of a step's folded command (`run: >-`), one for each option as written. */
+function commandOf(job, name) {
+  const lines = stepOf(job, name), start = lines.indexOf('        run: >-');
+  assert.notEqual(start, -1, `step has no folded command: ${name}`);
+  return lines.slice(start + 1).filter((line) => line.startsWith('          ')).map((line) => line.trim());
+}
+/** The addresses a step names, by the variable's name, and the image its lanes run. */
+function addressesOf(job, name) {
+  return stepOf(job, name).map((line) => /^ {10}(VENVIEWER_[A-Z_]+_DATABASE_URL): (\S+)$/u.exec(line)).filter(Boolean).map(([, variable, address]) => [variable, address]);
+}
+const LANES_IMAGE = '          POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:';
+
+test('the API shards are one number in the job, the run, each job\'s check and the check across them', () => {
   const job = JOBS.get('test-api'), text = job.lines.join('\n');
   const shards = shardsOf(job), count = shards.length;
   assert.deepEqual(shards, upTo(count));
   assert.ok(count >= 2);
   assert.ok(job.lines.includes(`    name: Test (API \${{ matrix.shard }}/${count})`));
-  const run = stepOf(job, `Test (Vitest, API with its PostgreSQL suites, shard \${{ matrix.shard }} of ${count})`).map((line) => line.trim());
-  assert.deepEqual(run.slice(run.indexOf('run: >-') + 1).filter((line) => line !== ''), ['pnpm --filter @omnitwin/api run test', `--shard=\${{ matrix.shard }}/${count}`,
-    '--reporter=default --reporter=github-actions --reporter=json', '--outputFile=.test-results/api-vitest/report.json']);
-  const check = stepOf(job, 'Required PostgreSQL suites in this shard ran').map((line) => line.trim());
-  assert.deepEqual(check.slice(check.indexOf('run: >-') + 1).filter((line) => line !== ''), [
+  // Each job runs its lanes, and each lane one Vitest shard: lanes.mjs works out which, and its own test holds that the
+  // jobs together run each shard once. Every lane writes a report of its own, and the joined one is what the next step reads.
+  const name = `Test (Vitest, API with its PostgreSQL suites, job \${{ matrix.shard }} of ${count})`, run = commandOf(job, name);
+  const lanes = Number(/^node \.github\/scripts\/lanes\.mjs --lanes ([1-9]) --job/u.exec(run[0])?.[1]);
+  assert.deepEqual(run, [`node .github/scripts/lanes.mjs --lanes ${lanes} --job \${{ matrix.shard }}/${count}`,
+    '--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --logs "$RUNNER_TEMP/lanes"',
+    '--merge-reports packages/api/.test-results/api-vitest/report-{lane}.json',
+    '-- pnpm --filter @omnitwin/api run test --shard={shard}',
+    '--reporter=default --reporter=github-actions --reporter=json', '--outputFile=.test-results/api-vitest/report-{lane}.json']);
+  assert.equal(shards.flatMap((shard) => shardsOfJob(`${shard}/${count}`, lanes)).length, new Set(shards.flatMap((shard) => shardsOfJob(`${shard}/${count}`, lanes))).size);
+  assert.ok(stepOf(job, name).some((line) => line.startsWith(LANES_IMAGE)), 'the lanes run the image pinned by its digest');
+  // Every address is one the lanes accept, and none is DATABASE_URL, which could name a real one.
+  const addresses = addressesOf(job, name);
+  assert.ok(addresses.length > 20);
+  databasesNamed(Object.fromEntries(addresses), 'VENVIEWER_', 55476);
+  assert.doesNotMatch(text, /^\s+DATABASE_URL:/mu);
+  const check = stepOf(job, 'Required PostgreSQL suites in this job ran').map((line) => line.trim());
+  assert.deepEqual(commandOf(job, 'Required PostgreSQL suites in this job ran'), [
     'pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts', `--shard \${{ matrix.shard }}/${count}`,
     '--receipt .test-results/api-vitest/required-suites.json', '.test-results/api-vitest/report.json']);
-  // The check runs whatever the tests did, so a shard that failed still says which suites it ran.
+  // The check runs whatever the tests did, so a job that failed still says which suites it ran.
   assert.ok(check.includes('if: ${{ !cancelled() }}'));
-  assert.equal([...text.matchAll(/--shard[= ]\$\{\{ matrix\.shard \}\}\/(\d+)/gu)].length, 2);
+  assert.equal([...text.matchAll(/--(?:shard|job)[= ]\$\{\{ matrix\.shard \}\}\/(\d+)/gu)].length, 2);
   // The receipt travels in the artifact the union check downloads, under the name it reads.
   const upload = stepOf(job, 'Upload API Vitest report and required-suite receipt');
   assert.ok(upload.includes('          name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}'));
   assert.ok(upload.includes('          path: packages/api/.test-results/api-vitest/'));
   assert.ok(upload.includes('        if: ${{ !cancelled() }}'));
-  // A shard that succeeds always leaves an artifact for its own attempt, so an older attempt's can never stand in for it.
+  // A job that succeeds always leaves an artifact for its own attempt, so an older attempt's can never stand in for it.
   assert.ok(upload.includes('          if-no-files-found: error'));
   const union = JOBS.get('test-api-suites');
   assert.ok(stepOf(union, 'Download the receipt of every API shard').includes('          pattern: api-vitest-report-${{ github.run_id }}-*-shard-*'));
@@ -1108,26 +1140,38 @@ test('the workflow\'s own union step passes only on the check\'s own verdict, fo
   assert.notEqual(statusOf(`not the check: ${verdict}`), 0);
 });
 
-test('the database gate\'s shards are one number in the job, the run and the artifact, and the two smaller gates run in one of them', () => {
+const GATES_STEP = 'Required PostgreSQL gates (platform, event access and API integration), side by side';
+
+test('the three database gates run whole, side by side in one job, each command once', () => {
   const job = JOBS.get('test-db-gates'), text = job.lines.join('\n');
-  const shards = shardsOf(job), count = shards.length;
-  assert.deepEqual(shards, upTo(count));
-  assert.ok(count >= 2);
-  assert.ok(job.lines.includes(`    name: Test (database gates \${{ matrix.shard }}/${count})`));
-  // The gate deals its own list out by the number it is given and refuses a run that misses a file of its
-  // shard, so one job for each of 1 to `count`, each told that count, is every file once.
-  assert.ok(stepOf(job, `Required platform PostgreSQL migrations and regressions, shard \${{ matrix.shard }} of ${count}`).includes(
-    `        run: pnpm --filter @omnitwin/api run test:platform-db --shard \${{ matrix.shard }}/${count}`));
-  assert.equal([...text.matchAll(/--shard[= ]/gu)].length, 1);
-  // Two artifacts of one name in one run are refused, so each shard's receipt carries its number.
-  assert.ok(stepOf(job, 'Upload platform PostgreSQL receipts').includes('          name: platform-postgres-results-${{ github.run_id }}-shard-${{ matrix.shard }}'));
-  // The smaller gates run in one shard, named by a condition; a shard that is not in the matrix would run them nowhere.
-  const only = [...text.matchAll(/^ {8}if: (?:always\(\) && )?matrix\.shard == (\d+)$/gmu)].map((match) => Number(match[1]));
-  assert.equal(only.length, 6);
-  assert.deepEqual([...new Set(only)].filter((shard) => shards.includes(shard)), [only[0]]);
-  // Each of the three gates is still run, by its own command, once.
-  for (const command of ['run test:platform-db --shard', 'test:event-access-db', 'test:integration-db'])
-    assert.equal(text.split(`run: pnpm --filter @omnitwin/api ${command}`).length - 1, 1, command);
+  assert.ok(job.lines.includes('    name: Test (database gates)'));
+  assert.doesNotMatch(text, /matrix/u, 'one job, so no shard of a gate can be left out of it');
+  // `--job 1/1` is every shard there is: the platform gate deals its own list out by the number each lane gives it and
+  // refuses a run that misses a file of its shard, so its lanes together are every file once.
+  const run = commandOf(job, GATES_STEP), lanes = Number(/^node \.github\/scripts\/lanes\.mjs --lanes ([1-9]) --job 1\/1$/u.exec(run[0])?.[1]);
+  assert.ok(lanes >= 1);
+  assert.deepEqual(run.slice(1), ['--image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --logs "$RUNNER_TEMP/lanes"',
+    '--beside "pnpm --filter @omnitwin/api run test:event-access-db"', '--beside "pnpm --filter @omnitwin/api run test:integration-db"',
+    '-- pnpm --filter @omnitwin/api run test:platform-db --shard {shard}']);
+  assert.deepEqual(shardsOfJob('1/1', lanes), upTo(lanes).map((shard) => `${shard}/${lanes}`));
+  assert.ok(stepOf(job, GATES_STEP).some((line) => line.startsWith(LANES_IMAGE)), 'the lanes run the image pinned by its digest');
+  // A database for each gate, at the lanes' own address; none is DATABASE_URL, which could name a real one.
+  assert.equal(databasesNamed(Object.fromEntries(addressesOf(job, GATES_STEP)), 'VENVIEWER_', 55477).length, 3);
+  assert.doesNotMatch(text, /^\s+DATABASE_URL:/mu);
+  // Each gate's receipts are kept, whatever the gates did.
+  const upload = stepOf(job, "Upload the gates' receipts");
+  for (const gate of ['platform-db', 'event-access-db', 'integration-db']) assert.ok(upload.includes(`            packages/api/.test-results/${gate}/`), gate);
+  assert.ok(upload.includes('        if: always()'));
+});
+
+test('the lint job lints every package, and the packages job tests every one but the two that have jobs of their own', () => {
+  const lint = JOBS.get('lint').lines.filter((line) => /^ {8}run: /u.test(line));
+  assert.equal(lint.at(-1), '        run: node .github/scripts/lint-in-parts.mjs');
+  // The package that is cut in two runs both halves, and the command for the rest leaves out that one, the API and the web app alone.
+  const [tool, ...commands] = commandOf(JOBS.get('test-packages'), 'Test (Vitest, every package but the API and the web app)');
+  assert.equal(tool, 'node .github/scripts/side-by-side.mjs');
+  assert.deepEqual(commands, [...[1, 2].map((shard) => `"pnpm --filter @omnitwin/reconstruction-foundry run test --shard=${shard}/2"`),
+    '"pnpm -r --no-sort --workspace-concurrency=2 --no-bail --filter !@omnitwin/api --filter !@omnitwin/web --filter !@omnitwin/reconstruction-foundry run test"']);
 });
 
 const SURVEY_STEP = 'Did the survey tools, or a web file their tests read, change?';
@@ -1264,16 +1308,9 @@ test('no step is skipped by a condition that nobody has looked at', () => {
       // step has read. Skipped by a revert too, which brings back only what was there before.
       [PUBLIC_STEP, PUBLIC_CONDITION]],
     'native-image': [['Upload native image receipts', 'always()']],
-    // The two smaller gates run in the second shard alone, which the shard test above requires to be in the matrix.
-    'test-db-gates': [['Upload platform PostgreSQL receipts', 'always()'], ['Create dedicated event access test database', 'matrix.shard == 2'],
-      ['Required event access PostgreSQL migrations and regressions', 'matrix.shard == 2'],
-      ['Upload event access PostgreSQL receipts', 'always() && matrix.shard == 2'],
-      ['Create dedicated API integration suite test database', 'matrix.shard == 2'],
-      ['Required API integration suite (migrated, seeded disposable database)', 'matrix.shard == 2'],
-      ['Upload API integration suite receipts', 'always() && matrix.shard == 2']],
-    // These three run after a failed step, never less often than without a condition.
-    'test-api': [['Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)', '${{ !cancelled() }}'],
-      ['Required PostgreSQL suites in this shard ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
+    'test-db-gates': [["Upload the gates' receipts", 'always()']],
+    // These two run after a failed step, never less often than without a condition.
+    'test-api': [['Required PostgreSQL suites in this job ran', '${{ !cancelled() }}'], ['Upload API Vitest report and required-suite receipt', '${{ !cancelled() }}']],
     e2e: [['Stage capture fixtures (cache miss only)', NO_FIXTURES], ['Save staged capture fixtures', NO_FIXTURES],
       ['Bind CPU artifacts to this checkout and run attempt', 'always()'], ['Upload Playwright results and evidence', 'always()']],
     // The built-site job binds and uploads its evidence whatever its case did, as the shards do (T-965).

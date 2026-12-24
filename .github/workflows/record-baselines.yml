@@ -94,14 +94,18 @@ jobs:
           echo "::error::playwright install --with-deps failed or ran past 180 s. Baselines are not recorded without its system fonts; re-run this workflow when the Ubuntu apt mirror is reachable."
           exit 1
 
+      - name: Build the app the cases open, as the E2E CPU shards do
+        run: pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
+
       - name: Record the named cases
         working-directory: packages/web
         env:
           SPECS: ${{ inputs.specs }}
+          E2E_WEB_SERVER: built
         run: |
           set -euo pipefail
           read -ra cases <<< "$SPECS"
-          # Same display and headless shell as the E2E CPU shards. A case that
+          # Same app, renderer, display and headless shell as the E2E CPU shards. A case that
           # fails for any reason other than its screenshot fails this step, and
           # nothing is committed.
           #

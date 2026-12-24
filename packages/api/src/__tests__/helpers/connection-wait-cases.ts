@@ -438,8 +438,9 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
   // --- The pool's two lines -----------------------------------------------------
 
   it("the pool's two lines on a pool that goes quiet: one caller refused, every connection given back, nothing more asked, and the line that says callers are answered again comes after the quiet time", async () => {
-    // The pool's own limit, 1 s, is shorter than a person's wait, so it is the quiet time too.
-    const LIMIT = 1_000;
+    // The pool's own limit, 3 s, is shorter than a person's wait, so it is the quiet time too. Each of the ten
+    // connections below is made under it: at 1 s, a busy machine once took longer than that to make one.
+    const LIMIT = 3_000;
     const events: ConnectionWaitEvent[] = [];
     const connection = createDbConnection(target.databaseUrl(listener), { connectionWaitMs: LIMIT, onConnectionWait: (event) => { events.push(event); } });
     const held: PoolClient[] = [];
