@@ -28,6 +28,10 @@ export interface HallkeeperVerifiedContext {
   readonly layouts: readonly HallkeeperContextLayout[];
   readonly unavailableLayoutCount: number;
   readonly opsError: string | null;
+  /** When the operations updates were last read; null while none have been. */
+  readonly opsReadAt: number | null;
+  /** A later read of them has failed, or has had no answer. */
+  readonly opsBehind: boolean;
   /** The event the sheet was asked for is cancelled or lost: this is the
    *  layout's own context, as with no event named, and the sheet says why
    *  (KeepInView, and the time card). */
@@ -61,6 +65,19 @@ function verifyBoard(board: EventDayOpsBoard, eventId: string, venueId: string):
   }
 }
 
+/** How often an open sheet reads the event's operations updates again. */
+export const OPS_READ_INTERVAL_MS = 60_000;
+
+/** The board as this layout may show it. The event's latest pack may belong to
+ *  another room/configuration: its checklist is not this room's work, even
+ *  when the event is correct. */
+function boardForLayout(board: EventDayOpsBoard, configId: string): Pick<HallkeeperVerifiedContext, "board" | "opsError"> {
+  const pack = board.handoffPack?.pack;
+  return pack !== undefined && pack.configId !== configId
+    ? { board: null, opsError: "The latest operations pack is for another layout. Open the event's working documents to choose its pack." }
+    : { board, opsError: null };
+}
+
 /** Read-only enrichment. The sheet remains usable if this separate request fails. */
 async function loadContext(configId: string, requestedEventId: string, isCurrent: () => boolean): Promise<HallkeeperVerifiedContext> {
   const assertCurrent = (): void => { if (!isCurrent()) throw new Error("Context request superseded."); };
@@ -78,7 +95,7 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
   const base: HallkeeperVerifiedContext = {
     configId, venue: { id: venue.id, name: venue.name, slug: venue.slug },
     room: { id: room.id, name: room.name, slug: room.slug },
-    graph: null, board: null, layouts: [currentLayout], unavailableLayoutCount: 0, opsError: null,
+    graph: null, board: null, layouts: [currentLayout], unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
   };
   if (requestedEventId.length === 0) return base;
   if (!EventIdSchema.safeParse(requestedEventId).success) throw new Error("This event link could not be verified.");
@@ -111,9 +128,11 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
 
   let board: EventDayOpsBoard | null = null;
   let opsError: string | null = null;
+  let opsReadAt: number | null = null;
   if (boardResult.status === "fulfilled") {
     verifyBoard(boardResult.value, requestedEventId, config.venueId);
     board = boardResult.value;
+    opsReadAt = Date.now();
   } else {
     opsError = "Operations updates could not be loaded. The verified event schedule is available.";
   }
@@ -123,12 +142,7 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
   const linkedByHandoff = pack?.configId === configId && pack.eventId === requestedEventId;
   if (!linkedByGraph && !linkedByHandoff) throw new Error("This layout has not been linked to the requested event. The setup sheet remains available.");
 
-  // The event's latest pack may belong to another room/configuration. Do not
-  // display its checklist as this room's work, even when the event is correct.
-  if (pack !== undefined && pack.configId !== configId) {
-    board = null;
-    opsError = "The latest operations pack is for another layout. Open the event's working documents to choose its pack.";
-  }
+  if (board !== null) ({ board, opsError } = boardForLayout(board, configId));
 
   const layouts: HallkeeperContextLayout[] = [];
   let unavailableLayoutCount = linked.unavailableCount;
@@ -156,7 +170,7 @@ async function loadContext(configId: string, requestedEventId: string, isCurrent
       layouts.push({ configurationId: candidate.id, name: candidate.name, spaceId: candidateRoom.id, spaceName: candidateRoom.name, spaceSlug: candidateRoom.slug });
     }
   }
-  return { ...base, graph, board, layouts, unavailableLayoutCount, opsError };
+  return { ...base, graph, board, layouts, unavailableLayoutCount, opsError, opsReadAt };
 }
 
 export function useHallkeeperContext(configId: string | null | undefined, eventId?: string | null): HallkeeperContextResult {
@@ -190,6 +204,48 @@ export function useHallkeeperContext(configId: string | null | undefined, eventI
     });
     return () => { cancelled = true; };
   }, [authKey, configId, requestedEventId, requestKey]);
+
+  // A sheet stays open for hours, and a colleague reports an issue meanwhile:
+  // the operations updates alone are read again while the page is in view.
+  // What was read stands until a newer answer; if none comes, it says from when it is.
+  const venueId = result.requestKey === requestKey && result.context !== null && result.context.opsReadAt !== null
+    ? result.context.venue.id : null;
+  useEffect(() => {
+    if (requestKey === null || configId === null || configId === undefined || venueId === null) return undefined;
+    const update = (change: Partial<HallkeeperVerifiedContext>): void => {
+      setResult((previous) => previous.requestKey === requestKey && previous.context !== null
+        ? { ...previous, context: { ...previous.context, ...change } } : previous);
+    };
+    let latest = 0;
+    let unanswered = false;
+    const read = (): void => {
+      if (document.visibilityState === "hidden") return;
+      if (unanswered) update({ opsBehind: true });
+      latest += 1;
+      const mine = latest;
+      unanswered = true;
+      void getEventDayOpsBoard(requestedEventId).then((next) => {
+        verifyBoard(next, requestedEventId, venueId);
+        if (mine !== latest) return;
+        unanswered = false;
+        update({ ...boardForLayout(next, configId), opsReadAt: Date.now(), opsBehind: false });
+      }).catch(() => {
+        if (mine !== latest) return;
+        unanswered = false;
+        update({ opsBehind: true });
+      });
+    };
+    const onShown = (): void => { if (document.visibilityState === "visible") read(); };
+    const timer = window.setInterval(read, OPS_READ_INTERVAL_MS);
+    window.addEventListener("online", read);
+    document.addEventListener("visibilitychange", onShown);
+    return () => {
+      latest = -1;
+      window.clearInterval(timer);
+      window.removeEventListener("online", read);
+      document.removeEventListener("visibilitychange", onShown);
+    };
+  }, [configId, requestedEventId, requestKey, venueId]);
 
   if (requestKey === null) return { status: "idle", context: null, error: null, retry };
   if (result.requestKey !== requestKey) return { status: "loading", context: null, error: null, retry };
