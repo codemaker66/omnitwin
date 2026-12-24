@@ -274,6 +274,22 @@ const HardwareSchema = z
     }
   });
 
+/**
+ * Whether the address of a repository carries a password or a token between
+ * `://` and its path, query or fragment. It is read as plain text: `new URL`
+ * changes what it reads and throws on some addresses.
+ */
+function embedsCredentials(remote: string): boolean {
+  const address = /^(https|ssh):\/\/([^/?#]*)/u.exec(remote);
+  if (address === null) return false;
+  const [, scheme, authority = ""] = address;
+  const userEnd = authority.lastIndexOf("@");
+  if (userEnd === -1) return false;
+  // Nobody needs a user name over https, so any name there may be a token.
+  if (scheme === "https") return true;
+  return /:|%3a/iu.test(authority.slice(0, userEnd));
+}
+
 const GitStateSchema = z
   .object({
     sha: z.string().regex(/^[a-f0-9]{40}$/u),
@@ -290,7 +306,7 @@ const GitStateSchema = z
         message: "git remote must be an explicit sanitized https, ssh, or git@ location",
       });
     }
-    if (/^https:\/\/[^/@:]+:[^/@]+@/u.test(git.remote)) {
+    if (embedsCredentials(git.remote)) {
       ctx.addIssue({
         code: "custom",
         path: ["remote"],

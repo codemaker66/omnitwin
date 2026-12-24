@@ -9,6 +9,7 @@ import {
   verifyTrainingCandidateBundle,
 } from "../training-candidate.js";
 import { domainSeparatedSha256, toCanonicalJson } from "../canonical-json.js";
+import { FoundryIntegrityError } from "../errors.js";
 
 const roots: string[] = [];
 const VENUE_ID = "trades-hall";
@@ -170,6 +171,18 @@ async function bundleWithMetrics(rows: readonly object[]): Promise<string> {
     join(root, "training_metrics.jsonl"),
     rows.map((row) => `${JSON.stringify(row)}\n`).join(""),
   );
+  await writeManifest(root);
+  return root;
+}
+
+async function bundleWithRemote(remote: string): Promise<string> {
+  const root = await validBundle();
+  await writeFile(join(root, "git_state.json"), JSON.stringify({
+    sha: "a".repeat(40),
+    branch: "main",
+    remote,
+    dirty: false,
+  }));
   await writeManifest(root);
   return root;
 }
@@ -426,6 +439,50 @@ describe("D-014 training-candidate verification", () => {
       expectedVenueId: VENUE_ID,
       expectedRunId: RUN_ID,
     })).resolves.toMatchObject({ metricRows: 3, finalMetricStep: 1000 });
+  });
+
+  // Every name, password and token here is made up.
+  it.each([
+    { remote: "https://made-up-token@git.example/org/repo.git", secret: "made-up-token" },
+    { remote: "https://user:secret@host/org/repo", secret: "secret" },
+    { remote: "https://:secret@host/org/repo", secret: "secret" },
+    { remote: "https://user:se@cret@host/org/repo", secret: "cret" },
+    { remote: "ssh://user:secret@host/org/repo.git", secret: "secret" },
+    { remote: "ssh://user%3Asecret@host/org/repo.git", secret: "secret" },
+    { remote: "ssh://user@corp%3asecret@host/org/repo.git", secret: "secret" },
+    { remote: "https://token@host", secret: "token" },
+  ])(
+    "refuses an address that carries a secret, and does not repeat it: $remote",
+    async ({ remote, secret }) => {
+      const refusal: unknown = await verifyTrainingCandidateBundle({
+        bundleRoot: await bundleWithRemote(remote),
+        expectedVenueId: VENUE_ID,
+        expectedRunId: RUN_ID,
+      }).catch((error: unknown) => error);
+
+      if (!(refusal instanceof FoundryIntegrityError)) {
+        throw new Error("the address was accepted");
+      }
+      expect(refusal.code).toBe("TRAINING_CANDIDATE_SCHEMA_INVALID");
+      expect(refusal.message).toContain("git remote must not embed credentials");
+      expect(refusal.message).not.toContain(secret);
+      expect(refusal.cause instanceof Error ? refusal.cause.message : "").not.toContain(secret);
+    },
+  );
+
+  it.each([
+    "ssh://git.example/omnitwin.git",
+    "ssh://git@host/org/repo.git",
+    "ssh://git@host:22/org/repo.git",
+    "git@git.example:org/repo.git",
+    "https://github.com/org/repo",
+    "https://host/org/a@b",
+  ])("accepts an address that carries none: %s", async (remote) => {
+    await expect(verifyTrainingCandidateBundle({
+      bundleRoot: await bundleWithRemote(remote),
+      expectedVenueId: VENUE_ID,
+      expectedRunId: RUN_ID,
+    })).resolves.toMatchObject({ outcome: "valid_untrusted_training_candidate" });
   });
 
   it("rejects a merely PLY-looking scene that is not a gsplat binary artifact", async () => {
