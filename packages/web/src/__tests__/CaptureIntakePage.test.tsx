@@ -248,6 +248,32 @@ describe("CaptureIntakePage", () => {
     expectKeyboardOn(screen.getByRole("heading", { level: 2, name: "Verified candidate source stage" }));
   });
 
+  it.each([
+    { button: "Re-read ledgers", first: () => mocks.getStatus.mockResolvedValueOnce(unavailable) },
+    { button: "Retry", first: () => mocks.getStatus.mockRejectedValueOnce(new Error("offline")) },
+  ])("brings the page's heading into sight after $button only once the reading panel stands", async ({ button, first }) => {
+    first();
+    holdNextAnswer();
+    render(<MemoryRouter><CaptureIntakePage /></MemoryRouter>);
+    await screen.findByRole("button", { name: button });
+    // The page gets much shorter then. A glide begun before that can end with the heading under the staff header.
+    const readingPanelStood: boolean[] = [];
+    const focused = vi.spyOn(HTMLElement.prototype, "focus");
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      readingPanelStood.push(screen.queryByRole("heading", { name: "Reading sealed ledgers" }) !== null);
+    });
+    try {
+      await pressFromTheKeyboard(button);
+      expect(focused.mock.contexts.at(-1)).toBe(pageHeading());
+      expect(focused.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
+      expect(broughtIntoSight.mock.contexts).toEqual([pageHeading()]);
+      expect(readingPanelStood).toEqual([true]);
+    } finally {
+      focused.mockRestore();
+      broughtIntoSight.mockRestore();
+    }
+  });
+
   it("leaves the keyboard on the page's heading when the second reading fails too, and moves it once one succeeds", async () => {
     mocks.getStatus.mockRejectedValueOnce(new Error("offline"));
     const second = holdNextAnswer();

@@ -63,8 +63,8 @@ export function CaptureIntakePage(): ReactElement {
 
   const reload = useCallback(() => {
     // Both buttons leave the page while it reads: the keyboard goes to the
-    // page's heading first, never to nothing.
-    headingRef.current?.focus();
+    // page's heading first, never to nothing. The window follows below.
+    headingRef.current?.focus({ preventScroll: true });
     answersPress.current = true;
     setReloadToken((value) => value + 1);
   }, []);
@@ -83,6 +83,9 @@ export function CaptureIntakePage(): ReactElement {
   }, [reloadToken]);
 
   useEffect(() => {
+    // Only now is the page as short as it stays while it reads. A glide begun
+    // before that can end with the heading under the staff header.
+    if (state.kind === "loading" && answersPress.current) headingRef.current?.scrollIntoView({ block: "center" });
     if (state.kind === "loading" || !answersPress.current) return;
     answersPress.current = false;
     // A failure is an alert and is read out by itself. Someone who has moved on
