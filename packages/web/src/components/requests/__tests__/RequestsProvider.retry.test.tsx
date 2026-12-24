@@ -2,11 +2,18 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VenueRequest } from "@omnitwin/types";
-import type { EventDayOpOutcome, QueuedEventDayOp, RequestStepInput } from "../../../lib/event-day-offline-queue.js";
+import { ApiError } from "../../../api/client.js";
+import {
+  enqueueEventDayRequestStep,
+  listPendingEventDayOps,
+  type EventDayOpOutcome,
+  type QueuedEventDayOp,
+  type RequestStepInput,
+} from "../../../lib/event-day-offline-queue.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { RequestsProvider } from "../RequestsProvider.js";
-import { useSlotRequests } from "../requests-context.js";
+import { useSlotRequests, type ReplayNotice } from "../requests-context.js";
 
 // The venue's requests when they cannot be read, inside the real provider and
 // against a mocked request client. Somebody in a room waits for chairs, so:
@@ -15,6 +22,8 @@ import { useSlotRequests } from "../requests-context.js";
 //   - a reading that nobody answers is one that failed, and its answer is
 //     still taken if it comes;
 //   - none of it goes on while the list is current, or once nobody is signed in.
+// And a step pressed out of signal that the house refused is told to whoever
+// pressed it, also when the request belongs to no booking.
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -75,11 +84,12 @@ interface Handed {
   readonly status: string;
   readonly asReadAtMs: number | null;
   readonly requests: number;
+  readonly notices: readonly ReplayNotice[];
 }
 
 function Handing(): ReactElement {
   const api = useSlotRequests();
-  const handed: Handed = { status: api.status, asReadAtMs: api.asReadAtMs ?? null, requests: api.requests.length };
+  const handed: Handed = { status: api.status, asReadAtMs: api.asReadAtMs ?? null, requests: api.requests.length, notices: api.notices ?? [] };
   return <output data-testid="handed">{JSON.stringify(handed)}</output>;
 }
 
@@ -132,7 +142,7 @@ describe("the venue's requests when they cannot be read", () => {
     mocks.list.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new Error("Offline")).mockResolvedValue([chairs()]);
     renderProvider();
     await pass(0);
-    expect(handed()).toEqual({ status: "error", asReadAtMs: null, requests: 0 });
+    expect(handed()).toEqual({ status: "error", asReadAtMs: null, requests: 0, notices: [] });
     await pass(29_000);
     expect(mocks.list).toHaveBeenCalledTimes(1);
     await pass(1_000);
@@ -141,7 +151,7 @@ describe("the venue's requests when they cannot be read", () => {
     expect(handed().status).toBe("error");
     await pass(30_000);
     expect(mocks.list).toHaveBeenCalledTimes(3);
-    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1 });
+    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1, notices: [] });
   });
 
   it("keeps the list and says from when it is", async () => {
@@ -152,16 +162,16 @@ describe("the venue's requests when they cannot be read", () => {
     // The list is as it was when it was asked for, not when its answer came.
     await pass(5_000);
     await first.answer([chairs()]);
-    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1 });
+    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1, notices: [] });
 
     await pass(60_000);
     mocks.list.mockRejectedValueOnce(new Error("Offline"));
     await liveWord();
-    expect(handed()).toEqual({ status: "error", asReadAtMs: askedAtMs, requests: 1 });
+    expect(handed()).toEqual({ status: "error", asReadAtMs: askedAtMs, requests: 1, notices: [] });
 
     mocks.list.mockResolvedValue([chairs()]);
     await pass(30_000);
-    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1 });
+    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1, notices: [] });
   });
 
   it("takes no answer for 25 seconds as a failure, and still takes the answer when it comes", async () => {
@@ -174,12 +184,12 @@ describe("the venue's requests when they cannot be read", () => {
     expect(mocks.list).toHaveBeenCalledTimes(2);
     expect(handed().status).toBe("loading");
     await pass(5_000);
-    expect(handed()).toEqual({ status: "error", asReadAtMs: null, requests: 0 });
+    expect(handed()).toEqual({ status: "error", asReadAtMs: null, requests: 0, notices: [] });
 
     await pass(10_000);
     await newest.answer([chairs()]);
     expect(mocks.list).toHaveBeenCalledTimes(2);
-    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1 });
+    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1, notices: [] });
   });
 
   it("asks nothing more while the list is current", async () => {
@@ -202,13 +212,13 @@ describe("the venue's requests when they cannot be read", () => {
     act(() => { useAuthStore.getState().setUser(null); });
     await pass(60_000);
     expect(mocks.list).toHaveBeenCalledTimes(reads);
-    expect(handed()).toEqual({ status: "loading", asReadAtMs: null, requests: 0 });
+    expect(handed()).toEqual({ status: "loading", asReadAtMs: null, requests: 0, notices: [] });
 
     // Whoever signs in next is told of no list that they never had.
     act(() => { useAuthStore.getState().setUser(hallkeeper); });
     await pass(0);
     expect(mocks.list).toHaveBeenCalledTimes(reads + 1);
-    expect(handed()).toEqual({ status: "error", asReadAtMs: null, requests: 0 });
+    expect(handed()).toEqual({ status: "error", asReadAtMs: null, requests: 0, notices: [] });
   });
 
   it("does not count a question asked before a sign-in against the one asked after it", async () => {
@@ -222,5 +232,25 @@ describe("the venue's requests when they cannot be read", () => {
     expect(handed().status).toBe("loading");
     await pass(1_000);
     expect(handed().status).toBe("error");
+  });
+});
+
+describe("a step kept while offline", () => {
+  it("keeps the refusal of a step on a request with no booking", async () => {
+    const loose = chairs({ bookingId: null });
+    mocks.list.mockResolvedValue([loose]);
+    mocks.move.mockRejectedValueOnce(new ApiError(409, "Graham has this.", "REQUEST_TAKEN"));
+    await enqueueEventDayRequestStep({
+      venueId: VENUE, requestId: loose.id, bookingId: null, summary: "Chairs × 10",
+      transition: { to: "accepted" }, expectedState: "sent", expectedOwnerUserId: null,
+      commandId: "00000000-0000-4000-8000-0000000000d8", authorUserId: hallkeeper.id, authorName: "Elaine",
+    });
+    renderProvider();
+    await pass(100);
+    expect(handed().notices).toEqual([{
+      id: "00000000-0000-4000-8000-0000000000d8", bookingId: null, requestId: loose.id,
+      message: "Your “I’ll do it” on Chairs × 10 was not sent. Graham has this.",
+    }]);
+    expect(await listPendingEventDayOps()).toEqual([]);
   });
 });

@@ -1273,10 +1273,9 @@ button.dayboard-slab:active { transform: translateY(1px); }
 }
 
 button.dayboard-rail-item { cursor: pointer; }
-button.dayboard-rail-item:disabled { cursor: default; }
 
 @media (hover: hover) and (pointer: fine) {
-  button.dayboard-rail-item:not(:disabled):hover { background: var(--house-sheet-hover); }
+  button.dayboard-rail-item:hover { background: var(--house-sheet-hover); }
 }
 
 .dayboard-rail-item > svg {
@@ -1308,6 +1307,21 @@ button.dayboard-rail-item:disabled { cursor: default; }
   font: 500 14px/1.2 var(--house-sans);
   cursor: pointer;
 }
+
+/* What the reader has taken stands clear of the list above it. */
+.dayboard-rail-list + .dayboard-rail-note,
+.dayboard-rail-more + .dayboard-rail-note { margin-top: 14px; }
+
+/* A request open in the list, and what became of a step kept offline: each on
+   the ivory slip a slot lays them on (.dayboard-slot-requests, below). */
+.dayboard-rail-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 10px 0 6px;
+}
+
+.dayboard-rail .dayboard-slot-requests { margin-top: 6px; }
 
 /* On the narrow sheet the requests sit between the counts and the rooms. */
 .dayboard-sheet > .dayboard-rail {
@@ -1469,7 +1483,7 @@ button.dayboard-rail-item:disabled { cursor: default; }
 .dayboard-panel .dayboard-rail-more { border-color: var(--house-forest-edge); background: transparent; color: var(--house-forest-ink-1); }
 
 @media (hover: hover) and (pointer: fine) {
-  .dayboard-panel button.dayboard-rail-item:not(:disabled):hover { background: #ffffff0d; }
+  .dayboard-panel button.dayboard-rail-item:hover { background: #ffffff0d; }
 }
 
 /* --- the open slot: the forest decision panel -------------------------------- */
@@ -2581,7 +2595,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .dayboard-sheet .dayboard-detail-frame .dayboard-detail { margin: 0 -18px; }
   .dayboard-detail { --db-panel-pad: 18px; }
   /* Opened from a room or a request, it stops below the next action, which stays at the top. */
-  .dayboard-detail-frame { scroll-margin-top: 150px; }
+  .dayboard-detail-frame,
+  .dayboard-rail-open { scroll-margin-top: 150px; }
   /* A phone is too narrow for the leaning frame: it would cross the words. */
   .dayboard-detail::before { display: none; }
 }

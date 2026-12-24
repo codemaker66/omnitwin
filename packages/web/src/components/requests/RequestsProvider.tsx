@@ -84,10 +84,10 @@ import {
 // socket or the browser comes back, and every 30 s while anything waits:
 // a step the server already had is a replay of that step, never a second
 // one; a step someone else's move overtook, or one the server refuses this
-// person, leaves the queue and is said on its slot ("Graham has this"); a
-// step that still cannot be sent stops the replay, so the order holds. A
-// step pressed by someone else waits for them: it is never sent in the name
-// of whoever is signed in now.
+// person, leaves the queue and is said on its slot ("Graham has this"), or on
+// the board's list of requests when it has none; a step that still cannot be
+// sent stops the replay, so the order holds. A step pressed by someone else
+// waits for them: it is never sent in the name of whoever is signed in now.
 //
 // A reading that fails, or that nobody answers for 25 seconds, keeps the list
 // last read and says when that was asked for; until one lands, the provider
@@ -404,7 +404,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     const overtaken = new Set<string>();
     let answered = false;
     const say = (op: QueuedRequestStep, message: string): void => {
-      if (op.bookingId !== null) refused.push({ id: op.commandId, bookingId: op.bookingId, requestId: op.requestId, message });
+      refused.push({ id: op.commandId, bookingId: op.bookingId, requestId: op.requestId, message });
     };
     const run = drainEventDayOps((op) => {
       if (op.kind !== "request_step" || op.venueId !== venueId) return Promise.resolve("left" as const);
@@ -636,12 +636,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     () => enabled
       ? {
         status, asReadAtMs, nowMs, requests, requestsFor, retry: refresh, ask, move, busyId, askingKeys, failure, handlers,
-        waitingSteps, replayNotices, dismissNotice,
+        waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
       enabled, status, asReadAtMs, nowMs, requests, requestsFor, refresh, ask, move, busyId, askingKeys, failure, handlers,
-      waitingSteps, replayNotices, dismissNotice,
+      waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );
 
