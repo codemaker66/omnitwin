@@ -1,0 +1,5 @@
+Matrix4d storage hygiene > accepts an alignment at a small scale and carries a point there and back
+Matrix4d storage hygiene > still tells a mirrored, a flattened and an uneven basis apart at a small scale
+slugifyLayoutName > cuts a long name at a whole word and never ends in a hyphen
+EmailSchema > takes an address as long as the one that can be kept, and no longer
+TimezoneSchema > takes every name the runtime's own formatter takes, however it is written

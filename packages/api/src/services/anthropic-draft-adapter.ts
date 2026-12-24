@@ -106,7 +106,7 @@ export type AnthropicDraftSend = (
 ) => Promise<AnthropicDraftReply>;
 
 function withServerFallback(model: string, request: AnthropicDraftRequest): AnthropicDraftRequest {
-  if (!MODELS_WITH_SERVER_FALLBACK.has(model)) return request;
+  if (!MODELS_WITH_SERVER_FALLBACK.has(undatedModel(model))) return request;
   return { ...request, betas: [SERVER_FALLBACK_BETA], fallbacks: "default" };
 }
 

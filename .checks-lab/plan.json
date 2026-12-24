@@ -1,0 +1,477 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/OpsHandoffPage.test.tsx src/__tests__/room-geometries.test.ts src/api/revenue-analytics.ts src/components/dashboard/ExecutiveAnalyticsView.tsx src/components/dashboard/TeamView.tsx src/components/dashboard/__tests__/ExecutiveAnalyticsView.test.tsx src/components/dashboard/__tests__/TeamView.test.tsx src/components/dashboard/inventory/InventoryPanel.tsx src/components/dashboard/inventory/InventoryWindowForm.tsx src/components/dashboard/inventory/__tests__/InventoryWindowForm.test.tsx src/components/dashboard/inventory/__tests__/inventory-window.test.ts src/components/dashboard/inventory/inventory-window.ts src/components/dashboard/rota/RotaWeekTable.tsx src/components/dashboard/rota/ShiftChip.tsx src/components/dashboard/rota/__tests__/RotaWeekTable.test.tsx src/components/dashboard/rota/__tests__/rota-format.test.ts src/components/dashboard/rota/rota-format.ts src/components/supplier-passes/IssuePassSheet.tsx src/components/supplier-passes/SupplierPassesSection.tsx src/components/supplier-passes/__tests__/IssuePassSheet.test.tsx src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx src/components/supplier-passes/__tests__/supplier-pass-words.test.ts src/components/supplier-passes/supplier-pass-words.ts src/hooks/__tests__/use-cockpit-replay.test.tsx src/hooks/__tests__/use-event-conversation.test.tsx src/hooks/__tests__/use-event-requests.test.tsx src/hooks/use-cockpit-replay.ts src/hooks/use-event-conversation.ts src/hooks/use-event-requests.ts src/lib/__tests__/cockpit-flow-panel-model.test.ts src/lib/cockpit-flow-panel-model.ts src/pages/OpsHandoffPage.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/coordinate-frame.test.ts src/__tests__/event-architect-engine.test.ts src/__tests__/guest-flow-replay.test.ts src/__tests__/inventory-reservations.test.ts src/__tests__/url-identifiers.test.ts src/__tests__/user.test.ts src/__tests__/venue.test.ts src/coordinate-frame.ts src/event-architect-engine.ts src/guest-flow-replay.ts src/url-identifiers.ts src/user.ts src/venue.ts"
+    },
+    {
+     "name": "types-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/types/src/coordinate-frame.ts",
+       "packages/types/src/event-architect-engine.ts",
+       "packages/types/src/guest-flow-replay.ts",
+       "packages/types/src/url-identifiers.ts",
+       "packages/types/src/user.ts",
+       "packages/types/src/venue.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "faults-in-the-shared-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "own-database",
+     "tests": "own-database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "own-database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^own-database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "faults-on-the-api-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "faults-on-their-own-databases-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "on-the-platform-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/types/src/coordinate-frame.ts",
+       "packages/types/src/event-architect-engine.ts",
+       "packages/types/src/guest-flow-replay.ts",
+       "packages/types/src/url-identifiers.ts",
+       "packages/types/src/user.ts",
+       "packages/types/src/venue.ts"
+      ]
+     }
+    },
+    {
+     "name": "api-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/api/src/routes/assets.ts",
+       "packages/api/src/routes/event-architect.ts",
+       "packages/api/src/routes/guest-flow-replay.ts",
+       "packages/api/src/services/ai-usage.ts",
+       "packages/api/src/services/anthropic-draft-adapter.ts",
+       "packages/api/src/services/event-day-ops.ts",
+       "packages/api/src/services/internal-demo-review.ts",
+       "packages/api/src/services/revenue-analytics.ts",
+       "packages/api/src/services/runtime-package-revisions.ts",
+       "packages/api/src/services/sky/met-office-bpf.ts",
+       "packages/api/src/services/sky/sky-service.ts",
+       "packages/api/src/services/supplier-passes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/api-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-api.txt"
+    },
+    {
+     "name": "own-database-on-old-code",
+     "tests": "own-database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/api/src/routes/assets.ts",
+       "packages/api/src/routes/event-architect.ts",
+       "packages/api/src/routes/guest-flow-replay.ts",
+       "packages/api/src/services/ai-usage.ts",
+       "packages/api/src/services/anthropic-draft-adapter.ts",
+       "packages/api/src/services/event-day-ops.ts",
+       "packages/api/src/services/internal-demo-review.ts",
+       "packages/api/src/services/revenue-analytics.ts",
+       "packages/api/src/services/runtime-package-revisions.ts",
+       "packages/api/src/services/sky/met-office-bpf.ts",
+       "packages/api/src/services/sky/sky-service.ts",
+       "packages/api/src/services/supplier-passes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "own-database-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/own-database-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-own-database.txt"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-valid.spec.ts packages/web/e2e/look-valid.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-valid.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-valid.spec.ts; exit $c"
+    },
+    {
+     "name": "the-pages-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/ops-handoff-print.spec.ts e2e/event-day-offline.spec.ts e2e/mission-control.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "faults-at-the-desks-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/types/src/coordinate-frame.ts",
+       "packages/types/src/event-architect-engine.ts",
+       "packages/types/src/guest-flow-replay.ts",
+       "packages/types/src/url-identifiers.ts",
+       "packages/types/src/user.ts",
+       "packages/types/src/venue.ts"
+      ]
+     }
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/web/src/api/revenue-analytics.ts",
+       "packages/web/src/components/dashboard/ExecutiveAnalyticsView.tsx",
+       "packages/web/src/components/dashboard/TeamView.tsx",
+       "packages/web/src/components/dashboard/inventory/InventoryPanel.tsx",
+       "packages/web/src/components/dashboard/inventory/InventoryWindowForm.tsx",
+       "packages/web/src/components/dashboard/inventory/inventory-window.ts",
+       "packages/web/src/components/dashboard/rota/RotaWeekTable.tsx",
+       "packages/web/src/components/dashboard/rota/ShiftChip.tsx",
+       "packages/web/src/components/dashboard/rota/rota-format.ts",
+       "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+       "packages/web/src/components/supplier-passes/SupplierPassesSection.tsx",
+       "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+       "packages/web/src/hooks/use-cockpit-replay.ts",
+       "packages/web/src/hooks/use-event-conversation.ts",
+       "packages/web/src/hooks/use-event-requests.ts",
+       "packages/web/src/lib/cockpit-flow-panel-model.ts",
+       "packages/web/src/pages/OpsHandoffPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-on-the-floor-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "the-mirror-test-compares-with-a-fixed-number-again",
+     "a-small-scale-gets-the-slack-of-a-large-one",
+     "the-web-name-is-cut-at-60-characters-wherever-that-falls",
+     "an-address-longer-than-the-column-is-taken",
+     "a-time-zone-must-be-on-the-runtime-s-own-short-list",
+     "a-bare-offset-is-taken-for-a-place",
+     "a-floor-of-any-size-is-worked-out",
+     "the-create-body-is-not-checked-for-its-floor",
+     "the-longest-destination-id-is-carried-whole-into-its-queue",
+     "no-route-is-drawn-as-a-straight-line",
+     "only-the-wide-grid-is-tried",
+     "density-adds-up-everybody-who-ever-passed",
+     "two-guests-who-never-walk-at-one-time-cross",
+     "a-lane-is-only-met-at-a-turn-of-the-route",
+     "the-walk-counts-from-the-start-of-the-evening",
+     "a-queue-is-as-long-as-everybody-who-came",
+     "guests-arrive-in-the-first-five-minutes-whatever-window-is-chosen",
+     "a-table-that-is-walked-to-counts-as-a-detour",
+     "stock-the-phases-pieces-are-added-up-instead-of-the-most-at-once",
+     "stock-the-quietest-phase-is-what-is-held",
+     "stock-a-piece-in-use-need-not-be-asked-for",
+     "stock-any-quantity-may-be-asked-for",
+     "stock-pieces-are-let-go-before-the-booking-ends",
+     "stock-pieces-are-held-only-after-the-booking-starts",
+     "stock-hired-pieces-need-not-add-up",
+     "stock-more-can-be-used-than-there-are",
+     "stock-reserved-pieces-are-counted-as-left",
+     "stock-a-shortage-may-be-hidden",
+     "stock-the-best-stretch-is-the-least-that-is-left",
+     "stock-the-smallest-shortage-is-the-most-that-is-short",
+     "stock-an-hour-between-two-stretches-may-be-missing",
+     "stock-an-older-count-may-stand-beside-the-figure",
+     "stock-another-item-s-figure-may-be-shown",
+     "stock-a-request-is-approved-before-it-was-made"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "a-model-named-with-a-date-has-no-price",
+     "a-long-scenario-name-makes-the-line-too-long-to-read-back",
+     "a-room-too-large-for-guest-flow-answers-as-a-fault-of-the-service",
+     "an-option-s-dates-count-beside-a-confirmed-booking",
+     "a-failed-refresh-drops-the-forecast-it-could-not-replace",
+     "a-chance-is-served-beside-a-median-that-contradicts-it",
+     "past-the-end-of-a-kept-forecast-the-horizon-is-blamed"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "own-database.txt",
+    "pkg": "api",
+    "names": [
+     "the-second-of-two-equal-requests-fails",
+     "the-second-first-walk-of-a-room-fails",
+     "the-review-takes-the-phase-before-the-event"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^platform exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "platform-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/api/src/routes/assets.ts",
+       "packages/api/src/routes/event-architect.ts",
+       "packages/api/src/routes/guest-flow-replay.ts",
+       "packages/api/src/services/ai-usage.ts",
+       "packages/api/src/services/anthropic-draft-adapter.ts",
+       "packages/api/src/services/event-day-ops.ts",
+       "packages/api/src/services/internal-demo-review.ts",
+       "packages/api/src/services/revenue-analytics.ts",
+       "packages/api/src/services/runtime-package-revisions.ts",
+       "packages/api/src/services/sky/met-office-bpf.ts",
+       "packages/api/src/services/sky/sky-service.ts",
+       "packages/api/src/services/supplier-passes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "platform-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/platform-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-platform.txt"
+    },
+    {
+     "name": "faults-on-the-platform-database-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "g": {
+   "faults": {
+    "against": "platform.txt",
+    "pkg": "api",
+    "names": [
+     "a-line-about-an-issue-stays-an-escalation-after-the-issue-is-closed",
+     "a-change-to-an-issue-stays-an-escalation-after-the-issue-is-closed",
+     "the-issue-is-read-without-holding-it",
+     "every-status-line-is-carried",
+     "escalations-are-looked-for-among-the-newest-lines-only",
+     "the-room-package-s-checks-read-on-a-second-connection"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "desks.txt",
+    "pkg": "web",
+    "names": [
+     "a-too-long-address-is-called-unfinished",
+     "no-enquiries-at-all-reads-as-a-rate",
+     "the-venue-list-that-failed-is-never-read-again",
+     "a-night-shift-is-on-its-first-day-alone",
+     "a-shift-that-ends-at-midnight-reaches-the-day-after",
+     "a-shift-over-two-weeks-counts-whole-in-both",
+     "the-chip-of-the-second-day-shows-the-start-as-if-it-began-there",
+     "the-second-01-30-cannot-be-kept",
+     "an-hour-the-clocks-skip-is-passed-on-without-a-word",
+     "the-hour-that-happens-twice-is-not-asked-about",
+     "the-device-s-clock-stands-for-the-venue-s",
+     "stock-window-a-year-of-one-digit-is-not-padded",
+     "stock-window-the-end-of-the-calendar-is-not-guarded",
+     "stock-window-any-wrong-year-is-blamed-on-the-clocks"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "floor.txt",
+    "pkg": "web",
+    "names": [
+     "a-layout-with-too-many-pieces-throws-out-of-the-page",
+     "the-panel-gives-everybody-who-came-as-the-queue",
+     "the-conversation-s-timer-drops-an-answer-still-on-its-way",
+     "the-requests-timer-drops-an-answer-still-on-its-way",
+     "a-pass-is-its-own-earlier-one",
+     "a-link-that-was-made-reads-as-sent",
+     "an-answer-that-comes-late-is-shown",
+     "the-pack-s-revision-stands-for-the-approved-layout-s-version",
+     "a-lost-first-link-reads-as-not-made",
+     "a-second-press-that-is-refused-forgets-the-lost-one",
+     "the-link-that-a-sent-pass-has-is-said-to-be-untouched-though-the-answer-was-lost",
+     "a-lost-earlier-pass-is-forgotten-at-the-next-lost-press",
+     "another-pass-is-withdrawn-unnamed",
+     "a-draft-is-said-to-stop-working",
+     "a-pass-whose-own-answer-was-lost-is-called-not-made",
+     "the-board-is-not-read-again-after-a-pass-whose-answer-was-lost",
+     "a-session-that-ended-reads-as-any-refusal",
+     "a-lost-pass-still-says-it-waits-as-not-sent"
+    ]
+   }
+  }
+ }
+}

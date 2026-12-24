@@ -375,7 +375,8 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       expect(open.asking.issues.find((issue) => issue.id === issueId)?.title).toBe(TITLE);
       expect(open.older.issues.find((issue) => issue.id === issueId)?.title).toBe(TITLE);
       expect(open.asking.escalationNotes).toContain(`${TITLE}: Use the main door.`);
-      expect(open.older.escalationNotes.map(asRead)).toEqual(expect.arrayContaining([`${TITLE}: Use the main door.`, `Issue logged: ${TITLE}.`]));
+      // The issue once, in its own words: the line written when it was logged is no second note.
+      expect(open.older.escalationNotes.map(asRead)).toEqual([`${TITLE}: Use the main door.`]);
 
       const taken = await send("PATCH", `/events/${eventId}/issues/${issueId}`, { payload: { status: "in_progress", assignedTo: hallkeeperId }, asWritten: false });
       const closed = await send("PATCH", `/events/${eventId}/issues/${issueId}`, { payload: { status: "closed" }, asWritten: false });
@@ -391,6 +392,8 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       // Stored held together: the API as it was before reads them with the rule.
       for (const line of lines) expect(EventDaySafeTextSchema.safeParse(line).success).toBe(true);
       const after = await boards(eventId);
+      expect(after.asking.escalationNotes).toEqual([]);
+      expect(after.older.escalationNotes).toEqual([]);
       expect(after.asking.statusUpdates.map((update) => asRead(update.message)).sort()).toEqual([...lines.map(asRead)].sort());
       expect(JSON.stringify(after)).not.toMatch(/review required|requires appropriate/u);
     });
@@ -419,6 +422,49 @@ describe.skipIf(target === undefined)("staff's own words, and a report sent agai
       expect(asking.escalationNotes.map(asRead)).toContain(`Task "${title}" moved from todo to blocked.`);
       expect(older.escalationNotes.map(asRead)).toContain(`Task "${title}" moved from todo to blocked.`);
     });
+  });
+
+  it("keeps a colleague's resolving when a change that names no status arrives while it is being saved", async () => {
+    const eventId = await newEvent();
+    const issueId = await storedIssue(eventId, "Ramp", "Keep clear.");
+    const colleague = await lockPool.connect();
+    let committed = false;
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT id FROM event_day_issues WHERE id = $1 FOR UPDATE", [issueId]);
+      const assigned = send("PATCH", `/events/${eventId}/issues/${issueId}`, { payload: { assignedTo: hallkeeperId }, asWritten: true });
+      await lockWaiter();
+      await colleague.query("UPDATE event_day_issues SET status = 'resolved', resolved_at = now() WHERE id = $1", [issueId]);
+      await colleague.query("COMMIT");
+      committed = true;
+
+      const answer = await assigned;
+      expect(answer.statusCode).toBe(200);
+      const issue = EventDayIssueSchema.parse(answer.body.data);
+      expect({ status: issue.status, assignedTo: issue.assignedTo, resolved: issue.resolvedAt !== null })
+        .toEqual({ status: "resolved", assignedTo: hallkeeperId, resolved: true });
+      expect(await storedStatus(issueId)).toBe("resolved");
+    } finally {
+      if (!committed) await colleague.query("ROLLBACK");
+      colleague.release();
+    }
+  }, 60000);
+
+  it("carries the newest status lines only, and still an escalation from before them", async () => {
+    const eventId = await newEvent();
+    const at = (second: number) => new Date(Date.UTC(2026, 11, 15, 18, 0, second));
+    await db.insert(schema.opsStatusUpdates).values([
+      { eventId, kind: "escalation" as const, message: "Task \"Ramp\" moved from todo to blocked.", createdBy: hallkeeperId, createdAt: at(0) },
+      ...Array.from({ length: 130 }, (_, index) => ({
+        eventId, kind: "setup" as const, message: `Task "Row ${String(index + 1)}" moved from todo to done.`, createdBy: hallkeeperId, createdAt: at(index + 1),
+      })),
+    ]);
+
+    const { asking } = await boards(eventId);
+
+    expect(asking.statusUpdates).toHaveLength(100);
+    expect(asking.statusUpdates[0]?.message).toBe("Task \"Row 130\" moved from todo to done.");
+    expect(asking.escalationNotes).toEqual(["Task \"Ramp\" moved from todo to blocked."]);
   });
 
   it("keeps the board readable for both kinds of page whatever the words: the rule's phrases thrown together at random", async () => {

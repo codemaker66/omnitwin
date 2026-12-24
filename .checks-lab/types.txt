@@ -1,0 +1,7 @@
+src/__tests__/coordinate-frame.test.ts
+src/__tests__/event-architect-engine.test.ts
+src/__tests__/guest-flow-replay.test.ts
+src/__tests__/inventory-reservations.test.ts
+src/__tests__/url-identifiers.test.ts
+src/__tests__/user.test.ts
+src/__tests__/venue.test.ts

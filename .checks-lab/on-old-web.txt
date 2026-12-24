@@ -1,0 +1,46 @@
+ExecutiveAnalyticsView > shows 2 accepted for 1 enquiries as '200%'
+ExecutiveAnalyticsView > shows 3 accepted for 3 enquiries as '100%'
+ExecutiveAnalyticsView > shows +0 accepted for 4 enquiries as '0%'
+ExecutiveAnalyticsView > shows 2 accepted for +0 enquiries as 'No enquiries'
+ExecutiveAnalyticsView > claims no rate at either end when the counts cannot be read, and keeps the rest of the page
+ExecutiveAnalyticsView > reads the list of venues again after it failed, without leaving the page
+ExecutiveAnalyticsView > lets another venue be chosen where one venue's figures cannot be read
+InventoryWindowForm > reads and shows the clock of a venue in Europe/London, whatever the device's own
+InventoryWindowForm > reads and shows the clock of a venue in America/New_York, whatever the device's own
+InventoryWindowForm > reads and shows the clock of a venue in Asia/Tokyo, whatever the device's own
+InventoryWindowForm > asks which one, in the hour that happens twice, and sends the one chosen
+InventoryWindowForm > keeps what is typed while the year is still being written
+InventoryWindowForm > never blames the clocks for a year that is wrong
+InventoryWindowForm > says why a time the clocks skip cannot be used
+InventoryWindowForm > does not take a time on the device's clock while the venue's is not known
+inventory assessment window > finds one instant for a time on the venue's clock, two when it happens twice and none when it is skipped
+inventory assessment window > reads a year that is still being typed, or mistyped, without failing: 0001-01-01T00:00
+inventory assessment window > reads a year that is still being typed, or mistyped, without failing: 0202-10-24T01:30
+inventory assessment window > reads a year that is still being typed, or mistyped, without failing: 9999-12-31T23:59
+a shift that runs past midnight > opens from the day it ends too, and says when it ends and where it began
+a shift that runs past midnight > is on the list of both its days on a phone, and counted once in the week
+a shift that runs past midnight > gives each week only the hours worked in it
+a day with two absences > shows both, and one that ends at midnight only on its own day
+a shift that runs from one week into the next > gives each week the hours worked in it
+a shift that runs from one week into the next > shares its break, so that the two weeks together make exactly the shift
+one supplier, one pass that opens > withdraws the earlier pass when a fresh one is finished later from the board, and says so first
+one supplier, one pass that opens > takes the place of the pass that opens now, not of the withdrawn one it was started from
+one supplier, one pass that opens > tries again against the board as it is by then: a colleague's newer pass, named before it goes, and never itself
+one supplier, one pass that opens > does not call another draft of theirs a pass that worked
+a link whose answer was lost > says that the earlier pass may have stopped, and has the board read again (status 0)
+a link whose answer was lost > says that the earlier pass may have stopped, and has the board read again (status 502)
+a link whose answer was lost > says that the link they have may have stopped, when it was a new link to a pass that has gone out
+a link whose answer was lost > does not call a first link not made
+a link whose answer was lost > does not say that a pass whose own answer was lost could not be made, and has the board read again
+what the board says of a pass > says a link is ready, not that it was sent, until the supplier has opened it
+one holder, one open pass > replaces an open pass before a newer draft, which opens nothing
+OpsHandoffPage > keeps the pack opened since when an answer to an earlier retry comes late
+OpsHandoffPage > keeps the pack opened since when a failure to an earlier retry comes late
+OpsHandoffPage > names the approved layout's version, and revision 1 of the pack made from it
+OpsHandoffPage > names the approved layout's version, and revision 2 of the pack made from it
+OpsHandoffPage > does not guess the approved layout's version when the pack does not name it
+useCockpitReplay > refuses a layout with more pieces than it can walk round, and keeps the page
+useEventConversation > waits for an answer that takes longer than the time between two reads
+useEventConversation > gives up a read that is never answered, and asks again
+useEventRequests > waits for an answer that takes longer than the time between two reads
+useEventRequests > gives up a read that is never answered, and asks again

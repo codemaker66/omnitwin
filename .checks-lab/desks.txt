@@ -1,0 +1,6 @@
+src/components/dashboard/__tests__/ExecutiveAnalyticsView.test.tsx
+src/components/dashboard/__tests__/TeamView.test.tsx
+src/components/dashboard/inventory/__tests__/InventoryWindowForm.test.tsx
+src/components/dashboard/inventory/__tests__/inventory-window.test.ts
+src/components/dashboard/rota/__tests__/RotaWeekTable.test.tsx
+src/components/dashboard/rota/__tests__/rota-format.test.ts
