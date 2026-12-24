@@ -12,6 +12,7 @@ import {
   type FoundryIntakeAdmissionResultV0,
 } from "@omnitwin/types";
 import { FoundryIntegrityError } from "./errors.js";
+import { findUntrueDuplicateExclusion } from "./intake-admission-rules.js";
 import { FoundryUniversalIntakeReceiptSchema } from "./intake-receipt.js";
 
 const TECHNICALLY_BLOCKED_TYPES = new Set<FoundryInputType>(["xgrids_xbin"]);
@@ -88,6 +89,8 @@ export function admitUniversalIntakeReceipt(
 
   const assets = [];
   const exclusions = [];
+  const excludedAsDuplicate: string[] = [];
+  const admittedPaths = new Set<string>();
   for (const decision of review.decisions) {
     const receiptFile = receiptByPath.get(decision.path);
     if (receiptFile === undefined) {
@@ -98,6 +101,7 @@ export function admitUniversalIntakeReceipt(
     }
     if (decision.action === "exclude") {
       exclusions.push(decision);
+      if (decision.reason === "duplicate_content") excludedAsDuplicate.push(decision.path);
       continue;
     }
 
@@ -148,6 +152,24 @@ export function admitUniversalIntakeReceipt(
       );
     }
     assets.push(asset);
+    admittedPaths.add(decision.path);
+  }
+  const untrueDuplicate = findUntrueDuplicateExclusion(
+    receipt,
+    excludedAsDuplicate,
+    admittedPaths,
+  );
+  if (untrueDuplicate !== null) {
+    if (untrueDuplicate.problem === "no_exact_copy") {
+      return fail(
+        "INTAKE_ADMISSION_FALSE_DUPLICATE_EXCLUSION",
+        `Excluded as a duplicate, but this receipt records no exact copy of it: ${untrueDuplicate.path}`,
+      );
+    }
+    return fail(
+      "INTAKE_ADMISSION_DUPLICATE_SOURCE_NOT_ADMITTED",
+      `Excluded as a duplicate, but no exact copy of it is admitted: ${untrueDuplicate.path}`,
+    );
   }
   if (assets.length === 0) {
     return fail(
