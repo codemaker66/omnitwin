@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FloorPlanPoint } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { placedObjects, spaces } from "../db/schema.js";
-import { refusedPlacements } from "../lib/placement-validation.js";
+import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
 
 // ---------------------------------------------------------------------------
 // The question both saves of a layout ask, `refusedPlacements`: which of these
@@ -84,5 +84,27 @@ describe("refusedPlacements: a save over pieces the layout already holds", () =>
       { index: 1, positionX: 12, positionZ: 5 },
       { index: 3, positionX: 11, positionZ: 5 },
     ]);
+  });
+});
+
+describe("placementOutOfBoundsBody: what the person's screen is told", () => {
+  it("tells the screen which pieces were refused, in the words and the code it knows", () => {
+    const refused = [
+      { index: 1, positionX: 12, positionZ: 5 },
+      { index: 3, positionX: 11, positionZ: 5 },
+    ];
+
+    // The code is written out, not imported: the pages that read it hold the
+    // same literal, so a change to the constant alone would leave them behind.
+    expect(placementOutOfBoundsBody(refused)).toEqual({
+      error: "One or more placements fall outside the space's floor plan.",
+      code: "PLACEMENT_OUT_OF_BOUNDS",
+      details: {
+        invalid: [
+          { index: 1, positionX: 12, positionZ: 5 },
+          { index: 3, positionX: 11, positionZ: 5 },
+        ],
+      },
+    });
   });
 });
