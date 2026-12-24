@@ -985,7 +985,7 @@ jobs:
       # run both read them. The shares only move the cuts between shards: the
       # browser release gate requires every CPU case from the eight shards,
       # each once, whatever the shares are.
-      PWTEST_SHARD_WEIGHTS: "117:30:42:83:53:71:5:66"
+      PWTEST_SHARD_WEIGHTS: "118:30:44:86:61:96:10:23"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
