@@ -35,8 +35,11 @@
 - **"av" is looked for as a word of its own.** The other technical words are looked for as before.
 
 No answer changes its shape, no text is longer than an open page or an earlier API accepts, and there is no migration.
-A pack that already stands is not rewritten: the next compile of a plan with a long text, of an older plan with chairs
-at tables, or of a plan with Chiavari chairs and nothing technical makes a new pack, and the floor's marks go with it.
+A pack that already stands is not rewritten: the next compile of the same approved plan makes a new pack where the plan
+has a long text, is an older one with chairs at tables, or has Chiavari chairs and nothing technical. The floor's marks go
+with it on every line that reads the same. A row whose notes now go on in a further task, the breakdown of a kind of
+table that had chairs at it in an older plan, and the catering line start again, and a technical supplier line with
+nothing technical behind it is gone. Marks on these stay on the earlier pack.
 
 ## Tests
 
