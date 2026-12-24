@@ -7,7 +7,7 @@ import { getEventPhaseGraph } from "../../../api/events.js";
 import { getVenue, type VenueDetail } from "../../../api/spaces.js";
 import { resolveEventLinkedLayouts } from "../../../lib/event-linked-layouts.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
-import { useHallkeeperContext } from "../useHallkeeperContext.js";
+import { OPS_READ_INTERVAL_MS, useHallkeeperContext } from "../useHallkeeperContext.js";
 
 vi.mock("../../../api/configurations.js", () => ({ getConfig: vi.fn() }));
 vi.mock("../../../api/event-day-ops.js", () => ({ getEventDayOpsBoard: vi.fn() }));
@@ -229,5 +229,104 @@ describe("useHallkeeperContext", () => {
     act(() => { useAuthStore.getState().logout(); });
     expect(result.current.status).toBe("loading");
     expect(result.current.context).toBeNull();
+  });
+
+  describe("while the sheet stays open", () => {
+    let shown = "visible";
+    beforeEach(() => {
+      shown = "visible";
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown === "visible" ? "visible" : "hidden");
+    });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    /** The event's board once a colleague has reported the lift. */
+    function reported(): EventDayOpsBoard {
+      return EventDayOpsBoardSchema.parse({ ...board(), issues: [{
+        id: "00000000-0000-4000-8000-000000000020", eventId: EVENT_ID, phaseId: null, opsTaskId: null, title: "Lift out of service",
+        detail: "Reported on the floor.", status: "open", severity: "attention", source: "hallkeeper", reportedBy: null, assignedTo: null,
+        escalationNote: null, createdAt: NOW, updatedAt: NOW, resolvedAt: null,
+      }] });
+    }
+    async function opened(): Promise<{ readonly current: ReturnType<typeof useHallkeeperContext> }> {
+      const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
+      await answered();
+      expect(result.current.status).toBe("ready");
+      return result;
+    }
+    /** Lets every answer already given arrive. waitFor polls on the interval held here. */
+    async function answered(): Promise<void> {
+      await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    }
+    const minutes = async (count: number): Promise<void> => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(count * OPS_READ_INTERVAL_MS); });
+      await answered();
+    };
+
+    it("reads the event's issues again each minute, and the rest of the context once", async () => {
+      const result = await opened();
+      expect(result.current.context?.board?.issues).toEqual([]);
+      const layoutsRead = vi.mocked(getConfig).mock.calls.length;
+      vi.mocked(getEventDayOpsBoard).mockResolvedValue(reported());
+      await minutes(1);
+      expect(result.current.context?.board?.issues.map((issue) => issue.title)).toEqual(["Lift out of service"]);
+      expect(result.current.context?.opsBehind).toBe(false);
+      expect(getEventDayOpsBoard).toHaveBeenCalledTimes(2);
+      expect(getEventPhaseGraph).toHaveBeenCalledTimes(1);
+      expect(getConfig).toHaveBeenCalledTimes(layoutsRead);
+    });
+
+    it("keeps what it last read when a later read fails, says so, and is right again at the next answer", async () => {
+      vi.mocked(getEventDayOpsBoard).mockResolvedValueOnce(reported()).mockRejectedValueOnce(new Error("Network unavailable")).mockResolvedValue(board());
+      const result = await opened();
+      const readAt = result.current.context?.opsReadAt;
+      expect(readAt).not.toBeNull();
+      await minutes(1);
+      expect(result.current.context?.opsBehind).toBe(true);
+      expect(result.current.status).toBe("ready");
+      expect(result.current.context?.board?.issues).toHaveLength(1);
+      expect(result.current.context?.opsReadAt).toBe(readAt);
+      await minutes(1);
+      expect(result.current.context?.opsBehind).toBe(false);
+      expect(result.current.context?.board?.issues).toEqual([]);
+    });
+
+    it("says so when a later read is never answered, and does not let its late answer undo a newer one", async () => {
+      const late = deferred<EventDayOpsBoard>();
+      const result = await opened();
+      vi.mocked(getEventDayOpsBoard).mockReturnValueOnce(late.promise).mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue(reported());
+      await minutes(1);
+      expect(result.current.context?.opsBehind).toBe(false);
+      await minutes(1);
+      expect(result.current.context?.opsBehind).toBe(true);
+      await minutes(1);
+      expect(result.current.context?.board?.issues).toHaveLength(1);
+      late.resolve(board());
+      await answered();
+      expect(result.current.context?.board?.issues).toHaveLength(1);
+    });
+
+    it("asks nothing while the page is out of sight, and at once when it is looked at again or the signal returns", async () => {
+      await opened();
+      shown = "hidden";
+      await minutes(5);
+      expect(getEventDayOpsBoard).toHaveBeenCalledTimes(1);
+      shown = "visible";
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await answered();
+      expect(getEventDayOpsBoard).toHaveBeenCalledTimes(2);
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await answered();
+      expect(getEventDayOpsBoard).toHaveBeenCalledTimes(3);
+    });
+
+    it("never shows another event's answer", async () => {
+      const result = await opened();
+      const other = board();
+      vi.mocked(getEventDayOpsBoard).mockResolvedValue({ ...other, event: { ...other.event, id: "00000000-0000-4000-8000-000000000099" } });
+      await minutes(1);
+      expect(result.current.context?.opsBehind).toBe(true);
+      expect(result.current.context?.board?.event.id).toBe(EVENT_ID);
+    });
   });
 });

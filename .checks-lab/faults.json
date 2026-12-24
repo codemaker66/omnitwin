@@ -1,0 +1,52 @@
+{
+ "late-the-moved-review-keeps-has-not-moved": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "    if (press === undefined || press.at === selected.reviewStatus) return;\n    unheardRef.current.delete(selected.id);",
+  "to": "    if (press === undefined || press.at !== selected.reviewStatus || press.read) return;\n    unheardRef.current.delete(selected.id);"
+ },
+ "late-said-while-the-second-press-is-out": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "    if (selected === undefined || savingHere) return;",
+  "to": "    if (selected === undefined) return;"
+ },
+ "late-the-mark-is-kept-once-said": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "    if (press === undefined || press.at === selected.reviewStatus) return;\n    unheardRef.current.delete(selected.id);",
+  "to": "    if (press === undefined || press.at === selected.reviewStatus) return;"
+ },
+ "late-a-review-that-left-keeps-its-words": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "        setFailure((previous) => previous !== null && gone(previous.id) ? null : previous);\n",
+  "to": ""
+ },
+ "late-a-review-that-left-keeps-its-mark": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "        for (const id of [...unheardRef.current.keys()]) if (gone(id)) unheardRef.current.delete(id);\n",
+  "to": ""
+ },
+ "late-a-press-that-is-out-is-forgotten": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "id !== savingIdRef.current && !entries.some",
+  "to": "!entries.some"
+ },
+ "late-the-form-stays": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "kind: \"action\", id: selected.id };\n    setConfirming(null);",
+  "to": "kind: \"action\", id: selected.id };"
+ },
+ "late-the-keyboard-is-left-on-nothing": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "    if (confirming !== null && (document.activeElement === null",
+  "to": "    if (confirming === null && (document.activeElement === null"
+ },
+ "late-the-first-press-is-called-somebody-elses": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "const met = unheardPress(entry) !== null ? MET_PERHAPS_OWN",
+  "to": "const met = unheardPress(entry) === null ? MET_PERHAPS_OWN"
+ },
+ "late-a-link-followed-while-behind": {
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "from": "setLinkNotice(queue.behind ? ",
+  "to": "setLinkNotice(!queue.behind ? "
+ }
+}

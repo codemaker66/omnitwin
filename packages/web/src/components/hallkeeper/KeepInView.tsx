@@ -66,11 +66,13 @@ export function KeepInView({ instructions, timeZone, eventDay, nowMs, context }:
   </section>;
 }
 
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 /** What the sheet says when the event it was asked for is cancelled or lost. */
 const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead. The setup sheet remains available.";
 
-/** The event's open issues, from the operations board the sheet was opened
- *  with. The sheet stays usable whatever this optional context does. */
+/** The event's open issues, from the operations board, read again while the
+ *  sheet is open. When a later read fails it says from when they are. The sheet stays usable whatever this optional context does. */
 function EventIssues({ result }: { readonly result: HallkeeperContextResult }): ReactElement {
   if (result.status === "loading") return <ActivityStatus>Loading the event's issues…</ActivityStatus>;
   const context = result.context;
@@ -82,10 +84,13 @@ function EventIssues({ result }: { readonly result: HallkeeperContextResult }): 
   const graph = context?.graph ?? null;
   if (context === null || graph === null) return <span className="hkf-keep-quiet">Open it from its event to see issues.</span>;
   const open = context.board?.issues.filter((issue) => issue.status === "open" || issue.status === "in_progress") ?? [];
-  if (open.length === 0) return <span>No open issues.</span>;
+  const behind = context.opsBehind && context.opsReadAt !== null
+    ? <span className="hkf-keep-note">Not read again since {CLOCK.format(context.opsReadAt)}.</span> : null;
+  if (open.length === 0) return <><span>{behind === null ? "No open issues." : "No open issues when last read."}</span>{behind}</>;
   return <>
     <strong>{open.length === 1 ? "1 open issue" : `${String(open.length)} open issues`}</strong>
     <span className="hkf-keep-note">{open[0]?.title}</span>
+    {behind}
     <Link className="hkf-keep-action" to={`/ops/events/${graph.event.id}`}>Review issues <ArrowRight size={14} aria-hidden="true" /></Link>
   </>;
 }
