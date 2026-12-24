@@ -61,6 +61,7 @@ import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { outsideTestVenues } from "../services/test-venue.js";
+import { ASSIGNEE_ELSEWHERE, VENUE_NOT_FOUND, mayBeGiven, venueStands } from "../services/venue-stands.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
@@ -322,6 +323,7 @@ export async function opportunityRoutes(
     if (!canManageCommercial(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Only the venue commercial team can create opportunities for this venue", code: "FORBIDDEN" });
     }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
 
     type Created =
       | { kind: "refused"; refusal: LinkRefusal }
@@ -857,9 +859,14 @@ export async function opportunityRoutes(
     if (opportunity === undefined) return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
     if (!canManageCommercial(request.user, opportunity.venueId)) return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
 
+    const assignedTo = parsed.data.assignedTo ?? request.user.id;
+    if (assignedTo !== request.user.id && !(await mayBeGiven(db, assignedTo, { venueId: opportunity.venueId, by: request.user.id }))) {
+      return reply.status(400).send(ASSIGNEE_ELSEWHERE);
+    }
+
     const [task] = await db.insert(followUpTasks).values({
       opportunityId: params.data.id,
-      assignedTo: parsed.data.assignedTo ?? request.user.id,
+      assignedTo,
       title: parsed.data.title,
       dueAt: isoToDate(parsed.data.dueAt),
       status: "open",

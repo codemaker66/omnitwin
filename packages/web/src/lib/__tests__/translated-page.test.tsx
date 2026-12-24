@@ -1,7 +1,12 @@
 import { Fragment, type ReactNode } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { keepGoingWhenTranslated } from "../translated-page.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const sentry = vi.hoisted(() => ({ captureWarning: vi.fn((_message: string, _tags: Readonly<Record<string, string>>) => Promise.resolve()) }));
+vi.mock("../../observability/sentry.js", () => sentry);
+
+const { resetFailureReportsForTests } = await import("../../observability/failure-reports.js");
+const { keepGoingWhenTranslated } = await import("../translated-page.js");
 
 /** What a browser's translation does: each text is taken out, and a <font> with other words is put where it stood, or beside it first. */
 async function translate(root: Node, beside = false): Promise<void> {
@@ -41,6 +46,8 @@ const own: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(Node.prototy
 afterEach(() => {
   cleanup();
   Object.defineProperties(Node.prototype, own);
+  resetFailureReportsForTests();
+  sentry.captureWarning.mockClear();
 });
 
 // That such a page is lost without this, recovery screen and all, only a real browser shows: e2e/day-board.spec.ts.
@@ -58,6 +65,7 @@ describe("a page the browser has translated", () => {
     expect(screen.getByTestId("status").textContent).toBe(line);
     cleanup();
     expect(screen.queryByTestId("status")).toBeNull();
+    expect(sentry.captureWarning).not.toHaveBeenCalled();
   });
 
   it("knows a text's own words from its neighbour's when they are put beside it first", async () => {
@@ -107,5 +115,26 @@ describe("a page the browser has translated", () => {
     expect([...parent.children]).toEqual([last]);
     expect(parent.appendChild(first)).toBe(first);
     expect([...parent.children]).toEqual([last, first]);
+    expect(sentry.captureWarning).not.toHaveBeenCalled();
+  });
+});
+
+describe("a page nobody translated that lost a part of itself", () => {
+  /** A line of two parts; the second is the one that goes missing. */
+  function Parts({ late, sending }: { readonly late: boolean; readonly sending: boolean }): ReactNode {
+    return <p data-testid="parts">Your enquiry. {late && <b>Late.</b>}{sending && <i>Sending to the Grand Hall</i>}</p>;
+  }
+
+  it.each([
+    ["take it away", "removeChild", { late: false, sending: false }, "Your enquiry. "],
+    ["put something in front of it", "insertBefore", { late: true, sending: true }, "Your enquiry. Late."],
+  ])("stays open when React goes to %s, and tells the error service once, without a word of the page", async (_what, doing, next, line) => {
+    keepGoingWhenTranslated();
+    const views = [render(<Parts late={false} sending />), render(<Parts late={false} sending />)];
+    await seen();
+    for (const part of document.querySelectorAll("i")) part.remove();
+    for (const view of views) view.rerender(<Parts {...next} />);
+    expect(screen.getAllByTestId("parts").map((part) => part.textContent)).toEqual([line, line]);
+    expect(sentry.captureWarning.mock.calls).toEqual([["Venviewer failure: page-not-as-drawn", { failure: "page-not-as-drawn", doing, missing: "i", within: "p" }]]);
   });
 });

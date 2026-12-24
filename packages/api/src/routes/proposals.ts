@@ -84,6 +84,7 @@ import {
   stampFirstResponse,
 } from "../services/enquiry-funnel.js";
 import { outsideTestVenues } from "../services/test-venue.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import type { JwtUser } from "../middleware/auth.js";
 
 // ---------------------------------------------------------------------------
@@ -683,6 +684,7 @@ export async function proposalRoutes(
     if (!canManageCommercial(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" });
     }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
 
     // The deal, the enquiry it came from and that enquiry's layout, worked
     // out here and checked against each other and the venue.

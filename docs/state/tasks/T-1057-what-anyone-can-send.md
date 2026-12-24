@@ -2,8 +2,8 @@
 
 - Status: in review, in the pull request that adds this file.
 - Impact: 4. Effort: large. Dependencies: none. Server and web; no database change, no new setting.
-- Source: Blake asked for the product to be tried with inputs that could crash it, and three reports of the error service were to
-  be looked into.
+- Source: the owner's request of 24 December 2026 to try the product with inputs that could crash it, and three reports of the
+  error service that were to be looked into.
 
 Two new tools send the product what nobody thought of. One asks every address of the server, as every role and as nobody, with
 extreme values, broken text and ids that do not exist. The other presses, types and drags at random in a real browser while the
@@ -22,12 +22,13 @@ answers go wrong. What they found and what was then read beside it is below. "Fa
 
 **Events**
 - A new event that ends before it starts, and a layout that is added to the same event twice, failed. Each is now told what is wrong.
-- An issue on the day, and an incident of a running event, were given to whoever was named, and failed for a person who
-  is not there. Each goes to someone of the event's venue, or to whoever takes it on. The screens offer nothing else today.
+- An issue on the day, an incident of a running event and a deal's task were given to whoever was named, and failed for a person
+  who is not there. Each goes to someone of the venue, or to whoever takes it on. The screens offer nothing else today.
 - A comfort check that asks for a review and says that none is needed failed.
 
 **What a platform administrator does**
-- Naming a venue that is not there failed on seven addresses. They say that the venue was not found.
+- Naming a venue that is not there failed on nine addresses, a new deal and a new proposal among them. They say that the venue was
+  not found.
 - A connection to another service with a stored password's name but not where it is kept, or the other way round, failed.
 
 **The server itself**
@@ -41,13 +42,13 @@ answers go wrong. What they found and what was then read beside it is below. "Fa
 - The browser's own translation takes the words out of the page and puts others there. When such a page then changed, it was lost: the
   recovery screen came instead of the Diary or the Day Board. It stays open now, and a number or a word that changes is shown as
   it now is, in English until the browser translates it again.
+- The same guard keeps a page open that nobody translated and that has lost a part all the same. That would be a fault of ours, or an
+  extension's, so the error service is told once per page: what React was doing and the names of the two elements, never their words.
 
 ## Found here, mended elsewhere
 
-- A hold with a place among the options fails when an administrator's override puts it back to interest only. T-1033 mends it.
-- A deal or a proposal for a venue that is not there, and a deal's task for a person who is not there, fail. T-1043 has those files.
-
-The server's tool knows these four, names them at the end of a run and does not count them as new.
+- A hold with a place among the options fails when an administrator's override puts it back to interest only. T-1033 mends it. The
+  server's tool knows this one, names it at the end of a run and does not count it as new.
 
 ## The two tools
 

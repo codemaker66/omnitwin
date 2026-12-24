@@ -62,9 +62,6 @@ const FAILS_ON_PURPOSE = "POST /admin/observability/sentry-check";
 
 /** Faults this fuzzer has shown whose repair is on its way in another change: named at the end of a run, but no reason to fail it. Take a line out once its repair is in. */
 const OPEN_FAULTS: readonly { readonly where: string; readonly says: string; readonly task: string }[] = [
-  { where: "POST /opportunities", says: "A new event's venue is missing", task: "T-1043" },
-  { where: "POST /opportunities/:id/tasks", says: "follow_up_tasks_assigned_to_fkey", task: "T-1043" },
-  { where: "POST /proposals", says: "proposals_venue_id_fkey", task: "T-1043" },
   { where: "POST /bookings/:id/transition", says: "bookings_rank_hold_only", task: "T-1033" },
 ];
 const openTaskOf = (find: Find): string | undefined => OPEN_FAULTS.find(({ where, says }) => find.where === where && find.why.includes(says))?.task;

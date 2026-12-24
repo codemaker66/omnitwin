@@ -126,6 +126,8 @@ describe.skipIf(target === undefined)("input that cannot be kept, through the wh
     ["/people/organisations", (venue) => ({ venueId: venue, name: "Nobody & Co", kind: "organisation" })],
     ["/push/subscriptions", (venue) => ({ venueId: venue, endpoint: `https://push.example.test/${venue}`, keys: { p256dh: "k", auth: "a" }, deviceKind: "desk" })],
     ["/revenue-scenarios", (venue) => ({ venueId: venue, name: "Nowhere's rates", estimatedRevenueMinor: 100_00 })],
+    ["/opportunities", (venue) => ({ venueId: venue, title: "Nowhere's dinner" })],
+    ["/proposals", (venue) => ({ venueId: venue, title: "Nowhere's dinner" })],
   ])("tells a platform administrator that a venue is not there: %s", async (url, payload) => {
     await refused(send(platform, "POST", url, payload(NOWHERE)), 404, { error: "Venue not found", code: "NOT_FOUND" });
     // The same body for a venue that is there goes through, so it is the venue that was refused.
@@ -143,6 +145,27 @@ describe.skipIf(target === undefined)("input that cannot be kept, through the wh
       const { id } = made.json<{ data: { id: string } }>().data;
       await refused(send(admin, "PATCH", `/integrations/${id}`, { credentialRef: null }), 400, incoherent);
       expect((await send(admin, "PATCH", `/integrations/${id}`, { credentialMode: "not_configured", credentialRef: null })).statusCode).toBe(200);
+    });
+  });
+
+  describe("a deal's task", () => {
+    const newTask = { title: "Ring them back" };
+    let tasks: string;
+    beforeAll(async () => {
+      const deal = await send(admin, "POST", "/opportunities", { venueId, title: "Refused input deal" });
+      tasks = `/opportunities/${deal.json<{ data: { opportunity: { id: string } } }>().data.opportunity.id}/tasks`;
+    });
+
+    it.each([["a person who is not there", NOWHERE], ["a person of another venue", stranger.id]])("is not given to %s", async (_whom, assignedTo) => {
+      await refused(send(admin, "POST", tasks, { ...newTask, assignedTo }), 400, { code: "ASSIGNEE_VENUE_MISMATCH" });
+      expect(await db.$count(schema.followUpTasks, eq(schema.followUpTasks.assignedTo, assignedTo))).toBe(0);
+    });
+
+    it("is given to someone of the venue, or to whoever writes it down, a platform administrator too", async () => {
+      for (const [who, assignedTo, to] of [[admin, staff.id, staff.id], [platform, platform.id, platform.id], [platform, null, platform.id]] as const) {
+        const made = await send(who, "POST", tasks, { ...newTask, assignedTo });
+        expect({ status: made.statusCode, to: made.json<{ data: { assignedTo: string } }>().data.assignedTo }).toEqual({ status: 201, to });
+      }
     });
   });
 

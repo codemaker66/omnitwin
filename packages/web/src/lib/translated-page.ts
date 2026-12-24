@@ -13,8 +13,12 @@
 // what goes in front of the text goes in front of the stand-in, a text that
 // is moved leaves no stand-in behind, and one that changes takes its place
 // back, for the browser to translate again. In a page nobody translated none
-// of this comes up, and React's own changes are not even looked at.
+// of this comes up, and React's own changes are not even looked at. Should a
+// part be gone there all the same, the fault is ours or an extension's: that
+// page stays open too, and the error service hears of it.
 // ---------------------------------------------------------------------------
+
+import { reportFailure } from "../observability/failure-reports.js";
 
 interface TreeWriters {
   appendChild: (this: Node, node: Node) => Node;
@@ -69,6 +73,10 @@ export function keepGoingWhenTranslated(): void {
     const words = standIns.get(node);
     return words?.parentNode === parent ? words : null;
   };
+  /** What React looked for is gone, and no translation took it. */
+  const tell = (doing: "insertBefore" | "removeChild", missing: Node, parent: Node): void => {
+    if (!translated) reportFailure("page-not-as-drawn", { doing, missing: missing.nodeName.toLowerCase(), within: parent.nodeName.toLowerCase() });
+  };
   const writers: TreeWriters = Node.prototype;
   const { appendChild, insertBefore, removeChild } = writers;
   /** A text that is put somewhere else is in the page again: its stand-in goes. */
@@ -85,12 +93,15 @@ export function keepGoingWhenTranslated(): void {
   writers.insertBefore = function insertBeforeWhatStands(node, before) {
     lookAway();
     leaveNothingBehind(node);
-    return insertBefore.call(this, node, standingIn(before, this));
+    const standing = standingIn(before, this);
+    if (before && standing === null) tell("insertBefore", before, this);
+    return insertBefore.call(this, node, standing);
   };
   writers.removeChild = function removeWhatStands(child) {
     lookAway();
     const standing = standingIn(child, this);
-    if (standing !== null) removeChild.call(this, standing);
+    if (standing === null) tell("removeChild", child, this);
+    else removeChild.call(this, standing);
     return child;
   };
   look();
