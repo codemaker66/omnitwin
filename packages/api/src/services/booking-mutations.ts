@@ -28,6 +28,7 @@ import {
   resequenceLaddersAfterExit,
   type ResequenceResult,
 } from "./hold-hygiene.js";
+import { lockRoomOptions, optionTaken } from "./hold-option.js";
 import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNotice } from "./hold-promotion.js";
 import {
   bindBookingToEvent,
@@ -82,7 +83,7 @@ export interface BookingMutationOk {
   readonly ok: true;
   readonly status: 200 | 201;
   readonly booking: BookingRow;
-  readonly changeKind: "booking.created" | "booking.updated" | "booking.transitioned";
+  readonly changeKind: "booking.created" | "booking.updated" | "booking.transitioned" | "enquiry.converted";
   readonly resequence?: ResequenceResult | null;
   /** Notices written in the transition's transaction for holds that became
    *  1st option; the transport announces them after commit. */
@@ -421,9 +422,21 @@ export async function createBookingCore(
     // Nested under a command's transaction this is a savepoint, so a refused
     // insert never poisons the caller's transaction.
     return await conn.transaction(async (tx): Promise<BookingMutationResult> => {
+      const optionAsked = input.kind === "hold" ? input.rank : undefined;
+      if (optionAsked !== undefined) await lockRoomOptions(tx, input.spaceId);
       // The room as it stands now, held until this commits (admin-venues-3):
       // a delete that took it first has won, and one after counts this.
       if (!(await lockLiveRoom(tx, input.venueId, input.spaceId))) return SPACE_VENUE_MISMATCH;
+      if (optionAsked !== undefined) {
+        const taken = await optionTaken(tx, {
+          spaceId: input.spaceId,
+          startsAt: new Date(input.startsAt),
+          endsAt: new Date(input.endsAt),
+          rank: optionAsked,
+          jointFlag: input.jointFlag ?? false,
+        });
+        if (taken !== null) return taken;
+      }
       let eventId: string | null = null;
       if (target !== null) {
         const bound = await bindBookingToEvent(tx, {
@@ -819,6 +832,10 @@ export async function transitionBookingCore(
 
   try {
     const outcome = await conn.transaction(async (tx) => {
+      // Interest made provisional with an option given takes a place as a new
+      // hold does. A called-off hold put back keeps the option it had.
+      const optionAsked = becomesLiveHold ? given.rank : undefined;
+      if (optionAsked !== undefined) await lockRoomOptions(tx, row.spaceId);
       let ladderRows: BookingRow[] = [];
       if (holdExited) {
         // Deterministic lock acquisition (id order) across ALL of this
@@ -874,6 +891,18 @@ export async function transitionBookingCore(
       const hygiene = becomesLiveHold ? mergedHygiene(current) : null;
       if (hygiene !== null && holdHygieneIssues({ kind: "hold", status: "active", ...hygiene }).length > 0) {
         return "stale" as const;
+      }
+
+      if (optionAsked !== undefined && hygiene !== null) {
+        const taken = await optionTaken(tx, {
+          spaceId: current.spaceId,
+          startsAt: current.startsAt,
+          endsAt: current.endsAt,
+          rank: optionAsked,
+          jointFlag: hygiene.jointFlag,
+          exceptId: current.id,
+        });
+        if (taken !== null) return taken;
       }
 
       // The bind: interest only made provisional or confirmed takes its event
@@ -988,6 +1017,7 @@ export async function transitionBookingCore(
             ownerUserId: survivor.ownerUserId,
             jointFlag: joint.has(survivor.id),
             startsAt: survivor.startsAt,
+            endsAt: survivor.endsAt,
           })),
           roles: { diaryWriteRoles: DIARY_WRITE_ROLES, holdOwnerRoles: HOLD_OWNER_ROLES },
         });

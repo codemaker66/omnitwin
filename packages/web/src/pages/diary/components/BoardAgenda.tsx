@@ -65,7 +65,7 @@ export const BoardAgenda = memo(function BoardAgenda({ rooms, entries, range, no
             <ul className="diary-agenda-list">
               {items.map(({ room, item }) => {
                 if (item.type === "phase") {
-                  return <li key={item.entry.id} className="diary-agenda-phase">
+                  return <li key={item.entry.id} className="diary-agenda-phase" data-diary-phase={item.entry.id} tabIndex={-1}>
                     <time className="diary-agenda-time">{item.timeLabel}</time>
                     <span className="diary-agenda-title">{item.entry.name}</span>
                     <span className="diary-agenda-meta">{`${room.name} · ${BOARD_COPY.legend.phase} · ${item.entry.eventName}`}</span>
