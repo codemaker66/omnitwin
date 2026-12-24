@@ -1265,6 +1265,20 @@
     },
     {
       "date": "2026-12-24",
+      "reason": "When the app's own first file did not load, every browser stayed on \"Opening Venviewer…\" for good, because the words for that moment stood in an attribute that the build writes anew (T-1066). The first script of the page now opens it again by itself, once a minute at the most, and says so when it still will not load. Whether a script that breaks off reaches that script, whether the page is asked for again and whether the button opens it are the browser's to show, so one browser case holds them.",
+      "sourceCommit": "fca6a3196ef787944dada91789bed35594df615d",
+      "sourceFile": "packages/web/e2e/navigation.spec.ts",
+      "sourceFileGitBlobSha256": "64f71c6f5d7835282d68b73fa41c41abcc769191dbd439af636cf061d8a5b5b9",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "711b15a3124adfed95d3586c1856eab64ae1d0e077c6539d5c343dbc8eb7caad",
+      "caseIds": [
+        "5d2868f7d23420c27cca-cb01fa8b35d119db553e"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on one public page, signed out, in Chromium, against the development server, whose first file is /src/main.tsx: the finished pages, which the build writes, are read by public-copy-sweep.test.ts. The file is broken off by the test itself. It does not cover a file that never comes, a visitor who leaves meanwhile, Safari, Edge or Firefox, which were measured by hand on hosted machines and are written up in the task's record. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-24",
       "reason": "In a page the browser had translated, going to another day on the Day Board lost the whole page: translation takes each text out and puts its own element there, and React then failed to remove a text that had gone. What the browser's own tree refuses is the browser's to show, so one browser case steps the board forward and back in a translated page, and ticks a check there: its count is a text that React changes and the translation had replaced.",
       "sourceCommit": "06fc3872d2d26329b6a74bdb0dd339d35b032a18",
       "sourceFile": "packages/web/e2e/day-board.spec.ts",
@@ -6377,6 +6391,17 @@
       "title": "a jump to the form stops with its heading and the letter's first line clear of the header",
       "suitePath": [
         "enquiry-letter.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "5d2868f7d23420c27cca-cb01fa8b35d119db553e",
+      "file": "navigation.spec.ts",
+      "title": "a page whose first file will not load opens again by itself, and says so when it still will not",
+      "suitePath": [
+        "navigation.spec.ts",
+        "Navigation"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
