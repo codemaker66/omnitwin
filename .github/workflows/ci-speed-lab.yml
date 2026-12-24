@@ -1,0 +1,67 @@
+# CI speed lab (T-1056): measuring only, never merged.
+# Runs only on pushes to branches named claude/t1056-speed-lab-*. It reads no secret, deploys nothing and changes
+# nothing outside its own runner. Each job times one way of running checks that CI already runs.
+name: "CI speed lab"
+
+on:
+  push:
+    branches:
+      - "claude/t1056-speed-lab-*"
+
+concurrency:
+  group: ci-speed-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      parts: ${{ steps.read.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: read
+        run: echo "parts=$(tr -d '\n' < .checks-lab/parts.json)" >> "$GITHUB_OUTPUT"
+
+  part:
+    name: Part ${{ matrix.part }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - name: Measure
+        run: bash .checks-lab/part.sh "${{ matrix.part }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed-lab-${{ github.run_id }}-${{ matrix.part }}
+          path: lab-out/
+          if-no-files-found: warn
+          retention-days: 7
