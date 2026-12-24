@@ -223,3 +223,36 @@ describe("useDiaryLive and what was committed before it subscribed", () => {
     expect(result.current.connected).toBe(true);
   });
 });
+
+describe("useDiaryLive says whether it is being made or being made again, and who is here", () => {
+  const MORAG = { userId: "00000000-0000-4000-8000-00000000000a", name: "Morag", role: "staff", devices: ["desk"] };
+
+  it("is not dropped before it has been up, is dropped once it has gone, and knows of nobody while it is down", async () => {
+    setTokenGetter(() => Promise.resolve("t1"));
+    const { result } = renderHook(() => useDiaryLive(true, () => undefined));
+    const first = FakeSocket.instances[0];
+    if (first === undefined) throw new Error("no socket opened");
+    // The first try fails: it is still being made for the first time.
+    act(() => { first.drop(); });
+    expect(result.current).toMatchObject({ connected: false, dropped: false, presence: [] });
+    act(() => { vi.advanceTimersByTime(nextBackoffMs(0) + 1); });
+    const second = FakeSocket.instances[1];
+    if (second === undefined) throw new Error("no second try");
+    act(() => { second.open(); });
+    await flush();
+    act(() => { second.receive({ ...HELLO, presence: [MORAG] }); });
+    await flush();
+    expect(result.current.connected).toBe(true);
+    expect(result.current.presence.map((person) => person.name)).toEqual(["Morag"]);
+    act(() => { second.drop(); });
+    expect(result.current).toEqual({ connected: false, dropped: true, presence: [] });
+    act(() => { vi.advanceTimersByTime(nextBackoffMs(1) + nextBackoffMs(0) + 1); });
+    const third = FakeSocket.instances[2];
+    if (third === undefined) throw new Error("no third try");
+    act(() => { third.open(); });
+    await flush();
+    act(() => { third.receive(HELLO); });
+    await flush();
+    expect(result.current).toMatchObject({ connected: true, dropped: false });
+  });
+});

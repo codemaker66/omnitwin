@@ -1,6 +1,7 @@
 import {
   isLiveBooking,
-  rotaLocalDate,
+  measuredChangeovers,
+  roomOccupancies,
   type BookingKind,
   type BookingLiveness,
   type CalendarConflict,
@@ -80,33 +81,6 @@ export interface DetectCalendarConflictsInput {
    *  stayed in the room asks the event (measuredChangeovers). Absent, each
    *  eventId is its own event, as the Diary reads it. */
   readonly eventOfKey?: ReadonlyMap<string, string>;
-}
-
-/** One claim on a space's time: an event's confirmed bookings and phases on
- *  one venue day, or running into one another, or one booking without an
- *  event. */
-interface Occupancy {
-  readonly id: string;
-  readonly title: string;
-  readonly eventType: string | null;
-  /** The event it belongs to; null for a booking without one. */
-  readonly eventId: string | null;
-  readonly startMs: number;
-  readonly endMs: number;
-  /** The booking and phase ids merged into it, in the order they come into
-   *  the room (by start, then id). */
-  readonly members: readonly string[];
-}
-
-/** A booking or phase that makes up an occupancy. */
-interface OccupancyPiece {
-  readonly id: string;
-  readonly title: string;
-  readonly eventType: string | null;
-  readonly startMs: number;
-  readonly endMs: number;
-  /** A confirmed booking names its occupancy; a phase only where none does. */
-  readonly booking: boolean;
 }
 
 /** A changeover in a room that no turnaround rule covers, with the booking
@@ -206,215 +180,6 @@ export function resolveTurnaroundRule(
   return best;
 }
 
-/** One occupancy from its pieces: named by its last confirmed booking (or,
- *  with none, its first phase), typed by its first booking with a type, then
- *  its first phase with one. */
-function occupancyOf(eventId: string | null, pieces: readonly OccupancyPiece[]): Occupancy | null {
-  const bookingPieces = pieces.filter((piece) => piece.booking);
-  const phasePieces = pieces.filter((piece) => !piece.booking);
-  const named = bookingPieces[bookingPieces.length - 1] ?? phasePieces[0];
-  if (named === undefined) return null;
-  const typed = [...bookingPieces, ...phasePieces].find((piece) => piece.eventType !== null);
-  return {
-    id: named.id,
-    title: named.title,
-    eventType: typed?.eventType ?? null,
-    eventId,
-    startMs: Math.min(...pieces.map((piece) => piece.startMs)),
-    endMs: Math.max(...pieces.map((piece) => piece.endMs)),
-    members: pieces.map((piece) => piece.id),
-  };
-}
-
-/**
- * Each event's confirmed bookings and phases in one space, as the room is
- * held: pieces that overlap or touch, or fall on the same venue day, are one
- * occupancy, so a set-up phase on the morning of an evening booking is that
- * booking's. An event's pieces on another day are another occupancy, so a
- * two-day event never swallows what sits between its days (T-695
- * api-diary-bookings-7). Pieces that do not touch join only while no other
- * booking or phase is in the room between them, so neither an evening
- * past midnight nor a morning set-up swallows another client's booking
- * (T-695 review D1, D2). Bookings without an event stand alone.
- */
-function buildOccupancies(
-  inks: ReadonlyArray<ConflictBookingInput & { readonly startMs: number; readonly endMs: number }>,
-  phases: readonly ConflictPhaseInput[],
-  timeZone: string,
-): Occupancy[] {
-  const occupancies: Occupancy[] = [];
-  const byEvent = new Map<string, OccupancyPiece[]>();
-  const add = (eventId: string, piece: OccupancyPiece): void => {
-    const pieces = byEvent.get(eventId);
-    if (pieces === undefined) byEvent.set(eventId, [piece]);
-    else pieces.push(piece);
-  };
-  for (const ink of inks) {
-    const piece: OccupancyPiece = {
-      id: ink.id, title: ink.title, eventType: ink.eventType, startMs: ink.startMs, endMs: ink.endMs, booking: true,
-    };
-    if (ink.eventId === null) {
-      const alone = occupancyOf(null, [piece]);
-      if (alone !== null) occupancies.push(alone);
-    } else {
-      add(ink.eventId, piece);
-    }
-  }
-  for (const row of phases) {
-    add(row.eventId, {
-      id: row.id, title: row.eventName, eventType: row.eventType,
-      startMs: row.startsAt.getTime(), endMs: row.endsAt.getTime(), booking: false,
-    });
-  }
-  // The venue's calendar day of an instant; a span's day is that of its last
-  // occupied instant, as spans are half-open.
-  const venueDay = (ms: number): string => rotaLocalDate(ms, timeZone);
-  // Whose each piece in the room is, and when: an event's two pieces are one
-  // occupancy only while nobody else's is in the room for any of the gap
-  // between them, or the event would swallow that booking whatever the day
-  // (review D1, D2). A piece that began before the gap and runs on into it
-  // counts as much as one that starts there (review Y1).
-  const spans = [
-    ...inks.map((ink) => ({
-      owner: ink.eventId === null ? `booking:${ink.id}` : `event:${ink.eventId}`, startMs: ink.startMs, endMs: ink.endMs,
-    })),
-    ...phases.map((row) => ({ owner: `event:${row.eventId}`, startMs: row.startsAt.getTime(), endMs: row.endsAt.getTime() })),
-  ];
-  const someoneElseBetween = (eventId: string, fromMs: number, toMs: number): boolean =>
-    spans.some((span) => span.owner !== `event:${eventId}` && span.startMs < toMs && span.endMs > fromMs);
-  for (const [eventId, pieces] of byEvent) {
-    let run: OccupancyPiece[] = [];
-    let runEndMs = Number.NEGATIVE_INFINITY;
-    for (const piece of [...pieces].sort(chronological)) {
-      const joins = run.length > 0
-        && (piece.startMs <= runEndMs
-          || (venueDay(piece.startMs) === venueDay(runEndMs - 1) && !someoneElseBetween(eventId, runEndMs, piece.startMs)));
-      if (!joins && run.length > 0) {
-        const held = occupancyOf(eventId, run);
-        if (held !== null) occupancies.push(held);
-        run = [];
-      }
-      runEndMs = run.length === 0 ? piece.endMs : Math.max(runEndMs, piece.endMs);
-      run.push(piece);
-    }
-    const held = occupancyOf(eventId, run);
-    if (held !== null) occupancies.push(held);
-  }
-  return occupancies;
-}
-
-/** What the turnaround check needs of an occupancy. */
-export interface ChangeoverOccupancy {
-  readonly id: string;
-  /** Its event; null for a booking without one, which is its own owner. */
-  readonly eventId: string | null;
-  readonly startMs: number;
-  readonly endMs: number;
-}
-
-/** One changeover the turnaround check measures: `after` from `before`. */
-export interface Changeover<T extends ChangeoverOccupancy> {
-  readonly before: T;
-  readonly after: T;
-}
-
-/** Whose an occupancy is: its event's, or a booking's own without one. */
-function ownerOf(occupancy: ChangeoverOccupancy): string {
-  return occupancy.eventId === null ? `booking:${occupancy.id}` : `event:${occupancy.eventId}`;
-}
-
-/** Whether `a` comes ahead of `b` to name a changeover: it left later, or,
- *  leaving together, began later, or, beginning together too, has the
- *  greater id. */
-function namesBefore(a: ChangeoverOccupancy, b: ChangeoverOccupancy): boolean {
-  if (a.endMs !== b.endMs) return a.endMs > b.endMs;
-  if (a.startMs !== b.startMs) return a.startMs > b.startMs;
-  return a.id > b.id;
-}
-
-/**
- * The changeovers the turnaround check measures in one room (T-695 review
- * Z2, Z7). The rule: each occupancy is measured from the latest end among
- * other owners' occupancies that had left by its start (ended at or before
- * it), unless an occupancy of its own event began at or after that end, and
- * before it did, as the event's set has then stayed in the room since.
- * Whoever is still in the room when it begins overlaps it and is passed over,
- * so a booking inside another event's long phase is measured from whoever
- * left before it. Of several that left at that latest instant, the one that
- * began last names the changeover, and of those that also began together the
- * greatest id, so the same occupancies in any order give the same changeovers.
- *
- * `eventOf` says which event an occupancy's eventId is, for a caller that
- * keeps one event's pieces apart under keys of its own (T-695 review of
- * #400, Y1). Each key is still an owner of its own to measure from, while the
- * event's set is in the room through a piece under any of its keys that began
- * before it did: one that came in at or after that end, or one still in the
- * room as it begins, which one event's occupancies under one key never are.
- * One that began with it came in with it, and does not count.
- *
- * Cost: two sorts and one pass, O(n log n) for n occupancies. Of those that
- * have left, keeping the one that names first and the first of another owner
- * than its is enough: whoever comes next, one of the two is the latest of the
- * others. Of an event's occupancies that began before it, the latest start
- * and the latest end tell whether its set is in the room; each is kept apart
- * for those that began at the latest start so far, as pieces of one event
- * under different keys may begin together.
- */
-export function measuredChangeovers<T extends ChangeoverOccupancy>(
-  occupancies: readonly T[],
-  eventOf: (eventId: string) => string = (eventId) => eventId,
-): Changeover<T>[] {
-  const byStart = [...occupancies].sort(chronological);
-  const byEnd = [...occupancies].sort((a, b) => a.endMs - b.endMs);
-  const changeovers: Changeover<T>[] = [];
-  let first: T | undefined;
-  let firstOfAnotherOwner: T | undefined;
-  let leftCount = 0;
-  /** Per event, of its occupancies so far: the latest start, the latest end
-   *  of those that began then, and the latest start and end of the rest. */
-  interface EventSoFar {
-    readonly latestStartMs: number;
-    readonly endOfLatestMs: number;
-    readonly earlierStartMs: number | undefined;
-    readonly endOfEarlierMs: number;
-  }
-  const eventsSoFar = new Map<string, EventSoFar>();
-  for (const next of byStart) {
-    let left = byEnd[leftCount];
-    while (left !== undefined && left.endMs <= next.startMs) {
-      if (first === undefined || namesBefore(left, first)) {
-        if (first !== undefined && ownerOf(first) !== ownerOf(left)) firstOfAnotherOwner = first;
-        first = left;
-      } else if (ownerOf(left) !== ownerOf(first)
-        && (firstOfAnotherOwner === undefined || namesBefore(left, firstOfAnotherOwner))) {
-        firstOfAnotherOwner = left;
-      }
-      leftCount += 1;
-      left = byEnd[leftCount];
-    }
-    const before = first !== undefined && ownerOf(first) !== ownerOf(next) ? first : firstOfAnotherOwner;
-    const event = next.eventId === null ? undefined : eventOf(next.eventId);
-    const own = event === undefined ? undefined : eventsSoFar.get(event);
-    // Its own event's occupancies that began before it: not those that began with it.
-    const beganBefore = own !== undefined && own.latestStartMs < next.startMs;
-    const ownLastStartMs = own === undefined ? undefined : beganBefore ? own.latestStartMs : own.earlierStartMs;
-    const ownLastEndMs = own === undefined ? Number.NEGATIVE_INFINITY
-      : beganBefore ? Math.max(own.endOfLatestMs, own.endOfEarlierMs) : own.endOfEarlierMs;
-    if (event !== undefined) {
-      eventsSoFar.set(event, own === undefined
-        ? { latestStartMs: next.startMs, endOfLatestMs: next.endMs, earlierStartMs: undefined, endOfEarlierMs: Number.NEGATIVE_INFINITY }
-        : beganBefore
-          ? { latestStartMs: next.startMs, endOfLatestMs: next.endMs, earlierStartMs: own.latestStartMs, endOfEarlierMs: Math.max(own.endOfLatestMs, own.endOfEarlierMs) }
-          : { ...own, endOfLatestMs: Math.max(own.endOfLatestMs, next.endMs) });
-    }
-    if (before === undefined) continue;
-    if (ownLastStartMs !== undefined && ownLastStartMs >= before.endMs) continue;
-    if (ownLastEndMs >= next.startMs) continue;
-    changeovers.push({ before, after: next });
-  }
-  return changeovers;
-}
-
 /**
  * Detect calendar conflicts for one venue's data. Deterministic: the same
  * input (in any order) yields the same report, conflicts sorted by id.
@@ -512,8 +277,10 @@ export function detectCalendarConflictsInDetail(input: DetectCalendarConflictsIn
     }
 
     // --- insufficient turnaround (warning) ----------------------------------
-    const spacePhases = input.phases.filter((row) => row.spaceId === spaceId);
-    const occupancies = buildOccupancies(spaceInks, spacePhases, input.timeZone);
+    const spacePhases = input.phases
+      .filter((row) => row.spaceId === spaceId)
+      .map((row) => ({ ...row, startMs: row.startsAt.getTime(), endMs: row.endsAt.getTime() }));
+    const occupancies = roomOccupancies(spaceInks, spacePhases, input.timeZone);
 
     // Each occupancy is measured from the last of the room's other occupants
     // to leave before it began (measuredChangeovers states the rule), which

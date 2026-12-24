@@ -161,12 +161,26 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
   const shownAnywhere = (bookingId: string): boolean => day?.rooms.some((room) => shownIn(room, bookingId)) ?? false;
   const startsOnDay = (booking: Booking): boolean => day !== null
     && Date.parse(booking.startsAt) >= day.startMs && Date.parse(booking.startsAt) < day.endMs;
+  // What is ahead of the enquiry's own booking in the room asked for: the
+  // first confirmed booking that has any of a hold's time, whether the day's
+  // list shows the hold beside it (it has part) or leaves the hold out (it has
+  // all); and for interest only, the first of anything that has. One that
+  // only meets it, or is over before it, is not ahead of it.
+  const aheadOf = (booking: Booking): string | null => {
+    if (booking.kind !== "hold" && booking.kind !== "prospect") return null;
+    const startMs = Date.parse(booking.startsAt);
+    const endMs = Date.parse(booking.endsAt);
+    return askedRoom?.taken.find((other) => other.line.bookingId !== booking.id
+      && (booking.kind === "prospect" || other.line.kind === "confirmed")
+      && other.startMs < endMs && other.endMs > startMs)?.line.text ?? null;
+  };
   // In the room asked for, that day: shown among its lines, or behind what
   // holds it (a hold behind a confirmed booking, or interest only).
   const here = askedId === null || day === null ? [] : held.filter((booking) => booking.spaceId === askedId
     && (shownIn(askedRoom, booking.id) || startsOnDay(booking)));
   const upcoming = held.filter((booking) => Date.parse(booking.endsAt) > nowMs);
-  const lead = here.find((booking) => shownIn(askedRoom, booking.id)) ?? here[0] ?? upcoming[0] ?? held[held.length - 1];
+  const shownHere = here.filter((booking) => shownIn(askedRoom, booking.id));
+  const lead = shownHere.find((booking) => aheadOf(booking) === null) ?? shownHere[0] ?? here[0] ?? upcoming[0] ?? held[held.length - 1];
   const more = own.length > 1 ? ` · ${String(own.length - 1)} more below` : "";
 
   // The day, room by room: the room asked for, the rooms that hold the
@@ -212,7 +226,8 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
     const leadRoom = roomPhrase(nameOf(lead.spaceId));
     if (here.includes(lead) && askedRoom !== undefined) {
       const askedPhrase = roomPhrase(askedRoom.name);
-      if (shownIn(askedRoom, lead.id)) {
+      const ahead = aheadOf(lead);
+      if (ahead === null && shownIn(askedRoom, lead.id)) {
         return standing(`${place(lead)} for this enquiry${decision(lead)}${more}`, "own",
           `The Diary holds ${askedPhrase} for this enquiry: ${place(lead)}${decision(lead)}.`);
       }
@@ -220,7 +235,10 @@ export function enquiryStanding(input: StandingInput): EnquiryStanding {
         return standing(`${place(lead)} for this enquiry · ${roomSays(askedRoom, ": ")}${more}`, "own",
           `${sentenceStart(askedPhrase)} is free that day; this enquiry has ${place(lead).toLowerCase()} there.${unsaid}`);
       }
-      const ahead = askedRoom.lines[0]?.text ?? "";
+      if (ahead === null) {
+        return standing(`${place(lead)} for this enquiry · ${roomSays(askedRoom, ": ")}${more}`, "own",
+          `That day the Diary has ${askedPhrase}: ${roomSays(askedRoom, ", ")}. This enquiry has ${place(lead).toLowerCase()} there.${unsaid}`);
+      }
       return standing(`${place(lead)} for this enquiry, behind ${ahead}${more}`, "own",
         `That day the Diary has ${askedPhrase}: ${ahead}. This enquiry is held behind it (${place(lead)}).${unsaid}`);
     }
