@@ -403,6 +403,8 @@ migration, and nothing people use changes.
   and nobody else, signed in or not, is given a plan under an id of that kind. The contract's 8.1 has the rule.
 - **The operator's command looks before it opens** (`whatStopsOpening`, `services/plan-switches.ts`). It opens saving only on
   a database whose tables have the triggers the migrations put there, no other, and each running. What is not so is named.
+  Its list is held to a freshly migrated database, which caught it: two triggers are named by a loop in migration 0058, and
+  the first list, made by reading, did not have them.
   To look at the switches, and to close them, are never refused.
 
 **Decisions.**

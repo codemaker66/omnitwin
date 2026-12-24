@@ -99,6 +99,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   /** Everything the database holds of a plan, its secret's hash with it, as text. */
   const all = async (planId: string): Promise<string> => `${await everythingStoredOf(bench.pool, planId)} ${JSON.stringify(await hashesOf(planId))}`;
   const held = async (planId: string): Promise<Held> => JSON.parse(await everythingStoredOf(bench.pool, planId)) as Held;
+  /** Moves every other preview there is out of the sweep's reach, however old another suite left it, and back. */
+  const reach = (hours: number) => bench.pool.query("UPDATE configurations SET updated_at = updated_at + make_interval(hours => $1) WHERE is_public_preview", [hours]);
   /** The one entry a new plan has in its history, and who is named in it. */
   const firstEntry = (actor: string | null) => expect.objectContaining({ revision: 1, source: "plan_document", actor_user_id: actor, payload: { document: EMPTY, objects: [] } }) as unknown;
   /** What a device holds of a plan it has just made, from the answer and its own empty document, with no load between. */
@@ -326,14 +328,12 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   it("when the sweep has removed a preview, nobody who holds its old link can make a plan at that address, and its own browser can", async () => bench.whileOpen(async () => {
     const mine = withSecret(secret());
     const request = newPlanFor(mine);
-    // Every other preview there is, this suite's own among them, is out of the sweep's reach meanwhile.
-    const reach = (hours: number) => bench.pool.query("UPDATE configurations SET updated_at = updated_at + make_interval(hours => $1) WHERE is_public_preview", [hours]);
-    await reach(1_000);
+    await reach(1_000_000);
     try {
       made(await bench.make(request, mine));
       expect(await cleanupPreviewConfigurations(bench.db as never, new Date(Date.now() + 73 * 3_600_000))).toBe(1);
     } finally {
-      await reach(-1_000);
+      await reach(-1_000_000);
     }
     const answers = new Set<string>();
     for (const [what, headers] of [
@@ -535,9 +535,7 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
   }));
 
   it("a preview nobody has touched for 72 hours is swept, whole, and not an hour before; an account's plan never is", async () => bench.whileOpen(async () => {
-    // Every other preview there is, this suite's own among them, is out of the sweep's reach meanwhile.
-    const reach = (hours: number) => bench.pool.query("UPDATE configurations SET updated_at = updated_at + make_interval(hours => $1) WHERE is_public_preview", [hours]);
-    await reach(1_000);
+    await reach(1_000_000);
     try {
       const mine = withSecret(secret());
       const [preview, owned] = [newPlanFor(mine), newPlan()];
@@ -548,7 +546,7 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
       expect([await after(73), await held(preview.id), await hashesOf(preview.id)]).toEqual([1, { plan: null, document: null, saves: null, history: null, rows: null }, []]);
       expect((await held(owned.id)).plan).not.toBeNull();
     } finally {
-      await reach(-1_000);
+      await reach(-1_000_000);
     }
   }));
 

@@ -61,9 +61,13 @@ export interface StoredPlanSwitches {
  * The tables that making and saving a plan write, and the triggers this version's migrations put on each. A trigger can pass
  * over a row without a word, and then every save of that plan is answered with a failure and sent again, without end; and
  * without the guard an older way of writing could change a document plan's rows beside its document.
+ *
+ * The two on a plan's own row are named by a loop in migration 0058, so a search of the migrations for the table does not
+ * find them. One orders the write against the foundry's kill switch. The other passes over a row whose picture addresses are
+ * quarantined, which nothing that makes or saves a document plan writes.
  */
 const TRIGGERS: Readonly<Record<string, readonly string[]>> = {
-  configurations: [],
+  configurations: ["fdv1_public_04", "fdv1_root_43"],
   configuration_claim_secrets: [],
   configuration_layout_revisions: [],
   placed_objects: [
