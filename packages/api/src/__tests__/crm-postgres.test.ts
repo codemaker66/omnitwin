@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE, type EnquiryStatus } from "@omnitwin/types";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { crmRoutes } from "../routes/crm.js";
@@ -259,19 +260,39 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
     return id;
   }
 
-  /** An approved enquiry at the venue, linked to a person or not. */
-  async function enquiry(input: { name: string; email: string; contactId?: string }): Promise<string> {
+  /** An enquiry at the venue, linked to a person or not: approved, and for a
+   *  wedding, unless the case says otherwise (a null type is stored as null). */
+  async function enquiry(input: {
+    name: string; email: string; contactId?: string; state?: EnquiryStatus; eventType?: string | null;
+  }): Promise<string> {
     const id = randomUUID();
     await pool.query(
       `INSERT INTO enquiries (id, venue_id, space_id, name, email, state, event_type, room_chosen, contact_id)
-       VALUES ($1, $2, $3, $4, $5, 'approved', 'wedding', false, $6)`,
-      [id, VENUE, randomUUID(), input.name, input.email, input.contactId ?? null],
+       VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)`,
+      [
+        id, VENUE, randomUUID(), input.name, input.email, input.state ?? "approved",
+        input.eventType === undefined ? "wedding" : input.eventType, input.contactId ?? null,
+      ],
     );
     return id;
   }
 
-  function createFrom(enquiryId: string): Promise<LightMyRequestResponse> {
-    return server.inject({ method: "POST", url: `/crm/from-enquiry/${enquiryId}`, headers: headers("staff") });
+  function createFrom(enquiryId: string, as: { authorization: string } = headers("staff")): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "POST", url: `/crm/from-enquiry/${enquiryId}`, headers: as });
+  }
+
+  /** Every row of every table of this suite, by table name: the same before
+   *  and after a press means that the press wrote nothing at all. */
+  async function everything(): Promise<Record<string, unknown>> {
+    const found: Record<string, unknown> = {};
+    for (const table of tables) {
+      const { name } = getTableConfig(table);
+      const { rows } = await pool.query<{ rows: unknown }>(
+        `SELECT coalesce(json_agg(row_to_json(t) ORDER BY t::text), '[]'::json) AS rows FROM "${name}" t`,
+      );
+      found[name] = rows[0]?.rows;
+    }
+    return found;
   }
 
   async function count(table: "contacts" | "client_accounts"): Promise<number> {
@@ -594,6 +615,152 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
     expect(answer).toBe(201);
     expect(await dealFor(enquiryId)).toEqual({ primary_contact_id: una, client_account_id: home });
   }, 20_000);
+
+  // -------------------------------------------------------------------------
+  // An opportunity is made of an enquiry that was sent and asks to book. A
+  // draft is still its client's own, and a request (for access to the
+  // workspace, or about Venviewer) books nothing: neither becomes a deal, and
+  // the refused press leaves every table as it was.
+  // -------------------------------------------------------------------------
+
+  describe("an enquiry that no opportunity is made from", () => {
+    const NOT_SENT = {
+      error: "This enquiry has not been sent yet, so it cannot become an opportunity.",
+      code: "ENQUIRY_NOT_SENT",
+    };
+    const BOOKS_NOTHING = {
+      error: "This request asks to book nothing, so no opportunity is made from it.",
+      code: "NOT_A_BOOKING_ENQUIRY",
+    };
+
+    it.each([
+      ["a draft for a wedding", "draft", "wedding", NOT_SENT],
+      ["a draft of an access request", "draft", VENUE_ACCESS_ENQUIRY_TYPE, NOT_SENT],
+      ["an access request", "submitted", VENUE_ACCESS_ENQUIRY_TYPE, BOOKS_NOTHING],
+      ["a venue asking about Venviewer", "submitted", VENVIEWER_PRICING_ENQUIRY_TYPE, BOOKS_NOTHING],
+      ["an access request with a space on each side of its type", "submitted", ` ${VENUE_ACCESS_ENQUIRY_TYPE} `, BOOKS_NOTHING],
+      // As a request marked done is stored.
+      ["an access request marked done", "archived", VENUE_ACCESS_ENQUIRY_TYPE, BOOKS_NOTHING],
+    ] as const)("refuses %s, and writes nothing", async (_what, state, eventType, answer) => {
+      const enquiryId = await enquiry({ name: "Elaine Fraser", email: "elaine.fraser@example.test", state, eventType });
+      const before = await everything();
+
+      const res = await createFrom(enquiryId);
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json<unknown>()).toEqual(answer);
+      expect(await everything()).toEqual(before);
+    });
+
+    it("does not touch the person a refused request already names", async () => {
+      const rhona = await person({ name: "Rhona Tait", email: "rhona.tait@example.test", lastContactAt: "2026-01-05T10:00:00.000Z" });
+      const enquiryId = await enquiry({
+        name: "Rhona Tait", email: "rhona.tait@example.test", contactId: rhona, state: "submitted", eventType: VENUE_ACCESS_ENQUIRY_TYPE,
+      });
+      const before = await everything();
+
+      const res = await createFrom(enquiryId);
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json<unknown>()).toEqual(BOOKS_NOTHING);
+      expect(await everything()).toEqual(before);
+    });
+
+    // Such deals were made before the press refused, or are written by hand.
+    // Once the deal is deleted there is none to land on: the press is refused.
+    it.each([
+      ["a draft", "draft", "wedding", NOT_SENT],
+      ["a request", "submitted", VENUE_ACCESS_ENQUIRY_TYPE, BOOKS_NOTHING],
+    ] as const)("still lands on the opportunity that a draft or a request already has: %s", async (_what, state, eventType, answer) => {
+      const enquiryId = await enquiry({ name: "Elaine Fraser", email: "elaine.fraser@example.test", state, eventType });
+      const dealId = randomUUID();
+      await pool.query(
+        `INSERT INTO opportunities (id, venue_id, source_enquiry_id, title, stage, estimated_value_minor, currency, next_action)
+         VALUES ($1, $2, $3, 'Made before', 'new', 0, 'GBP', 'Follow up')`,
+        [dealId, VENUE, enquiryId],
+      );
+      const before = await everything();
+
+      const landed = await createFrom(enquiryId);
+      expect(landed.statusCode, landed.body).toBe(200);
+      expect(landed.json<FromEnquiryBody>().data).toMatchObject({ created: false, opportunity: { id: dealId } });
+      expect(await everything()).toEqual(before);
+
+      await pool.query("UPDATE opportunities SET deleted_at = now() WHERE id = $1", [dealId]);
+      const afterwards = await everything();
+      const refused = await createFrom(enquiryId);
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect(refused.json<unknown>()).toEqual(answer);
+      expect(await everything()).toEqual(afterwards);
+    });
+
+    it.each([
+      ["submitted", "wedding"],
+      ["under_review", "wedding"],
+      ["approved", "wedding"],
+      ["rejected", "wedding"],
+      ["withdrawn", "wedding"],
+      ["archived", "wedding"],
+      ["submitted", null],
+    ] as const)("still makes an opportunity of every other enquiry: %s, its type %s", async (state, eventType) => {
+      const enquiryId = await enquiry({ name: "Elaine Fraser", email: "elaine.fraser@example.test", state, eventType });
+
+      const res = await createFrom(enquiryId);
+      expect(res.statusCode, res.body).toBe(201);
+      const { created, opportunity } = res.json<FromEnquiryBody>().data;
+      expect(created).toBe(true);
+      expect(await dealFor(enquiryId)).toEqual({
+        primary_contact_id: opportunity.primaryContactId, client_account_id: opportunity.clientAccountId,
+      });
+    });
+
+    it("tells nobody else what the enquiry is", async () => {
+      const enquiryId = await enquiry({ name: "Elaine Fraser", email: "elaine.fraser@example.test", state: "draft" });
+      for (const as of [headers("hallkeeper"), headers("staff", OTHER_VENUE)]) {
+        const res = await createFrom(enquiryId, as);
+        expect(res.statusCode, res.body).toBe(403);
+        expect(res.json<{ code: string }>().code).toBe("FORBIDDEN");
+      }
+      const missing = await createFrom(randomUUID());
+      expect(missing.statusCode, missing.body).toBe(404);
+      expect(missing.json<{ code: string }>().code).toBe("NOT_FOUND");
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // The first step of a new opportunity, and the task it is given, are due at
+  // noon on the venue's tomorrow. Only the server's date is held.
+  // -------------------------------------------------------------------------
+
+  describe("when an opportunity's first step is due", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** When the deal a press at this moment makes is due, and when its task is, as the tables hold them. */
+    async function dueWhenPressedAt(now: string): Promise<{ readonly deal: string | undefined; readonly tasks: readonly string[] }> {
+      const enquiryId = await enquiry({ name: "Elaine Fraser", email: "elaine.fraser@example.test" });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.parse(now));
+      const res = await createFrom(enquiryId);
+      expect(res.statusCode, res.body).toBe(201);
+      const { id } = res.json<FromEnquiryBody>().data.opportunity;
+      const { rows: deals } = await pool.query<{ due: Date }>("SELECT next_action_due_at AS due FROM opportunities WHERE id = $1", [id]);
+      const { rows: tasks } = await pool.query<{ due: Date }>("SELECT due_at AS due FROM follow_up_tasks WHERE opportunity_id = $1", [id]);
+      return { deal: deals[0]?.due.toISOString(), tasks: tasks.map((task) => task.due.toISOString()) };
+    }
+
+    it("is tomorrow at noon in Glasgow, though it is still yesterday in UTC", async () => {
+      // Half past midnight on 1 July, by the venue's clock.
+      expect(await dueWhenPressedAt("2026-06-30T23:30:00.000Z"))
+        .toEqual({ deal: "2026-07-02T11:00:00.000Z", tasks: ["2026-07-02T11:00:00.000Z"] });
+    });
+
+    it("goes by the clock of the enquiry's own venue", async () => {
+      await pool.query("UPDATE venues SET timezone = 'Pacific/Auckland' WHERE id = $1", [VENUE]);
+      // One in the morning on 2 July there.
+      expect(await dueWhenPressedAt("2026-07-01T13:00:00.000Z"))
+        .toEqual({ deal: "2026-07-03T00:00:00.000Z", tasks: ["2026-07-03T00:00:00.000Z"] });
+    });
+  });
 
   it("returns the pipeline newest first", async () => {
     const body = await pipeline();
