@@ -27,12 +27,14 @@ The --static proofs and the manifest check need the twin's manifest (SURVEYED_RO
 without it they are skipped and say so.
 """
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -58,8 +60,8 @@ def need_manifest(test):
     return unittest.skipUnless(MANIFEST and os.path.exists(MANIFEST), "SURVEYED_ROOMS_MANIFEST (the twin's manifest.json) is not set")(test)
 
 
-def py(*args, cwd=ROOMS):
-    return subprocess.run([sys.executable, "-X", "utf8", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", env=ENV)
+def py(*args, cwd=ROOMS, env=ENV):
+    return subprocess.run([sys.executable, "-X", "utf8", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", env=env)
 
 
 def variant(path, name, change):
@@ -1969,6 +1971,33 @@ class SurveyScripts(unittest.TestCase):
                 skyline.read_openings(path)
             self.assertEqual(str(caught.exception), f"{path}: expected {what}, found no match for {pattern}")
         self.assertEqual(len(skyline.read_openings()), 5)       # the repository's own hall-spec.ts
+
+    def test_the_saloons_first_check_runs_without_a_second_dump(self):
+        work = os.path.join(T0, "saloon-check")
+        shutil.rmtree(work, ignore_errors=True)
+        second = os.path.join(work, "research", "pipeline-anatomy", "mesh", "positions.f32")
+        os.makedirs(os.path.join(work, "mesh"))
+        triangle = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.5)
+        gltf = {"nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+                "accessors": [{"count": 3, "componentType": 5126, "min": [0, 0, 0], "max": [1, 1, 0.5]}, {"count": 3, "componentType": 5125}]}
+        doc = json.dumps(gltf).encode("utf-8")
+        glb = b"glTF" + struct.pack("<II", 2, 20 + len(doc)) + struct.pack("<II", len(doc), 0x4E4F534A) + doc
+        manifest = {"contentHashes": {"mesh/dollhouse.glb": hashlib.sha256(glb).hexdigest()}, "mesh": {"bytes": len(glb)}}
+        for name, data in (("mesh/positions.f32", struct.pack("<9f", *triangle)), ("mesh/indices.u32", struct.pack("<3I", 0, 1, 2)),
+                           ("mesh/chunks.u16", struct.pack("<3H", 0, 0, 0)), ("dollhouse.glb", glb),
+                           ("manifest.json", json.dumps(manifest).encode("utf-8"))):
+            with open(os.path.join(work, name), "wb") as f:
+                f.write(data)
+        for dump, said in ((None, "second dump not present, not compared"), (triangle, "two dumps identical: True"),
+                           ((*triangle[:-1], 0.25), "two dumps identical: False")):
+            if dump is not None:
+                os.makedirs(os.path.dirname(second), exist_ok=True)
+                with open(second, "wb") as f:
+                    f.write(struct.pack("<9f", *dump))
+            r = py(os.path.join("measure", "saloon", "01_check.py"), env={**ENV, "ROOMS_SURVEY_WORK": work})
+            self.assertEqual(r.returncode, 0, f"{said}: {r.stdout[-800:]}{r.stderr[-800:]}")
+            self.assertIn("nodes with matching vertex count 1 of 1 ", r.stdout)
+            self.assertEqual(r.stdout.splitlines()[-1], said)
 
 
 class SubCommands(unittest.TestCase):
