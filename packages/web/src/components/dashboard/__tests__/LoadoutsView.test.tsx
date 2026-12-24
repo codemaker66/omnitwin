@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { Loadout, LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto, LoadoutPhoto } from "../../../api/loadouts.js";
 import type { Space } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 import { LoadoutsView } from "../LoadoutsView.js";
 import { bareAnswer, clientFailure, cutOffFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
@@ -179,9 +180,43 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
 });
 
 describe("LoadoutsView", () => {
+  it("names a caption that did not save, and opens its loadout again", async () => {
+    mocks.updatePhoto.mockRejectedValueOnce(new Error("caption write rejected"));
+    render(<LoadoutsView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open reference loadout/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
+    fireEvent.blur(screen.getByLabelText("Caption for main.jpg"));
+    await screen.findByTestId("loadout-action-error");
+    fireEvent.click(screen.getByRole("button", { name: /Back to loadouts/ }));
+
+    expect(within(screen.getByRole("status")).getByText(/not confirmed as saved/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^main\.jpg on / }));
+    expect(await screen.findByRole("button", { name: "Keep main route clear" })).toBeTruthy();
+  });
+
+
+  it("does not name a caption that is still being saved, and names it once it has failed", async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    mocks.updatePhoto.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<LoadoutsView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open reference loadout/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
+    fireEvent.blur(screen.getByLabelText("Caption for main.jpg"));
+    fireEvent.click(screen.getByRole("button", { name: /Back to loadouts/ }));
+    await screen.findByRole("button", { name: /^Open reference loadout/ });
+    expect(screen.queryByText(/not confirmed as saved/)).toBeNull();
+
+    refuse(new Error("caption write rejected"));
+    expect(await screen.findByText(/not confirmed as saved/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^main\.jpg on / })).toBeTruthy();
+  });
+
   it("shows a no-venue state instead of spinning forever", () => {
     authState.user = {
       id: "00000000-0000-4000-8000-000000008010",
@@ -493,12 +528,6 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     }, detailFixture({ name: "Wedding reset", photos: [detailPhotoFixture(), side] }),
     "No clear answer came, so this name may or may not be saved. You can save it again."],
-    ["a caption", "updatePhoto", "PATCH", async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
-      fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    }, detailFixture({ photos: [detailPhotoFixture({ caption: "Keep main route clear" }), side] }),
-    "No clear answer came, so this caption may or may not be saved. You can save it again."],
     ["a new order", "reorderPhotos", "POST", async () => {
       fireEvent.click(await screen.findByRole("button", { name: "Move main.jpg down" }));
     }, detailFixture({ photos: [side, detailPhotoFixture()] }),
@@ -544,6 +573,39 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
     await waitFor(() => { expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); });
     expect(screen.queryByTestId("loadout-action-error")).toBeNull();
     expect(errorToasts()).toEqual([]);
+  });
+
+  // A caption is kept with its photo until it is on record (LoadoutPhotos.test.tsx), so it has words of its own.
+  const CAPTION = "Keep main route clear";
+  const saveCaption = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: CAPTION } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+  it.each([
+    ["no clear answer came", () => clientFailure(bareAnswer(502), "PATCH")],
+    ["a page that is not the API's came back, or an answer cut off", () => cutOffFailure("PATCH")],
+  ])("goes on with a caption as saved when the loadout shows it, though %s", async (_case, unheard) => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(detailFixture({ photos: [detailPhotoFixture({ caption: CAPTION }), side] }));
+    mocks.updatePhoto.mockRejectedValueOnce(await unheard());
+    open();
+    await saveCaption();
+    expect(await screen.findByRole("button", { name: CAPTION })).toBeTruthy();
+    await waitFor(() => { expect(screen.queryByText("Saving…")).toBeNull(); });
+    expect(screen.queryByText(/Not saved yet|May not be saved/u)).toBeNull();
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(mocks.updatePhoto).toHaveBeenCalledTimes(1);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("keeps a caption the loadout does not show, and says once what came of it", async () => {
+    mocks.getLoadout.mockResolvedValue(before);
+    mocks.updatePhoto.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "PATCH"));
+    open();
+    await saveCaption();
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toBe(`The caption “${CAPTION}” for main.jpg is not saved. No clear answer came back (error 502).`);
+    expect(screen.getByLabelText<HTMLInputElement>("Caption for main.jpg").value).toBe(CAPTION);
   });
 
   it("says it may or may not be made when the loadout cannot be read again either", async () => {
@@ -609,14 +671,29 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
+  it("says a delete may or may not be made when the loadout's own reading gives no answer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.getLoadout.mockResolvedValueOnce(before).mockReturnValue(new Promise(() => undefined));
+      mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+      open();
+      await deleteIt();
+      await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect((await screen.findByTestId("loadout-action-error")).textContent)
+        .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Back works while a change is saving, and what the page would have said is then read by nobody.
   describe("once the page has been left while the change was on its way", () => {
     const person = authState.user?.id;
     const LEFT = [
       [...CHANGES[0], "No clear answer came to say whether “Dinner reset reference” was renamed “Wedding reset”"],
-      [...CHANGES[1], "No clear answer came to say whether the caption “Keep main route clear” for main.jpg was saved"],
-      [...CHANGES[2], "No clear answer came to say whether the new photo order of “Dinner reset reference” was saved"],
-      [...CHANGES[3], "No clear answer came to say whether main.jpg was removed from “Dinner reset reference”"],
+      [...CHANGES[1], "No clear answer came to say whether the new photo order of “Dinner reset reference” was saved"],
+      [...CHANGES[2], "No clear answer came to say whether main.jpg was removed from “Dinner reset reference”"],
       ["a deleted loadout", "deleteLoadout", "DELETE", () => deleteIt(), null, "", "No clear answer came to say whether “Dinner reset reference” was deleted"],
     ] as const;
     const leaveThenFail = async (call: (typeof LEFT)[number][1], change: () => Promise<void>, failure: Error): Promise<void> => {
@@ -656,7 +733,7 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
     mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(detailFixture({ photos: [side] }));
     mocks.deletePhoto.mockRejectedValueOnce(await clientFailure(jsonAnswer({ error: "Photo not found", code: "NOT_FOUND" }, 404), "DELETE"));
     open();
-    await CHANGES[3][3]();
+    await CHANGES[2][3]();
     await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Photo removed", "success"]]); });
     expect(screen.queryByTestId("loadout-action-error")).toBeNull();
   });

@@ -21,7 +21,7 @@ import type { MutationActor } from "../services/booking-mutations.js";
 import { announcePromotionNotices } from "../services/hold-promotion.js";
 import { EscalationScheduler } from "../services/escalation-scheduler.js";
 import { installEscalationScheduler } from "../services/escalation-wake.js";
-import { pushForRequestEscalated, tell } from "../services/push-triggers.js";
+import { announceEscalation, announceRequestMade, announceRequestStep } from "../services/request-announcements.js";
 import { AuthMessage, resolveWsUser } from "./layout-socket.js";
 import {
   currentAuthority,
@@ -537,7 +537,6 @@ async function replayConversation(
 
 /** Commit → broadcast, on the same bus paths REST uses. */
 function announceConversationChange(log: FastifyBaseLogger, actorUserId: string, changed: ConversationChanged): void {
-  const at = new Date().toISOString();
   if (changed.kind === "message.sent") {
     emit(log, "conversation.changed", {
       venueId: changed.thread.venueId,
@@ -568,29 +567,8 @@ function announceConversationChange(log: FastifyBaseLogger, actorUserId: string,
     });
     return;
   }
-  emit(log, "request.changed", {
-    venueId: changed.request.venueId,
-    kind: changed.kind,
-    requestId: changed.request.id,
-    bookingId: changed.request.bookingId,
-    roomId: changed.request.roomId,
-    state: changed.request.state,
-    audienceRoles: changed.request.audienceRoles,
-    actorUserId,
-    at,
-  });
-  if (changed.notificationIds.length === 0) return;
-  emit(log, "notification.created", {
-    venueId: changed.request.venueId,
-    audienceRoles: changed.request.audienceRoles,
-    recipientUserIds: [],
-    notificationIds: changed.notificationIds,
-    title: changed.request.roomName === null
-      ? "A request was made"
-      : `A request was made in ${changed.request.roomName}`,
-    severity: changed.request.urgency === "now" ? "urgent" : "attention",
-    at,
-  });
+  if (changed.kind === "request.created") announceRequestMade(log, changed.request, changed.notificationIds, actorUserId);
+  else announceRequestStep(log, changed.request, changed.notificationIds, actorUserId);
 }
 
 /**
@@ -680,39 +658,7 @@ export async function registerDiaryLive(
     db,
     logger: server.log,
     onEscalated: (escalated) => {
-        for (const item of escalated) {
-          const at = new Date().toISOString();
-          emit(server.log, "request.changed", {
-            venueId: item.request.venueId,
-            kind: "request.escalated",
-            requestId: item.request.id,
-            bookingId: item.request.bookingId,
-            roomId: item.request.roomId,
-            state: item.request.state,
-            audienceRoles: item.request.audienceRoles,
-            actorUserId: null,
-            at,
-          });
-          // The inbox copy too, addressed to the administrators BY NAME — the
-          // same announcement the escalation endpoint makes. Without it this
-          // path writes the notification row but the number on their nav sits
-          // still until they navigate, and the two paths disagree about what
-          // "escalated" feels like.
-          tell(pushForRequestEscalated(db, item.request, item.recipientUserIds, { logger: server.log }), server.log, "request.escalated");
-          if (item.notificationIds.length > 0) {
-            emit(server.log, "notification.created", {
-              venueId: item.request.venueId,
-              audienceRoles: [],
-              recipientUserIds: item.recipientUserIds,
-              notificationIds: item.notificationIds,
-              title: item.request.roomName === null
-                ? "A request is still waiting"
-                : `A request in ${item.request.roomName} is still waiting`,
-              severity: "urgent",
-              at,
-            });
-          }
-        }
+      for (const item of escalated) announceEscalation(db, server.log, item);
     },
   });
   escalationScheduler.start();

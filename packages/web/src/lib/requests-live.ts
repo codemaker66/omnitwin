@@ -87,6 +87,9 @@ export type RequestsLiveEvent =
   | { readonly kind: "conversation"; readonly venueId: string; readonly event: ConversationEvent }
   /** The server has replayed everything after the cursor it was given. */
   | { readonly kind: "caughtUp"; readonly cursor: number }
+  /** The channel is open, the first time or again: from here on nothing is
+   *  missed, and what happened before it opened is not replayed. A list read
+   *  while it was closed may be behind, so it is read again now. */
   | { readonly kind: "reconnected" }
   | { readonly kind: "connection"; readonly connected: boolean };
 
@@ -95,7 +98,6 @@ type Listener = (event: RequestsLiveEvent) => void;
 const listeners = new Set<Listener>();
 let socket: WebSocket | null = null;
 let attempt = 0;
-let hadConnection = false;
 let reconnectTimer: number | null = null;
 let pingTimer: number | null = null;
 let closing = false;
@@ -139,12 +141,13 @@ function handleFrame(raw: unknown): void {
   if (clock.success) observeServerNow(clock.data.serverNowMs);
 
   if (HelloFrame.safeParse(data).success) {
-    const isReconnect = hadConnection;
-    hadConnection = true;
     attempt = 0;
     announce({ kind: "connection", connected: true });
-    // Snapshot doctrine: after a drop, refetch. Never trust what was missed.
-    if (isReconnect) announce({ kind: "reconnected" });
+    // Snapshot doctrine: once the channel is open, refetch. Never trust what
+    // was missed: not in a drop, and not between a page's first read and the
+    // moment the socket was let in, when a request could land unheard and sit
+    // unseen until the next one.
+    announce({ kind: "reconnected" });
     return;
   }
 
@@ -264,7 +267,6 @@ function teardown(): void {
   stopPing();
   const current = socket;
   socket = null;
-  hadConnection = false;
   attempt = 0;
   current?.close();
   closing = false;
