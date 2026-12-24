@@ -17,7 +17,8 @@ export const SEED_USER = {
   id: STAFF, email: "catherine@moves.example.test", role: "admin", platformRole: "none", venueId: VENUE_ID, name: "Catherine Tait",
 };
 
-const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: at(".rooms__heroActions a") };
+/** These two open on a photograph, which is most of what there is to see. */
+const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: { sel: "img.rooms__heroPoster", loaded: true } };
 /** Its foot, where the browser returns someone who pressed a link there. */
 const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, h1"), main: at(".rooms__footLegal a, #enquire button, .rooms__heroActions a") };
 const ABOUT = { heading: at("h1"), main: { sel: "img.fr-hero-photo", loaded: true } };
@@ -25,7 +26,8 @@ const SIGN_IN = { heading: at("h1", "Sign in"), main: at(".auth-page__form-shell
 const LEGAL = { heading: at("h1"), main: at("main p") };
 const ENQUIRIES = { heading: at("h1", "Enquiries"), main: at("[data-enquiry-id], .enq-row, [data-row-key]", "Elaine Fraser") };
 const DIARY = { heading: at("h1", "Diary"), main: at("[data-entry-id], .diary-ribbon, [data-booking-id], .diary-booking") };
-const DAY_BOARD = { heading: at(".dayboard-overline"), main: at(".dayboard-room", "Chamber dinner") };
+/** The day in a sentence, and its rooms, which on a phone stand below the first screen. */
+const DAY_BOARD = { heading: at(".dayboard-summary", "live"), main: { ...at(".dayboard-room", "Chamber dinner"), offscreen: true } };
 /** Its guests and pieces: a phone's first screen ends above the list itself, which comes with them. */
 const SHEET = { heading: at("h1", "Grand Hall"), main: at(".hkf-facts span", "pieces to set") };
 

@@ -150,9 +150,13 @@ export async function startServer({ dist, publicDir }) {
     const refused = net.refuse !== null && net.refuse.test(url.pathname);
     const reply = refused ? { status: 503, json: { error: "Service unavailable", code: "UNAVAILABLE" } } : answer(method, url);
     if (reply.status === 404) notAnswered.add(`${method} ${url.pathname}`);
+    const words = Buffer.from(JSON.stringify(reply.json));
+    // As the API does (packages/api/src/index.ts): from a kilobyte up, at Brotli's quality 4.
+    const compressed = words.length >= 1024;
+    const body = compressed ? brotliCompressSync(words, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }) : words;
     answerAfter(stream, net.apiMs + net.plantMs, () => {
-      stream.respond({ ...allowed, ":status": reply.status, "content-type": "application/json" });
-      stream.end(JSON.stringify(reply.json));
+      stream.respond({ ...allowed, ":status": reply.status, "content-type": "application/json", ...(compressed ? { "content-encoding": "br" } : {}) });
+      stream.end(body);
     });
   });
 

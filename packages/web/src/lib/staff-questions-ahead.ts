@@ -1,6 +1,7 @@
+import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
 import { calendarPath } from "../api/diary.js";
 import { countPaths, enquiryListPath } from "../api/enquiries.js";
-import { askPageAhead, askPageAheadToo } from "../api/client.js";
+import { askPageAhead } from "../api/client.js";
 import { peekAhead } from "../api/answers-ahead.js";
 import { operatingSettingsPath } from "../api/operating-settings.js";
 import { firstPageWindow } from "../components/dashboard/enquiry-list-paging.js";
@@ -22,7 +23,9 @@ import { correctedNowMs } from "./clock-offset.js";
 // ---------------------------------------------------------------------------
 
 /** The hour each venue's day runs to, as last read: it places the Day Board's
- *  range. Not known yet, the range is asked for once the settings say. */
+ *  range. Not known yet, the hour a venue starts with is tried; if the settings
+ *  then say another, that range is asked for as well and the page never asks
+ *  for the first. */
 const boundaryHours = new Map<string, number>();
 
 function dayBoardCalendar(venueId: string, boundaryHour: number): string {
@@ -40,13 +43,13 @@ function boundaryHourIn(answer: unknown): number | null {
 
 function askDayBoard(venueId: string): void {
   const settings = operatingSettingsPath(venueId);
-  const hour = boundaryHours.get(venueId);
-  askPageAhead([`/venues/${venueId}`, settings, ...(hour === undefined ? [] : [dayBoardCalendar(venueId, hour)])]);
+  const hour = boundaryHours.get(venueId) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
+  const askMore = askPageAhead([`/venues/${venueId}`, settings, dayBoardCalendar(venueId, hour)]);
   void peekAhead(settings).then((answer) => {
     const read = boundaryHourIn(answer);
     if (read === null) return;
     boundaryHours.set(venueId, read);
-    if (hour !== read) askPageAheadToo([dayBoardCalendar(venueId, read)]);
+    if (hour !== read) askMore([dayBoardCalendar(venueId, read)]);
   });
 }
 

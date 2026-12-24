@@ -77,6 +77,7 @@ import {
   type FreshRoom,
 } from "./fresh-copy.js";
 import { scrollToTarget, useHashTarget } from "../../lib/use-hash-target.js";
+import type { OpeningPicture } from "../../lib/picture-ahead.js";
 import { RoomDossier } from "./RoomDossier.js";
 // The composer moved to its own module in T-616 so this page and the canonical
 // home at `/` render one form rather than two copies that drift apart.
@@ -273,6 +274,15 @@ const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
     (f) => `${f.label} ${String(TRADES_HALL_ROOM_CAPACITIES[slug][f.key])}`,
   ).join(" · ");
 
+const HERO_PORTRAIT_SIZES = "calc(100vw - 32px)";
+
+/** The photograph this page opens on, for a link that leads here (lib/picture-ahead.ts). */
+export function aboutPicture(): OpeningPicture {
+  return window.matchMedia(FRESH_HERO_PORTRAIT_MEDIA).matches
+    ? { srcSet: FRESH_HERO_PORTRAIT_SRCSET, sizes: HERO_PORTRAIT_SIZES }
+    : { src: FRESH_HERO_IMAGE, srcSet: ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER), sizes: FRESH_HERO_SIZES };
+}
+
 export function FreshPage(): ReactElement {
   const [theme, setTheme] = useState<FreshTheme>(() => loadTheme());
   const [dossierRoom, setDossierRoom] = useState<FreshRoom | null>(null);
@@ -383,7 +393,7 @@ export function FreshPage(): ReactElement {
               <source
                 media={FRESH_HERO_PORTRAIT_MEDIA}
                 srcSet={FRESH_HERO_PORTRAIT_SRCSET}
-                sizes="calc(100vw - 32px)"
+                sizes={HERO_PORTRAIT_SIZES}
                 width={768}
                 height={864}
               />

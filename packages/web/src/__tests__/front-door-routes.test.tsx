@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router-dom";
 import { codeForAddress } from "../lib/route-ahead.js";
@@ -64,6 +64,48 @@ describe("the public pages' links", () => {
       .filter((href) => !href.startsWith("/plan") && !href.startsWith("/room/"));
     expect(addresses).toEqual(expect.arrayContaining([...main]));
     for (const href of addresses) expect(codeForAddress(routes, href), href).not.toEqual([]);
+    router.dispose();
+  });
+});
+
+// Its photograph is most of a public page's first screen, and is asked for beside the code.
+describe("the photograph a public page opens on", () => {
+  const asked: HTMLImageElement[] = [];
+  beforeEach(() => {
+    asked.length = 0;
+    vi.stubGlobal("Image", function Asked() {
+      const image = document.createElement("img");
+      asked.push(image);
+      return image;
+    });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    ["the front door", "/", "/privacy", "img.rooms__heroPoster"],
+    ["the about page", "/fresh", "/", "img.fr-hero-photo"],
+  ] as const)("of %s is the very one the page then shows, asked for once however often someone reaches for the link", async (_page, address, from, shown) => {
+    window.history.replaceState(null, "", from);
+    for (const reach of [1, 2]) {
+      for (const code of codeForAddress(routes, address)) await code.preloadAhead();
+      expect(asked, `after reaching ${String(reach)} times`).toHaveLength(1);
+    }
+    const router = createMemoryRouter(routes, { initialEntries: [address] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => { expect(document.querySelector(shown)).not.toBeNull(); }, FIRST_RENDER);
+    for (const name of ["src", "srcset", "sizes"]) expect(asked[0]?.getAttribute(name), name).toBe(document.querySelector(shown)?.getAttribute(name));
+    router.dispose();
+  });
+
+  it("is the upright one where the about page shows that", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 760px)", addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const { aboutPicture } = await import("../pages/fresh/FreshPage.js");
+    const router = createMemoryRouter(routes, { initialEntries: ["/fresh"] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => { expect(document.querySelector(".fr-hero-frame source")).not.toBeNull(); }, FIRST_RENDER);
+    const upright = document.querySelector(".fr-hero-frame source");
+    expect(upright?.getAttribute("media")).toBe("(max-width: 760px)");
+    expect(aboutPicture()).toEqual({ srcSet: upright?.getAttribute("srcset"), sizes: upright?.getAttribute("sizes") });
     router.dispose();
   });
 });

@@ -3,7 +3,7 @@
 import subprocess, sys, os, re, time
 OUT=sys.argv[1]
 P=[
- ('route-names-no-code','src/router.tsx','    ...opens(FreshPage),\n','','src/__tests__/front-door-routes.test.tsx'),
+ ('route-names-no-code','src/router.tsx','    ...opens(FreshPage, AboutPicture),\n','','src/__tests__/front-door-routes.test.tsx'),
  ('staff-pages-not-ahead','src/router.tsx','  return <><StaffPagesAhead /><PersistentStaffShell /></>;','  return <PersistentStaffShell />;','src/components/auth/__tests__/GuardedPagePreload.test.tsx'),
  ('front-door-nothing-ahead','src/router.tsx','<><RoomsHomePage /><PublicPagesAhead code={FROM_THE_FRONT_DOOR} /></>','<RoomsHomePage />','src/components/auth/__tests__/GuardedPagePreload.test.tsx'),
  ('stranger-sent-to-clerk','src/router.tsx','if (pressed || hasBeenToSignIn()) await loadAhead','await loadAhead','src/components/auth/__tests__/GuardedPagePreload.test.tsx'),
@@ -15,10 +15,17 @@ P=[
  ('someone-elses-answer','src/api/answers-ahead.ts',' && answered.askedWith === askingWith','','src/api/__tests__/answers-ahead.test.ts'),
  ('answer-older-than-a-change','src/api/client.ts','  } finally {\n    forgetAnswersAhead();\n  }\n','  } finally {\n    clearTimeout(undefined);\n  }\n','src/api/__tests__/answers-ahead.test.ts'),
  ('answer-kept-for-good','src/api/answers-ahead.ts','  lettingGo = setTimeout(forgetAnswersAhead, ANSWER_AHEAD_MS);\n','','src/api/__tests__/answers-ahead.test.ts'),
+ ('asked-after-letting-go','src/api/answers-ahead.ts','    if (ahead !== forThisPress) return;\n','','src/api/__tests__/answers-ahead.test.ts'),
  ('diary-asked-another-range','src/lib/staff-questions-ahead.ts','boardRange(correctedNowMs(), "week")','boardRange(correctedNowMs(), "2w")','src/lib/__tests__/staff-questions-ahead.test.tsx'),
  ('desk-asked-another-page','src/lib/staff-questions-ahead.ts','limit=50&order=due','limit=25&order=due','src/lib/__tests__/staff-questions-ahead.test.tsx'),
  ('press-asks-nothing','src/lib/route-ahead.ts','    forget();\n    ask(address, true);\n','    forget();\n','src/lib/__tests__/route-ahead.test.tsx'),
  ('hover-ignores-data-saver','src/lib/route-ahead.ts','if (address === null || dataSaverOn()) return;','if (address === null) return;','src/lib/__tests__/route-ahead.test.tsx'),
+ ('long-glide','src/lib/use-hash-target.ts','if (away !== 0) window.scrollBy','if (away > 1e9) window.scrollBy','src/lib/__tests__/use-hash-target.test.tsx'),
+ ('link-keeps-long-glide','src/lib/use-hash-target.ts','  page.addEventListener("click", onClick);\n','','src/lib/__tests__/use-hash-target.test.tsx'),
+ ('ready-page-waits','src/lib/lazy-with-preload.ts','lazy(() => (here === null ? loadOnce() : alreadyHere(here)))','lazy(loadOnce)','src/lib/__tests__/lazy-with-preload.test.tsx'),
+ ('board-waits-for-its-hour','src/lib/staff-questions-ahead.ts','    if (hour !== read) askMore([dayBoardCalendar(venueId, read)]);\n','','src/lib/__tests__/staff-questions-ahead.test.tsx'),
+ ('picture-after-the-page','src/router.tsx','...opens(FreshPage, AboutPicture)','...opens(FreshPage)','src/__tests__/front-door-routes.test.tsx'),
+ ('another-picture-than-shown','src/pages/RoomsHomePage.tsx','return { ...roomPosterSources(HERO_ROOM), sizes: HERO_SIZES };','return { ...roomPosterSources(HERO_ROOM), sizes: "50vw" };','src/__tests__/front-door-routes.test.tsx'),
  ('fade-every-time','src/pages/RoomsHomePage.tsx','useState(() => frontDoorShown || cameFromAPage)','useState(false)','src/pages/__tests__/RoomsHomePage.test.tsx'),
  ('page-keeps-old-scroll','src/lib/new-page.tsx','    window.scrollTo({ top: 0, left: 0, behavior: "instant" });\n','','src/lib/__tests__/new-page.test.tsx'),
  ('late-page-says-nothing','src/components/shared/PageOpening.tsx','if (!waiting || !late) return null;','if (Date.now() > 0) return null;','src/components/shared/__tests__/PageOpening.test.tsx'),

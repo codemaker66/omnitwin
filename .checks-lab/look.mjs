@@ -1,7 +1,8 @@
 // Pictures of the changed pages in good and bad weather, and every blue control on any page. node look.mjs <built site> <folder>
 //  quiet: the page as it stands; ahead: 6 s later, once other pages' code and stylesheets have come: must look the same
 //  slow: the API takes 4 s, seen at 1.5 s; fail: the API answers 503
-//  press late: the next page's files take 4 s; never: they cannot be had; dropped: the whole connection is gone before the press
+//  press late: the next page's files take 4 s; never: they cannot be had, though the site answers; dropped: the whole connection is gone
+//  before the press; dropped-after: gone once the next page's files have come, so that only its data is missing
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -40,7 +41,7 @@ const blues = (page) => page.evaluate(() => {
     const found = [fills.length > 0 ? `fill ${fills[0]}` : null, hue(s.color) ? `words ${s.color}` : null, edge ? `edge ${edge}` : null].filter(Boolean);
     return found.length === 0 ? [] : [`"${(el.textContent || el.getAttribute("aria-label") || "").trim().replace(/\s+/gu, " ").slice(0, 40)}" ${found.join(", ")}`]; });
 });
-const started = Date.now(); const enough = () => Date.now() - started > 390_000;
+const started = Date.now(); const enough = () => Date.now() - started > 1_140_000;
 for (const view of ["desktop", "phone"]) {
   for (const [id, [address, staff]] of Object.entries({ ...PAGES, ...COLOURS_ONLY })) {
     if (enough()) break;
@@ -62,16 +63,17 @@ for (const view of ["desktop", "phone"]) {
   for (const [id, from, staff, sel] of [["privacy", "/", false, '.rooms__footLegal a[href*="privacy"]'], ["login", "/", false, "a.rooms__navLogin"], ["diary", "/dashboard?view=enquiries", true, 'a.dashboard-layout-nav-link[href="/diary"]']]) {
     for (const how of ["late", "never", "dropped", "dropped-after"]) {
       if (enough()) break;
-      server.setNet(calm); const page = await open(view, staff);
+      server.setNet(calm); const page = await open(view, staff); const here = new Set(); page.on("request", (request) => { here.add(request.url()); });
       try {
         await page.goto(SITE + from); await page.locator(sel).first().waitFor(); await sleep(how === "dropped-after" ? 5000 : 250);
         if (how === "late") await page.route(/\/assets\/.*\.(js|css)$/u, async (route) => { await sleep(4000); await route.continue().catch(() => undefined); });
-        if (how === "never") await page.route(/\/assets\/.*\.(js|css)$/u, (route) => route.abort("internetdisconnected"));
+        if (how === "never") { const had = new Set(here); await page.route(/\/assets\/.*\.(js|css)$/u, (route) => (had.has(route.request().url()) ? route.continue() : route.abort("internetdisconnected"))); }
         if (how.startsWith("dropped")) await page.context().setOffline(true);
         const link = page.locator(sel).first(); await link.scrollIntoViewIfNeeded(); await link.click(); await sleep(1500); await shot(page, `press-${id}-${view}-${how}`);
         const words = async () => (await page.locator("body").innerText()).replace(/\s+/gu, " ").slice(0, 200);
         if (how === "late") { say(`press ${id} ${view} late, at 1.5 s: sign "${await page.locator(".vv-page-opening").innerText().catch(() => "none")}"`); await sleep(6500); await shot(page, `press-${id}-${view}-late-arrived`); }
         say(`press ${id} ${view} ${how}: at ${page.url().slice(SITE.length)}, scroll ${await page.evaluate(() => scrollY)}, sign ${await page.locator(".vv-page-opening").count()}, said "${await page.locator(".vv-new-page-title").textContent().catch(() => "none")}", shows "${await words()}"`);
+        if (id === "login" && how === "dropped-after") { await sleep(36_000); await shot(page, `press-${id}-${view}-${how}-38s`); say(`  38 s after ${how}: shows "${await words()}"`); }
         if (how === "dropped" || how === "never") { if (how === "never") await page.unrouteAll(); await page.context().setOffline(false); await sleep(3500); await shot(page, `press-${id}-${view}-${how}-back`); say(`  connection back after ${how}: at ${page.url().slice(SITE.length)}, shows "${await words()}"`); }
       } catch (e) { say(`press ${id} ${view} ${how}: ${String(e).slice(0, 200)}`); }
       await page.context().close();

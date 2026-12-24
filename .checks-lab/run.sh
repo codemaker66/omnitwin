@@ -25,6 +25,26 @@ if [ "$PART" = checks ]; then
 fi
 if [ "$PART" = plants ]; then cd "$WEB"; python3 "$LAB/plants.py" "$OUT"; exit 0; fi
 
+if [ "$PART" = browser-e2e ]; then
+  # The browser tests that open the changed pages, as CI runs them but without its second and third tries.
+  cd "$WEB"
+  E2E_PORT=4321 timeout 1320 pnpm exec playwright test $(grep . "$LAB/e2e.txt") --workers 2 --retries 0 --reporter line --max-failures 40 > "$OUT/e2e.log" 2>&1; code=$?
+  echo "LAB e2e $code"; sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$OUT/e2e.log" | grep -E '^ *([0-9]+ (passed|failed|flaky|skipped|did not run)|\[[a-z]+\] ›)|^ +[0-9]+\) ' | sort -u | tail -60 | sed 's/^/LAB   /'
+  exit $code
+fi
+if [ "$PART" = browser-frames ]; then
+  # The front door's frame budget (public-acquisition-visual-performance.spec.ts), over and over, before and after turn about.
+  git worktree add -q "$ROOT/../before" "$BASE"
+  (cd "$ROOT/../before" && pnpm install --frozen-lockfile --prefer-offline > "$OUT/before-install.log" 2>&1 && pnpm --filter @omnitwin/types build >> "$OUT/before-install.log" 2>&1)
+  for round in 1 2 3; do for b in before after; do
+    [ "$(minutes)" -lt 20 ] || break 2
+    dir=$ROOT; [ $b = before ] && dir=$ROOT/../before
+    (cd "$dir/packages/web" && E2E_PORT=$([ $b = before ] && echo 4322 || echo 4321) timeout 400 pnpm exec playwright test public-acquisition-visual-performance -g "landing page" --repeat-each 10 --workers 1 --retries 0 --reporter line) > "$OUT/frames-$round-$b.log" 2>&1
+    echo "LAB frames round $round $b: $(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "$OUT/frames-$round-$b.log" | grep -E '^ *[0-9]+ (passed|failed)' | tr -s ' \n' ' ')"
+  done; done
+  exit 0
+fi
+
 # --- the built site, before and after -------------------------------------------------------------------------------
 KEY=$(node "$LAB/key.mjs" 2> "$OUT/key.log") || KEY=pk_live_localbuildcheck
 echo "LAB key found: $([ "$KEY" = pk_live_localbuildcheck ] && echo no || echo yes)"
@@ -56,23 +76,31 @@ case $PART in
   browser-public-desktop)
     time_moves desktop public 5 12; time_moves desktop-slow public 5 21 ;;
   browser-public-phone)
-    time_moves phone public 5 13; time_moves phone-slow public 5 21 ;;
+    time_moves phone public 5 21 ;;
+  browser-public-phone-slow)
+    time_moves phone-slow public 5 21 ;;
   browser-staff-desktop)
     for ms in 0 300; do
       node scripts/page-moves/measure.mjs --dist "$ROOT/lab-dist/after" --moves "desk>clients" --runs 3 --plant $ms --out "$OUT/plant" > "$OUT/plant-$ms.log" 2>&1
     done
     grep -h "desk>clients" "$OUT"/plant-*.log | sed 's/^/LAB plant 0 then 300 ms: /'
-    time_moves desktop staff 5 13; time_moves desktop-slow staff 5 21 ;;
+    time_moves desktop staff 5 21 ;;
+  browser-staff-desktop-slow)
+    time_moves desktop-slow staff 5 21 ;;
   browser-staff-phone)
     time_moves phone staff 5 21 ;;
   browser-staff-phone-slow)
     time_moves phone-slow staff 5 21 ;;
-  browser-form-look)
-    TAG=-form
-    time_moves desktop "home>signinform" 5 21 --as https://venviewer.com; time_moves phone "home>signinform" 5 21 --as https://venviewer.com
-    TAG=-form-returning
-    time_moves desktop "home>signinform" 5 21 --as https://venviewer.com --returning; time_moves phone "home>signinform" 5 21 --as https://venviewer.com --returning
-    timeout 420 node "$LAB/look.mjs" "$ROOT/lab-dist/after" "$OUT/looks" > "$OUT/look.log" 2>&1; echo "LAB look $?"; sed 's/^/LAB look: /' "$OUT/look.log" | tail -90 ;;
+  browser-form)
+    AS=(--as https://venviewer.com)
+    TAG=-form; for p in desktop phone desktop-slow phone-slow; do time_moves $p "home>signinform" 5 21 "${AS[@]}"; done
+    TAG=-form-returning; for p in desktop phone desktop-slow phone-slow; do time_moves $p "home>signinform" 5 21 "${AS[@]}" --returning; done ;;
+  browser-at-once)
+    # Someone who presses at once, before anything can have come ahead; then the pages of the hall in 3D, to their first words.
+    TAG=-at-once; time_moves desktop public 5 21 --settle 0; time_moves phone "home>login,home>about,about>rooms" 5 21 --settle 0
+    TAG=-3d; time_moves desktop 3d 3 21; time_moves phone 3d 3 21 ;;
+  browser-look)
+    timeout 1260 node "$LAB/look.mjs" "$ROOT/lab-dist/after" "$OUT/looks" > "$OUT/look.log" 2>&1; echo "LAB look $?"; sed 's/^/LAB look: /' "$OUT/look.log" | tail -140 ;;
 esac
 node "$LAB/table.mjs" "$OUT/moves" | sed 's/^/LAB /'
 rm -rf "$ROOT/lab-dist"

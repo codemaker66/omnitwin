@@ -10,6 +10,7 @@ import { isRoomWalkable } from "../data/room-walk-exposure.js";
 import { footprint, stateLine } from "../lib/room-card-copy.js";
 import { gaussianSplatsAvailable } from "../lib/splat-access.js";
 import { useHashTarget } from "../lib/use-hash-target.js";
+import type { OpeningPicture } from "../lib/picture-ahead.js";
 import { usePlannerIdlePrefetch, usePlannerIntent } from "../lib/planner-intent.js";
 import {
   TRADES_HALL_ROOM_CAPACITIES,
@@ -215,6 +216,13 @@ function CapacityTable(): ReactElement {
   );
 }
 
+const HERO_SIZES = "100vw";
+
+/** The photograph this page opens on, for a link that leads here (lib/picture-ahead.ts). */
+export function frontDoorPicture(): OpeningPicture {
+  return { ...roomPosterSources(HERO_ROOM), sizes: HERO_SIZES };
+}
+
 /** Whether this visit has had the front door on the screen already. */
 let frontDoorShown = false;
 
@@ -308,7 +316,7 @@ export function RoomsHomePage(): ReactElement {
               onError={settleHero}
               src={heroStill.src}
               srcSet={heroStill.srcSet}
-              sizes="100vw"
+              sizes={HERO_SIZES}
               alt={HOME_HERO_ALT}
               width={1280}
               height={720}

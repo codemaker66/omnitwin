@@ -18,6 +18,12 @@ import { isStylesheetLoadError, loadAhead } from "../route-error-boundary.js";
 // someone has reached for its link, or the page they are on has finished
 // (lib/route-ahead.ts). Its failure costs nothing there and then, least of all
 // a reload of the page they are still using.
+//
+// Code that is already here is drawn at once. React.lazy asks a promise, and a
+// promise answers a moment later even when it has long been settled, so a page
+// that was ready still opened on its waiting line. React then holds back what
+// comes next for up to half a second after such a line, so that they do not
+// flicker past, and a staff page stands behind three of these in a row.
 // ---------------------------------------------------------------------------
 
 export interface Preloadable {
@@ -38,15 +44,26 @@ type LazyComponentType = Parameters<typeof lazy>[0] extends () => Promise<{ defa
 
 export type PreloadableLazyComponent<T extends LazyComponentType> = LazyExoticComponent<T> & AheadLoadable;
 
+/** A promise for something already here, which says so while it is being asked.
+ *  React.lazy looks for the answer straight after asking and then never waits. */
+function alreadyHere<M>(module: M): Promise<M> {
+  const settled = Promise.resolve(module);
+  const then: Promise<M>["then"] = (whenHere, whenNot) => (whenHere === undefined || whenHere === null
+    ? settled.then(whenHere, whenNot)
+    : new Promise((resolve) => { resolve(whenHere(module)); }));
+  return Object.assign(Promise.resolve(module), { then });
+}
+
 export function lazyWithPreload<T extends LazyComponentType>(
   load: () => Promise<{ default: T }>,
 ): PreloadableLazyComponent<T> {
   let pending: Promise<{ default: T }> | null = null;
+  let here: { default: T } | null = null;
   function request(ahead: boolean): Promise<{ default: T }> {
     if (pending !== null) return pending;
     const attempt = load();
     pending = attempt;
-    attempt.catch((error: unknown) => {
+    attempt.then((module) => { here = module; }, (error: unknown) => {
       // A stylesheet that would not load ahead is the one failure kept. Vite
       // asks for a stylesheet once, so a second import would open the page
       // without its styling; kept, the failure reaches the route's boundary if
@@ -57,7 +74,7 @@ export function lazyWithPreload<T extends LazyComponentType>(
     return attempt;
   }
   const loadOnce = (): Promise<{ default: T }> => request(false);
-  return Object.assign(lazy(loadOnce), {
+  return Object.assign(lazy(() => (here === null ? loadOnce() : alreadyHere(here))), {
     preload: (): void => {
       try {
         loadOnce().catch(() => undefined);

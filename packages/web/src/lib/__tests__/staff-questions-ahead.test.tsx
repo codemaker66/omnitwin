@@ -14,7 +14,7 @@ import { askStaffPageAhead } from "../staff-questions-ahead.js";
 // The questions asked as a staff link goes down have to be word for word what
 // the page asks as it opens, or they cost a request and save nothing. So each
 // page is opened here, for real, over a stand-in for the network, and every
-// question asked ahead must be one it asks, and then be asked only once.
+// question asked ahead must be one it asks, and must not be asked again.
 // ---------------------------------------------------------------------------
 
 vi.mock("../../pages/diary/hooks/useDiaryLive.js", () => ({
@@ -63,28 +63,58 @@ const PAGES: readonly (readonly [address: string, page: () => ReactElement, ques
 ];
 
 describe("a staff page's first questions, asked as its link goes down", () => {
-  it.each(PAGES)("are the ones %s asks, and are asked once", async (address, page, questions) => {
+  it.each(PAGES)("are the ones %s asks, and are not asked again", async (address, page, questions) => {
     const press = async (): Promise<readonly string[]> => {
       fetchMock.mockClear();
       askStaffPageAhead(new URL(address, window.location.href));
       await vi.waitFor(() => { expect(asked()).toHaveLength(questions); });
       return asked();
     };
-    const open = (): void => { render(<MemoryRouter initialEntries={[address]}>{page()}</MemoryRouter>); };
+    const open = async (): Promise<void> => {
+      render(<MemoryRouter initialEntries={[address]}>{page()}</MemoryRouter>);
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+    };
+    const timesAsked = (question: string): number => asked().filter((one) => one === question).length;
 
     // Opened with nothing asked ahead, the page asks every one of them itself.
     const ahead = await press();
     forgetAnswersAhead();
     fetchMock.mockClear();
-    open();
+    await open();
     await vi.waitFor(() => { expect(asked()).toEqual(expect.arrayContaining([...ahead])); }, { timeout: 5_000 });
+    // The page's own header reads the venue as well, so one question can be asked twice.
+    const byItself = ahead.map(timesAsked);
     cleanup();
 
-    // Opened by a press, it asks none of them again.
+    // Opened by a press, no question is asked more often than that, the press's own included.
     expect(await press()).toEqual(expect.arrayContaining([...ahead]));
-    open();
-    await new Promise((resolve) => { setTimeout(resolve, 200); });
-    for (const question of ahead) expect(asked().filter((one) => one === question), question).toHaveLength(1);
+    await open();
+    expect(ahead.map(timesAsked)).toEqual(byItself);
+  });
+
+  it("asks for the Day Board's hours beside the settings that place them, and again when a venue keeps another hour", async () => {
+    // A venue of its own: the hour, once read, is remembered for the next press.
+    const venue = "20000000-0000-4000-8000-000000000006";
+    useAuthStore.getState().setUser({
+      id: "10000000-0000-4000-8000-000000000001", name: "Actor", email: "actor@example.test", venueId: venue, role: "admin", platformRole: "none",
+    });
+    const hour = (OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour + 2) % 24;
+    fetchMock.mockImplementation((input) => Promise.resolve(new Response(JSON.stringify({
+      data: (input instanceof Request ? input.url : String(input)).endsWith("/operating-settings") ? { ...OPERATING_SETTINGS_DEFAULTS, dayBoundaryHour: hour } : null,
+    }))));
+    const days = (): string[] => asked().filter((question) => question.startsWith("/calendar"));
+    const press = (): void => { askStaffPageAhead(new URL("/hallkeeper/today", window.location.href)); };
+
+    press();
+    await vi.waitFor(() => { expect(days()).toHaveLength(2); });
+    const [guessed, right] = days();
+    expect(guessed).not.toBe(right);
+    // The next press knows, and asks for that one alone.
+    fetchMock.mockClear();
+    press();
+    await vi.waitFor(() => { expect(asked()).toHaveLength(3); });
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(days()).toEqual([right]);
   });
 
   it("asks nothing for an address that names a day, a filter or a record, for any other page, or for someone with no venue", async () => {

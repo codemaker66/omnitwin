@@ -88,6 +88,26 @@ describe("an answer asked for at the press", () => {
     expect(await api.get(PATH, Words)).toBe("answer 5");
   });
 
+  it("asks for more of its page, but nothing once its answers have been let go", async () => {
+    vi.useFakeTimers();
+    const askMore = askPageAhead([PATH]);
+    askMore(["/clients/recent"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await api.get("/clients/recent", Words)).toBe("answer 2");
+    // An answer that says what to ask next may come after the five seconds. What was asked then would lie
+    // here until someone asked the same thing, however much later.
+    await vi.advanceTimersByTimeAsync(ANSWER_AHEAD_MS);
+    askMore([PATH]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asks()).toBe(2);
+    expect(await api.get(PATH, Words)).toBe("answer 3");
+    // Nor for a page that another press has replaced.
+    askPageAhead(["/clients/upcoming"]);
+    askMore([PATH]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asks()).toBe(4);
+  });
+
   it.each([
     ["the line was down", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["the API refused or failed", () => Promise.resolve(answers("no", 503))],

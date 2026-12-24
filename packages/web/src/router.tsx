@@ -14,8 +14,10 @@ import { PageOpening } from "./components/shared/PageOpening.js";
 import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/editor/PlannerArrivalShell.js";
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type AheadLoadable, type Preloadable } from "./lib/lazy-with-preload.js";
+import { pictureAhead } from "./lib/picture-ahead.js";
 import { installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
 import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
+import { installShortGlides } from "./lib/use-hash-target.js";
 import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
@@ -149,6 +151,7 @@ const RoomsHomePage = lazyWithPreload(() =>
   // Fraunces, Newsreader and Geist (site.css): never the cockpit faces.
   import("./pages/RoomsHomePage.js").then((m) => ({ default: m.RoomsHomePage })),
 );
+const FrontDoorPicture = pictureAhead(() => import("./pages/RoomsHomePage.js").then((m) => m.frontDoorPicture()));
 const RoomWalkPage = lazy(() =>
   cockpitImport(() => import("./pages/RoomWalkPage.js").then((m) => ({ default: m.RoomWalkPage }))),
 );
@@ -198,6 +201,7 @@ const FreshPage = lazyWithPreload(() =>
   // The about-and-enquiry page: never triggers the cockpit font load.
   import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage })),
 );
+const AboutPicture = pictureAhead(() => import("./pages/fresh/FreshPage.js").then((m) => m.aboutPicture()));
 // Living Hall preview/preflight routes return WITH their pages when that
 // feature commits (in flight; see docs/sessions/2026-07-17.md, T-526).
 const TwinPage = lazyWithPreload(() =>
@@ -541,6 +545,7 @@ if (typeof window !== "undefined") installStaleChunkReload(window);
  *  page in the table below asks for that page's code (lib/route-ahead.ts). */
 function AppFrame(): ReactElement {
   useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
+  useEffect(() => installShortGlides(), []);
   return <><NewPageTop /><PlannerArrivalShell /><NewPageTitle /><PageOpening router={router} /></>;
 }
 
@@ -582,7 +587,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // /fresh survives as the about-and-enquiry page the front door links to;
     // it renders the same composer as `/` (pages/fresh/FreshEnquiry.tsx).
     path: "/fresh",
-    ...opens(FreshPage),
+    ...opens(FreshPage, AboutPicture),
     element: withSuspense(<><FreshPage /><PublicPagesAhead code={FROM_THE_ABOUT_PAGE} /></>),
   },
   {
@@ -955,7 +960,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // composer. /fresh is its about-and-enquiry sibling; the older designs
     // redirect here.
     path: "/",
-    ...opens(RoomsHomePage),
+    ...opens(RoomsHomePage, FrontDoorPicture),
     element: withSuspense(<><RoomsHomePage /><PublicPagesAhead code={FROM_THE_FRONT_DOOR} /></>),
   },
   {

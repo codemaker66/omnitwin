@@ -193,12 +193,14 @@ async function run(name, move, got, { keep, picture }) {
   // The mark that the sign-in service leaves in a browser that has signed out (lib/clerk-session-hint.ts).
   if (flag("returning")) await context.addCookies([{ name: "__client_uat", value: "0", url: base }]);
   const devtools = await context.newCDPSession(page);
+  // The delay is the local server's. Where a real host answers too, the browser adds what a phone's line or a
+  // slow one has over its own, to every request alike, and the local server keeps the rest.
+  const added = named !== null && profile.rtt >= 60 ? profile.rtt - 20 : 0;
   try {
-    server?.setNet({ rtt: profile.rtt, apiMs: API_MS, plantMs, refuse: refuse === null ? null : new RegExp(refuse, "u") });
+    server?.setNet({ rtt: profile.rtt - added, apiMs: API_MS, plantMs, refuse: refuse === null ? null : new RegExp(refuse, "u") });
     await devtools.send("Network.enable");
     await devtools.send("Network.emulateNetworkConditions", {
-      // The delay is the server's; a real site has its own, and a phone's line adds to it.
-      offline: false, latency: live !== null && profile.rtt >= 60 ? profile.rtt - 20 : 0, downloadThroughput: profile.mbps * 125_000, uploadThroughput: profile.mbps * 62_500,
+      offline: false, latency: added, downloadThroughput: profile.mbps * 125_000, uploadThroughput: profile.mbps * 62_500,
     });
     await devtools.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
     await page.goto(base + move.start, { waitUntil: "commit", timeout: 20_000 });

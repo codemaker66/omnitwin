@@ -47,6 +47,26 @@ describe("lazyWithPreload", () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it("draws a page whose code is already here at once, through every layer, with no waiting line in between", async () => {
+    // React waits up to half a second before it replaces one waiting line with another, so a page behind three
+    // layers of ready code (sign-in, the staff frame, the page) used to open that much late.
+    const [Provider, Frame, Inner] = [
+      lazyWithPreload(() => Promise.resolve({ default: ({ children }: { readonly children: ReactNode }) => <div>{children}</div> })),
+      lazyWithPreload(() => Promise.resolve({ default: ({ children }: { readonly children: ReactNode }) => <main>{children}</main> })),
+      lazyWithPreload(() => Promise.resolve({ default: Page })),
+    ];
+    for (const layer of [Provider, Frame, Inner]) await layer.preloadAhead();
+    const waited = vi.fn();
+    function Waiting(): ReactElement { waited(); return <p>Opening…</p>; }
+    render(
+      <Suspense fallback={<Waiting />}>
+        <Provider><Suspense fallback={<Waiting />}><Frame><Suspense fallback={<Waiting />}><Inner /></Suspense></Frame></Suspense></Provider>
+      </Suspense>,
+    );
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(waited).not.toHaveBeenCalled();
+  });
+
   it("does not render the component when only preloaded", async () => {
     const rendered = vi.fn();
     const LazyPage = lazyWithPreload(() => Promise.resolve({ default: () => { rendered(); return <h1>Loaded page</h1>; } }));

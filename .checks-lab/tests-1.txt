@@ -13,3 +13,4 @@ src/components/dashboard/__tests__/DashboardLayout.test.tsx
 src/lib/__tests__/clerk-session-hint.test.ts
 src/api/__tests__/answers-ahead.test.ts
 src/lib/__tests__/staff-questions-ahead.test.tsx
+src/lib/__tests__/use-hash-target.test.tsx

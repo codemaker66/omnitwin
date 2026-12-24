@@ -1,6 +1,6 @@
 import type { ZodType } from "zod";
 import { API_URL } from "../config/env.js";
-import { addAhead, askAhead, forgetAnswersAhead, takeAhead, type Answered } from "./answers-ahead.js";
+import { askAhead, forgetAnswersAhead, takeAhead, type Answered, type AskMore } from "./answers-ahead.js";
 import { getTokenGetter } from "./auth-bridge.js";
 
 // ---------------------------------------------------------------------------
@@ -235,13 +235,10 @@ async function sendAhead(path: string): Promise<Answered> {
   return { askedWith, response: await fetch(`${API_URL}${path}`, { method: "GET", headers: authorization(askedWith) }) };
 }
 /** Asks for the page being opened what it will ask with `api.get`, as its link
- *  goes down; whatever was asked for another page is let go. */
-export function askPageAhead(paths: readonly string[]): void {
-  askAhead(paths, sendAhead);
-}
-/** Asks for more of the same page. */
-export function askPageAheadToo(paths: readonly string[]): void {
-  addAhead(paths, sendAhead);
+ *  goes down; whatever was asked for another page is let go. Hands back the way
+ *  to ask for more of the same page. */
+export function askPageAhead(paths: readonly string[]): AskMore {
+  return askAhead(paths, sendAhead);
 }
 
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {

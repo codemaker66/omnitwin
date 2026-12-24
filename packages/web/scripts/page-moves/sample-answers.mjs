@@ -9,6 +9,8 @@
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const midnight = new Date().setUTCHours(0, 0, 0, 0);
+/** Today's dinner has been going for an hour whenever this runs: a board folds a finished function away. */
+const dinnerAt = midnight + Math.max(0, new Date().getUTCHours() - 1) * HOUR;
 const iso = (ms) => new Date(ms).toISOString();
 const date = (ms) => iso(ms).slice(0, 10);
 const id = (block, n) => `${String(block)}0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -54,6 +56,14 @@ const ENQUIRIES = many(20, (n) => ({
   source: "walkthrough", roomChosen: true, createdAt: iso(Date.now() - n * 9 * HOUR), updatedAt: iso(Date.now() - n * 9 * HOUR),
 }));
 
+/** One page of them, in the state asked for: a question that only counts asks for one row. */
+function enquiries({ searchParams }) {
+  const states = (searchParams.get("status") ?? searchParams.get("states") ?? "").split(",").filter((state) => state !== "");
+  const [limit, offset] = [Number(searchParams.get("limit") ?? 20), Number(searchParams.get("offset") ?? 0)];
+  const rows = ENQUIRIES.filter((enquiry) => states.length === 0 || states.includes(enquiry.state));
+  return { data: rows.slice(offset, offset + limit), meta: { total: rows.length, limit, offset, order: "created_desc" } };
+}
+
 const CLIENTS = ENQUIRIES.slice(0, 10).map((enquiry) => ({
   id: enquiry.id, state: "submitted", name: enquiry.name, email: enquiry.email, guestEmail: enquiry.email, guestPhone: null,
   guestName: enquiry.name, userId: null, eventType: enquiry.eventType, preferredDate: enquiry.preferredDate, createdAt: enquiry.createdAt, leadId: null,
@@ -82,7 +92,7 @@ function calendar(url) {
   for (let day = Math.floor(from / DAY); day * DAY < to; day += 1) {
     const today = day * DAY === midnight;
     for (const [room, { id: spaceId }] of ROOMS.entries()) {
-      const startsAt = day * DAY + (12 + room) * HOUR;
+      const startsAt = (today ? dinnerAt : day * DAY + 12 * HOUR) + room * HOUR;
       const endsAt = startsAt + 5 * HOUR;
       if ((!today && (day + room) % 2 === 1) || startsAt >= to || endsAt <= from) continue;
       const theDinner = today && room === 0;
@@ -109,7 +119,7 @@ function calendar(url) {
 const DINNER = {
   event: {
     id: EVENT, venueId: VENUE_ID, createdBy: null, name: "Chamber dinner", eventType: "dinner", status: "ready_for_ops",
-    startsAt: iso(midnight + 12 * HOUR), endsAt: iso(midnight + 17 * HOUR), guestCount: 120, clientName: null, notes: null,
+    startsAt: iso(dinnerAt), endsAt: iso(dinnerAt + 5 * HOUR), guestCount: 120, clientName: null, notes: null,
     createdAt: iso(midnight - 9 * DAY), updatedAt: iso(midnight - 9 * DAY),
   },
   phases: [], scenarios: [], layoutVariants: [], phaseLayoutSnapshots: [],
@@ -165,7 +175,7 @@ const ANSWERS = {
   "/notifications": empty,
   "/bookings": empty,
   "/ai/status": () => ({ data: { enabled: false } }),
-  "/enquiries": () => ({ data: ENQUIRIES, meta: { total: ENQUIRIES.length, limit: 20, offset: 0, order: "created_desc" } }),
+  "/enquiries": enquiries,
   "/proposals/desk": () => ({
     data: PROPOSALS, meta: { total: PROPOSALS.length, limit: 50, offset: 0 }, statusCounts: { changes_requested: 6, draft: 6, sent: 6, accepted: 6 },
   }),
@@ -179,7 +189,7 @@ const ANSWERS = {
   [`/events/${EVENT}/phase-graph`]: () => ({ data: DINNER }),
   "/configurations/summaries": () => ({ data: [{ id: LAYOUT, name: "Banquet 120", spaceId: ROOMS[0].id, venueId: VENUE_ID }] }),
   [`/hallkeeper/${LAYOUT}/summary`]: () => ({ data: {
-    configId: LAYOUT, readyBy: iso(midnight + 12 * HOUR), eventStart: iso(midnight + 12 * HOUR), total: 43, checked: 12,
+    configId: LAYOUT, readyBy: iso(dinnerAt), eventStart: iso(dinnerAt), total: 43, checked: 12,
   } }),
   [`/hallkeeper/${LAYOUT}/v2`]: () => ({ data: SHEET }),
   [`/hallkeeper/${LAYOUT}/progress`]: () => ({ data: { configId: LAYOUT, checked: {} } }),

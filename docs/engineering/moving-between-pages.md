@@ -17,6 +17,9 @@ Every page is a chunk of its own, so without help its download starts with the p
   the press itself, asks for the code of the page it leads to. One listener on the
   document does this for every link. The route says which code that is
   (`opens(...)` in `router.tsx`), so a new page needs that one word on its route.
+- **The first screen is a photograph** on the front door and the about page, so their
+  routes name that too ([`lib/picture-ahead.ts`](../../packages/web/src/lib/picture-ahead.ts)).
+  It is asked for only as someone reaches for the link, never by a quiet page.
 - **A control that is not a link** names the address in `data-opens`, as the staff
   header's buttons do.
 - **The page has finished.** The front door, the about page, the staff pages and an
@@ -25,20 +28,38 @@ Every page is a chunk of its own, so without help its download starts with the p
   quiet moment, takes one page at a time, and does nothing with Data Saver on, on a
   slow line or in a hidden tab.
 
+A staff page also needs its data, and used to ask for it only once it was on the
+screen: on a phone, a quarter of a second after the press. Now, as a link of the staff
+header goes down, the first questions of the page it opens are asked with its code
+([`lib/staff-questions-ahead.ts`](../../packages/web/src/lib/staff-questions-ahead.ts)),
+and the page is handed the answers as it asks for the same things.
+
 Links to the planner are the exception: they are whole-page loads with
 [a way of their own](../../packages/web/src/lib/planner-intent.ts), and the planner's
 routes name no code.
 
+Code that is here is drawn at once ([`lib/lazy-with-preload.ts`](../../packages/web/src/lib/lazy-with-preload.ts)).
+A plain `React.lazy` page shows its waiting line first even then, and React holds back
+whatever replaces such a line for up to half a second, so give a page that people move to
+`lazyWithPreload`.
+
 Rules that keep this safe:
 
-- **Only code, never data.** The page's guard still decides whether it opens and what it
-  reads, and nothing is asked of the API for a page nobody has opened.
+- **Data only at the press, and never kept.** Nothing is asked of the API for a page
+  someone is only reaching for. An answer asked for at the press
+  ([`api/answers-ahead.ts`](../../packages/web/src/api/answers-ahead.ts)) is handed over
+  once, only to the sign-in it was given to, and let go after five seconds, at the next
+  press and at any change sent through the API client. A question that failed is asked
+  again by the page, which then says what went wrong. The page's guard still decides
+  whether it opens. Change what a desk asks first and `staff-questions-ahead.test.tsx`
+  fails until the two agree again.
 - **Nobody is sent to another company before they press.** The sign-in form's scripts
   come from Clerk, and asking for them tells Clerk the address of the visitor's device.
   The privacy page says that Clerk has to do with people who sign in, so they are asked
   for as "Log in" goes down, never while someone passes it. A browser that has been to
-  sign-in before (Clerk's own `__client_uat` cookie says so) gets them ahead like any
-  other code (`SignInForm` in `router.tsx`, `components/auth/clerk-scripts.ts`).
+  sign-in before (Clerk's own `__client_uat` cookie says so) has Clerk itself ready
+  behind the front door and the about page (`PublicPagesAhead` and `SignInForm` in
+  `router.tsx`, `components/auth/clerk-scripts.ts`).
 - **A failure ahead of the press costs nothing.** It never reloads the page in use
   (`loadAhead` in `route-error-boundary.tsx`); if the page is then opened, it is asked
   for again, and what fails then is shown.
@@ -47,6 +68,10 @@ Rules that keep this safe:
   (`lib/new-page.tsx`): the new page opens at its top and its title is said.
 - **A page that is late says so.** React keeps the old page up until the new one's code
   has come. After 500 ms of that, `PageOpening` says that the page is on its way.
+- **No long glide.** A link to a place far down its own page ("Ask about a date") comes
+  up to it at once and glides only the last half window (`lib/use-hash-target.ts`); the
+  browser's own glide took three quarters of a second. Back still returns to where the
+  person was.
 - **No fade on arrival.** A fade holds a finished page back for as long as it lasts, on
   every visit. The front door fades in once, as a visit begins.
 
