@@ -847,10 +847,35 @@ describe("receipts", () => {
       expect(screen.getByRole("status").textContent).toBe("New message from Fiona");
     });
 
-    it("keeps what it last read when a later read fails, says that it may be behind until it is read, and asks nothing while the page is out of sight", async () => {
+    it("asks again beside a read that is never answered, and never takes back who has seen a message when the older answer comes last", async () => {
+      renderSlot();
+      await settle();
+      let answerLate: (value: ReturnType<typeof page>) => void = () => undefined;
+      mocks.messages.mockReturnValueOnce(new Promise<ReturnType<typeof page>>((done) => { answerLate = done; }));
+      mocks.messages.mockResolvedValue(page(floor, [own({ readAt: "2026-10-10T13:02:00.000Z" })]));
+      await pass();
+      const asked = mocks.messages.mock.calls.length;
+      await pass();
+      await pass();
+      await pass();
+      expect(mocks.messages).toHaveBeenCalledTimes(asked);
+      await pass();
+      expect(mocks.messages).toHaveBeenCalledTimes(asked + 1);
+      expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
+
+      answerLate(page(floor, [own({})]));
+      await settle();
+      expect(screen.getByText("Seen by Fiona 14:02")).toBeTruthy();
+    });
+
+    it("keeps what it last read when later reads fail, says that it may be behind once two in a row have, and asks nothing while the page is out of sight", async () => {
       renderSlot();
       await settle();
       mocks.messages.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      await pass();
+      // One read lost on a hall's Wi-Fi: nothing comes and goes above the box somebody may be typing in.
+      expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
       await pass();
       expect(screen.getByText("Delivered to Fiona")).toBeTruthy();
       expect(screen.getByRole("alert").textContent).toBe("This conversation could not be read just now, so what is here may be out of date.");

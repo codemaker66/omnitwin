@@ -82,6 +82,21 @@ describe("remembered allergy notes", () => {
     expect(screen.queryByText("Two guests: sesame, severe.")).toBeNull();
   });
 
+  it("says the day a note was removed by the venue's own clock", async () => {
+    // Half past midnight in Glasgow on 18 July; Harbour House, in New York, is still on the 17th.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-17T23:30:00.000Z") });
+    try {
+      listMock.mockResolvedValue([note({ venueName: "Harbour House", venueTimeZone: "America/New_York" })]);
+      removeMock.mockResolvedValue(undefined);
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
+      expect((await screen.findByRole("status")).textContent)
+        .toBe("Removed from your account on 17 July 2026. Your next layout at Harbour House will not be filled in.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the note, does not say that it was not removed, and offers a way forward when no answer comes", async () => {
     listMock.mockResolvedValue([note()]);
     removeMock.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));

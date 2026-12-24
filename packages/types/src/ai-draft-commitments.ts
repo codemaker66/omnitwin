@@ -266,7 +266,7 @@ const PATTERNS: Readonly<Record<AIDraftCommitmentKind, readonly RegExp[]>> = {
     /\b(?:hire|room\s+hire|venue\s+hire|corkage|parking|cake\s+cutting|delivery|set-up|setup)\s+(?:is|are|would\s+be|will\s+be|comes)\s+(?:also\s+)?(?:free|included|waived|complimentary)\b/giu,
     /\b(?:deposit|discount|surcharge|service\s+charge|reduction)\s+of\s+\d{1,3}(?:\.\d)?\s?%/giu,
     // The share said after it: "the deposit is 25%", "a deposit on booking would be 25 per cent".
-    new RegExp(String.raw`\b(?:deposit|discount|surcharge|service\s+charge|reduction)s?(?:\s+[a-z]+){0,3}?\s+(?:is|are|would\s+be|will\s+be|stands\s+at|comes?\s+to)\s+${APPROX}\d{1,3}(?:\.\d{1,2})?\s?(?:%|per\s?cent\b)`, "giu"),
+    new RegExp(String.raw`\b(?:deposit|discount|surcharge|service\s+charge|reduction)s?(?:\s+[a-z]+){0,5}?\s+(?:is|are|would(?:\s+normally|\s+usually)?\s+be|will\s+be|stands\s+at|comes?\s+to)\s+(?:usually\s+|normally\s+|typically\s+|currently\s+)?${APPROX}(?:\d{1,3}(?:\.\d{1,2})?\s?(?:%|per\s?cent\b)|(?:${WORD_NUM}|${UNIT_WORD})\s+per\s?cent\b)`, "giu"),
     // Said as a summary's label: "Price: 4,500 for the evening", "Deposit: 25%".
     new RegExp(String.raw`\b(?:price|cost|deposit|fee|hire|room\s+hire|venue\s+hire|total|quote|rate|minimum\s+spend|per\s+head)\s*[:\u2013\u2014-]\s*(?:about\s+|around\s+|approx\.?\s+|roughly\s+)?(?:[£$\u20ac]\s{0,3})?${NUM}${WHOLE}(?!\s*(?:guests|people|persons|covers|delegates|attendees|seated|standing|tables|chairs|staff))`, "giu"),
     // Said as a label with no colon, where a line, a list's item or a clause starts, never "previews total 98,252
@@ -348,8 +348,9 @@ const PATTERNS: Readonly<Record<AIDraftCommitmentKind, readonly RegExp[]>> = {
     /\byou(?:'d|\u2019d|\s+would|'ll|\u2019ll|\s+will)\s+have\s+(?:it|the\s+(?:[a-z]+\s+)?(?:hall|room|saloon|building|guildhall|venue|place))\s+to\s+yoursel(?:f|ves)\b/giu,
     new RegExp(String.raw`\bwe\s+can\s+do\s+${DATED}`, "giu"),
     // A date kept for the client, by its own name: "we have reserved 17 June for you", "I've held Saturday 14 June",
-    // never a time to visit or to talk ("we have booked Tuesday for your visit").
-    new RegExp(String.raw`\b(?:we|i)(?:'ve|\u2019ve|'ll|\u2019ll|\s+have|\s+will|\s+can|\s+could)?\s+(?:(?:now|already|provisionally|also|happily)\s+){0,2}(?:hold|held|reserve|reserved|secure|secured|block|blocked|book|booked|pencil|pencilled|penciled)\s+(?:(?:in|off|out)\s+)?${DATED}(?![a-z0-9]|(?:\s+(?:at|from)\s+\d{1,2}(?:[.:]\d{2})?\s?(?:am|pm)?)?\s+(?:for|at|to)\s+(?:(?:a|an|the|our|your)\s+)?(?:[a-z]+\s+){0,2}?(?:visit|viewing|call|tour|meeting|tasting|walk|chat|see|show|talk|meet|speak)\b)`, "giu"),
+    // "we're holding 17 June", never a time to visit or to talk ("shall I pencil in Tuesday 17 June for a visit?"). The
+    // date is taken whole (looked ahead for, then matched as it was found), so that its first word is never tried alone.
+    new RegExp(String.raw`\b(?:we|i)(?:'ve|\u2019ve|'ll|\u2019ll|'re|\u2019re|'m|\u2019m|\s+have|\s+will|\s+can|\s+could|\s+are|\s+am)?\s+(?:(?:now|already|provisionally|also|happily)\s+){0,2}(?:hold|holding|held|reserve|reserved|secure|secured|block|blocked|book|booked|pencil|pencilled|penciled)\s+(?:(?:in|off|out)\s+)?(?=(${DATED}))\1(?![a-z0-9]|['\u2019]s\b|(?:\s+(?:morning|lunchtime|afternoon|evening|(?:at|from)\s+(?:noon|midday|\d{1,2}(?:[.:]\d{2})?\s?(?:am|pm)?))){0,2}\s+(?:for|at|to)\s+(?:(?:a|an|the|our|your)\s+)?(?:[a-z]+\s+){0,2}?(?:visit|viewing|call|tour|meeting|tasting|walk|chat|catch[\s-]?up|coffee|look|see|show|talk|meet|speak)\b)`, "giu"),
     new RegExp(String.raw`\b(?:we|i)(?:(?:'re|\u2019re|\s+are|'m|\u2019m|\s+am)?\s+(?:able|happy|pleased|delighted|glad)\s+to|\s+${MODAL}(?:\s+be\s+able\s+to)?)\s+offer\s+you\s+(?:(?:the\s+)?(?:[a-z]+\s+)?(?:hall|saloon|room|suite|date|day|evening|space)\b(?:[^.!?\n]{0,20}?\b(?:on|for)\s+${DATE})?|${DATED})`, "giu"),
     // The date accepted, or the room given: "17 September 2027 works well for us", "the room is yours on the 17th".
     new RegExp(String.raw`\b(?:${DATE}|(?:that|this|the|your)\s+date)\s+works\s+(?:well\s+|nicely\s+|perfectly\s+)?for\s+us\b`, "giu"),

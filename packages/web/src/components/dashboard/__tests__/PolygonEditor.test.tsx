@@ -78,7 +78,7 @@ describe("PolygonEditor", () => {
   it("says which walls cross once the box is left, and nothing while the distance is being typed", () => {
     render(<TestHarness initial={RECTANGLE_10X10} />);
     expect(said()).toBe("");
-    // Corner 2 goes out past the far wall: 1 to 2 and 2 to 3 stay clear of it, then the third is taken below the first.
+    // The third corner is taken below the first, so the wall from it crosses the first wall.
     type(box(3, "down"), "", "-", "-8");
     expect(said()).toBe("");
     fireEvent.blur(box(3, "down"));

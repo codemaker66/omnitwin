@@ -681,6 +681,7 @@ describe("floorPlanOutlineFault", () => {
     expect(floorPlanOutlineFault(validRectangle)).toBeNull();
     expect(floorPlanOutlineFault([...validRectangle].reverse())).toBeNull();
     for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) expect(floorPlanOutlineFault(TRADES_HALL_ROOM_FLOORS[slug].outline), slug).toBeNull();
+    for (const room of TRADES_HALL_ROOMS) expect(floorPlanOutlineFault(room.floorPlanOutline), room.slug).toBeNull();
   });
 
   it("names the two walls that cross, by the corners they start from", () => {

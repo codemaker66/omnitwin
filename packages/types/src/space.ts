@@ -100,7 +100,7 @@ export type FloorPlanOutlineFault =
 
 /** The most corners a room can be saved with. Every wall is held against every
  *  other, so an outline of a hundred thousand would keep the API from everybody
- *  else for minutes. The most any room of Trades Hall has is a few dozen. */
+ *  else for minutes. No room of Trades Hall has thirty. */
 export const MAX_OUTLINE_CORNERS = 500;
 
 /** A hand's breadth of floor each way: less than this is no room. */
@@ -146,8 +146,8 @@ export function floorPlanOutlineFaultWords(fault: FloorPlanOutlineFault): string
 }
 
 /** A floor plan's area in square metres: the shoelace formula, unrounded.
- *  An outline that crosses itself has no area of its own and this is not it;
- *  every stored outline is a simple polygon. */
+ *  An outline that crosses itself has no area of its own and this is not it:
+ *  none is saved now, though a room stored earlier may have one. */
 export function polygonAreaM2(outline: readonly FloorPlanPoint[]): number {
   if (outline.length < MIN_POLYGON_POINTS) {
     throw new Error(

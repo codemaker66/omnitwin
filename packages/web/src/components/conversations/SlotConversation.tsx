@@ -103,6 +103,9 @@ export const RECEIPTS_READ_EVERY_MS = 15_000;
 /** The end of the thread this is asked for: what became of older messages
  *  comes with the next opening. */
 const RECEIPTS_FOLLOWED = 20;
+/** How long such a read is waited for before the next one is sent beside it:
+ *  a read that is never answered must not end the asking. */
+const RECEIPTS_READ_GIVEN_MS = 60_000;
 /** Messages this device has already told the server it read or noted, so a
  *  thread reopened an hour later does not say so twice. */
 const marked = new Set<string>();
@@ -199,6 +202,20 @@ function byCursor(left: Message, right: Message): number {
   return left.cursor - right.cursor;
 }
 
+/** A message as it was read again, with every receipt at its furthest. Two
+ *  reads can be out at once, and the older answer may come last: who has seen
+ *  a message never becomes who has not. */
+function withLaterStamps(shown: Message, again: Message | undefined): Message {
+  if (again === undefined) return shown;
+  const known = new Map(shown.receipts.map((receipt) => [receipt.recipientUserId, receipt]));
+  const now = again.receipts.map((receipt) => {
+    const before = known.get(receipt.recipientUserId);
+    known.delete(receipt.recipientUserId);
+    return { ...receipt, readAt: receipt.readAt ?? before?.readAt ?? null, acknowledgedAt: receipt.acknowledgedAt ?? before?.acknowledgedAt ?? null };
+  });
+  return { ...again, receipts: [...now, ...known.values()] };
+}
+
 /** A page read from the thread, forward from the cursor or whole (`replace`).
  *  A whole read stands for the thread up to its own cursor, so a message past
  *  that cursor stays: it reached this screen while the read was out (a send
@@ -211,7 +228,7 @@ function mergePage(current: ThreadPage | undefined, fresh: ThreadPage, replace: 
   const added = fresh.messages.filter((message) => !known.has(message.id));
   // A message read again is shown as it now stands: who has it moves on.
   const again = new Map(fresh.messages.map((message) => [message.id, message]));
-  const asItStands = kept.map((message) => again.get(message.id) ?? message);
+  const asItStands = kept.map((message) => withLaterStamps(message, again.get(message.id)));
   return {
     messages: added.length === 0 ? asItStands : [...asItStands, ...added].sort(byCursor),
     cursor: replace ? fresh.cursor : Math.max(current.cursor, fresh.cursor),
@@ -303,12 +320,14 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   // --- messages, from the cursor -------------------------------------------
   /** A thread a live message has just told this screen of. */
   const arrivedThread = useRef<string | null>(null);
+  /** The reads for receipts that failed one after another. */
+  const failedPasses = useRef(0);
   /** `from`: read again from this cursor, for what has changed on messages
    *  already here, and on to the end of the thread. */
   const fetchThread = useCallback(async (threadId: string, replace: boolean, from?: number): Promise<void> => {
     // What was already written when a thread is opened is there to read, not news.
     const history = pagesRef.current.get(threadId) === undefined && arrivedThread.current !== threadId;
-    arrivedThread.current = null;
+    if (arrivedThread.current === threadId) arrivedThread.current = null;
     let after = replace ? 0 : from ?? pagesRef.current.get(threadId)?.cursor ?? 0;
     let whole = replace;
     let more: boolean;
@@ -325,8 +344,15 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
         after = fresh.cursor;
         whole = false;
       } while (more);
+      failedPasses.current = 0;
       setNotRead((current) => new Set([...current].filter((id) => id !== threadId)));
     } catch {
+      // A read nobody asked for that fails once says nothing: the next is on
+      // its way, and a notice that comes and goes moves the box being typed in.
+      if (from !== undefined) {
+        failedPasses.current += 1;
+        if (failedPasses.current < 2) return;
+      }
       // The thread keeps what it had, and says that it may be behind.
       setNotRead((current) => new Set(current).add(threadId));
     }
@@ -350,11 +376,19 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   }, [page, meId]);
   useEffect(() => {
     if (selectedThreadId === null || askReceiptsFrom === null) return;
-    let out = false;
+    // Counted in passes, not by the clock: a tablet asleep waits for nobody.
+    let waited: number | null = null;
+    let latest = 0;
     const timer = window.setInterval(() => {
-      if (out || document.visibilityState !== "visible") return;
-      out = true;
-      void fetchThread(selectedThreadId, false, askReceiptsFrom).finally(() => { out = false; });
+      if (document.visibilityState !== "visible") return;
+      if (waited !== null) {
+        waited += RECEIPTS_READ_EVERY_MS;
+        if (waited < RECEIPTS_READ_GIVEN_MS) return;
+      }
+      waited = 0;
+      latest += 1;
+      const mine = latest;
+      void fetchThread(selectedThreadId, false, askReceiptsFrom).finally(() => { if (mine === latest) waited = null; });
     }, RECEIPTS_READ_EVERY_MS);
     return () => { window.clearInterval(timer); };
   }, [selectedThreadId, askReceiptsFrom, fetchThread]);

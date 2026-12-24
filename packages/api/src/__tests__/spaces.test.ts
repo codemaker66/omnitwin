@@ -140,7 +140,7 @@ describe("POST /venues/:venueId/spaces", () => {
   });
 
   it("returns 400 for tens of thousands of corners, without holding each wall against every other", async () => {
-    // About a megabyte, under what a body may hold. Compared pair by pair it takes seconds, and nobody else is answered meanwhile.
+    // About a megabyte, under what a body may hold. Held each against every other, that many walls that never cross take seconds, and nobody else is answered meanwhile.
     // Seven times round, its walls cross: had they been compared, the answer would name two of them.
     const corners = 20_000;
     const floorPlanOutline = Array.from({ length: corners }, (_, at) => ({
