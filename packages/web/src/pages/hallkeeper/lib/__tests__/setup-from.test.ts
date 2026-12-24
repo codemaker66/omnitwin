@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import type { CalendarResponse } from "@omnitwin/types";
+import { boardRange } from "../../../diary/lib/board-time.js";
+import { deriveDayBoard, type DayBoard, type DayBoardSlot } from "../day-board-state.js";
+
+// ---------------------------------------------------------------------------
+// The set-up time the Day Board gives is the one the setup sheet gives
+// (T-1041): the booking's own doors, else its own earlier phase, else the
+// venue's changeover time, else nothing. Read through deriveDayBoard, in the
+// words the next action and the slot say.
+// ---------------------------------------------------------------------------
+
+const VENUE = "00000000-0000-4000-8000-000000000001";
+const GRAND_HALL = "00000000-0000-4000-8000-0000000000a1";
+const SALOON = "00000000-0000-4000-8000-0000000000a2";
+const EVENT = "00000000-0000-4000-8000-0000000000e1";
+const TZ = "Europe/London";
+/** 13:00 on a summer Wednesday in Glasgow. */
+const NOW = Date.parse("2026-09-16T12:00:00.000Z");
+const MIN = 60_000;
+const DAY = boardRange(NOW, "day", TZ);
+
+type Entry = CalendarResponse["entries"][number];
+type Rule = NonNullable<CalendarResponse["turnaroundRules"]>[number];
+
+/** The house's own changeover time, for every room. */
+function house(minutes: number): Rule {
+  return { spaceId: null, eventType: null, name: "House", minutes, isActive: true };
+}
+
+/** An instant from the venue's clock on 16 September, or the 17th. */
+function at(clock: string, day = "16"): string {
+  return new Date(Date.parse(`2026-09-${day}T${clock}:00.000Z`) - 60 * MIN).toISOString();
+}
+
+function booking(startsAt: string, endsAt: string, overrides: Partial<{ id: string; spaceId: string; title: string; kind: "ink" | "viewing" | "internal_block" }> = {}): Entry {
+  const kind = overrides.kind ?? "ink";
+  return {
+    entryType: "booking", id: overrides.id ?? "dinner", spaceId: overrides.spaceId ?? GRAND_HALL, kind, status: "active", state: kind,
+    title: overrides.title ?? "Chamber dinner", eventType: "dinner", startsAt, endsAt,
+    rank: null, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, eventId: EVENT, seriesId: null,
+  } as Entry;
+}
+
+function phase(name: string, startsAt: string, endsAt: string): Entry {
+  return { entryType: "phase", id: `phase-${name}`, spaceId: GRAND_HALL, eventId: EVENT, eventName: "Chamber dinner", name, startsAt, endsAt, sortOrder: 0 } as Entry;
+}
+
+function board(entries: readonly Entry[], turnaroundRules: readonly Rule[] = [], nowMs = NOW): DayBoard {
+  return deriveDayBoard({
+    venueId: VENUE,
+    range: { from: new Date(DAY.fromMs).toISOString(), to: new Date(DAY.toMs).toISOString() },
+    rooms: [
+      { id: GRAND_HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 },
+      { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 },
+    ],
+    entries: [...entries],
+    conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "" } } },
+    turnaroundRules: [...turnaroundRules],
+  }, nowMs, TZ);
+}
+
+/** The next action's words, each number's no-break space read as a space. */
+function next(...given: Parameters<typeof board>): string {
+  return board(...given).nextAction.line.replaceAll("\u00a0", " ");
+}
+
+function sole(...given: Parameters<typeof board>): DayBoardSlot {
+  const slot = board(...given).lanes[0]?.slots[0];
+  if (slot === undefined) throw new Error("no slot");
+  return slot;
+}
+
+describe("the set-up time the Day Board gives", () => {
+  it("gives the set-up the house rule asks for", () => {
+    expect(next([booking(at("18:00"), at("23:00"))], [house(60)])).toBe("Next: Grand Hall · Chamber dinner · setup 17:00 (4 h)");
+  });
+
+  it("says doors when nothing says when set-up begins", () => {
+    expect(next([booking(at("18:00"), at("23:00"))])).toBe("Next: Grand Hall · Chamber dinner · doors 18:00 (5 h)");
+  });
+
+  it("takes the booking's own phase before the rule", () => {
+    expect(next([booking(at("18:00"), at("23:00")), phase("Setup", at("15:00"), at("18:00"))], [house(60)]))
+      .toBe("Next: Grand Hall · Chamber dinner · setup 15:00 (2 h)");
+  });
+
+  it("takes the booking's start where guests arrive later inside it", () => {
+    // The hire holds its own set-up: no rule moves it to 15:00.
+    expect(next([booking(at("16:00"), at("23:00")), phase("Arrival", at("18:00"), at("18:30"))], [house(60)]))
+      .toBe("Next: Grand Hall · Chamber dinner · setup 16:00 (3 h)");
+  });
+
+  it("says that set-up has begun", () => {
+    expect(next([booking(at("18:00"), at("23:00"))], [house(360)])).toBe("Next: Grand Hall · Chamber dinner · setup from 12:00, doors 18:00");
+    // At its very minute it has begun.
+    expect(next([booking(at("18:00"), at("23:00"))], [house(300)])).toBe("Next: Grand Hall · Chamber dinner · setup from 13:00, doors 18:00");
+  });
+
+  it("names the day of a set-up before midnight for doors after it", () => {
+    expect(next([booking(at("00:30", "17"), at("03:00", "17"))], [house(60)])).toBe("Next: Grand Hall · Chamber dinner · setup Wed 23:30 (10 h 30)");
+  });
+
+  it("gives a show-round no set-up", () => {
+    expect(next([booking(at("18:00"), at("18:30"), { kind: "viewing" })], [house(60)])).toBe("Next: Grand Hall · Chamber dinner · doors 18:00 (5 h)");
+    // Nor a room the house has taken out of use, whatever phase is its own.
+    expect(next([booking(at("18:00"), at("20:00"), { kind: "internal_block" }), phase("Setup", at("16:00"), at("18:00"))], [house(60)]))
+      .toBe("Next: Grand Hall · Chamber dinner · doors 18:00 (5 h)");
+  });
+
+  it("names first the room whose set-up comes first", () => {
+    expect(next([
+      booking(at("17:00"), at("20:00"), { id: "hall", title: "Lecture" }),
+      booking(at("18:00"), at("23:00"), { id: "saloon", spaceId: SALOON, title: "Supper" }),
+    ], [{ spaceId: SALOON, eventType: null, name: "Saloon", minutes: 180, isActive: true }]))
+      .toBe("Next: Saloon · Supper · setup 15:00 (2 h)");
+  });
+
+  it("in the hour before doors", () => {
+    const soon = [booking(at("13:45"), at("17:00"))];
+    const ruled = sole(soon, [house(60)]);
+    expect([ruled.state, ruled.countdown]).toEqual(["organisers-due", "Setting up · doors 13:45"]);
+    const unruled = sole(soon);
+    expect([unruled.state, unruled.countdown]).toEqual(["organisers-due", "Doors · 45\u00a0min"]);
+    // A rule shorter than the wait: the set-up is still ahead, and the words
+    // change at its minute, so the board's clock ticks then.
+    const short = sole(soon, [house(35)]);
+    expect([short.state, short.countdown, short.nextBoundaryMs]).toEqual(["organisers-due", "Organisers · 10\u00a0min", NOW + 10 * MIN]);
+    expect([ruled.nextBoundaryMs, unruled.nextBoundaryMs]).toEqual([NOW + 15 * MIN, NOW + 15 * MIN]);
+  });
+
+  it("looks no further back than a day before the booking", () => {
+    const after = (getIn: string): DayBoardSlot =>
+      sole([booking(at("18:00"), at("23:00")), phase("Get-in", at(getIn, "15"), at("20:00", "15"))], [house(60)]);
+    // A day before to the minute, it is this booking's set-up.
+    expect([after("18:00").setupFromMs, after("18:00").countdown]).toEqual([Date.parse(at("18:00", "15")), "Setting up · doors 18:00"]);
+    // An hour more and it is another day's work: the rule speaks.
+    expect(after("17:00").setupFromMs).toBe(Date.parse(at("17:00")));
+  });
+});

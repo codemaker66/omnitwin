@@ -322,7 +322,8 @@ try {
 
   check("live verb", /LIVE · \d+\u00a0(?:min|h(?:\u00a0\d{2})?) elapsed/u.test(text));
   check("guests-due verb", /Guests · \d+\u00a0min/u.test(text));
-  check("organisers-due verb", /Organisers · \d+\u00a0min/u.test(text));
+  // Under a house rule of an hour, set-up for doors in fifty minutes has begun.
+  check("organisers-due verb", /(?:Organisers · \d+\u00a0min|Setting up · doors \d{1,2}:\d{2})/u.test(text));
   check("doors-soon verb", /Doors · \d+\u00a0min/u.test(text));
   check("scheduled verb", /Scheduled \d{1,2}:\d{2}/u.test(text));
   check("done verb", /Ended \d{1,2}:\d{2}/u.test(text));
