@@ -77,7 +77,10 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
   const slug = context?.room.slug;
   const otherRooms = (context?.layouts ?? []).filter((layout) => layout.configurationId !== data.config.id);
   const roomLink = (configurationId: string): string => `/hallkeeper/${configurationId}?eventId=${encodeURIComponent(context?.graph?.event.id ?? "")}`;
-  const roomReference = context?.venue.slug === HALLKEEPER_PLAN_VENUE_SLUG ? getHallkeeperRoomPlan(slug) : null;
+  // The plans and the pictures kept here are of this one venue's rooms: another
+  // venue's "grand-hall" is another room.
+  const roomsPictured = context?.venue.slug === HALLKEEPER_PLAN_VENUE_SLUG;
+  const roomReference = roomsPictured ? getHallkeeperRoomPlan(slug) : null;
   // The Diary booking is the only authority on when an event starts; the sheet
   // carries that reading in `data.timing` (hallkeeper-sheet-v2-data.ts). The
   // event ROW's own startsAt is planning metadata that drifts from the booking
@@ -116,8 +119,8 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
     <div className="hkf-shell">
       <aside className="hkf-room-rail" aria-label="Rooms linked to this event">
         <span className="hkf-overline">Your room</span>
-        <div className="hkf-room-current">{slug !== undefined && <img {...roomPosterSources(slug)} sizes="160px" alt="" />}<strong>{data.space.name}</strong><span>Selected layout</span></div>
-        {otherRooms.map((layout) => <Link className="hkf-room-link" key={layout.configurationId} to={roomLink(layout.configurationId)}><img {...roomPosterSources(layout.spaceSlug)} sizes="48px" alt="" /><span>{layout.spaceName}<small>{layout.name}</small></span></Link>)}
+        <div className="hkf-room-current">{roomsPictured && slug !== undefined && <img {...roomPosterSources(slug)} sizes="160px" alt="" />}<strong>{data.space.name}</strong><span>Selected layout</span></div>
+        {otherRooms.map((layout) => <Link className="hkf-room-link" key={layout.configurationId} to={roomLink(layout.configurationId)}>{roomsPictured && <img {...roomPosterSources(layout.spaceSlug)} sizes="48px" alt="" />}<span>{layout.spaceName}<small>{layout.name}</small></span></Link>)}
         <Link className="hkf-library-link" to="/hallkeeper/rooms"><MapPin size={16} /> Room references <ArrowRight size={14} /></Link>
         <div className="hkf-rail-bottom"><span className="hkf-overline">Layout record</span><p>{data.space.widthM} × {data.space.lengthM} m</p><p>{data.totals.totalItems} pieces to set</p><span className="hkf-muted">{data.config.layoutStyle.replace(/[-_]/g, " ")}</span></div>
       </aside>

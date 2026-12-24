@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarBookingEntry } from "@omnitwin/types";
 import {
+  EVENT_TYPE_LENGTH,
   allowedTransitionTargets,
   formToConvertPayload,
   formToCreatePayload,
@@ -90,6 +91,27 @@ describe("formToCreatePayload", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.fieldErrors["startsAt"]).toBeDefined();
+  });
+
+  // 01:30 on Sunday 28 March 2027 does not happen in Glasgow: the clocks go
+  // from 01:00 to 02:00. It was saved as 02:30, with 01:30 still in the field.
+  it("refuses a time the clocks skip in spring under its own field, in every form that saves one, and moves nothing", () => {
+    const skipped = "The clocks go forward that night and skip this time. Choose an earlier or a later one.";
+    const night = { startsAt: "2027-03-28T01:30", endsAt: "2027-03-28T04:00" };
+    const refused = { ok: false, fieldErrors: { startsAt: skipped } };
+    expect(formToCreatePayload(holdForm(night), VENUE)).toEqual(refused);
+    expect(formToConvertPayload(holdForm(night), ENQUIRY)).toEqual(refused);
+    expect(formToViewingPayload(holdForm({ ...night, kind: "viewing" }), ENQUIRY)).toEqual(refused);
+    expect(formToUpdatePayload(holdForm(night), bookingEntry())).toEqual(refused);
+    expect(formToUpdatePayload(holdForm({ decisionAt: "2027-03-28T01:00", nextActionDueAt: "2027-03-28T01:59" }), bookingEntry()))
+      .toEqual({ ok: false, fieldErrors: { decisionAt: skipped, nextActionDueAt: skipped } });
+    expect(promotionPayload({ rank: "1", decisionAt: "2027-03-28T01:30", nextAction: "Ring them.", nextActionDueAt: "2027-03-27T09:00" }))
+      .toEqual({ ok: false, fieldErrors: { decisionAt: skipped } });
+  });
+
+  it("saves the times on either side of the hour the clocks skip as they were typed", () => {
+    const result = formToCreatePayload(holdForm({ startsAt: "2027-03-28T00:30", endsAt: "2027-03-28T02:00" }), VENUE);
+    expect(result.ok && [result.payload.startsAt, result.payload.endsAt]).toEqual(["2027-03-28T00:30:00.000Z", "2027-03-28T01:00:00.000Z"]);
   });
 
   it("hiddenFieldError surfaces messages for fields without a visible slot", () => {
@@ -262,6 +284,33 @@ describe("initialDrawerForm", () => {
     // An enquiry from an older API says nothing of its room, and keeps it.
     const { roomChosen: _roomChosen, ...unsaid } = roomless;
     expect(initialDrawerForm({ kind: "convert", enquiry: unsaid, ownerUserId: OWNER }).spaceId).toBe(SPACE);
+  });
+
+  // An enquiry that asks for no date opened on tonight, or on tomorrow once the
+  // evening had begun, and Hold the date held it there.
+  it("gives an enquiry that asks for no date no times of its own, and asks for them", () => {
+    const undated = { id: ENQUIRY, spaceId: SPACE, name: "Elaine Fraser", eventType: "wedding", preferredDate: null };
+    const form = initialDrawerForm({ kind: "convert", enquiry: undated, ownerUserId: OWNER });
+    expect([form.startsAt, form.endsAt]).toEqual(["", ""]);
+    const refused = formToConvertPayload({ ...form, decisionAt: "2026-08-01T12:00", nextAction: "Call.", nextActionDueAt: "2026-07-25T09:00" }, ENQUIRY);
+    expect(refused.ok ? null : Object.keys(refused.fieldErrors).sort()).toEqual(["endsAt", "startsAt"]);
+    // Dropped on a day, it has that evening.
+    const dropped = initialDrawerForm({ kind: "convert", enquiry: undated, ownerUserId: OWNER, drop: { spaceId: SPACE, startMs: Date.UTC(2026, 8, 19, 16) } });
+    expect([dropped.startsAt, dropped.endsAt]).toEqual(["2026-09-19T17:00", "2026-09-19T23:00"]);
+    // A viewing of it is asked for its times too.
+    const viewing = withConvertKind(form, "viewing");
+    expect([viewing.startsAt, viewing.endsAt]).toEqual(["", ""]);
+  });
+
+  it("cuts a guest's own long occasion to what a booking holds, where it is shown, and holds the date", () => {
+    const occasion = `${"Golden wedding of my grandparents, with a ceilidh, ".repeat(2)}please`.slice(0, 100);
+    const form = initialDrawerForm({ kind: "convert", enquiry: { id: ENQUIRY, spaceId: SPACE, name: "Elaine Fraser", eventType: `  ${occasion}`, preferredDate: "2026-09-19" }, ownerUserId: OWNER });
+    expect(form.eventType).toBe(occasion.slice(0, EVENT_TYPE_LENGTH));
+    const held = formToConvertPayload({ ...form, decisionAt: "2026-08-01T12:00", nextAction: "Call.", nextActionDueAt: "2026-07-25T09:00" }, ENQUIRY);
+    expect(held.ok).toBe(true);
+    // Never half of a character that takes two places.
+    const emoji = initialDrawerForm({ kind: "convert", enquiry: { id: ENQUIRY, spaceId: SPACE, name: "Elaine Fraser", eventType: `${"a".repeat(EVENT_TYPE_LENGTH - 1)}🎉`, preferredDate: null }, ownerUserId: OWNER });
+    expect(emoji.eventType).toBe("a".repeat(EVENT_TYPE_LENGTH - 1));
   });
 
   it("create mode seeds a sensible evening window", () => {

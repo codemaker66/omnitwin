@@ -325,6 +325,41 @@ describe("AdminPanel", () => {
     expect(payload.floorPlanOutline.length).toBeGreaterThanOrEqual(3);
   });
 
+  it("holds a new space whose corners enclose no floor, says why, and lets it go once they do", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "New Space" }));
+    fireEvent.change(screen.getByLabelText("Space Name"), { target: { value: "Reception Room" } });
+    fireEvent.change(screen.getByLabelText("Height (m)"), { target: { value: "4.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reset to rectangle" }));
+    const create = screen.getByRole("button", { name: "Create Space" });
+    expect(create.hasAttribute("disabled")).toBe(false);
+    // The two corners on the far side are brought to the near wall.
+    const down = (corner: number): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(`Corner ${String(corner)}, down`);
+    const near = down(1).value;
+    for (const corner of [3, 4]) {
+      fireEvent.change(down(corner), { target: { value: near } });
+      fireEvent.blur(down(corner));
+    }
+    expect(create.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("These corners enclose no floor. A room needs at least three that are not in one line.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset to rectangle" }));
+    expect(create.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("lets a room be renamed whose old outline crosses itself, and holds only a change to its shape", async () => {
+    const crossed = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }];
+    mocks.getVenue.mockResolvedValue(venueDetailFixture({ spaces: [spaceFixture({ floorPlanOutline: crossed })] }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    expect(screen.getByText(/^The wall from corner 2 crosses the wall from corner 4\./u)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Space Name"), { target: { value: "Great Hall" } });
+    expect(screen.getByRole("button", { name: "Save Changes" }).hasAttribute("disabled")).toBe(false);
+    const across = screen.getByLabelText<HTMLInputElement>("Corner 2, across");
+    fireEvent.change(across, { target: { value: "12" } });
+    fireEvent.blur(across);
+    expect(screen.getByRole("button", { name: "Save Changes" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("updates an existing space and keeps unchanged geometry out of the PATCH payload", async () => {
     await renderOpenedVenue();
 

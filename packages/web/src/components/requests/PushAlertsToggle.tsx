@@ -7,7 +7,7 @@ import "./slot-requests.css";
 
 // ---------------------------------------------------------------------------
 // "Alerts on this device" (goal 19 S7): the one switch for web push. It says
-// which of five states the device is in, in plain words, and what to do about
+// which of six states the device is in, in plain words, and what to do about
 // the ones the person can change. Three events only, and the words say so.
 // ---------------------------------------------------------------------------
 
@@ -19,6 +19,7 @@ export const PUSH_ALERTS_COPY = {
   reading: "Checking this device…",
   working: "One moment…",
   denied: "Alerts are blocked for this site in the browser. Allow notifications for venviewer.com in the browser's site settings, then try again.",
+  notChosen: "Nothing was chosen in the browser's question, so alerts are still off. Press again to be asked again.",
   unsupported: "This browser cannot show alerts. On an iPhone, add Venviewer to the Home Screen from the Share menu and open it from there.",
   offServer: "Alerts are not switched on for this venue yet.",
   failed: "Could not change alerts on this device. Nothing changed.",
@@ -65,7 +66,7 @@ export function PushAlertsToggle({ venueId, deviceKind }: PushAlertsToggleProps)
       {state === "unsupported" && note(PUSH_ALERTS_COPY.unsupported)}
       {state === "off-server" && note(PUSH_ALERTS_COPY.offServer)}
       {state === "denied" && note(PUSH_ALERTS_COPY.denied)}
-      {state === "off" && (
+      {(state === "off" || state === "not-chosen") && (
         <button
           type="button"
           className="vv-chime-toggle"
@@ -79,6 +80,7 @@ export function PushAlertsToggle({ venueId, deviceKind }: PushAlertsToggleProps)
           {busy ? PUSH_ALERTS_COPY.working : PUSH_ALERTS_COPY.turnOn}
         </button>
       )}
+      {state === "not-chosen" && !busy && note(PUSH_ALERTS_COPY.notChosen)}
       {state === "on" && (
         <div className="vv-push-alerts-on">
           <span className="vv-push-alerts-state" role="status" title={PUSH_ALERTS_COPY.what}>

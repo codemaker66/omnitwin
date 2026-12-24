@@ -7,7 +7,9 @@ import {
   compileOpsHandoffDraft,
   eventArchitectOpsCompilationReviewGate,
   eventGraphBindsConfiguration,
+  inParts,
 } from "../services/ops-compiler.js";
+import { setupDetailWithoutNotes } from "../services/piece-note-retention.js";
 import { generateManifestV2, type AccessoryRule, type ManifestObjectV2 } from "../services/manifest-generator-v2.js";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
@@ -559,6 +561,18 @@ describe("ops compiler services", () => {
       expect(draft.snapshotDiff.summary).toBe(`0 added, 0 removed, 1 quantity changed since the previous approved snapshot. ${CHAIRS_NOT_COMPARED}`);
     });
 
+    // Such a plan still says how many chairs stand at each table, in the
+    // table's own name: the store sends them out too.
+    it("counts the chairs at the tables of a plan frozen before floor plans, of no known kind", () => {
+      const old = frozen("Chiavari Chair", 3, 8);
+      const draft = compileOpsHandoffDraft({ snapshot: { ...old, payload: { ...old.payload, floorPlan: null } }, previousSnapshot: null, eventGraph: null, clientNotes: null });
+      const lines = draft.pickListItems.map((item) => `${String(item.quantity)} x ${item.name} (${item.category})`);
+      expect(lines.sort()).toEqual(["16 x Chairs for the tables (chair)", "2 x Ivory Tablecloth (linen)", "2 x Round Table (table)", "3 x Chiavari Chair (chair)"]);
+      expect(draft.beoBody).toContain("Pick list items: 4; total quantity 23.");
+      expect(draft.opsTasks.filter((task) => task.kind === "breakdown").map((task) => task.detail))
+        .toContain("Account for 16 x Chairs for the tables from the approved handoff pack.");
+    });
+
     it("claims no change against an older plan when no table on either has chairs", () => {
       const draft = compileOpsHandoffDraft({
         snapshot: frozen("Chiavari Chair", 8, 0), previousSnapshot: before(frozen("Chiavari Chair", 8, 0)), eventGraph: null, clientNotes: null,
@@ -582,6 +596,195 @@ describe("ops compiler services", () => {
     const other = compile([drinks, ceremony, flip, dinner]);
     expect(other.roomFlipPlans).toEqual(one.roomFlipPlans);
     expect(other.opsTasks.filter((task) => task.kind === "room_flip")).toEqual(one.opsTasks.filter((task) => task.kind === "room_flip"));
+  });
+
+  // A crew that reads a text to its end must have read all of it. Every text
+  // of a pack used to stop at 3,800 characters with "...", so the last note on
+  // nine tables, or the end of a long instruction, never reached the floor.
+  describe("carries long instructions whole", () => {
+    /** The approved sheet with these words on its one furniture row and in its special instructions. */
+    function wordy(input: { readonly rowNotes?: string; readonly special?: string }): ConfigurationSheetSnapshot {
+      const base = snapshot();
+      const { instructions, phases } = base.payload;
+      if (instructions === null) throw new Error("fixture");
+      return snapshot({ payload: {
+        ...base.payload,
+        instructions: { ...instructions, specialInstructions: input.special ?? instructions.specialInstructions },
+        phases: phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) =>
+          row.name === "Round Table" && input.rowNotes !== undefined ? { ...row, notes: input.rowNotes } : row) })) })),
+      } });
+    }
+    const compile = (plan: ConfigurationSheetSnapshot, clientNotes: string | null = null) =>
+      compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: eventGraph(), clientNotes });
+    /** `count` sentences of some eighty characters, each with its own number. */
+    const sentences = (what: string, count: number): string => Array.from({ length: count }, (_, index) =>
+      `${what} ${String(index + 1)}: leave the side by the east window clear until the piano is in.`).join(" ");
+    const numbered = (text: string, what: string): string[] => text.match(new RegExp(`${what} \\d+:`, "gu")) ?? [];
+    const all = (what: string, count: number): string[] => Array.from({ length: count }, (_, index) => `${what} ${String(index + 1)}:`);
+
+    it("goes on in the next setup task with a row's notes, to the last of them", () => {
+      const notes = Array.from({ length: 9 }, (_, table) => `Table ${String(table + 1)}: ${"set the cloth to the floor and keep the legs hidden ".repeat(9)}end`);
+      notes[8] = `${notes[8] ?? ""}, and leave space for a wheelchair`;
+      const draft = compile(wordy({ rowNotes: notes.join(" \u00b7 ") }));
+      const about = draft.opsTasks.filter((task) => task.kind === "setup" && task.title.startsWith("Set 12 x Round Table"));
+      expect(about.map((task) => task.title)).toEqual(["Set 12 x Round Table", "Set 12 x Round Table: more notes (2 of 2)"]);
+      const [first, second] = about;
+      if (first === undefined || second === undefined) throw new Error("tasks");
+      // Together they say every note, parted between two of them.
+      const said = about.map((task) => task.detail.slice(task.detail.indexOf(" Notes: ") + " Notes: ".length));
+      expect(said.join(" \u00b7 ")).toBe(notes.join(" \u00b7 "));
+      expect(second.detail).toContain("leave space for a wheelchair");
+      expect(about.every((task) => task.detail.length <= 3800)).toBe(true);
+      // The first says that there is more, the second that it is the same work.
+      expect(first.detail).toMatch(/^Place in Centre during .+\. Its notes go on in the next task\. Notes: Table 1: /u);
+      expect(second.detail).toMatch(/^The same pieces as in the task before, not more of them\. Notes: Table \d: /u);
+      // Beside each other, from the same row of the sheet.
+      expect(second.sortOrder).toBe(first.sortOrder + 1);
+      expect(second.sourceRef).toBe(first.sourceRef);
+      // When the notes' time is up, they are found in both (piece-note-retention.ts).
+      expect(setupDetailWithoutNotes(second.detail)).toBe("The same pieces as in the task before, not more of them.");
+      // Nothing is asked of the store twice.
+      expect(draft.pickListItems.find((item) => item.name === "Round Table")?.quantity).toBe(12);
+    });
+
+    it("leaves a row's short notes as they were, in one task", () => {
+      const draft = compile(snapshot());
+      expect(draft.opsTasks.filter((task) => task.title.includes("Round Table") && task.kind === "setup").map((task) => task.detail))
+        .toEqual([expect.stringMatching(/^Place in Centre during .+\. Notes: VIP table at the north edge\.$/u)]);
+    });
+
+    it("carries long special instructions and client's notes to the last word, and still ends with its review lines", () => {
+      const special = sentences("Instruction", 48);
+      const clientNotes = sentences("Wish", 48);
+      expect(special.length).toBeGreaterThan(3700);
+      expect(special.length).toBeLessThanOrEqual(4000);
+      const draft = compile(wordy({ special }), clientNotes);
+      const reading = draft.opsTasks.filter((task) => task.title.startsWith("Read the rest of the "));
+      expect(reading.map((task) => [task.kind, task.title])).toEqual([
+        ["setup", "Read the rest of the special instructions (2 of 2)"],
+        ["setup", "Read the rest of the client's notes (2 of 2)"],
+      ]);
+      const everything = [draft.beoBody, ...reading.map((task) => task.detail)].join("\n");
+      expect(numbered(everything, "Instruction")).toEqual(all("Instruction", 48));
+      expect(numbered(everything, "Wish")).toEqual(all("Wish", 48));
+      // The document says where the rest is, and keeps what stands after the two texts.
+      expect(draft.beoBody).toContain("Special instructions (the rest is in the setup tasks): Instruction 1:");
+      expect(draft.beoBody).toContain("Client/event notes (the rest is in the setup tasks): Wish 1:");
+      expect(draft.beoBody.trimEnd().split("\n").at(-1)).toBe(`Compiler digest: ${draft.digest}.`);
+      expect(draft.beoBody.length).toBeLessThanOrEqual(3800);
+      // They are read before the first piece is carried in.
+      expect(draft.opsTasks.filter((task) => task.kind === "setup").slice(0, 2)).toEqual(reading);
+      expect(draft.opsTasks.map((task) => task.sortOrder)).toEqual(draft.opsTasks.map((_, index) => index));
+    });
+
+    it("gives the room one text leaves to the other", () => {
+      const draft = compile(wordy({ special: sentences("Instruction", 40) }), "The bride arrives at 17:00.");
+      expect(draft.beoBody).toContain("Client/event notes: The bride arrives at 17:00.");
+      const reading = draft.opsTasks.filter((task) => task.title.startsWith("Read the rest of the "));
+      const everything = [draft.beoBody, ...reading.map((task) => task.detail)].join("\n");
+      expect(numbered(everything, "Instruction")).toEqual(all("Instruction", 40));
+      expect(numbered(draft.beoBody, "Instruction").length).toBeGreaterThan(30);
+    });
+
+    it.each([
+      ["special instructions and no client's notes", "special"],
+      ["client's notes and no special instructions", "client"],
+    ])("keeps the document's last lines whole with long %s", (_which, long) => {
+      // Words without a full stop fill the document to its last character.
+      const text = "carry the gold chairs up by the north stair ".repeat(90).trim();
+      const draft = compile(wordy({ special: long === "special" ? text : "" }), long === "client" ? text : undefined);
+      expect(draft.beoBody).toContain(long === "special"
+        ? "Client/event notes: none supplied for this compiler run."
+        : "Special instructions: none captured in the approved snapshot.");
+      expect(draft.beoBody.split("\n").slice(-2)).toEqual([expect.stringMatching(/^Review note: .+\.$/u), `Compiler digest: ${draft.digest}.`]);
+      expect(draft.beoBody.length).toBeLessThanOrEqual(3800);
+      const here = /^(?:Special instructions|Client\/event notes) \(the rest is in the setup tasks\): (?<words>.+)$/mu.exec(draft.beoBody)?.groups?.["words"];
+      const further = draft.opsTasks.filter((task) => task.title.startsWith("Read the rest of the ")).map((task) => task.detail);
+      expect([here, ...further].join(" ")).toBe(text);
+    });
+
+    it.each([
+      ["special instructions", 1561],
+      ["special instructions", 1600],
+      ["client's notes", 1561],
+      ["client's notes", 1600],
+    ])("keeps the document's last line whole where %s of %i characters stand beside a long text", (which, length) => {
+      // About half the document's room each: one that just fits stands whole.
+      // One that is just too long gains the words that say where its rest is.
+      const words = "carry the gold chairs up by the north stair ".repeat(90);
+      const aboutHalf = words.slice(0, length);
+      const long = words.trim();
+      const [special, clientNotes] = which === "special instructions" ? [aboutHalf, long] : [long, aboutHalf];
+      const draft = compile(wordy({ special }), clientNotes);
+      expect(draft.beoBody.split("\n").at(-1)).toBe(`Compiler digest: ${draft.digest}.`);
+      expect(draft.beoBody.length).toBeLessThanOrEqual(3800);
+      const whole = (label: string, what: string): string => {
+        const here = new RegExp(`^${label}(?: \\(the rest is in the setup tasks\\))?: (.+)$`, "mu").exec(draft.beoBody)?.[1];
+        const further = draft.opsTasks.filter((task) => task.title.startsWith(`Read the rest of the ${what} (`)).map((task) => task.detail);
+        return [here, ...further].join(" ");
+      };
+      expect(whole("Special instructions", "special instructions")).toBe(special);
+      expect(whole("Client/event notes", "client's notes")).toBe(clientNotes);
+    });
+
+    it("holds two texts whole while together they fill the document's room, and parts one that is a character longer", () => {
+      const words = (length: number): string => "carry the gold chairs up by the north stair ".repeat(90).slice(0, length - 1).trimEnd().padEnd(length, "s");
+      const reading = (draft: ReturnType<typeof compile>): number => draft.opsTasks.filter((task) => task.title.startsWith("Read the rest of the ")).length;
+      // What the document's other lines leave for the two, less two characters
+      // kept back for a longer count of the setup tasks.
+      const room = 3798 - (compile(wordy({ special: words(100) }), words(100)).beoBody.length - 200);
+      const special = words(1800);
+      const full = compile(wordy({ special }), words(room - 1800));
+      expect(full.beoBody.length).toBe(3798);
+      expect(full.beoBody).toContain(`Special instructions: ${special}\n`);
+      expect(full.beoBody).toContain(`Client/event notes: ${words(room - 1800)}\n`);
+      expect(reading(full)).toBe(0);
+      const over = compile(wordy({ special }), words(room - 1799));
+      expect(over.beoBody.length).toBeLessThanOrEqual(3800);
+      expect(over.beoBody.split("\n").at(-1)).toBe(`Compiler digest: ${over.digest}.`);
+      expect(reading(over)).toBeGreaterThan(0);
+    });
+
+    it("adds no task where the document holds both texts", () => {
+      const draft = compile(wordy({ special: sentences("Instruction", 15) }), sentences("Wish", 15));
+      expect(draft.opsTasks.some((task) => task.title.startsWith("Read the rest"))).toBe(false);
+      expect(numbered(draft.beoBody, "Instruction")).toEqual(all("Instruction", 15));
+      expect(numbered(draft.beoBody, "Wish")).toEqual(all("Wish", 15));
+      expect(draft.beoBody).not.toContain("the rest is in");
+    });
+
+    it("parts a text at the best place there is, and never loses a character of it", () => {
+      expect(inParts("", 10, 10)).toEqual([]);
+      expect(inParts("Short.", 10, 10)).toEqual(["Short."]);
+      expect(inParts("One two. Three four five", 12, 40)).toEqual(["One two.", "Three four five"]);
+      expect(inParts("alpha beta gamma", 12, 40)).toEqual(["alpha beta", "gamma"]);
+      // No place to part it: it is parted where it is full, and never within one character.
+      const run = "x".repeat(25);
+      expect(inParts(run, 10, 10)).toEqual(["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
+      const faces = "\u{1F600}".repeat(9);
+      const parted = inParts(faces, 5, 5);
+      expect(parted.join("")).toBe(faces);
+      expect(parted.every((part) => part.length <= 5 && part.replaceAll("\u{1F600}", "") === "")).toBe(true);
+    });
+  });
+
+  // "av" stands in the middle of "Chiavari": a room with nothing but these
+  // chairs asked for a technical supplier.
+  it("asks for a technical supplier only where something technical is in the plan", () => {
+    const withPieces = (...entries: { name: string; category: string; qty: number }[]) => compileOpsHandoffDraft({
+      snapshot: snapshot({ payload: { ...snapshot().payload, totals: { entries, totalRows: entries.length, totalItems: entries.reduce((sum, entry) => sum + entry.qty, 0) } } }),
+      previousSnapshot: null, eventGraph: null, clientNotes: null,
+    }).opsTasks.filter((task) => task.kind === "supplier").map((task) => task.title);
+    const chairs = { name: "Chiavari Chair", category: "chair", qty: 80 };
+    expect(withPieces(chairs)).not.toContain("Technical supplier handoff");
+    for (const piece of [
+      { name: "AV trolley", category: "equipment", qty: 1 },
+      { name: "Trolley", category: "av", qty: 1 },
+      { name: "Wireless microphones", category: "equipment", qty: 2 },
+      { name: "Stage deck", category: "stage", qty: 4 },
+    ]) {
+      expect(withPieces(chairs, piece), piece.name).toContain("Technical supplier handoff");
+    }
   });
 
   it("does not mutate the hallkeeper sheet snapshot", () => {

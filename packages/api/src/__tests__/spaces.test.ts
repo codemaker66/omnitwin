@@ -122,6 +122,37 @@ describe("POST /venues/:venueId/spaces", () => {
     expect(patched.statusCode).toBe(400);
   });
 
+  it("returns 400, with the words for it, for corners that make no room", async () => {
+    const send = async (method: "POST" | "PATCH", floorPlanOutline: readonly { readonly x: number; readonly y: number }[]) => server.inject({
+      method, url: `/venues/${VENUE_ID}/spaces${method === "PATCH" ? `/${randomUUID()}` : ""}`,
+      headers: { authorization: `Bearer ${adminToken()}` }, payload: method === "POST" ? { ...validBody, floorPlanOutline } : { floorPlanOutline },
+    });
+    const line = [{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 10 }];
+    const bow = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }];
+    for (const method of ["POST", "PATCH"] as const) {
+      const flat = await send(method, line);
+      expect(flat.statusCode, method).toBe(400);
+      expect(flat.body).toContain("These corners enclose no floor.");
+      const crossed = await send(method, bow);
+      expect(crossed.statusCode, method).toBe(400);
+      expect(crossed.body).toContain("The wall from corner 2 crosses the wall from corner 4.");
+    }
+  });
+
+  it("returns 400 for tens of thousands of corners, without holding each wall against every other", async () => {
+    // About a megabyte, under what a body may hold. Held each against every other, that many walls that never cross take seconds, and nobody else is answered meanwhile.
+    // Seven times round, its walls cross: had they been compared, the answer would name two of them.
+    const corners = 20_000;
+    const floorPlanOutline = Array.from({ length: corners }, (_, at) => ({
+      x: 10 + 10 * Math.cos((14 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((14 * Math.PI * at) / corners),
+    }));
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE_ID}/spaces`, headers: { authorization: `Bearer ${adminToken()}` }, payload: { ...validBody, floorPlanOutline },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("This outline has 20,000 corners. A room can have 500 at most.");
+  });
+
   it("passes validation for admin (fails at DB)", async () => {
     const res = await server.inject({
       method: "POST",

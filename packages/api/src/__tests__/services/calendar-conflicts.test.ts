@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { measuredChangeovers } from "@omnitwin/types";
 import {
   detectCalendarConflicts,
   detectCalendarConflictsInDetail,
-  measuredChangeovers,
   type ConflictBookingInput,
   type ConflictPhaseInput,
   type ConflictTurnaroundRuleInput,

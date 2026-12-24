@@ -839,9 +839,10 @@ export async function registerDiaryLive(
       }
 
       // T-537 command envelope. All async work fully guarded (the Slice-3
-      // ws law): every path ends in a sent ack — executeDiaryCommand never
-      // throws by contract, and the outer catch covers the send itself.
+      // ws law): every path ends in a sent ack. executeDiaryCommand answers and
+      // reports a write that broke; the outer catch does both for the rest.
       const { command } = message.data;
+      const deps = realDiaryCommandDeps(db, server.log);
       void (async () => {
         try {
           // The person as the database holds them now (events-diary-5).
@@ -856,7 +857,7 @@ export async function registerDiaryLive(
             commandActor,
             commandVenueId,
             command,
-            realDiaryCommandDeps(db),
+            deps,
           );
           send(execution.ack);
           // Commit → broadcast, on the SAME bus path REST mutations use, so
@@ -872,7 +873,10 @@ export async function registerDiaryLive(
             });
             announcePromotionNotices(server.log, execution.changed.notices);
           }
-        } catch {
+        } catch (error) {
+          // Reading who asks, or what was recorded of a change asked for
+          // before, broke: nothing else would tell of it.
+          deps.reportFailure(error, { commandId: command.commandId, kind: command.kind, venueId: commandVenueId });
           send({
             type: "diary.ack",
             commandId: command.commandId,

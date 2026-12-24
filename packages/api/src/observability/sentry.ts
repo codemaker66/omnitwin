@@ -252,7 +252,9 @@ const CAPTURE_FAILED_NOTICE = "Error monitoring failed to record a report. This 
  *     the venue's name an enquiry's emails need, or the team's in-app notice
  *     of a new enquiry that could not be written, through
  *     `reportFailureAfterWrite` (observability/report-failure.ts); and an
- *     email send that rejects after its response (sendEmailAsync).
+ *     email send that rejects after its response (sendEmailAsync);
+ *   - a Diary command that broke, over the live channel or by request, which
+ *     is answered as failed and never thrown (services/diary-commands.ts).
  * It goes through the same scrubbers as a request's error (beforeSend: query
  * parameters, credentials, health notes). With SENTRY_DSN unset it does
  * nothing; the caller logs the error either way.

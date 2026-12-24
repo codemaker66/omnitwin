@@ -374,6 +374,30 @@ describe("Diary Board render budget", () => {
     expect(document.querySelector(".diary-enquiry-ghost")).toBeNull();
   });
 
+  it.each([
+    ["the browser takes the gesture back", () => { fireEvent.pointerCancel(window, { clientX: 99, clientY: 220 }); }],
+    ["it is let go off the rooms", () => {
+      Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [] });
+      fireEvent.pointerMove(window, { clientX: 99, clientY: 900 });
+    }],
+  ])("holds no date for an enquiry when %s", async (_what, end) => {
+    renderPage(DATED_URL);
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const lane = document.querySelector<HTMLElement>(`[data-diary-lane="${GRAND_HALL}"]`);
+    if (lane === null) throw new Error("expected the Grand Hall lane");
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [lane] });
+    const slip = screen.getByText("Fiona MacLeod").closest("li");
+    if (slip === null) throw new Error("expected the enquiry slip");
+    fireEvent.pointerDown(slip, { clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(window, { clientX: 99, clientY: 220 });
+    expect(document.querySelector(".diary-enquiry-ghost")?.textContent).toContain("Hold at 05:30");
+    end();
+    fireEvent.pointerUp(window, { clientX: 99, clientY: 900 });
+    expect(document.querySelector(".diary-enquiry-ghost")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Hold a date for this enquiry" })).toBeNull();
+  });
+
   it("Escape cancels an enquiry drag without opening the form", async () => {
     renderPage(DATED_URL);
     await settled();
