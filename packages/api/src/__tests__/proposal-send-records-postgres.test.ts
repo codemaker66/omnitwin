@@ -189,6 +189,122 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
     expect(await row()).toMatchObject({ status: "declined", sent_version: 1 });
   });
 
+  it("records the client's answer only against the version their link shows, and writes nothing when another has been sent since", async () => {
+    const answer = (status: string, version: number, note?: string) => server.inject({
+      method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers, payload: { status, version, ...(note === undefined ? {} : { note }) },
+    });
+    const history = async (): Promise<readonly { to_status: string; note: string | null }[]> => (await pool.query<{ to_status: string; note: string | null }>(
+      "SELECT to_status, note FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
+    expect(await makeLink()).toBe(201);
+    // The booker reads version 1 out over the phone; a colleague sends version 2 meanwhile.
+    await saveVersion(2);
+    expect(await makeLink()).toBe(201);
+    const before = await history();
+    for (const status of ["accepted", "declined", "changes_requested"]) {
+      const late = await answer(status, 1);
+      expect(late.statusCode, late.body).toBe(409);
+      expect(late.json<{ code: string }>().code).toBe("PROPOSAL_VERSION_CHANGED");
+    }
+    expect(await row()).toEqual({ status: "sent", sent_version: 2, accepted_name: null });
+    expect(await history()).toEqual(before);
+
+    // A version saved but not sent is not what the client has read either.
+    await saveVersion(3);
+    expect((await answer("accepted", 3)).statusCode).toBe(409);
+    expect((await row()).status).toBe("sent");
+
+    // The one their link shows is taken, with how the answer came kept beside it.
+    const taken = await answer("accepted", 2, "Told us by phone.");
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(await row()).toMatchObject({ status: "accepted", sent_version: 2 });
+    expect((await history()).at(-1)).toEqual({ to_status: "accepted", note: "Told us by phone." });
+  });
+
+  it("lets the client's own answer stand when a venue administrator records another from a page read before it", async () => {
+    const venueAdmin = { authorization: `Bearer ${JSON.stringify({ id: STAFF, email: "fixture@example.test", role: "admin", platformRole: "none", venueId: VENUE })}` };
+    const record = (status: string) => server.inject({
+      method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: venueAdmin, payload: { status, version: 1, note: "Told us by phone." },
+    });
+    const history = async (): Promise<readonly unknown[]> => (await pool.query<Record<string, unknown>>(
+      "SELECT from_status, to_status, note FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
+    const refusedOver = async (status: string): Promise<void> => {
+      const [stood, moves] = [await row(), await history()];
+      expect(stood.status).toBe(status);
+      for (const other of ["accepted", "declined", "changes_requested"]) {
+        const late = await record(other);
+        expect(late.statusCode, `${other} over ${status}: ${late.body}`).toBe(409);
+        expect(late.json<{ code: string }>().code).toBe("PROPOSAL_STATUS_CHANGED");
+      }
+      expect(await row()).toEqual(stood);
+      expect(await history()).toEqual(moves);
+    };
+    expect(await makeLink()).toBe(201);
+    await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'sendReco')",
+      [PROPOSAL, createHash("sha256").update(TOKEN, "utf8").digest("hex")]);
+
+    // The client accepts on their link while the administrator's page still says it is with them.
+    const accepted = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { authorName: "Elaine Crawford", version: 1 } });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect((await row()).accepted_name).toBe("Elaine Crawford");
+    await refusedOver("accepted");
+
+    // So does a request for changes, which recording an acceptance would have hidden.
+    await pool.query("UPDATE proposals SET status = 'sent', accepted_name = NULL WHERE id = $1", [PROPOSAL]);
+    const changes = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/comment`, payload: { body: "A later finish?", kind: "request_changes", version: 1 } });
+    expect(changes.statusCode, changes.body).toBe(201);
+    await refusedOver("changes_requested");
+
+    // Still with the client, the administrator's answer is taken.
+    await pool.query("UPDATE proposals SET status = 'sent' WHERE id = $1", [PROPOSAL]);
+    const taken = await record("declined");
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(await row()).toMatchObject({ status: "declined", sent_version: 1 });
+  });
+
+  it("lets the client's acceptance stand when a venue administrator withdraws or archives from a page read before it", async () => {
+    const venueAdmin = { authorization: `Bearer ${JSON.stringify({ id: STAFF, email: "fixture@example.test", role: "admin", platformRole: "none", venueId: VENUE })}` };
+    const move = (status: string, expectedStatus: string) => server.inject({
+      method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: venueAdmin, payload: { status, note: null, expectedStatus },
+    });
+    const history = async (): Promise<readonly unknown[]> => (await pool.query(
+      "SELECT from_status, to_status FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
+    expect(await makeLink()).toBe(201);
+    await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'sendReco')",
+      [PROPOSAL, createHash("sha256").update(TOKEN, "utf8").digest("hex")]);
+    const accepted = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { authorName: "Elaine Crawford", version: 1 } });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    const [stood, moves] = [await row(), await history()];
+    expect(stood).toMatchObject({ status: "accepted", accepted_name: "Elaine Crawford" });
+
+    for (const status of ["withdrawn", "archived"]) {
+      const late = await move(status, "sent");
+      expect(late.statusCode, `${status}: ${late.body}`).toBe(409);
+      expect(late.json<{ code: string }>().code).toBe("PROPOSAL_STATUS_CHANGED");
+    }
+    expect(await row()).toEqual(stood);
+    expect(await history()).toEqual(moves);
+
+    // From a page that shows the acceptance, the administrator may still withdraw it.
+    const taken = await move("withdrawn", "accepted");
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect((await row()).status).toBe("withdrawn");
+  });
+
+  it("makes no short share code for a proposal that has none, by link or by moving it to sent", async () => {
+    const code = async (): Promise<string | null | undefined> => (await pool.query<{ share_code: string | null }>(
+      "SELECT share_code FROM proposals WHERE id = $1", [PROPOSAL])).rows[0]?.share_code;
+    await pool.query("UPDATE proposals SET share_code = NULL WHERE id = $1", [PROPOSAL]);
+    expect(await move("sent")).toBe(200);
+    expect(await code()).toBeNull();
+    expect(await makeLink()).toBe(201);
+    expect(await code()).toBeNull();
+
+    // One made before stays, so an old address still opens until it retires.
+    await pool.query("UPDATE proposals SET share_code = $2 WHERE id = $1", [PROPOSAL, SHARE_CODE]);
+    expect(await makeLink()).toBe(201);
+    expect(await code()).toBe(SHARE_CODE);
+  });
+
   it("records no version for an answer given on a proposal with none saved", async () => {
     // A venue administrator may move a proposal anywhere, even one with
     // nothing written yet.
