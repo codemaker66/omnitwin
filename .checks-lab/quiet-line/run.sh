@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs wire.mjs against a real browser: Safari on this Mac, Safari on an iPhone in Apple's simulator, or Chrome on Linux
 # (whose own network log is read afterwards). For a hosted runner only.
-#   bash run.sh mac|iphone|chrome|chrome-nc <seconds to watch>        nc: without component updates in the middle of the test
+#   bash run.sh mac|iphone|chrome|chrome-nc <seconds to watch> <seconds to warm up>        nc: without component updates
 set -euo pipefail
 cd "$(dirname "$0")"
-where="$1"; seconds="${2:-130}"; work="${RUNNER_TEMP:?for a hosted runner only}/quiet-line"; mkdir -p "$work"
+where="$1"; seconds="${2:-130}"; warm="${3:-0}"; work="${RUNNER_TEMP:?for a hosted runner only}/quiet-line"; mkdir -p "$work"
 node --version
 if [[ "$where" = chrome* ]]; then google-chrome --version; else sw_vers; /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist || true; fi
 
@@ -16,7 +16,7 @@ printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n
 openssl x509 -req -sha256 -days 30 -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -extfile "$work/leaf.txt" -out "$work/cert.pem" 2>/dev/null
 
 serve() {
-  node wire.mjs "$1" "$seconds" 24000 "$work" & server=$!
+  node wire.mjs "$1" "$seconds" 24000 "$work" "$warm" & server=$!
   for _ in $(seq 1 60); do nc -z localhost 24000 2>/dev/null && return; sleep 0.5; done
   echo "the lab's server did not start"; exit 1
 }

@@ -4,7 +4,10 @@
 // relay. Told to "freeze", it keeps every connection it has open and passes nothing on any more, in either direction. New
 // connections pass as usual. That is what a page meets when a phone changes masts or a router forgets a connection.
 //
-//   node wire.mjs <name for the results> <seconds to watch> <first port> <folder with key.pem and cert.pem>
+//   node wire.mjs <name for the results> <seconds to watch> <first port> <folder with key.pem and cert.pem> <seconds to warm up>
+//
+// Warm up: a browser that has only just started changes its own settings twice in the first minute or so, and leaves every
+// open connection for a new one when it does. A visitor's browser has been open for longer, so the pages can be held back.
 //
 // Open https://localhost:<first port>/hub in the browser under test. The results are printed when the time is up.
 import { createSecureServer } from "node:http2";
@@ -13,7 +16,7 @@ import net from "node:net";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const [name = "browser", seconds = "150", first = "24000", folder = "."] = process.argv.slice(2);
+const [name = "browser", seconds = "150", first = "24000", folder = ".", warm = "0"] = process.argv.slice(2);
 const watch = Number(seconds), CTL = Number(first);
 const key = readFileSync(join(folder, "key.pem")), cert = readFileSync(join(folder, "cert.pem"));
 
@@ -106,7 +109,7 @@ const servers = kinds.map((kind, i) => {
 });
 
 let agent = "never came";
-const hub = (h) => `<!doctype html><meta name=viewport content="width=device-width"><title>quiet line</title><body style="margin:2px">${servers.map((s) => `<iframe src="https://${h}:${s.outer}/" style="width:84px;height:52px;border:1px solid #999"></iframe>`).join("")}`;
+const hub = (h) => `<!doctype html><meta name=viewport content="width=device-width"><title>quiet line</title><body style="margin:2px"><p>Warming up</p><script>setTimeout(()=>{document.body.innerHTML=${JSON.stringify(servers.map((s) => `<iframe src="https://${h}:${s.outer}/" style="width:84px;height:52px;border:1px solid #999"></iframe>`).join(""))}},${Number(warm) * 1000})</script>`;
 https.createServer({ key, cert }, (q, r) => {
   const u = new URL(q.url, "https://x"); r.setHeader("access-control-allow-origin", "*"); r.setHeader("cache-control", "no-store");
   if (u.pathname === "/hub") { agent = q.headers["user-agent"]; r.setHeader("content-type", "text/html"); r.end(hub(q.headers.host.split(":")[0])); return; }
@@ -118,7 +121,7 @@ https.createServer({ key, cert }, (q, r) => {
 console.log(`open https://localhost:${CTL}/hub`);
 // The time to watch begins when the browser under test has really opened the page; a new browser can take a minute to start.
 for (let n = 0; n < 1200 && agent === "never came"; n++) await new Promise((r) => setTimeout(r, 100));
-await new Promise((r) => setTimeout(r, agent === "never came" ? 0 : watch * 1000));
+await new Promise((r) => setTimeout(r, agent === "never came" ? 0 : (watch + Number(warm)) * 1000));
 const out = { name, agent, watch, when: new Date().toISOString(), cases: {} };
 console.log(`\nRESULTS ${name}\n${agent}\nTimes are seconds since the line went dead.`);
 kinds.forEach((kind, i) => {
