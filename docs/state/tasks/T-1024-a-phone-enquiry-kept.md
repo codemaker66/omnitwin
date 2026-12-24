@@ -22,7 +22,8 @@ This part keeps the record. It has no screen yet: "Log a call" on the Enquiries 
   or not at all.
 - **One press is one enquiry.** Each press carries a key. The same press again, after an answer that never came or twice at
   once, is answered with the enquiry the first one made (200, `idempotency-replay: true`). The same key with other details
-  is refused, and names the enquiry.
+  is refused, and names the enquiry; so is one that corrects whether somebody spoke to the caller. A reply that a colleague
+  has recorded since makes no difference.
 - **An email or a phone number is enough** (migration 0120). `enquiries.email` can be null; the database refuses an enquiry
   with neither, or with blanks for both. A guest's own form still has to give an email.
 - **A known caller joins their own record.** By the person chosen at the desk; with none chosen, by the email, or by the

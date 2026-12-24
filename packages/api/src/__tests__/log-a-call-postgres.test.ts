@@ -414,6 +414,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       ["another day", { date: "2027-05-02" }],
       ["another occasion", { occasion: "dinner" }],
       ["an address", { email: "added@example.test" }],
+      ["a message left after all", { spoke: false }],
     ])("with %s under the same key writes nothing and names the enquiry it already made", async (_what, changed) => {
       const key = randomUUID();
       const call = { sentence: "Wants a room", name: "Rory Weir", phone: newNumber(), guests: 40, date: "2027-05-01", occasion: "wedding", spaceId: grandHall };
@@ -426,6 +427,20 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
         code: "IDEMPOTENCY_KEY_REUSED", enquiryId: first.enquiryId,
       });
       expect(await written()).toEqual(before);
+    });
+
+    it("of a message left is the same call once a colleague has rung them back, and another when it says somebody spoke to them", async () => {
+      const key = randomUUID();
+      const call = { name: "Una Craig", phone: newNumber(), spoke: false };
+      const { enquiryId } = loggedCall(await press(call, { key }));
+      const rungBack = await f.server.inject({
+        method: "POST", url: `/enquiries/${enquiryId}/first-response`, headers: f.bearer("sales"), payload: { channel: "phone" },
+      });
+      expect(rungBack.statusCode, rungBack.body).toBe(200);
+      expect(loggedCall(await press(call, { key }), 200)).toMatchObject({ enquiryId, answered: true });
+      const corrected = await press({ ...call, spoke: true }, { key });
+      expect(corrected.statusCode, corrected.body).toBe(409);
+      expect(corrected.json()).toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED", enquiryId });
     });
 
     it("by somebody else under the same key is not taken for the first person's call", async () => {

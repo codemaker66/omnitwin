@@ -67,7 +67,9 @@ class Refused extends Error {
  *  from the same person at the desk. It does not when they changed the words
  *  between two presses, nor when a colleague has corrected the enquiry since:
  *  either way the call is in the list, and what stands there is said to
- *  differ. */
+ *  differ. Whether somebody spoke to the caller is read from the reply: one
+ *  written with the enquiry, in the same moment, is the call's own, and
+ *  nothing replaces it (stampFirstResponse); a later one is a colleague's. */
 function isSameCall(row: EnquiryRow, call: LogCall, actorId: string): boolean {
   return row.loggedByUserId === actorId
     && row.guestName === call.name
@@ -78,6 +80,7 @@ function isSameCall(row: EnquiryRow, call: LogCall, actorId: string): boolean {
     && row.eventType === call.occasion
     && row.message === call.sentence
     && (row.roomChosen ? row.spaceId : null) === call.spaceId
+    && (row.firstResponseRecordedAt !== null && row.firstResponseRecordedAt.getTime() === row.createdAt.getTime()) === call.spoke
     && (call.contactId === null || row.contactId === call.contactId);
 }
 
