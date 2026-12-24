@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "dir": ".",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG -u VENVIEWER_ROUTE_TEST_DATABASE_URL CHECK_SECONDS=2000 bash scripts/check.sh"
+    }
+   ]
+  }
+ }
+}
