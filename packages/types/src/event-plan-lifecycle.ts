@@ -3,7 +3,7 @@ import { ConfigurationIdSchema } from "./configuration.js";
 import { EventIdSchema } from "./event-phase-graph.js";
 import { HandoffPackIdSchema } from "./ops-compiler.js";
 import { ProposalIdSchema, QuoteIdSchema } from "./proposal.js";
-import { RuntimePackageStatusSchema } from "./asset-version.js";
+import { RuntimePackageStatusSchema } from "./runtime-package-status.js";
 import { UserIdSchema, UserRoleSchema } from "./user.js";
 import { VenueIdSchema } from "./venue.js";
 

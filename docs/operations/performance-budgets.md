@@ -13,9 +13,9 @@ These budgets are guardrails for planner and operations quality. They are not gu
 | Landing `/` | First usable content under 3 s on desktop broadband. | Playwright visual smoke and no-overflow tests. |
 | Planner `/plan/:id` | The built site shows the canvas within 3 s of navigation, on the page's own clock, served by Vite's preview of the Build job's dist on a hosted runner (measured 0.42 to 0.95 s on that clock in 204 loads on both clouds, T-965). | `packages/web/e2e/performance.spec.ts`, in CI's built-site job. |
 | Trades Hall visual `/dev/trades-hall-visual` | Shell and canvas visible under 15 s with no real asset required. | Trades Hall visual E2E and hardening screenshot smoke. |
-| Client proposal `/proposal/:shareCode` | Proposal content visible under 5 s with mocked API. | Hardening screenshot smoke. |
+| Client proposal `/proposal-share/:token` | Proposal content visible under 5 s with mocked API. | None measures it: the hardening smoke still opens the older `/proposal/:shareCode`, whose links the API has answered 410 since 18 October 2026. |
 | Dashboard analytics `/dashboard` | Analytics view visible under 5 s with mocked API. | Hardening screenshot smoke. |
-| Public room route `/venues/:venueSlug/rooms/:roomSlug` | Client-safe room preview visible under 5 s with mocked runtime visual state. | Hardening screenshot smoke. |
+| Public room route `/venues/:venueSlug/rooms/:roomSlug` | Sends the visitor on to `/` (T-616), whose budget applies. | Hardening screenshot smoke. |
 | Pricing `/pricing` | Offer and billing controls visible under 5 s. | Hardening screenshot smoke. |
 | Hallkeeper `/hallkeeper/:configId` | Authenticated sheet header and first checklist row visible under 8 s with mocked API. | Hardening screenshot smoke. |
 
@@ -37,7 +37,17 @@ These budgets are guardrails for planner and operations quality. They are not gu
   preconnect stands before first paint, and fonts are not preloaded (Chrome
   treats a font preload in `<head>` as render-blocking).
 - Clerk remains isolated to the auth chunk.
+- A script's file name is made from its contents and a browser keeps it for a
+  year, so a release costs a returning visitor only the scripts whose names
+  changed. Three rules keep that number small:
+  - No script carries the release or the deployment's settings: the page does,
+    in `<meta name="venviewer-release">`. Read each `import.meta.env` setting
+    by its own name, never the whole object.
+  - No page imports the entry, which names every page's file and so changes with
+    each of them: what both use is in `app-shared` (`src/lib/shared-chunk.ts`).
+  - The schema library has a file of its own, `zod`, beside `react-vendor`.
 - Source and built-output tests (`bundle-splitting`, `twin-chunk-budget`,
+  `hud-chunk-isolation`, `shared-chunk`, `page-release`,
   `startup-guardrails`, types `module-side-effects`) fail if these regress.
   Measured route weights: `docs/reports/performance-review-2026-09-24.md`.
 
@@ -80,6 +90,5 @@ These budgets are guardrails for planner and operations quality. They are not gu
 
 ## Splat Lazy Loading
 
-- Spark runtime code belongs only in splat/runtime routes.
-- `/plan` must not import Spark.
+- Splats are drawn by native Three.js ([the note](../engineering/native-splats.md)); no Spark chunk or import returns.
 - Missing runtime assets must show honest empty/error states instead of blocking planner use.

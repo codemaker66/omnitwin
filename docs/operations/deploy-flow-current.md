@@ -207,7 +207,7 @@ pnpm audit --audit-level=moderate
 pnpm lint
 pnpm typecheck
 pnpm test
-VITE_CLERK_PUBLISHABLE_KEY=pk_live_local_validation_only pnpm build
+VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck pnpm build
 ```
 
 For web-visible changes, also run the affected Playwright slices. For the
@@ -234,7 +234,14 @@ Before pushing `master`, confirm:
 After a push, verify the exact commit that providers deployed:
 
 1. Check the Vercel deployment for the web project and confirm the deployed git
-   SHA matches the pushed release commit.
+   SHA matches the pushed release commit. The page itself names it, in
+   `<meta name="venviewer-release">` (no script does, so that a release does not
+   rename every script):
+
+```bash
+curl -s https://venviewer.com/ | grep -o 'venviewer-release" content="[^"]*'
+```
+
 2. If API source or its deployment inputs changed, verify that Railway deployed
    the intended API revision. Otherwise verify the retained API is healthy and
    compatible; do not rebuild unchanged services solely to align SHA labels.

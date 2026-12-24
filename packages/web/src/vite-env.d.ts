@@ -23,8 +23,6 @@ interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN?: string;
   /** Sentry environment label. Defaults to the current Vite mode. */
   readonly VITE_SENTRY_ENVIRONMENT?: string;
-  /** Sentry release name, usually a git SHA or deployment id. */
-  readonly VITE_SENTRY_RELEASE?: string;
   /** Optional browser traces sample rate in the inclusive range 0..1. */
   readonly VITE_SENTRY_TRACES_SAMPLE_RATE?: string;
   /** Share of page loads that report field web vitals: a decimal below 1,

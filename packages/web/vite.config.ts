@@ -12,23 +12,34 @@ import { splatStagingPlugin } from "./src/lib/splat-staging-plugin";
 import { venueStructuredDataPlugin } from "./src/lib/venue-structured-data-plugin";
 import { routeDocumentsPlugin } from "./src/lib/route-documents-plugin";
 import { homeRoutePreloadPlugin } from "./src/lib/home-route-preload-plugin";
+import { releaseMetaPlugin } from "./src/lib/release-meta-plugin";
+import { sentryUploadOptions } from "./src/lib/sentry-upload";
+import { modulesSharedWithTheEntry, type ModuleGraph } from "./src/lib/shared-chunk";
 
 // ---------------------------------------------------------------------------
 // Vite config — punch list #16 bundle splitting
 //
-// Three explicit vendor chunks let the editor's heavy 3D dependencies stay
-// out of every other route's initial download:
+// Explicit chunks keep the editor's heavy 3D dependencies out of every other
+// route's initial download, and keep a file's name while its code stays the
+// same, so that a returning visitor downloads only what a release changed:
 //   - react-vendor: react/dom/router (every route needs it; cacheable)
+//   - zod:          the schema library (almost every route; cacheable)
 //   - three:        three.js + R3F + drei + stdlib (3D routes only)
 //   - clerk:        @clerk/react (login, register, dashboard need it;
 //                   anonymous /hallkeeper/:id and /editor guests do NOT)
+//   - app-shared:   our own modules that the entry and the pages both load
+//                   (src/lib/shared-chunk.ts)
 //
 // Page chunks (one per route) emit automatically because router.tsx wraps
 // every page in React.lazy(() => import(...)). Rollup creates a chunk per
 // dynamic-import boundary.
 // ---------------------------------------------------------------------------
 
+const ENTRY_SOURCE = "/packages/web/src/main.tsx";
+
 export default defineConfig(({ mode }) => {
+  // Worked out once for each build: Rollup hands every module of one build the same graph.
+  const sharedModules = new WeakMap<ModuleGraph, ReadonlySet<string>>();
   const env = loadEnv(mode, process.cwd(), "");
   assertRequiredProductionEnv(mode, env);
   const clerkPublishableKey = resolveWebClerkPublishableKey(env) ?? "";
@@ -40,7 +51,9 @@ export default defineConfig(({ mode }) => {
   // Each public page also gets a titled copy of index.html, so crawlers that
   // do not run JavaScript read its own title (src/lib/route-documents.ts).
   // The home route's chunks are preloaded from index.html (home-route-preload-plugin.ts).
-  const plugins: PluginOption[] = [react(), venueStructuredDataPlugin(), homeRoutePreloadPlugin(), routeDocumentsPlugin()];
+  // The release browser errors carry (resolveSentryRelease) is written there too, and into no
+  // script: an explicit VITE_SENTRY_RELEASE or SENTRY_RELEASE, else the commit Vercel built.
+  const plugins: PluginOption[] = [react(), venueStructuredDataPlugin(), releaseMetaPlugin(resolveSentryRelease(env)), homeRoutePreloadPlugin(), routeDocumentsPlugin()];
 
   // Captured splat tiles are staged outside the repository (roughly a gigabyte
   // across the eight Trades Hall rooms), so `public/` cannot hold them. In
@@ -61,29 +74,7 @@ export default defineConfig(({ mode }) => {
   const splatBaseUrl = resolveBuildSplatBaseUrl(env);
 
   if (sentrySourceMapUpload !== null) {
-    plugins.push(...sentryVitePlugin({
-      authToken: sentrySourceMapUpload.authToken,
-      org: sentrySourceMapUpload.org,
-      project: sentrySourceMapUpload.project,
-      release: {
-        name: sentrySourceMapUpload.release,
-        setCommits: false,
-      },
-      sourcemaps: {
-        assets: "./dist/assets/**",
-        filesToDeleteAfterUpload: "./dist/assets/**/*.map",
-      },
-      telemetry: false,
-      // Keep the upload result in the build log: a skipped or failed upload
-      // ships unreadable production stack traces, and silence would hide it.
-      silent: false,
-      bundleSizeOptimizations: {
-        excludeReplayCanvas: true,
-        excludeReplayIframe: true,
-        excludeReplayShadowDom: true,
-        excludeReplayWorker: true,
-      },
-    }));
+    plugins.push(...sentryVitePlugin(sentryUploadOptions(sentrySourceMapUpload)));
   }
 
   return {
@@ -100,12 +91,6 @@ export default defineConfig(({ mode }) => {
       // Vercel's deployment environment, so preview links can open splats
       // (T-639) while production keeps the founder hold. Empty outside Vercel.
       "import.meta.env.VITE_DEPLOY_ENV": JSON.stringify(env["VERCEL_ENV"] ?? ""),
-      // The release browser errors carry (resolveSentryRelease): an explicit
-      // VITE_SENTRY_RELEASE or SENTRY_RELEASE, else the commit Vercel built.
-      // Vite also copies this key into the import.meta.env object, which is
-      // what initBrowserSentry reads. Empty outside Vercel, which the SDK
-      // treats as no release.
-      "import.meta.env.VITE_SENTRY_RELEASE": JSON.stringify(resolveSentryRelease(env) ?? ""),
     },
     server: {
       // Transform the planner's static import graph when the dev server starts.
@@ -154,7 +139,7 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 5_500,
       rollupOptions: {
         output: {
-          manualChunks(id) {
+          manualChunks(id, graph) {
             const normalizedId = id.replace(/\\/g, "/");
 
             if (
@@ -199,7 +184,16 @@ export default defineConfig(({ mode }) => {
               return "clerk";
             }
 
-            return undefined;
+            if (normalizedId.includes("/node_modules/zod/")) {
+              return "zod";
+            }
+
+            let shared = sharedModules.get(graph);
+            if (shared === undefined) {
+              shared = modulesSharedWithTheEntry(ENTRY_SOURCE, graph);
+              sharedModules.set(graph, shared);
+            }
+            return shared.has(id) ? "app-shared" : undefined;
           },
         },
       },
