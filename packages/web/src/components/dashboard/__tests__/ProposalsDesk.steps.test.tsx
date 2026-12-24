@@ -964,7 +964,19 @@ describe("coming back to the page", () => {
     expect(await panel.findByText("We are delighted.")).toBeDefined();
   });
 
-  it("says nothing when nothing has changed, and keeps what is shown when a read fails", async () => {
+  it("says nothing of where the proposal stands when, read again, it stands where it did", async () => {
+    existing = [sent()];
+    render(<ProposalsDesk />);
+    const panel = await open();
+    // Another fact of it has changed, so the case knows when the read is on the page.
+    change("p1", { guestCount: 140 });
+    comeBack();
+    expect(await panel.findByText("140")).toBeDefined();
+    expect(await chip(panel, "With the client")).toBeDefined();
+    expect(screen.queryByText(/This proposal now reads/u)).toBeNull();
+  });
+
+  it("keeps what is shown when a read fails", async () => {
     existing = [sent()];
     mocks.getProposalComments.mockResolvedValue([
       { id: "c1", kind: "comment", authorType: "client", authorName: "Elaine", body: "Could we finish later?", isClientVisible: true, createdAt: NOW },
@@ -979,8 +991,8 @@ describe("coming back to the page", () => {
     await waitFor(() => { expect(mocks.getProposalComments.mock.calls.length).toBe(reads + 1); });
     await act(async () => { await Promise.resolve(); });
     expect(panel.getByText("Could we finish later?")).toBeDefined();
+    expect(await chip(panel, "With the client")).toBeDefined();
     expect(panel.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/This proposal now reads/u)).toBeNull();
   });
 });
 
