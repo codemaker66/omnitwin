@@ -49,10 +49,12 @@ export interface WaitingStep {
 }
 
 /** L9: what a replay of the queue could not do, said on the slot it was
- *  about until the person reading it puts it away. */
+ *  about, or on the board's list of requests when it has none there, until
+ *  the person reading it puts it away. */
 export interface ReplayNotice {
   readonly id: string;
-  readonly bookingId: string;
+  /** Null for a request made about a room with no booking. */
+  readonly bookingId: string | null;
   readonly requestId: string;
   readonly message: string;
 }
@@ -163,7 +165,13 @@ export interface AskAnswer {
 export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
 
 export interface SlotRequestsApi {
+  /** "error" from the first reading that fails, or that nobody answers, until
+   *  one lands: the list is asked for again by itself meanwhile. */
   readonly status: "loading" | "ready" | "error";
+  /** While the list could not be read again: when the one that stands was
+   *  asked for (device clock). Null while the list is current, and when none
+   *  has ever landed. */
+  readonly asReadAtMs?: number | null;
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
    *  arrival is always judged against a current instant. */
   readonly nowMs: number;
@@ -191,6 +199,8 @@ export interface SlotRequestsApi {
   /** L9: this device's steps on one request still waiting in the offline
    *  queue, in the order they were pressed. */
   readonly waitingSteps: (requestId: string) => readonly WaitingStep[];
+  /** L9: everything the queue's replay could not do, wherever it belongs. */
+  readonly notices?: readonly ReplayNotice[];
   /** L9: what the queue's replay could not do on this slot's requests. */
   readonly replayNotices: (bookingId: string) => readonly ReplayNotice[];
   readonly dismissNotice: (noticeId: string) => void;

@@ -661,7 +661,8 @@ button.dayboard-count {
   margin: 20px 0 8px;
 }
 
-.dayboard-showing {
+.dayboard-showing,
+.dayboard-showing-paper {
   margin: 0;
   color: var(--house-ink-2);
   font-size: 12px;
@@ -1220,6 +1221,14 @@ button.dayboard-slab:active { transform: translateY(1px); }
   letter-spacing: -0.01em;
 }
 
+/* Out of the tab order but focusable, as a room's card is: the keyboard goes
+   to the heading when the line it was on has left, and into a request that has
+   been opened. */
+.dayboard-rail-title:focus,
+.dayboard-rail-open:focus { outline: none; }
+.dayboard-rail-title:focus-visible,
+.dayboard-rail-open:focus-visible { outline: 2px solid var(--lt-focus); outline-offset: 2px; }
+
 .dayboard-rail-count {
   display: flex;
   flex-wrap: wrap;
@@ -1272,10 +1281,9 @@ button.dayboard-slab:active { transform: translateY(1px); }
 }
 
 button.dayboard-rail-item { cursor: pointer; }
-button.dayboard-rail-item:disabled { cursor: default; }
 
 @media (hover: hover) and (pointer: fine) {
-  button.dayboard-rail-item:not(:disabled):hover { background: var(--house-sheet-hover); }
+  button.dayboard-rail-item:hover { background: var(--house-sheet-hover); }
 }
 
 .dayboard-rail-item > svg {
@@ -1307,6 +1315,21 @@ button.dayboard-rail-item:disabled { cursor: default; }
   font: 500 14px/1.2 var(--house-sans);
   cursor: pointer;
 }
+
+/* What the reader has taken stands clear of the list above it. */
+.dayboard-rail-list + .dayboard-rail-note,
+.dayboard-rail-more + .dayboard-rail-note { margin-top: 14px; }
+
+/* A request open in the list, and what became of a step kept offline: each on
+   the ivory slip a slot lays them on (.dayboard-slot-requests, below). */
+.dayboard-rail-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 10px 0 6px;
+}
+
+.dayboard-rail .dayboard-slot-requests { margin-top: 6px; }
 
 /* On the narrow sheet the requests sit between the counts and the rooms. */
 .dayboard-sheet > .dayboard-rail {
@@ -1458,6 +1481,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
 .dayboard-panel .dayboard-detail::before { display: none; }
 
 .dayboard-panel .dayboard-rail-title { color: var(--house-forest-ink-1); }
+.dayboard-panel .dayboard-rail-title:focus-visible,
+.dayboard-panel .dayboard-rail-open:focus-visible { outline-color: var(--house-forest-ink-1); }
 .dayboard-panel .dayboard-rail-note { color: var(--house-forest-ink-2); }
 .dayboard-panel .dayboard-rail-list li + li { border-top-color: var(--house-forest-rule); }
 .dayboard-panel .dayboard-rail-item { color: var(--house-forest-ink-1); }
@@ -1468,7 +1493,7 @@ button.dayboard-rail-item:disabled { cursor: default; }
 .dayboard-panel .dayboard-rail-more { border-color: var(--house-forest-edge); background: transparent; color: var(--house-forest-ink-1); }
 
 @media (hover: hover) and (pointer: fine) {
-  .dayboard-panel button.dayboard-rail-item:not(:disabled):hover { background: #ffffff0d; }
+  .dayboard-panel button.dayboard-rail-item:hover { background: #ffffff0d; }
 }
 
 /* --- the open slot: the forest decision panel -------------------------------- */
@@ -1486,6 +1511,11 @@ button.dayboard-rail-item:disabled { cursor: default; }
   background: var(--house-forest);
   color: var(--house-forest-ink-1);
 }
+
+/* A request that opens the slot takes the keyboard to it. What leans past the
+   slot's edge is clipped, so its ring is drawn inside. */
+.dayboard-detail:focus { outline: none; }
+.dayboard-detail:focus-visible { outline: 2px solid var(--house-forest-ink-1); outline-offset: -2px; }
 
 /* The skewed inner frame every decision panel wears. */
 .dayboard-detail::before {
@@ -2580,7 +2610,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .dayboard-sheet .dayboard-detail-frame .dayboard-detail { margin: 0 -18px; }
   .dayboard-detail { --db-panel-pad: 18px; }
   /* Opened from a room or a request, it stops below the next action, which stays at the top. */
-  .dayboard-detail-frame { scroll-margin-top: 150px; }
+  .dayboard-detail-frame,
+  .dayboard-rail-open { scroll-margin-top: 150px; }
   /* A phone is too narrow for the leaning frame: it would cross the words. */
   .dayboard-detail::before { display: none; }
 }
@@ -2863,6 +2894,21 @@ button.dayboard-rail-item:disabled { cursor: default; }
 
 /* --- paper: when the display dies, the day prints ---------------------------- */
 
+/* What the screen was narrowed to hide stays in the page for paper: the block
+   below brings it back. Said with !important, for the wall's and the phone's
+   rules for the same rooms are more specific. */
+.dayboard-rooms[hidden],
+.dayboard-room-item[hidden],
+.dayboard-free[hidden] {
+  display: none !important;
+}
+
+/* Paper's own words: how many rooms are on it, and each function's hours. */
+.dayboard-showing-paper,
+.dayboard-slab-paper {
+  display: none;
+}
+
 @media print {
   body {
     background: #fff;
@@ -2935,10 +2981,20 @@ button.dayboard-rail-item:disabled { cursor: default; }
     display: none !important;
   }
 
-  /* A day folded away under All of today still prints, every slot of it. */
-  .dayboard-today-list[hidden] {
+  /* A day folded away under All of today still prints, every slot of it, and
+     so does every room the screen was narrowed to hide. */
+  .dayboard-today-list[hidden],
+  .dayboard-rooms[hidden],
+  .dayboard-room-item[hidden],
+  .dayboard-free[hidden] {
     display: block !important;
   }
+
+  /* What the screen was narrowed to is not what is on the paper, which says
+     its own rooms, and each function's hours with nothing to open. */
+  .dayboard-showing[data-narrowed] { display: none !important; }
+  .dayboard-showing-paper,
+  .dayboard-slab-paper { display: block; }
 
   /* The title kept on screen for assistive technology heads the paper. */
   .dayboard-title.dayboard-sr {
