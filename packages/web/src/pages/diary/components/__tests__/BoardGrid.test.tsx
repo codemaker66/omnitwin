@@ -171,7 +171,7 @@ describe("BoardGrid gaps", () => {
     expect(onOpenGap).toHaveBeenCalledWith(
       { id: ROOM_A, name: "Grand Hall" },
       expect.objectContaining({
-        minutes: 90, checked: true, tight: true,
+        minutes: 90, unchecked: null, tight: true,
         before: { id: "d1", title: "Chamber lunch", eventType: "lunch" },
         after: { id: "d2", title: "MacLeod wedding", eventType: "wedding" },
       }),
@@ -186,6 +186,109 @@ describe("BoardGrid gaps", () => {
     expect(chip?.tagName).toBe("SPAN");
     expect(chip?.getAttribute("aria-hidden")).toBe("true");
     expect(chip?.textContent).toBe("1 h 30needs 2 h");
+  });
+
+  // On the Day an hour is 96 px and forty minutes 64: room for the time and
+  // none for what the room needs. It stood there on a plain line, as one that
+  // is long enough does.
+  it.each([
+    ["13:00", "1 h", "1 hour"],
+    ["12:40", "40 min", "40 minutes"],
+  ])("marks one too short for the room, next at %s, where what it needs does not fit in words", (next, shown, said) => {
+    const [first] = TWO;
+    if (first === undefined) throw new Error("fixture changed");
+    const entries = [first, booking("d2", ROOM_A, `2026-09-08T${next}:00Z`, "2026-09-08T16:00:00Z", { title: "MacLeod wedding", eventType: "wedding" })];
+    const words = `Changeover in Grand Hall: ${said} between Chamber lunch and MacLeod wedding, needs 2 hours`;
+    const board = (onOpenGap?: () => void): Element | null => {
+      cleanup();
+      render(<BoardGrid {...props} entries={entries} drag={dragOf(() => HANDLERS, null, null)} onOpenGap={onOpenGap} />);
+      return document.querySelector(".diary-gap-chip");
+    };
+    // With a sheet to open, and without one.
+    for (const chip of [board(vi.fn()), board()]) {
+      expect(chip?.textContent).toBe(shown);
+      expect(chip?.querySelector(".diary-gap-mark")).not.toBeNull();
+      expect(chip?.getAttribute("title")).toBe(words);
+      expect(chip?.closest(".diary-gap")?.classList.contains("is-marked")).toBe(true);
+    }
+  });
+});
+
+// At a week's zoom an hour is a few pixels: a changeover too short for its
+// room was a sliver that said nothing.
+describe("BoardGrid gaps too narrow for their words", () => {
+  const day = (hour: string): string => `2026-09-08T${hour}:00Z`;
+  const pair = [
+    booking("n1", ROOM_A, day("08:00"), day("12:00"), { title: "Chamber lunch", eventType: "lunch" }),
+    booking("n2", ROOM_A, day("13:30"), day("16:00"), { title: "MacLeod wedding", eventType: "wedding" }),
+  ];
+  const props = {
+    rooms: ROOMS, entries: pair, range: WEEK, pxPerHour: 18, conflictSeverity: new Map<string, ConflictSeverity>(),
+    writable: true, nowMs: Date.parse("2026-09-01T00:00:00Z"),
+  };
+  const rule = (minutes: number): { readonly spaceId: string; readonly eventType: null; readonly name: string; readonly minutes: number; readonly isActive: boolean }[] =>
+    [{ spaceId: ROOM_A, eventType: null, name: "Grand Hall", minutes, isActive: true }];
+
+  it("marks one too short for the room, says it whole in its name and tooltip, and opens its sheet", () => {
+    const onOpenGap = vi.fn();
+    render(<BoardGrid {...props} turnaroundRules={rule(120)} drag={dragOf(() => HANDLERS, null, null)} onOpenGap={onOpenGap} />);
+    const words = "Changeover in Grand Hall: 1 hour 30 minutes between Chamber lunch and MacLeod wedding, needs 2 hours";
+    const chip = screen.getByRole("button", { name: words });
+    expect(chip.textContent).toBe("1 h 30");
+    expect(chip.getAttribute("title")).toBe(words);
+    expect(chip.querySelector(".diary-gap-mark")).not.toBeNull();
+    expect(chip.closest(".diary-gap")?.className).toBe("diary-gap is-tight is-short is-marked");
+    fireEvent.click(chip);
+    expect(onOpenGap).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it whole in its tooltip where no sheet is offered too", () => {
+    render(<BoardGrid {...props} turnaroundRules={rule(120)} drag={dragOf(() => HANDLERS, null, null)} />);
+    const chip = document.querySelector(".diary-gap-chip");
+    expect(chip?.tagName).toBe("SPAN");
+    expect(chip?.textContent).toBe("1 h 30");
+    expect(chip?.getAttribute("title")).toBe("Changeover in Grand Hall: 1 hour 30 minutes between Chamber lunch and MacLeod wedding, needs 2 hours");
+  });
+
+  it("shows the time of one that is long enough, with no mark", () => {
+    render(<BoardGrid {...props} turnaroundRules={rule(60)} drag={dragOf(() => HANDLERS, null, null)} onOpenGap={vi.fn()} />);
+    const chip = screen.getByRole("button", { name: /^Changeover in Grand Hall: 1 hour 30 minutes/u });
+    expect(chip.textContent).toBe("1 h 30");
+    expect(chip.querySelector(".diary-gap-mark")).toBeNull();
+  });
+});
+
+describe("BoardGrid — what a screen reader is told it is in", () => {
+  it("names the timeline, and each room's row in it", () => {
+    render(<BoardGrid rooms={ROOMS} entries={ENTRIES} range={WEEK} pxPerHour={18} conflictSeverity={new Map<string, ConflictSeverity>()}
+      writable nowMs={WEEK.fromMs} drag={dragOf(() => HANDLERS, null, null)} />);
+    const timeline = screen.getByRole("region", { name: "Room timeline" });
+    expect([...timeline.querySelectorAll("[role='group']")].map((row) => row.getAttribute("aria-label"))).toEqual(ROOMS.map((room) => room.name));
+  });
+});
+
+describe("BoardGrid — whose rooms these are", () => {
+  it("pictures a room and gives its reception figure at Trades Hall only: another venue's Grand Hall has neither", () => {
+    const board = (venueSlug: string | undefined): void => {
+      cleanup();
+      render(<BoardGrid venueSlug={venueSlug} rooms={ROOMS} entries={ENTRIES} range={WEEK} pxPerHour={18}
+        conflictSeverity={new Map<string, ConflictSeverity>()} writable nowMs={WEEK.fromMs} drag={dragOf(() => HANDLERS, null, null)} />);
+    };
+    board("trades-hall-glasgow");
+    const hall = screen.getByRole("group", { name: "Grand Hall" });
+    expect(hall.querySelector("img")?.getAttribute("src")).toMatch(/grand-hall/u);
+    expect(hall.textContent).toContain("250 reception");
+    // A room its venue publishes nothing of has neither there too.
+    const unmapped = screen.getByRole("group", { name: "Unmapped room" });
+    expect(unmapped.querySelector("img")).toBeNull();
+    expect(unmapped.textContent).not.toMatch(/reception/u);
+    // Not said (an older server) is not known, and never taken for the Hall.
+    for (const elsewhere of ["merchants-house", undefined]) {
+      board(elsewhere);
+      expect(screen.getByRole("group", { name: "Grand Hall" })).toBeDefined();
+      expect(document.querySelector("img")).toBeNull();
+      expect(screen.queryByText(/reception/u)).toBeNull();
+    }
   });
 });
 

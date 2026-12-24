@@ -46,6 +46,10 @@ import { formatVenueDay } from "./hold-reminders.js";
 // no owner, or an owner who has left the venue, goes to the office as a whole
 // so it is not left with nobody.
 //
+// A hold can move up under a booking already confirmed for part of its time.
+// The notice then says so in place of the email, and no email is drafted
+// until that booking goes.
+//
 // The drafted email is composed when it is read, from the hold as it stands
 // then, and is addressed to the client contact of record: the event's client
 // account's main contact, otherwise the person who made the enquiry. No
@@ -63,6 +67,7 @@ export interface PromotedHoldForNotice {
   readonly ownerUserId: string | null;
   readonly jointFlag: boolean;
   readonly startsAt: Date;
+  readonly endsAt: Date;
 }
 
 /** What the transport announces after commit (notification.created). */
@@ -117,6 +122,35 @@ const EXIT_WORDS: Readonly<Record<HoldExit, string>> = {
   lost: "marked as lost",
 };
 
+/** That a hold cannot be confirmed, and what stands in its way, by name. */
+function dateTaken(titles: readonly string[]): string {
+  return titles.length === 1
+    ? `${titles.join("")} is confirmed for some or all of that time, so this hold cannot be confirmed while it stands.`
+    : `${titles.slice(0, -1).join(", ")} and ${titles.slice(-1).join("")} are confirmed for some or all of that time, so this hold cannot be confirmed while they stand.`;
+}
+
+/** The confirmed bookings standing over a hold's room and time, first to
+ *  start first. The same half-open crossing as bookings_ink_no_overlap, which
+ *  is what refuses to confirm the hold. */
+async function confirmedOverHold(
+  conn: Conn,
+  hold: { readonly spaceId: string; readonly startsAt: Date; readonly endsAt: Date },
+): Promise<readonly string[]> {
+  const rows = await conn
+    .select({ title: bookings.title })
+    .from(bookings)
+    .where(and(
+      eq(bookings.spaceId, hold.spaceId),
+      eq(bookings.kind, "ink"),
+      eq(bookings.status, "active"),
+      isNull(bookings.deletedAt),
+      lt(bookings.startsAt, hold.endsAt),
+      gt(bookings.endsAt, hold.startsAt),
+    ))
+    .orderBy(bookings.startsAt, bookings.id);
+  return rows.map((row) => row.title);
+}
+
 const OFFICE_FALLBACK = "the office (a member of staff or an administrator)";
 
 export interface PromotionNoticeText {
@@ -136,6 +170,9 @@ export function composePromotionNotice(input: {
    *  the Diary themselves. */
   readonly officeContact: string | null;
   readonly owned: boolean;
+  /** The confirmed bookings standing over the hold's time: while one does the
+   *  hold cannot be confirmed, so no email offering the date is spoken of. */
+  readonly confirmedOver: readonly string[];
 }): PromotionNoticeText {
   const position = input.joint ? "Joint 1st option" : "1st option";
   const title = input.owned
@@ -145,7 +182,10 @@ export function composePromotionNotice(input: {
   const sentences = [
     `${input.holdTitle} has moved up. The hold ahead of it was ${EXIT_WORDS[input.exit]}${by}.`,
   ];
-  if (input.owned) {
+  if (input.confirmedOver.length > 0) {
+    sentences.push(`${dateTaken(input.confirmedOver)} There is nothing to offer the client yet.`);
+    if (!input.owned) sentences.push("Nobody owns this hold now. Give it an owner in the Diary.");
+  } else if (input.owned) {
     sentences.push("A drafted email to your client is ready for you to read, change and send from your own email. Nothing has been sent.");
     if (input.officeContact !== null) {
       const office = input.officeContact === OFFICE_FALLBACK ? OFFICE_FALLBACK : `${input.officeContact} in the office`;
@@ -218,6 +258,7 @@ export async function writePromotionNotices(
       movedBy,
       officeContact: ownerWorksHere && !input.roles.diaryWriteRoles.has(owner.role) ? officeContact : null,
       owned: ownerWorksHere,
+      confirmedOver: await confirmedOverHold(conn, { spaceId: input.spaceId, startsAt: hold.startsAt, endsAt: hold.endsAt }),
     });
     const actionPath = holdPromotionActionPath(londonDay(hold.startsAt), hold.id);
 
@@ -420,6 +461,18 @@ export async function loadPromotionDraft(
       status: 409,
       code: "NOT_FIRST_OPTION",
       error: "This hold is no longer 1st option, so there is nothing to send. Open it in the Diary to see where it stands.",
+    };
+  }
+
+  // The email offers the client the date. While a confirmed booking stands
+  // over it the hold cannot be confirmed, so there is none to offer.
+  const taken = await confirmedOverHold(db, hold);
+  if (taken.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: "DATE_CONFIRMED",
+      error: `${dateTaken(taken)} There is nothing to send the client yet.`,
     };
   }
 

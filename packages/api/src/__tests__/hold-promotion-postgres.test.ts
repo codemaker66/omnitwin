@@ -273,6 +273,43 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
       .toContain("Your provisional booking of the Grand Hall on Saturday 15 June 2030 is now joint 1st option.");
   });
 
+  // A hold may stand under a booking confirmed for part of its time: moving up
+  // does not make the date free, so nobody is told to offer it to the client.
+  it("says what is confirmed on the date, and drafts no email until that booking goes", async () => {
+    const f = await ladder();
+    const [dinner] = await insertBoundBookings(db, [
+      { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", title: "Chamber dinner",
+        startsAt: new Date("2030-06-15T21:00:00.000Z"), endsAt: new Date("2030-06-16T00:00:00.000Z"), createdBy: f.office },
+      // Neither touches the hold: one ends as it starts, one is in the past of this story.
+      { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", title: "Morning fair",
+        startsAt: new Date("2030-06-15T09:00:00.000Z"), endsAt: DAY, createdBy: f.office },
+      { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", status: "cancelled", title: "Cancelled ball",
+        startsAt: DAY, endsAt: DAY_END, createdBy: f.office },
+    ]);
+    if (dinner === undefined) throw new Error("the confirmed booking was not made");
+    expect((await transitionBookingCore(db, f.actor, f.first, { toState: "released" })).ok).toBe(true);
+
+    const [notice] = await noticesFor(f.venueId);
+    expect(notice?.title).toBe("Now 1st option: Saturday 15 June 2030, Grand Hall");
+    expect(notice?.body).toBe("MacLeod wedding has moved up. The hold ahead of it was released by Moira Stewart. "
+      + "Chamber dinner is confirmed for some or all of that time, so this hold cannot be confirmed while it stands. "
+      + "There is nothing to offer the client yet.");
+
+    const owner: MutationActor = { id: f.secondOwner, venueId: f.venueId, role: "sales", platformRole: "none" };
+    const now = new Date("2030-05-01T09:00:00.000Z");
+    expect(await loadPromotionDraft(db, owner, f.second, now)).toEqual({
+      ok: false,
+      status: 409,
+      code: "DATE_CONFIRMED",
+      error: "Chamber dinner is confirmed for some or all of that time, so this hold cannot be confirmed while it stands. There is nothing to send the client yet.",
+    });
+
+    // The dinner is called off: the date is the client's to confirm again.
+    expect((await transitionBookingCore(db, f.actor, dinner.id, { toState: "cancelled" })).ok).toBe(true);
+    const drafted = await loadPromotionDraft(db, owner, f.second, now);
+    expect(drafted.ok && drafted.draft.body).toContain("is now 1st option.");
+  });
+
   it("rolls the exit and the new ranks back when the notice cannot be written", async () => {
     const marker = `FAIL-NOTICE-${randomUUID().slice(0, 8)}`;
     const fn = `promotion_notice_fails_${randomUUID().replaceAll("-", "")}`;
