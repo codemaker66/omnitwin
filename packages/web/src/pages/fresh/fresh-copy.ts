@@ -186,11 +186,15 @@ export const FRESH_RATES_NOTE =
 export const FRESH_ENQUIRY_TITLE = "Ask about a date";
 export const FRESH_ENQUIRY_LEDE =
   "Choose an occasion and guest count to find a room.";
-export const FRESH_ENQUIRY_EVENT_LABEL = "The occasion";
-export const FRESH_ENQUIRY_GUESTS_LABEL = "Guests";
+export const FRESH_ENQUIRY_EVENT_LABEL = "The occasion (optional)";
+export const FRESH_ENQUIRY_GUESTS_LABEL = "Guests (optional)";
 export const FRESH_ENQUIRY_DATE_LABEL = "Date (optional)";
 export const FRESH_ENQUIRY_GUESTS_PROMPT =
   "Enter a guest count to see suitable rooms.";
+/** Said when a number is given and no occasion: which rooms suit it depends
+ *  on how the guests are seated. */
+export const FRESH_ENQUIRY_OCCASION_PROMPT =
+  "Choose an occasion to see suitable rooms.";
 export const FRESH_ENQUIRY_COPY_ACTION = "Copy the enquiry";
 export const FRESH_ENQUIRY_COPIED = "Copied";
 export const FRESH_ENQUIRY_OR_CALL = "or call";
@@ -334,6 +338,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_GUESTS_LABEL,
     FRESH_ENQUIRY_DATE_LABEL,
     FRESH_ENQUIRY_GUESTS_PROMPT,
+    FRESH_ENQUIRY_OCCASION_PROMPT,
     FRESH_ENQUIRY_COPY_ACTION,
     FRESH_ENQUIRY_COPIED,
     FRESH_ENQUIRY_OR_CALL,

@@ -78,10 +78,15 @@ export interface FitReport {
   readonly largest: RoomFit;
 }
 
-export function fitReport(eventKey: EnquiryEventKey, guestsRaw: number): FitReport {
+function enquiryEventType(eventKey: EnquiryEventKey): EnquiryEventType {
   const eventType =
     ENQUIRY_EVENT_TYPES.find((t) => t.key === eventKey) ?? ENQUIRY_EVENT_TYPES[0];
   if (eventType === undefined) throw new Error("no enquiry event types defined");
+  return eventType;
+}
+
+export function fitReport(eventKey: EnquiryEventKey, guestsRaw: number): FitReport {
+  const eventType = enquiryEventType(eventKey);
   const guests = Math.max(1, Math.round(guestsRaw));
   const rooms: RoomFit[] = ROOM_ORDER.map((slug) => {
     const capacity = TRADES_HALL_ROOM_CAPACITIES[slug][eventType.format];
@@ -106,16 +111,20 @@ function planRoomFit(report: FitReport, planRoom: PublishedRoomSlug | null): Roo
   return planRoom === null ? undefined : report.rooms.find((room) => room.slug === planRoom);
 }
 
+/** What a room is published for, before the visitor has given a number: it
+ *  calls no number theirs. */
+export function publishedForSentence(eventKey: EnquiryEventKey, room: PublishedRoomSlug): string {
+  const { format, formatPhrase } = enquiryEventType(eventKey);
+  return `${ENQUIRY_ROOM_NAMES[room]} is published for ${String(TRADES_HALL_ROOM_CAPACITIES[room][format])} ${formatPhrase}.`;
+}
+
 /** One sentence answering the visitor's numbers, from published figures. When
  *  they came from a plan of one room it answers for that room, the one their
- *  letter names and their enquiry is filed under, never for another. Until
- *  they have given a number (`numberGiven`), it says what that room is
- *  published for, and calls no number theirs. */
-export function fitSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null, numberGiven = true): string {
+ *  letter names and their enquiry is filed under, never for another. */
+export function fitSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null): string {
   const { eventType, guests, suggestion, largest } = report;
   const who = `${String(guests)} ${eventType.formatPhrase}`;
   const shown = planRoomFit(report, planRoom);
-  if (shown !== undefined && !numberGiven) return `${shown.name} is published for ${String(shown.capacity)} ${eventType.formatPhrase}.`;
   if (shown !== undefined) {
     const name = roomInSentence(shown.name);
     if (shown.capacity === guests) return `For ${who}, ${name} holds exactly your number — published capacity ${String(shown.capacity)}.`;
@@ -141,11 +150,9 @@ function roomList(rooms: readonly RoomFit[]): string {
 
 /** The quieter second line: what else would hold them. Empty when nothing.
  *  From a plan of one room it names the other rooms that would, snuggest
- *  first; when none would and the plan's room does not, it says so. Until they
- *  have given a number there is nothing to hold. */
-export function alsoFitsSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null, numberGiven = true): string {
+ *  first; when none would and the plan's room does not, it says so. */
+export function alsoFitsSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null): string {
   const shown = planRoomFit(report, planRoom);
-  if (shown !== undefined && !numberGiven) return "";
   if (shown === undefined) {
     return report.alsoFits.length === 0 ? "" : `${roomList(report.alsoFits)} would also hold you.`;
   }
@@ -181,15 +188,14 @@ export function weddingScopeNote(guests: number): string | null {
 }
 
 export interface EnquiryDraft {
-  readonly eventKey: EnquiryEventKey;
-  readonly guests: number;
+  /** The occasion, or null when the visitor has chosen none. */
+  readonly eventKey: EnquiryEventKey | null;
+  /** The number of guests, or null when the visitor has given none. */
+  readonly guests: number | null;
   /** ISO date (yyyy-mm-dd) from the date input, or empty when undecided. */
   readonly dateISO: string;
   /** The room of the plan they were sent, when they came from one. */
   readonly planRoom?: PublishedRoomSlug | null;
-  /** False until the guest has given a number: the letter then says nothing of
-   *  how it sits with the plan's room. */
-  readonly numberGiven?: boolean;
 }
 
 export function prettyEnquiryDate(dateISO: string): string | null {
@@ -211,36 +217,59 @@ export interface ComposedEnquiry {
   readonly body: string;
 }
 
+/** What the letter says of the numbers and the date: each as it was given, or
+ *  named as still open. */
+function numbersAndDate(guests: number | null, when: string | null): string {
+  if (guests !== null) return `${String(guests)} guests, ${when === null ? "date still open" : `on ${when}`}`;
+  return when === null ? "guest numbers and date still open" : `on ${when}, guest numbers still open`;
+}
+
+/** The letter's line about a room, or null when it has none to say. A letter
+ *  about a room they have been shown names that room and no other, and says so
+ *  when their numbers are beyond it: true for whoever drew the plan as much as
+ *  for whoever was sent it. Without such a room the numbers suggest one, and
+ *  only an occasion and a count together are numbers to measure
+ *  (`report` is null until both are given). */
+function roomLine(report: FitReport | null, planRoom: PublishedRoomSlug | null): string | null {
+  if (planRoom !== null) {
+    const beyond = report !== null && planRoomFit(report, planRoom)?.fits === false;
+    return `We've been looking at a plan of ${roomInSentence(ENQUIRY_ROOM_NAMES[planRoom])}.${
+      beyond ? " We know we're beyond its published capacity and would value your advice." : ""
+    }`;
+  }
+  if (report === null) return null;
+  return report.suggestion === null
+    ? "We know we're beyond a single room's published capacity and would value your advice."
+    : `${report.suggestion.name} looks the right scale for our numbers.`;
+}
+
 /** The enquiry, written out — visible on the page before it is sent, and
- *  copyable. T-616 dropped the third field, a mailto href: the composer posts
- *  to /public/enquiries now, and a link that opened the visitor's own mail app
- *  beside the send button was a second way out of the page which left no row
- *  in `enquiries` for the team to answer from. */
+ *  copyable. It says what the visitor gave and names what is still open: no
+ *  occasion, number or date is written that they did not give. T-616 dropped
+ *  the third field, a mailto href: the composer posts to /public/enquiries
+ *  now, and a link that opened the visitor's own mail app beside the send
+ *  button was a second way out of the page which left no row in `enquiries`
+ *  for the team to answer from. */
 export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
-  const report = fitReport(draft.eventKey, draft.guests);
+  const { eventKey, guests } = draft;
+  const occasion = eventKey === null ? null : enquiryEventType(eventKey).label;
   const when = prettyEnquiryDate(draft.dateISO);
-  const subject = `Enquiry — ${report.eventType.label} for ${String(report.guests)}${
-    when === null ? "" : `, ${when}`
-  }`;
-  // A letter about a room they have been shown names that room and no other,
-  // and says so when their numbers are beyond it. True for whoever drew the
-  // plan as much as for whoever was sent it.
-  const shown = planRoomFit(report, draft.planRoom ?? null);
-  const roomLine =
-    shown !== undefined
-      ? `We've been looking at a plan of ${roomInSentence(shown.name)}.${
-        shown.fits || draft.numberGiven === false ? "" : " We know we're beyond its published capacity and would value your advice."
-      }`
-      : report.suggestion === null
-        ? "We know we're beyond a single room's published capacity and would value your advice."
-        : `${report.suggestion.name} looks the right scale for our numbers.`;
+  const about = occasion === null
+    ? guests === null ? null : `${String(guests)} guests`
+    : guests === null ? occasion : `${occasion} for ${String(guests)}`;
+  const known = [about, when].filter((part) => part !== null).join(", ");
+  const subject = known === "" ? "Enquiry" : `Enquiry — ${known}`;
+  const room = roomLine(
+    eventKey === null || guests === null ? null : fitReport(eventKey, guests),
+    draft.planRoom ?? null,
+  );
   const body = [
     "Hello,",
     "",
-    `We're considering Trades Hall for a ${report.eventType.label.toLowerCase()} — ${String(
-      report.guests,
-    )} guests, ${when === null ? "date still open" : `on ${when}`}.`,
-    roomLine,
+    `We're considering Trades Hall for ${
+      occasion === null ? "an event" : `a ${occasion.toLowerCase()}`
+    } — ${numbersAndDate(guests, when)}.`,
+    ...(room === null ? [] : [room]),
     "",
     "Could you tell us about availability and next steps?",
     "",
@@ -261,6 +290,17 @@ export function allEnquiryFitCopy(): readonly string[] {
       samples.push(composed.subject, composed.body);
     }
   }
+  // Each occasion and none, with and without a number, a date and a room.
+  for (const eventKey of [...ENQUIRY_EVENT_TYPES.map((type) => type.key), null]) {
+    for (const guests of [120, null]) {
+      for (const dateISO of ["2027-03-14", ""]) {
+        for (const planRoom of [...ROOM_ORDER, null]) {
+          const composed = composeEnquiry({ eventKey, guests, dateISO, planRoom });
+          samples.push(composed.subject, composed.body);
+        }
+      }
+    }
+  }
   const rateLines = [2026, 2027, 2028]
     .map((year) => weddingRateLine(year))
     .filter((line): line is string => line !== null);
@@ -274,7 +314,7 @@ export function allEnquiryFitCopy(): readonly string[] {
     }
   }
   for (const planRoom of ROOM_ORDER) {
-    for (const type of ENQUIRY_EVENT_TYPES) samples.push(fitSentence(fitReport(type.key, 100), planRoom, false));
+    for (const type of ENQUIRY_EVENT_TYPES) samples.push(publishedForSentence(type.key, planRoom));
   }
   const scopeNote = weddingScopeNote(200);
   return [

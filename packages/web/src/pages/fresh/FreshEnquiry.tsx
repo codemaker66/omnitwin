@@ -11,6 +11,7 @@ import {
   GUEST_ENQUIRY_LATEST_EVENT_DATE,
   GUEST_ENQUIRY_LIMITS,
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
+  type PublishedRoomSlug,
 } from "@omnitwin/types";
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
@@ -36,6 +37,7 @@ import {
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
   FRESH_ENQUIRY_NAME_LABEL,
+  FRESH_ENQUIRY_OCCASION_PROMPT,
   FRESH_ENQUIRY_OPTIONAL,
   FRESH_ENQUIRY_OR_CALL,
   FRESH_ENQUIRY_PHONE_LABEL,
@@ -56,6 +58,7 @@ import {
   enquiryYear,
   fitReport,
   fitSentence,
+  publishedForSentence,
   weddingRateLine,
   weddingScopeNote,
   type EnquiryEventKey,
@@ -75,8 +78,11 @@ import { roomFromQuery } from "./enquiry-room.js";
 // reaches a person when the POST fails.
 //
 // State stays tiny: an occasion, a guest count (kept as text so half-typed
-// numbers don't judder the answer), an optional date. Everything said below it
-// is computed by enquiry-fit from the venue's published figures.
+// numbers don't judder the answer) and a date, each empty until the visitor
+// gives it. Nothing is chosen for them: what they did not give is not sent and
+// is not shown as given, and only the email is required (T-1036). Everything
+// said below the fields is computed by enquiry-fit from what they gave and the
+// venue's published figures.
 // -----------------------------------------------------------------------------
 
 type EnquirySendState = "idle" | "sending" | "sent" | "error";
@@ -147,11 +153,42 @@ export function eventDateRefusal(dateISO: string, today: string): EventDateRefus
   return dateISO < today ? "before-today" : null;
 }
 
+/** What the page answers to what they gave: its reply, and the quieter lines under it. */
+interface EnquiryAnswer {
+  readonly fit: string;
+  readonly also: readonly string[];
+}
+
+/** An occasion and a count are answered with the rooms' published figures; an
+ *  occasion and a room of theirs with what that room is published for. Until
+ *  then the reply asks for the one that is missing. */
+function answerFor(
+  eventKey: EnquiryEventKey | null,
+  guests: number | null,
+  dateISO: string,
+  room: PublishedRoomSlug | null,
+): EnquiryAnswer {
+  if (eventKey === null) {
+    return { fit: guests === null ? FRESH_ENQUIRY_GUESTS_PROMPT : FRESH_ENQUIRY_OCCASION_PROMPT, also: [] };
+  }
+  const rates = eventKey === "wedding" ? weddingRateLine(enquiryYear(dateISO)) : null;
+  if (guests === null) {
+    return room === null
+      ? { fit: FRESH_ENQUIRY_GUESTS_PROMPT, also: [] }
+      : { fit: publishedForSentence(eventKey, room), also: rates === null ? [] : [rates] };
+  }
+  const report = fitReport(eventKey, guests);
+  const scope = eventKey === "wedding" ? weddingScopeNote(guests) : null;
+  return {
+    fit: fitSentence(report, room),
+    also: [alsoFitsSentence(report, room), rates, scope].filter((line): line is string => line !== null && line !== ""),
+  };
+}
+
 export function FreshEnquiry(): ReactElement {
-  const [eventKey, setEventKey] = useState<EnquiryEventKey>("wedding");
-  const [guestsText, setGuestsText] = useState("100");
-  /** Whether the guest has given a number: the 100 the form opens with is the form's own. */
-  const [numberGiven, setNumberGiven] = useState(false);
+  /** Null until the visitor presses an occasion, and again when they press it off. */
+  const [eventKey, setEventKey] = useState<EnquiryEventKey | null>(null);
+  const [guestsText, setGuestsText] = useState("");
   const [dateISO, setDateISO] = useState("");
   const [copied, setCopied] = useState(false);
   const [name, setName] = useState("");
@@ -236,22 +273,16 @@ export function FreshEnquiry(): ReactElement {
       ? guestsParsed
       : null;
 
-  const report = useMemo(
-    () => (guests === null ? null : fitReport(eventKey, guests)),
-    [eventKey, guests],
+  const answer = useMemo(
+    () => answerFor(eventKey, guests, dateISO, planRoom),
+    [eventKey, guests, dateISO, planRoom],
   );
   const composed = useMemo(
-    () =>
-      guests === null
-        ? null
-        : composeEnquiry({ eventKey, guests, dateISO, planRoom, numberGiven }),
-    [eventKey, guests, dateISO, planRoom, numberGiven],
+    () => composeEnquiry({ eventKey, guests, dateISO, planRoom }),
+    [eventKey, guests, dateISO, planRoom],
   );
-  const also = report === null ? "" : alsoFitsSentence(report, planRoom, numberGiven);
-  const rateLine =
-    eventKey === "wedding" ? weddingRateLine(enquiryYear(dateISO)) : null;
-  const scopeNote =
-    eventKey === "wedding" && guests !== null ? weddingScopeNote(guests) : null;
+  /** The whole letter: what the visitor reads is what is posted and copied. */
+  const letter = craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`;
   // The guest's own day, read at each drawing (and again at Send), never the
   // UTC date: the picker's earliest day, and the day a checked date is read against.
   const today = guestToday();
@@ -285,7 +316,7 @@ export function FreshEnquiry(): ReactElement {
   const sendEnquiry = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (sending.current || composed === null || guests === null) return;
+      if (sending.current) return;
       // The date comes before the email in the form, so it is named first. A
       // date the control could not read has no value to check: its validity
       // says so (dateUnreadable).
@@ -314,10 +345,10 @@ export function FreshEnquiry(): ReactElement {
         name: name.trim() !== "" ? name.trim() : undefined,
         phone: phone.trim() !== "" ? phone.trim() : undefined,
         eventDate: dateISO !== "" ? dateISO : undefined,
-        eventType: eventKey,
-        guestCount: guests,
+        eventType: eventKey ?? undefined,
+        guestCount: guests ?? undefined,
         roomSlug: planRoom ?? undefined,
-        message: craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`,
+        message: letter,
         ...readHiddenTrap(),
       })
         .then(() => {
@@ -336,24 +367,19 @@ export function FreshEnquiry(): ReactElement {
           setSendState("error");
         });
     },
-    [composed, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, planRoom, craftNote, readHiddenTrap],
+    [letter, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, planRoom, readHiddenTrap],
   );
 
   const copyEnquiry = useCallback(() => {
-    if (composed === null) return;
     const clipboard = navigator.clipboard as Clipboard | undefined;
     if (clipboard === undefined) return;
     void clipboard
-      .writeText(
-        craftNote === null
-          ? `${composed.subject}\n\n${composed.body}`
-          : `${composed.subject}\n\n${composed.body}\n\n${craftNote}`,
-      )
+      .writeText(`${composed.subject}\n\n${letter}`)
       .then(() => {
         setCopied(true);
       })
       .catch(() => undefined);
-  }, [composed, craftNote]);
+  }, [composed.subject, letter]);
 
   useEffect(() => {
     if (!copied) return;
@@ -377,7 +403,7 @@ export function FreshEnquiry(): ReactElement {
                 type="button"
                 aria-pressed={eventKey === type.key}
                 onClick={() => {
-                  setEventKey(type.key);
+                  setEventKey(eventKey === type.key ? null : type.key);
                 }}
               >
                 {type.label}
@@ -396,7 +422,6 @@ export function FreshEnquiry(): ReactElement {
               value={guestsText}
               onChange={(event) => {
                 setGuestsText(event.target.value);
-                setNumberGiven(true);
               }}
             />
           </label>
@@ -510,76 +535,64 @@ export function FreshEnquiry(): ReactElement {
       </div>
 
       <div className="fr-enq-answer" aria-live="polite">
-        {report === null ? (
-          <p className="fr-enq-fit">{FRESH_ENQUIRY_GUESTS_PROMPT}</p>
-        ) : (
-          <>
-            <p className="fr-enq-fit">{fitSentence(report, planRoom, numberGiven)}</p>
-            {also !== "" && <p className="fr-enq-also">{also}</p>}
-            {rateLine !== null && <p className="fr-enq-also">{rateLine}</p>}
-            {scopeNote !== null && <p className="fr-enq-also">{scopeNote}</p>}
-          </>
-        )}
+        <p className="fr-enq-fit">{answer.fit}</p>
+        {answer.also.map((line) => <p key={line} className="fr-enq-also">{line}</p>)}
       </div>
 
-      {composed !== null && (
-        <div className="fr-enq-compose">
-          <p className="fr-enq-subject">{composed.subject}</p>
-          {/* The message is shown before it is sent, so the Craft the quiz
-              drew is visible here too rather than appearing only in the POST
-              — a visitor should be able to read everything they are about to
-              send. */}
-          <pre className="fr-enq-body">
-            {craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`}
-          </pre>
-          {sendState === "sent" ? (
-            <div
-              className="fr-enq-sent"
-              role="status"
-              ref={sentRef}
-              tabIndex={-1}
-              aria-labelledby="fr-enq-sent-title"
-            >
-              <p className="fr-enq-sent-title" id="fr-enq-sent-title">{FRESH_ENQUIRY_SENT_TITLE}</p>
-              <p className="fr-enq-sent-line">{FRESH_ENQUIRY_SENT_LINE}</p>
+      <div className="fr-enq-compose">
+        <p className="fr-enq-subject">{composed.subject}</p>
+        {/* The message is shown before it is sent, so the Craft the quiz
+            drew is visible here too rather than appearing only in the POST
+            — a visitor should be able to read everything they are about to
+            send. */}
+        <pre className="fr-enq-body">{letter}</pre>
+        {sendState === "sent" ? (
+          <div
+            className="fr-enq-sent"
+            role="status"
+            ref={sentRef}
+            tabIndex={-1}
+            aria-labelledby="fr-enq-sent-title"
+          >
+            <p className="fr-enq-sent-title" id="fr-enq-sent-title">{FRESH_ENQUIRY_SENT_TITLE}</p>
+            <p className="fr-enq-sent-line">{FRESH_ENQUIRY_SENT_LINE}</p>
+            <span className="fr-enq-call">
+              {FRESH_ENQUIRY_OR_CALL}{" "}
+              <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>
+            </span>
+          </div>
+        ) : (
+          <>
+            {sendState === "error" && (
+              <p className="fr-enq-problem fr-enq-problem-send" role="alert">
+                {sendProblem}
+              </p>
+            )}
+            <div className="fr-enq-actions">
+              <button
+                type="submit"
+                className="fr-cta"
+                aria-disabled={sendState === "sending" || undefined}
+                aria-busy={sendState === "sending"}
+              >
+                {sendState === "sending" && <ActivityIndicator size={20} />}
+                {sendState === "sending" ? FRESH_ENQUIRY_SENDING : FRESH_ENQUIRY_SUBMIT}
+              </button>
+              <button type="button" className="fr-enq-copy" onClick={copyEnquiry}>
+                {copied ? FRESH_ENQUIRY_COPIED : FRESH_ENQUIRY_COPY_ACTION}
+              </button>
               <span className="fr-enq-call">
                 {FRESH_ENQUIRY_OR_CALL}{" "}
                 <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>
               </span>
             </div>
-          ) : (
-            <>
-              {sendState === "error" && (
-                <p className="fr-enq-problem fr-enq-problem-send" role="alert">
-                  {sendProblem}
-                </p>
-              )}
-              <div className="fr-enq-actions">
-                <button
-                  type="submit"
-                  className="fr-cta"
-                  aria-disabled={sendState === "sending" || undefined}
-                  aria-busy={sendState === "sending"}
-                >
-                  {sendState === "sending" && <ActivityIndicator size={20} />}
-                  {sendState === "sending" ? FRESH_ENQUIRY_SENDING : FRESH_ENQUIRY_SUBMIT}
-                </button>
-                <button type="button" className="fr-enq-copy" onClick={copyEnquiry}>
-                  {copied ? FRESH_ENQUIRY_COPIED : FRESH_ENQUIRY_COPY_ACTION}
-                </button>
-                <span className="fr-enq-call">
-                  {FRESH_ENQUIRY_OR_CALL}{" "}
-                  <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>
-                </span>
-              </div>
-              <p className="fr-enq-privacy">
-                {FRESH_ENQUIRY_PRIVACY_NOTE}{" "}
-                <a href={FRESH_ENQUIRY_PRIVACY_HREF}>{FRESH_ENQUIRY_PRIVACY_LINK}</a>
-              </p>
-            </>
-          )}
-        </div>
-      )}
+            <p className="fr-enq-privacy">
+              {FRESH_ENQUIRY_PRIVACY_NOTE}{" "}
+              <a href={FRESH_ENQUIRY_PRIVACY_HREF}>{FRESH_ENQUIRY_PRIVACY_LINK}</a>
+            </p>
+          </>
+        )}
+      </div>
     </form>
   );
 }

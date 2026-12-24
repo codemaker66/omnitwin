@@ -13,8 +13,10 @@ import {
   fitReport,
   fitSentence,
   prettyEnquiryDate,
+  publishedForSentence,
   weddingRateLine,
   weddingScopeNote,
+  type EnquiryEventKey,
 } from "../enquiry-fit.js";
 
 // ---------------------------------------------------------------------------
@@ -127,6 +129,66 @@ describe("composeEnquiry", () => {
     expect(composed).not.toHaveProperty("mailtoHref");
   });
 
+  // Every combination of what a visitor can give, each with the whole of the
+  // subject and the letter it makes. A room is the Saloon, published for 60
+  // seated for dinner, so 120 at a wedding is beyond it.
+  const LINES_WITHOUT_A_ROOM = "The Grand Hall looks the right scale for our numbers.";
+  const PLAN = "We've been looking at a plan of the Saloon.";
+  const BEYOND = " We know we're beyond its published capacity and would value your advice.";
+  const letterOf = (...lines: readonly string[]): string =>
+    ["Hello,", "", ...lines, "", "Could you tell us about availability and next steps?", "", "Thank you,"].join("\n");
+  type Given = readonly [EnquiryEventKey | null, number | null, string, "plan" | null];
+  const TABLE: readonly (readonly [...Given, string, readonly string[]])[] = [
+    [null, null, "", null, "Enquiry",
+      ["We're considering Trades Hall for an event — guest numbers and date still open."]],
+    [null, null, "2027-03-14", null, "Enquiry — 14 March 2027",
+      ["We're considering Trades Hall for an event — on 14 March 2027, guest numbers still open."]],
+    [null, 120, "", null, "Enquiry — 120 guests",
+      ["We're considering Trades Hall for an event — 120 guests, date still open."]],
+    [null, 120, "2027-03-14", null, "Enquiry — 120 guests, 14 March 2027",
+      ["We're considering Trades Hall for an event — 120 guests, on 14 March 2027."]],
+    ["wedding", null, "", null, "Enquiry — Wedding",
+      ["We're considering Trades Hall for a wedding — guest numbers and date still open."]],
+    ["wedding", null, "2027-03-14", null, "Enquiry — Wedding, 14 March 2027",
+      ["We're considering Trades Hall for a wedding — on 14 March 2027, guest numbers still open."]],
+    ["wedding", 120, "", null, "Enquiry — Wedding for 120",
+      ["We're considering Trades Hall for a wedding — 120 guests, date still open.", LINES_WITHOUT_A_ROOM]],
+    ["wedding", 120, "2027-03-14", null, "Enquiry — Wedding for 120, 14 March 2027",
+      ["We're considering Trades Hall for a wedding — 120 guests, on 14 March 2027.", LINES_WITHOUT_A_ROOM]],
+    [null, null, "", "plan", "Enquiry",
+      ["We're considering Trades Hall for an event — guest numbers and date still open.", PLAN]],
+    [null, null, "2027-03-14", "plan", "Enquiry — 14 March 2027",
+      ["We're considering Trades Hall for an event — on 14 March 2027, guest numbers still open.", PLAN]],
+    [null, 120, "", "plan", "Enquiry — 120 guests",
+      ["We're considering Trades Hall for an event — 120 guests, date still open.", PLAN]],
+    [null, 120, "2027-03-14", "plan", "Enquiry — 120 guests, 14 March 2027",
+      ["We're considering Trades Hall for an event — 120 guests, on 14 March 2027.", PLAN]],
+    ["wedding", null, "", "plan", "Enquiry — Wedding",
+      ["We're considering Trades Hall for a wedding — guest numbers and date still open.", PLAN]],
+    ["wedding", null, "2027-03-14", "plan", "Enquiry — Wedding, 14 March 2027",
+      ["We're considering Trades Hall for a wedding — on 14 March 2027, guest numbers still open.", PLAN]],
+    ["wedding", 120, "", "plan", "Enquiry — Wedding for 120",
+      ["We're considering Trades Hall for a wedding — 120 guests, date still open.", PLAN + BEYOND]],
+    ["wedding", 120, "2027-03-14", "plan", "Enquiry — Wedding for 120, 14 March 2027",
+      ["We're considering Trades Hall for a wedding — 120 guests, on 14 March 2027.", PLAN + BEYOND]],
+    // The other occasions, each with the article it reads with.
+    ["dinner", null, "", null, "Enquiry — Dinner",
+      ["We're considering Trades Hall for a dinner — guest numbers and date still open."]],
+    ["conference", null, "", null, "Enquiry — Conference",
+      ["We're considering Trades Hall for a conference — guest numbers and date still open."]],
+    ["reception", null, "", null, "Enquiry — Drinks reception",
+      ["We're considering Trades Hall for a drinks reception — guest numbers and date still open."]],
+    // A number a room holds, and one that no single room does.
+    ["dinner", 40, "", "plan", "Enquiry — Dinner for 40",
+      ["We're considering Trades Hall for a dinner — 40 guests, date still open.", PLAN]],
+    ["reception", 300, "", null, "Enquiry — Drinks reception for 300",
+      ["We're considering Trades Hall for a drinks reception — 300 guests, date still open.", "We know we're beyond a single room's published capacity and would value your advice."]],
+  ];
+  it.each(TABLE)("says what is known and names what is open: %s, %s, %s, room %s", (eventKey, guests, dateISO, room, subject, lines) => {
+    expect(composeEnquiry({ eventKey, guests, dateISO, planRoom: room === null ? null : "saloon" }))
+      .toEqual({ subject, body: letterOf(...lines) });
+  });
+
   it("leaves the date open honestly when none is chosen", () => {
     const composed = composeEnquiry({ eventKey: "dinner", guests: 40, dateISO: "" });
     expect(composed.subject).toBe("Enquiry — Dinner for 40");
@@ -155,6 +217,11 @@ describe("composeEnquiry", () => {
 });
 
 describe("the answer for the room of a plan they were sent", () => {
+  it("says what that room is published for, and calls no number theirs, before they have given one", () => {
+    expect(publishedForSentence("dinner", "saloon")).toBe("The Saloon is published for 60 seated for dinner.");
+    expect(publishedForSentence("reception", "robert-adam-room")).toBe("The Robert Adam Room is published for 150 standing with drinks.");
+  });
+
   it("answers for that room when it holds them, and names the others that would as well", () => {
     const exactly = fitReport("dinner", 60);
     expect(fitSentence(exactly, "robert-adam-room")).toBe("For 60 seated for dinner, the Robert Adam Room holds exactly your number — published capacity 60.");

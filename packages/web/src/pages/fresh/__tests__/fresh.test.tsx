@@ -153,15 +153,19 @@ describe("responsive delivery — nobody downloads the originals", () => {
 describe("the enquiry composer", () => {
   it("answers with the snuggest published room and updates as numbers change", () => {
     render(<FreshPage />);
-    // Default draft: wedding for 100 — only the Grand Hall's 180 covers it.
+    // A wedding for 100: only the Grand Hall's 180 covers it.
+    fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
+    const guests = screen.getByLabelText("Guests (optional)");
+    fireEvent.change(guests, { target: { value: "100" } });
     expect(screen.getByText(/The Grand Hall is the right scale/)).toBeTruthy();
-    const guests = screen.getByLabelText("Guests");
     fireEvent.change(guests, { target: { value: "40" } });
     expect(screen.getByText(/The North Gallery holds exactly/)).toBeTruthy();
   });
 
   it("composes the visible enquiry from the draft, and offers no way out by mail", () => {
     render(<FreshPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
+    fireEvent.change(screen.getByLabelText("Guests (optional)"), { target: { value: "100" } });
     expect(screen.getByText("Enquiry — Wedding for 100")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Conference" }));
     expect(screen.getByText("Enquiry — Conference for 100")).toBeTruthy();
@@ -410,6 +414,14 @@ describe("theme — the compact cycle control", () => {
 });
 
 describe("claim safety", () => {
+  it("reads every sentence of the enquiry form in that sweep", async () => {
+    const swept = allFreshCopy();
+    const words = Object.entries(await import("../fresh-copy.js"))
+      .filter(([name]) => name.startsWith("FRESH_ENQUIRY_") && !name.endsWith("_HREF"));
+    expect(words.length).toBeGreaterThan(20);
+    for (const [name, sentence] of words) expect(swept, name).toContain(sentence);
+  });
+
   it("every string passes the proposal claim guard", () => {
     for (const s of allFreshCopy()) {
       expect(findUnsupportedProposalClaim(s), `claim guard tripped on: ${s}`).toBeNull();

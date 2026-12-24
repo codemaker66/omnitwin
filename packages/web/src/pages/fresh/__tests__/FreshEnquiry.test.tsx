@@ -39,6 +39,36 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
+/** Press an occasion's pill. */
+function choose(occasion: string): void {
+  fireEvent.click(screen.getByRole("button", { name: occasion }));
+}
+
+function guestsField(): HTMLInputElement {
+  return screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Guests \(optional\)/u });
+}
+
+function giveGuests(typed: string): void {
+  fireEvent.change(guestsField(), { target: { value: typed } });
+}
+
+/** The subject, the letter and the answer's lines, as the visitor reads them. */
+function subject(): string {
+  return document.querySelector(".fr-enq-subject")?.textContent ?? "no subject";
+}
+function letter(): string {
+  return document.querySelector(".fr-enq-body")?.textContent ?? "no letter";
+}
+function answer(): readonly (string | null)[] {
+  return [...document.querySelectorAll(".fr-enq-answer p")].map((line) => line.textContent);
+}
+
+/** What the page posted, once it has posted exactly once. */
+async function posted(): Promise<Record<string, unknown>> {
+  await waitFor(() => { expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1); });
+  return mocks.submitGuestEnquiry.mock.calls[0]?.[0] as Record<string, unknown>;
+}
+
 function send(email = "couple@example.test"): void {
   const field = screen.getByLabelText("Your email");
   fireEvent.change(field, { target: { value: email } });
@@ -49,6 +79,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
   it("posts the drafted enquiry on the venue path as a website enquiry, then confirms it", async () => {
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-1" });
     render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("100");
     const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
     send();
     expect(await screen.findByText("Enquiry sent")).toBeTruthy();
@@ -84,7 +116,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
     render(<FreshEnquiry />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "90" } });
+    choose("Wedding");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests (optional)" }), { target: { value: "90" } });
     // For 90 at a wedding the plan's room is too small: said above the letter
     // and in it, and no other room is called theirs.
     const answer = document.querySelector(".fr-enq-answer");
@@ -104,6 +137,7 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     render(<FreshEnquiry />);
     const fit = (): string | null | undefined => document.querySelector(".fr-enq-answer .fr-enq-fit")?.textContent;
     const draft = (): string => document.querySelector(".fr-enq-body")?.textContent ?? "";
+    choose("Wedding");
     expect(fit()).toBe("The Robert Adam Room is published for 60 seated for the wedding breakfast.");
     expect(document.querySelector(".fr-enq-answer")?.textContent).not.toMatch(/your number|hold you/u);
     expect(draft()).toContain("We've been looking at a plan of the Robert Adam Room.\n");
@@ -111,8 +145,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     // Another kind of event is no number either.
     fireEvent.click(screen.getByRole("button", { name: "Drinks reception" }));
     expect(fit()).toBe("The Robert Adam Room is published for 150 standing with drinks.");
-    // The form's own 100, typed by them, is theirs.
-    const guests = screen.getByRole("spinbutton", { name: "Guests" });
+    // A number, once they type one, is theirs.
+    const guests = screen.getByRole("spinbutton", { name: "Guests (optional)" });
     fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
     fireEvent.change(guests, { target: { value: "10" } });
     fireEvent.change(guests, { target: { value: "100" } });
@@ -123,7 +157,8 @@ describe("FreshEnquiry — the enquiry it posts", () => {
   it("says the plan's room holds them when it does, and the others that would as well", () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     render(<FreshEnquiry />);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "40" } });
+    choose("Wedding");
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests (optional)" }), { target: { value: "40" } });
     const answer = document.querySelector(".fr-enq-answer");
     expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 40 seated for the wedding breakfast, the Robert Adam Room holds your number — published capacity 60.");
     expect(answer?.textContent).toContain("The North Gallery (40), The South Gallery (40), The Saloon (60), The Reception Room (60) and The Grand Hall (180) would also hold you.");
@@ -239,6 +274,112 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+  });
+});
+
+// The form opened on "Wedding" and 100 guests, so somebody who typed only an
+// email address asked the hall for a wedding for 100. Nothing is chosen for
+// the visitor now: what they did not give is not sent, and not shown as given.
+describe("FreshEnquiry — nothing is chosen for the visitor", () => {
+  const OCCASIONS = ["Wedding", "Dinner", "Conference", "Drinks reception"] as const;
+  const pressed = (): readonly (string | null)[] =>
+    OCCASIONS.map((name) => screen.getByRole("button", { name }).getAttribute("aria-pressed"));
+
+  /** What stands under the fields from the start, whatever they hold. */
+  function expectTheLetterAndItsButtons(): void {
+    expect(letter()).toMatch(/^Hello,\n\nWe're considering Trades Hall for /u);
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the enquiry" })).toBeTruthy();
+    expect(document.querySelector('.fr-enq-compose a[href^="tel:"]')).toBeTruthy();
+    expect(document.querySelector('.fr-enq-privacy a[href="/privacy"]')).toBeTruthy();
+  }
+
+  it("opens with no occasion pressed and no number, and says in the letter that both are open", () => {
+    render(<FreshEnquiry />);
+    expect(pressed()).toEqual(["false", "false", "false", "false"]);
+    expect(guestsField().value).toBe("");
+    expect(screen.getByRole("group", { name: "The occasion (optional)" })).toBeTruthy();
+    expect(subject()).toBe("Enquiry");
+    expect(letter()).toBe("Hello,\n\nWe're considering Trades Hall for an event — guest numbers and date still open.\n\nCould you tell us about availability and next steps?\n\nThank you,");
+    expect(answer()).toEqual(["Enter a guest count to see suitable rooms."]);
+    expectTheLetterAndItsButtons();
+  });
+
+  it("sends an email address alone as an email address alone: no occasion, no number, no date and no room, in the fields or in the letter", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-email" });
+    render(<FreshEnquiry />);
+    const read = letter();
+    send();
+    const sent = await posted();
+    expect([sent.eventType, sent.guestCount, sent.eventDate, sent.roomSlug]).toEqual([undefined, undefined, undefined, undefined]);
+    expect(sent.message).toBe(read);
+    expect(sent.message).not.toMatch(/wedding|\d/iu);
+    expect(await screen.findByText("Enquiry sent")).toBeTruthy();
+  });
+
+  it("takes an occasion off again when it is pressed a second time, and does not send it", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-off" });
+    render(<FreshEnquiry />);
+    choose("Conference");
+    expect(pressed()).toEqual(["false", "false", "true", "false"]);
+    expect(subject()).toBe("Enquiry — Conference");
+    choose("Conference");
+    expect(pressed()).toEqual(["false", "false", "false", "false"]);
+    expect(subject()).toBe("Enquiry");
+    send();
+    const sent = await posted();
+    expect(sent.eventType).toBeUndefined();
+    expect(sent.message).not.toMatch(/conference/iu);
+  });
+
+  it("sends an occasion without a number, and a number without an occasion, each as the only thing given", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValue({ enquiryId: "enq-one" });
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    send();
+    expect(await posted()).toMatchObject({ eventType: "dinner", message: letter() });
+    expect((await posted()).guestCount).toBeUndefined();
+    cleanup();
+    mocks.submitGuestEnquiry.mockClear();
+    render(<FreshEnquiry />);
+    giveGuests("120");
+    expect(subject()).toBe("Enquiry — 120 guests");
+    send();
+    expect(await posted()).toMatchObject({ guestCount: 120, message: letter() });
+    expect((await posted()).eventType).toBeUndefined();
+  });
+
+  it("keeps the letter, Send, Copy, the telephone and the privacy line when the guest field is emptied, or holds no count", () => {
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests("80");
+    expect(subject()).toBe("Enquiry — Wedding for 80");
+    for (const typed of ["", "1", "5000"]) {
+      giveGuests(typed);
+      expectTheLetterAndItsButtons();
+      expect(subject(), `with "${typed}" in the guest field`).toBe("Enquiry — Wedding");
+    }
+  });
+
+  it("answers for what was given, and asks for the one thing that is missing", () => {
+    render(<FreshEnquiry />);
+    giveGuests("60");
+    expect(answer(), "a number and no occasion").toEqual(["Choose an occasion to see suitable rooms."]);
+    choose("Dinner");
+    expect(answer(), "both").toEqual([
+      "For 60 seated for dinner, The Saloon holds exactly your number — published capacity 60.",
+      "The Robert Adam Room (60), The Reception Room (60) and The Grand Hall (180) would also hold you.",
+    ]);
+    giveGuests("");
+    expect(answer(), "an occasion and no number").toEqual(["Enter a guest count to see suitable rooms."]);
+    // The rates and their scope are said of a wedding, and only of one.
+    choose("Wedding");
+    giveGuests("200");
+    fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value: "2028-03-14" } });
+    expect(answer().slice(-2)).toEqual([
+      "Published 2027/28 wedding room hire runs £650–£2,900 by package.",
+      "Published wedding packages cover up to 180 guests — beyond that, talk to the team.",
+    ]);
   });
 });
 
