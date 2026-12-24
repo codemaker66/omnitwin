@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TurnaroundRuleSetting, TurnaroundRulesResponse } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import type { LaneGap } from "../../lib/board-layout.js";
-import { GapSheet } from "../GapSheet.js";
+import { GapSheet, type GapStanding } from "../GapSheet.js";
 
 // ---------------------------------------------------------------------------
 // The changeover sheet (T-637): a gap says how long the room has and what the
@@ -52,10 +52,12 @@ function gap(overrides: Partial<LaneGap> = {}): LaneGap {
     startMs: Date.parse("2026-09-19T16:00:00Z"),
     endMs: Date.parse("2026-09-19T18:30:00Z"),
     minutes: 150,
+    drawnFromMs: Date.parse("2026-09-19T16:00:00Z"),
+    drawnToMs: Date.parse("2026-09-19T18:30:00Z"),
     guidelineMinutes: null,
     guidelineName: null,
     tight: false,
-    checked: true,
+    unchecked: null,
     before: { id: "b1", title: "Chamber lunch", eventType: "lunch" },
     after: { id: "b2", title: "MacLeod wedding", eventType: "wedding" },
     ...overrides,
@@ -67,12 +69,14 @@ interface Rendered {
   readonly onChanged: ReturnType<typeof vi.fn>;
 }
 
-function renderSheet(options: { readonly gap?: LaneGap; readonly canEdit?: boolean } = {}): Rendered {
+function renderSheet(options: {
+  readonly gap?: LaneGap; readonly opened?: LaneGap; readonly standing?: GapStanding; readonly canEdit?: boolean;
+} = {}): Rendered {
   const onClose = vi.fn();
   const onChanged = vi.fn();
   render(
     <MemoryRouter>
-      <GapSheet venueId={VENUE} room={{ id: HALL, name: "Grand Hall" }} gap={options.gap ?? gap()}
+      <GapSheet venueId={VENUE} room={{ id: HALL, name: "Grand Hall" }} gap={options.gap ?? gap()} standing={options.standing ?? "shown"} opened={options.opened ?? options.gap ?? gap()}
         canEdit={options.canEdit ?? true} onClose={onClose} onChanged={onChanged} />
     </MemoryRouter>,
   );
@@ -117,10 +121,48 @@ describe("GapSheet", () => {
   });
 
   it("checks only a gap between two confirmed functions, as the lane does", async () => {
-    renderSheet({ gap: gap({ checked: false }) });
+    renderSheet({ gap: gap({ unchecked: "provisional" }) });
     const card = await ruleCard();
     expect(within(card).getByText("Checked once both functions are confirmed")).toBeDefined();
     expect(within(card).queryByText("30 min short")).toBeNull();
+  });
+
+  it.each([
+    ["closure", "Not checked beside a closure of the room"],
+    ["same_event", "Not checked between two days of one event"],
+  ] as const)("says why a gap is not checked: %s", async (because, words) => {
+    renderSheet({ gap: gap({ unchecked: because }) });
+    const card = await ruleCard();
+    expect(within(card).getByText(words)).toBeDefined();
+    expect(within(card).queryByText(/once both functions are confirmed/u)).toBeNull();
+  });
+
+  it("says what the gap was when the board moved on under it, and nothing while it has not", () => {
+    renderSheet({ gap: gap({ minutes: 60, startMs: Date.parse("2026-09-19T17:30:00Z") }), opened: gap() });
+    expect(screen.getByText("1 h")).toBeDefined();
+    // The hours and the minutes stay on one line, however narrow the sheet.
+    expect(screen.getByText("Changed while this was open. It was 2 h 30.").textContent)
+      .toBe("Changed while this was open. It was 2\u00a0h\u00a030.");
+    cleanup();
+    renderSheet();
+    expect(screen.queryByText(/while this was open/u)).toBeNull();
+  });
+
+  it("shows no time and no verdict for two functions that no longer follow one another", async () => {
+    renderSheet({ standing: "gone" });
+    expect(screen.getByText("Chamber lunch and MacLeod wedding no longer follow one another in this room.")).toBeDefined();
+    expect(screen.queryByText("2 h 30")).toBeNull();
+    const card = await ruleCard();
+    // What the room needs still stands, and can still be changed; no verdict.
+    expect(within(card).getByText("3 h")).toBeDefined();
+    expect(within(card).queryByText("30 min short")).toBeNull();
+    expect(card.getAttribute("data-fit")).toBe("none");
+  });
+
+  it("says that the gap is the one last read while the Diary shows other dates", () => {
+    renderSheet({ standing: "elsewhere" });
+    expect(screen.getByText("2 h 30")).toBeDefined();
+    expect(screen.getByText("The Diary is showing other dates now. This is the gap as it was last read.")).toBeDefined();
   });
 
   it("keeps a demo time with one press, and the board re-reads its gaps", async () => {
@@ -172,9 +214,91 @@ describe("GapSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
     fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: "150" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Someone changed this a moment ago. It now says 3 h 20.")).toBeDefined();
+    expect((await screen.findByText("Someone changed this a moment ago. It now says 3 h 20.")).textContent).toContain("3\u00a0h\u00a020.");
     expect(within(await ruleCard()).getByText("3 h 20")).toBeDefined();
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  // The first save landed and its answer was lost. Saved again, the Diary
+  // refuses it over that same time, which was put down to someone else.
+  it("says a time saved again is what stands, when the first save had landed unheard", async () => {
+    const stands = { ...WEDDING, minutes: 150, updatedAt: "2026-09-26T10:00:00.000Z" };
+    mocks.update.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", stands));
+    const { onChanged } = renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/^The Diary did not say whether that time was saved\./u)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Grand Hall, wedding now needs 2 h 30.")).toBeDefined();
+    expect(within(await ruleCard()).getByText("2 h 30")).toBeDefined();
+    expect(screen.queryByText(/Someone changed this/u)).toBeNull();
+    expect(screen.queryByText(/did not say/u)).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("still cannot say when the time saved again is answered before it was looked at", async () => {
+    mocks.update.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => { expect(mocks.update).toHaveBeenCalledTimes(2); });
+    expect(await screen.findByText("The Diary did not say whether that time was saved. Press the same button again to find out.")).toBeDefined();
+    expect(screen.queryByText("The time could not be saved. Try again.")).toBeNull();
+  });
+
+  it("says a time answered that way the first time was not saved", async () => {
+    mocks.update.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The time could not be saved. Try again.")).toBeDefined();
+  });
+
+  it("calls the person's own earlier time theirs, when another is saved after its answer was lost", async () => {
+    const stands = { ...WEDDING, minutes: 150, updatedAt: "2026-09-26T10:00:00.000Z" };
+    mocks.update.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", stands));
+    renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    const minutes = screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" });
+    fireEvent.change(minutes, { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    fireEvent.change(minutes, { target: { value: "180" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect((await screen.findByText(/^The time you saved before was stored/u)).textContent)
+      .toBe("The time you saved before was stored: 2\u00a0h\u00a030. This one was not. Change it again if you need to.");
+    expect(within(await ruleCard()).getByText("2 h 30")).toBeDefined();
+    expect(screen.queryByText(/Someone changed this/u)).toBeNull();
+  });
+
+  it("says the same of the room's own time, set again after its first answer was lost", async () => {
+    mocks.list.mockResolvedValue(response([ALL]));
+    const stands = rule("00000000-0000-4000-8000-00000000a009", HALL, null, 60);
+    mocks.create.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(409, "Already set", "RULE_EXISTS", stands));
+    renderSheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Set a time for Grand Hall" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, any event" }), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Grand Hall, any event now needs 1 h.")).toBeDefined();
+    expect(screen.queryByText(/already has its own time/u)).toBeNull();
   });
 
   it("gives the room its own time where only the every-room time applies", async () => {

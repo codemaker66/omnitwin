@@ -1,0 +1,11 @@
+src/pages/diary/lib/__tests__/board-drag.test.ts
+src/pages/diary/lib/__tests__/board-layout.test.ts
+src/pages/diary/lib/__tests__/board-palette.test.ts
+src/pages/diary/lib/__tests__/board-time.test.ts
+src/pages/diary/lib/__tests__/drawer-form-seen.test.ts
+src/pages/diary/lib/__tests__/drawer-form.test.ts
+src/pages/diary/lib/__tests__/gap-chips.test.ts
+src/pages/diary/lib/__tests__/go-to-date.test.ts
+src/pages/diary/lib/__tests__/lifecycle-ending.test.ts
+src/pages/diary/lib/__tests__/open-enquiries.test.ts
+src/pages/diary/lib/__tests__/room-identity.test.ts

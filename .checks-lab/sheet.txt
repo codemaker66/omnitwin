@@ -1,0 +1,3 @@
+src/pages/diary/components/__tests__/GapSheet.test.tsx
+src/pages/diary/components/__tests__/BoardGrid.test.tsx
+src/pages/diary/components/__tests__/BoardOverview.test.tsx

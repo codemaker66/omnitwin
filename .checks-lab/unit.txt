@@ -1,0 +1,2 @@
+src/__tests__/services/diary-commands.test.ts
+src/__tests__/bookings-idempotency.test.ts

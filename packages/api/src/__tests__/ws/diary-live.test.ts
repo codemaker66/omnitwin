@@ -1,14 +1,24 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
+import websocket from "@fastify/websocket";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STAFF_AUDIENCE_ROLES, USER_ROLES } from "@omnitwin/types";
+import type { Database } from "../../db/client.js";
+import { diaryCommands, users } from "../../db/schema.js";
 import { __resetRegistryForTests, emit } from "../../observability/event-bus.js";
 import {
-  DIARY_READ_ROLES, DiaryAuthMessage, DiaryLiveHub, subscribeConversationFrames, subscribeRequestFrames,
+  DIARY_READ_ROLES, DiaryAuthMessage, DiaryLiveHub, registerDiaryLive, subscribeConversationFrames, subscribeRequestFrames,
   type DiaryLiveSocket,
 } from "../../ws/diary-live.js";
 import { DIARY_WRITE_ROLES } from "../../services/booking-mutations.js";
+import { EscalationScheduler } from "../../services/escalation-scheduler.js";
+
+const { reported } = vi.hoisted(() => ({ reported: vi.fn() }));
+vi.mock("../../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../observability/sentry.js")>(),
+  captureBackgroundError: reported,
+}));
 
 // ---------------------------------------------------------------------------
 // Diary live hub (T-497; Canon §9/§15) — per-venue connection registry:
@@ -379,6 +389,90 @@ describe("conversation frames reach only the connections the thread's audience a
   });
 });
 
+// ---------------------------------------------------------------------------
+// A booking change that breaks before it is carried out. It is answered
+// calmly, so nothing tells of it but the channel itself. A real socket
+// (Fastify injectWS) over a stub database that answers the sign-in, and then
+// can no longer read one of its tables.
+// ---------------------------------------------------------------------------
+
+describe("/ws/diary — a booking change that breaks before it is carried out", () => {
+  const PERSON = { id: "00000000-0000-4000-8000-0000000000f1", name: "Fiona", role: "staff", venueId: VENUE_A, platformRole: "none", clerkId: null };
+  const COMMAND_ID = "00000000-0000-4000-8000-00000000c0de";
+  const opened: { terminate(): void }[] = [];
+  let server: FastifyInstance | null = null;
+
+  afterEach(async () => {
+    for (const socket of opened.splice(0)) socket.terminate();
+    await server?.close();
+    server = null;
+    vi.restoreAllMocks();
+    __resetRegistryForTests();
+  });
+
+  /** A read of any shape, answered with what its table holds. */
+  function selecting(answer: (table: unknown) => Promise<readonly unknown[]>): () => { from: (table: unknown) => unknown } {
+    return () => ({
+      from: (table) => {
+        const query: unknown = new Proxy({}, {
+          get: (_target, key) => key === "then"
+            ? (...settle: Parameters<Promise<readonly unknown[]>["then"]>) => answer(table).then(...settle)
+            : () => query,
+        });
+        return query;
+      },
+    });
+  }
+
+  it.each([
+    ["who asks for it cannot be read", users],
+    ["it was asked for before and what was done cannot be read", diaryCommands],
+  ])("is logged once and reported once, by its ids, when %s", async (_what, unreadable) => {
+    const broken = new Error("TEST ONLY: the database went away");
+    let away = false;
+    const db = Object.assign({} as Database, {
+      select: selecting((table) => away && table === unreadable
+        ? Promise.reject(broken)
+        : Promise.resolve(table === users ? [PERSON] : [])),
+      // Its id is recorded already, which the ledger's primary key says.
+      transaction: () => Promise.reject(Object.assign(new Error("TEST ONLY: recorded before"), { code: "23505" })),
+    });
+    // The sweep of waiting requests starts with the channel; it has its own cases.
+    vi.spyOn(EscalationScheduler.prototype, "start").mockImplementation(() => undefined);
+    reported.mockClear();
+    const lines: string[] = [];
+    server = Fastify({ logger: { level: "error", stream: { write: (line: string) => { lines.push(line); } } } });
+    await server.register(websocket);
+    await registerDiaryLive(server, db);
+    await server.ready();
+    const socket = await server.injectWS("/ws/diary");
+    opened.push(socket);
+    const frames: Record<string, unknown>[] = [];
+    socket.on("message", (raw: Buffer) => { frames.push(JSON.parse(raw.toString("utf-8")) as Record<string, unknown>); });
+    const heard = (type: string): Promise<Record<string, unknown>> => vi.waitFor(() => {
+      const frame = frames.find((candidate) => candidate["type"] === type);
+      if (frame === undefined) throw new Error(`No ${type} frame; received ${JSON.stringify(frames)}`);
+      return frame;
+    }, { timeout: 5_000 });
+    socket.send(JSON.stringify({ type: "auth", token: JSON.stringify(PERSON) }));
+    await heard("conversation.caughtUp");
+
+    away = true;
+    socket.send(JSON.stringify({ type: "diary.command", command: {
+      kind: "booking.update", commandId: COMMAND_ID, bookingId: "00000000-0000-4000-8000-000000000003", payload: { title: "MacLeod ceilidh" },
+    } }));
+    expect(await heard("diary.ack")).toMatchObject({ commandId: COMMAND_ID, outcome: "rejected", status: 500, code: "COMMAND_FAILED" });
+
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      event: "diary.command_failed", commandId: COMMAND_ID, kind: "booking.update", venueId: VENUE_A, err: { message: broken.message },
+    });
+    // Whose booking it was is not for a log.
+    expect(lines[0]).not.toContain("MacLeod");
+    expect(reported).toHaveBeenCalledExactlyOnceWith(broken, { "diary.event": "diary.command_failed", "diary.command": "booking.update" });
+  });
+});
+
 describe("registerDiaryLive — source contract", () => {
   it("carries the conversation half: commands, cursor replay, caughtUp and the clock on every frame", async () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
@@ -418,6 +512,11 @@ describe("registerDiaryLive — source contract", () => {
     expect(source).toContain("venueId: execution.changed.venueId");
     expect(source).toContain('server.addHook("onClose"');
     expect(source).toContain("clearInterval");
+  });
+
+  it("gives a command the server's log, where one that breaks is told of", async () => {
+    const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
+    expect(source).toContain("realDiaryCommandDeps(db, server.log)");
   });
 
   it("heartbeats every 20 seconds per Canon §15 and never holds the process open", async () => {

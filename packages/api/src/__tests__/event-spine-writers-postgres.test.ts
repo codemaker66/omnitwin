@@ -1881,10 +1881,10 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     it("an event the bind makes for a hold from an enquiry records the enquiry, whether or not the enquiry takes it", async () => {
       const v = await venue("made for, the bind");
       const takes = await enquiry(v);
-      // A draft enquiry's hold has an event the enquiry does not take.
-      const leaves = await enquiry(v, { state: "draft" });
+      // A request that books nothing: its hold has an event the enquiry does not take.
+      const leaves = await enquiry(v, { eventType: VENUE_ACCESS_ENQUIRY_TYPE });
       const taken = known((await holdFromEnquiry(v, takes)).eventId);
-      const left = known((await holdFromEnquiry(v, leaves)).eventId);
+      const left = known((await holdFromEnquiry(v, leaves, 1)).eventId);
       expect([await enquiryEvent(takes), await enquiryEvent(leaves)]).toEqual([taken, null]);
       expect(await madeForOf(taken)).toEqual({ made_for_kind: "enquiry", made_for_id: takes });
       expect(await madeForOf(left)).toEqual({ made_for_kind: "enquiry", made_for_id: leaves });
