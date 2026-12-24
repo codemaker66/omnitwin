@@ -130,12 +130,12 @@ describe.skipIf(target === undefined)("a save that fails halfway, on the migrate
         return Promise.resolve();
       }, answerLost: true }),
       (text, stands) => {
-        // The first commit ends the judgement, which writes nothing; the second is the save's.
+        // The first two end the plan's opening and the save's judgement, which write nothing. The third is the save's.
         if (text === "commit") commits += 1;
-        expect(stands, text).toBe(text === "commit" && commits === 2 ? "changed" : "as it was");
+        expect(stands, `${text}, the commits so far: ${String(commits)}`).toBe(text === "commit" && commits === 3 ? "changed" : "as it was");
       },
     );
-    expect(commits).toBe(2);
+    expect(commits).toBe(3);
     expect(await verifyPlanProjections(bench.db as never)).toMatchObject({ mismatched: 0, unread: 0 });
   }));
 
