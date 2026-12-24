@@ -225,7 +225,7 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
     const record = (status: string) => server.inject({
       method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: venueAdmin, payload: { status, version: 1, note: "Told us by phone." },
     });
-    const history = async (): Promise<readonly unknown[]> => (await pool.query(
+    const history = async (): Promise<readonly unknown[]> => (await pool.query<Record<string, unknown>>(
       "SELECT from_status, to_status, note FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
     const refusedOver = async (status: string): Promise<void> => {
       const [stood, moves] = [await row(), await history()];
