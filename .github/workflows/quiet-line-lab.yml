@@ -1,4 +1,4 @@
-# Measuring only, never merged: does a small script in the page let Safari ask again for a script that broke off half way (T-1059)?
+# Measuring only, never merged: does the same small script help as a file of its own, under a rule that allows no script in the page (T-1059)?
 name: Quiet line lab
 
 on:

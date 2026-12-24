@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs remedy.mjs in Safari, on this Mac or on an iPhone in Apple's simulator. For a hosted runner only.
+# Runs form.mjs in Safari, on this Mac or on an iPhone in Apple's simulator. For a hosted runner only.
 #   bash run.sh mac|iphone <seconds at the most>
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,7 +14,7 @@ printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n
 openssl x509 -req -sha256 -days 30 -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -extfile "$work/leaf.txt" -out "$work/cert.pem" 2>/dev/null
 
 serve() {
-  node remedy.mjs "$1" "$seconds" 24000 "$work" & server=$!
+  node form.mjs "$1" "$seconds" 24000 "$work" & server=$!
   for _ in $(seq 1 60); do nc -z localhost 24000 2>/dev/null && return; sleep 0.5; done
   echo "the lab's server did not start"; exit 1
 }

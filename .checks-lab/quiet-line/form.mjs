@@ -1,11 +1,13 @@
-// Safari keeps a script that was asked for ahead (<link rel=modulepreload>) and broke off half way, and hands it to every later page. Does the small
-// script in safari-line.html make "Try again" work? A small page built like the planner's: a first sheet with a plain link of its own, a first script
-// with its own few files, then many later ones, a waiting screen with "Try again" and "Back to planning", and the real quietLine.js.
+// Safari keeps a script that was asked for ahead and broke off half way, and hands it to every later page. The small script that makes it let go
+// has to be a file of its own, because the page rule of the planner's address allows no script inside the page. A plain script holds the page up until
+// it has arrived, so it stands after the first sheet and before the links. Does it work like that, and is the first sheet there while it never comes?
+// A small page built like the planner's, under that rule: a first sheet with a plain link of its own, a first script with its own few files, then
+// later ones whose links a script adds while the page runs, a waiting screen with "Try again" and "Back to planning", and the real quietLine.js.
 //
 // Each case is a page of its own. On its first load something breaks off half way: by the server, or because the line under it goes dead without a
 // word. Then a person's press is played, up to four loads. From the second load on the server gives everything whole. The server writes down who asked.
 //
-//   node remedy.mjs <name for the results> <seconds at the most> <first port> <folder with key.pem and cert.pem>
+//   node form.mjs <name for the results> <seconds at the most> <first port> <folder with key.pem and cert.pem>
 //
 // Open https://localhost:<first port>/hub in the browser under test.
 import { createSecureServer } from "node:http2";
@@ -17,48 +19,40 @@ import { fileURLToPath } from "node:url";
 
 const [name = "browser", most = "420", first = "24000", folder = "."] = process.argv.slice(2), CTL = Number(first), here = dirname(fileURLToPath(import.meta.url));
 const key = readFileSync(join(folder, "key.pem")), cert = readFileSync(join(folder, "cert.pem"));
-const LINE = readFileSync(join(here, "safari-line.html"), "utf8"), quiet = readFileSync(join(here, "quietLine.js")), font = readFileSync(join(here, "lab.ttf"));
+const FILE = readFileSync(join(here, "brokenFiles.js"), "utf8"), quiet = readFileSync(join(here, "quietLine.js")), font = readFileSync(join(here, "lab.ttf"));
 
-// line: the small script is in the page's head. cut: this file is cut off by the server on the first load. dead: the line dies while this file is on
-// its way. later: so many later scripts. slow: they take 20 s. press: "sheet" is the first sheet's own link, "again" the button on the end screen or in
-// the line of words, "back" the link to the other page. at: when it is pressed, otherwise as soon as it is there.
+// form: where the small script is: "after" the first sheet, in the "head", or "inside" the page itself. cut: this file is cut off by the server on the
+// first load. dead: the line dies while this file is on its way. press: "sheet" is the first sheet's own link, "again" the button on the end screen or
+// in the line of words. at: when it is pressed, otherwise as soon as it is there. most: when this load is given up, in seconds.
 const CASES = {
-  "control, with the line: everything comes whole, then a reload": { line: true, press: "reload" },
-  "a script of the first sheet's is cut off, its own link is pressed": { cut: "a.js", press: "sheet" },
-  "WITH THE LINE: a script of the first sheet's is cut off, its own link is pressed": { line: true, cut: "a.js", press: "sheet" },
-  "a later script is cut off, Try again is pressed": { cut: "l2.js", press: "again" },
-  "WITH THE LINE: a later script is cut off, Try again is pressed": { line: true, cut: "l2.js", press: "again" },
-  "WITH THE LINE: the line dies under a later script, Try again is pressed": { line: true, dead: "l2.js", press: "again" },
-  "WITH THE LINE: the line dies under a script of the first sheet's, its own link is pressed after 13 s": { line: true, dead: "a.js", press: "sheet", at: 13 },
-  "a hundred scripts are on their way, Back to planning is pressed": { later: 100, slow: true, press: "back", at: 2 },
-  "WITH THE LINE: a hundred scripts are on their way, Back to planning is pressed": { line: true, later: 100, slow: true, press: "back", at: 2 },
-  "a font is cut off, then a reload": { cut: "lab.ttf", press: "reload" },
-  "WITH THE LINE, fonts too: a font is cut off, then a reload": { line: "fonts", cut: "lab.ttf", press: "reload" },
+  "control, with the file: everything comes whole, then a reload": { form: "after", press: "reload" },
+  "without it: a later script is cut off, Try again is pressed": { cut: "l2.js", press: "again" },
+  "inside the page, where the page's rule forbids it: a later script is cut off, Try again is pressed": { form: "inside", cut: "l2.js", press: "again" },
+  "WITH THE FILE: a later script is cut off, Try again is pressed": { form: "after", cut: "l2.js", press: "again" },
+  "WITH THE FILE: a script of the first sheet's is cut off, its own link is pressed": { form: "after", cut: "a.js", press: "sheet" },
+  "WITH THE FILE: the line dies under a later script, Try again is pressed": { form: "after", dead: "l2.js", press: "again" },
+  "WITH THE FILE: a font is cut off, then a reload": { form: "after", cut: "lab.ttf", press: "reload" },
+  "WITH THE FILE, which never comes itself: is the first sheet there? Its own link is pressed after 13 s": { form: "after", dead: "brokenFiles.js", press: "sheet", at: 13 },
+  "the file in the head, and it never comes: is the first sheet there?": { form: "head", dead: "brokenFiles.js", press: "sheet", at: 13, most: 16 },
 };
 const kinds = Object.keys(CASES), lines = [], start = Date.now(), now = () => Math.round((Date.now() - start) / 100) / 10;
 const note = (i, who, what) => { lines.push({ t: now(), i, who, what }); console.log(`${String(now()).padStart(6)} ${String(i).padStart(2)} ${who}: ${what}`); };
 const LIVE = "public, max-age=0, must-revalidate"; // as the live host says it
 const lates = (c) => Array.from({ length: c.later ?? 3 }, (_, n) => `l${n + 1}.js`);
 
-const page = (i, n) => { const c = CASES[kinds[i]]; return `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${kinds[i]}</title>
-${c.line ? (c.line === "fonts" ? LINE.replace("rel!=='modulepreload'", "!/preload$/.test(rel)") : LINE) : ""}
-<script>
+const TAG = `<script src="/s/brokenFiles.js"></script>`, RULE = `default-src 'self'; script-src 'self' 'nonce-lab'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://localhost:${CTL}`; // the test's own scripts carry the nonce
+const page = (i, n) => { const c = CASES[kinds[i]]; return `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${kinds[i]}</title>
+<script nonce=lab>
 const from=performance.now(),after=()=>Math.round(performance.now()-from)+" ms",N=${n},C=${JSON.stringify(c)},LATER=${JSON.stringify([...lates(c), "app.js"])};
 const say=what=>fetch("https://localhost:${CTL}/say?"+new URLSearchParams({i:${i},n:N,what}),{mode:"no-cors",keepalive:true}).catch(()=>{}),wait=ms=>new Promise(r=>setTimeout(r,ms));
 let broke=0,opened=false,started=false;
 addEventListener("error",e=>{if(e.target.rel&&!opened){broke++;if(broke<4)say("the link for "+e.target.href.split("/s/")[1]+" says error, after "+after());if(broke===4)say("and more of them")}},true);
-</script>
-<style>@font-face{font-family:Lab;src:url(/s/lab.ttf)}</style>
-<link rel=modulepreload href="/s/quietLine.js"><link rel=modulepreload href="/s/a.js"><link rel=modulepreload href="/s/b.js"><link rel=preload href="/s/lab.ttf" as=font type="font/ttf" crossorigin>
-<body>
-<div id=paper><p>This is taking longer than it should. <a href="">Try again</a></p></div>
-<div id=busy data-opening><span role=status><span class=vv-activity-status__label>Preparing the room…</span></span> <a href="/other">Back to planning</a></div>
-<p><span id=wide style="font:20px Lab,monospace">AAAA</span></p>
-<script type=module src="/s/entry.js"></script>
-<script>
+addEventListener("securitypolicyviolation",e=>say("the page's rule stopped something: "+e.effectiveDirective+" "+e.blockedURI));
 const next=()=>location.replace("https://localhost:${CTL}/next?i=${i}"),visible=q=>[...document.querySelectorAll(q)].at(-1);
 const width=()=>Math.round(document.getElementById("wide").getBoundingClientRect().width);
-setTimeout(()=>{say("GIVEN UP on this load after 60 s, the page says: "+document.body.innerText.replace(/\\s+/g," ").slice(0,120));next()},60000);
+const sheet=()=>{const p=document.getElementById("paper"),f=performance.getEntriesByName("first-contentful-paint")[0];say("the first sheet is "+(p&&p.getBoundingClientRect().height>0?"THERE":"MISSING")+", its words are "+(p&&getComputedStyle(p.querySelector("p")).visibility==="visible"?"there":"not there")+", first drawn "+(f?"after "+Math.round(f.startTime)+" ms":"not yet")+", at "+after())};
+if(N===1&&C.dead==="brokenFiles.js"){setTimeout(sheet,4000);setTimeout(sheet,12600)}
+setTimeout(()=>{say("GIVEN UP on this load after "+after()+", the page says: "+(document.body?.innerText??"nothing at all").replace(/\\s+/g," ").slice(0,120));next()},(N===1&&C.most||60)*1000);
 (async()=>{
  const pressed=(what,el)=>{say("pressed: "+what);el.click()};
  for(;;){
@@ -67,12 +61,22 @@ setTimeout(()=>{say("GIVEN UP on this load after 60 s, the page says: "+document
    if(C.cut==="lab.ttf"||N===1){await document.fonts.load("20px Lab").catch(()=>{});say("the word in the test font is "+width()+" wide, "+(width()>200?"the font is there":"THE FONT IS MISSING"))}
    if(N===1&&C.press==="reload"){await wait(300);location.reload()}else next();return}
   if(N>=4){if(performance.now()-from>3000){next();return}continue}
-  if(C.press==="sheet"&&(C.at&&N===1?performance.now()-from>C.at*1000:broke&&!started&&performance.now()-from>1800)){pressed("Try again on the first sheet",visible("#paper a"));return}
+  if(C.press==="sheet"&&visible("#paper a")&&(C.at&&N===1?performance.now()-from>C.at*1000:broke&&!started&&performance.now()-from>1800)){pressed("Try again on the first sheet",visible("#paper a"));return}
   if(C.press==="again"&&visible("#busy button")){await wait(400);pressed("Try again, the page says: "+visible("#busy").innerText.replace(/\\s+/g," "),visible("#busy button"));return}
-  if(C.press==="back"&&N===1&&performance.now()-from>C.at*1000){pressed("Back to planning",visible("#busy a"));return}
  }
 })();
-</script></html>`; };
+</script>
+${c.form === "inside" ? `<script>${FILE}</script>` : c.form === "head" ? TAG : ""}
+</head>
+<body>
+<style>#paper p{visibility:hidden;animation:paper-waits 0s 12s forwards}@keyframes paper-waits{to{visibility:visible}}@font-face{font-family:Lab;src:url(/s/lab.ttf)}</style>
+<div id=paper><h1>First sheet</h1><p>This is taking longer than it should. <a href="">Try again</a></p></div>
+${c.form === "after" ? TAG : ""}
+<link rel=modulepreload href="/s/quietLine.js"><link rel=modulepreload href="/s/a.js"><link rel=modulepreload href="/s/b.js"><link rel=preload href="/s/lab.ttf" as=font type="font/ttf" crossorigin>
+<div id=busy data-opening><span role=status><span class=vv-activity-status__label>Preparing the room…</span></span> <a href="/other">Back to planning</a></div>
+<p><span id=wide style="font:20px Lab,monospace">AAAA</span></p>
+<script type=module src="/s/entry.js"></script>
+</body></html>`; };
 
 const SCRIPTS = (c) => ({
   "entry.js": `import {a} from "./a.js";import {b} from "./b.js";import {watch,leave,beingLeft} from "./quietLine.js";
@@ -82,7 +86,7 @@ import("./app.js").then(m=>{opened=true;busy.hidden=true;say("OPENED after "+aft
  say("it couldn't open: "+error.message);if(beingLeft())return;
  const retry=document.createElement("button");retry.textContent="Try again";retry.addEventListener("click",()=>leave(retry));
  busy.replaceChildren("The room couldn’t open. ",retry," ",busy.querySelector("a"))});`,
-  "a.js": `/*${"x".repeat(60000)}*/export const a="a";`, "b.js": `export const b="b";`, "quietLine.js": quiet, "lab.ttf": Buffer.concat([font]),
+  "a.js": `/*${"x".repeat(60000)}*/export const a="a";`, "b.js": `export const b="b";`, "quietLine.js": quiet, "brokenFiles.js": FILE, "lab.ttf": Buffer.concat([font]),
   "app.js": lates(c).map((f, n) => `import {n as n${n}} from "./${f}";`).join("") + `export const all=[${lates(c).map((_, n) => "n" + n).join(",")}].length;`,
   ...Object.fromEntries(lates(c).map((f) => [f, `/*${"x".repeat(c.slow ? 3000 : 60000)}*/export const n=1;`])),
 });
@@ -91,13 +95,13 @@ const pages = kinds.map((kind, i) => {
   const c = CASES[kind], inner = CTL + 20 + i, outer = CTL + 60 + i, files = SCRIPTS(c), got = {}; let loads = 0, frozen = false, heads = 0, late = 0;
   const s = createSecureServer({ key, cert, allowHTTP1: true, settings: { maxConcurrentStreams: 160 } }, (q, r) => {
     const path = q.url.split("?")[0];
-    if (path === "/") { if (q.method === "HEAD") { note(i, "server", "the tiny question"); r.writeHead(200, { "cache-control": LIVE }); r.end(); return; } loads++; note(i, "server", `load ${loads} of the page${heads ? `, after ${heads} HEAD(s)` : ""}`); r.writeHead(200, { "content-type": "text/html", "cache-control": LIVE }); r.end(page(i, loads)); return; }
+    if (path === "/") { if (q.method === "HEAD") { note(i, "server", "the tiny question"); r.writeHead(200, { "cache-control": LIVE }); r.end(); return; } loads++; note(i, "server", `load ${loads} of the page${heads ? `, after ${heads} HEAD(s)` : ""}`); r.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": LIVE, "content-security-policy": RULE }); r.end(page(i, loads)); return; }
     if (path === "/other") { note(i, "server", `the other page is asked for, after ${heads} HEAD(s)`); r.writeHead(200, { "content-type": "text/html", "cache-control": LIVE }); r.end(`<!doctype html><title>other</title><a href="/">back to the planner</a><script>setTimeout(()=>document.querySelector("a").click(),1500)</script>`); return; }
     if (path.startsWith("/s/")) {
       const f = path.slice(3), text = files[f]; if (text === undefined) { r.writeHead(404); r.end(); return; }
       const h = { "content-type": f.endsWith("ttf") ? "font/ttf" : "text/javascript", "cache-control": LIVE, etag: `"${f}"`, "access-control-allow-origin": "*" }, body = Buffer.from(text);
       if (q.method === "HEAD") { heads++; if (heads <= 3) note(i, "server", `HEAD ${f}`); r.writeHead(200, h); r.end(); return; }
-      const times = got[f] = (got[f] ?? 0) + 1; if (/^(a|l2)\.js$|ttf/.test(f)) note(i, "server", `GET ${f} (time ${times})`);
+      const times = got[f] = (got[f] ?? 0) + 1; if (/^(a|l2|brokenFiles)\.js$|ttf/.test(f)) note(i, "server", `GET ${f} (time ${times})`);
       if (loads === 1 && times === 1 && (f === c.cut || f === c.dead)) {
         r.writeHead(200, { ...h, "content-length": String(body.length) }); r.write(body.subarray(0, body.length >> 1));
         if (f === c.cut) setTimeout(() => (r.stream ? r.stream.close(2) : q.socket.destroy()), 900);

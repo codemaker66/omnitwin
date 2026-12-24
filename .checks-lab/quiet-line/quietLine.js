@@ -28,6 +28,16 @@ export function quietLine(host){
   const wait=()=>{late=false;tellAt=now()+PATIENCE}
   /** Something arrived. A large file says so with every piece. */
   const came=()=>{quiet=0;due=ASK}
+  /** Every file is there and only this device is at work: an old one can take half a minute to get its graphics card ready for a room, and
+   *  to start afresh would throw that work away. So it isn't silence, for a minute at most. */
+  const atWork=job=>{
+    let most=60
+    const life=host.setInterval(()=>{came();if(!--most)done()},BEAT)
+    const done=()=>host.clearInterval(life)
+    came()
+    job.then(done,done)
+    return job
+  }
   // Past the cache, or it would never leave the device. Any answer will do, whatever it says.
   const ask=()=>host.fetch(address(),{method:'HEAD',cache:'no-store',redirect:'manual'})
   const nudge=()=>{if(!busy.hidden&&!host.document.hidden&&label()&&!stage)ask().catch(()=>{/* The browser has noticed by now. */})}
@@ -197,6 +207,6 @@ export function quietLine(host){
     })
     shown()
   }
-  return {came,watch,leave,beingLeft:()=>left}
+  return {came,atWork,watch,leave,beingLeft:()=>left}
 }
-export const {came,watch,leave,beingLeft}=quietLine(globalThis)
+export const {came,atWork,watch,leave,beingLeft}=quietLine(globalThis)
