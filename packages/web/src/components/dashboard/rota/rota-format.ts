@@ -266,8 +266,10 @@ export function publishPlan(week: Pick<RotaWeek, "shifts" | "people" | "from" | 
     const codes = new Set(blocked.flatMap((shift) => shift.issues.filter((issue) => issue.severity === "block").map((issue) => issue.code)));
     const count = blocked.length === 1 ? "1 shift stays" : `${String(blocked.length)} shifts stay`;
     const only = (code: RotaIssue["code"]): boolean => codes.size === 1 && codes.has(code);
+    // A check can also be on record with a date after the shift: only that block names a date.
+    const checkLater = blocked.some((shift) => shift.issues.some((issue) => issue.code === "right_to_work_missing" && issue.extent !== undefined));
     heldBack = only("right_to_work_missing") && names.length > 0
-      ? `${nameList(names)} ${names.length === 1 ? "has" : "have"} no right-to-work check recorded, so ${count} in draft until one is.`
+      ? `${nameList(names)} ${names.length === 1 ? "has" : "have"} no right-to-work check ${checkLater ? `from before ${blocked.length === 1 ? "the shift" : "their shifts"}` : "recorded"}, so ${count} in draft until one is${checkLater ? " recorded" : ""}.`
       : only("young_small_hours")
         ? `${count} in draft: nobody under 18 may work between midnight and 04:00.`
         : `${count} in draft until what the law needs is in place. Open ${blocked.length === 1 ? "it" : "each"} to see what.`;
