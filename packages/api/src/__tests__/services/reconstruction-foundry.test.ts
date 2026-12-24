@@ -676,6 +676,11 @@ describe("two operators promoting a venue's first release at once", () => {
     expect(refusal).toMatchObject({ currentRevision: 1, currentReleaseId: OTHER_RELEASE_ID });
   });
 
+  it("passes a refusal of its own on as it was", async () => {
+    const refusal = new ReconstructionFoundryEligibilityError("The publication is no longer eligible.");
+    expect(await refusalOfFirstPromotion(refusal)).toBe(refusal);
+  });
+
   it("passes any other database failure on as it was", async () => {
     const failure = refusedChannelInsert("23503");
     expect(await refusalOfFirstPromotion(failure)).toBe(failure);

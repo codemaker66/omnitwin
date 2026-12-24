@@ -251,6 +251,12 @@ describe("describeEventEdit", () => {
     });
   });
 
+  it("reads a count of one as a count, not as none given", () => {
+    const words = describeEventEdit(event({ guestCount: 90 }), event({ guestCount: 1 }), LONDON);
+    expect(words?.summary).toBe("Anderson wedding: guests 90 to 1.");
+    expect(words?.afterSummary).toMatch(/^1 guest/u);
+  });
+
   it("says a guest count first set and hours moved together, each in its own words", () => {
     expect(describeEventEdit(event({ guestCount: 0 }), event({ guestCount: 90, startsAt: at("2026-11-14T19:00:00Z") }), LONDON)).toEqual({
       summary: "Anderson wedding: guests now 90; hours now Sat 14 Nov, 19:00 – 23:00.",
