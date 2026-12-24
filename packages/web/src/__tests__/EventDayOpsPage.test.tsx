@@ -1002,7 +1002,7 @@ describe("EventDayOpsPage", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const minutesOn = (minutes: number): string => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
-      const first = (status: OpsTask["status"], updatedAt: string): OpsTask => ({ ...task(status), updatedAt });
+      const first = (status: OpsTask["status"], updatedAt: string, title = "Set 12 x Round Table"): OpsTask => ({ ...task(status), updatedAt, title });
       const second = (status: OpsTask["status"], updatedAt: string): OpsTask => ({
         ...task(status), id: "00000000-0000-4000-8000-000000003088", title: "Dress the top table",
         sourceRef: "furniture|Centre|Top Table|1", sortOrder: 1, updatedAt,
@@ -1049,10 +1049,10 @@ describe("EventDayOpsPage", () => {
       // The press joined the reading already out: none newer is coming to put it right.
       expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(2);
 
-      // Taken before Done was written, and after a colleague started the other task.
-      await act(async () => { landHeld?.(reading(first("todo", NOW), second("in_progress", minutesOn(0.5)))); await Promise.resolve(); });
+      // Taken before Done was written, and after a colleague started the other task and two tables were added to this one.
+      await act(async () => { landHeld?.(reading(first("todo", NOW, "Set 14 x Round Table"), second("in_progress", minutesOn(0.5)))); await Promise.resolve(); });
       await waitFor(() => { expect(statusOf("Dress the top table")).toBe("In progress"); });
-      expect(statusOf("Set 12 x Round Table")).toBe("Done");
+      expect(statusOf("Set 14 x Round Table")).toBe("Done");
       expect(screen.getByText("1 of 2 tasks done.")).toBeTruthy();
       expect(screen.getByText("50% done")).toBeTruthy();
 
@@ -1937,6 +1937,53 @@ describe("EventDayOpsPage", () => {
       await waitFor(() => { expect(shownStatus()).toBe("In progress"); });
     });
 
+    it("saves a take-back when the press it takes back met a colleague's change this page had not read", async () => {
+      const queue = await realQueue();
+      const server = fakeServer();
+      server.writeAs("in_progress");
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      expect(shownStatus()).toBe("In progress");
+      server.writeAs("blocked");
+      await pressOn("Done");
+      // Start is what the task may still hold, so it waits for Done's answer, which is a refusal.
+      await pressOn("Start");
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+      await answer(server.answerAll);
+      await answer(server.answerAll);
+
+      // The last press stands, as it does when it is sent at once, and nothing is said to be lost.
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(2);
+      expect(shownStatus()).toBe("In progress");
+      expect(document.body.textContent).not.toContain("was not applied");
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("ends on the last press when it goes back to what the task held as a slow one was made", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      server.writeAs("in_progress");
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await pressOn("Block");
+      await answer(() => { server.answerPress("blocked"); });
+      expect(server.status()).toBe("blocked");
+      // Written now, Start would put the task back to the very status Done goes
+      // against, and Done, still on its way, would then be written over it.
+      await pressOn("Start");
+      await answer(() => { server.answerPress("in_progress"); });
+      await answer(() => { server.answerPress("done"); });
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(3);
+      expect(shownStatus()).toBe("In progress");
+      expect(document.body.textContent).not.toContain("was not applied");
+      expect(await queue.list()).toEqual([]);
+    });
+
     it("stops sending a press after three conflicts", async () => {
       const queue = await realQueue();
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
@@ -1960,6 +2007,9 @@ describe("EventDayOpsPage", () => {
       expect(shownStatus()).toBe("Blocked");
       expect(await queue.list()).toEqual([]);
       expect(screen.queryByText("Saving event-day changes…")).toBeNull();
+      // The next press goes against what the refusals said, not what the page first read.
+      await pressOn("Done");
+      expect((mockUpdateOpsTaskStatus.mock.calls[3]?.[1] as UpdateOpsTaskStatusInput).expectedStatus).toBe("blocked");
     });
 
     it("sends a press as it used to while the API does not know the fields", async () => {
@@ -4727,6 +4777,34 @@ describe("EventDayOpsPage", () => {
     readAgain("no date");
     await waitFor(() => { expect(heroLine()).toContain("Date not set"); });
     expect(heroLine()).not.toContain("08:00");
+  });
+
+  it("goes back to the planned hour when a later look in the Diary finds no booking, or fails", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    const booked = diaryWith(calendarBooking("00000000-0000-4000-8000-000000003076", "2026-06-12T07:00:00.000Z"));
+    mockGetCalendar.mockResolvedValue(booked);
+    renderPage();
+    await screen.findByText("Blake event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+    expect(heroLine()).not.toContain("(planned)");
+
+    // Each new planned start is looked up again.
+    const planFor = (startsAt: string): void => {
+      mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), event: { ...boardFixture().event, startsAt } });
+      fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    };
+    mockGetCalendar.mockResolvedValue(diaryWith());
+    planFor("2026-06-12T10:00:00.000Z");
+    await waitFor(() => { expect(heroLine()).toContain("11:00"); });
+    expect(heroLine()).toContain("(planned)");
+
+    mockGetCalendar.mockResolvedValue(booked);
+    planFor(NOW);
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+    mockGetCalendar.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+    planFor("2026-06-12T10:00:00.000Z");
+    await waitFor(() => { expect(heroLine()).toContain("11:00"); });
+    expect(heroLine()).toContain("(planned)");
   });
 
   it("names the event's day against the venue's calendar, and its zone in words", async () => {

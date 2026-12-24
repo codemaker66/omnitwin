@@ -431,7 +431,8 @@ interface TaskPress {
    *  (deviceStamp), which never runs backwards on the device. */
   readonly order: string;
   /** The task as the server had last told this page when this was pressed,
-   *  or when it last refused it (sendLivePress). */
+   *  or when it last refused this press, or the one this waits for
+   *  (sendLivePress). */
   seen: ServerTaskWrite;
   /** Who pressed it, kept with its row if it is queued: the row is sent
    *  under whoever is signed in when it replays. */
@@ -661,7 +662,10 @@ const MAX_LIVE_PRESS_SENDS = 3;
  *  the task was not a later press of this page's, and a press made before
  *  this page had read a colleague's change is written over it, as it always
  *  was. Once a later press here has the last word, it is over: the refusal is
- *  thrown, and setTaskStatus says nothing of it. */
+ *  thrown, and setTaskStatus says nothing of it. A later press that waits on
+ *  the device for this one's answer (heldBack) takes what the refusal says
+ *  too, so it goes against the task as it now stands, as it would have done
+ *  had it been sent at once. */
 async function sendLivePress(
   presses: TaskPresses,
   known: Map<string, ServerTaskWrite>,
@@ -676,7 +680,12 @@ async function sendLivePress(
       if (held === null) throw err;
       press.seen = laterWrite(press.seen, { status: held.status, updatedAt: held.updatedAt });
       learnServerTask(known, held);
-      if (standingPress(presses, opsTaskId) !== press || sends >= MAX_LIVE_PRESS_SENDS) throw err;
+      const standing = standingPress(presses, opsTaskId);
+      if (standing !== press) {
+        if (standing?.heldBack === true) standing.seen = laterWrite(standing.seen, { status: held.status, updatedAt: held.updatedAt });
+        throw err;
+      }
+      if (sends >= MAX_LIVE_PRESS_SENDS) throw err;
     }
   }
 }
@@ -989,7 +998,8 @@ export function EventDayOpsPage(): ReactElement {
   // press refused so is sent again against what the refusal says the task
   // holds, unless a later press here has the last word (sendLivePress); a
   // replay is not sent again. A press of a status the
-  // task may already hold, made while an earlier press here or this page's
+  // task may already hold, or that an earlier press on its way goes against,
+  // made while that press here or this page's
   // replay of the task's row is still on its way, waits for it, queued, and
   // is replayed once it settles (R5Q1). This page queues or replays only its
   // latest press that the server did not refuse, acks a row only while it
@@ -1504,7 +1514,9 @@ export function EventDayOpsPage(): ReactElement {
     // it) while a press here before it, or this page's replay of the task's
     // row, is still on its way (review R5Q1). The server answers a status
     // the task holds with nothing written, so sent now this one would be
-    // answered first, and the earlier one would then land over it. It waits
+    // answered first, and the earlier one would then land over it. So would
+    // one still on its way that goes against this very status: written first,
+    // this press would put the task back to what that one expects. It waits
     // instead, queued: drawn as pressed and counted in the pending sync, then
     // replayed against what the earlier one wrote once it settles. A press of
     // any other status is sent at once, and stands over the earlier one
@@ -1513,6 +1525,7 @@ export function EventDayOpsPage(): ReactElement {
     const mayHold = new Set([
       ...(known === undefined ? [] : [known]),
       ...earlier.filter((made) => made.outcome !== "refused").map((made) => made.input.status),
+      ...earlier.filter((made) => made.outcome === "sending").map((made) => made.seen.status),
     ]);
     if (mayHold.has(status) && (replaying.current.has(task.id) || earlier.some((made) => made.outcome === "sending"))) {
       press.outcome = "unsent";
