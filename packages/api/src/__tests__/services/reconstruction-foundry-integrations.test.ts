@@ -229,10 +229,13 @@ describe("checking a stored signature again", () => {
     )).resolves.toBeUndefined();
   });
 
-  it("says a key we no longer trust is a conflict, and asks storage nothing", async () => {
+  it.each([
+    ["taken out of the set", trusting(KEY_B)],
+    ["replaced under the same name", trusting({ ...KEY_B, id: KEY_A.id })],
+  ])("says a key we no longer trust is a conflict, and asks storage nothing: %s", async (_, trusted) => {
     const envelope = envelopeSignedWith(KEY_A);
     const { store, get } = storeHolding(envelope);
-    const { told, reason } = await refusalOf(store, trusting(KEY_B), signedWithKeyA(sha256(envelope)));
+    const { told, reason } = await refusalOf(store, trusted, signedWithKeyA(sha256(envelope)));
     expect(told).toBeInstanceOf(ReconstructionFoundryEvidenceError);
     expect(told).toHaveProperty("message", NO_LONGER_VERIFIES);
     expect(reason).toHaveProperty("code", "ATTESTATION_KEY_UNTRUSTED");
@@ -386,6 +389,13 @@ describe("copying the files of a release a few at a time", () => {
     expect.soft(await outcome).toBe(firstFailure);
     await everythingElseHasRun();
     expect.soft(taken).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("throws the one failure there is, whichever file it was", async () => {
+    const failure = new Error("The fourth file failed to copy");
+    await expect(mapWithConcurrency([0, 1, 2, 3, 4, 5], 6, (value) =>
+      value === 3 ? Promise.reject(failure) : Promise.resolve("copied"),
+    )).rejects.toBe(failure);
   });
 
   it("keeps the results in order when none fails", async () => {
