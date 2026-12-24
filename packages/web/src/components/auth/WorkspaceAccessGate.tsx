@@ -12,7 +12,7 @@ import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
 import { personConfirmedHere } from "./confirmed-here.js";
-import { leaveThisDevice } from "./leave-device.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "./leave-device.js";
 import { useSignOutLayouts } from "./sign-out-layouts.js";
 import "./WorkspaceAccessGate.css";
 
@@ -256,8 +256,8 @@ function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signO
   const keptWork = useSignOutLayouts(personConfirmedHere(identity), () => undefined);
   return (
     <>
-      <button type="button" className="workspace-access__secondary" disabled={signingOut}
-        aria-busy={signingOut} onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
+      <button type="button" className="workspace-access__secondary" aria-disabled={signingOut} aria-busy={signingOut}
+        onClick={() => { if (!signingOut) leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}
       </button>
@@ -295,14 +295,10 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
     }
   };
   const finishSignOut = async (): Promise<void> => {
-    try {
-      await signOut({ redirectUrl: "/login" });
-    } catch {
-      letPageGo(false);
-      setSignOutError("Sign out did not finish. Please try again.");
-    } finally {
-      setSigningOut(false);
-    }
+    // Nobody is let in here yet, so there is nobody to forget on the page.
+    const out = await signOutHere({ atProvider: () => signOut({ redirectUrl: "/login" }), onThisPage: () => undefined });
+    if (!out) setSignOutError(SIGN_OUT_UNFINISHED);
+    setSigningOut(false);
   };
   const signIn = signInAt({ accessIdentity, accessEmail });
   const remember: RememberRequest = (forSignIn, venueSlug, change) => {
@@ -332,7 +328,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
           the room begins one when it mounts onto a layout already open (registerSceneMount). */}
       {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
-        <a className="workspace-access__brand" href="/plan">Venviewer</a>
+        <a className="workspace-access__brand" href="/">Venviewer</a>
         <h1>{checking ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
         {accessEmail !== null && accessEmail !== "" && <p className="workspace-access__email"><strong>{accessEmail}</strong></p>}
         {checking ? <ActivityStatus variant="panel">Checking access…</ActivityStatus> : (
