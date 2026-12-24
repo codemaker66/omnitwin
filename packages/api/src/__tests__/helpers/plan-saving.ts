@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PlanEnvelopeV1Schema, planDocumentDigest, type PlanDocumentV1, type PlanEnvelopeV1, type PlanWithheldSection } from "@omnitwin/types";
-import type { PlanSaveRequest, PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
+import type { PlanNewRequest, PlanSaveRequest, PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
 import { planSaveId } from "@omnitwin/types/plan-save-id";
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -15,7 +15,7 @@ import { plantPlansAndReaders, serverOn, type PlantedPlan, type PlansAndReaders 
 import type { StoredPlan } from "./stored-plans.js";
 
 // ---------------------------------------------------------------------------
-// A device that opens a plan kept as one document and saves it, and the
+// A device that makes, opens and saves a plan kept as one document, and the
 // database and the API it does so on (tests only).
 //
 // What a device sends is composed here from what the load answered it and from
@@ -68,6 +68,9 @@ export const withPieces = (document: PlanSentDocumentV1, change: (pieces: Pieces
 export const nudged = (document: PlanSentDocumentV1, by = 0.25): PlanSentDocumentV1 =>
   withPieces(document, (pieces) => pieces.map((piece) => ({ ...piece, positionX: piece.positionX > 0 ? piece.positionX - by : piece.positionX + by })));
 
+/** A request for a new plan in the hall that Studio furnishes, under an id of its own unless one is given. */
+export const newPlan = (change: Partial<PlanNewRequest> = {}): PlanNewRequest => ({ id: randomUUID(), venueSlug: "trades-hall-glasgow", spaceSlug: "grand-hall", ...change });
+
 export type Answered = Awaited<ReturnType<FastifyInstance["inject"]>>;
 
 /** Everything the database holds of a plan, as text, so that two readings can be compared whole. The picture is left out. */
@@ -99,8 +102,10 @@ export interface SavingBench {
   readonly pool: Pool; readonly db: NodePgDatabase<typeof schema>; readonly server: FastifyInstance; readonly them: PlansAndReaders;
   /** Every line the API wrote. */
   readonly lines: string[];
-  /** A minute on: every limiter's window is over. */
+  /** A minute on: the window of every limit counted by the minute is over. */
   readonly nextMinute: () => void;
+  /** An hour on: so is that of the limit on making plans. */
+  readonly nextHour: () => void;
   /** Runs a case alone with its document plans, with the save route open, and closes it again. */
   readonly whileOpen: <T>(work: () => Promise<T>) => Promise<T>;
   /** A document plan of the hall, with the secret of the browser that made it. The venue's own unless said. */
@@ -108,10 +113,13 @@ export interface SavingBench {
   /** What a reader is answered when they open the plan, which must open. */
   readonly open: (planId: string, headers: Record<string, string>) => Promise<PlanEnvelopeV1>;
   readonly send: (planId: string, save: ComposedSave, headers: Record<string, string>, on?: FastifyInstance) => Promise<Answered>;
+  /** Asks for a new plan: from an address nobody else has unless one is given, so that no case draws on another's allowance. */
+  readonly make: (request: PlanNewRequest, headers: Record<string, string>, options?: { readonly from?: string; readonly on?: FastifyInstance }) => Promise<Answered>;
   readonly close: () => Promise<void>;
 }
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 /** The API on the disposable database, its plans and its readers. The clock is the bench's own, so that no limiter's window outlasts a case. */
 export async function savingBench(target: string, name: string): Promise<SavingBench> {
@@ -124,13 +132,20 @@ export async function savingBench(target: string, name: string): Promise<SavingB
   const them = await plantPlansAndReaders(pool, db, new Date(started - 3 * MINUTE_MS));
   const lines: string[] = [];
   const server = await serverOn(target, (line) => { lines.push(line); });
+  const later = (ms: number): void => {
+    clock += ms + 1_000;
+    vi.setSystemTime(clock);
+  };
+  let addresses = 0;
+  const nextAddress = (): string => {
+    addresses += 1;
+    return `10.9.${String(Math.floor(addresses / 250))}.${String(1 + addresses % 250)}`;
+  };
 
   return {
     pool, db, server, them, lines,
-    nextMinute: () => {
-      clock += MINUTE_MS + 1_000;
-      vi.setSystemTime(clock);
-    },
+    nextMinute: () => { later(MINUTE_MS); },
+    nextHour: () => { later(HOUR_MS); },
     whileOpen: (work) => withDocumentPlans(pool, async () => {
       await setPlanSwitches(db as never, { saveRoute: "open" }, "TEST ONLY saving suite");
       try {
@@ -160,6 +175,9 @@ export async function savingBench(target: string, name: string): Promise<SavingB
     send: (planId, save, headers, on = server) => on.inject({
       method: "PUT", url: `/plans/${planId}/document`,
       headers: { "content-type": "application/json", "idempotency-key": save.saveId, ...headers }, payload: JSON.stringify(save.body),
+    }),
+    make: (request, headers, { from = nextAddress(), on = server } = {}) => on.inject({
+      method: "POST", url: "/plans", remoteAddress: from, headers: { "content-type": "application/json", ...headers }, payload: JSON.stringify(request),
     }),
     close: async () => {
       vi.useRealTimers();
