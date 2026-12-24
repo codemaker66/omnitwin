@@ -1,0 +1,10 @@
+src/__tests__/api-hot-paths-postgres.test.ts
+src/__tests__/booking-event-bind-postgres.test.ts
+src/__tests__/event-name-at-creation-postgres.test.ts
+src/__tests__/event-spine-bind-postgres.test.ts
+src/__tests__/crm-postgres.test.ts
+src/__tests__/booking-mutations-postgres.test.ts
+src/__tests__/crowded-day-postgres.test.ts
+src/__tests__/event-phase-moves-postgres.test.ts
+src/__tests__/decisions-postgres.test.ts
+src/__tests__/diary-move-reaches-event-postgres.test.ts

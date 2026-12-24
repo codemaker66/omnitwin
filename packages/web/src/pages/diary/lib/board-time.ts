@@ -95,9 +95,9 @@ function zoneOffsetMs(ms: number, timeZone: string): number {
 
 /** The instant at which the given wall-clock time occurs in the zone.
  *  Converges in two steps. DST-fold times resolve deterministically (later
- *  offset); times inside the spring-forward gap map to a nearby real
- *  instant — the drawer round-trips the result back into the input so the
- *  user always sees what will actually be stored. */
+ *  offset). A time the clocks jump over in spring does not occur: it comes
+ *  back as a real instant an hour or so on, so a form that saves what was
+ *  typed asks readWallInput first. */
 function instantForWall(
   year: number,
   month: number,
@@ -114,7 +114,8 @@ function instantForWall(
 const WALL_INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 /** Parse a `datetime-local` value as venue wall time → instant ms.
- *  Returns null for malformed input. */
+ *  Returns null for malformed input. A time that does not occur comes back
+ *  as a nearby one that does (readWallInput tells the two apart). */
 export function wallInputToMs(input: string, timeZone: string = VENUE_TIME_ZONE): number | null {
   const match = WALL_INPUT_PATTERN.exec(input);
   if (match === null) return null;
@@ -127,6 +128,37 @@ export function wallInputToMs(input: string, timeZone: string = VENUE_TIME_ZONE)
     Number(hour),
     Number(minute),
   );
+}
+
+/** What a typed `datetime-local` value is on the venue's clock. */
+export type WallReading =
+  | { readonly kind: "instant"; readonly ms: number }
+  /** A real day, at a time its clocks jump over as they go forward: 01:30 on
+   *  the last Sunday of March in Glasgow. */
+  | { readonly kind: "skipped" }
+  /** Not a date and time at all: malformed, 31 February, 25:00. */
+  | { readonly kind: "unreadable" };
+
+/** Read a typed time, telling one the venue's clocks skip from one that
+ *  happens. What is saved is what was typed, or nothing is: the hour the
+ *  clocks skip was booked an hour later than the field said. */
+export function readWallInput(input: string, timeZone: string = VENUE_TIME_ZONE): WallReading {
+  const match = WALL_INPUT_PATTERN.exec(input);
+  if (match === null) return { kind: "unreadable" };
+  // A day or an hour that rolls over into the next is no date and time.
+  const onCalendar = new Date(Date.UTC(
+    Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]),
+  ));
+  if (onCalendar.toISOString().slice(0, 16) !== input) return { kind: "unreadable" };
+  const ms = wallInputToMs(input, timeZone);
+  if (ms === null) return { kind: "unreadable" };
+  return msToWallInput(ms, timeZone) === input ? { kind: "instant", ms } : { kind: "skipped" };
+}
+
+/** The instant a typed time is, or null when it is not one. */
+export function wallInstant(input: string, timeZone: string = VENUE_TIME_ZONE): number | null {
+  const read = readWallInput(input, timeZone);
+  return read.kind === "instant" ? read.ms : null;
 }
 
 /** Render an instant as a `datetime-local` value in venue wall time. */
@@ -162,6 +194,19 @@ function addLocalDays(midnightMs: number, days: number, timeZone: string): numbe
   let ms = midnightMs;
   for (let i = 0; i < days; i += 1) ms = nextLocalMidnight(ms, timeZone);
   return ms;
+}
+
+/** The local days a time crosses, with one more each side: what is read to
+ *  say who already holds a room then. */
+export function daysAround(
+  startMs: number,
+  endMs: number,
+  timeZone: string = VENUE_TIME_ZONE,
+): { readonly fromMs: number; readonly toMs: number } {
+  return {
+    fromMs: previousLocalMidnight(localMidnight(startMs, timeZone), timeZone),
+    toMs: addLocalDays(localMidnight(endMs, timeZone), 2, timeZone),
+  };
 }
 
 // Exhaustive by construction: an unhandled view is a compile error, never a

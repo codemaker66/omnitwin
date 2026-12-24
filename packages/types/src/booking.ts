@@ -917,6 +917,10 @@ export const CalendarPhaseEntrySchema = z.object({
   // event stored without one by eventNameFor, and this read still takes "",
   // since refusing it failed the venue's whole range once a phase was placed.
   eventName: z.string().trim().max(200),
+  // What the event is, which chooses the changeover time before it. Optional
+  // so an older server's answer stays valid: absent, only a time for any
+  // event applies.
+  eventType: z.string().max(80).nullable().optional(),
   name: z.string().min(1),
   startsAt: IsoInstantSchema,
   endsAt: IsoInstantSchema,
@@ -1049,6 +1053,10 @@ export type CalendarContested = z.infer<typeof CalendarContestedSchema>;
 
 export const CalendarResponseSchema = z.object({
   venueId: z.uuid(),
+  /** The venue the rooms are of: a room's slug is unique within its venue
+   *  only. Optional so older servers stay valid; a client that needs it to
+   *  picture a room treats absence as "not known". */
+  venueSlug: z.string().optional(),
   range: z.object({ from: IsoInstantSchema, to: IsoInstantSchema }),
   rooms: z.array(CalendarRoomSchema),
   entries: z.array(CalendarEntrySchema),

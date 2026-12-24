@@ -1,0 +1,458 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/diary-live.spec.ts e2e/diary-timetable.spec.ts src/api/__tests__/diary-asked-again.test.ts src/api/diary.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/enquiries/enquiry-standing.ts src/lib/may-have-landed.ts src/pages/diary/DiaryBoardPage.tsx src/pages/diary/__tests__/DiaryBoardPage.render.test.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/board-copy.ts src/pages/diary/components/BoardAgenda.tsx src/pages/diary/components/BoardGrid.tsx src/pages/diary/components/BoardOverview.tsx src/pages/diary/components/BoardPanels.tsx src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/GapSheet.tsx src/pages/diary/components/__tests__/BoardGrid.test.tsx src/pages/diary/components/__tests__/BoardOverview.test.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx src/pages/diary/components/__tests__/GapSheet.test.tsx src/pages/diary/hooks/__tests__/useBoardDrag.test.tsx src/pages/diary/hooks/__tests__/useCalendar.test.ts src/pages/diary/hooks/__tests__/useDiaryLive.test.tsx src/pages/diary/hooks/useBoardDrag.ts src/pages/diary/hooks/useCalendar.ts src/pages/diary/hooks/useDayRead.ts src/pages/diary/hooks/useDiaryLive.ts src/pages/diary/lib/__tests__/board-drag.test.ts src/pages/diary/lib/__tests__/board-layout.test.ts src/pages/diary/lib/__tests__/board-palette.test.ts src/pages/diary/lib/__tests__/board-time.test.ts src/pages/diary/lib/__tests__/drawer-form-seen.test.ts src/pages/diary/lib/__tests__/drawer-form.test.ts src/pages/diary/lib/__tests__/gap-chips.test.ts src/pages/diary/lib/__tests__/go-to-date.test.ts src/pages/diary/lib/__tests__/lifecycle-ending.test.ts src/pages/diary/lib/__tests__/open-enquiries.test.ts src/pages/diary/lib/__tests__/room-identity.test.ts src/pages/diary/lib/board-drag.ts src/pages/diary/lib/board-layout.ts src/pages/diary/lib/board-palette.ts src/pages/diary/lib/board-time.ts src/pages/diary/lib/day-answer.ts src/pages/diary/lib/drawer-form.ts src/pages/diary/lib/enquiry-link.ts src/pages/diary/lib/gap-chips.ts src/pages/diary/lib/go-to-date.ts src/pages/diary/lib/lifecycle-ending.ts src/pages/diary/lib/open-enquiries.ts src/pages/diary/lib/room-identity.ts src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/booking.ts src/enquiry.ts src/index.ts src/room-occupancy.ts"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "faults-in-the-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-sheet-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "faults-in-the-answer-k",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs k"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-on-the-line-j",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs j"
+    },
+    {
+     "name": "faults-in-the-record-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-diary.spec.ts packages/web/e2e/look-diary.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-diary.spec.ts --reporter=list --retries=0; c=$?; rm -f e2e/look-diary.spec.ts; exit $c"
+    },
+    {
+     "name": "the-diary-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/diary-timetable.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "what-opens-the-diary",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/find-anything.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/staff-shell.spec.ts e2e/day-board.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "faults-in-the-hooks-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web-before.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "d05744f2074c95706aeb2c94a28b49cc8a784a04",
+      "paths": [
+       "packages/web/src/api/diary.ts",
+       "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+       "packages/web/src/lib/may-have-landed.ts",
+       "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+       "packages/web/src/pages/diary/board-copy.ts",
+       "packages/web/src/pages/diary/components/BoardAgenda.tsx",
+       "packages/web/src/pages/diary/components/BoardGrid.tsx",
+       "packages/web/src/pages/diary/components/BoardOverview.tsx",
+       "packages/web/src/pages/diary/components/BoardPanels.tsx",
+       "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+       "packages/web/src/pages/diary/components/GapSheet.tsx",
+       "packages/web/src/pages/diary/diary-board.css",
+       "packages/web/src/pages/diary/hooks/useBoardDrag.ts",
+       "packages/web/src/pages/diary/hooks/useCalendar.ts",
+       "packages/web/src/pages/diary/hooks/useDiaryLive.ts",
+       "packages/web/src/pages/diary/lib/board-drag.ts",
+       "packages/web/src/pages/diary/lib/board-layout.ts",
+       "packages/web/src/pages/diary/lib/board-palette.ts",
+       "packages/web/src/pages/diary/lib/board-time.ts",
+       "packages/web/src/pages/diary/lib/day-answer.ts",
+       "packages/web/src/pages/diary/lib/drawer-form.ts",
+       "packages/web/src/pages/diary/lib/enquiry-link.ts",
+       "packages/web/src/pages/diary/lib/go-to-date.ts",
+       "packages/web/src/pages/diary/lib/lifecycle-ending.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-drawer-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-the-page-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "rules.txt",
+    "pkg": "web",
+    "names": [
+     "the-wrong-slot-is-promoted",
+     "half-a-slot-names-a-client",
+     "a-joint-first-leaving-promotes",
+     "two-level-holds-are-both-first",
+     "a-barred-hold-is-free",
+     "a-half-read-hold-is-free",
+     "chips-lie-on-one-another",
+     "a-short-changeover-gives-way",
+     "a-chip-runs-off-the-lane",
+     "requests-without-a-room-end-the-list",
+     "the-same-page-for-ever",
+     "one-enquiry-listed-twice",
+     "requests-without-a-room-are-listed",
+     "every-grand-hall-is-trades-halls",
+     "a-partly-taken-hold-is-left-out",
+     "a-set-up-before-its-hours-is-left-out",
+     "the-mark-has-no-place-of-its-own",
+     "a-short-changeover-under-a-hold-goes-undrawn",
+     "it-is-drawn-out-of-the-days-order",
+     "a-viewing-takes-the-room",
+     "a-hold-between-hides-a-short-changeover",
+     "a-set-up-goes-by-any-event",
+     "one-events-days-are-checked",
+     "a-phase-goes-to-the-wrong-evening",
+     "a-skipped-time-is-moved",
+     "the-thirty-first-of-february",
+     "no-date-is-a-made-up-evening",
+     "a-start-past-the-end-is-sent",
+     "long-words-stay-long",
+     "what-was-typed-for-an-ended-one-goes",
+     "a-drop-outside-moves-in-time"
+    ]
+   }
+  },
+  "k": {
+   "faults": {
+    "against": "standing.txt",
+    "pkg": "web",
+    "names": [
+     "a-shown-hold-has-nothing-ahead",
+     "the-earlier-of-its-own-leads",
+     "behind-the-days-first-line",
+     "one-that-only-meets-it-is-ahead",
+     "interest-is-behind-confirmed-only"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "sheet.txt",
+    "pkg": "web",
+    "names": [
+     "a-gone-gap-keeps-its-time",
+     "a-changed-gap-says-nothing",
+     "my-own-time-is-someone-elses-change",
+     "my-earlier-time-is-a-colleagues",
+     "a-limit-after-a-lost-time-is-not-saved",
+     "the-time-sent-before-is-forgotten",
+     "a-time-saved-leaves-the-one-before",
+     "an-hour-breaks-from-its-number",
+     "a-short-chip-has-no-mark",
+     "a-short-chip-has-no-words",
+     "the-day-has-no-mark",
+     "a-room-has-no-name-of-its-own"
+    ]
+   }
+  },
+  "j": {
+   "faults": {
+    "against": "api-live.txt",
+    "pkg": "api",
+    "names": [
+     "a-command-that-broke-before-it-is-not-told",
+     "a-command-that-broke-before-it-is-not-answered"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "unit.txt",
+    "pkg": "api",
+    "names": [
+     "a-refusal-asked-again-says-nothing-of-it",
+     "a-command-that-broke-is-not-told",
+     "a-command-that-broke-is-not-logged",
+     "a-command-that-broke-is-not-reported",
+     "a-log-that-breaks-breaks-the-answer",
+     "a-refused-connection-is-told-twice",
+     "a-hold-from-an-enquiry-has-no-log"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "database-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "d05744f2074c95706aeb2c94a28b49cc8a784a04",
+      "paths": [
+       "packages/api/src/observability/sentry.ts",
+       "packages/api/src/routes/bookings.ts",
+       "packages/api/src/routes/calendar.ts",
+       "packages/api/src/services/booking-mutations.ts",
+       "packages/api/src/services/calendar-conflicts.ts",
+       "packages/api/src/services/diary-commands.ts",
+       "packages/api/src/services/event-binding.ts",
+       "packages/api/src/services/hold-promotion.ts",
+       "packages/api/src/ws/diary-live.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "database-under-load",
+     "tests": "database.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "database-beside",
+     "tests": "database-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database-beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "faults-on-the-database-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "database.txt",
+    "pkg": "api",
+    "names": [
+     "two-holds-have-one-option",
+     "a-joint-option-is-refused",
+     "a-released-hold-keeps-its-place",
+     "a-hold-that-only-touches-has-the-place",
+     "another-rooms-hold-has-the-place",
+     "two-at-one-moment-both-stand",
+     "the-next-free-one-is-taken-too",
+     "a-new-hold-is-not-judged",
+     "interest-made-provisional-is-not-judged",
+     "a-hold-from-an-enquiry-is-not-judged",
+     "a-closed-enquiry-holds-a-date",
+     "a-withdrawal-under-way-is-not-waited-for",
+     "long-words-refuse-the-hold",
+     "a-stranger-is-answered",
+     "an-email-while-the-date-is-taken",
+     "ready-though-another-is-confirmed",
+     "whose-rooms-is-not-said"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "hooks.txt",
+    "pkg": "web",
+    "names": [
+     "a-panel-is-a-room",
+     "only-the-bare-lane-is-the-room",
+     "outside-is-not-told",
+     "a-read-from-the-future-is-recent",
+     "a-clock-set-back-hides-the-read",
+     "neighbours-are-read-for-every-change",
+     "an-old-neighbour-opens-as-new",
+     "never-reconnecting",
+     "here-while-the-line-is-down",
+     "asked-again-is-a-new-one",
+     "waited-for-ever"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "drawer.txt",
+    "pkg": "web",
+    "names": [
+     "a-new-hold-follows-the-board-while-unknown",
+     "a-new-hold-never-follows-the-board-again",
+     "an-unanswered-question-is-said-once",
+     "an-open-questions-words-go",
+     "what-was-typed-for-a-promotion-goes",
+     "the-question-stays-open-over-a-record",
+     "the-promotion-stays-open-over-a-record",
+     "why-it-was-lost-goes",
+     "a-question-that-steps-back-says-nothing",
+     "a-lost-answer-is-a-refusal",
+     "signed-out-settles-the-first",
+     "signed-out-at-first-is-unknown",
+     "a-limit-settles-the-first",
+     "not-allowed-settles-the-first",
+     "the-suggested-option-never-comes-down",
+     "a-record-offers-to-discard",
+     "lost-interest-is-promised-a-plan",
+     "asked-twice-at-once",
+     "left-and-nothing-said",
+     "the-form-opens-while-unknown",
+     "an-option-from-an-unread-date",
+     "the-bookers-option-is-overwritten",
+     "the-board-stays-behind",
+     "an-ended-one-can-be-changed",
+     "who-has-the-room-is-not-said",
+     "a-first-option-over-a-confirmed-one-goes-unsaid",
+     "a-read-that-failed-is-still-reading"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "page.txt",
+    "pkg": "web",
+    "names": [
+     "read-again-for-each-change",
+     "read-again-for-its-own-save",
+     "the-tray-blinks",
+     "a-move-is-asked-once",
+     "a-move-nobody-answered-failed",
+     "the-second-answer-alone-decides",
+     "any-first-refusal-is-unknown",
+     "the-board-is-not-read-again-for-it",
+     "what-nobody-knows-goes-by-itself",
+     "gone-while-carried-and-nothing-said",
+     "the-board-went-and-the-booking-is-blamed",
+     "today-is-this-computers",
+     "read-at-once-for-each-change",
+     "only-the-first-of-two",
+     "the-room-is-not-gone-to",
+     "focus-goes-to-the-top",
+     "the-sheet-keeps-the-old-gap",
+     "a-gap-gone-is-elsewhere",
+     "live-before-it-is",
+     "windows-asked-for-by-anyone",
+     "the-computers-own-clock"
+    ]
+   }
+  }
+ }
+}
