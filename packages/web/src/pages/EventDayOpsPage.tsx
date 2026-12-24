@@ -914,7 +914,9 @@ export function EventDayOpsPage(): ReactElement {
   // metadata that drifts from the Diary — on the seeded wedding the event row
   // says 13:00 while the booking says 09:00 — and a board that disagrees with
   // the sheet printed from it is worse than a board with no time at all.
-  const [bookedStartsAt, setBookedStartsAt] = useState<string | null>(null);
+  // It is kept with the event it was found for, and drawn on that event's
+  // board and no other (bookedStartsAt).
+  const [bookedHour, setBookedHour] = useState<{ readonly eventId: string; readonly startsAt: string } | null>(null);
   const currentUserId = useAuthStore((store) => store.user?.id ?? null);
   const boardRef = useRef<EventDayOpsBoard | null>(null);
   boardRef.current = state.kind === "ready" ? state.board : null;
@@ -1350,10 +1352,21 @@ export function EventDayOpsPage(): ReactElement {
   const eventVenueId = board?.event.venueId ?? null;
   const eventPlannedStart = board?.event.startsAt ?? null;
   const boardEventId = board?.event.id ?? null;
+  // Decided as the board is drawn, not by the effect below, so another
+  // event's hour is not on it even in its first drawing.
+  const bookedStartsAt = bookedHour !== null && bookedHour.eventId === boardEventId ? bookedHour.startsAt : null;
   useEffect(() => {
-    if (eventVenueId === null || eventPlannedStart === null || boardEventId === null) return;
+    // With no day to look on there is no booked hour: one found before the
+    // event's date was taken off goes with it.
+    if (eventVenueId === null || eventPlannedStart === null || boardEventId === null) {
+      setBookedHour(null);
+      return;
+    }
     const anchor = Date.parse(eventPlannedStart);
-    if (!Number.isFinite(anchor)) return;
+    if (!Number.isFinite(anchor)) {
+      setBookedHour(null);
+      return;
+    }
     let current = true;
     const from = new Date(anchor - 36 * 3_600_000).toISOString();
     const to = new Date(anchor + 36 * 3_600_000).toISOString();
@@ -1372,11 +1385,12 @@ export function EventDayOpsPage(): ReactElement {
             : [])
           .filter((entry) => Number.isFinite(entry.ms))
           .sort((a, b) => a.ms - b.ms);
-        setBookedStartsAt(candidates[0]?.iso ?? null);
+        const booked = candidates[0];
+        setBookedHour(booked === undefined ? null : { eventId: boardEventId, startsAt: booked.iso });
       })
       .catch(() => {
         // No Diary read: the hero falls back to the event record and says so.
-        if (current) setBookedStartsAt(null);
+        if (current) setBookedHour(null);
       });
     return () => { current = false; };
   }, [boardEventId, eventPlannedStart, eventVenueId]);

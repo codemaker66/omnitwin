@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { flushSync } from "react-dom";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import {
   CreateEventDayIssueInputSchema,
@@ -713,7 +714,10 @@ describe("EventDayOpsPage", () => {
     expect(mockGetChangesAwaitingAcknowledgement).toHaveBeenLastCalledWith(OTHER_EVENT);
   });
 
-  function renderNavigable(): { readonly navigateTo: { current: ((path: string) => void) | null } } {
+  /** The router draws a navigation as a transition, as the app's does, unless
+   *  `useTransitions` is false: then flushSync draws it, and starts the next
+   *  board's reading, before it returns. */
+  function renderNavigable(useTransitions?: false): { readonly navigateTo: { current: ((path: string) => void) | null } } {
     const navigateTo: { current: ((path: string) => void) | null } = { current: null };
     function Navigator(): null {
       const navigate = useNavigate();
@@ -721,7 +725,7 @@ describe("EventDayOpsPage", () => {
       return null;
     }
     render(
-      <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]}>
+      <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]} useTransitions={useTransitions}>
         <Navigator />
         <Routes>
           <Route path="/ops/events/:eventId" element={<EventDayOpsPage />} />
@@ -4372,6 +4376,97 @@ describe("EventDayOpsPage", () => {
     await screen.findByText("Blake event day");
     await waitFor(() => { expect(heroLine()).toContain("08:00"); });
     expect(heroLine()).not.toContain("10:00");
+  });
+
+  /** The Diary as it answers this board's reading, with these bookings in it. */
+  function diaryWith(...entries: readonly Record<string, unknown>[]): Record<string, unknown> {
+    return {
+      venueId: "00000000-0000-4000-8000-000000003004",
+      range: { from: NOW, to: NOW },
+      rooms: [],
+      entries,
+      conflicts: { conflicts: [], checks: {
+        inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" },
+        turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+      } },
+    };
+  }
+
+  it("shows an event with no date on record as not dated, whatever event was open before it", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003090";
+    const undated: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day", startsAt: null } };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? undated : boardFixture()));
+    mockGetCalendar.mockResolvedValue(diaryWith(calendarBooking("00000000-0000-4000-8000-000000003072", "2026-06-12T07:00:00.000Z")));
+    const { navigateTo } = renderNavigable();
+    await screen.findByText("Blake event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+
+    act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
+    expect(heroLine()).toContain("Date not set");
+    expect(heroLine()).toContain("--:--");
+    expect(heroLine()).not.toContain("08:00");
+    expect(document.querySelector(".event-day-kicker")?.textContent).toBe("Date not set");
+  });
+
+  it("shows an event's own planned hour, and says so, until the Diary has answered for it", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003089";
+    const later: EventDayOpsBoard = {
+      ...boardFixture(),
+      event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day", startsAt: "2026-06-14T09:00:00.000Z" },
+    };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? later : boardFixture()));
+    // Each event's reading asks from 36 hours before its own start.
+    let answerForLater: ((diary: Record<string, unknown>) => void) | undefined;
+    mockGetCalendar.mockImplementation((_venueId: string, from: string) => (from === "2026-06-12T21:00:00.000Z"
+      ? new Promise<Record<string, unknown>>((resolve) => { answerForLater = resolve; })
+      : Promise.resolve(diaryWith(calendarBooking("00000000-0000-4000-8000-000000003073", "2026-06-12T07:00:00.000Z")))));
+    const { navigateTo } = renderNavigable(false);
+    await screen.findByText("Blake event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+
+    // Its board comes before the page has drawn that it is loading, so the one
+    // board is drawn straight after the other: only the event the hour was
+    // found for tells the page that it is not this board's.
+    await act(async () => {
+      flushSync(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Other event day");
+    await waitFor(() => { expect(answerForLater).toBeDefined(); });
+    expect(heroLine()).toContain("10:00");
+    expect(heroLine()).toContain("(planned)");
+    expect(heroLine()).not.toContain("08:00");
+
+    await act(async () => {
+      answerForLater?.(diaryWith({ ...calendarBooking("00000000-0000-4000-8000-000000003074", "2026-06-14T11:00:00.000Z"), eventId: OTHER_EVENT }));
+      await Promise.resolve();
+    });
+    await waitFor(() => { expect(heroLine()).toContain("12:00"); });
+    expect(heroLine()).not.toContain("(planned)");
+  });
+
+  it("takes the booked hour away when the event's date is taken off", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    mockGetCalendar.mockResolvedValue(diaryWith(calendarBooking("00000000-0000-4000-8000-000000003075", "2026-06-12T07:00:00.000Z")));
+    renderPage();
+    await screen.findByText("Blake event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+
+    const readAgain = (startsAt: string | null): void => {
+      mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), event: { ...boardFixture().event, startsAt } });
+      fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    };
+    readAgain(null);
+    await waitFor(() => { expect(heroLine()).toContain("Date not set"); });
+    expect(heroLine()).not.toContain("08:00");
+
+    // Dated again, it is looked up again; a date that cannot be read is none.
+    readAgain(NOW);
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+    readAgain("no date");
+    await waitFor(() => { expect(heroLine()).toContain("Date not set"); });
+    expect(heroLine()).not.toContain("08:00");
   });
 
   it("names the event's day against the venue's calendar, and its zone in words", async () => {
