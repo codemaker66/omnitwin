@@ -871,10 +871,9 @@ function NewDeal({ venueId, onCancel, onListChanged, onCreated }: {
     return () => { standingRef.current = false; };
   }, []);
 
-  const listMayHaveChanged = (): void => {
-    // Never read with the next person's sign-in.
-    if ((useAuthStore.getState().user?.id ?? null) === person) onListChanged();
-  };
+  // Nothing is read, or opened, with the next person's sign-in.
+  const stillThem = (): boolean => (useAuthStore.getState().user?.id ?? null) === person;
+  const listMayHaveChanged = (): void => { if (stillThem()) onListChanged(); };
 
   /** Beside the form while it stands; after it, in a notice that names the deal. */
   const sayFailed = (name: string, error: unknown): void => {
@@ -923,7 +922,7 @@ function NewDeal({ venueId, onCancel, onListChanged, onCreated }: {
             "info", { stay: true, person });
         }
         listMayHaveChanged();
-        if (standingRef.current) onCreated(opportunity.id);
+        if (standingRef.current && stillThem()) onCreated(opportunity.id);
         else if (beside.length === 0) addToast(`${opportunity.title}: the deal is open, in the pipeline.`, "info", { person });
       }, (error: unknown) => { sayFailed(typed.title, error); })
       .finally(() => { setSaving(false); });

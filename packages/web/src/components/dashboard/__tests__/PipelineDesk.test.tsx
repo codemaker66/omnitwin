@@ -883,6 +883,26 @@ describe("a new deal whose answer never came", () => {
         "error", true, STAFF.id]]);
     });
   });
+
+  it.each([
+    ["the deal was made", (): Promise<unknown> => Promise.resolve({ opportunity: opened, task: null })],
+    ["no answer came", (): Promise<unknown> => Promise.reject(LOST)],
+  ])("does not read the list as the next person who signs in when %s only after the first had gone", async (_what, answered) => {
+    let settle: (answer: Promise<unknown>) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(1); });
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser({ ...STAFF, id: "u2", name: "" }); });
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    const reads = mocks.getPipeline.mock.calls.length;
+    await act(async () => { settle(answered()); await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads);
+    expect(mocks.getOpportunity).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
 });
 
 // "18,400" is what people write. "42,50" is neither £42.50 nor £4,250, so it is marked and sent as neither.
