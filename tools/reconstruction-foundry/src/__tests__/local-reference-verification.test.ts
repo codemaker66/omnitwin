@@ -535,7 +535,9 @@ describe("local reference verification controller", () => {
     });
   });
 
-  it("can be stopped after the scans are gone while they are being read", async () => {
+  // Windows does not let a folder be renamed while a file in it is open, so
+  // this way of taking the scans away is not to be had there.
+  it.skipIf(process.platform === "win32")("can be stopped after the scans are gone while they are being read", async () => {
     const fixture = await makeVerificationFixture({ bytes: 8 * 1024 * 1024 });
     const firstRead = deferred();
     const releaseRead = deferred();
