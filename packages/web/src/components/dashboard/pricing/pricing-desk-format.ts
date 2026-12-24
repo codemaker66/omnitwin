@@ -1,7 +1,7 @@
 import { rateReplacements, type PricingAdvice, type PricingAdviceItem } from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
+import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
 import { clockFace, DATES_COPY, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
 
 // ---------------------------------------------------------------------------
@@ -297,6 +297,11 @@ export type DraftReading =
 
 const WHOLE = /^\d{1,5}$/u;
 
+/** Said of a rate's price that cannot be read, in its field and at the form's foot. */
+export function rateAmountRefusal(amount: string): string {
+  return poundsRefusal(amount, "Enter the price in pounds, as 2,800 or 45.50.");
+}
+
 /** The draft read the way the API will read it, with the first problem in
  *  plain words where there is one. */
 export function readDraft(draft: RateDraft): DraftReading {
@@ -304,7 +309,7 @@ export function readDraft(draft: RateDraft): DraftReading {
   if (name === "") return { ok: false, field: "name", problem: "Give the rate a name, as the price list shows it." };
   if (name.length > 200) return { ok: false, field: "name", problem: "Keep the name to 200 characters." };
   const minor = parsePoundsToMinor(draft.amount);
-  if (minor === null) return { ok: false, field: "amount", problem: "Enter the price in pounds, as 2800 or 45.50." };
+  if (minor === null) return { ok: false, field: "amount", problem: rateAmountRefusal(draft.amount) };
   const window = readWindowDraft({ from: draft.from, until: draft.until });
   if (window.kind === "half" || window.kind === "invalid") return { ok: false, field: "time", problem: window.message };
   const validFrom = draft.validFrom.trim() === "" ? null : draft.validFrom.trim();
@@ -389,7 +394,7 @@ export function replacedBy(body: CreatePricingRuleInput, others: readonly DeskRu
       },
     }));
   const replacements = rateReplacements([candidate, ...valid.map((entry) => entry.fields)]);
-  return valid.find((entry) => replacements.get(entry.fields) === candidate)?.rule ?? null;
+  return valid.find((entry) => replacements.get(entry.fields)?.includes(candidate) === true)?.rule ?? null;
 }
 
 /** "On Sat 12 Jun 2027", "From 1 Jun 2027 to 30 Jun 2027", "From 1 Jan 2027". */

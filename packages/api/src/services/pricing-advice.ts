@@ -2,6 +2,7 @@ import {
   dayNumber,
   pricingAdviceKey,
   standingRates,
+  SUPPORTED_CURRENCIES,
   type PricingAdvice,
   type PricingAdviceItem,
   type PricingAdviceKind,
@@ -829,7 +830,10 @@ export function computePricingAdvice(input: AdviceInput): PricingAdvice {
   const record = indexRecord(input);
   const from = record.today + 1;
   const through = record.today + Math.max(1, input.horizonDays);
-  const liveRules = input.rules.filter((rule) => rule.isActive && !rule.retired && rule.spaceId !== null && ADVISED_TYPES.has(rule.type));
+  // A suggestion is taken up as a rate in pounds, the only currency a rate can
+  // be saved in, so a rate kept in another is not advised on.
+  const liveRules = input.rules.filter((rule) => rule.isActive && !rule.retired && rule.spaceId !== null && ADVISED_TYPES.has(rule.type)
+    && rule.currency === SUPPORTED_CURRENCIES[0]);
 
   let checked = 0;
   let rateHolds = 0;

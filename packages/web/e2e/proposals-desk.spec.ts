@@ -335,11 +335,13 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
         // drawing as the route finds it against the latest version's, here
         // by whether each carries a layout.
         const facts = { eventDate: current.eventDate, guestCount: current.guestCount, occasion: current.eventType, roomName: "Grand Hall", roomSlug: "grand-hall" };
-        const saved = (emulator.versions.get(id) ?? []).at(-1)?.payload.configurationId ?? null;
+        // Before any version there is nothing saved to compare with.
+        const latest = (emulator.versions.get(id) ?? []).at(-1);
+        const saved = latest?.payload.configurationId ?? null;
         const now = current.configurationId;
         const layout = saved === null ? (now === null ? "none" : "added") : now === null ? "removed" : "same";
-        void route.fulfill(current.currentVersion < 1 ? { status: 404, json: { error: "No version" } } : { json: { data: {
-          basedOn: current.currentVersion, layout, facts: { saved: facts, now: facts }, basis: "0".repeat(64),
+        void route.fulfill({ json: { data: {
+          basedOn: current.currentVersion, layout, facts: { saved: latest === undefined ? null : facts, now: facts }, basis: "0".repeat(64),
         } } });
         return;
       }
