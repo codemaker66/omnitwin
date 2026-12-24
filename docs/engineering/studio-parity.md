@@ -295,7 +295,7 @@ Studio's source comes into this repository unchanged. Each of these is prepared 
 
 Found while checking that no capability was missed. No person reaches these from the web application at this commit, so they are not rows. The bridge should use the whole-plan read and the full save only.
 
-- `DELETE /configurations/:id`: no caller in `packages/web/src` (READ, search). Outside this table.
+- `DELETE /configurations/:id`: no caller in `packages/web/src` (READ, search). Outside this table. A layout is taken out by whoever made it while it is theirs alone, or by the venue's office (`services/layout-removal.ts`, T-1062).
 - `PATCH /configurations/:id` for anything but the plan's metadata: the web planner sends metadata only (`packages/web/src/api/configurations.ts:318-327`, READ), so no screen renames a plan or writes its stored guest count.
 - `GET /configurations` (the list) and `POST /configurations` (a signed-in create): no caller in the web source (READ, search).
 - The single-piece routes under `/configurations/:configId/objects`: the web planner calls only the batch (`packages/web/src/api/configurations.ts:207, 287`, READ). They do not advance the plan's revision, and the list read is refused once a plan is sent (READER).
