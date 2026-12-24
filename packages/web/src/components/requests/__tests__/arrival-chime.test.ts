@@ -113,6 +113,22 @@ describe("the chime setting", () => {
     expect(isChimeEnabled()).toBe(false);
   });
 
+  it("follows the store again once the old setting could be removed: another tab may turn it on", () => {
+    const store = deviceStore("true", { set: false, remove: true });
+    vi.stubGlobal("localStorage", store);
+    setChimeEnabled(false);
+    store.kept.set(CHIME_STORAGE_KEY, "true");
+    expect(isChimeEnabled()).toBe(true);
+  });
+
+  it("turns on for this page when a full store still lets an entry go", () => {
+    vi.stubGlobal("localStorage", deviceStore("false", { set: false, remove: true }));
+    setChimeEnabled(true);
+    expect(isChimeEnabled()).toBe(true);
+    expect(playArrivalChime()).toBe(true);
+    expect(CountingAudioContext.started).toBe(2);
+  });
+
   it("turns on for this page when there is no store at all", () => {
     vi.stubGlobal("localStorage", undefined);
     expect(isChimeEnabled()).toBe(false);
@@ -161,6 +177,12 @@ class ShutAudioContext {
   /** The browser lets the page sound, and answers everyone who asked. */
   async letItSound(): Promise<void> {
     this.state = "running";
+    for (const ask of this.open.splice(0)) ask.allow();
+    await everythingLanded();
+  }
+  /** The browser answers, but the page may no longer sound. */
+  async answerThoughStoppedAgain(): Promise<void> {
+    this.state = "suspended";
     for (const ask of this.open.splice(0)) ask.allow();
     await everythingLanded();
   }
@@ -214,6 +236,31 @@ describe("a page that may not sound yet", () => {
     expect(ShutAudioContext.started).toBe(0);
     await pageSound().letItSound();
     expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it("counts the wait from the last of them", async () => {
+    playArrivalChime();
+    nowMs += 1_500;
+    playArrivalChime();
+    nowMs += 1_500;
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it("waits as well when a phone call has stopped a sound that ran, and strikes nothing on it", async () => {
+    unlockChime();
+    await pageSound().letItSound();
+    pageSound().state = "held by a phone call";
+    expect(playArrivalChime()).toBe(false);
+    expect(ShutAudioContext.started).toBe(0);
+    await pageSound().letItSound();
+    expect(ShutAudioContext.started).toBe(2);
+  });
+
+  it("strikes nothing when the page was stopped again by the time the browser answers", async () => {
+    playArrivalChime();
+    await pageSound().answerThoughStoppedAgain();
+    expect(ShutAudioContext.started).toBe(0);
   });
 
   it("does not ring for a request of an hour ago when somebody first touches the page", async () => {
