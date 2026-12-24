@@ -10,7 +10,6 @@ import { configurationRoutes } from "../routes/configurations.js";
 import { peopleRoutes } from "../routes/people.js";
 import { phaseLayoutSnapshotRoutes } from "../routes/phase-layout-snapshots.js";
 import { placedObjectRoutes } from "../routes/placed-objects.js";
-import { closedSaving } from "../routes/plan-save-routes.js";
 import { planRoutes } from "../routes/plans.js";
 import { databasePersistence } from "../routes/webhooks.js";
 import { cleanupPreviewConfigurations } from "../services/cleanup.js";
@@ -109,7 +108,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     const plans = async (on: WatchedDatabase): Promise<FastifyInstance> => {
       const server = Fastify();
       const budget = { charge: () => ({ ok: true }) as const };
-      await server.register(planRoutes, { db: on.db, codeLimit: () => Promise.resolve(), saving: { ...closedSaving, ...documentSaving(on.db, budget) }, prefix: "/plans" });
+      await server.register(planRoutes, { db: on.db, codeLimit: () => Promise.resolve(), saving: documentSaving(on.db, budget), prefix: "/plans" });
       return server;
     };
     saving = await plans(mine);

@@ -1,4 +1,5 @@
 import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import {
   ConfigurationReviewStatusSchema,
@@ -18,9 +19,10 @@ import type { Database } from "../db/client.js";
 import { configurationClaimSecrets, configurations, placedObjects, spaces, venues } from "../db/schema.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { lockHolds } from "../middleware/require-editable-config.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { canTransition } from "../state-machines/config-review.js";
 import { canManageVenue } from "../utils/query.js";
-import { claimSecretMatches } from "./configuration-claim-secrets.js";
+import { claimSecretMatches, couldBeClaimSecret } from "./configuration-claim-secrets.js";
 
 // ---------------------------------------------------------------------------
 // Who a caller is to a plan, and whether a save from them would be accepted
@@ -169,7 +171,7 @@ export async function readPieces(tx: Transaction, planId: string): Promise<PlanR
 /** Whether the secret presented is the one given to the browser that made this
  *  plan. A plan made before secrets were kept, or claimed since, has none. */
 async function madeThisPlan(tx: Transaction, planId: string, presented: string | null): Promise<boolean> {
-  if (presented === null || presented.length < 16 || presented.length > 256) return false;
+  if (!couldBeClaimSecret(presented)) return false;
   const [secret] = await tx.select({ hash: configurationClaimSecrets.secretHash })
     .from(configurationClaimSecrets)
     .where(eq(configurationClaimSecrets.configurationId, planId))
@@ -280,6 +282,31 @@ export const SWITCHES_CLOSED: PlanSwitches = Object.freeze({ saveRoute: "closed"
 
 /** How a transaction learns the switches, in its own snapshot. */
 export type ReadPlanSwitches = (tx: Transaction) => Promise<PlanSwitches>;
+
+/** The switches cannot be read, and asking again will not help: what holds them is not there, may not be read or is damaged. */
+export class SwitchesUnreadable extends Error {
+  constructor(readonly sqlState: string, cause: unknown) {
+    super(`The switches that open saving cannot be read (SQLSTATE ${sqlState})`, { cause });
+    this.name = "SwitchesUnreadable";
+  }
+}
+
+/**
+ * Does what goes by the switches, and does it again as with both closed when they cannot be read, so that a plan still
+ * opens to look at, and a save or a new plan is refused as saving is not open and stays on its device. The whole of it is
+ * done again, because the read that failed ended its transaction. An answer of 500 reached error monitoring by itself;
+ * this does not, so it is reported here, and said in the log once.
+ */
+export async function goingByTheSwitches<T>(switches: ReadPlanSwitches, log: FastifyBaseLogger, work: (switches: ReadPlanSwitches) => Promise<T>): Promise<T> {
+  try {
+    return await work(switches);
+  } catch (error) {
+    if (!(error instanceof SwitchesUnreadable)) throw error;
+    captureBackgroundError(error, { "plan.switches": "unreadable" });
+    log.error({ event: "plan.switches_unreadable", sqlState: error.sqlState }, "the switches that open saving cannot be read, so saving is closed");
+    return work(() => Promise.resolve(SWITCHES_CLOSED));
+  }
+}
 
 export interface PlanSaveFacts {
   readonly planId: string;
