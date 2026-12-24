@@ -26,10 +26,10 @@ This part keeps the record. It has no screen yet: "Log a call" on the Enquiries 
   has recorded since makes no difference.
 - **An email or a phone number is enough** (migration 0120). `enquiries.email` can be null; the database refuses an enquiry
   with neither, or with blanks for both. A guest's own form still has to give an email.
-- **A known caller joins their own record.** By the person chosen at the desk; with none chosen, by the email, or by the
-  number when exactly one live person at the venue holds it. A number two people share joins the call to neither, and the
-  answer says so. `POST /venues/:venueId/enquiry-intake/known-callers` lists who holds a number or an address: at most five,
-  the venue's own, whoever was heard from last first.
+- **A known caller joins their own record.** By the person chosen at the desk; with none chosen, by the email when one
+  is given, and by the number only when none is, if exactly one live person at the venue holds it. So a known number beside an
+  address nobody holds makes a new record. A number two people share joins the call to neither, and the answer says so. `POST /venues/:venueId/enquiry-intake/known-callers` lists who holds a number or an address: at most five,
+  the venue's own, whoever holds both first, then whoever was heard from last.
 - **Nobody outside the venue is written to.** The team is told in the app, and the colleague who took the call has the notice
   read already.
 - **A decision on an enquiry with no address** sends no email and records no reply. The desk says before the press that they
@@ -58,8 +58,8 @@ Nothing. No row is rewritten. Every enquiry there is has an email, so the new ru
 a number, so the nightly join names their events as it did.
 
 A page opened before this release cannot read an enquiry without an address: its list would say that it could not be
-loaded, until the page is loaded again. No such enquiry can be made until part 2 is live, and part 2 must therefore not
-ship in the same release as this one.
+loaded, until the page is loaded again. No screen can make one until part 2 is live, and part 2 must therefore not
+ship in the same release as this one. The route can, so it is not to be tried on the live system before then.
 
 ## Going back
 

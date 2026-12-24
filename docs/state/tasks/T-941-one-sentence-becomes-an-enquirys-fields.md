@@ -107,8 +107,9 @@ faults, one decision undone at a time, were all caught; the API's and the types'
 - "Log it" and a caller with only a phone number are T-1024. The read-back screen is a later change; this one has none.
 - Hallkeepers take calls too but are not admitted: the route follows the enquiry funnel's own rule for who answers a
   venue's guests (`isVenueCommercialMember`). Admitting them is a decision for the form's change.
-- Month-only dates ("sometime in June 2027"), spelt-out email addresses ("sarah at gmail dot com"), a name typed
-  without a cue or in lower case, and a start time are not read; they come back as not understood.
+- Month-only dates ("sometime in June 2027"), spelt-out email addresses ("sarah at gmail dot com"), a name in lower
+  case, or one typed with no cue anywhere but at the start of the note, and a start time are not read; they come back as not
+  understood.
 - Two rooms, two numbers or two dates in one sentence keep the first and say the other in the guess's reason.
 - What an independent reading found on 22 December is closed by T-1024: "31 June" gives no guest count and no day; "120pax",
   "120ish" and 2027-03-14 are read; a guest count and an email address have a limit; "Mr Smith's daughter" gives no name;
