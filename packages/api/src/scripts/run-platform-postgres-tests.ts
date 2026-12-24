@@ -14,6 +14,12 @@ import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const PLATFORM_POSTGRES_TEST_FILES = [
+  // The two longest stand first, one for each half: every second file goes to the same half, so a suite added further down
+  // moves the short ones across and never puts these two together.
+  // Erasing a person (below), and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
+  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
+  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
   "src/__tests__/api-hot-paths-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
@@ -117,6 +123,21 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-answers-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
+  // The writer, with its switch open: a save stores the plan's document, rows, record and history together, and each refusal nothing (T-926).
+  "src/__tests__/plan-save-postgres.test.ts",
+  // ...what the load says of a plan is what its save does, for each kind of plan and each asker, with the switch open and closed.
+  "src/__tests__/plan-save-mode-postgres.test.ts",
+  // ...beside another writer of the same plan, one stopped at each of its statements while the other runs, both ways round.
+  "src/__tests__/plan-save-races-postgres.test.ts",
+  // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
+  "src/__tests__/plan-save-failures-postgres.test.ts",
+  // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
+  // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
+  "src/__tests__/plan-new-postgres.test.ts",
+  // ...beside the same request, a claim, the sweep and the switch closing, at each statement both ways round; and cut off at each.
+  "src/__tests__/plan-new-races-postgres.test.ts",
+  // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
+  "src/__tests__/plan-switches-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
   // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",
@@ -164,8 +185,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.
   "src/__tests__/people-erasure-postgres.test.ts",
-  // ...and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
-  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // ...and what was theirs once: a deal, a proposal or a date's event given on since loses their name and stays the other client's.
   "src/__tests__/people-erasure-given-on-postgres.test.ts",
   // Deal writes during a merge or undo: never to the closed record, no deadlock, RETRY on a lock conflict.
@@ -210,9 +229,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.
   "src/__tests__/test-venue-postgres.test.ts",
-  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text.
-  // It takes over a minute, and every second file goes to the same half: it stands here so that the longer half does not get it.
-  "src/__tests__/event-spine-links-migration-postgres.test.ts",
   // The Reception Room checks see every column, rule and safety trigger of the published packages' table, and miss one that is switched off.
   "src/__tests__/reception-frontier-contract-postgres.test.ts",
 ] as const;

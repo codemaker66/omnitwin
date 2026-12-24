@@ -1,0 +1,544 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-gate-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/2"
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/helpers/document-plan.ts src/__tests__/helpers/plan-saving.ts src/__tests__/helpers/plan-writers.inventory.ts src/__tests__/plan-document-writers.inventory.test.ts src/__tests__/plan-new-postgres.test.ts src/__tests__/plan-new-races-postgres.test.ts src/__tests__/plan-save-failures-postgres.test.ts src/__tests__/plan-save-postgres.test.ts src/__tests__/plan-save-races-postgres.test.ts src/__tests__/plan-save-routes.test.ts src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-switches-unreadable.test.ts src/index.ts src/routes/plan-save-routes.ts src/routes/plans.ts src/scripts/run-platform-postgres-tests.ts src/services/configuration-claim-secrets.ts src/services/plan-access.ts src/services/plan-document-make.ts src/services/plan-document-write.ts src/services/plan-save-admit.ts src/services/plan-switches.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "unreadable-switches-on-the-sources-before",
+     "tests": "unreadable.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "073670d72afe159512405cdff16b7ba76bade9b3",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/plan-save-routes.ts",
+       "packages/api/src/routes/plans.ts",
+       "packages/api/src/services/configuration-claim-secrets.ts",
+       "packages/api/src/services/plan-access.ts",
+       "packages/api/src/services/plan-document-write.ts",
+       "packages/api/src/services/plan-save-admit.ts",
+       "packages/api/src/services/plan-switches.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-new-cases-without-a-database",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-new-cases-under-load",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-database-client-s-own-guard",
+     "dir": "packages/api",
+     "run": "env -u VENVIEWER_PLATFORM_TEST_DATABASE_URL node node_modules/vitest/vitest.mjs run src/__tests__/db-client-local.test.ts --reporter=default"
+    },
+    {
+     "name": "web-cases-that-read-the-api-s-files",
+     "tests": "web-readers.txt",
+     "pkg": "web",
+     "workers": 1
+    },
+    {
+     "name": "which-package-a-change-reaches",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "which-change-is-a-record-only",
+     "run": "node --test .github/scripts/record-only-scope.test.mjs"
+    },
+    {
+     "name": "the-plan-is-written-without-its-document",
+     "run": "bash .checks-lab/fault.sh the-plan-is-written-without-its-document fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-plan-has-another-layout-style",
+     "run": "bash .checks-lab/fault.sh the-plan-has-another-layout-style fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-taken-id-is-answered-as-made",
+     "run": "bash .checks-lab/fault.sh a-taken-id-is-answered-as-made fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "any-secret-proves-a-preview",
+     "run": "bash .checks-lab/fault.sh any-secret-proves-a-preview fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-question-says-closed-whatever-the-switch",
+     "run": "bash .checks-lab/fault.sh the-question-says-closed-whatever-the-switch fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-save-is-a-crash-while-they-cannot-be-read",
+     "run": "bash .checks-lab/fault.sh a-save-is-a-crash-while-they-cannot-be-read fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "unreadable-switches-are-in-no-log-line",
+     "run": "bash .checks-lab/fault.sh unreadable-switches-are-in-no-log-line fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-owner-is-left-out",
+     "run": "bash .checks-lab/fault.sh the-owner-is-left-out fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-secret-is-logged",
+     "run": "bash .checks-lab/fault.sh the-secret-is-logged fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-new-plan-does-not-count-with-today-s",
+     "run": "bash .checks-lab/fault.sh a-new-plan-does-not-count-with-today-s fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "plan-new-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-new-postgres 1 0 src/__tests__/plan-new-postgres.test.ts"
+    },
+    {
+     "name": "plan-new-races-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-new-races-postgres 1 0 src/__tests__/plan-new-races-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-failures-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-failures-postgres 1 0 src/__tests__/plan-save-failures-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-postgres 1 0 src/__tests__/plan-save-postgres.test.ts"
+    },
+    {
+     "name": "plan-save-races-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-save-races-postgres 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "plan-switches-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-switches-postgres 1 0 src/__tests__/plan-switches-postgres.test.ts"
+    },
+    {
+     "name": "new-plans-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh new-plans-under-load 10 3 src/__tests__/plan-new-postgres.test.ts"
+    },
+    {
+     "name": "changed-suites-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh changed-suites-under-load 10 3 src/__tests__/plan-save-failures-postgres.test.ts src/__tests__/plan-save-postgres.test.ts src/__tests__/plan-switches-postgres.test.ts"
+    },
+    {
+     "name": "new-plan-races-under-load-1-to-5",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh new-plan-races-under-load-1-to-5 5 3 src/__tests__/plan-new-races-postgres.test.ts"
+    },
+    {
+     "name": "save-races-under-load-1-to-5",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh save-races-under-load-1-to-5 5 3 src/__tests__/plan-save-races-postgres.test.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/2"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "new-plans-on-the-sources-before",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh new-plans-on-the-sources-before 1 0 src/__tests__/plan-new-postgres.test.ts",
+     "old": {
+      "commit": "073670d72afe159512405cdff16b7ba76bade9b3",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/plan-save-routes.ts",
+       "packages/api/src/routes/plans.ts",
+       "packages/api/src/services/configuration-claim-secrets.ts",
+       "packages/api/src/services/plan-access.ts",
+       "packages/api/src/services/plan-document-write.ts",
+       "packages/api/src/services/plan-save-admit.ts",
+       "packages/api/src/services/plan-switches.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-plan-races-on-the-sources-before",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh new-plan-races-on-the-sources-before 1 0 src/__tests__/plan-new-races-postgres.test.ts",
+     "old": {
+      "commit": "073670d72afe159512405cdff16b7ba76bade9b3",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/plan-save-routes.ts",
+       "packages/api/src/routes/plans.ts",
+       "packages/api/src/services/configuration-claim-secrets.ts",
+       "packages/api/src/services/plan-access.ts",
+       "packages/api/src/services/plan-document-write.ts",
+       "packages/api/src/services/plan-save-admit.ts",
+       "packages/api/src/services/plan-switches.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-switches-on-the-sources-before",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh the-switches-on-the-sources-before 1 0 src/__tests__/plan-switches-postgres.test.ts",
+     "old": {
+      "commit": "073670d72afe159512405cdff16b7ba76bade9b3",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/plan-save-routes.ts",
+       "packages/api/src/routes/plans.ts",
+       "packages/api/src/services/configuration-claim-secrets.ts",
+       "packages/api/src/services/plan-access.ts",
+       "packages/api/src/services/plan-document-write.ts",
+       "packages/api/src/services/plan-save-admit.ts",
+       "packages/api/src/services/plan-switches.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "a-save-sent-again-on-the-writer-before",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh a-save-sent-again-on-the-writer-before 1 0 src/__tests__/plan-save-postgres.test.ts",
+     "old": {
+      "commit": "073670d72afe159512405cdff16b7ba76bade9b3",
+      "paths": [
+       "packages/api/src/services/plan-document-write.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "every-place-of-every-save-race",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh every-place-of-every-save-race 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "every-meeting-of-a-save",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh every-meeting-of-a-save 1 0 src/__tests__/plan-save-mode-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-document-is-written-without-its-plan",
+     "run": "bash .checks-lab/fault.sh the-document-is-written-without-its-plan fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-same-request-makes-two",
+     "run": "bash .checks-lab/fault.sh the-same-request-makes-two fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-deleted-plan-is-answered-as-there",
+     "run": "bash .checks-lab/fault.sh a-deleted-plan-is-answered-as-there fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-that-is-there-is-turned-into-a-new-one",
+     "run": "bash .checks-lab/fault.sh a-plan-that-is-there-is-turned-into-a-new-one same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-making-is-not-wired-in",
+     "run": "bash .checks-lab/fault.sh the-making-is-not-wired-in fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-making-is-a-crash-while-they-cannot-be-read",
+     "run": "bash .checks-lab/fault.sh a-making-is-a-crash-while-they-cannot-be-read fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-venue-s-room-of-the-same-name-is-taken",
+     "run": "bash .checks-lab/fault.sh another-venue-s-room-of-the-same-name-is-taken fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-history-does-not-say-who",
+     "run": "bash .checks-lab/fault.sh the-history-does-not-say-who fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-preview-is-named-in-the-log",
+     "run": "bash .checks-lab/fault.sh a-preview-is-named-in-the-log fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "today-s-plans-do-not-count-with-a-new-one",
+     "run": "bash .checks-lab/fault.sh today-s-plans-do-not-count-with-a-new-one fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "the-making-is-two-transactions",
+     "run": "bash .checks-lab/fault.sh the-making-is-two-transactions fresh src/__tests__/plan-new-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-write-passed-over-is-not-noticed",
+     "run": "bash .checks-lab/fault.sh a-write-passed-over-is-not-noticed fresh src/__tests__/plan-new-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-deadlock-is-a-crash",
+     "run": "bash .checks-lab/fault.sh a-deadlock-is-a-crash fresh src/__tests__/plan-new-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-request-that-waited-is-told-its-id-is-taken",
+     "run": "bash .checks-lab/fault.sh a-request-that-waited-is-told-its-id-is-taken fresh src/__tests__/plan-new-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-id-taken-meanwhile-is-answered-as-made",
+     "run": "bash .checks-lab/fault.sh an-id-taken-meanwhile-is-answered-as-made fresh src/__tests__/plan-new-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-switch-is-read-before-the-id-is-held-only",
+     "run": "bash .checks-lab/fault.sh the-switch-is-read-before-the-id-is-held-only fresh src/__tests__/plan-new-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-with-a-document-says-it-is-kept-as-rows",
+     "run": "bash .checks-lab/fault.sh a-plan-with-a-document-says-it-is-kept-as-rows fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-history-entry-is-not-written",
+     "run": "bash .checks-lab/fault.sh the-history-entry-is-not-written fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-hash-of-the-secret-is-not-written",
+     "run": "bash .checks-lab/fault.sh the-hash-of-the-secret-is-not-written fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-same-request-is-told-its-id-is-taken",
+     "run": "bash .checks-lab/fault.sh the-same-request-is-told-its-id-is-taken fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-switch-is-asked-before-the-plan-is-looked-for",
+     "run": "bash .checks-lab/fault.sh the-switch-is-asked-before-the-plan-is-looked-for fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-words-taken-out-since-are-not-counted",
+     "run": "bash .checks-lab/fault.sh the-words-taken-out-since-are-not-counted fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-kept-as-rows-is-answered-as-made",
+     "run": "bash .checks-lab/fault.sh a-plan-kept-as-rows-is-answered-as-made fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-in-another-room-is-answered-as-made",
+     "run": "bash .checks-lab/fault.sh a-plan-in-another-room-is-answered-as-made fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-claimed-plan-is-still-its-old-secret-s",
+     "run": "bash .checks-lab/fault.sh a-claimed-plan-is-still-its-old-secret-s fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-is-made-while-the-route-is-closed",
+     "run": "bash .checks-lab/fault.sh a-plan-is-made-while-the-route-is-closed fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-missing-switch-row-reads-as-open",
+     "run": "bash .checks-lab/fault.sh a-missing-switch-row-reads-as-open fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-question-says-open-whatever-the-switch",
+     "run": "bash .checks-lab/fault.sh the-question-says-open-whatever-the-switch fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "unreadable-switches-are-a-crash",
+     "run": "bash .checks-lab/fault.sh unreadable-switches-are-a-crash fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-load-is-a-crash-while-they-cannot-be-read",
+     "run": "bash .checks-lab/fault.sh the-load-is-a-crash-while-they-cannot-be-read fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-state-is-a-crash-while-they-cannot-be-read",
+     "run": "bash .checks-lab/fault.sh the-state-is-a-crash-while-they-cannot-be-read fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-question-is-a-crash-while-they-cannot-be-read",
+     "run": "bash .checks-lab/fault.sh the-question-is-a-crash-while-they-cannot-be-read fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-dropped-connection-reads-as-closed",
+     "run": "bash .checks-lab/fault.sh a-dropped-connection-reads-as-closed same src/__tests__/plan-switches-unreadable.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "unreadable-switches-are-reported-nowhere",
+     "run": "bash .checks-lab/fault.sh unreadable-switches-are-reported-nowhere same src/__tests__/plan-switches-unreadable.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-room-studio-does-not-furnish-is-taken",
+     "run": "bash .checks-lab/fault.sh a-room-studio-does-not-furnish-is-taken fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-room-out-of-use-is-taken",
+     "run": "bash .checks-lab/fault.sh a-room-out-of-use-is-taken fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-venue-out-of-use-is-taken",
+     "run": "bash .checks-lab/fault.sh a-venue-out-of-use-is-taken fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-account-s-plan-with-a-secret-is-a-preview",
+     "run": "bash .checks-lab/fault.sh an-account-s-plan-with-a-secret-is-a-preview fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-secret-is-stored-in-the-clear",
+     "run": "bash .checks-lab/fault.sh the-secret-is-stored-in-the-clear fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-secret-is-in-the-history",
+     "run": "bash .checks-lab/fault.sh the-secret-is-in-the-history fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-secret-of-any-length-is-taken",
+     "run": "bash .checks-lab/fault.sh a-secret-of-any-length-is-taken fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-is-made-for-nobody",
+     "run": "bash .checks-lab/fault.sh a-plan-is-made-for-nobody fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-code-in-use-is-a-crash",
+     "run": "bash .checks-lab/fault.sh a-code-in-use-is-a-crash fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-new-plan-is-announced",
+     "run": "bash .checks-lab/fault.sh a-new-plan-is-announced fresh src/__tests__/plan-new-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-maker-s-own-save-is-said-not-to-have-landed",
+     "run": "bash .checks-lab/fault.sh the-maker-s-own-save-is-said-not-to-have-landed fresh src/__tests__/plan-save-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "new-plan-races-under-load-6-to-10",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh new-plan-races-under-load-6-to-10 5 3 src/__tests__/plan-new-races-postgres.test.ts"
+    },
+    {
+     "name": "save-races-under-load-6-to-10",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh save-races-under-load-6-to-10 5 3 src/__tests__/plan-save-races-postgres.test.ts"
+    }
+   ]
+  }
+ }
+}

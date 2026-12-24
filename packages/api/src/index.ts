@@ -40,6 +40,7 @@ import { referencePhotoRoutes } from "./routes/reference-photos.js";
 import { publicConfigRoutes } from "./routes/public-configs.js";
 import { publicPlanViewRoutes } from "./routes/public-plan-views.js";
 import { layoutRoutes, PLAN_CODE_LIMIT } from "./routes/layouts.js";
+import { PLAN_MAKING_LIMIT } from "./routes/plan-save-routes.js";
 import { planRoutes } from "./routes/plans.js";
 import { publicEnquiryRoutes } from "./routes/public-enquiries.js";
 import { drizzleQuizRunStore, publicQuizRunRoutes } from "./routes/public-quiz-runs.js";
@@ -58,6 +59,7 @@ import { stripeWebhookRoutes } from "./routes/stripe-webhook.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "./routes/deposits.js";
 import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
+import { documentSaving } from "./services/plan-document-write.js";
 import { hallkeeperSheetRoutes } from "./routes/hallkeeper-sheet.js";
 import { configurationReviewRoutes } from "./routes/configuration-reviews.js";
 import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
@@ -538,7 +540,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(venueTeamRoutes, { db, prefix: "/venues/:venueId/team" });
   await server.register(referenceLoadoutRoutes, { db, env, prefix: "/venues/:venueId/spaces/:spaceId/loadouts" });
   await server.register(referencePhotoRoutes, { db, prefix: "/loadouts/:loadoutId/photos" });
-  await server.register(publicConfigRoutes, { db, prefix: "/public" });
+  // A plan is made here as rows and by POST /plans as a document, and one
+  // limiter counts both: each would otherwise have an allowance of its own.
+  const makeLimit = server.rateLimit(PLAN_MAKING_LIMIT);
+  await server.register(publicConfigRoutes, { db, createLimit: makeLimit, prefix: "/public" });
   // A visitor's view-only links (fix-first item 11): the organiser makes and
   // stops them with the plan's id; a recipient only reads through the token.
   await server.register(publicPlanViewRoutes, { db, prefix: "/public" });
@@ -546,8 +551,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // counts both: each would otherwise have an allowance of its own.
   const codeLimit = server.rateLimit(PLAN_CODE_LIMIT);
   await server.register(layoutRoutes, { db, codeLimit, prefix: "/layouts" });
-  // Opening a plan with one read, with an account or without (T-925).
-  await server.register(planRoutes, { db, codeLimit, prefix: "/plans" });
+  // Opening a plan with one read, with an account or without (T-925), and
+  // making and saving one that is kept as a document, when the switches in the
+  // database say that saving is open (T-926).
+  await server.register(planRoutes, { db, codeLimit, makeLimit, saving: documentSaving(db), prefix: "/plans" });
   await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
   await server.register(publicWebVitalsRoutes, { db, prefix: "/public", ...options.webVitals });
   await server.register(publicQuizRunRoutes, { store: drizzleQuizRunStore(db), prefix: "/public" });
