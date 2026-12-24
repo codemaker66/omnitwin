@@ -94,7 +94,8 @@ describe("event-day ops contracts", () => {
 
   // #418: a status queued offline carries the status the task held when it
   // was pressed; the server refuses its replay (409, with the task as it
-  // stands) once the task has moved on. A live press carries none.
+  // stands) once the task has moved on. A live press carries it too; only an
+  // older page's live press carries none.
   it("carries, optionally, the known status a queued press was made against", () => {
     expect(UpdateOpsTaskStatusInputSchema.safeParse({
       status: "done",

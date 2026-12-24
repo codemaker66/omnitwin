@@ -3,6 +3,7 @@ import { VenueIdSchema } from "./venue.js";
 import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { ProposalIdSchema, QuoteIdSchema, MinorUnitAmountSchema, findUnsupportedProposalClaim } from "./proposal.js";
+import { isCalendarDate } from "./calendar-date.js";
 import { OpportunityLostToSchema } from "./competitor-watch.js";
 import { SUPPORTED_CURRENCIES } from "./pricing.js";
 
@@ -106,7 +107,8 @@ const RequiredClientTextSchema = ClientTextSchema.refine(
 );
 
 const IsoDateTimeSchema = z.iso.datetime();
-const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** A real calendar date: 30 February has the shape, but no database takes it. */
+const DateStringSchema = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
 
 export const ClientAccountSchema = z.object({
   id: ClientAccountIdSchema,

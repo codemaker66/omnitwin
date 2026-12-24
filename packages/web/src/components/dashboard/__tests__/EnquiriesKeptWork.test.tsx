@@ -227,7 +227,8 @@ describe("a colleague's change landing in the list", () => {
     expect(chip()).toBe("Approved");
     expect(screen.queryByRole("button", { name: "Decline and email" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Decline…" })).toBeNull();
-    expect(mocks.getEnquiryHistory.mock.calls.length).toBe(reads + 1);
+    // The timeline is asked for once the page has been drawn with the news.
+    await waitFor(() => { expect(mocks.getEnquiryHistory.mock.calls.length).toBe(reads + 1); });
     expect(screen.getByText("What you wrote for declining was not sent: this enquiry is approved now.")).toBeDefined();
     expect(within(panel(1)).getByText(FULL)).toBeDefined();
     press("Let the note go");
