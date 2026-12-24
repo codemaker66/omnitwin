@@ -1,4 +1,4 @@
-# Measuring only, never merged: what Safari does with a page that looks after its own quiet line (T-1059).
+# Measuring only, never merged: does Safari ask again for a script that broke off half way (T-1059)?
 name: Quiet line lab
 
 on:
@@ -17,7 +17,7 @@ jobs:
   measure:
     name: ${{ matrix.where }} on ${{ matrix.image }}
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +30,7 @@ jobs:
           sparse-checkout: .checks-lab
           persist-credentials: false
       - name: Measure
-        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 95 5
+        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 330
       - uses: actions/upload-artifact@v4
         if: always()
         with:

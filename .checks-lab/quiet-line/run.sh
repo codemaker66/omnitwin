@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs real.mjs in Safari, on this Mac or on an iPhone in Apple's simulator. For a hosted runner only.
-#   bash run.sh mac|iphone <seconds to watch> <seconds to warm up>
+# Runs module.mjs in Safari, on this Mac or on an iPhone in Apple's simulator. For a hosted runner only.
+#   bash run.sh mac|iphone <seconds at the most>
 set -euo pipefail
 cd "$(dirname "$0")"
-where="$1"; seconds="${2:-95}"; warm="${3:-5}"; work="${RUNNER_TEMP:?for a hosted runner only}/quiet-line"; mkdir -p "$work"
+where="$1"; seconds="${2:-330}"; work="${RUNNER_TEMP:?for a hosted runner only}/quiet-line"; mkdir -p "$work"
 node --version; sw_vers; /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" /Applications/Safari.app/Contents/Info.plist || true
 
 # A certificate of our own, made here and trusted on this runner only.
@@ -14,7 +14,7 @@ printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n
 openssl x509 -req -sha256 -days 30 -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -extfile "$work/leaf.txt" -out "$work/cert.pem" 2>/dev/null
 
 serve() {
-  node real.mjs "$1" "$seconds" 24000 "$work" "$warm" & server=$!
+  node module.mjs "$1" "$seconds" 24000 "$work" & server=$!
   for _ in $(seq 1 60); do nc -z localhost 24000 2>/dev/null && return; sleep 0.5; done
   echo "the lab's server did not start"; exit 1
 }
