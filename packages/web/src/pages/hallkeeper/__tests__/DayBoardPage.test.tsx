@@ -9,6 +9,7 @@ import { SLOT_SHEET_REFRESH_MS } from "../lib/use-slot-sheet.js";
 import { DAY_BOARD_LEGEND, DAY_BOARD_RING_LEGEND, formatMinutes } from "../lib/day-board-state.js";
 import { boardRange, formatWallTime, msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
+import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
 import { CALENDAR_REUSE_MS } from "../../diary/hooks/useCalendar.js";
 import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi, type WaitingStep } from "../../../components/requests/requests-context.js";
 import { ApiError } from "../../../api/client.js";
@@ -768,6 +769,29 @@ describe("DayBoardPage", () => {
     await waitFor(() => { expect(screen.queryByText(/it could not be read since/u)).toBeNull(); });
     expect(screen.getByRole("button", { name: /^Chamber dinner, .*, Live \d{2}:\d{2}$/u })).toBeTruthy();
     expect(screen.getByText(/^Live \d{2}:\d{2} · Morag$/u).className).toBe("dayboard-seen-latest");
+  });
+
+  it("gives the venue's time of that reading, however long ago it was and however wrong this device's clock is", async () => {
+    atMidday();
+    // This device runs six minutes slow: at the venue it is 14:06.
+    observeServerNow(Date.now() + 6 * 60_000);
+    try {
+      liveConnected.current = false;
+      seen.list.mockResolvedValue([dinnerSeen("doors-open", 20)]);
+      getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+      renderBoard();
+      await openSlot("Chamber dinner");
+      await screen.findByText(/^Doors open \d{2}:\d{2} · Morag$/u);
+
+      // Nine minutes on a colleague records something, and it cannot be read.
+      vi.setSystemTime(Date.now() + 9 * 60_000);
+      seen.list.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      sayDinnerSeen();
+      expect((await screen.findByText(ROOMS_AS_READ)).textContent).toContain("is as read at 14:06;");
+      expect(screen.getByText("What other people recorded here is as read at 14:06; it could not be read since.")).toBeTruthy();
+    } finally {
+      __resetClockForTests();
+    }
   });
 
   it("says it on the wall too", async () => {
@@ -1877,6 +1901,22 @@ describe("DayBoardPage", () => {
       // Answered, that reading has nothing left to run out.
       await pass(30_000);
       expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("gives the venue's time of that reading on a device whose clock is wrong", async () => {
+      // This device runs six minutes slow: at the venue it is 14:06.
+      observeServerNow(Date.now() + 6 * 60_000);
+      try {
+        getSummaryMock.mockResolvedValueOnce(sheetWith(12))
+          .mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+        renderBoard();
+        await flush();
+        await pressDinner();
+        await pass(MINUTE_MS);
+        expect(screen.getByText("As read at 14:06; the setup sheet could not be read since.")).toBeTruthy();
+      } finally {
+        __resetClockForTests();
+      }
     });
 
     it("says so when the next reading is never answered", async () => {

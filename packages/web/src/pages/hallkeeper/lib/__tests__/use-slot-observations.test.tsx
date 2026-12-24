@@ -552,6 +552,30 @@ describe("useSlotObservations", () => {
     expect(result.current.observations.map((row) => row.kind)).toEqual(["live", "done"]);
   });
 
+  it("lets a question that a newer reading has overtaken fail without a word", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: OPENED_AT });
+    const live = fact("live", "2026-10-10T17:00:00.000Z");
+    seams.listVenueObservations.mockResolvedValue([live]);
+    const { result } = renderHook(() => useSlotObservations(VENUE, RANGE, true, "Elaine"));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+
+    let failLate: (reason: Error) => void = () => undefined;
+    seams.listVenueObservations.mockImplementationOnce(() => new Promise<readonly SlotObservation[]>((_resolve, reject) => { failLate = reject; }));
+    someoneRecords();
+    await pass(1_000);
+    // The next question is answered while that one is still out.
+    someoneRecords();
+    await pass(1_000);
+    expect(seams.listVenueObservations).toHaveBeenCalledTimes(3);
+
+    await act(async () => { failLate(new Error("The connection was lost.")); await Promise.resolve(); });
+    expect(result.current.asReadAtMs).toBeNull();
+    expect(result.current.status).toBe("ready");
+    // Nor is there anything to ask for again.
+    await pass(QUEUE_RETRY_MS);
+    expect(seams.listVenueObservations).toHaveBeenCalledTimes(3);
+  });
+
   it("says the day could not be read when the first reading is never answered", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: OPENED_AT });
     const hung = readsHang();
