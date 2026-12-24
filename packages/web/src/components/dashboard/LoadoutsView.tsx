@@ -86,11 +86,22 @@ const alertStyle: React.CSSProperties = {
   lineHeight: 1.45,
 };
 
-/** A create that no answer came to: its room and name, and the loadouts the room's list held when it was sent. */
+/** A create that no answer came to: its room and name, and the loadouts the room's list held when it was sent, or null
+ *  when the list was not on the page then (New loadout works while it loads and after it failed). */
 interface UnheardCreate {
   readonly spaceId: string;
   readonly name: string;
-  readonly before: ReadonlySet<string>;
+  readonly before: ReadonlySet<string> | null;
+}
+
+/** What the room's list says of a create in doubt. */
+interface CreateLook {
+  /** The loadout it made. */
+  readonly made: Loadout | null;
+  /** One of its name is there, and nobody can tell whether it is older. */
+  readonly namesake: boolean;
+  /** The create, with what the list holds now where that was not known before. */
+  readonly sent: UnheardCreate;
 }
 
 export function LoadoutsView(): React.ReactElement {
@@ -186,13 +197,21 @@ export function LoadoutsView(): React.ReactElement {
   }, []);
   /** The last create no answer came to, so that another press looks for it before it makes one more. */
   const unheardCreate = useRef<UnheardCreate | null>(null);
-  /** Whether that create is on its room's list now; null when the list cannot be read. */
-  const foundSince = async ({ spaceId, name, before }: UnheardCreate): Promise<boolean | null> =>
-    loadoutsApi.listLoadouts(venueId, spaceId)
-      .then((items) => items.some((item) => item.name === name && !before.has(item.id)), () => null);
+  /** Looks for that create on its room's list; null when the list cannot be read. */
+  const lookFor = async (sent: UnheardCreate): Promise<CreateLook | null> =>
+    loadoutsApi.listLoadouts(venueId, sent.spaceId).then((items) => {
+      const { before } = sent;
+      if (before !== null) return { made: items.find((item) => item.name === sent.name && !before.has(item.id)) ?? null, namesake: false, sent };
+      return {
+        made: null,
+        namesake: items.some((item) => item.name === sent.name),
+        sent: { ...sent, before: new Set(items.map((item) => item.id)) },
+      };
+    }, () => null);
 
   const handleCreate = async (): Promise<void> => {
     const name = createName.trim();
+    const description = createDesc.trim();
     if (selectedSpaceId === null || name === "" || createBusy) return;
     const person = useAuthStore.getState().user?.id ?? null;
     setCreateBusy(true);
@@ -201,18 +220,28 @@ export function LoadoutsView(): React.ReactElement {
     const tellIfLeft = (): void => {
       if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person, stay: true });
     };
-    /** Whether the list, and not an answer, said that it was made. */
-    let onTheList = false;
-    const sending = earlier ?? { spaceId: selectedSpaceId, name, before: new Set(loadouts.map((loadout) => loadout.id)) };
+    const namesakeWords = `No clear answer came, so “${name}” may or may not have been made. The list shows a loadout of that name, which may be an older one: look at it before you try again, which makes another.`;
+    /** The loadout as the list shows it, when the list, and not an answer, said that it was made. */
+    let listed: Loadout | null = null;
+    let sending = earlier ?? { spaceId: selectedSpaceId, name, before: loadoutsState === "loaded" ? new Set(loadouts.map((loadout) => loadout.id)) : null };
     try {
-      const found = earlier === null ? false : await foundSince(earlier);
-      if (found === null) {
-        setCreateError(`No clear answer came to say whether “${name}” was made, and the list could not be read. Try again: it is made only if the list does not show it.`);
-        tellIfLeft();
-        return;
+      if (earlier !== null) {
+        const look = await lookFor(earlier);
+        if (look === null) {
+          setCreateError(`No clear answer came to say whether “${name}” was made, and the list could not be read. Try again: it is made only if the list does not show it.`);
+          tellIfLeft();
+          return;
+        }
+        sending = look.sent;
+        if (look.namesake) {
+          unheardCreate.current = sending;
+          setCreateError(namesakeWords);
+          tellIfLeft();
+          return;
+        }
+        listed = look.made;
       }
-      onTheList = found;
-      if (!found) await loadoutsApi.createLoadout(venueId, selectedSpaceId, name, createDesc.trim() !== "" ? createDesc.trim() : undefined);
+      if (listed === null) await loadoutsApi.createLoadout(venueId, selectedSpaceId, name, description !== "" ? description : undefined);
     } catch (error: unknown) {
       // Answered 2xx, so it was made, though its answer could not be read: it
       // goes on as made below (the list, read again, shows it), never as a
@@ -220,11 +249,13 @@ export function LoadoutsView(): React.ReactElement {
       // no answer at all, the list says whether it was.
       if (!reachedButUnread(error)) {
         const unheard = saveMayHaveLanded(error);
-        onTheList = unheard && await foundSince(sending) === true;
-        if (!onTheList) {
-          if (unheard) unheardCreate.current = sending;
-          setCreateError(unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is made only if the list does not show it.`
-            : error instanceof Error ? error.message : "Could not create this loadout.");
+        const look = unheard ? await lookFor(sending) : null;
+        listed = look?.made ?? null;
+        if (listed === null) {
+          if (unheard) unheardCreate.current = look?.sent ?? sending;
+          setCreateError(look?.namesake === true ? namesakeWords
+            : unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is made only if the list does not show it.`
+              : error instanceof Error ? error.message : "Could not create this loadout.");
           if (unheard) tellIfLeft();
           else addToast("Failed to create loadout", "error");
           return;
@@ -233,11 +264,19 @@ export function LoadoutsView(): React.ReactElement {
     } finally {
       setCreateBusy(false);
     }
+    unheardCreate.current = null;
+    // Made by an earlier press, with the description the form had then: the
+    // one it has now is kept there and said to be unsaved, never dropped.
+    if (listed !== null && (listed.description ?? "") !== description) {
+      setCreateError(`“${name}” is on the list, but not with the description written here, which is not saved. Cancel leaves the list as it is; Create makes another, as written here.`);
+      if (!onScreen.current) addToast(`“${name}” is on the list, but not with the description you wrote last, which is not saved`, "error", { person, stay: true });
+      loadSelectedLoadouts(false);
+      return;
+    }
     // It is made. The list is read again after, outside the create: a read
     // that fails says so on the list (with its Retry), never that the
     // create failed.
-    unheardCreate.current = null;
-    addToast(onTheList ? `“${name}” is on the list` : "Loadout created", "success");
+    addToast(listed !== null ? `“${name}” is on the list` : "Loadout created", "success");
     setShowCreate(false);
     setCreateName("");
     setCreateDesc("");

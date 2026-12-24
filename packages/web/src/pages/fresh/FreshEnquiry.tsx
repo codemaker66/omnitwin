@@ -150,6 +150,8 @@ export function eventDateRefusal(dateISO: string, today: string): EventDateRefus
 export function FreshEnquiry(): ReactElement {
   const [eventKey, setEventKey] = useState<EnquiryEventKey>("wedding");
   const [guestsText, setGuestsText] = useState("100");
+  /** Whether the guest has given a number: the 100 the form opens with is the form's own. */
+  const [numberGiven, setNumberGiven] = useState(false);
   const [dateISO, setDateISO] = useState("");
   const [copied, setCopied] = useState(false);
   const [name, setName] = useState("");
@@ -242,10 +244,10 @@ export function FreshEnquiry(): ReactElement {
     () =>
       guests === null
         ? null
-        : composeEnquiry({ eventKey, guests, dateISO, planRoom }),
-    [eventKey, guests, dateISO, planRoom],
+        : composeEnquiry({ eventKey, guests, dateISO, planRoom, numberGiven }),
+    [eventKey, guests, dateISO, planRoom, numberGiven],
   );
-  const also = report === null ? "" : alsoFitsSentence(report, planRoom);
+  const also = report === null ? "" : alsoFitsSentence(report, planRoom, numberGiven);
   const rateLine =
     eventKey === "wedding" ? weddingRateLine(enquiryYear(dateISO)) : null;
   const scopeNote =
@@ -394,6 +396,7 @@ export function FreshEnquiry(): ReactElement {
               value={guestsText}
               onChange={(event) => {
                 setGuestsText(event.target.value);
+                setNumberGiven(true);
               }}
             />
           </label>
@@ -511,7 +514,7 @@ export function FreshEnquiry(): ReactElement {
           <p className="fr-enq-fit">{FRESH_ENQUIRY_GUESTS_PROMPT}</p>
         ) : (
           <>
-            <p className="fr-enq-fit">{fitSentence(report, planRoom)}</p>
+            <p className="fr-enq-fit">{fitSentence(report, planRoom, numberGiven)}</p>
             {also !== "" && <p className="fr-enq-also">{also}</p>}
             {rateLine !== null && <p className="fr-enq-also">{rateLine}</p>}
             {scopeNote !== null && <p className="fr-enq-also">{scopeNote}</p>}

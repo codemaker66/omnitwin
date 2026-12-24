@@ -612,6 +612,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       }
       return null;
     } catch (err) {
+      // The API's own answer that the note is not on the account: what the
+      // client asked for is so, whether a removal before this one went through
+      // unanswered or it was taken off elsewhere. The notes page says the same.
+      if (step === "forget" && err instanceof ApiError && err.status === 404 && err.code === "NOT_FOUND") {
+        if (stillHere()) setMemory((m) => ({ ...m, remembered: null, initiallyTicked: false, ticked: false }));
+        return null;
+      }
       // Answered 2xx, so the note's change went through, though its answer
       // could not be read: never "was not", nor "Save again" before a look.
       if (reachedButUnread(err)) {

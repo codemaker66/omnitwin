@@ -84,10 +84,11 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });
     render(<FreshEnquiry />);
-    // At the form's own 100 for a wedding the plan's room is too small: said
-    // above the letter and in it, and no other room is called theirs.
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Guests" }), { target: { value: "90" } });
+    // For 90 at a wedding the plan's room is too small: said above the letter
+    // and in it, and no other room is called theirs.
     const answer = document.querySelector(".fr-enq-answer");
-    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 100 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer than your number.");
+    expect(answer?.querySelector(".fr-enq-fit")?.textContent).toBe("For 90 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer than your number.");
     expect(answer?.textContent).toContain("The Grand Hall (180) would hold you.");
     expect(answer?.textContent).not.toMatch(/right scale|would also hold you/u);
     const draft = document.querySelector(".fr-enq-body")?.textContent ?? "";
@@ -96,6 +97,27 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     send();
     expect(await screen.findByText("Enquiry sent")).toBeTruthy();
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ roomSlug: "robert-adam-room", message: draft });
+  });
+
+  it("calls no number theirs, on screen or in the letter, before they have given one", () => {
+    window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
+    render(<FreshEnquiry />);
+    const fit = (): string | null | undefined => document.querySelector(".fr-enq-answer .fr-enq-fit")?.textContent;
+    const draft = (): string => document.querySelector(".fr-enq-body")?.textContent ?? "";
+    expect(fit()).toBe("The Robert Adam Room is published for 60 seated for the wedding breakfast.");
+    expect(document.querySelector(".fr-enq-answer")?.textContent).not.toMatch(/your number|hold you/u);
+    expect(draft()).toContain("We've been looking at a plan of the Robert Adam Room.\n");
+    expect(draft()).not.toContain("beyond");
+    // Another kind of event is no number either.
+    fireEvent.click(screen.getByRole("button", { name: "Drinks reception" }));
+    expect(fit()).toBe("The Robert Adam Room is published for 150 standing with drinks.");
+    // The form's own 100, typed by them, is theirs.
+    const guests = screen.getByRole("spinbutton", { name: "Guests" });
+    fireEvent.click(screen.getByRole("button", { name: "Wedding" }));
+    fireEvent.change(guests, { target: { value: "10" } });
+    fireEvent.change(guests, { target: { value: "100" } });
+    expect(fit()).toBe("For 100 seated for the wedding breakfast, the Robert Adam Room is published for 60, fewer than your number.");
+    expect(draft()).toContain("We know we're beyond its published capacity and would value your advice.");
   });
 
   it("says the plan's room holds them when it does, and the others that would as well", () => {

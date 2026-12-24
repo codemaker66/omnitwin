@@ -186,6 +186,15 @@ describe("the first ask", () => {
       .toBe(`Your layout is saved, but the note ${was} remembered. ${said} Save again to try once more.`);
   });
 
+  it("never says that a note is remembered when the API no longer has the layout it is on", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    rememberMock.mockRejectedValue(await clientFailure(jsonAnswer({ error: "That layout is not one of your saved layouts. Open it from your account and save it again.", code: "NOT_FOUND" }, 404), "PUT"));
+    await openWithNote(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Your layout is saved, but the note was not remembered. That layout is not one of your saved layouts.");
+  });
+
   it("never says the note was not remembered when the API took it and only its answer could not be read", async () => {
     getConfigMock.mockResolvedValue(layout());
     rememberMock.mockRejectedValue(await clientFailure(unreadableAnswer(), "PUT"));
@@ -613,6 +622,58 @@ describe("taking it back", () => {
     // This save wrote nothing to the layout, so it says nothing of saving it.
     expect(alert.textContent).toBe("The removal reached us, but the answer could not be read. Reload to see whether the note is still remembered before you save again.");
     expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  // The API's own answer that the note is not on the account: an earlier removal went through unanswered, or it was
+  // taken off on the remembered notes page or by the events team. What the client asked for is so.
+  const GONE = (): Promise<ApiError> => clientFailure(jsonAnswer({
+    error: "That note is not remembered with your account. It may already have been removed; reload to see what is kept.", code: "NOT_FOUND",
+  }, 404), "DELETE");
+  const isTakenBack = async (): Promise<void> => {
+    expect(await screen.findByText(/Saved at/u)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/was not removed|may not have been removed/u)).toBeNull();
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    expect(box().checked).toBe(false);
+    expect(patchMock).not.toHaveBeenCalled();
+  };
+
+  it("is done when a second Save finds the note gone, after the first one's answer was lost", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE")).mockRejectedValueOnce(await GONE());
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The remembered note may not have been removed.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await isTakenBack();
+    expect(removeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("is done when the note was taken off elsewhere while the sheet was open", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(await GONE());
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await isTakenBack();
+    expect(removeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never takes a note for gone from a 404 that is not the API's own", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(await clientFailure(bareAnswer(404), "DELETE"));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The remembered note was not removed.");
+    expect(screen.queryByText(/Saved at/u)).toBeNull();
   });
 
   it("says the layout is saved when it was, and that the remembered note may not have been removed", async () => {

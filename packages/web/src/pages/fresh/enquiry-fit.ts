@@ -108,11 +108,14 @@ function planRoomFit(report: FitReport, planRoom: PublishedRoomSlug | null): Roo
 
 /** One sentence answering the visitor's numbers, from published figures. When
  *  they came from a plan of one room it answers for that room, the one their
- *  letter names and their enquiry is filed under, never for another. */
-export function fitSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null): string {
+ *  letter names and their enquiry is filed under, never for another. Until
+ *  they have given a number (`numberGiven`), it says what that room is
+ *  published for, and calls no number theirs. */
+export function fitSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null, numberGiven = true): string {
   const { eventType, guests, suggestion, largest } = report;
   const who = `${String(guests)} ${eventType.formatPhrase}`;
   const shown = planRoomFit(report, planRoom);
+  if (shown !== undefined && !numberGiven) return `${shown.name} is published for ${String(shown.capacity)} ${eventType.formatPhrase}.`;
   if (shown !== undefined) {
     const name = roomInSentence(shown.name);
     if (shown.capacity === guests) return `For ${who}, ${name} holds exactly your number — published capacity ${String(shown.capacity)}.`;
@@ -138,9 +141,11 @@ function roomList(rooms: readonly RoomFit[]): string {
 
 /** The quieter second line: what else would hold them. Empty when nothing.
  *  From a plan of one room it names the other rooms that would, snuggest
- *  first; when none would and the plan's room does not, it says so. */
-export function alsoFitsSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null): string {
+ *  first; when none would and the plan's room does not, it says so. Until they
+ *  have given a number there is nothing to hold. */
+export function alsoFitsSentence(report: FitReport, planRoom: PublishedRoomSlug | null = null, numberGiven = true): string {
   const shown = planRoomFit(report, planRoom);
+  if (shown !== undefined && !numberGiven) return "";
   if (shown === undefined) {
     return report.alsoFits.length === 0 ? "" : `${roomList(report.alsoFits)} would also hold you.`;
   }
@@ -182,6 +187,9 @@ export interface EnquiryDraft {
   readonly dateISO: string;
   /** The room of the plan they were sent, when they came from one. */
   readonly planRoom?: PublishedRoomSlug | null;
+  /** False until the guest has given a number: the letter then says nothing of
+   *  how it sits with the plan's room. */
+  readonly numberGiven?: boolean;
 }
 
 export function prettyEnquiryDate(dateISO: string): string | null {
@@ -221,7 +229,7 @@ export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
   const roomLine =
     shown !== undefined
       ? `We've been looking at a plan of ${roomInSentence(shown.name)}.${
-        shown.fits ? "" : " We know we're beyond its published capacity and would value your advice."
+        shown.fits || draft.numberGiven === false ? "" : " We know we're beyond its published capacity and would value your advice."
       }`
       : report.suggestion === null
         ? "We know we're beyond a single room's published capacity and would value your advice."
@@ -264,6 +272,9 @@ export function allEnquiryFitCopy(): readonly string[] {
         samples.push(composeEnquiry({ eventKey: type.key, guests, dateISO: "", planRoom }).body);
       }
     }
+  }
+  for (const planRoom of ROOM_ORDER) {
+    for (const type of ENQUIRY_EVENT_TYPES) samples.push(fitSentence(fitReport(type.key, 100), planRoom, false));
   }
   const scopeNote = weddingScopeNote(200);
   return [
