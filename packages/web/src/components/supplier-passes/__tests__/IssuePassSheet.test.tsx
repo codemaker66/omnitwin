@@ -97,15 +97,22 @@ describe("one supplier, one pass that opens", () => {
     expect(screen.getByText(/^Their earlier pass, made Tue 1 Dec, 14:02, stops working when this one is made\./u)).toBeTruthy();
   });
 
-  it("tries again against the board as it is by then: a colleague's newer pass, and never itself", async () => {
+  it("tries again against the board as it is by then: a colleague's newer pass, named before it goes, and never itself", async () => {
     const sheet = open([pass({})], { mode: "issue", replace: pass({}) });
     fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
     await screen.findByRole("alert");
     expect(mockLink).toHaveBeenLastCalledWith(DRAFT, { supersedesPackId: EARLIER });
 
+    expect(screen.queryByText(/^Their earlier pass, made/u)).toBeNull();
     sheet.now([withdrawn, newer, draft]);
+    expect(screen.getByText(/^Their earlier pass, made Wed 2 Dec, 10:00, stops working when this one is made\./u)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Make the link" }));
     await waitFor(() => { expect(mockLink).toHaveBeenLastCalledWith(DRAFT, { supersedesPackId: NEWER }); });
+  });
+
+  it("does not call another draft of theirs a pass that worked", () => {
+    open([draft, pass({ id: NEWER, status: "draft", live: false, issuedAt: null, link: null })], { mode: "link", pass: draft });
+    expect(screen.getByText("Another pass for them, made Tue 1 Dec, 14:02, has no link yet. It is withdrawn when this one is made.")).toBeTruthy();
   });
 });
 
@@ -128,6 +135,54 @@ describe("a link whose answer was lost", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(mayHaveStopped);
 
     fireEvent.click(screen.getByText("Close"));
+    expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("says that the link they have may have stopped, when it was a new link to a pass that has gone out", async () => {
+    const onClose = vi.fn();
+    render(<IssuePassSheet board={board([pass({})])} request={{ mode: "link", pass: pass({}) }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Make the new link" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No answer came about the new link for Bloom & Co. Nothing was sent. "
+      + "If the link was made after all, the link they have has already stopped working. Make the link again before you close this.");
+    expect(screen.queryByText(/Not sent|as it was/u)).toBeNull();
+    fireEvent.click(screen.getByText("Close"));
+    expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it("does not call a first link not made", async () => {
+    open([draft], { mode: "link", pass: draft });
+    fireEvent.click(screen.getByRole("button", { name: "Make the link" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("The pass for Bloom & Co was made, but no answer came about its link. Nothing was sent. Make the link again before you close this.");
+    expect(screen.queryByText(/Not sent/u)).toBeNull();
+  });
+
+  it.each<readonly [string, ApiError, string]>([
+    ["the sign-in has ended", new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"),
+      "The last try for Bloom & Co was refused. Your sign-in has ended. Sign in again, then make it from the board. "
+      + "No answer came to the try before: if that link was made after all, their earlier pass has already stopped working. Make them a link that works, here or from the board."],
+    ["a colleague has withdrawn it", new ApiError(409, "This pass was withdrawn. Make a fresh pass to send the supplier a new link.", "SUPPLIER_PACK_NOT_SHAREABLE"),
+      "The last try for Bloom & Co was refused. This pass was withdrawn. Make a fresh pass to send the supplier a new link. "
+      + "No answer came to the try before: if that link was made after all, their earlier pass has already stopped working."],
+  ])("still says so when the next press is refused because %s", async (_why, refusal, words) => {
+    open([pass({}), draft], { mode: "link", pass: draft });
+    fireEvent.click(screen.getByRole("button", { name: "Make the link" }));
+    await screen.findByRole("alert");
+    mockLink.mockRejectedValue(refusal);
+    fireEvent.click(screen.getByRole("button", { name: "Make the link" }));
+    await waitFor(() => { expect(screen.getByRole("alert").textContent).toBe(words); });
+    expect(screen.queryByText(/waits on the board/u)).toBeNull();
+  });
+
+  it("does not say that a pass whose own answer was lost could not be made, and has the board read again", async () => {
+    mockCreate.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    const onClose = vi.fn();
+    render(<IssuePassSheet board={board([pass({})])} request={{ mode: "issue", replace: pass({}) }} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Make the pass" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("No answer came, so the pass may have been made. Nothing was sent. Close this and look on the board for one marked “Not sent” before you make it again.");
+    expect(mockLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledWith(true);
   });
 

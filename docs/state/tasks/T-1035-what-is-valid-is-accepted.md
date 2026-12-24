@@ -38,16 +38,20 @@
 
 - **Guest flow no longer draws a straight line across a room that the furniture closes off.** Those guests are left out, and
   the replay's own list says how many. No page shows that line yet, and the last steps to the middle of a group of tables
-  can still cross a table. Density is people in one place at one moment, a crossing is two guests who are both walking, a
-  queue comes from who arrives when, and the average walk leaves out the time before a guest set off. A floor too large to
-  work out is refused with its size.
+  can still cross a table. Density is people walking in one place at one moment, a crossing is two guests who are both
+  walking, a queue comes from who arrives when, and the average walk leaves out the time before a guest set off. A floor
+  too large to work out is refused with its size.
 - **A closed issue leaves the event-day board.** Its line stayed among the urgent notes, twice. A change that names no
   status no longer opens an issue that a colleague has just closed. The board carries the newest hundred status lines, and
   looks for its eight notes among all of them.
 - **Finishing a pass from the board withdraws the one it takes the place of**, and says so first. That is the supplier's pass
   that opens now, before a newer draft. The board says "Link ready", because making a link sends nothing.
-- **A new link whose answer was lost no longer reads as a link that was not made.** The sheet says that the earlier pass may
-  have stopped working and what to do, and the board is read again when the sheet is closed.
+- **A link whose answer was lost no longer reads as a link that was not made**, be it a pass's first link, a new one for a
+  pass that has gone out, or one refused at the next press. The sheet says which link the supplier holds may have stopped
+  working, and to make the link again. A pass whose own answer was lost is said to be possibly made, and where to look for
+  it. The board is read again when the sheet is closed.
+- **When the next press would withdraw another pass than the one named before**, such as one that a colleague made meanwhile,
+  the sheet names that one first. A pass that was never sent is called that, and not one that stops working.
 - **A supplier is sent to the confirmed booking**, never to an option for another day or room beside it.
 - **Hours on the rota count once.** A shift over the end of a week gives each week the hours worked in it. All of a
   person's absences on one day are shown.
@@ -83,6 +87,8 @@
 - When two people change one issue, both changes are kept, but the second person is not told about the first. Someone with
   an old page can still open a closed issue again by taking it. The page has to send what it was showing.
 - Withdrawing a supplier's pass is still one press.
+- The line of a blocked task stays among the urgent notes after the task is unblocked.
+- Submitting a rehearsal still holds the layout before the event, where the rest of the product takes the event first.
 - A supplier can still hold two passes that open. The board is read once a minute, so a pass that a colleague made in
   between is not the one that the next pass withdraws. The server has to look for it itself.
 - An administrator of the platform whose own role at a venue is a client's is still turned away from the dashboard after
