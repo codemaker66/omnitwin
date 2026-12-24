@@ -125,8 +125,7 @@ describe.skipIf(target === undefined)("the note-keeping pass and the plan it tak
 
   /** A plan kept as one document, with one noted piece among its rows, as the
    *  document's writer leaves it: the rows are what the document says, and the
-   *  note is on its row alone. Only inside withDocumentPlans: elsewhere the
-   *  database refuses the format. */
+   *  note is on its row alone. Only inside withDocumentPlans, which removes it. */
   async function documentPlan(note: string): Promise<{ id: string; pieceId: string }> {
     const id = randomUUID();
     const pieceId = randomUUID();
@@ -327,7 +326,7 @@ describe.skipIf(target === undefined)("the note-keeping pass and the plan it tak
       expect(rows).toEqual([{ metadata: { displayLabel: "Table 5" } }]);
       expect(await storedDocument(kept.id)).toEqual(before);
       // The nightly check, which reads no note, still finds the rows what the document says.
-      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
       // Counted on the plan's own row, whichever way the plan is kept.
       expect(await planRow(kept.id)).toMatchObject({ removals: 2, notesRemovedAt: 2 });
     });

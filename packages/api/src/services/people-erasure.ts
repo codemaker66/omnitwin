@@ -2292,10 +2292,11 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
  * revision that holds a stored document has it reworded by the same rule.
  * Each layout in which any of these changed has its count of removals
  * advanced by one, once however many of its rows changed, on the row held
- * since around(): a save that compares the count with the one its copy was
- * read at can then tell that words have gone since (no save reads the count
- * yet). A layout of theirs in which nothing changed is not counted, and the
- * layout's revision, its time and the note retention's own count do not move.
+ * since around(): the save of a stored document compares the count with the
+ * one its copy was read at (plan-document-write.ts), and so tells that words
+ * have gone since. A layout of theirs in which nothing changed is not counted,
+ * and the layout's revision, its time and the note retention's own count do
+ * not move.
  * Returns the rows changed; the count adds none.
  */
 async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: readonly string[]): Promise<readonly string[]> {

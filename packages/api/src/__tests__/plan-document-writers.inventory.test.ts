@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  closedReleaseFindings, migrationThatAdmitsDocumentPlans, planDocumentFindings, planTree, type PlanTree,
+  documentPlansMadeIn, migrationThatAdmitsDocumentPlans, planDocumentFindings, planTree, type PlanTree,
 } from "./helpers/plan-writers.inventory.js";
 
 // ---------------------------------------------------------------------------
@@ -13,9 +13,11 @@ import {
 // document, and the nightly work deletes save records that have passed their
 // day (helpers/plan-writers.inventory.ts holds the list).
 //
-// Until the database admits such a plan nothing makes one, the writer that is
-// to come among them: that sentence holds this release closed, and it stops
-// saying anything in the tree whose migration admits document plans.
+// The database admits such a plan, and nothing in this version makes one: the
+// writer saves a plan that is one already. So an operator who opens the save
+// route opens it to no plan at all, until the change that makes plans in
+// Studio and turns row plans into document plans. That change ends the case
+// that says so.
 // ---------------------------------------------------------------------------
 
 const TREE = planTree(resolve(import.meta.dirname, ".."), resolve("drizzle"));
@@ -37,11 +39,12 @@ describe("the writers of a plan document", () => {
     expect(planDocumentFindings(TREE)).toEqual([]);
   });
 
-  it("in a tree with no migration that admits format 2, no file inserts into either table or sets plan_format", () => {
-    expect(closedReleaseFindings(TREE)).toEqual([]);
+  it("the database admits a document plan, and nothing in this version makes one, the writer included", () => {
+    expect(migrationThatAdmitsDocumentPlans(TREE.migrations)).toMatch(/_plan_format_two$/u);
+    expect(documentPlansMadeIn(TREE)).toEqual([]);
   });
 
-  it("a scratch file that does each is found by both", () => {
+  it("a scratch file that does each is found, and what makes a plan is found by both", () => {
     const does: readonly (readonly [string, string])[] = [
       ["await tx.insert(planDocuments).values(row);", "insert plan_documents"],
       ["await tx.insert(planDocumentSaves).values(row).onConflictDoNothing();", "insert plan_document_saves"],
@@ -57,11 +60,12 @@ describe("the writers of a plan document", () => {
       ["await tx.execute(sql`update configurations set ${sql.identifier('plan_format')} = 2`);", "sets a plan's format, or keeps the column's name as data"],
     ];
     for (const [body, found] of does) {
-      expect(closedReleaseFindings(scratch(body)), body).toEqual([`services/scratch.ts:4 ${found}`]);
+      // A save record makes no plan; a stored document and a format do, whoever writes them.
+      const makes = found.includes("plan_document_saves") ? 0 : 1;
+      expect(documentPlansMadeIn(scratch(body)), body).toEqual([`services/scratch.ts:4 ${found}`].slice(0, makes));
+      expect(documentPlansMadeIn(scratch(body, "services/plan-document-write.ts", ADMITS)), body).toHaveLength(makes);
       expect(planDocumentFindings(scratch(body)), body).toEqual([expect.stringMatching(new RegExp(`^services/scratch\\.ts:4 ${found}`, "u"))]);
-      // The writer that is to come may do each, and not before the database admits such a plan.
-      expect(closedReleaseFindings(scratch(body, "services/plan-document-write.ts")), body).toHaveLength(1);
-      expect(closedReleaseFindings(scratch(body, "services/plan-document-write.ts", ADMITS)), body).toEqual([]);
+      // The writer may do each, and nobody else.
       expect(planDocumentFindings(scratch(body, "services/plan-document-write.ts", ADMITS)), body).toEqual([]);
       expect(planDocumentFindings(scratch(body, "services/scratch.ts", ADMITS)), body).toHaveLength(1);
     }
@@ -70,12 +74,12 @@ describe("the writers of a plan document", () => {
       "return { ...plan, planFormat: storedPlanFormat(plan.planFormat) };", "const kept = eq(configurations.planFormat, 1);",
       "const n = sql`select count(*) from configurations where plan_format = 2`;",
       "const [stored] = await tx.select().from(planDocuments).leftJoin(planDocumentSaves, on);"]) {
-      expect(closedReleaseFindings(scratch(body)), body).toEqual([]);
+      expect(documentPlansMadeIn(scratch(body)), body).toEqual([]);
       expect(planDocumentFindings(scratch(body)), body).toEqual([]);
     }
   });
 
-  it("a migration that does each is found by both", () => {
+  it("a migration that does each is found, and what makes a plan is found by both", () => {
     for (const [sql, found] of [
       ['INSERT INTO "plan_documents" ("configuration_id") SELECT "id" FROM "configurations";', "insert plan_documents"],
       ['INSERT INTO public.plan_document_saves ("save_id") VALUES (gen_random_uuid());', "insert plan_document_saves"],
@@ -83,11 +87,11 @@ describe("the writers of a plan document", () => {
       ['ALTER TABLE "configurations" ALTER COLUMN "plan_format" SET DEFAULT 2;', "sets a plan's format"],
       ['INSERT INTO "configurations" ("id", "plan_format") VALUES (gen_random_uuid(), 1);', "sets a plan's format"],
     ] as const) {
-      expect(closedReleaseFindings(migrated(sql)), sql).toEqual([`0116_scratch ${found}`]);
+      expect(documentPlansMadeIn(migrated(sql)), sql).toEqual(found.includes("plan_document_saves") ? [] : [`0116_scratch ${found}`]);
       expect(planDocumentFindings(migrated(sql)), sql).toEqual([found.startsWith("sets") ? `0116_scratch ${found}` : `0116_scratch (${found}) is not on the list`]);
     }
     const reads = '-- UPDATE "configurations" SET "plan_format" = 2;\nCREATE INDEX "x" ON "configurations" ("plan_format");\nSELECT count(*) FROM "plan_documents";';
-    expect([...closedReleaseFindings(migrated(reads)), ...planDocumentFindings(migrated(reads))]).toEqual([]);
+    expect([...documentPlansMadeIn(migrated(reads)), ...planDocumentFindings(migrated(reads))]).toEqual([]);
   });
 
   it("an erasure rewords a stored document and its digest, or the document alone, and does nothing else to it", () => {

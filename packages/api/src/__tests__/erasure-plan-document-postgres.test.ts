@@ -176,10 +176,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
   const without = (text: string, name: string): string => text.replace(name, "Erased");
 
   /** A plan kept as one document, with one piece among its rows. Only inside
-   *  withDocumentPlans: elsewhere the database refuses the format. Its
-   *  document is JSON that is no document of this version, and names nobody
-   *  unless the case gives it; its rows are written as the document's writer
-   *  does. */
+   *  withDocumentPlans, which removes it. Its document is JSON that is no
+   *  document of this version, and names nobody unless the case gives it; its
+   *  rows are written as the document's writer does. */
   async function documentPlan(pieceMetadata: Record<string, unknown>, document?: Record<string, unknown>): Promise<{ id: string; pieceId: string }> {
     const id = randomUUID();
     const pieceId = randomUUID();
@@ -394,7 +393,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       });
       expect(await everyCopy(plan)).not.toContain("Storedplan");
       expect(await planRow(plan)).toEqual({ ...before.plan, removals: before.plan.removals + 1 });
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -415,7 +414,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(await everyCopy(plan)).not.toContain("Keptwords");
       // What the next save of this document would lay on the rows is what stands on them now.
       expect(await detailsOf(plan)).toEqual(Object.fromEntries(projectPlanDocument(stored).map((row) => [row.id, row.metadata])));
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -434,7 +433,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(StoredPlanDocumentV1Schema.parse((await storedRow(plan)).document)).toEqual(documentOf({ ...table, ...cut }));
       expect(await detailsOf(plan)).toEqual({ [table.id]: { displayLabel: cut.label, chairStyle: cut.chairStyle, centerpiece: cut.centerpiece,
         notes: without(filled(name, 500), name).slice(0, 500) } });
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -451,7 +450,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       const kept = { chairStyle: without(filled(name, 60), name), displayLabel: without(filled(name, 81), name) };
       expect(StoredPlanDocumentV1Schema.parse((await storedRow(plan)).document)).toEqual(documentOf({ ...table, carried: kept }));
       expect(await detailsOf(plan)).toEqual({ [table.id]: kept });
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -545,7 +544,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(erased.statusCode, erased.body).toBe(200);
       expect(await everyCopy(plan)).not.toContain("Onlystored");
       expect(await planRow(plan)).toEqual({ ...before, removals: before.removals + 1 });
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -584,7 +583,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(await value("SELECT payload AS value FROM configuration_layout_revisions WHERE configuration_id = $1", [plan]))
         .toEqual({ document: expected, objects: [{ id: table.id, metadata: { notes: "Erased sits by the door" } }] });
       expect(await planRow(plan)).toEqual({ ...before, removals: before.removals + 1 });
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -602,7 +601,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
         .toEqual({ plan: before.plan, document: before.document, writtenBy: before.writtenBy });
       expect(await writtenBy(named)).not.toBe(before.named);
       expect(await everyCopy(named)).not.toContain("Notnamed");
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 2, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 2, mismatched: 0, unread: 0 });
     });
   });
 
@@ -683,7 +682,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect(await savedLate(who, plan, copy)).toBe("WORDS_REMOVED");
       expect((await planRow(plan)).removals).toBe(copy.readAt + 1);
       expect(await everyCopy(plan)).not.toContain("Doclate");
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 
@@ -708,7 +707,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
       expect((await planRow(plan)).removals).toBe(copy.readAt + 1);
       expect(await everyCopy(plan)).not.toContain("Docfirst");
       expect(StoredPlanDocumentV1Schema.parse((await storedRow(plan)).document)).toEqual(documentOf({ ...table, label: "Table for Erased" }));
-      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0 });
+      expect(await verifyPlanProjections(f.db)).toEqual({ checked: 1, mismatched: 0, unread: 0 });
     });
   });
 });
