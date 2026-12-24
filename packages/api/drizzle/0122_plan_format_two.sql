@@ -17,6 +17,15 @@
 --                                check is replaced in place under its own
 --                                name, as 0115 did for the history's. Every
 --                                plan stays 1.
+--   plan_document_saves.stands_for
+--                                what was stored under a save's id: the id
+--                                that is worked out from the plan, the
+--                                version the save was made from, the document
+--                                received and the sections its sender was not
+--                                shown. An id that is sent again is answered
+--                                as saved only for that. Nullable and with no
+--                                default, so no row is written to add it; no
+--                                writer leaves it null.
 --   plan_save_switches           one row, and never a second: its key is a
 --                                boolean that is true.
 --     save_route                 whether a save of a plan document is taken.
@@ -35,13 +44,15 @@
 -- Safe for the version before it, which goes on serving for some minutes
 -- beside it: that version writes format 1 only, which the check still
 -- admits, refuses a plan of format 2 on every route that writes rows, and
--- never looks at the new table. While both switches are closed no plan of
--- format 2 can come to be either.
+-- never looks at the new table. It writes no record of a save, and its one
+-- statement on them deletes them by age. While both switches are closed no
+-- plan of format 2 can come to be either.
 --
 -- Locks. The deploy applies every pending migration in ONE transaction, so
 -- each lock is held until that whole batch commits: ACCESS EXCLUSIVE on
--- configurations, for as long as the new check reads the table once. Until
--- then no plan is read or saved. It waits at most five seconds for that lock
+-- configurations, for as long as the new check reads the table once, and on
+-- plan_document_saves, which is empty and only a deletion reaches. Until
+-- then no plan is read or saved. It waits at most five seconds for each lock
 -- and then fails the deploy, leaving the database as it was, rather than
 -- queue every plan behind a long transaction. The limit is reset at the
 -- file's end, and each later migration sets its own.
@@ -54,6 +65,9 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE "configurations"
   DROP CONSTRAINT "configurations_plan_format_check",
   ADD CONSTRAINT "configurations_plan_format_check" CHECK ("plan_format" IN (1, 2));
+--> statement-breakpoint
+ALTER TABLE "plan_document_saves"
+  ADD COLUMN "stands_for" uuid;
 --> statement-breakpoint
 CREATE TABLE "plan_save_switches" (
   "id" boolean PRIMARY KEY DEFAULT true,
