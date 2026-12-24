@@ -1,0 +1,1 @@
+The repository's own journeys against its real API and a throwaway database, for T-1031: once on the day it is run, and the two that read the present week once more with the stack's clock one to six days on, so that every day of the week is tried.

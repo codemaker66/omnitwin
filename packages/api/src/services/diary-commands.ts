@@ -1,7 +1,10 @@
 import { eq } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
 import type { Booking, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { bookings, diaryCommands } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { canManageVenue } from "../utils/query.js";
 import {
   createBookingCore,
@@ -11,6 +14,7 @@ import {
   transitionBookingCore,
   updateBookingCore,
   type BookingDbConn,
+  type BookingMutationOk,
   type BookingMutationResult,
   DIARY_WRITE_ROLES,
   type BookingRow,
@@ -49,11 +53,15 @@ export interface RecordedCommand {
   readonly bookingId: string | null;
 }
 
+/** What a recorded write was: a live-channel command, or a hold made from an
+ *  enquiry, which goes by request only and is recorded the same way. */
+export type RecordedKind = DiaryCommand["kind"] | "enquiry.convert";
+
 export interface CommandRecord {
   readonly commandId: string;
   readonly venueId: string;
   readonly userId: string;
-  readonly kind: DiaryCommand["kind"];
+  readonly kind: RecordedKind;
   readonly bookingId: string | null;
   readonly outcome: "applied" | "rejected";
   readonly statusCode: number;
@@ -61,7 +69,7 @@ export interface CommandRecord {
 }
 
 export interface DiaryChangedDescriptor {
-  readonly kind: "booking.created" | "booking.updated" | "booking.transitioned";
+  readonly kind: BookingMutationOk["changeKind"];
   readonly bookingId: string;
   /** The booking's venue, whose boards hear of the change: a connection is its
    *  user's own venue's, and a platform admin may change another venue's. */
@@ -88,7 +96,21 @@ export interface DiaryCommandDeps {
   transitionBooking: typeof transitionBookingCore;
   serialize: (row: BookingRow) => Booking;
   loadBookingById: (db: Database, bookingId: string) => Promise<BookingRow | null>;
+  /** Told of a command that broke on the server. Its answer is calm, so the
+   *  error handler never sees it. Must not throw. */
+  reportFailure: (error: unknown, command: FailedCommand) => void;
 }
+
+/** The command that broke, by its ids: never a name, a title or a note. */
+export interface FailedCommand {
+  readonly commandId: string;
+  readonly kind: RecordedKind;
+  readonly venueId: string;
+}
+
+/** A refusal asked about again: why it was refused was said the first time,
+ *  and what stands on the board may have moved on since. */
+const REFUSED_BEFORE = "This was refused when it was first sent, and nothing was saved.";
 
 /** Thrown inside the command transaction to abort a duplicate's fresh
  *  attempt — the rollback un-does any re-executed mutation. */
@@ -116,7 +138,7 @@ class CoreDenySignal extends Error {
 export const DIARY_COMMAND_WRITE_ROLES: ReadonlySet<string> = DIARY_WRITE_ROLES;
 
 function rejectedAck(
-  command: DiaryCommand,
+  command: { readonly commandId: string },
   status: number,
   code: string,
   error: string,
@@ -163,6 +185,27 @@ export async function executeDiaryCommand(
     };
   }
 
+  return executeRecorded(db, actor, connectionVenueId, command, (inner) =>
+    command.kind === "booking.create"
+      ? deps.createBooking(inner, actor, command.payload)
+      : command.kind === "booking.update"
+        ? deps.updateBooking(inner, actor, command.bookingId, command.payload)
+        : deps.transitionBooking(inner, actor, command.bookingId, command.payload), deps);
+}
+
+/**
+ * Runs one booking write together with its record: both commit or neither
+ * does, and a write whose id is already recorded is answered with what the
+ * first one did, never done again. The caller has checked who may ask.
+ */
+export async function executeRecorded(
+  db: Database,
+  actor: MutationActor,
+  venueId: string,
+  command: { readonly commandId: string; readonly kind: RecordedKind },
+  write: (conn: BookingDbConn) => Promise<BookingMutationResult>,
+  deps: DiaryCommandDeps,
+): Promise<DiaryCommandExecution> {
   try {
     const fresh = await deps.runInTransaction(async (tx) => {
       // The core runs in a SAVEPOINT: when the exclusion constraint fires
@@ -174,12 +217,7 @@ export async function executeDiaryCommand(
       let result: BookingMutationResult;
       try {
         result = await tx.transaction(async (inner) => {
-          const coreResult: BookingMutationResult =
-            command.kind === "booking.create"
-              ? await deps.createBooking(inner, actor, command.payload)
-              : command.kind === "booking.update"
-                ? await deps.updateBooking(inner, actor, command.bookingId, command.payload)
-                : await deps.transitionBooking(inner, actor, command.bookingId, command.payload);
+          const coreResult = await write(inner);
           if (!coreResult.ok) throw new CoreDenySignal(coreResult);
           return coreResult;
         });
@@ -190,7 +228,7 @@ export async function executeDiaryCommand(
 
       const recorded = await deps.recordCommand(tx, {
         commandId: command.commandId,
-        venueId: connectionVenueId,
+        venueId,
         userId: actor.id,
         kind: command.kind,
         bookingId: result.ok ? result.booking.id : null,
@@ -275,11 +313,14 @@ export async function executeDiaryCommand(
             status: recorded.statusCode,
             ...(row === null ? {} : { booking: deps.serialize(row) }),
             ...(recorded.errorCode === null ? {} : { code: recorded.errorCode }),
+            // The record keeps a refusal's code, not its sentence.
+            ...(recorded.outcome === "applied" ? {} : { error: REFUSED_BEFORE }),
           },
           changed: null,
         };
       }
     }
+    deps.reportFailure(error, { commandId: command.commandId, kind: command.kind, venueId });
     return {
       ack: rejectedAck(
         command,
@@ -308,7 +349,7 @@ export interface DiaryCommandHttpReply {
  * wire-identical to a keyless one for the same outcome.
  */
 export function ackToHttpReply(
-  kind: DiaryCommand["kind"],
+  kind: RecordedKind,
   ack: DiaryCommandAck,
 ): DiaryCommandHttpReply {
   if (ack.outcome === "applied") {
@@ -345,7 +386,7 @@ export function ackToHttpReply(
 
 // --- the real (non-test) dependency wiring --------------------------------
 
-export function realDiaryCommandDeps(db: Database): DiaryCommandDeps {
+export function realDiaryCommandDeps(db: Database, logger?: FastifyBaseLogger): DiaryCommandDeps {
   return {
     runInTransaction: (work) => db.transaction((tx) => work(tx)),
     recordCommand: async (tx, record) => {
@@ -398,6 +439,17 @@ export function realDiaryCommandDeps(db: Database): DiaryCommandDeps {
         .where(eq(bookings.id, bookingId))
         .limit(1);
       return row ?? null;
+    },
+    reportFailure: (error, command) => {
+      // A connection the pool refused has its own line, one for each stretch.
+      if (connectionWaitRefusalIn(error) !== null) return;
+      captureBackgroundError(error, { "diary.event": "diary.command_failed", "diary.command": command.kind });
+      try {
+        logger?.error({ event: "diary.command_failed", ...command, err: error }, "a Diary command broke and was answered as failed");
+      } catch {
+        // The line cannot be written; the report above has it. The answer
+        // to the person waiting still goes.
+      }
     },
   };
 }

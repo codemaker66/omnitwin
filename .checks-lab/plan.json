@@ -1,0 +1,120 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "the-seeds-cases",
+     "tests": "seed.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node node_modules/eslint/bin/eslint.js src/scripts/journeys-seed.ts src/__tests__/journeys-seed.test.ts"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node node_modules/eslint/bin/eslint.js e2e/journeys"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-instruments-own-checks",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web exec playwright test -c playwright.journeys-instrument.config.ts"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "jobs-5-and-16-with-the-stack-1-days-on",
+     "dir": ".",
+     "run": "DAYS_ON=1 NAME=1-days-on ONLY=\"job-05 job-16\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "jobs-5-and-16-with-the-stack-2-days-on",
+     "dir": ".",
+     "run": "DAYS_ON=2 NAME=2-days-on ONLY=\"job-05 job-16\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "jobs-5-and-16-with-the-stack-3-days-on",
+     "dir": ".",
+     "run": "DAYS_ON=3 NAME=3-days-on ONLY=\"job-05 job-16\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "jobs-5-and-16-with-the-stack-4-days-on",
+     "dir": ".",
+     "run": "DAYS_ON=4 NAME=4-days-on ONLY=\"job-05 job-16\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "jobs-5-and-16-with-the-stack-5-days-on",
+     "dir": ".",
+     "run": "DAYS_ON=5 NAME=5-days-on ONLY=\"job-05 job-16\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "jobs-5-and-16-with-the-stack-6-days-on",
+     "dir": ".",
+     "run": "DAYS_ON=6 NAME=6-days-on ONLY=\"job-05 job-16\" bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  }
+ }
+}

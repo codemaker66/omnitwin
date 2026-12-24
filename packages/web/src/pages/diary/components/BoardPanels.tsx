@@ -12,6 +12,7 @@ import type {
 } from "@omnitwin/types";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
+import { correctedNowMs } from "../../../lib/clock-offset.js";
 import { eventDateLong, eventDateParts, eventLead, venueYear } from "../../../components/dashboard/enquiries/enquiry-desk-format.js";
 import type { NeedsActionItem } from "../lib/board-layout.js";
 import { bookingTimeLabel } from "../lib/board-overview.js";
@@ -169,10 +170,11 @@ const SEVERITY_ORDER: readonly ConflictSeverity[] = ["blocking", "warning", "inf
 
 export interface ConflictRailProps {
   readonly report: ConflictReport;
-  readonly onFocusEntry: (entryId: string) => void;
+  /** Brings what is in conflict into view. */
+  readonly onShow: (conflict: CalendarConflict) => void;
 }
 
-export function ConflictRail({ report, onFocusEntry }: ConflictRailProps): ReactElement {
+export function ConflictRail({ report, onShow }: ConflictRailProps): ReactElement {
   const grouped = new Map<ConflictSeverity, CalendarConflict[]>();
   for (const conflict of report.conflicts) {
     const bucket = grouped.get(conflict.severity) ?? [];
@@ -203,7 +205,7 @@ export function ConflictRail({ report, onFocusEntry }: ConflictRailProps): React
                       type="button"
                       className="diary-conflict-item"
                       onClick={() => {
-                        onFocusEntry(conflict.entryIds[0]);
+                        onShow(conflict);
                       }}
                     >
                       {conflict.explanation}
@@ -285,7 +287,7 @@ export function HoldingTray({
   onFocusEntry,
   nextActions,
   rooms = [],
-  nowMs = Date.now(),
+  nowMs = correctedNowMs(),
   onOpenBooking,
   enquiries,
   enquiriesLoading = false,
@@ -554,11 +556,15 @@ export function UndoToast({ message, showUndo, onUndo }: UndoToastProps): ReactE
 }
 
 export interface InkConfirmProps {
+  readonly title: string;
+  /** Where it stands and where it goes: the room, the day and the hours. */
+  readonly from: string;
+  readonly to: string;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
 
-export function InkConfirm({ onConfirm, onCancel }: InkConfirmProps): ReactElement {
+export function InkConfirm({ title, from, to, onConfirm, onCancel }: InkConfirmProps): ReactElement {
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
@@ -587,14 +593,18 @@ export function InkConfirm({ onConfirm, onCancel }: InkConfirmProps): ReactEleme
     <div
       className="diary-ink-confirm"
       role="alertdialog"
-      aria-label={BOARD_COPY.confirmInk.title}
+      aria-label={BOARD_COPY.confirmInk.title(title)}
       aria-describedby="diary-ink-confirm-body"
       onKeyDown={onKeyDown}
     >
-      <h2 className="diary-ink-confirm-title">{BOARD_COPY.confirmInk.title}</h2>
-      <p id="diary-ink-confirm-body" className="diary-ink-confirm-body">
-        {BOARD_COPY.confirmInk.body}
-      </p>
+      <h2 className="diary-ink-confirm-title">{BOARD_COPY.confirmInk.title(title)}</h2>
+      <div id="diary-ink-confirm-body" className="diary-ink-confirm-body">
+        <dl className="diary-ink-confirm-places">
+          <div><dt>{BOARD_COPY.confirmInk.from}</dt><dd>{from}</dd></div>
+          <div><dt>{BOARD_COPY.confirmInk.to}</dt><dd>{to}</dd></div>
+        </dl>
+        <p>{BOARD_COPY.confirmInk.body}</p>
+      </div>
       <div className="diary-ink-confirm-actions">
         <button
           type="button"
