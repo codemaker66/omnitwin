@@ -408,6 +408,15 @@ function toggleCheck(prev: CheckMap, rowKey: string, next: boolean): CheckMap {
   return out;
 }
 
+/** The name a downloaded sheet is saved under: the layout's, written as the
+ *  server writes it in its own Content-Disposition (routes/hallkeeper-sheet.ts),
+ *  which the API does not let the page read. A name with nothing to write (in
+ *  another script, or punctuation only), or no sheet, leaves the plain one. */
+function sheetFileName(layoutName: string | undefined): string {
+  const written = (layoutName ?? "").replace(/[^a-zA-Z0-9\-_ ]/gu, "").replace(/ +/gu, "-").replace(/-+$/u, "");
+  return written === "" ? "hallkeeper-sheet.pdf" : `hallkeeper-sheet-${written}.pdf`;
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -1405,7 +1414,7 @@ export function HallkeeperPage(): React.ReactElement {
           const a = document.createElement("a");
           a.href = url;
           // Never the layout's id: a visitor's plan opens to whoever holds it, and files are forwarded.
-          a.download = "hallkeeper-sheet.pdf";
+          a.download = sheetFileName(sheetRef.current?.config.name);
           a.click();
         } finally {
           URL.revokeObjectURL(url);
