@@ -12,7 +12,8 @@ import { editableAtWrite, lockHolds, requireEditableConfig } from "../../middlew
 // ---------------------------------------------------------------------------
 // The lock on a layout that waits for the venue's decision, asked in front of
 // a route (requireEditableConfig) and by the write itself (lockHolds,
-// editableAtWrite): who it holds back, and in which state.
+// editableAtWrite): who it holds back, in which state, and what it leaves to
+// the route to answer.
 //
 // The database is a stand-in that gives the row a case has set, so this proves
 // nothing about a review begun during a write: placed-object-batch-postgres
@@ -81,12 +82,16 @@ function layout(reviewStatus: string) {
 }
 
 let rows: ReturnType<typeof layout>[] = [];
+let outage: Error | null = null;
+let timesAsked = 0;
+let condition: SQL | undefined;
 
 function select() {
+  timesAsked += 1;
   const query = {
     from() { return query; },
-    where() { return query; },
-    limit() { return Promise.resolve(rows); },
+    where(value: SQL | undefined) { condition = value; return query; },
+    limit() { return outage === null ? Promise.resolve(rows) : Promise.reject(outage); },
   };
   return query;
 }
@@ -94,10 +99,13 @@ function select() {
 let server: FastifyInstance;
 let signedIn: JwtUser = OWNING_CLIENT;
 let handlerRuns = 0;
+const lines: string[] = [];
 
 beforeAll(async () => {
   const db: Database = Object.assign(drizzle.mock({ schema }), { select });
-  server = Fastify();
+  server = Fastify({
+    logger: { level: "error", stream: { write: (line: string) => { lines.push(line); } } },
+  });
   server.addHook("onRequest", (request, _reply, done) => {
     Reflect.set(request, "user", signedIn);
     done();
@@ -112,7 +120,13 @@ beforeAll(async () => {
   await server.ready();
 });
 afterAll(async () => { await server.close(); });
-beforeEach(() => { rows = []; });
+beforeEach(() => {
+  rows = [];
+  outage = null;
+  timesAsked = 0;
+  condition = undefined;
+  lines.length = 0;
+});
 
 interface Answer {
   readonly status: number;
@@ -120,11 +134,15 @@ interface Answer {
   readonly handlerRuns: number;
 }
 
-async function post(user: JwtUser): Promise<Answer> {
+async function ask(method: "GET" | "HEAD" | "POST", user: JwtUser, configId: string): Promise<Answer> {
   signedIn = user;
   handlerRuns = 0;
-  const response = await server.inject({ method: "POST", url: `/configurations/${LAYOUT}/objects` });
-  return { status: response.statusCode, body: response.json<unknown>(), handlerRuns };
+  const response = await server.inject({ method, url: `/configurations/${configId}/objects` });
+  return { status: response.statusCode, body: response.body === "" ? null : response.json<unknown>(), handlerRuns };
+}
+
+function post(user: JwtUser, configId = LAYOUT): Promise<Answer> {
+  return ask("POST", user, configId);
 }
 
 const LET_THROUGH: Answer = { status: 200, body: { ran: true }, handlerRuns: 1 };
@@ -192,5 +210,63 @@ describe("a layout in review, in every state and for everybody", () => {
 
     expect(await post(VENUE_ADMINISTRATOR)).toEqual(LET_THROUGH);
     expect(lockHolds(VENUE_ADMINISTRATOR, VENUE, UNKNOWN_STATE)).toBe(false);
+  });
+});
+
+describe("what the lock leaves to the route", () => {
+  // Deliberate: every route behind this check names the lock again in its own
+  // write. What must not happen is that the check fails and nobody can see it.
+  it("lets the route answer when the lock cannot be read, and leaves one line in the log", async () => {
+    outage = new Error("simulated outage");
+
+    expect(await post(OWNING_CLIENT)).toEqual(LET_THROUGH);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+      expect.objectContaining({
+        configId: LAYOUT,
+        userId: OWNER,
+        err: expect.objectContaining({ message: "simulated outage" }) as unknown,
+        msg: expect.stringContaining("failing open") as unknown,
+      }),
+    ]);
+  });
+
+  it.each([
+    ["abc", "abc"],
+    ["an id with a letter before it", `a${LAYOUT}`],
+    ["an id with a letter after it", `${LAYOUT}a`],
+    ["an id without its last letter", LAYOUT.slice(0, -1)],
+  ])("asks the database nothing about an address that is no layout's id: %s", async (_what, configId) => {
+    // A layout that would be held, were it looked for.
+    rows = [layout("approved")];
+
+    const answer = await post(OWNING_CLIENT, configId);
+    expect({ ...answer, timesAsked, lines }).toEqual({ ...LET_THROUGH, timesAsked: 0, lines: [] });
+  });
+
+  it("holds a layout asked for in capital letters", async () => {
+    rows = [layout("approved")];
+
+    const answer = await post(OWNING_CLIENT, LAYOUT.toUpperCase());
+    expect({ ...answer, timesAsked }).toEqual({ ...heldBack("approved"), timesAsked: 1 });
+  });
+
+  it("looks only for a layout that has not been deleted, and leaves one it cannot find to the route", async () => {
+    rows = [];
+
+    expect(await post(OWNING_CLIENT)).toEqual(LET_THROUGH);
+    expect(lines).toEqual([]);
+    expect(rendered(condition)).toEqual({
+      sql: '("configurations"."id" = $1 and "configurations"."deleted_at" is null)',
+      params: [LAYOUT],
+    });
+  });
+
+  it("shows a locked plan kept as one document as locked to a read, and leaves its write to the route", async () => {
+    rows = [{ ...layout("submitted"), planFormat: 2 }];
+
+    expect(await ask("GET", OWNING_CLIENT, LAYOUT)).toEqual(heldBack("submitted"));
+    // The answer to a HEAD carries no body.
+    expect(await ask("HEAD", OWNING_CLIENT, LAYOUT)).toEqual({ ...heldBack("submitted"), body: null });
+    expect(await post(OWNING_CLIENT)).toEqual(LET_THROUGH);
   });
 });
