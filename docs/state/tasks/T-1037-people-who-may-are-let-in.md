@@ -46,7 +46,12 @@
 - `client-search-postgres.test.ts`: what the search says of four kinds of layout, for sales and for the floor, is compared
   with what the planner's two reads then answer.
 - `find-anything.spec.ts`, the phone case: at 390 and 320 pixels the line that says who can open a layout stands whole.
-- `LeavingTheDevice.test.tsx`: a refused and a silent sign-out from each way out, and a second press that works.
+- `LeavingTheDevice.test.tsx`, on the page with its own check of who is signed in and a stand-in that behaves as the
+  provider's script does: a refused sign-out from the staff header, from a refusal and from a client's home, and one without
+  a connection from a client's home, each with a second press that works. On the step that all four ways out share, by itself:
+  a provider that never answers, an answer that comes too late, a script that has not loaded, the word to the other tabs, and
+  another person signed in meanwhile.
+- `WorkspaceAccess.test.tsx`: a refused sign-out from the access card, which stays and offers its way out again.
 
 ## Open
 
