@@ -6,6 +6,7 @@ import {
   inRowOrder,
   isReplayStatusTerminal,
   isSameQueuedTick,
+  isStillQueued,
   listPendingProgress,
   partitionReplay,
   progressQueueKey,
@@ -143,12 +144,6 @@ function onSheet(op: QueuedProgressOp, configId: string, sheetEventId: string | 
  *  sheet and event. */
 function sameQueueRow(a: QueuedProgressOp, b: QueuedProgressOp): boolean {
   return progressQueueKey(a.configId, a.rowKey, a.eventId) === progressQueueKey(b.configId, b.rowKey, b.eventId);
-}
-
-/** Is this queued tick still the one waiting for its row? Not once a newer
- *  tap on the row has replaced it in the queue or retired it. */
-async function stillQueued(op: QueuedProgressOp): Promise<boolean> {
-  return (await listPendingProgress()).some((now) => isSameQueuedTick(now, op));
 }
 
 /** Where the sheet sets aside ticks the server refused for good. */
@@ -1190,7 +1185,7 @@ export function HallkeeperPage(): React.ReactElement {
             // waiting unseen for a read that will never come.
             for (const op of ops) {
               await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
-                if (!(await stillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
+                if (!(await isStillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
                 if (await setAsideThenClear(op, 404)) replays.answered = true;
               }));
             }
@@ -1222,7 +1217,7 @@ export function HallkeeperPage(): React.ReactElement {
           if (personRefused()) break;
           await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             // Gone since the queue was listed: the sheet may still show it.
-            if (!(await stillQueued(op))) { replays.answered = true; return; }
+            if (!(await isStillQueued(op))) { replays.answered = true; return; }
             const sentAs = useAuthStore.getState().user?.id ?? null;
             let result: ReplayResult;
             try {

@@ -22,10 +22,14 @@ vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/progress-sync-queue.js")>();
   const ackProgress = vi.fn<(configId: string, rowKey: string, eventId: string | null) => Promise<void>>().mockResolvedValue(undefined);
+  const listPendingProgress = vi.fn<() => Promise<readonly QueuedProgressOp[]>>().mockResolvedValue([]);
   return {
-    ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
-    listPendingProgress: vi.fn().mockResolvedValue([]),
+    ...actual,
+    listPendingProgress,
+    // Whether a tick still waits is answered from the same queue of each case's own.
+    isStillQueued: async (op: QueuedProgressOp) => (await listPendingProgress()).some((now) => actual.isSameQueuedTick(now, op)),
     ackProgress,
     // The sheet clears a tick only while its row still holds it. These cases
     // keep their own queue, by key, so here a tick is cleared by its key.

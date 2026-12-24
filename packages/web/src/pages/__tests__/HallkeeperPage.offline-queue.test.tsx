@@ -4,7 +4,8 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
-import { emptyDeviceStores } from "../../test/device-store.js";
+import type { CacheHandle } from "../../lib/idb-cache.js";
+import { deviceStoreRows, emptyDeviceStores } from "../../test/device-store.js";
 import {
   ackProgress,
   enqueueProgress,
@@ -25,8 +26,25 @@ import {
 // and what the server holds at the end.
 // ---------------------------------------------------------------------------
 
-vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
-  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
+/** How many times the page has read its whole waiting list. */
+const waitingList = vi.hoisted(() => ({ reads: 0 }));
+
+vi.mock("../../lib/idb-cache.js", async (importOriginal) => {
+  const device = (await import("../../test/device-store.js")).withDeviceStores(await importOriginal());
+  return {
+    ...device,
+    openCache: <T,>(opts: { readonly dbName: string; readonly storeName: string }): CacheHandle<T> => {
+      const handle = device.openCache<T>(opts);
+      if (opts.dbName !== "omnitwin-hallkeeper") return handle;
+      return {
+        ...handle,
+        list: () => { waitingList.reads += 1; return handle.list(); },
+        // Asked each time, as the stand-in device's own is: a spread would freeze it.
+        get durable() { return handle.durable; },
+      };
+    },
+  };
+});
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => null }));
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
@@ -392,6 +410,35 @@ describe("ticks that are waiting get sent", () => {
     await queueIsEmpty();
     expect(server.ticked(CONFIG_A)).toBe(true);
     expect(server.ticked(CONFIG_B)).toBe(false);
+  });
+
+  // A tablet back online with a long checklist waiting used to read the whole
+  // list again before each check it sent. Each is looked up by its own key now.
+  it("reads the waiting list no more often for twelve checks than for one", async () => {
+    const server = serve();
+    /** Opens the first sheet with these rows of the second waiting: how often the page then read its whole list. */
+    const readsToSend = async (rowKeys: readonly string[]): Promise<number> => {
+      for (const rowKey of rowKeys) await enqueueProgress(CONFIG_B, rowKey, true, null);
+      waitingList.reads = 0;
+      mount();
+      await row(false);
+      // Asked of the device itself: listPendingProgress would count here too.
+      await waitFor(async () => { expect(await deviceStoreRows("omnitwin-hallkeeper/progress-queue")).toEqual([]); });
+      await waitFor(() => { expect(screen.queryByText("Syncing saved checks…")).toBeNull(); });
+      await settle();
+      const { reads } = waitingList;
+      cleanup();
+      return reads;
+    };
+    const twelve = Array.from({ length: 12 }, (_, n) => `furniture|Balcony|Chair|${String(n)}`);
+
+    const forOne = await readsToSend([ROW_KEY]);
+    const forTwelve = await readsToSend(twelve);
+
+    expect(forOne).toBeGreaterThan(0);
+    expect(forTwelve - forOne).toBeLessThanOrEqual(1);
+    expect(server.writes.map((write) => write.rowKey)).toEqual([ROW_KEY, ...twelve]);
+    expect(server.writes.every((write) => write.configId === CONFIG_B && write.checked)).toBe(true);
   });
 });
 
