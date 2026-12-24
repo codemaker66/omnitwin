@@ -317,25 +317,38 @@ export function attestationVerifier(
   };
 }
 
+/**
+ * Runs the worker over the values, a few at a time, with the results in the
+ * order of the values. After a failure no further value is taken, and the first
+ * failure is thrown once everything under way has finished.
+ */
 export async function mapWithConcurrency<T, R>(
   values: readonly T[],
   concurrency: number,
   worker: (value: T) => Promise<R>,
 ): Promise<readonly R[]> {
   const results: R[] = new Array<R>(values.length);
+  // In the order they happened.
+  const failures: unknown[] = [];
   let cursor = 0;
   const run = async (): Promise<void> => {
-    while (cursor < values.length) {
+    while (failures.length === 0 && cursor < values.length) {
       const index = cursor;
       cursor += 1;
       const value = values[index];
-      if (value !== undefined) results[index] = await worker(value);
+      if (value === undefined) continue;
+      try {
+        results[index] = await worker(value);
+      } catch (error: unknown) {
+        failures.push(error);
+      }
     }
   };
   await Promise.all(Array.from(
     { length: Math.min(concurrency, values.length) },
     () => run(),
   ));
+  if (failures.length > 0) throw failures[0];
   return results;
 }
 

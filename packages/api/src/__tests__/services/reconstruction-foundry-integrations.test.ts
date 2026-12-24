@@ -24,6 +24,7 @@ import {
 } from "../../services/reconstruction-foundry.js";
 import {
   attestationVerifier,
+  mapWithConcurrency,
   trustedKeys,
 } from "../../services/reconstruction-foundry-integrations.js";
 
@@ -322,5 +323,68 @@ describe("checking a stored signature again", () => {
       expect(told, cause.message).toBeInstanceOf(ReconstructionFoundryProviderError);
       expect(told).toHaveProperty("cause", cause);
     }
+  });
+});
+
+/** Work under way that finishes, or fails, when the test says so. */
+function heldWork() {
+  let finish!: (result: string) => void;
+  let fail!: (error: Error) => void;
+  const done = new Promise<string>((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  });
+  return { done, finish, fail };
+}
+
+/** Lets everything that can go on without the held work go on. */
+function everythingElseHasRun(): Promise<void> {
+  return new Promise((resolve) => { setImmediate(resolve); });
+}
+
+describe("copying the files of a release a few at a time", () => {
+  it("starts no further file after one has failed, and answers when the others are done", async () => {
+    const values = Array.from({ length: 12 }, (_, index) => index);
+    const held = new Map(values.slice(1, 6).map((value) => [value, heldWork()]));
+    const firstFailure = new Error("The first file failed to copy");
+    const taken: number[] = [];
+    let settled = false;
+    const outcome = mapWithConcurrency(values, 6, (value) => {
+      taken.push(value);
+      if (value === 0) return Promise.reject(firstFailure);
+      return held.get(value)?.done ?? Promise.resolve("copied");
+    }).then(
+      () => { throw new Error("The copy was expected to fail"); },
+      (error: unknown) => error,
+    ).finally(() => { settled = true; });
+
+    await everythingElseHasRun();
+    expect.soft(settled, "answered before the copies under way were done").toBe(false);
+
+    held.get(1)?.finish("copied");
+    held.get(2)?.fail(new Error("Another file failed to copy, later"));
+    held.get(3)?.finish("copied");
+    held.get(4)?.finish("copied");
+    await everythingElseHasRun();
+    expect.soft(settled, "answered with one copy still under way").toBe(false);
+
+    held.get(5)?.finish("copied");
+    expect.soft(await outcome).toBe(firstFailure);
+    await everythingElseHasRun();
+    expect.soft(taken).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("keeps the results in order when none fails", async () => {
+    const values = [0, 1, 2, 3, 4, 5];
+    const held = values.map(() => heldWork());
+    const finished: number[] = [];
+    const results = mapWithConcurrency(values, 6, async (value) => {
+      const result = await held[value]?.done;
+      finished.push(value);
+      return result;
+    });
+    for (const value of [...values].reverse()) held[value]?.finish(`file ${String(value)}`);
+    await expect(results).resolves.toEqual(["file 0", "file 1", "file 2", "file 3", "file 4", "file 5"]);
+    expect(finished).toEqual([5, 4, 3, 2, 1, 0]);
   });
 });
