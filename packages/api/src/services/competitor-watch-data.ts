@@ -682,7 +682,6 @@ export async function recordLoss(tx: Transaction, input: {
   readonly statusHistoryId: string;
   readonly lostTo: OpportunityLostTo;
   readonly actorId: string;
-  readonly currency: string;
 }): Promise<void> {
   await tx.insert(competitorLosses).values({
     venueId: input.venueId,
@@ -692,7 +691,8 @@ export async function recordLoss(tx: Transaction, input: {
     otherName: input.lostTo.otherName,
     clientFigureMinor: input.lostTo.clientFigureMinor,
     clientFigureBasis: input.lostTo.clientFigureBasis,
-    currency: /^[A-Z]{3}$/u.test(input.currency) ? input.currency : "GBP",
+    // The figure is asked for in pounds, whatever the deal itself is kept in.
+    currency: "GBP",
     recordedBy: input.actorId,
   });
 }

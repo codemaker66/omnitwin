@@ -1349,6 +1349,7 @@ export {
   OpportunitySeenFieldSchema,
   OpportunitySeenSchema,
   OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OPPORTUNITY_ID_TAKEN,
   OpportunityChangedSinceSeenSchema,
   opportunityFieldsChangedSinceSeen,
   CreateActivitySchema,
@@ -2743,6 +2744,8 @@ export * from "./people.js";
 // The Pricing desk (17 Oct 2026): who sets a price, which rate stands on a
 // date beside a rate for particular dates, and the suggestions' contract.
 export * from "./pricing-desk.js";
+// Whole pennies out of a price times a percentage, one way everywhere.
+export * from "./whole-minor.js";
 // Fix-first item 11 (16 Oct 2026 brief): a visitor's plan seen through a
 // view-only link (migration configuration_view_tokens).
 export * from "./plan-view.js";

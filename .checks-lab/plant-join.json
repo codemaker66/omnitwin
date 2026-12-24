@@ -1,0 +1,36 @@
+[
+ {
+  "name": "a list asked for before a sign-out is taken",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "      countsFromRef.current = sequenceRef.current + 1;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "the line stops under the staff header",
+  "file": "packages/web/src/pages/hallkeeper/day-board.css",
+  "old": "  .dayboard-rail-item,\n  .dayboard-rail-title,\n  .dayboard-slab { scroll-margin-top: 190px; }\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "xvfb-run",
+   "--auto-servernum",
+   "pnpm",
+   "exec",
+   "playwright",
+   "test",
+   "e2e/day-board.spec.ts",
+   "--grep",
+   "down a phone",
+   "--reporter=list",
+   "--retries=0"
+  ]
+ }
+]

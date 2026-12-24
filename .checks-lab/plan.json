@@ -1,0 +1,116 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-line-on-a-phone-three-times",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board.spec.ts --grep \"down a phone\" --repeat-each=3 --workers=1 --reporter=list --retries=0"
+    },
+    {
+     "name": "where-the-line-stops",
+     "dir": ".",
+     "run": "cp .checks-lab/zz-line.spec.ts packages/web/e2e/zz-line.spec.ts; bad=0; for n in 0 1; do (cd packages/web && LOOK_OUT=\"$LAB_OUT\" NO_MARGIN=$n xvfb-run --auto-servernum pnpm exec playwright test e2e/zz-line.spec.ts --grep \"probe of the line\" --workers=1 --reporter=list --retries=0); [ $n = 0 ] && bad=$?; done; rm -f packages/web/e2e/zz-line.spec.ts; exit $bad"
+    },
+    {
+     "name": "captures-still-loading",
+     "dir": ".",
+     "run": "cp .checks-lab/look-desks.spec.ts packages/web/e2e/look-desks.spec.ts; pnpm --filter @omnitwin/types build > /dev/null; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-desks.spec.ts --grep \"captures-loading\" --reporter=list --retries=0); c=$?; cp -r packages/web/test-results \"$LAB_OUT/results-after\" 2>/dev/null; rm -f packages/web/e2e/look-desks.spec.ts; exit $c"
+    },
+    {
+     "name": "mistakes-planted-again",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-join.json"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "database-gate-1-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 1/2"
+    },
+    {
+     "name": "database-gate-2-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 2/2"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "integration-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_integration_test\" && VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm --filter @omnitwin/api test:integration-db"
+    },
+    {
+     "name": "earlier-mistakes-planted",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-first.json"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/day-board.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/RoomCapturesPage.test.tsx src/components/dashboard/NotificationCenter.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/enquiry-standing.ts src/components/dashboard/inventory/InventoryReservationReview.tsx src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pipeline/pipeline-desk-format.ts src/components/dashboard/pricing/PricingPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/KeepInView.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/hallkeeper/sheet-facts.ts src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/FileUploader.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/lib/role-capabilities.ts src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/RoomCapturesPage.tsx src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/lib/use-opened-place.ts src/router.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/asset-room-status-builder.test.ts src/__tests__/assets.test.ts src/__tests__/crm-postgres.test.ts src/__tests__/deal-next-action.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/enquiries.test.ts src/__tests__/env-reads.test.ts src/__tests__/env.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/foundry-product-lock-postgres.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/hallkeeper-progress-postgres.test.ts src/__tests__/invitation-auth.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/people-erasure-given-on-postgres.test.ts src/__tests__/platform-admin-bootstrap.test.ts src/__tests__/requests-reach-postgres.test.ts src/__tests__/seed-canonical-assets-postgres.test.ts src/__tests__/seed-week.test.ts src/__tests__/services/foundry-postgres-provider-command-store.test.ts src/__tests__/support/foundry-provider-command.ts src/db/seed-canonical-assets.ts src/db/seed-week.ts src/db/seed.ts src/env.ts src/index.ts src/routes/crm.ts src/routes/enquiries.ts src/routes/hallkeeper-sheet.ts src/services/deal-next-action.ts src/services/foundry-postgres-provider-command-store.ts src/services/hallkeeper-pdf-v2.ts src/services/requests.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/style.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/asset-version.test.ts src/__tests__/event-day-ops.test.ts src/__tests__/url-identifiers.test.ts src/sheet-brief.ts"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs && node --test .github/gpu/*.test.mjs"
+    },
+    {
+     "name": "changed-web-tests-three-at-once",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do pnpm exec vitest run src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/RoomCapturesPage.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/__tests__/ActivityFlows.test.tsx src/lib/__tests__/role-capabilities.test.ts src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx > /tmp/load-$n.txt 2>&1 & pids=\"$pids $!\"; done; bad=0; for one in $pids; do wait $one || bad=1; done; for n in 1 2 3; do grep -aE 'FAIL|AssertionError' /tmp/load-$n.txt | head -n 12; tail -n 8 /tmp/load-$n.txt; done; exit $bad"
+    }
+   ]
+  }
+ }
+}

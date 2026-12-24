@@ -111,7 +111,7 @@ const validTransformArtifact = {
   },
   creator: {
     actorType: "human",
-    id: "ops/blake",
+    id: "ops/morgan",
     displayName: "Runtime operator",
     role: "runtime_operator",
   },

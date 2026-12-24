@@ -1,0 +1,72 @@
+[
+ {
+  "name": "the mail's address keeps its last slash",
+  "file": "packages/api/src/services/requests.ts",
+  "old": "\"http://localhost:5173\").replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "new": "\"http://localhost:5173\");\n  const dayBoardUrl",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/requests-reach-postgres.test.ts",
+   "-t",
+   "the site this server is for"
+  ]
+ },
+ {
+  "name": "the mail links to the old address",
+  "file": "packages/api/src/services/requests.ts",
+  "old": "(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\").replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "new": "(process.env[\"APP_URL\"] ?? \"https://venviewer.com\").replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/requests-reach-postgres.test.ts",
+   "-t",
+   "the site this server is for"
+  ]
+ },
+ {
+  "name": "an event taken off the records is said to be cancelled",
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "old": "      isNull(events.deletedAt),\n      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "new": "      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the printed warning is not in its colour",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert,",
+  "new": "  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.lede,",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts"
+  ]
+ },
+ {
+  "name": "a suggested price is still sent",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": "const opened = changeable(openedWith);",
+  "new": "const opened = openedWith;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx",
+   "src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx"
+  ]
+ }
+]

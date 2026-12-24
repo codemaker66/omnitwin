@@ -123,9 +123,8 @@ second planted-fault run on the final tree; its result is in the pull request.
   needs a column naming the charge it replaces: its own pull request, with a migration.
 - A suggestion that changes an existing rate is an ordinary change: two people choosing different prices both
   succeed and the later stands. Guarding it would refuse a change made on a rate that has changed since it was read.
-- A price a head of 65.55 pounds raised by 10 percent is exactly 72.105 pounds, which rounds to the even penny as
-  72.10; both the estimate and the price list multiply in binary floating point and give 72.11. Fixing it needs the
-  same exact decimal step in both, and the price list belongs to the web app.
+- Settled by T-1043: a price a head of 65.55 pounds raised by 10 percent is exactly 72.105 pounds, which rounds to the
+  even penny as 72.10. The estimate and the price list both gave 72.11; both now round through one function.
 - When the guest count or the date is missing, the enquiry desk's estimate prices the first tier and today's
   uplifts, while the price list leaves a tier out and applies no uplift. The two agree only when both are given.
 - The estimate and the price list agree to the penny for whole hours only: the estimate scales a part hour, the price
