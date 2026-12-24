@@ -103,6 +103,16 @@ function anythingTyped(draft: Draft): boolean {
     .some((value) => value.trim().length > 0);
 }
 
+/** What a form had not saved when its booking left the day, in the board's
+ *  words; null for an add form in which nothing was typed. */
+function unsavedWords(kept: KeptForm): string | null {
+  const gone = `${kept.bookingTitle} is no longer on this day`;
+  if (kept.form.kind === "change") return `${gone}, so the change to ${kept.form.name} was not saved.`;
+  if (kept.draft === null || !anythingTyped(kept.draft)) return null;
+  const named = kept.draft.supplierName.trim();
+  return `${gone}, so ${named.length > 0 ? named : "the supplier being added"} was not added.`;
+}
+
 /** What a form let go with its booking leaving the day had not saved, in the board's words. */
 export interface FormOffTheDay {
   readonly boardDate: string;
@@ -123,15 +133,23 @@ export function formsOffTheDay(forms: SupplierForms, boardDate: string, onTheDay
   for (const [key, kept] of forms) {
     if (kept.boardDate !== boardDate || onTheDay.has(kept.bookingId)) continue;
     forms.delete(key);
-    const gone = `${kept.bookingTitle} is no longer on this day`;
-    if (kept.form.kind === "change") {
-      left.push({ boardDate, words: `${gone}, so the change to ${kept.form.name} was not saved.` });
-    } else if (kept.draft !== null && anythingTyped(kept.draft)) {
-      const named = kept.draft.supplierName.trim();
-      left.push({ boardDate, words: `${gone}, so ${named.length > 0 ? named : "the supplier being added"} was not added.` });
-    }
+    const words = unsavedWords(kept);
+    if (words !== null) left.push({ boardDate, words });
   }
   return left;
+}
+
+/** Whether a booking has a form open, typed in or not: drawn afresh with its
+ *  panel, it takes the keyboard that the panel let go. */
+export function hasFormOpen(forms: SupplierForms, boardDate: string, bookingId: string): boolean {
+  return forms.has(formKey(boardDate, bookingId));
+}
+
+/** Whether a booking that leaves the day has a form to be said in a notice,
+ *  which takes the keyboard as it arrives (FormLeftTheDay). */
+export function leavesAFormUnsaved(forms: SupplierForms, boardDate: string, bookingId: string): boolean {
+  const kept = forms.get(formKey(boardDate, bookingId));
+  return kept !== undefined && unsavedWords(kept) !== null;
 }
 
 /**

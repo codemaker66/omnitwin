@@ -1,0 +1,142 @@
+[
+ {
+  "name": "the last booking read wins an event's loose phase",
+  "file": "packages/web/src/pages/hallkeeper/lib/loose-phases.ts",
+  "old": "if (kept === undefined || !lastsDays(kept) || (lastsDays(slot) && slot.endsAtMs >= kept.endsAtMs)) byEvent.set(slot.eventId, slot);",
+  "new": "if (kept === undefined || kept !== slot) byEvent.set(slot.eventId, slot);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/lib/__tests__/loose-phases.test.ts"
+  ]
+ },
+ {
+  "name": "a phase inside the booking is its set-up",
+  "file": "packages/web/src/pages/hallkeeper/lib/setup-from.ts",
+  "old": ".filter((phaseMs) => phaseMs < startsAtMs && phaseMs >= startsAtMs - LEAD_MS);",
+  "new": ".filter((phaseMs) => phaseMs >= startsAtMs - LEAD_MS);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/lib/__tests__/setup-from.test.ts"
+  ]
+ },
+ {
+  "name": "a room with one use over and one ahead counts as done",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "open: wanted.filter((own) => own.some((use) => use.state !== \"over\")).length };",
+  "new": "open: wanted.filter((own) => own.every((use) => use.state !== \"over\")).length };",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx"
+  ]
+ },
+ {
+  "name": "its card says that it is done for the day",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardRooms.tsx",
+  "old": "if (uses.some((use) => use.state !== \"over\")) return null;",
+  "new": "if (uses.length > 0 && uses.every((use) => use.state !== \"over\")) return null;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx"
+  ]
+ },
+ {
+  "name": "the rooms are laid out by how many are drawn",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "data-count={shownDays.length > 6 ? \"many\" : \"few\"}",
+  "new": "data-count={drawnDays.length > 6 ? \"many\" : \"few\"}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx"
+  ]
+ },
+ {
+  "name": "a room comes back unfolded",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "key={shown ? day.room.id : `${day.room.id}:hidden`}",
+  "new": "key={day.room.id}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx"
+  ]
+ },
+ {
+  "name": "a changeover always counts to a set-up",
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "old": "until ${setupStartsAtMs < startsAtMs ? \"setup\" : \"doors\"}",
+  "new": "until setup",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/lib/__tests__/setup-from.test.ts"
+  ]
+ },
+ {
+  "name": "hours to the doors are said in minutes",
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "old": "`Doors · ${formatMinutes(minutesUntil(doorsAtMs, nowMs))}`",
+  "new": "`Doors · ${String(minutesUntil(doorsAtMs, nowMs))} min`",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/lib/__tests__/setup-from.test.ts"
+  ]
+ },
+ {
+  "name": "the keyboard is moved inside a booking that is still open",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "if (was.slot === opened.slot && was.request === opened.request) return;",
+  "new": "if (!isOpen && was.slot === opened.slot && was.request === opened.request) return;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "a press is followed for ever",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "      pressed.current = null;\n      if (!dropped",
+  "new": "      if (!isOpen) pressed.current = null;\n      if (!dropped",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ }
+]

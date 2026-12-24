@@ -1,0 +1,148 @@
+[
+ {
+  "name": "the keyboard is taken before the notice of an unsaved form can",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "if (was.slot !== null && formHasIt(was.slot)) return;",
+  "new": "if (was.slot === \"\" && formHasIt(was.slot)) return;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx",
+   "-t",
+   "night hours arrive late|nothing typed in it when the day|brings the keyboard there"
+  ]
+ },
+ {
+  "name": "a change of day goes on waiting",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "    stopFollowing();\n    setSelectedDate(date);",
+  "new": "    setSelectedDate(date);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "another day's board says that a booking of today unfolds in the list",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "bookingId === null || (browsingToday && board !== null && !slotsHere.has(bookingId)),",
+  "new": "bookingId === null || (board !== null && !slotsHere.has(bookingId)),",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "the place is forgotten when the window alone lost the focus",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "if (held.current === left && document.activeElement !== event.target) held.current = null;",
+  "new": "if (held.current === left) held.current = null;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "a slot drawn again counts as one that closed",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "    if (was.slot === null && was.request === null) return;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx",
+   "-t",
+   "night hours arrive late|nothing typed in it when the day|brings the keyboard there"
+  ]
+ },
+ {
+  "name": "an open form with nothing typed is not waited for",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "        ? hasFormOpen(supplierForms, shownDate, bookingId)",
+  "new": "        ? leavesAFormUnsaved(supplierForms, shownDate, bookingId)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx",
+   "-t",
+   "night hours arrive late|nothing typed in it when the day|brings the keyboard there"
+  ]
+ },
+ {
+  "name": "a settled request's booking is kept to open by itself",
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "old": "    if (settledWithNoSlot) setSelectedId(null);\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "an old list is not read again after a press went through",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "if (readingRef.current !== null || listLandedSince || unreadRef.current) void refresh();",
+  "new": "if (readingRef.current !== null || listLandedSince) void refresh();",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "a current list is read again after every press",
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "old": "        unreadRef.current = false;\n        landedAskedAtRef",
+  "new": "        landedAskedAtRef",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/requests/__tests__/RequestsProvider.retry.test.tsx"
+  ]
+ },
+ {
+  "name": "the keyboard goes to a card that is there for paper alone",
+  "file": "packages/web/src/pages/hallkeeper/lib/use-opened-place.ts",
+  "old": "\".dayboard-room-item:not([hidden]) .dayboard-slab[data-booking]\"",
+  "new": "\".dayboard-slab[data-booking]\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx"
+  ]
+ }
+]

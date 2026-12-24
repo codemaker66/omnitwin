@@ -131,7 +131,7 @@ function whatWasAsked(request: Pick<VenueRequest, "kind" | "quantity">): string 
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
 }
 
-function RequestCard({ request, nowMs }: {
+export function RequestCard({ request, nowMs }: {
   readonly request: VenueRequest;
   readonly nowMs: number;
 }): ReactElement {
