@@ -261,7 +261,7 @@ planner goes the way it went.
   announces `layout.changed`, because an open planner reads a plan again only when it is told of a change. The order of
   the locks, and the two ways left to a deadlock, are written at the head of that file.
 - **The switches** (`services/plan-switches.ts`) and the operator's command (`scripts/set-plan-switches.ts`), which prints
-  the row, says what a change would be, and makes it only with `--apply`. Opening one on production is Blake's decision.
+  the row, says what a change would be, and makes it only with `--apply`. Opening one on production is the owner's decision.
 - **The nightly check** goes on when one plan cannot be compared, and counts and names it. It also holds the digest kept
   beside a document to the document, and names a row plan that has a stored document.
 
@@ -320,7 +320,7 @@ closing it, and never by an earlier API ([the standing rule](../../operations/de
 - **After the deploy of the writer.** The checks below still hold: every answer is the one before. The switches' row,
   read with the operator's command, says closed and closed.
 - **Before a switch is opened on production**: the guard on opening of 8.5 whole, a schedule for the nightly check, and
-  Blake's word.
+  the owner's word.
 - **After the deploy.** Nothing but the last of these changes anything. `GET /health/version` names the release.
   `GET /plans/new` answers `open: false`. The load of a plan gives `removals: 1` and `format: 1`, and the state read
   agrees. A save in the contract's form is answered 409 `SAVING_NOT_OPEN`. The last one is a write: a plan made for the
