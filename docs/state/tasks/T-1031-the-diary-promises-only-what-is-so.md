@@ -101,6 +101,8 @@
   live, rooms show no photograph and a set-up on its own is held against the changeover time for any event.
 - On the web the rules live apart from the page: `lifecycle-ending.ts`, `gap-chips.ts`, `open-enquiries.ts`,
   `room-identity.ts`, `go-to-date.ts`.
+- The journey that moves a hold (job 5) used to choose its week by the browser's clock. The Diary opens on the server's week
+  now, so the hold is on another day of the week the journeys' stack was started in. Its target and its count are as they were.
 
 ## Open
 
