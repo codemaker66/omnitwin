@@ -118,6 +118,12 @@ async function liveWord(): Promise<void> {
   await pass(200);
 }
 
+/** Somebody takes the chairs, and the house answers. */
+async function take(): Promise<void> {
+  act(() => { move?.(chairs(), { to: "accepted" }); });
+  await pass(0);
+}
+
 /** An answer that comes when the case says so. */
 function answerLater(): { readonly promise: Promise<readonly VenueRequest[]>; readonly answer: (list: readonly VenueRequest[]) => Promise<void> } {
   let settle: (list: readonly VenueRequest[]) => void = () => undefined;
@@ -209,8 +215,7 @@ describe("the venue's requests when they cannot be read", () => {
     mocks.move.mockResolvedValue(taken);
     renderProvider();
     await pass(0);
-    await act(async () => { await move?.(chairs(), { to: "accepted" }); });
-    await pass(0);
+    await take();
     expect(mocks.list).toHaveBeenCalledTimes(1);
 
     mocks.list.mockRejectedValueOnce(new Error("Offline"));
@@ -218,10 +223,12 @@ describe("the venue's requests when they cannot be read", () => {
     expect(handed().status).toBe("error");
     expect(mocks.list).toHaveBeenCalledTimes(2);
     mocks.list.mockResolvedValue([taken]);
-    await act(async () => { await move?.(chairs(), { to: "accepted" }); });
-    await pass(0);
+    await take();
     expect(mocks.list).toHaveBeenCalledTimes(3);
     expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1, notices: [] });
+    // The list that landed is current again, so the next press asks nothing more.
+    await take();
+    expect(mocks.list).toHaveBeenCalledTimes(3);
   });
 
   it("stops when nobody is signed in", async () => {
