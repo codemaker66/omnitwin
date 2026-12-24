@@ -189,12 +189,13 @@ function whatWasAsked(request: VenueRequest): string {
 }
 
 /** When something was said or read: the time, and the day before it when that
- *  is not today, as the client's own page writes it. */
+ *  is not today, as the client's own page writes it. Its spaces do not break:
+ *  a slot is narrow, and a date over two lines is hard to read. */
 function whenSaid(iso: string, nowMs: number): string {
   const at = Date.parse(iso);
   const time = formatWallTime(at, VENUE_TIME_ZONE);
   const day = formatInlineDay(at, nowMs, VENUE_TIME_ZONE);
-  return day === formatInlineDay(nowMs, nowMs, VENUE_TIME_ZONE) ? time : `${day} · ${time}`;
+  return day === formatInlineDay(nowMs, nowMs, VENUE_TIME_ZONE) ? time : `${day} · ${time}`.replace(/ /gu, "\u00a0");
 }
 
 /** The receipts of a message of your own, as words: who pressed, who has
