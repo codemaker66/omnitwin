@@ -217,7 +217,7 @@ export const FRESH_ENQUIRY_OR_CALL = "or call";
 export const FRESH_ENQUIRY_NAME_LABEL = "Your name";
 export const FRESH_ENQUIRY_EMAIL_LABEL = "Your email";
 export const FRESH_ENQUIRY_PHONE_LABEL = "Phone";
-export const FRESH_ENQUIRY_OPTIONAL = "optional";
+export const FRESH_ENQUIRY_OPTIONAL = "(optional)";
 
 export const FRESH_ENQUIRY_SUBMIT = "Send enquiry";
 export const FRESH_ENQUIRY_SENDING = "Sending…";
@@ -235,6 +235,10 @@ export const FRESH_ENQUIRY_EMAIL_INVALID = "Enter a valid email address.";
 export const FRESH_ENQUIRY_DATE_BEFORE_TODAY = "Choose a date from today onwards.";
 export const FRESH_ENQUIRY_DATE_AFTER_LAST = "Choose a year with four digits.";
 export const FRESH_ENQUIRY_DATE_NOT_A_DATE = "Choose a date from the calendar.";
+
+/** Written on the outside of the folded letter as it leaves, over the address,
+ *  as a letter was before envelopes. Drawn only; the page says it is sent. */
+export const FRESH_LETTER_ADDRESSEE = "Trades Hall of Glasgow";
 
 export const FRESH_ENQUIRY_SENT_TITLE = "Enquiry sent";
 export const FRESH_ENQUIRY_SENT_LINE =
@@ -369,6 +373,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_BEFORE_TODAY,
     FRESH_ENQUIRY_DATE_AFTER_LAST,
     FRESH_ENQUIRY_DATE_NOT_A_DATE,
+    FRESH_LETTER_ADDRESSEE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
     FRESH_ENQUIRY_CHANGED_SINCE,

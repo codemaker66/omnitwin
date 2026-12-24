@@ -80,17 +80,28 @@ const PROBLEM_INK = property(rule(".fr-enq-problem"), "color");
 const INVALID_LINE = property(rule('.fr-enq-field input[aria-invalid="true"]'), "border-bottom-color");
 
 describe("the enquiry composer's problem words in every theme", () => {
-  it.each(Object.entries(THEMES))("hold 4.5:1 on both papers, %s", (_theme, tokens) => {
+  it.each(Object.entries(THEMES))("hold 4.5:1 on every paper, %s", (_theme, tokens) => {
     const ink = resolve(PROBLEM_INK, tokens);
-    for (const paper of ["--fr-paper", "--fr-paper-2"]) {
+    for (const paper of ["--fr-paper", "--fr-paper-2", "--fr-sheet"]) {
       expect(contrast(ink, resolve(`var(${paper})`, tokens)), `${ink} on ${paper}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it.each(Object.entries(THEMES))("mark an invalid field at 3:1 or more on both papers, %s", (_theme, tokens) => {
+  it.each(Object.entries(THEMES))("mark an invalid field at 3:1 or more on every paper, %s", (_theme, tokens) => {
     const line = resolve(INVALID_LINE, tokens);
-    for (const paper of ["--fr-paper", "--fr-paper-2"]) {
+    for (const paper of ["--fr-paper", "--fr-paper-2", "--fr-sheet"]) {
       expect(contrast(line, resolve(`var(${paper})`, tokens)), `${line} on ${paper}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  // The letter is a third paper, and it carries the sentences that say what
+  // happens to somebody's details: the client surface's own bar, 7:1.
+  it.each(Object.entries(THEMES))("and the letter's own words hold 7:1 on its sheet, %s", (_theme, tokens) => {
+    for (const ink of ["--fr-ink", "--fr-ink-2"]) {
+      expect(contrast(resolve(`var(${ink})`, tokens), resolve("var(--fr-sheet)", tokens)), ink).toBeGreaterThanOrEqual(7);
+    }
+    for (const paper of ["--fr-paper", "--fr-sheet"]) {
+      expect(contrast(resolve("var(--fr-edge)", tokens), resolve(`var(${paper})`, tokens)), `a field's line on ${paper}`).toBeGreaterThanOrEqual(3);
     }
   });
 

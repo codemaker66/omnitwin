@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 474 union requires 468 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 478 union requires 472 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 474, cpu: 468, builtSite: 1, gpu: 5, ordinaryPasses: 416,
+  assert.deepEqual(result.totals, { inventory: 478, cpu: 472, builtSite: 1, gpu: 5, ordinaryPasses: 420,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 468);
+  assert.equal(result.totals.cpu, 472);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 411);
+  assert.equal(result.totals.ordinaryPasses, 415);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 78);
+  assert.equal(baseline.inventoryAdmissions.length, 79);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2218,6 +2218,36 @@ test('the Day Board request-with-no-booking admission adds one ordinary case to 
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
   assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const enquiryLetterCases = [
+  ['e0f477fd55e0377354fe-183a058234218cd6f5f1', "the questions, the room's words and the letter never lie over each other, from a small phone to a wide screen"],
+  ['e0f477fd55e0377354fe-505d1429423ed610d768', "a press on Send counts while a mistake is being named, and every mistake is named at once"],
+  ['e0f477fd55e0377354fe-818f5b09eba039502fd6', "a jump to the form stops with its heading and the letter's first line clear of the header"],
+  ['e0f477fd55e0377354fe-a1ff2485834ac868679b', "a letter that was taken is confirmed at once, folds and goes; one that was refused stays where it is"],
+];
+test('the enquiry letter admission adds four ordinary cases in a spec of their own', () => {
+  const admission = baseline.inventoryAdmissions[78];
+  assert.equal(admission.date, '2026-12-24');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/enquiry-letter.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, enquiryLetterCases.map(([id]) => id));
+  for (const [id, title] of enquiryLetterCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'enquiry-letter.spec.ts');
+    assert.equal(row?.title, title);
+    assert.deepEqual(row?.suitePath, ['enquiry-letter.spec.ts']);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // Every case of a new spec.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'enquiry-letter.spec.ts').length, 4);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
