@@ -28,6 +28,11 @@ jobs:
           persist-credentials: false
       - id: read
         run: echo "parts=$(tr -d '\n' < .checks-lab/parts.json)" >> "$GITHUB_OUTPUT"
+      # Does GitHub's list of a run's jobs give a step's name with its value filled in?
+      - id: tree
+        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: This run tests the tree ${{ steps.tree.outputs.sha }}
+        run: git log --max-count=1 --format='%H is the tree %T'
 
   part:
     name: Part ${{ matrix.part }}

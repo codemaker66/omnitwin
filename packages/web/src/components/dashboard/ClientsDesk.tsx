@@ -418,11 +418,11 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
       </span>
       <span className="enq-row__side" aria-hidden="true">
         {row.kind === "enquiry" && <span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span>}
-        {row.kind === "layout" && <ArrowUpRight size={16} />}
+        {row.kind === "layout" && row.opens && <ArrowUpRight size={16} />}
       </span>
     </>
   );
-  if (row.kind === "layout") {
+  if (row.kind === "layout" && row.opens) {
     return (
       <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}
         aria-label={rowLabel(row)}>
@@ -430,7 +430,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
       </a>
     );
   }
-  if (row.kind === "account" && row.ref === null) {
+  if ((row.kind === "account" && row.ref === null) || row.kind === "layout") {
     return <div className="enq-row cl-row cl-row--still" aria-label={rowLabel(row)} role="group">{body}</div>;
   }
   return (

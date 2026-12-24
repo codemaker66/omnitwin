@@ -29,7 +29,7 @@ tests() { # tests <name> <green|red|only> <case text|...> -- <vitest arguments>
 command_ok() { local name=$1; shift; "$@" > "$OUT/$name.log" 2>&1; local code=$?; echo "LAB $name: exit $code"; [ $code -eq 0 ] || { bad=1; tail -40 "$OUT/$name.log" | sed 's/^/LAB   /'; }; }
 # This branch's commits stand on one another, so the first of them would be compared with an older master. Here the tree
 # is put as one commit on the master it was joined to.
-BASE=3eb6af95ff
+BASE=9bb545d3e7
 git config user.name lab; git config user.email lab@example.invalid
 git switch -q -c lab-tree "$(git commit-tree 'HEAD^{tree}' -p "$BASE" -m 'the tree under test')" || exit 9
 old() { git show "$BASE:packages/api/src/$1" > "$API/src/$1"; }

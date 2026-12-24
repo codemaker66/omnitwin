@@ -355,21 +355,6 @@ export async function getLatestApprovedSnapshot(
   return row === undefined ? null : hydrateSnapshotRow(row);
 }
 
-export async function getSnapshotByVersion(
-  db: Database,
-  configId: string,
-  version: number,
-): Promise<ConfigurationSheetSnapshot | null> {
-  const [row] = await db.select()
-    .from(configurationSheetSnapshots)
-    .where(and(
-      eq(configurationSheetSnapshots.configurationId, configId),
-      eq(configurationSheetSnapshots.version, version),
-    ))
-    .limit(1);
-  return row === undefined ? null : hydrateSnapshotRow(row);
-}
-
 // ---------------------------------------------------------------------------
 // Retention — `pruneSnapshotsForConfig`
 //

@@ -196,8 +196,9 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
       saver: ADMIN, prepare: withTheVenue(false), run: onPlan("POST", OWNER, "/review/withdraw", {}), ends: ["done done"], judgedAgain: "done",
     },
     "a deletion": {
-      // One statement, which holds nothing before it and nothing after.
-      saver: STAFF, run: onPlan("DELETE", OWNER, ""), ends: ["done done", "PLAN_NOT_FOUND done"], judgedAgain: "PLAN_NOT_FOUND", never: ["save"],
+      // It holds the plan from its first look to its end (services/layout-removal.ts), so a save that comes between waits,
+      // and is then told that there is no such plan: it is never stored in a plan that has been taken out.
+      saver: STAFF, run: onPlan("DELETE", OWNER, ""), ends: ["done done", "PLAN_NOT_FOUND done"], judgedAgain: "PLAN_NOT_FOUND",
     },
     "a new name": {
       saver: STAFF, run: onPlan("PATCH", OWNER, "", { name: "TEST ONLY renamed" }), ends: ["done done"], judgedAgain: "done", never: ["save"],
