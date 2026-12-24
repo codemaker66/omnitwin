@@ -25,10 +25,20 @@ export interface DayAnswerLine {
   readonly brief: string;
 }
 
+/** What holds or uses a room, with its hours. */
+export interface DayAnswerTaken {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly line: DayAnswerLine;
+}
+
 export interface DayAnswerRoom {
   readonly id: string;
   readonly name: string;
   readonly lines: readonly DayAnswerLine[];
+  /** The same lines with their hours, by start time, so that a reader can
+   *  tell which of them has the time of its own booking. Empty when free. */
+  readonly taken: readonly DayAnswerTaken[];
   /** Nothing holds or uses the room that day ("Free", "Free from 01:00",
    *  interest only). */
   readonly free: boolean;
@@ -66,15 +76,17 @@ export function dayAnswer(
   };
   return roomsOnDay(entries, rooms, day).map((answer) => {
     // By start time; on a tie a booking keeps its place before a phase.
-    const taken = [
-      ...answer.bookings.map((entry) => ({ startMs: Date.parse(entry.startsAt), line: bookingLine(entry) })),
-      ...answer.phases.map((phase) => ({ startMs: Date.parse(phase.startsAt), line: phaseLine(phase) })),
+    const hours = (entry: CalendarEntry) => ({ startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt) });
+    const taken: readonly DayAnswerTaken[] = [
+      ...answer.bookings.map((entry) => ({ ...hours(entry), line: bookingLine(entry) })),
+      ...answer.phases.map((phase) => ({ ...hours(phase), line: phaseLine(phase) })),
     ].sort((a, b) => a.startMs - b.startMs);
     const free = copy.free(answer.interest, answer.freeFromMs === null ? null : formatWallTime(answer.freeFromMs));
     return {
       id: answer.roomId,
       name: answer.room,
       free: taken.length === 0,
+      taken,
       lines: taken.length > 0 ? taken.map((item) => item.line) : [{ key: "free", kind: "free", bookingId: null, text: free, brief: free }],
     };
   });

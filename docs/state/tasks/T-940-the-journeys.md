@@ -77,9 +77,10 @@
   no GPU run.
 - The targets are the readings fixed before any journey was scored; a later change to one is named in its pull
   request and read as a change to the measure, never moved to the value a run showed.
-- Jobs 3 and 5 read a date, so their records sit on fixed days in June 2031 and the browser's clock is fixed. Jobs 16
+- Job 3 reads a date, so its records sit on a fixed day in June 2031 and the browser's clock is fixed. Jobs 16
   and 17 read the present: the API refuses an observation ahead of its own clock and the Day Board sets itself by the
-  server's clock, so their records are anchored on the stack's clock and the browser keeps the real one.
+  server's clock, so their records are anchored on the stack's clock and the browser keeps the real one. So does job 5
+  since T-1031, by which the Diary opens on the server's week: its hold is on another day of the stack's own week.
 - Who does each job: sales asks the date; staff move the hold (only staff and admin may move a booking); a manager
   looks at today (one click, the upper end of its target; a hallkeeper lands on the day itself); a hallkeeper records
   the fact.

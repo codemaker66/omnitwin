@@ -1,6 +1,6 @@
 import type { CalendarEntry, CalendarRoom } from "@omnitwin/types";
 import { BOARD_COPY } from "../board-copy.js";
-import { formatWallTime } from "./board-time.js";
+import { formatInlineDay, formatWallTime } from "./board-time.js";
 
 // ---------------------------------------------------------------------------
 // The finding palette's matching (C1, Ctrl/Cmd-K). Searches only what the
@@ -31,11 +31,13 @@ const MIN_QUERY_LENGTH = 2;
 const MAX_RESULTS = 12;
 
 /** Rooms first, then bookings, then enquiries; nothing until the calendar
- *  has loaded or the query has two characters. */
+ *  has loaded or the query has two characters. A booking is told by its day
+ *  too: a week can hold the same booking on several evenings. */
 export function findPaletteResults(
   query: string,
   data: PaletteCalendar | null,
   enquiries: readonly PaletteEnquiry[],
+  nowMs: number,
 ): readonly PaletteResult[] {
   const needle = query.trim().toLowerCase();
   if (needle.length < MIN_QUERY_LENGTH || data === null) return [];
@@ -51,11 +53,12 @@ export function findPaletteResults(
     if (entry.entryType !== "booking") continue;
     const hay = `${entry.title} ${entry.clientName ?? ""} ${entry.eventName ?? ""}`.toLowerCase();
     if (hay.includes(needle)) {
+      const startMs = Date.parse(entry.startsAt);
       out.push({
         kind: "booking",
         id: entry.id,
         label: entry.title,
-        detail: `${roomName(entry.spaceId)} · ${formatWallTime(Date.parse(entry.startsAt))}`,
+        detail: `${roomName(entry.spaceId)} · ${formatInlineDay(startMs, nowMs)} · ${formatWallTime(startMs)}`,
       });
     }
   }

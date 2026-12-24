@@ -15,6 +15,10 @@ import { targetFor } from "./support/targets.js";
 // It ends by reading the booking back through the API as the venue's admin:
 // the new times, the same room, and still its place on the date's ladder.
 //
+// The Diary opens on the week the server's clock is in, so the hold is on
+// another day of the week the stack was started in and the browser keeps the
+// real clock: a made-up one would only be corrected.
+//
 // The device has met the Diary before: its one-time welcome is already read.
 // A first visit shows that welcome once and costs one more click to close it.
 // ---------------------------------------------------------------------------
@@ -39,8 +43,6 @@ test("job 5: a hold dragged on the Diary's timeline is saved at its new time, fr
   const time = (instant: string): string => venueTime(instant, venue.timeZone);
   const later = (instant: string): string => new Date(Date.parse(instant) + moveMinutes * 60_000).toISOString();
   await countHands(context, WEB_ORIGIN);
-  // The Diary opens on the week of today, so the day it is opened on is fixed: the Monday of the hold's week.
-  await context.clock.setFixedTime(new Date(moveAHold.clock));
   await signIn(context, people.staff, { metTheDiaryBefore: true });
   await landAfterSignIn(page, "/dashboard");
 
