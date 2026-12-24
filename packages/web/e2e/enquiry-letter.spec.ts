@@ -121,7 +121,11 @@ test("a letter that was taken is confirmed at once, folds and goes; one that was
 });
 
 test("a press on Send counts while a mistake is being named, and every mistake is named at once", async ({ page }) => {
-  await page.goto("/#enquire");
+  // The page glides to what it is asked for (index.html, and a link to #enquire),
+  // and a glide told to stop still runs on for a few frames. Without one, a Send
+  // that moves was moved by the form.
+  await page.goto("/");
+  await page.addStyleTag({ content: "html { scroll-behavior: auto !important; }" });
   const form = page.getByTestId("enquiry-composer");
   const send = form.getByRole("button", { name: "Send enquiry" });
   for (const [width, height] of [[390, 844], [820, 900], [820, 960], [1440, 960]] as const) {
@@ -135,11 +139,9 @@ test("a press on Send counts while a mistake is being named, and every mistake i
 
     // Leaving the email names its mistake. Send must not move from under the
     // press that left it, or the browser counts no press at all.
-    // First every typeface, since one that arrives late can wrap the words above
-    // the form anew. Then at once, because the page glides to what it is asked for
-    // (index.html), and while it glides nothing is where it will be pressed.
+    // First every typeface: one that arrives late can wrap the words above the form anew.
     await page.evaluate(async () => { await document.fonts.ready; });
-    await send.evaluate((button) => { button.scrollIntoView({ behavior: "instant", block: "center" }); });
+    await send.evaluate((button) => { button.scrollIntoView({ block: "center" }); });
     const before = await boxOf(send);
     await page.mouse.move(before.x + before.width / 2, before.y + 8);
     await page.mouse.down();
