@@ -241,7 +241,7 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
     expect([...left].sort()).toEqual(["nothing", "the plan"]);
   }));
 
-  it.each(MAKERS)("the save route closed while %s's plan is being made: nothing is made once it is closed, and what was made before stands", async (maker) => bench.whileOpen(async () => {
+  it.each(MAKERS)("the save route closed while %s's plan is being made: a request that waited is refused, and a plan is whole or not there", async (maker) => bench.whileOpen(async () => {
     const close = async () => (await setPlanSwitches(theirs.db, { saveRoute: "closed" }, "TEST ONLY race")).saveRoute;
     const reopen = () => setPlanSwitches(bench.db as never, { saveRoute: "open" }, "TEST ONLY race");
     const raceAt = async (at: StatementRef, makingFirst: boolean) => {

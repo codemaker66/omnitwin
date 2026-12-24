@@ -406,6 +406,11 @@ after that by closing it.
   the same request was sent again, that request comes from nobody, and the id is taken. A device that then makes a new id ends
   with two plans, one of them empty in the account. The contract's note tells the device to ask again as it asked first; it is
   the bridge's to keep.
+- **The id of a public plan that the sweep removed** can be made again by anybody who holds its old link, under a secret of
+  their own, by a request made by hand. It shows nothing of the old plan, and whoever has the old link then opens the new
+  one. To be decided before a switch is opened.
+- **"Made" does not say whose the plan is.** The bridge goes by the load's `access.as` and claims a plan that is its maker's
+  when somebody has signed in since.
 - **A write that a trigger passes over** is answered 500 each time, and a device repeats a 500 without end. Close to
   impossible; to be decided before a switch is opened.
 - **`stands_for` under a random id** is worked out from a document that may hold a note, so it stands for up to thirty days

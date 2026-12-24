@@ -35,7 +35,8 @@ import { generateShortCode } from "./shortcode.js";
 // The plan's row, its stored document, the hash of the secret and the first
 // entry of its history are one transaction. Two identical requests meet at the
 // plan's id: the second waits for the first, then finds what it made. The
-// switch is read again behind that wait, so nothing is made once it is closed.
+// switch is read again behind that wait, so a request that waited while it was
+// closed is refused.
 //
 // It is announced to nobody. `layout.changed` is heard by the open planners of
 // the plan it names, and none can have joined one that was not there
