@@ -1,0 +1,381 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/dashboard-state-visual-performance.spec.ts src/api/rota.ts src/components/dashboard/ReviewsView.tsx src/components/dashboard/TeamView.tsx src/components/dashboard/__tests__/ReviewsView.test.tsx src/components/dashboard/__tests__/TeamView.test.tsx src/components/dashboard/reviews/ReviewOverview.tsx src/components/dashboard/rota/ShiftEditor.tsx src/components/dashboard/rota/__tests__/ShiftEditor.test.tsx src/components/dashboard/rota/__tests__/rota-format.test.ts src/components/dashboard/rota/rota-format.ts src/components/hallkeeper/KeepInView.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/KeepInView.test.tsx src/components/hallkeeper/__tests__/useHallkeeperContext.test.tsx src/components/hallkeeper/useHallkeeperContext.ts src/components/mission-control/EventMissionControl.tsx src/components/mission-control/__tests__/EventMissionControl.test.tsx src/pages/SheetCheckPage.tsx src/pages/__tests__/SheetCheckPage.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/staff-rota-checks.test.ts src/staff-rota-checks.ts src/staff-rota.ts"
+    },
+    {
+     "name": "types-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/types/src/staff-rota-checks.ts",
+       "packages/types/src/staff-rota.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "faults-in-the-shared-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-on-the-rota-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-at-the-desks-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-says.spec.ts packages/web/e2e/look-says.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-says.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-says.spec.ts; exit $c"
+    },
+    {
+     "name": "the-pages-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/reviews-desk.spec.ts e2e/mission-control.spec.ts e2e/hallkeeper.spec.ts e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/types/src/staff-rota-checks.ts",
+       "packages/types/src/staff-rota.ts"
+      ]
+     }
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web-before.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/web/src/api/rota.ts",
+       "packages/web/src/components/dashboard/ReviewsView.tsx",
+       "packages/web/src/components/dashboard/TeamView.tsx",
+       "packages/web/src/components/dashboard/reviews/ReviewOverview.tsx",
+       "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+       "packages/web/src/components/dashboard/rota/rota-format.ts",
+       "packages/web/src/components/hallkeeper/KeepInView.tsx",
+       "packages/web/src/components/hallkeeper/useHallkeeperContext.ts",
+       "packages/web/src/components/mission-control/EventMissionControl.css",
+       "packages/web/src/components/mission-control/EventMissionControl.tsx",
+       "packages/web/src/pages/SheetCheckPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-on-the-floor-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "a-reason-covers-anything",
+     "a-reason-covers-one-thing-more",
+     "a-reason-covers-another-shift",
+     "a-reason-covers-worse",
+     "a-reason-covers-only-the-same-size",
+     "an-older-reason-is-thrown-away",
+     "the-earlier-reason-is-lost",
+     "the-rest-says-nothing-of-how-short",
+     "the-rest-names-its-own-shift",
+     "an-absence-is-any-absence",
+     "a-second-absence-goes-unsaid",
+     "absences-come-in-any-order",
+     "leave-is-not-said-in-the-cell",
+     "a-second-overlap-goes-unsaid",
+     "a-longer-stretch-is-said-where-it-was",
+     "a-stretch-is-said-on-every-shift",
+     "the-next-stretch-takes-the-last-ones-warning",
+     "a-stretch-is-said-on-a-shift-that-overlaps",
+     "a-long-last-shift-hides-the-stretch",
+     "a-warning-names-everything-however-long",
+     "a-later-check-counts",
+     "a-check-on-the-day-does-not-count",
+     "a-follow-up-check-accuses-a-published-shift",
+     "a-later-check-puts-them-on-a-published-shift",
+     "a-record-put-right-is-refused"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "rota.txt",
+    "pkg": "web",
+    "names": [
+     "the-size-read-is-not-sent",
+     "a-grown-warning-is-a-changed-shift",
+     "the-earlier-reason-is-not-shown",
+     "a-later-check-reads-as-none"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "old-types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/types/src/staff-rota-checks.ts",
+       "packages/types/src/staff-rota.ts"
+      ]
+     }
+    },
+    {
+     "name": "database-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "09f9629a8f7f51236a67e5459a8f92634d9e46a9",
+      "paths": [
+       "packages/api/src/routes/rota.ts",
+       "packages/api/src/services/rota.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "database-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/database-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-database.txt"
+    },
+    {
+     "name": "faults-on-the-database-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "database.txt",
+    "pkg": "api",
+    "names": [
+     "a-grown-warning-is-kept-unread",
+     "the-size-is-not-stored",
+     "the-page-is-not-asked-what-it-read",
+     "a-newcomer-with-a-later-check-is-let-on",
+     "a-shift-is-moved-to-before-the-check",
+     "a-follow-up-check-holds-a-shift-still"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "desks.txt",
+    "pkg": "web",
+    "names": [
+     "late-the-moved-review-keeps-has-not-moved",
+     "late-said-while-the-second-press-is-out",
+     "late-the-mark-is-kept-once-said",
+     "late-a-review-that-left-keeps-its-words",
+     "late-a-review-that-left-keeps-its-mark",
+     "late-a-press-that-is-out-is-forgotten",
+     "late-the-form-stays",
+     "late-the-keyboard-is-left-on-nothing",
+     "late-the-first-press-is-called-somebody-elses",
+     "late-a-link-followed-while-behind",
+     "the-desk-once-left-still-has-a-review-open",
+     "a-conflict-elsewhere-is-silent",
+     "a-colleagues-rejection-elsewhere-is-silent",
+     "an-unread-review-elsewhere-is-silent",
+     "the-next-person-reads-it",
+     "the-same-moment-is-a-change",
+     "an-unread-queue-is-empty",
+     "a-failed-quiet-read-is-silent",
+     "a-first-read-goes-on-for-ever",
+     "a-lost-choice-changed-nothing",
+     "a-lost-choice-is-forgotten",
+     "a-refusal-answers-for-the-lost-choice",
+     "the-next-persons-sign-in-reads-it",
+     "who-has-gone-on-is-not-told",
+     "a-lost-choice-does-not-read-the-queue",
+     "an-unanswered-quiet-read-is-silent",
+     "a-moments-wait-is-said",
+     "asking-again-hides-the-wait",
+     "an-old-empty-queue-is-all-done",
+     "the-overview-says-all-caught-up",
+     "the-overview-asks-for-a-choice",
+     "a-lost-answer-is-nothing-recorded",
+     "the-next-address-is-cleared",
+     "the-sent-address-stays",
+     "the-next-role-is-cleared",
+     "the-sent-role-is-carried-over"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "floor.txt",
+    "pkg": "web",
+    "names": [
+     "the-issues-are-read-once",
+     "a-failed-read-is-silent",
+     "an-unanswered-read-is-silent",
+     "a-late-answer-undoes-a-newer-one",
+     "a-sheet-out-of-sight-keeps-asking",
+     "the-signal-returns-unheard",
+     "coming-back-asks-nothing",
+     "another-events-answer-is-shown",
+     "a-good-read-does-not-clear-it",
+     "none-open-is-said-of-an-old-read",
+     "the-list-does-not-say-from-when",
+     "live-is-said-of-a-dead-read",
+     "a-dead-read-turns-nothing-off",
+     "a-failed-poll-is-silent",
+     "a-good-poll-does-not-clear-it",
+     "a-poll-without-an-answer-is-waited-for",
+     "an-unanswered-poll-is-silent",
+     "an-unanswered-poll-is-left-open",
+     "every-slow-poll-is-given-up",
+     "patience-never-comes-back",
+     "the-paper-is-asked-about-once",
+     "a-glance-away-asks-again",
+     "a-page-in-view-never-asks",
+     "a-page-in-view-asks-out-loud",
+     "an-unanswered-ask-leaves-current-standing",
+     "a-pocket-keeps-asking",
+     "the-answer-has-no-time"
+    ]
+   }
+  }
+ }
+}

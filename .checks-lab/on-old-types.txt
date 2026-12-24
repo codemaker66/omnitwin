@@ -1,0 +1,13 @@
+breaks within a shift > speaks once for a stretch, on its last shift and for the whole of it, and still for each shift too long on its own
+breaks within a shift > names every shift it overlaps, three at most by name, within the length a warning may have
+the law before the first shift > blocks a draft before the day the check was made, and says the date
+the law before the first shift > says nothing of a follow-up check against a shift already published, since the record keeps one date
+the law before the first shift > refuses someone whose check comes after a published shift still to come, not one being put right afterwards
+keeping a warning > covers the rest it was given for and longer, and is open again when the rest gets shorter
+keeping a warning > does not carry a reason over to another shift or another absence
+keeping a warning > is open again when another shift runs on from a stretch without a break that was accepted
+keeping a warning > is open again when a shift that overlaps makes an accepted stretch without a break longer
+keeping a warning > is open again when a second absence, or a second shift, falls on the same hours, and names both
+keeping a warning > keeps a warning of many absences to the length it may have
+keeping a warning > goes on covering a warning kept before the extent was recorded
+keeping a warning > compares what is known with what stands: nothing else, and no worse in any of it

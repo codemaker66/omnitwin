@@ -276,7 +276,7 @@ export async function rotaRoutes(server: FastifyInstance, opts: { db: Database }
     if (timeZone === null) return venueMissing(reply);
     const outcome = await keepRotaWarning(db, {
       venueId, timeZone, shiftId: id, code: body.data.code, reason: body.data.reason,
-      expectedRevision: body.data.expectedRevision, actor: actorOf(request.user),
+      expectedRevision: body.data.expectedRevision, extent: body.data.extent, actor: actorOf(request.user),
     });
     switch (outcome.kind) {
       case "kept":
@@ -285,6 +285,10 @@ export async function rotaRoutes(server: FastifyInstance, opts: { db: Database }
         return shiftMissing(reply);
       case "stale":
         return reply.status(409).send({ error: SHIFT_CHANGED, code: "SHIFT_CHANGED", details: outcome.shift });
+      case "changed":
+        return reply.status(409).send({
+          error: "This warning has changed since you read it, so it was not kept. Here is how it stands now.", code: "WARNING_CHANGED", details: outcome.shift,
+        });
       case "gone":
         return reply.status(409).send({ error: "That warning no longer applies.", code: "WARNING_GONE", details: outcome.shift });
     }

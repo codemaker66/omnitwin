@@ -1,0 +1,52 @@
+ShiftEditor > keeps the warning as it was read, and when it has grown since says so and keeps the reason typed
+ShiftEditor > says a warning has changed since it was kept, by whom and why, and offers to keep it as it is now
+publishPlan > says a check made after the shift apart from one never recorded
+the queue > never says all is done of a queue it has not read
+the queue > says from when the queue is once a quiet read of it fails, and drops that at the next answer
+the queue > keeps the rows it read, and says so, when a quiet read has had no answer
+the queue > goes on saying from when the queue is when the read it offers fails too
+the queue > does not say that a queue read and found empty was never read, when the read it offers has no answer
+the queue > says a queue could not be read when a glance away replaced its first read and that failed too
+the queue > does not say it is reading the queue for ever when nothing answers, and shows the queue once something does
+the address > says of a link followed while the queue is behind only what the last reading showed
+a press that no answer comes to > never says that nothing was changed: it reads the review again and says where it stands
+a press that no answer comes to > says so when an approval took the review out of the queue, and offers the next
+a press that no answer comes to > offers the same choice again while the review has not moved, and does not call the first one unrecorded when it lands late
+a press that no answer comes to > says that it may have been recorded while the review cannot be read either, and still so when the next press is refused
+a press that no answer comes to > keeps the note typed under 'Ask for changes…' when the press and every read after it are lost
+a press that no answer comes to > keeps the note typed under 'Reject…' when the press and every read after it are lost
+a press that no answer comes to > does not turn an approval meant to email nobody into one that emails, when every read after it is lost
+a press that no answer comes to > tells the person who has opened another review where the first one stands
+a press that no answer comes to > says that a later choice was refused once the lost one is accounted for, when the review 'is read'
+a press that no answer comes to > says that a later choice was refused once the lost one is accounted for, when the review 'cannot be read'
+a press that no answer comes to > takes a lost choice as accounted for when it is the queue that shows the review moved
+a press that no answer comes to > stops saying that the review has not moved once a later read of the queue shows that it has
+a press that no answer comes to > says so as well when the review was closed in between, and nothing of it when the review comes back another day
+a press that no answer comes to > forgets a lost choice when the review leaves the queue, and says nothing of it when it is submitted again
+a press that no answer comes to > does not call the person's own first choice somebody else's when a second one meets it
+a press that no answer comes to > lets the second press say what became of the first when the queue shows the review 'with its planner' while it is out
+a press that no answer comes to > lets the second press say what became of the first when the queue shows the review 'out of the queue' while it is out
+a decision that did not go through, once the person is somewhere else > tells the person who has left the desk with the review open, when 'no answer came'
+a decision that did not go through, once the person is somewhere else > tells the person who has left the desk with the review open, when 'it was refused'
+a decision that did not go through, once the person is somewhere else > tells the person who has left the desk with the review open, when 'a newer version was sent'
+a decision that did not go through, once the person is somewhere else > tells the person who has opened another review that the first one was not decided ('SNAPSHOT_CONFLICT')
+a decision that did not go through, once the person is somewhere else > tells the person who has opened another review that the first one was not decided ('RETRY')
+a decision that did not go through, once the person is somewhere else > does not let a colleague's rejection look like the approval that was asked for
+a decision that did not go through, once the person is somewhere else > says it was not recorded when the review cannot be read again either
+a decision that did not go through, once the person is somewhere else > reads nothing, and tells nobody, once the next person has signed in
+TeamView: inviting someone > keeps the next colleague's address and role when the one before has been sent
+TeamView: inviting someone > carries no role over when only the next address has been typed
+TeamView: inviting someone > does not say nothing was recorded when the answer broke off
+Keep in view: the event's issues > says from when the issues are once they can no longer be read, and never that none are open now
+useHallkeeperContext > while the sheet stays open > reads the event's issues again each minute, and the rest of the context once
+useHallkeeperContext > while the sheet stays open > keeps what it last read when a later read fails, says so, and is right again at the next answer
+useHallkeeperContext > while the sheet stays open > says so when a later read is never answered, and does not let its late answer undo a newer one
+useHallkeeperContext > while the sheet stays open > asks nothing while the page is out of sight, and at once when it is looked at again or the signal returns
+useHallkeeperContext > while the sheet stays open > never shows another event's answer
+EventMissionControl > while its reads stop coming back > stops saying Live now when a read fails, says from when the page is, and says it again once a read comes back
+EventMissionControl > while its reads stop coming back > gives up a read that is never answered, says so and asks again
+EventMissionControl > while its reads stop coming back > waits longer after each read it gave up, so that a line on which every read is slow still lands one
+SheetCheckPage left open > asks again when the phone comes out of a pocket, and says when it asked
+SheetCheckPage left open > asks now and then while it stays in view, without a word until the answer changes
+SheetCheckPage left open > stops saying the copy is current when it can no longer ask
+SheetCheckPage left open > stops saying the copy is current when a later ask is never answered

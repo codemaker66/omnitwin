@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/ReviewsView.test.tsx
+src/components/dashboard/__tests__/TeamView.test.tsx
