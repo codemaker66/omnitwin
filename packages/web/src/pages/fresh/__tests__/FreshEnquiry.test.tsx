@@ -99,7 +99,7 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ roomSlug: "robert-adam-room", message: draft });
   });
 
-  it("calls no number theirs, on screen or in the letter, before they have given one", () => {
+  it("holds no number against the plan's room, on screen or in the letter, before they have given one", () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     render(<FreshEnquiry />);
     const fit = (): string | null | undefined => document.querySelector(".fr-enq-answer .fr-enq-fit")?.textContent;

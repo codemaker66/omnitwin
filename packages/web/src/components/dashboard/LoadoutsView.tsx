@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
 import { reachedButUnread } from "../../api/client.js";
+import { answeredWithin } from "../../lib/device-answer.js";
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
@@ -18,6 +19,9 @@ import { useLatestRequest } from "../../hooks/use-latest-request.js";
 // ---------------------------------------------------------------------------
 
 type LoadoutsState = "idle" | "loading" | "loaded" | "error";
+
+/** How long a create with no answer waits for the list that would tell: its form cannot be closed meanwhile. */
+const LOOK_LIMIT_MS = 15_000;
 
 const shellStyle: React.CSSProperties = {
   display: "grid",
@@ -197,9 +201,9 @@ export function LoadoutsView(): React.ReactElement {
   }, []);
   /** The last create no answer came to, so that another press looks for it before it makes one more. */
   const unheardCreate = useRef<UnheardCreate | null>(null);
-  /** Looks for that create on its room's list; null when the list cannot be read. */
-  const lookFor = async (sent: UnheardCreate): Promise<CreateLook | null> =>
-    loadoutsApi.listLoadouts(venueId, sent.spaceId).then((items) => {
+  /** Looks for that create on its room's list; null when the list cannot be read, or does not come. */
+  const lookFor = async (sent: UnheardCreate): Promise<CreateLook | null> => {
+    const read = await answeredWithin(loadoutsApi.listLoadouts(venueId, sent.spaceId).then((items): CreateLook => {
       const { before } = sent;
       if (before !== null) return { made: items.find((item) => item.name === sent.name && !before.has(item.id)) ?? null, namesake: false, sent };
       return {
@@ -207,7 +211,9 @@ export function LoadoutsView(): React.ReactElement {
         namesake: items.some((item) => item.name === sent.name),
         sent: { ...sent, before: new Set(items.map((item) => item.id)) },
       };
-    }, () => null);
+    }, () => null), LOOK_LIMIT_MS);
+    return read.answered ? read.value : null;
+  };
 
   const handleCreate = async (): Promise<void> => {
     const name = createName.trim();
@@ -237,6 +243,7 @@ export function LoadoutsView(): React.ReactElement {
           unheardCreate.current = sending;
           setCreateError(namesakeWords);
           tellIfLeft();
+          loadSelectedLoadouts(false);
           return;
         }
         listed = look.made;
@@ -258,6 +265,8 @@ export function LoadoutsView(): React.ReactElement {
               : error instanceof Error ? error.message : "Could not create this loadout.");
           if (unheard) tellIfLeft();
           else addToast("Failed to create loadout", "error");
+          // They are asked to look at the one the list shows, so the list on the page has it.
+          if (look?.namesake === true) loadSelectedLoadouts(false);
           return;
         }
       }
@@ -268,8 +277,8 @@ export function LoadoutsView(): React.ReactElement {
     // Made by an earlier press, with the description the form had then: the
     // one it has now is kept there and said to be unsaved, never dropped.
     if (listed !== null && (listed.description ?? "") !== description) {
-      setCreateError(`“${name}” is on the list, but not with the description written here, which is not saved. Cancel leaves the list as it is; Create makes another, as written here.`);
-      if (!onScreen.current) addToast(`“${name}” is on the list, but not with the description you wrote last, which is not saved`, "error", { person, stay: true });
+      setCreateError(`“${name}” is on the list, but with the description sent first. The description as it stands here is not saved. Cancel leaves the list as it is; Create makes another, as written here.`);
+      if (!onScreen.current) addToast(`“${name}” is on the list, but with the description sent first: your last change to it is not saved`, "error", { person, stay: true });
       loadSelectedLoadouts(false);
       return;
     }
@@ -434,12 +443,14 @@ export function LoadoutsView(): React.ReactElement {
             <div style={{ marginBottom: 12 }}>
               <label htmlFor="loadout-create-name" style={{ fontSize: 12, fontWeight: 700, color: "#dca475", display: "block", marginBottom: 4 }}>Name *</label>
               <input id="loadout-create-name" type="text" value={createName} onChange={(e) => { setCreateName(e.target.value); }}
+                readOnly={createBusy}
                 style={fieldStyle}
                 placeholder="e.g. Masonic Lodge Setup" />
             </div>
             <div style={{ marginBottom: 16 }}>
               <label htmlFor="loadout-create-description" style={{ fontSize: 12, fontWeight: 700, color: "#dca475", display: "block", marginBottom: 4 }}>Description</label>
               <textarea id="loadout-create-description" value={createDesc} onChange={(e) => { setCreateDesc(e.target.value); }}
+                readOnly={createBusy}
                 style={{ ...fieldStyle, minHeight: 70, resize: "vertical" }}
                 placeholder="Full ceremonial layout with altar table…" />
             </div>
