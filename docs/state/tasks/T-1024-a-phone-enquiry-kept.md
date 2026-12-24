@@ -1,7 +1,7 @@
 # T-1024: a phone enquiry, kept
 
-- Status: built on its branch, part 1 of 2. It stands on T-1003's enquiries desk and on the calls and notes of T-1023
-  (migration 0119). T-1022 changes some of the same desk's files: whichever lands second is joined by hand.
+- Status: part 1 (keeping the record, migration 0120) is live since 24 December 2026. Part 2 (the box on the desk) is
+  built on its branch and waits for the privacy page's words.
 - Impact: 4. Effort: three days. Dependencies: T-941 (the sentence read into fields), T-1003, T-1023, T-704 (the spine).
 - Source: goal 23, job 1 (log an enquiry taken by phone), and what T-941 left open.
 
@@ -14,7 +14,7 @@
 
 ## What changes
 
-This part keeps the record. It has no screen yet: "Log a call" on the Enquiries desk is part 2.
+Part 1 keeps the record and has no screen; "Log a call" on the Enquiries desk is part 2, further down.
 
 - **`POST /venues/:venueId/enquiry-intake`** keeps the confirmed call as an enquiry: submitted, by phone, with who wrote it
   down, the words as typed, the room they asked for or the venue's first, and the call itself as the venue's first reply
@@ -54,10 +54,34 @@ This part keeps the record. It has no screen yet: "Log a call" on the Enquiries 
 Who may do any of it: the venue's own admin, manager, staff and sales. Everybody else gets one refusal, which never says
 whether a venue exists.
 
+## Part 2: "Log a call" on the Enquiries desk
+
+- **One box beside the list** (a page of its own on a phone), opened from the desk or from Find. The caller's words are
+  typed as on a pad and read into name, phone, email, date, guests, occasion and room, which stay the person's to change. A
+  guess says why it is one, and what found no field is named.
+- **The date is answered while they are on the line**: the day in words, with what the Diary has in the room asked for.
+- **Whoever the venue already knows at that number or address is offered**, and "Somebody else" makes a record of their own
+  although others hold the number. A second press that says somebody else, after a first that joined a known person, is
+  refused as another call: it is never answered as if a new record had been made.
+- **What is typed is kept** when the box is closed, the desk is left or the page is loaded again, for the person who typed it.
+- **A lost answer is said as one.** Nobody can tell whether the call was logged, pressing again never logs it twice, and
+  once nothing more can come of it the desk says so where the person is. A call that lands after the desk was left and come
+  back to has the list read again.
+- **A booking titled by a caller's number or address is not shown so** on the client's own event page, on the room's day
+  beside it, or on the Day Board that hallkeepers read: it is "Viewing", or its event's name or occasion. The Diary, which
+  the office reads, keeps the title as it was written.
+- **A colleague's note of a call is not sent to the AI provider** by either draft (the summary and the message with a
+  proposal). The desk says so where it offers them. A guest's own words from the form are sent as before.
+- **The letter that a hold has moved up** greets "Mr Smith" as "Dear Mr Smith," and a title alone with "Hello,".
+- **The sentence is read more carefully again**: a number with no area code beside a name, a year said as two figures,
+  "Weds", "12 March, or failing that the 19th". A day somebody will ring back, or one that has gone by, is not taken for the
+  event's. A name that may be a company's, or that of somebody the caller rings for, is marked to be checked.
+
 ## What it does to the enquiries of today
 
-Nothing. No row is rewritten. Every enquiry there is has an email, so the new rule refuses none of them, and none is named by
-a number, so the nightly join names their events as it did.
+No row is rewritten. Every enquiry there was had an email, so the new rule refuses none of them. The form on the site takes
+any name, so there may be one whose guest gave their number for a name (nobody has counted): the nightly join names an event
+made for it by its occasion and day, and no longer by the number.
 
 A page opened before this release cannot read an enquiry without an address: its list would say that it could not be
 loaded, until the page is loaded again. No screen can make one until part 2 is live, and part 2 must therefore not
@@ -75,9 +99,17 @@ which had been in no gate, runs in the platform database gate again.
 
 ## Open
 
-- Part 2: the "Log a call" box on the Enquiries desk and in Find.
 - The privacy page says that everything collected comes from the site's own form. It has to name calls that staff write down
   before part 2 is live.
+- Two enquiries from one switchboard are told apart by the extension, which an erasure compares with the number. Left out, it
+  would take the one for the other.
+- The team's notice of a call is sent after the call is kept. Were the server to stop between the two, the call is in the
+  list and nobody is told of it.
+- The reminder to staff that a hold runs out has the hold's title as its subject, a number when that is all there is. Only
+  staff get it.
+- Read weakly still: "Meeting on Weds for 12" gives no day; "Got engaged on Christmas Eve, looking at summer 2028" guesses
+  Christmas Eve 2028; "Two weddings, 14 June and 21 June" keeps the first; "Rehearsal on Friday, wedding on Saturday" guesses
+  the Friday. Each guess is marked as one.
 - A phone number typed into a sentence, a note or a supplier's contact is not taken out by an erasure, as before.
 - Hallkeepers take calls too, and are not admitted (T-941).
 - A name given later on the enquiry does not reach the person's record, so a contract made through the deal goes on naming

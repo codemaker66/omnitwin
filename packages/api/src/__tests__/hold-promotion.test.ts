@@ -110,6 +110,13 @@ describe("composePromotionDraft", () => {
     expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe(greeting);
   });
 
+  it.each([
+    ["Mr Smith", "Dear Mr Smith,"], ["Dr. Grant", "Dear Dr. Grant,"], ["mrs  Ailsa Grant", "Dear mrs Ailsa Grant,"], ["Lady Bain", "Dear Lady Bain,"],
+    ["Mr", "Hello,"], ["Drew Bain", "Dear Drew,"], ["Missy Orr", "Dear Missy,"],
+  ])("keeps a title with its name: %s", (contactName, greeting) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe(greeting);
+  });
+
   it("carries no praise or cheerleading", () => {
     const body = composePromotionDraft(base).body.toLowerCase();
     for (const word of ["great news", "good news", "congratulations", "exciting", "!"]) expect(body).not.toContain(word);

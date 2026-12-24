@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { occasionLabel, type CanonicalJsonValue } from "@omnitwin/types";
 import { enquiries, spaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { isNoteOfACall } from "./enquiry-contact.js";
 import { clientWords, scrubContactDetails } from "./proposal-message-draft.js";
 
 // ---------------------------------------------------------------------------
@@ -14,11 +15,13 @@ import { clientWords, scrubContactDetails } from "./proposal-message-draft.js";
 // the enquiry's stage, the day it arrived and the guest's message with every
 // email address and phone number taken out (the scrub the proposal's message
 // uses). It carries no name, email address, phone number or id: an internal
-// summary needs none of them.
+// summary needs none of them. An enquiry a colleague wrote down from a phone
+// call is summarised from its details alone: their note is not the guest's
+// words, opens with the caller's name, and is not sent (T-1024).
 // ---------------------------------------------------------------------------
 
 type SummaryFrom = Pick<typeof enquiries.$inferSelect,
-  "venueId" | "spaceId" | "roomChosen" | "eventType" | "preferredDate" | "estimatedGuests" | "message" | "state" | "createdAt">;
+  "venueId" | "spaceId" | "roomChosen" | "eventType" | "preferredDate" | "estimatedGuests" | "message" | "source" | "state" | "createdAt">;
 
 export interface EnquirySummaryContext {
   readonly context: Record<string, CanonicalJsonValue>;
@@ -38,7 +41,7 @@ export async function enquirySummaryContext(db: Database, enquiry: SummaryFrom):
     .where(and(eq(spaces.id, enquiry.spaceId), eq(spaces.venueId, enquiry.venueId)))
     .limit(1);
   const occasion = scrubContactDetails(occasionLabel(enquiry.eventType) ?? "").text;
-  const clientNotes = clientWords(enquiry.message);
+  const clientNotes = isNoteOfACall(enquiry) ? null : clientWords(enquiry.message);
   const context: Record<string, CanonicalJsonValue> = {
     occasion: occasion === "" ? null : occasion,
     preferredDate: enquiry.preferredDate,

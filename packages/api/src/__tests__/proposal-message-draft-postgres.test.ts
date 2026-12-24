@@ -110,12 +110,12 @@ describe.skipIf(testUrl === undefined)("proposal message drafts on isolated Post
   }
 
   async function enquiry(venueId = VENUE, message: string | null = "We'd love a ceilidh after dinner, and my gran uses a wheelchair.",
-    names: { readonly name?: string; readonly guestName?: string | null } = {}): Promise<string> {
+    names: { readonly name?: string; readonly guestName?: string | null; readonly source?: string } = {}): Promise<string> {
     const id = randomUUID();
     await pool.query(
-      `INSERT INTO enquiries (id, venue_id, space_id, name, guest_name, email, preferred_date, estimated_guests, event_type, state, room_chosen, message)
-       VALUES ($1, $2, $3, $4, $5, 'elaine@example.test', '2027-06-01', 150, 'wedding', 'approved', true, $6)`,
-      [id, venueId, HALL, names.name ?? "Elaine Crawford", names.guestName ?? null, message],
+      `INSERT INTO enquiries (id, venue_id, space_id, name, guest_name, email, preferred_date, estimated_guests, event_type, state, room_chosen, message, source)
+       VALUES ($1, $2, $3, $4, $5, 'elaine@example.test', '2027-06-01', 150, 'wedding', 'approved', true, $6, $7)`,
+      [id, venueId, HALL, names.name ?? "Elaine Crawford", names.guestName ?? null, message, names.source ?? "website"],
     );
     return id;
   }
@@ -328,6 +328,24 @@ describe.skipIf(testUrl === undefined)("proposal message drafts on isolated Post
       await ask(STAFF);
       expect(adapter.calls[1]?.context["occasion"]).toBe(occasionLabel("reception"));
       expect(adapter.calls[1]?.context["occasion"]).not.toBe("reception");
+    });
+
+    it("never sends it a colleague's note of a call, and does not say that it drew on one", async () => {
+      const enquiryId = await enquiry(VENUE, "Elaine rang. Sounded unsure, her mother is paying.", { source: "phone" });
+      await proposal({ enquiryId });
+      const answer = await ask(STAFF);
+      expect(answer.statusCode).toBe(200);
+      expect(answer.drewOn).toEqual({ event: true, enquiry: false, clientWords: false });
+      expect(adapter.calls).toHaveLength(1);
+      expect(adapter.calls[0]?.context).toMatchObject({ clientName: "Elaine Crawford", clientNotes: null });
+      expect(adapter.calls[0]?.prompt).not.toMatch(/rang|unsure|mother/u);
+    });
+
+    it.each(["552 2418", "0141 552 2418 ext 4", "+44 7700 900123"])("never takes the number a caller was filed under for their name: %s", async (number) => {
+      await proposal({ enquiryId: await enquiry(VENUE, null, { name: number, source: "phone" }) });
+      expect((await ask(STAFF)).statusCode).toBe(200);
+      expect(adapter.calls[0]?.context).toMatchObject({ clientName: null });
+      expect(adapter.calls[0]?.prompt).not.toContain("2418");
     });
 
     it("keeps a name written with a non-breaking space", async () => {
