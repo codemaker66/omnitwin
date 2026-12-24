@@ -16,7 +16,7 @@ import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture } from "./suppor
 // ---------------------------------------------------------------------------
 // A plan that went to the venue holds an organiser's words in its event sheet
 // too: the document as it was sent, frozen in the sheet's payload beside what
-// the sheet itself says (T-923; docs/engineering/studio-bridge.md, section
+// the sheet itself says (T-1052; docs/engineering/studio-bridge.md, section
 // 6.3). What an erasure and the two nightly passes do to such a version, on
 // the migrated disposable database. What the rewording does to each text is in
 // people-erasure-plan.test.ts, which needs no database.
@@ -150,7 +150,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a plan's words in the version th
       const table = standing({ label: filled(name, 80) });
       const sent = await sentPlan(name, documentOf(table), { special: filled(name, 4000) });
       const open = async (): Promise<string> => {
-        const answer = await f.server.inject({ method: "GET", url: `/configurations/${sent.id}/snapshot/1`, headers: f.bearer("manager") });
+        const answer = await f.server.inject({ method: "GET", url: `/configurations/${sent.id}/snapshot/latest`, headers: f.bearer("manager") });
         expect(answer.statusCode, answer.body.slice(0, 300)).toBe(200);
         return answer.body;
       };

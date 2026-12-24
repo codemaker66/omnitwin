@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { sentAtOf, venueNoteOf } from "../services/plan-review-facts.js";
 
 // ---------------------------------------------------------------------------
-// What a review has left on a plan, as its planner is told it (T-923): of all
+// What a review has left on a plan, as its planner is told it (T-1052): of all
 // eight states a review can stand in, written down one by one. No database:
 // plan-load-postgres.test.ts and plan-state-postgres.test.ts hold the two
 // answers to it.

@@ -1306,7 +1306,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
     }, 30_000);
   });
 
-  // The row keeps one note and one time of sending for the whole of a review (T-923). The moves are today's own routes,
+  // The row keeps one note and one time of sending for the whole of a review (T-1052). The moves are today's own routes,
   // made as the planner and the venue make them, so what is on the row is what those routes leave there.
   describe("a plan that has been through a review", () => {
     const OWN_WORDS = "CANARYOWN could we have the window side";
@@ -1372,6 +1372,12 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
         await plantDocumentPlan(pool, { id, venueId, spaceId: hallId, ownerId: OWNER.id, isPublicPreview: false, stored, notes });
         const savedAt = "2026-12-18T08:15:30.250Z";
         await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, savedAt]);
+        // Another plan's document, saved earlier: each is told its own time.
+        const other = { id: randomUUID(), savedAt: "2026-12-11T19:40:00.007Z" };
+        const another = storedPlan("carried-keys");
+        await plantDocumentPlan(pool, { id: other.id, venueId, spaceId: hallId, ownerId: OWNER.id, isPublicPreview: false, stored: another.stored, notes: another.notes });
+        await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [other.id, other.savedAt]);
+        expect((await told(other.id)).plan.savedAt).toBe(other.savedAt);
         const sent = await move(id, OWNER, "submit");
         expect(await told(id)).toMatchObject({ plan: { format: 2, savedAt }, review: { status: "submitted", sentAt: sent } });
         const started = await move(id, MANAGER, "start-review");

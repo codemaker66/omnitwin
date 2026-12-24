@@ -122,7 +122,7 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-held-postgres.test.ts",
   // Their answers of a plan's own row send the keys they sent before the row had more (T-926).
   "src/__tests__/older-routes-answers-postgres.test.ts",
-  // The document of a plan as it went to the venue, frozen in its sheet: an erasure rewords it as it does the live one, and the nightly passes leave it (T-923).
+  // The document of a plan as it went to the venue, frozen in its sheet: an erasure rewords it as it does the live one, and the nightly passes leave it (T-1052).
   "src/__tests__/erasure-frozen-plan-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",

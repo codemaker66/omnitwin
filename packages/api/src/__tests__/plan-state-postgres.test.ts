@@ -351,6 +351,12 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored, notes });
       const saved = "2026-12-20T08:15:30.250Z";
       await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, saved]);
+      // Another plan's document, saved earlier: each is told its own time.
+      const other = { id: randomUUID(), saved: "2026-12-11T19:40:00.007Z" };
+      const another = storedPlan("carried-keys");
+      await plantDocumentPlan(pool, { id: other.id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored: another.stored, notes: another.notes });
+      await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [other.id, other.saved]);
+      expect(await told(other.id)).toMatchObject({ reviewStatus: "draft", savedAt: other.saved });
       const sent = await move(id, "the owner", "submit");
       expect(await told(id)).toMatchObject({ reviewStatus: "submitted", sentAt: sent, savedAt: saved });
       const started = await move(id, "the venue's manager", "start-review");
