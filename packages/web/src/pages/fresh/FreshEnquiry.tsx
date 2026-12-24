@@ -29,6 +29,7 @@ import {
   FRESH_ENQUIRY_CHANGED_SINCE,
   FRESH_ENQUIRY_COPIED,
   FRESH_ENQUIRY_COPY_ACTION,
+  FRESH_ENQUIRY_COPY_REFUSED,
   FRESH_ENQUIRY_CRAFT_PREFIX,
   FRESH_ENQUIRY_DATE_AFTER_LAST,
   FRESH_ENQUIRY_DATE_BEFORE_TODAY,
@@ -333,6 +334,10 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const [guestsText, setGuestsText] = useState("");
   const [dateISO, setDateISO] = useState("");
   const [copied, setCopied] = useState(false);
+  /** Counts the presses of Copy, and names the one the browser refused (0: none
+   *  is on the page), so that a second refusal is new words and heard again. */
+  const copyPresses = useRef(0);
+  const [refusedPress, setRefusedPress] = useState(0);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -508,16 +513,33 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
     [written, guestsText, dateISO, guestsCheck.holdsSend, dateCheck.holdsSend, emailProblem, readHiddenTrap],
   );
 
+  /** Copy the enquiry as the page shows it, or say that the browser did not
+   *  allow it: it may have no clipboard for this page, or refuse it. */
   const copyEnquiry = useCallback(() => {
+    copyPresses.current += 1;
+    const press = copyPresses.current;
+    const refused = (): void => {
+      setCopied(false);
+      setRefusedPress(press);
+    };
+    setRefusedPress(0);
     const clipboard = navigator.clipboard as Clipboard | undefined;
-    if (clipboard === undefined) return;
+    if (clipboard === undefined) {
+      refused();
+      return;
+    }
     void clipboard
       .writeText(`${shown.subject}\n\n${shown.letter}`)
       .then(() => {
         setCopied(true);
       })
-      .catch(() => undefined);
+      .catch(refused);
   }, [shown]);
+
+  // Once a field changes, the refusal speaks of a letter that is no longer there.
+  useEffect(() => {
+    setRefusedPress(0);
+  }, [written]);
 
   useEffect(() => {
     if (!copied) return;
@@ -760,9 +782,21 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
                 <a href={FRESH_CONTACT_PHONE_HREF}>{FRESH_CONTACT_PHONE_DISPLAY}</a>
               </span>
             </div>
+            {/* There from the start and empty, so that a screen reader hears
+                the words when they come. */}
+            <div role="status">
+              {refusedPress > 0 && (
+                <span key={refusedPress} className="fr-enq-problem">{FRESH_ENQUIRY_COPY_REFUSED}</span>
+              )}
+            </div>
+            {/* In a tab of its own: what is typed here is kept nowhere, and
+                this page must not be left for the other. */}
             <p className="fr-enq-privacy">
               {FRESH_ENQUIRY_PRIVACY_NOTE}{" "}
-              <a href={FRESH_ENQUIRY_PRIVACY_HREF}>{FRESH_ENQUIRY_PRIVACY_LINK}</a>
+              <a href={FRESH_ENQUIRY_PRIVACY_HREF} target="_blank" rel="noopener">
+                {FRESH_ENQUIRY_PRIVACY_LINK}
+                <span className="vv-sr-only"> (opens in a new tab)</span>
+              </a>
             </p>
           </>
         )}

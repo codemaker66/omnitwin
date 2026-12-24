@@ -203,6 +203,10 @@ export const FRESH_ENQUIRY_GUESTS_REFUSED =
   "Enter a whole number from 2 to 999, or leave it empty.";
 export const FRESH_ENQUIRY_COPY_ACTION = "Copy the enquiry";
 export const FRESH_ENQUIRY_COPIED = "Copied";
+/** Said under the buttons when the browser has no clipboard for the page, or
+ *  refuses it. The letter is ordinary text, so it can be copied by hand. */
+export const FRESH_ENQUIRY_COPY_REFUSED =
+  "The browser did not allow copying. Select the message above to copy it.";
 export const FRESH_ENQUIRY_OR_CALL = "or call";
 
 /** Contact fields. The composer used to collect none: it wrote an email and
@@ -352,6 +356,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_GUESTS_REFUSED,
     FRESH_ENQUIRY_COPY_ACTION,
     FRESH_ENQUIRY_COPIED,
+    FRESH_ENQUIRY_COPY_REFUSED,
     FRESH_ENQUIRY_OR_CALL,
     FRESH_ENQUIRY_NAME_LABEL,
     FRESH_ENQUIRY_EMAIL_LABEL,

@@ -725,6 +725,135 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
   });
 });
 
+// A browser may have no clipboard (an address without https) or may refuse it,
+// and Copy then did nothing and said nothing.
+describe("FreshEnquiry — Copy says when it was refused", () => {
+  const REFUSED = "The browser did not allow copying. Select the message above to copy it.";
+  afterEach(() => { Reflect.deleteProperty(navigator, "clipboard"); });
+
+  /** The browser's clipboard as this visitor has it: none, or one that takes or refuses the words. */
+  function clipboard(writeText: ((words: string) => Promise<void>) | null): void {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: writeText === null ? undefined : { writeText } });
+  }
+  const refuses = (): Promise<void> => Promise.reject(new DOMException("Write permission denied.", "NotAllowedError"));
+  const copy = (): void => { fireEvent.click(screen.getByRole("button", { name: /^(?:Copy the enquiry|Copied)$/u })); };
+  /** The words' own place, under the buttons. */
+  const place = (): HTMLElement => {
+    const element = document.querySelector<HTMLElement>(".fr-enq-actions + [role='status']");
+    if (element === null) throw new Error("No status under the buttons");
+    return element;
+  };
+
+  it.each([
+    ["there is no clipboard", null],
+    ["the clipboard refuses", refuses],
+  ] as const)("says so, and what to do, under the buttons when %s", async (_case, writeText) => {
+    clipboard(writeText);
+    render(<FreshEnquiry />);
+    const status = place();
+    expect(status.textContent, "there from the start, and empty").toBe("");
+    copy();
+    await waitFor(() => { expect(status.textContent).toBe(REFUSED); });
+    expect(place()).toBe(status);
+    expect(screen.getByRole("button", { name: "Copy the enquiry" }), "it does not say Copied").toBeTruthy();
+    // Pressed again and refused again: new words in the same place, so that they are heard again.
+    const first = screen.getByText(REFUSED);
+    copy();
+    await waitFor(() => { expect(screen.getByText(REFUSED)).not.toBe(first); });
+  });
+
+  it("drops it at the next press of Copy, once the browser allows it", async () => {
+    clipboard(refuses);
+    render(<FreshEnquiry />);
+    copy();
+    await screen.findByText(REFUSED);
+    let allow: () => void = () => undefined;
+    clipboard(() => new Promise((resolve) => { allow = resolve; }));
+    copy();
+    expect(place().textContent, "at the press, before the browser has answered").toBe("");
+    allow();
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(place().textContent).toBe("");
+  });
+
+  it("drops it when any of the fields changes", async () => {
+    window.history.replaceState({}, "", "/?room=saloon#enquire");
+    clipboard(refuses);
+    render(<FreshEnquiry />);
+    const changes: readonly (() => void)[] = [
+      () => { choose("The Saloon"); },
+      () => { choose("Dinner"); },
+      () => { giveGuests("40"); },
+      () => { fireEvent.change(screen.getByLabelText(FRESH_ENQUIRY_DATE_LABEL), { target: { value: "2099-03-14" } }); },
+      ...[/^Your name/u, /^Your email/u, /^Phone/u].map((name) => (): void => {
+        fireEvent.change(screen.getByRole("textbox", { name }), { target: { value: "changed" } });
+      }),
+    ];
+    for (const change of changes) {
+      copy();
+      await screen.findByText(REFUSED);
+      change();
+      expect(place().textContent).toBe("");
+    }
+  });
+
+  it("copies exactly the subject, the letter and the Craft's note, as they are shown", async () => {
+    window.history.replaceState({}, "", "/?craft=THE%20MALTMEN#enquire");
+    const copied = vi.fn<(words: string) => Promise<void>>().mockResolvedValue(undefined);
+    clipboard(copied);
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    copy();
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(copied.mock.calls).toEqual([[[
+      "Enquiry — Dinner", "",
+      "Hello,", "",
+      "Could you introduce me to the Maltmen?", "",
+      "We're also considering Trades Hall for a dinner — guest numbers and date still open.", "",
+      "Could you tell us about availability and next steps?", "",
+      "Thank you,", "",
+      "From the Discover Your Craft quiz, my Craft was The Maltmen.",
+    ].join("\n")]]);
+    expect(copied.mock.calls[0]?.[0]).toBe(`${subject()}\n\n${letter()}`);
+    expect(place().textContent).toBe("");
+  });
+
+  it("copies what was sent, not what was changed since, while the enquiry is on its way", () => {
+    const copied = vi.fn<(words: string) => Promise<void>>().mockResolvedValue(undefined);
+    clipboard(copied);
+    mocks.submitGuestEnquiry.mockImplementationOnce(() => new Promise(() => undefined));
+    render(<FreshEnquiry />);
+    giveGuests("80");
+    send();
+    giveGuests("120");
+    copy();
+    expect(copied.mock.calls[0]?.[0]).toMatch(/^Enquiry — 80 guests\n\nHello,/u);
+  });
+});
+
+// The privacy page opened in the form's own tab, in place of the form. What is
+// typed is kept nowhere, so the way back could come to an empty form.
+describe("FreshEnquiry — reading how the data is handled keeps the form", () => {
+  it("opens the privacy page in a new tab, and says so to a screen reader", () => {
+    render(<FreshEnquiry />);
+    const link = screen.getByRole("link", { name: "How we handle your data (opens in a new tab)" });
+    expect(["href", "target", "rel"].map((name) => link.getAttribute(name))).toEqual(["/privacy", "_blank", "noopener"]);
+    expect(link.querySelector(".vv-sr-only")?.textContent).toBe(" (opens in a new tab)");
+  });
+
+  it("puts nothing that is typed into the browser's storage or the address", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-private" });
+    render(<FreshEnquiry />);
+    const address = window.location.href;
+    choose("Wedding");
+    giveGuests("80");
+    fireEvent.change(screen.getByRole("textbox", { name: /^Your name/u }), { target: { value: "Ailsa" } });
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect([window.localStorage.length, window.sessionStorage.length, window.location.href]).toEqual([0, 0, address]);
+  });
+});
+
 // What a guest is told when Send does not go, or goes and its answer cannot be
 // read. Each answer is the one the API's enquiry route, or a proxy in front of
 // it, sends, taken by the real client and the real enquiry call; only the
