@@ -843,14 +843,21 @@ describe("local reference verification HTTP boundary", () => {
     const before = await readPublicState(app);
     expect(before.text).toContain("capture.obj");
     expect(before.state.guidedWorkflow.admissionResultSha256).not.toBeNull();
+    const plan = await openHeldPost(app, "/api/plan-preview", {
+      ...PLAN_CHOICES,
+      admissionResultSha256: before.state.guidedWorkflow.admissionResultSha256,
+    });
 
     const stopped = reason === "operator" ? postJson(app, "/api/stop", {}) : app.stop();
     await confirming.promise;
     const during = await readPublicState(app);
+    // A plan names the files too, and the draft it was asked for is still there under the button's stop.
+    const planAnswer = await plan.finish();
     releaseConfirmation.resolve();
     await stopped;
 
     expectNothingPrivateWhileStopping(during, receipt);
+    expect(planAnswer.status, planAnswer.body).toBe(409);
     await expect(app.closed).resolves.toEqual({ reason });
   });
 

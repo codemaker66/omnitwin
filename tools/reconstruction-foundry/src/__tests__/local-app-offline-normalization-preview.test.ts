@@ -934,6 +934,53 @@ describe("Foundry local app offline normalization preview HTTP routes", () => {
     await expect(app.closed).resolves.toEqual({ reason: "programmatic" });
   });
 
+  it("does not show the private preview while the Stop button waits for it to end", async () => {
+    const fixture = await previewRouteFixture({
+      requestId: "77777777777777777777777777777777",
+    });
+    let resolveHelper!: (helper: StopRetryPreviewHelper) => void;
+    const helperCreated = new Promise<StopRetryPreviewHelper>((resolve) => {
+      resolveHelper = resolve;
+    });
+    const app = await startLocalFoundryApp({
+      source: fixture.sourcePath,
+      offlineNormalizationPreview: {
+        ...fixture.controllerOptions,
+        helperFactory: stopRetryHelperFactory(resolveHelper),
+      },
+    });
+    openApps.push(app);
+
+    await waitForAppReady(app);
+    expect((await postPreviewJson(app, "start", fixture.request)).status).toBe(202);
+    const helper = await helperCreated;
+    expect((await readState(app)).offlineNormalizationPreview)
+      .not.toEqual(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO);
+    let endHelper!: (code: number) => void;
+    const ending = new Promise<void>((resolveEnding) => {
+      helper.terminate = () => new Promise<number>((resolve) => {
+        endHelper = resolve;
+        resolveEnding();
+      });
+    });
+
+    const stopped = sendRequest(app, {
+      method: "POST",
+      path: `/api/stop?token=${encodeURIComponent(tokenFor(app))}`,
+      headers: { "Content-Type": "application/json", "Content-Length": "2", Origin: app.origin },
+      body: "{}",
+    });
+    await ending;
+    const current = await readState(app);
+    endHelper(0);
+
+    expect(current.phase).toBe("stopping");
+    expect(current.offlineNormalizationPreview)
+      .toEqual(LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO);
+    expect((await stopped).status).toBe(202);
+    await expect(app.closed).resolves.toEqual({ reason: "operator" });
+  });
+
   it("keeps retrying an expired session until helper exit is confirmed", async () => {
     const fixture = await previewRouteFixture({
       requestId: "44444444444444444444444444444444",

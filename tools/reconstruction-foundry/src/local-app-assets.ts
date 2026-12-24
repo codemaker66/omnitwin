@@ -851,6 +851,8 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
   let sourceReadiness = null;
   let operatorEvidenceChecklist = null;
   let pollTimer = null;
+  // Set when a press of Stop failed: its message stays until the next press.
+  let stopUnconfirmed = false;
   let maximumGuidedFiles = 500;
   let admissionArtifact = null;
   let verificationArtifact = null;
@@ -1566,6 +1568,21 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     verificationPollTurn += 1;
   }
 
+  // The panel as it stands when no check of these files is there.
+  function renderNoVerification(totalFiles, copy) {
+    verificationArtifact = null;
+    setText("verification-status-heading", "Ready when you are");
+    setText("verification-status-copy", copy);
+    setText("verification-file-count", "0 of " + totalFiles.toLocaleString());
+    setText("verification-byte-count", "0 B");
+    byId("verification-meter-bar").style.transform = "scaleX(0)";
+    byId("start-verification-button").hidden = false;
+    byId("start-verification-button").textContent = "Check approved files again";
+    byId("cancel-verification-button").hidden = true;
+    byId("resume-verification-button").hidden = true;
+    byId("report-verification-button").hidden = true;
+  }
+
   function renderVerification(value, focusHeading = false) {
     if (
       !value ||
@@ -1727,6 +1744,9 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
         if (repeated) showSavedDraft();
         renderVerification(response.current);
       } else {
+        if (verificationArtifact) {
+          renderNoVerification(verificationArtifact.totalFiles, "The earlier file check has ended, and its figures are no longer shown. You can start it again.");
+        }
         setAdmissionEditingLocked(false);
         if (repeated && verificationError.textContent === retryNote) clearPanelError(verificationError);
       }
@@ -1906,22 +1926,12 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     planDirty = planDirty || Boolean(planArtifact && !downloadedLatestPlan);
     admissionArtifact = value;
     clearVerificationPoll();
-    verificationArtifact = null;
     verificationAdmissionResultSha256 = null;
     pendingVerificationStartRequestId = null;
     pendingVerificationResumeRequestId = null;
     verificationWorkbench.hidden = false;
     verificationSavedDraftContext.hidden = true;
-    setText("verification-status-heading", "Ready when you are");
-    setText("verification-status-copy", "Starting this check does not approve rights, prove measurements, or run reconstruction.");
-    setText("verification-file-count", "0 of " + value.admittedFileCount.toLocaleString());
-    setText("verification-byte-count", "0 B");
-    byId("verification-meter-bar").style.transform = "scaleX(0)";
-    byId("start-verification-button").hidden = false;
-    byId("start-verification-button").textContent = "Check approved files again";
-    byId("cancel-verification-button").hidden = true;
-    byId("resume-verification-button").hidden = true;
-    byId("report-verification-button").hidden = true;
+    renderNoVerification(value.admittedFileCount, "Starting this check does not approve rights, prove measurements, or run reconstruction.");
     clearPanelError(verificationError);
     setAdmissionEditingLocked(false);
     planArtifact = null;
@@ -2842,8 +2852,10 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       maximumGuidedFiles = state.guidedWorkflow.maximumFiles;
     }
     if (state.phase === "ready" && state.receipt) {
-      statusHeading.textContent = "Receipt ready — no files are approved yet";
-      statusCopy.textContent = "The read-only check finished. Download the receipt or review the plain-language findings below.";
+      if (!stopUnconfirmed) {
+        statusHeading.textContent = "Receipt ready — no files are approved yet";
+        statusCopy.textContent = "The read-only check finished. Download the receipt or review the plain-language findings below.";
+      }
       setSteps("ready");
       if (!receipt) renderReceipt(state.receipt, state.sourceFacts);
       else if (!sourceFacts && state.sourceFacts) renderSourceFacts(state.sourceFacts);
@@ -3346,6 +3358,7 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       return;
     }
     stopButton.disabled = true;
+    stopUnconfirmed = false;
     if (pollTimer !== null) window.clearTimeout(pollTimer);
     clearOfflinePreviewPoll();
     try {
@@ -3371,6 +3384,8 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       admissionArtifact = null;
       planArtifact = null;
       clearVerificationPoll();
+      // It may still say that the check cannot be read and could be running.
+      clearPanelError(verificationError);
       pendingVerificationStartRequestId = null;
       pendingVerificationResumeRequestId = null;
       clearOfflinePreviewClientState();
@@ -3381,7 +3396,10 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
       statusHeading.textContent = "Could not confirm that the local session stopped";
       statusCopy.textContent = "Go back to the terminal that started this app and press Ctrl+C now. The server may still be running.";
       stopButton.disabled = false;
+      stopUnconfirmed = true;
       scheduleOfflinePreviewPoll();
+      // The session may well go on, and then this page follows it again.
+      pollTimer = window.setTimeout(loadState, READY_SESSION_POLL_MS);
     }
   });
 

@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  rename,
   rm,
   symlink,
   utimes,
@@ -538,6 +539,31 @@ describe("universal intake local staging", () => {
       indexedFileCount: staged.index.indexedFileCount + 1,
       totalBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0),
       files,
+    });
+    expect(FoundryIntakeStagingIndexV0Schema.safeParse(forged).success).toBe(true);
+    await writeStageIndex(fixture.output, forged);
+
+    await expect(verifyUniversalIntakeStage(fixture.output)).rejects.toThrow(
+      "Staged source ledger does not exactly match the admitted manifest asset set",
+    );
+  });
+
+  it("rejects a staged source under another name, though the count is right", async () => {
+    const fixture = await stagingFixture();
+    const staged = await stageUniversalIntakeDraft({
+      sourcePath: fixture.source,
+      outputDirectory: fixture.output,
+      receipt: fixture.receipt,
+      review: fixture.review,
+    });
+    const kept = staged.index.files.find((file) => file.role === "staged_source");
+    if (kept === undefined) throw new Error("the stage holds no source");
+    await rename(join(fixture.output, kept.path), join(fixture.output, "source", "stranger.bin"));
+    const forged = withStagingDigest({
+      ...staged.index,
+      files: staged.index.files
+        .map((file) => file === kept ? { ...file, path: "source/stranger.bin" } : file)
+        .sort((left, right) => compareCanonicalStrings(left.path, right.path)),
     });
     expect(FoundryIntakeStagingIndexV0Schema.safeParse(forged).success).toBe(true);
     await writeStageIndex(fixture.output, forged);

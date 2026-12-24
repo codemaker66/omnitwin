@@ -15,6 +15,7 @@ function cutFromPage(from: string, to: string): string {
 }
 
 class StandInElement {
+  readonly listeners = new Map<string, () => unknown>();
   hidden = false;
   disabled = false;
   tabIndex = 0;
@@ -33,6 +34,10 @@ class StandInElement {
 
   focus(): void {
     this.focusCalls += 1;
+  }
+
+  addEventListener(name: string, listener: () => unknown): void {
+    this.listeners.set(name, listener);
   }
 }
 
@@ -97,8 +102,11 @@ class CheckPage {
   readonly #answers: (() => Promise<unknown>)[] = [];
   readonly #context: ReturnType<typeof createContext>;
   #waitCount = 0;
+  /** What the local server answers to a press of Stop. */
+  stopAnswer: () => Promise<unknown> = () => Promise.reject(new Error("no answer was prepared for Stop"));
 
   constructor() {
+    const nothing = (): void => undefined;
     this.error.hidden = true;
     this.element("verification-saved-draft-context").hidden = true;
     this.#context = createContext({
@@ -116,7 +124,25 @@ class CheckPage {
         if (answer === undefined) throw new Error(`no answer was prepared for ${path}`);
         return answer();
       },
+      stopButton: this.element("stop-button"),
+      statusHeading: this.element("status-heading"),
+      statusCopy: this.element("status-copy"),
+      sourceLabel: this.element("source-label"),
+      offlinePreviewPanel: this.element("offline-preview-panel"),
+      sessionKey: "session",
+      apiUrl: (path: string) => path,
+      fetch: () => this.stopAnswer(),
+      offlinePreviewNeedsAttention: () => false,
+      loadState: nothing,
+      setSteps: nothing,
+      renderReceipt: nothing,
+      updateSessionCountdown: nothing,
+      clearOfflinePreviewPoll: nothing,
+      scheduleOfflinePreviewPoll: nothing,
+      clearOfflinePreviewClientState: nothing,
       window: {
+        confirm: () => true,
+        sessionStorage: { removeItem: nothing },
         setTimeout: (run: () => unknown, delayMs: number) => {
           this.#waitCount += 1;
           this.waits.push({ id: this.#waitCount, run, delayMs });
@@ -132,7 +158,8 @@ class CheckPage {
       cutFromPage("function setText(", "function friendlyFormat("),
       cutFromPage("function showPanelError(", "async function errorMessage("),
       cutFromPage("function verificationReference()", "async function downloadJson("),
-      cutFromPage("function syncServerAdmissionBinding(", "function renderState("),
+      cutFromPage("function syncServerAdmissionBinding(", "function apiUrl("),
+      cutFromPage('stopButton.addEventListener("click"', 'window.addEventListener("beforeunload"'),
     ].join("\n"));
   }
 
@@ -199,6 +226,15 @@ class CheckPage {
   readState(state: unknown): Promise<unknown> {
     this.#call("syncServerAdmissionBinding", state);
     return this.restore(state);
+  }
+
+  /** Presses Stop and gives the outcome that the local server answers with. */
+  async pressStop(stopped: boolean): Promise<void> {
+    this.stopAnswer = () => Promise.resolve({
+      ok: stopped,
+      json: () => Promise.resolve({ stopping: true, verificationStopped: true, offlinePreviewStopped: true }),
+    });
+    await this.element("stop-button").listeners.get("click")?.();
   }
 
   /** Ends the only outstanding wait, as the clock would, and lets its questions be answered. */
@@ -311,6 +347,74 @@ describe("Foundry local app follows a file check", () => {
     expect(page.waits.map((wait) => wait.delayMs)).toEqual([650]);
     expect(page.focusCalls).toBe(0);
     expect(page.element("verification-saved-draft-context").hidden).toBe(true);
+  });
+
+  it("puts the panel back when the check is over and none stands in its place", async () => {
+    const page = new CheckPage();
+    page.run(`verificationAdmissionResultSha256 = "${DRAFT_SHA}"; currentVerificationChecked = true;`);
+    page.draw(shownCheck());
+    page.fails();
+    page.answers({ current: null });
+    await page.endWait();
+    page.answers({ current: null });
+    await page.readState(readyState());
+
+    expect(page.run("verificationArtifact")).toBeNull();
+    expect(page.element("verification-status-heading").textContent).toBe("Ready when you are");
+    expect(page.element("verification-status-copy").textContent)
+      .toBe("The earlier file check has ended, and its figures are no longer shown. You can start it again.");
+    expect(page.filesShown).toBe("0 of 9");
+    expect(page.element("start-verification-button").hidden).toBe(false);
+    for (const button of ["cancel", "resume", "report"]) {
+      expect(page.element(`${button}-verification-button`).hidden, button).toBe(true);
+    }
+    expect(page.error.hidden).toBe(true);
+    expect(page.formLocked).toBe(false);
+    expect(page.waits).toEqual([]);
+    expect(page.focusCalls).toBe(0);
+  });
+
+  it("follows the session again after a stop that failed, and keeps saying so until the next press", async () => {
+    const page = new CheckPage();
+    await page.pressStop(false);
+    const heading = page.element("status-heading");
+    expect(heading.textContent).toBe("Could not confirm that the local session stopped");
+    expect(page.element("stop-button").disabled).toBe(false);
+    expect(page.waits.map((wait) => wait.delayMs)).toEqual([15_000]);
+
+    page.answers({ current: null });
+    page.run('renderState({ phase: "ready", receipt: { files: [] }, guidedWorkflow: { maximumFiles: 500 } })');
+    expect(heading.textContent).toBe("Could not confirm that the local session stopped");
+
+    await page.pressStop(true);
+    expect(heading.textContent).toBe("Stopping the local session safely");
+    expect(page.waits).toEqual([]);
+  });
+
+  it("no longer says that a check may be running once the stop is confirmed", async () => {
+    const page = new CheckPage();
+    page.draw(shownCheck());
+    for (let failure = 1; failure <= 2; failure += 1) {
+      page.fails();
+      page.fails();
+      await page.endWait();
+    }
+    expect(page.error.textContent).toBe(CANNOT_READ);
+    await page.pressStop(true);
+    expect(page.error.hidden).toBe(true);
+    expect(page.waits).toEqual([]);
+  });
+
+  it("leaves a check that was started here alone when the first question fails", async () => {
+    const page = new CheckPage();
+    const answer = page.answersLater();
+    const read = page.restore(readyState());
+    page.draw(shownCheck());
+    answer.fail();
+    await read;
+    expect(page.formLocked).toBe(true);
+    expect(page.error.hidden).toBe(true);
+    expect(page.focusCalls).toBe(0);
   });
 
   const leavingTheCheck: readonly (readonly [string, (page: CheckPage) => void])[] = [
@@ -459,6 +563,10 @@ describe("Foundry local app follows a file check", () => {
     page.run("setAdmissionEditingLocked(false)");
     expect(button.disabled).toBe(false);
     page.run("setAdmissionEditingLocked(true)");
+    expect(button.disabled).toBe(true);
+
+    // The limit is the one that the session names.
+    page.run("maximumGuidedFiles = 3; receipt = { files: new Array(4).fill({}) }; setAdmissionEditingLocked(false)");
     expect(button.disabled).toBe(true);
 
     // Before there is a receipt there is nothing to count.
