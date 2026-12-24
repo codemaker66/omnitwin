@@ -414,7 +414,7 @@ describe("HallkeeperWorkspace other rooms", () => {
       configId: CONFIG_ID,
       venue: { id: VENUE_ID, slug: venueSlug, name: "Test venue" },
       room: { id: ROOM_ID, slug: "grand-hall", name: "Grand Hall" },
-      graph: null, board: null, unavailableLayoutCount: 0, opsError: null,
+      graph: null, board: null, unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
       layouts: [
         { configurationId: CONFIG_ID, name: "Trust dinner", spaceId: ROOM_ID, spaceName: "Grand Hall", spaceSlug: "grand-hall" },
         { configurationId: "00000000-0000-4000-8000-000000000009", name: "Drinks reception", spaceId: "00000000-0000-4000-8000-00000000000a", spaceName: "Saloon", spaceSlug: "saloon" },
