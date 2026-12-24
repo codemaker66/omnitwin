@@ -196,6 +196,17 @@
   width: 100%;
 }
 
+.event-architect-form input[aria-invalid="true"] {
+  border-color: var(--ea-gold);
+}
+
+.event-architect-field-fault {
+  color: var(--ea-gold);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  margin: 8px 0 0;
+}
+
 .event-architect-form textarea {
   line-height: 1.5;
   resize: vertical;

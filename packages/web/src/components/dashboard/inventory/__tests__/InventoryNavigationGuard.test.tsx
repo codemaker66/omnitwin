@@ -89,6 +89,8 @@ describe("InventoryNavigationGuard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
     await screen.findByRole("heading", { name: "Destination /diary?day=tomorrow" });
     expect(router.state.historyAction).toBe("POP");
+    // The page that was left takes its guard off the router a moment after the next one is drawn.
+    await waitFor(() => { expect(router.state.blockers.size).toBe(0); });
     await act(async () => { await router.navigate(1); });
     expect(await screen.findByRole("heading", { name: "Stock correction" })).toBeDefined();
   });

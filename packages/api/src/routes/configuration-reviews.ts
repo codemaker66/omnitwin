@@ -33,7 +33,6 @@ import {
   createSnapshot,
   getLatestApprovedSnapshot,
   getLatestSnapshot,
-  getSnapshotByVersion,
   SnapshotAlreadyApprovedError,
   SnapshotConflictError,
   SnapshotNotFoundError,
@@ -64,7 +63,6 @@ import {
 //   GET  /:id/review/history                read-only audit timeline
 //   GET  /:id/review/available-transitions  UI: which buttons to render
 //   GET  /:id/snapshot/latest               latest snapshot (approved-only for hallkeeper)
-//   GET  /:id/snapshot/:version             historical version (admin / audit)
 //
 // All routes are authenticated. Approver-only routes (approve / reject /
 // request-changes / start-review / archive) additionally gate on the
@@ -84,10 +82,6 @@ function reviewRole(user: JwtUser, venueId: string): string {
 }
 
 const ConfigIdParam = z.object({ configId: z.uuid() });
-const VersionParam = z.object({
-  configId: z.uuid(),
-  version: z.coerce.number().int().positive(),
-});
 
 const OptionalNoteBody = z.object({
   note: z.string().max(2000).optional(),
@@ -1439,36 +1433,6 @@ export async function configurationReviewRoutes(
 
     if (snapshot === null) {
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
-    }
-
-    return { data: snapshot };
-  });
-
-  // -------------------------------------------------------------------------
-  // GET /:configId/snapshot/:version — historical lookup
-  // -------------------------------------------------------------------------
-
-  server.get("/:configId/snapshot/:version", { preHandler: [authenticate] }, async (request, reply) => {
-    const params = VersionParam.safeParse(request.params);
-    if (!params.success) {
-      return reply.status(400).send({
-        error: "Invalid parameters — expected UUID configId + positive int version",
-        code: "VALIDATION_ERROR",
-      });
-    }
-
-    const config = await loadConfig(db, params.data.configId);
-    if (config === null) {
-      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
-    }
-
-    if (!canAccessResource(request.user, config.userId, config.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    const snapshot = await getSnapshotByVersion(db, config.id, params.data.version);
-    if (snapshot === null) {
-      return reply.status(404).send({ error: "Snapshot version not found", code: "SNAPSHOT_NOT_FOUND" });
     }
 
     return { data: snapshot };

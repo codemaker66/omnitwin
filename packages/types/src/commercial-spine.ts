@@ -253,6 +253,10 @@ export const PackageSelectionSchema = z.object({
 export type PackageSelection = z.infer<typeof PackageSelectionSchema>;
 
 export const CreateOpportunitySchema = z.object({
+  // Chosen by the page, once for each form: the same one sent again, after an
+  // answer that never came, is answered with the deal the first press made.
+  // Without it (a page from before this) every press makes a deal.
+  id: OpportunityIdSchema.optional(),
   venueId: VenueIdSchema,
   title: z.string().trim().min(1).max(200),
   clientAccountId: ClientAccountIdSchema.nullable().optional(),
@@ -268,6 +272,9 @@ export const CreateOpportunitySchema = z.object({
   nextActionDueAt: IsoDateTimeSchema.nullable().optional(),
 });
 export type CreateOpportunity = z.infer<typeof CreateOpportunitySchema>;
+
+/** A new deal's id already names another venue's deal, or one since removed: nothing was made. */
+export const OPPORTUNITY_ID_TAKEN = "OPPORTUNITY_ID_TAKEN";
 
 // ---------------------------------------------------------------------------
 // What a person saw of a deal (the Diary's rule, applied to the Pipeline desk).
@@ -368,7 +375,7 @@ export const OpportunityChangedSinceSeenSchema = z.object({
 });
 export type OpportunityChangedSinceSeen = z.infer<typeof OpportunityChangedSinceSeenSchema>;
 
-export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ venueId: true }).partial().extend({
+export const UpdateOpportunitySchema = CreateOpportunitySchema.omit({ id: true, venueId: true }).partial().extend({
   // zod 4 applies a default inside .partial(), so a patch that leaves the
   // currency out would reset it to GBP; an unsent currency stays as stored.
   currency: CreateOpportunitySchema.shape.currency.unwrap().optional(),

@@ -59,11 +59,9 @@ export function listWords(items: readonly string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
 }
 
-/** Pence from what a person typed, "11,000" and "£130.50" included. */
+/** Pence from what a person typed for a price somebody asks: never nothing. */
 export function poundsTyped(input: string): number | null {
-  const trimmed = input.trim().replace(/^£/u, "");
-  const plain = /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/u.test(trimmed) ? trimmed.replaceAll(",", "") : trimmed;
-  const minor = parsePoundsToMinor(plain);
+  const minor = parsePoundsToMinor(input);
   return minor === null || minor <= 0 ? null : minor;
 }
 

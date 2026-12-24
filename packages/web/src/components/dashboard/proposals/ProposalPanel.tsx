@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject,
 } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalFacts, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
@@ -15,13 +15,14 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  CAPACITY_NOTE_LIMIT, CLIENT_ANSWERS, EMPTY_LINE, aiWordsWatch, answerConsequence, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
+  CAPACITY_NOTE_LIMIT, CLIENT_ANSWERS, EMPTY_LINE, aiWordsWatch, answerConsequence, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, firstVersionWords, draftFromVersion, droppedChanges, dueSentences,
   dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, nameChange, notCarriedWords, putAsideWords, recordsShown, replyReadWords, savedLayoutWords,
   sendConsequence, type ClientAnswer, type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 import { PriceList } from "./PriceList.js";
 import { pricedByTheHour } from "./quote-lines.js";
+import { QuotePrice } from "./QuotePrice.js";
 import type { PriceListEvent, PriceListOffer } from "./price-list-format.js";
 import { getProposalEvent } from "../../../api/proposal-templates.js";
 import { AIMessageDraft } from "./AIMessageDraft.js";
@@ -731,8 +732,8 @@ function NextStep({
       {sent && <p className="enq-next__hint" data-testid="link-opened">{linkOpenedSentence(proposal.linkOpenedAt, proposal.hasLink)}</p>}
       {shareUrl === null && sent && (
         <p className="enq-next__hint" data-testid="share-link-unavailable">
-          It is with the client. Links are kept hashed, so theirs cannot be shown again; issue a new one if they need it.
-          Any link they have keeps working.
+          It is with the client. Their link cannot be shown again here; issue a new one if they need it. Any link they
+          have keeps working.
         </p>
       )}
       {!canLink && COMPOSABLE.includes(proposal.status) && (
@@ -989,6 +990,8 @@ interface ComposerSeed {
   readonly applied: AppliedTemplate | null;
   readonly focus: AppliedTemplate["focus"];
   readonly from: Element | null;
+  /** Before any version, the event the lines carried over were begun for; null where nothing is carried over. */
+  readonly begun: ProposalFacts | null;
 }
 
 function Composer(props: ComposerProps): ReactElement {
@@ -1114,9 +1117,13 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   // The panel knows this form, and its words while there is something to
   // lose, so they are kept should the proposal move on or be left.
   const differs = draftDiffers(from, draft);
+  // Before any version, the event these words were begun for: as it was last
+  // read while nothing was written, or as it was when they were left earlier.
+  const first = from === null;
+  const [begun, setBegun] = useState<ProposalFacts | null>(seeded?.begun ?? resumed?.begun ?? null);
   useEffect(() => {
-    report({ composer, start: basedOn }, differs ? { composer, start: basedOn, draft } : null);
-  }, [report, differs, composer, basedOn, draft]);
+    report({ composer, start: basedOn }, differs ? { composer, start: basedOn, draft, begun: first ? begun : null } : null);
+  }, [report, differs, composer, basedOn, draft, first, begun]);
   // Going (replaced by a version saved elsewhere, a send, or anything else),
   // the form says what had focus in it before its fields leave the page, so
   // the panel can give focus somewhere to go.
@@ -1145,7 +1152,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   // The save is held to the last check made for these words' version, said
   // or not: one refused, or not made again, can only be refused, so a save
   // never takes what it was not shown.
-  const heldTo = from !== null && lastCheck !== null && lastCheck.basedOn === basedOn ? lastCheck.basis : undefined;
+  const heldTo = lastCheck !== null && lastCheck.basedOn === basedOn ? lastCheck.basis : undefined;
   // Once checked, what the new version leaves out is said with the rest of
   // what it changes; until then, on its own line.
   const notCarried = checked ? null : notCarriedWords(from);
@@ -1246,7 +1253,6 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
       .then((event) => { if (eventNumber.current === mine) setEventRead({ status: "ready", event }); })
       .catch(() => { if (eventNumber.current === mine) setEventRead({ status: "error" }); });
   }, [proposal.id]);
-  const first = from === null;
   useEffect(() => { if (first) needEvent(); }, [first, needEvent]);
   // The price list is priced for the event as the version would take it: the
   // check's facts once answered, or before any version the event's own, else
@@ -1254,13 +1260,22 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   const facts = checkRead.value?.facts.now ?? null;
   const rooms = spaces.value ?? [];
   const event = eventRead.status === "ready" ? eventRead.event : null;
+  const known = facts ?? event?.facts ?? null;
+  useEffect(() => {
+    if (first && known !== null && (begun === null || !differs)) setBegun(known);
+  }, [first, known, begun, differs]);
+  // A first version's room is known from the event before the rooms are read.
+  const eventRoom = event !== null && (facts === null || (first && facts.roomSlug === event.facts.roomSlug)) ? event.spaceId : null;
   const priceEvent: PriceListEvent = {
-    spaceId: facts === null ? event?.spaceId ?? null
-      : facts.roomSlug === null ? null : rooms.find((room) => room.slug === facts.roomSlug)?.id ?? null,
+    spaceId: eventRoom ?? (facts === null || facts.roomSlug === null ? null : rooms.find((room) => room.slug === facts.roomSlug)?.id ?? null),
     eventDate: facts?.eventDate ?? event?.facts.eventDate ?? proposal.eventDate,
     guestCount: facts?.guestCount ?? event?.facts.guestCount ?? proposal.guestCount,
   };
-  const templateEvent: TemplateEvent | null = eventRead.status !== "ready" ? null : {
+  // Before any version both take the check's facts, the newer reading and the
+  // one the save is held to.
+  const templateEvent: TemplateEvent | null = eventRead.status !== "ready" ? null : first && facts !== null ? {
+    ...priceEvent, roomName: facts.roomName, occasion: facts.occasion,
+  } : {
     spaceId: eventRead.event.spaceId,
     eventDate: eventRead.event.facts.eventDate ?? proposal.eventDate,
     guestCount: eventRead.event.facts.guestCount ?? proposal.guestCount,
@@ -1319,7 +1334,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
     seeAI(body);
     if (unsaved) {
       onStartAgain(composer, words, from === null ? null : basedOn, "Kept when you used the AI draft.");
-      onSeed({ draft: used, applied: null, focus: "message", from: focusFrom });
+      onSeed({ draft: used, applied: null, focus: "message", from: focusFrom, begun });
       return;
     }
     setDraft(used);
@@ -1333,7 +1348,7 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
     // Words replaced are kept to copy, beside a new composer the template starts.
     if (mode === "replace" && hasWords(words)) {
       onStartAgain(composer, words, from === null ? null : basedOn, `You started from ${template.name}.`);
-      onSeed({ draft: applied.draft, applied, focus: applied.focus, from: focusFrom });
+      onSeed({ draft: applied.draft, applied, focus: applied.focus, from: focusFrom, begun: null });
       return;
     }
     setDraft(applied.draft);
@@ -1356,9 +1371,9 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
       <section className="enq-section pr-compose" aria-labelledby={headingId} data-testid="composer" data-composer-form={composer}>
         <h3 id={headingId}>Version {String(next)}</h3>
         <p className="enq-next__hint" id={startId} ref={startRef} tabIndex={-1} data-testid="composer-start">
-          {composerStartWords(from === null ? null : basedOn, changes, check, droppedChanges(from))}
+          {first ? firstVersionWords(begun, check) : composerStartWords(basedOn, changes, check, droppedChanges(from))}
         </p>
-        {from !== null && (check.status === "failed" || checkRetrying) && (
+        {(check.status === "failed" || checkRetrying) && (
           <div className="enq-actions">
             <button type="button" className="enq-quiet" data-testid="composer-check-again" aria-disabled={checkRetrying} aria-busy={checkRetrying}
               onClick={checkAgain}>
@@ -1431,12 +1446,9 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
                   ref={(element) => { quantityRefs.current[index] = element; }}
                   value={line.quantity} disabled={saving} onChange={(event) => { setLine(index, { quantity: event.target.value }); }} />
               </label>
-              <label className="pr-line__part">
-                <span aria-hidden="true">Unit price, £</span>
-                <input aria-label={`Line ${String(index + 1)} unit price (£)`} data-testid={`quote-price-${String(index)}`} inputMode="decimal"
-                  ref={(element) => { priceRefs.current[index] = element; }}
-                  placeholder="0.00" value={line.pounds} disabled={saving} onChange={(event) => { setLine(index, { pounds: event.target.value }); }} />
-              </label>
+              <QuotePrice number={index + 1} value={line.pounds} disabled={saving} refusal={failure?.where === "version" ? failure : null}
+                inputRef={(element) => { priceRefs.current[index] = element; }}
+                onChange={(pounds) => { setLine(index, { pounds }); }} />
               <button type="button" className="enq-quiet" aria-label={`Remove quote line ${String(index + 1)}`} disabled={saving}
                 onClick={() => { setLines((lines) => lines.filter((_, at) => at !== index)); }}>
                 Remove

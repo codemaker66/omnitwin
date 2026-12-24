@@ -471,14 +471,14 @@ describe("what these files can store", () => {
     for (const file of ["routes/plans.ts", "routes/plan-save-routes.ts", "services/plan-save-admit.ts", "services/plan-access.ts", "services/plan-load.ts"]) {
       const text = source(file);
       expect(text, file).not.toMatch(/\.(insert|update|delete)\(/u);
-      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-write/u);
+      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-(?:write|make)/u);
       expect(text, file).not.toMatch(/\bINSERT\b|\bUPDATE\b|\bDELETE\b/u);
     }
   });
 
   it("the closed saving refuses every save and every new plan, and reads both switches as closed", async () => {
     const log = Fastify().log;
-    expect(await closedSaving.open()).toBe(false);
+    expect(await closedSaving.open(log)).toBe(false);
     expect(await closedSaving.switches({} as never)).toBe(SWITCHES_CLOSED);
     expect(await closedSaving.make({ id: PLAN, venueSlug: "trades-hall-glasgow", spaceSlug: "grand-hall" }, { user: null, claimSecret: null }, "127.0.0.1", log))
       .toEqual({ kind: "refused", status: 409, body: NOT_OPEN });
