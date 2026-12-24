@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -12,6 +12,7 @@ import { decideFromGit, isRecordPath, recordOnly, RECORD_ONLY_POLICY } from './r
 import { repository } from './scope-test-repository.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = join(HERE, '..', '..');
 const SCRIPT = join(HERE, 'record-only-scope.mjs');
 const WORKFLOW = readFileSync(join(HERE, '..', 'workflows', 'ci.yml'), 'utf8').split('\r\n').join('\n');
 
@@ -1127,6 +1128,52 @@ test('the database gate\'s shards are one number in the job, the run and the art
   // Each of the three gates is still run, by its own command, once.
   for (const command of ['run test:platform-db --shard', 'test:event-access-db', 'test:integration-db'])
     assert.equal(text.split(`run: pnpm --filter @omnitwin/api ${command}`).length - 1, 1, command);
+});
+
+const SURVEY_STEP = 'Did the survey tools, or a web file their tests read, change?';
+/** The paths the survey tools job compares, read from its own `git diff` command. */
+function surveyPaths() {
+  const [, list] = /git diff --quiet "\$BASE_SHA" HEAD -- ([^;]+); then/u.exec(scriptOf(JOBS.get('survey-tools'), SURVEY_STEP)) ?? [];
+  assert.notEqual(list, undefined, 'the step no longer names its paths where this reads them');
+  return list.replaceAll('\\\n', ' ').split(/\s+/u).filter(Boolean);
+}
+
+test('the survey tools job looks at every file its proof of the Grand Hall reads, and at none that is gone', () => {
+  // The proof compares the hall's settings with these modules of the web app. One that is not on the
+  // list can change, or lose what the proof reads, and the red shows only in a later change to the tools.
+  const proof = readFileSync(join(REPO_ROOT, 'tools/surveyed-rooms/prove-grand-hall.py'), 'utf8');
+  const folder = 'packages/web/src/components/grand-hall';
+  assert.ok(proof.includes(`web = os.path.join(repo, ${folder.split('/').map((part) => `"${part}"`).join(', ')})`), 'the proof keeps its modules elsewhere');
+  const read = [...proof.matchAll(/os\.path\.join\(web, "([^"]+)"\)/gu)].map((match) => `${folder}/${match[1]}`);
+  assert.ok(read.length > 0);
+  // Every use of the folder is one of those, so none is read in a way this would miss.
+  assert.equal([...proof.matchAll(/\bweb\b(?=[,)\]])/gu)].length, read.length, 'the proof reads the web app in a way this does not follow');
+  assert.deepEqual(surveyPaths().sort(), ['tools/surveyed-rooms', 'tools/grand-hall-survey',
+    'packages/web/src/components/surveyed-room/survey-record.ts', ...new Set(read)].sort());
+  for (const path of surveyPaths()) assert.ok(existsSync(join(REPO_ROOT, path)), `${path} is gone: the list watches nothing there`);
+});
+
+test('the workflow\'s own survey step runs the tests for each path it lists, and leaves them out for any other', (t) => {
+  if (!needsBash(t)) return;
+  const script = scriptOf(JOBS.get('survey-tools'), SURVEY_STEP);
+  const origin = repository('record-scope-survey-'); t.after(origin.cleanup);
+  origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  origin.git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
+  const fileIn = (path) => (path.endsWith('.ts') ? path : `${path}/README.md`);
+  const other = 'packages/web/src/components/grand-hall/hall-walls.ts';
+  const before = origin.commit(Object.fromEntries([...surveyPaths().map(fileIn), other].map((path) => [path, 'one\n'])), 'start');
+  // As on a push to master: the head before it is named by the event.
+  const runFor = (files, base = before) => {
+    origin.git('checkout', '--quiet', '--detach', before);
+    origin.commit(files, 'change');
+    const result = runStep(script, origin.root, { GITHUB_EVENT_NAME: 'push', EVENT_BEFORE: base });
+    assert.equal(result.status, 0, result.stderr);
+    return result.outputs.run;
+  };
+  for (const path of surveyPaths()) assert.equal(runFor({ [fileIn(path)]: 'two\n' }), 'true', path);
+  assert.equal(runFor({ [other]: 'two\n', 'docs/state/tasks.md': 'row\n' }), 'false');
+  // With no head to compare with, the tests run.
+  assert.equal(runFor({ [other]: 'two\n' }, '0'.repeat(40)), 'true');
 });
 
 test('the web app\'s shards are one number in the job and its run', () => {

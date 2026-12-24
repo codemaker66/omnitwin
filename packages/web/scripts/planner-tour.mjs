@@ -8,11 +8,12 @@
 // publishes its camera, so the tour finds the table itself; for a production
 // build pass the page point printed by a development run as --drag-at.
 // Writes PNGs and tour-<device>.json to the output folder.
-//   node scripts/planner-tour.mjs --base http://127.0.0.1:5213 --out D:/claude/x \
+//   node scripts/planner-tour.mjs --base http://127.0.0.1:5213 --out <folder> \
 //     [--device desktop|phone] [--tables 12] [--drag-world x,z | --drag-at x,y] [--profile-drag]
 //     [--cpu-throttle 4]   (a slower main thread, as on a mid-range phone; the GPU is not slowed)
 import { chromium } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function option(name, fallback) {
@@ -21,7 +22,7 @@ function option(name, fallback) {
 }
 
 const BASE = option("base", "http://127.0.0.1:5213");
-const OUT = option("out", "D:/claude/grand-hall-planner/captures/tour");
+const OUT = option("out", join(tmpdir(), "planner-tour"));
 const DEVICE = option("device", "desktop");
 const TABLES = Number(option("tables", "12"));
 const PROFILE_DRAG = process.argv.includes("--profile-drag");
@@ -242,8 +243,9 @@ try {
   try {
     await page.waitForFunction(() => document.querySelectorAll("canvas").length >= 1 && document.querySelector('[data-testid="cockpit-shell"]') !== null, undefined, { timeout: 120000, polling: 500 });
   } catch (error) {
-    await page.screenshot({ path: join(OUT, `${DEVICE}-stuck.png`) });
-    console.error(`The planner did not open: ${(await page.evaluate(() => document.body.innerText)).slice(0, 600)}`);
+    const stuck = join(OUT, `${DEVICE}-stuck.png`);
+    await page.screenshot({ path: stuck });
+    console.error(`The planner did not open (${stuck}): ${(await page.evaluate(() => document.body.innerText)).slice(0, 600)}`);
     throw error;
   }
   // Let the hall's photographs and relief arrive and the opening glide finish.
@@ -374,3 +376,4 @@ report.consoleErrors = [...consoleErrors.entries()].sort((a, b) => b[1] - a[1]).
 for (const { count, text } of report.consoleErrors.slice(0, 8)) console.log(`console.error x${String(count)}: ${text}`);
 writeFileSync(join(OUT, `tour-${DEVICE}.json`), `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify(report.steps));
+console.log(`written to ${OUT}`);

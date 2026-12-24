@@ -503,17 +503,18 @@ describe("the answers and the refusals' details", () => {
     ]);
 
     const state: PlanStateAnswer = { data: {
-      revision: 3, removals: 1, notesRemovedAt: 1, reviewStatus: "draft",
+      revision: 3, removals: 1, notesRemovedAt: 1, reviewStatus: "draft", sentAt: null, savedSinceSent: null,
       access: { mode: "edit", viewReason: null, withheld: [] },
       savedAt: SAVED_AT, guests: null, serverNow: "2026-12-22T09:31:04.512Z",
     } };
     strictBothWays(PlanStateAnswerSchema, state);
-    strictBothWays(PlanStateAnswerSchema, { data: { ...state.data, removals: 0, notesRemovedAt: 0, reviewStatus: "approved", access: { mode: "view", viewReason: "approved", withheld: ["notes", "brief"] } } });
+    strictBothWays(PlanStateAnswerSchema, { data: { ...state.data, removals: 0, notesRemovedAt: 0, reviewStatus: "approved", sentAt: SAVED_AT, savedSinceSent: true, access: { mode: "view", viewReason: "approved", withheld: ["notes", "brief"] } } });
     refuses(PlanStateAnswerSchema, state, [
       ...each(["data", "revision"], notRevisions), ...each(["data", "removals"], notCounts), ...each(["data", "notesRemovedAt"], notCounts),
       ...each(["data", "reviewStatus"], ["open", "", null]), ...each(["data", "access", "mode"], ["admin", "", null]),
       ...each(["data", "access", "viewReason"], ["because", ""]), ...each(["data", "access", "withheld"], [["guests"], "notes", null]),
       ...each(["data", "savedAt"], notMoments), ...each(["data", "serverNow"], notMoments),
+      ...each(["data", "sentAt"], notMoments.filter((value) => value !== null)), ...each(["data", "savedSinceSent"], ["no", "", 0, 1]),
       // Guests' cards have no place in this version's answer.
       ...each(["data", "guests"], [{ revision: 1, removals: 0 }, {}, [], 0]),
     ]);

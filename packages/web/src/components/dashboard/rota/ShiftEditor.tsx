@@ -16,6 +16,7 @@ import {
   type RotaWeek,
   type StaffRecord,
 } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
 import {
   cancelRotaShift, createRotaShift, keepRotaWarning, removeRotaShift, rotaRefusalWords, shiftFromRefusal, updateRotaShift,
 } from "../../../api/rota.js";
@@ -276,7 +277,9 @@ export function ShiftEditor({
   /** What an action on the shift as saved was refused with. The words typed here stay. */
   const refused = (error: unknown, fallback: string): void => {
     const current = shiftFromRefusal(error);
-    if (current !== null) onSaved(current, { tone: "alert", text: `Someone changed this shift a moment ago, so that was not done. Here is how it stands now.${stillHere}` });
+    if (current !== null && error instanceof ApiError && error.code === "WARNING_CHANGED") {
+      onSaved(current, { tone: "alert", text: `This warning has changed since you read it, so it was not kept. Here is how it stands now.${stillHere}` });
+    } else if (current !== null) onSaved(current, { tone: "alert", text: `Someone changed this shift a moment ago, so that was not done. Here is how it stands now.${stillHere}` });
     else if (answerUnknown(error)) onFailed({ tone: "alert", text: `No answer came, so nobody can tell whether that was done. Look at the shift once the week has been read again.${stillHere}` });
     else onFailed({ tone: "alert", text: rotaRefusalWords(error, fallback) });
   };
@@ -368,7 +371,7 @@ export function ShiftEditor({
     setNotice(null);
     hold({ sending: true });
     try {
-      const kept = await keepRotaWarning(venueId, shift, code, reasonFor(code).trim());
+      const kept = await keepRotaWarning(venueId, shift, code, reasonFor(code).trim(), issue.extent);
       setOpenReason(null);
       // Only this one: a reason for another warning may have been put away since.
       settle({ reasons: (recallWords(person, "shift", record)?.reasons ?? []).filter((one) => one.code !== code) });
@@ -437,6 +440,11 @@ export function ShiftEditor({
                 {issue.kept !== null && (
                   <p className="rota-issue__kept">
                     Kept{issue.kept.byName === null ? "" : ` by ${issue.kept.byName}`}: {issue.kept.reason}
+                  </p>
+                )}
+                {issue.kept === null && issue.keptBefore !== undefined && (
+                  <p className="rota-issue__kept">
+                    It has changed since it was kept{issue.keptBefore.byName === null ? "" : ` by ${issue.keptBefore.byName}`}: {issue.keptBefore.reason}
                   </p>
                 )}
                 {warningCode(issue) !== null && issue.kept === null && originalPerson !== undefined && openReason !== issue.code && (

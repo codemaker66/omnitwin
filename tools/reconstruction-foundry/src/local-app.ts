@@ -1528,6 +1528,9 @@ export async function startLocalFoundryApp(
     }
   };
 
+  /** Asked again after a wait, because the session can have begun to stop meanwhile. */
+  const sessionIsReady = (): boolean => phase === "ready";
+
   const publicState = (): LocalFoundryPublicState => {
     const visiblePhase = phase === "stopped" ? "stopping" : phase;
     const progress = visiblePhase === "ready"
@@ -1537,7 +1540,7 @@ export async function startLocalFoundryApp(
         : visiblePhase === "stopping"
           ? { step: 1 as const, totalSteps: 3 as const, message: "The local session is stopping." }
           : { step: 1 as const, totalSteps: 3 as const, message: "Reading files one at a time and calculating fingerprints. Large captures can take a while." };
-    return {
+    const session = {
       phase: visiblePhase,
       sourceLabel,
       startedAt: startedAt.toISOString(),
@@ -1553,6 +1556,27 @@ export async function startLocalFoundryApp(
         execution: "disabled",
         authority: "none",
       },
+    } as const;
+    // A session that is stopping gives nothing private out. The values are only
+    // hidden here: a stop by the button can fail, and then all of it is back.
+    if (visiblePhase === "stopping") {
+      return {
+        ...session,
+        guidedWorkflow: {
+          maximumFiles: LOCAL_FOUNDRY_MAX_GUIDED_FILES,
+          admissionDraft: "not_built",
+          admissionReviewSha256: null,
+          admissionResultSha256: null,
+          planPreview: "not_built",
+          planPreviewSha256: null,
+        },
+        offlineNormalizationPreview: structuredClone(
+          LOCAL_OFFLINE_NORMALIZATION_PREVIEW_INITIAL_DTO,
+        ),
+      };
+    }
+    return {
+      ...session,
       guidedWorkflow: {
         maximumFiles: LOCAL_FOUNDRY_MAX_GUIDED_FILES,
         admissionDraft: admissionDraft === undefined ? "not_built" : "ready",
@@ -1730,6 +1754,9 @@ export async function startLocalFoundryApp(
             `This guided screen supports at most ${String(LOCAL_FOUNDRY_MAX_GUIDED_FILES)} files. Download the complete receipt and give it to the project's authorized capture reviewer so no file is silently omitted.`,
           );
         }
+        // The session can end while the choices are still arriving, and its
+        // receipt is then gone.
+        const reviewedReceipt = receipt;
         const body = await readJsonObject(
           request,
           LOCAL_FOUNDRY_MAX_DRAFT_BODY_BYTES,
@@ -1749,7 +1776,7 @@ export async function startLocalFoundryApp(
         );
         let compiled: FoundryGuidedAdmissionDraft;
         try {
-          compiled = compileGuidedAdmissionDraft(receipt, {
+          compiled = compileGuidedAdmissionDraft(reviewedReceipt, {
             schemaVersion: FOUNDRY_GUIDED_ADMISSION_DRAFT_V0,
             receiptSha256: body.receiptSha256,
             projectId: body.projectId,
@@ -2240,6 +2267,7 @@ export async function startLocalFoundryApp(
         if (admissionDraft === undefined || phase !== "ready") {
           throw new SafeHttpError(409, "Build the review draft before comparing plans.");
         }
+        const plannedDraft = admissionDraft;
         const body = await readJsonObject(
           request,
           LOCAL_FOUNDRY_MAX_REQUEST_BODY_BYTES,
@@ -2260,8 +2288,10 @@ export async function startLocalFoundryApp(
           body.admissionResultSha256,
         );
         if (
+          !sessionIsReady() ||
+          admissionDraft !== plannedDraft ||
           !requestedAdmissionDigest.success ||
-          requestedAdmissionDigest.data !== admissionDraft.result.resultSha256
+          requestedAdmissionDigest.data !== plannedDraft.result.resultSha256
         ) {
           throw new SafeHttpError(
             409,
@@ -2274,8 +2304,8 @@ export async function startLocalFoundryApp(
             id: "local-plan-preview-v0",
             displayName: "Local reconstruction planning preview",
             createdAt: new Date().toISOString(),
-            admissionResult: admissionDraft.result,
-            manifest: admissionDraft.result.manifest,
+            admissionResult: plannedDraft.result,
+            manifest: plannedDraft.result.manifest,
             options: {
               hdAppearance: body.hdAppearance,
               includeSemanticInference: body.includeSemanticInference,
@@ -2308,11 +2338,11 @@ export async function startLocalFoundryApp(
           responsePayload = {
             preview: compiled,
             processingOutline: compileLocalFoundryProcessingOutlineV0(
-              admissionDraft.result.manifest,
+              plannedDraft.result.manifest,
               compiled.options,
             ),
             qualityDecisionBoard: compileLocalFoundryQualityDecisionBoardV0(
-              admissionDraft.result.manifest,
+              plannedDraft.result.manifest,
               compiled.options,
             ),
           };
@@ -2370,7 +2400,9 @@ export async function startLocalFoundryApp(
           }
         } catch {
           operatorStopPreparing = false;
-          phase = phaseBeforeStop;
+          // Unless the session itself has begun to end meanwhile: that never goes
+          // back, and its private values are gone.
+          if (pendingStopReason === undefined) phase = phaseBeforeStop;
           throw new SafeHttpError(
             409,
             "The local work could not confirm a safe stop. The session is still open; check its state and try again.",
@@ -2431,6 +2463,18 @@ export async function startLocalFoundryApp(
     });
   });
 
+  const forgetPrivateValues = (): void => {
+    receipt = undefined;
+    sourceFacts = undefined;
+    sourceReadiness = undefined;
+    operatorEvidenceChecklist = undefined;
+    admissionDraft = undefined;
+    planPreview = undefined;
+    trustedStartupSourceIdentity = undefined;
+    offlineNormalizationPreviewRequestId = undefined;
+    safeFailure = undefined;
+  };
+
   const stopServer = (reason: LocalFoundryStopReason): Promise<void> => {
     if (stopPromise !== undefined) return stopPromise;
     if (stopRetryTimer !== undefined) {
@@ -2440,6 +2484,8 @@ export async function startLocalFoundryApp(
     pendingStopReason ??= reason;
     const confirmedStopReason = pendingStopReason;
     phase = "stopping";
+    // From here the session never goes back, so nobody needs these any more.
+    forgetPrivateValues();
     inspectionAbort.abort();
     clearTimeout(expiryTimer);
     const attempt = (async () => {
@@ -2459,15 +2505,9 @@ export async function startLocalFoundryApp(
         server.closeIdleConnections();
         server.closeAllConnections();
       });
-      receipt = undefined;
-      sourceFacts = undefined;
-      sourceReadiness = undefined;
-      operatorEvidenceChecklist = undefined;
-      admissionDraft = undefined;
-      planPreview = undefined;
-      trustedStartupSourceIdentity = undefined;
-      offlineNormalizationPreviewRequestId = undefined;
-      safeFailure = undefined;
+      // Again: a draft that was being stored when the stop began can have been
+      // put back in between.
+      forgetPrivateValues();
       phase = "stopped";
       resolveClosed?.({ reason: confirmedStopReason });
     })();

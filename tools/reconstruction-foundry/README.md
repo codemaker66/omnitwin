@@ -194,10 +194,10 @@ a deterministic `FoundryIngestManifestV0` with legal review still
 `stage-intake-draft` repeats the complete source inspection, copies only the
 admitted bytes through mutation-detecting file handles into a sibling temporary
 directory, re-inspects the source, writes the receipt/review/result/exclusion
-evidence and draft manifest, then atomically promotes and re-verifies the exact
-local stage. Existing outputs are never replaced. This is local custody work;
-it does not plan a job, dispatch compute, train, sign, publish, or promote a
-runtime package.
+evidence and draft manifest, verifies the exact temporary copy, and only then
+atomically promotes it. Existing outputs are never replaced. This is local
+custody work; it does not plan a job, dispatch compute, train, sign, publish, or
+promote a runtime package.
 
 The shared Foundry package now also contains a sealed `inspect_sources` worker
 core for the next execution slice. It accepts one exact verified stage plus a

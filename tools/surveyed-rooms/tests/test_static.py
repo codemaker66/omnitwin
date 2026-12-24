@@ -15,6 +15,8 @@
   none for a room without things, each spoiled block refused, and a publish refused when the files
   are not the step's own.
 - the prover's self-test (including a linked depth map reported as linked, not identical).
+- the survey's hand-run scripts say what stopped them, and a trial on part of a wall leaves the
+  build's labels alone.
 - the driver's refusals before anything is written (--reuse-depth without --inputs-from, --publish
   with another checkout's node modules, a pinned atlas with nothing published to take the alpha
   from), publishing a pinned atlas as build.sh does, the canvases' walls,
@@ -25,12 +27,14 @@ The --static proofs and the manifest check need the twin's manifest (SURVEYED_RO
 without it they are skipped and say so.
 """
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -56,8 +60,8 @@ def need_manifest(test):
     return unittest.skipUnless(MANIFEST and os.path.exists(MANIFEST), "SURVEYED_ROOMS_MANIFEST (the twin's manifest.json) is not set")(test)
 
 
-def py(*args, cwd=ROOMS):
-    return subprocess.run([sys.executable, "-X", "utf8", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", env=ENV)
+def py(*args, cwd=ROOMS, env=ENV):
+    return subprocess.run([sys.executable, "-X", "utf8", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", env=env)
 
 
 def variant(path, name, change):
@@ -1915,6 +1919,100 @@ class OneBlasThread(unittest.TestCase):
         self.assertIn('OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 "$SURVEY/label-views.py"', build_sh)
         runner = self.source("tests", "run_old.py")
         self.assertLess(runner.index('os.environ[name] = "1"'), runner.index("import project"))
+
+
+class SurveyScripts(unittest.TestCase):
+    """The survey's scripts that a person runs by hand say what stopped them, and a trial on part of a wall leaves
+    the build's labels alone. Every work folder here is made up, in T0."""
+    SURVEY = os.path.join(os.path.dirname(ROOMS), "grand-hall-survey")
+    PART_OF_A_WALL = "--region labels only part of a wall, and proj/ holds the build's own labels. Name another folder with --out."
+
+    def test_a_trial_on_part_of_a_wall_does_not_write_over_the_builds_labels(self):
+        work = os.path.join(T0, "label-trial")
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(os.path.join(work, "proj"))
+        labels = os.path.join(work, "proj", "labels-end.npz")
+        with open(labels, "wb") as f:
+            f.write(b"the whole wall's labels, hours of work")
+
+        def run(*args):
+            r = py(os.path.join(self.SURVEY, "label-views.py"), "end", *args, cwd=work)
+            with open(labels, "rb") as f:
+                self.assertEqual(f.read(), b"the whole wall's labels, hours of work", args)
+            self.assertEqual((os.listdir(work), os.listdir(os.path.dirname(labels))), (["proj"], ["labels-end.npz"]), args)
+            return r
+        trial = ("--region", "1", "2", "1", "2")
+        for out in ((), ("--out", "proj/"), ("--out", "./proj"), ("--out", os.path.join(work, "proj"))):
+            r = run(*trial, *out)
+            self.assertEqual(r.returncode, 2, f"{out}: {r.stderr[-800:]}")
+            # The error line itself: the usage above it names --out whatever the error is.
+            self.assertEqual(r.stderr.splitlines()[-1], f"label-views.py: error: {self.PART_OF_A_WALL}", out)
+        # Another folder for the trial, or the whole wall into proj/, is no such mistake: both get past the refusal, and
+        # end only because this work folder holds nothing of the capture.
+        for args in ((*trial, "--out", "trial"), ()):
+            r = run(*args)
+            self.assertEqual(r.returncode, 1, f"{args}: {r.stderr[-800:]}")
+            self.assertNotIn(self.PART_OF_A_WALL, r.stdout + r.stderr, args)
+            self.assertIn("FileNotFoundError", r.stderr, args)
+
+    def test_the_skyline_script_names_the_line_it_cannot_find(self):
+        spec = importlib.util.spec_from_file_location("gh_skyline", os.path.join(self.SURVEY, "skyline", "skyline.py"))
+        skyline = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(skyline)
+        os.makedirs(T0, exist_ok=True)
+        for name, text, what, pattern in (
+                ("no-length.ts", "export const HALL_WIDTH = 10.59;\n", "HALL_LENGTH", r"HALL_LENGTH = ([\d.]+)"),
+                ("no-centre.ts", "export const HALL_LENGTH = 21.135;\n", "centre: [x, z] as const",
+                 r"centre: \[([\d.]+), (-?[\d.]+)\] as const")):
+            path = os.path.join(T0, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            with self.assertRaises(SystemExit) as caught:
+                skyline.read_openings(path)
+            self.assertEqual(str(caught.exception), f"{path}: expected {what}, found no match for {pattern}")
+        self.assertEqual(len(skyline.read_openings()), 5)       # the repository's own hall-spec.ts
+        # And a made-up hall whose numbers can be checked by hand: the centre's x less the window's own place.
+        made_up = os.path.join(T0, "made-up-hall.ts")
+        with open(made_up, "w", encoding="utf-8") as f:
+            f.write("export const HALL_LENGTH = 20;\ncentre: [3, -4] as const\n")
+            for i in range(5):
+                f.write(f'{{ id: "w-{i}", kind: "window", wall: "window", centre: windowU({i}), width: 1, sill: 1, head: 2 }}\n')
+        self.assertEqual([round(o["centreX"], 9) for o in skyline.read_openings(made_up)], [3, 2, 1, 0, -1])
+
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOMS, "..", "..", ".git")), "not a git checkout: nothing to ask")
+    def test_every_shell_script_is_checked_out_with_line_ends_bash_can_read(self):
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=os.path.dirname(os.path.dirname(ROOMS)), capture_output=True, text=True, check=True).stdout.splitlines()
+        scripts = git("ls-files", "tools/grand-hall-survey/*.sh", "tools/surveyed-rooms/*.sh")
+        self.assertIn("tools/grand-hall-survey/build.sh", scripts)
+        self.assertEqual(git("check-attr", "eol", "--", *scripts), [f"{script}: eol: lf" for script in scripts])
+
+    def test_the_saloons_first_check_runs_without_a_second_dump(self):
+        work = os.path.join(T0, "saloon-check")
+        shutil.rmtree(work, ignore_errors=True)
+        second = os.path.join(work, "research", "pipeline-anatomy", "mesh", "positions.f32")
+        os.makedirs(os.path.join(work, "mesh"))
+        triangle = (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.5)
+        gltf = {"nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+                "accessors": [{"count": 3, "componentType": 5126, "min": [0, 0, 0], "max": [1, 1, 0.5]}, {"count": 3, "componentType": 5125}]}
+        doc = json.dumps(gltf).encode("utf-8")
+        glb = b"glTF" + struct.pack("<II", 2, 20 + len(doc)) + struct.pack("<II", len(doc), 0x4E4F534A) + doc
+        manifest = {"contentHashes": {"mesh/dollhouse.glb": hashlib.sha256(glb).hexdigest()}, "mesh": {"bytes": len(glb)}}
+        for name, data in (("mesh/positions.f32", struct.pack("<9f", *triangle)), ("mesh/indices.u32", struct.pack("<3I", 0, 1, 2)),
+                           ("mesh/chunks.u16", struct.pack("<3H", 0, 0, 0)), ("dollhouse.glb", glb),
+                           ("manifest.json", json.dumps(manifest).encode("utf-8"))):
+            with open(os.path.join(work, name), "wb") as f:
+                f.write(data)
+        for dump, said in ((None, "second dump not present, not compared"), (triangle, "two dumps identical: True"),
+                           ((*triangle[:-1], 0.25), "two dumps identical: False")):
+            if dump is not None:
+                os.makedirs(os.path.dirname(second), exist_ok=True)
+                with open(second, "wb") as f:
+                    f.write(struct.pack("<9f", *dump))
+            r = py(os.path.join("measure", "saloon", "01_check.py"), env={**ENV, "ROOMS_SURVEY_WORK": work})
+            self.assertEqual(r.returncode, 0, f"{said}: {r.stdout[-800:]}{r.stderr[-800:]}")
+            self.assertIn("nodes with matching vertex count 1 of 1 ", r.stdout)
+            self.assertEqual(r.stdout.splitlines()[-1], said)
 
 
 class SubCommands(unittest.TestCase):

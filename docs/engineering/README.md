@@ -99,11 +99,11 @@ PostgreSQL row locks, competing requests and rollback through the route handlers
 It intentionally accepts only its loopback test database and never reads
 `DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is six job definitions and eleven runs. Side by side run
-the database gates above in two shards, Vitest for the smaller packages (with the web app's
+CI's required Test check is six job definitions and twelve runs. Side by side run
+the database gates above in three shards, Vitest for the smaller packages (with the web app's
 claim guard), the web app's Vitest in two shards, and the API's Vitest with its
 PostgreSQL suites in four shards. The platform gate deals its list of files out
-itself (`test:platform-db --shard 1/2`), and each of its shards has a server of its
+itself (`test:platform-db --shard 1/3`), and each of its shards has a server of its
 own and refuses a run that misses a file. Vitest's `--shard` gives every API test file
 to exactly one shard, so no one report holds every required PostgreSQL suite:
 each shard checks the suites in its own report and writes a receipt, and a job

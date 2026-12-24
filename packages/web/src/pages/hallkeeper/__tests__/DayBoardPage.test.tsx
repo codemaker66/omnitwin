@@ -2819,7 +2819,7 @@ describe("DayBoardPage", () => {
       expect(document.activeElement).toBe(card?.querySelector(".dayboard-room"));
       // A count that hides the room lets go of the rooms before it goes there.
       fireEvent.click(within(screen.getByRole("group", { name: "The day in numbers" })).getByRole("button", { name: /1 setting up/u }));
-      expect(container.querySelector(".dayboard-room[aria-label='Grand Hall']")).toBeNull();
+      expect(container.querySelector(".dayboard-room-item:not([hidden]) .dayboard-room[aria-label='Grand Hall']")).toBeNull();
       const reached = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
       fireEvent.click(within(container.querySelector(".dayboard-summary") as HTMLElement).getByRole("link", { name: "Grand Hall" }));
       expect(reached).toHaveBeenCalledTimes(1);
@@ -3282,10 +3282,23 @@ describe("DayBoardPage: what changed since the floor last looked", () => {
     await waitFor(() => { expect(floor.awaiting.mock.calls.length).toBeGreaterThan(calls); });
   });
 
-  it("shows a manager the change to read with no button, as the API takes it only from the floor", async () => {
+  it("lets a manager say Got it, as anybody who works the floor may", async () => {
     const user = useAuthStore.getState().user;
     if (user === null) throw new Error("Expected test user");
     useAuthStore.getState().setUser({ ...user, role: "manager" });
+    getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+    floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
+    renderBoard();
+    fireEvent.click(await screen.findByRole("button", { name: /^Chamber dinner,.*a change to read/u }));
+    const section = await screen.findByRole("region", { name: "What changed" });
+    fireEvent.click(within(section).getByRole("button", { name: "Got it" }));
+    await waitFor(() => { expect(floor.acknowledge).toHaveBeenCalledTimes(1); });
+  });
+
+  it("shows somebody who does not work the floor the change to read with no button", async () => {
+    const user = useAuthStore.getState().user;
+    if (user === null) throw new Error("Expected test user");
+    useAuthStore.getState().setUser({ ...user, role: "sales" });
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     floor.awaiting.mockResolvedValue([{ eventId: EVENT_ID, changes: [timesMoved(20)], lastAcknowledgement: null }]);
     renderBoard();
@@ -3981,12 +3994,41 @@ describe("DayBoardPage: who comes to the building", () => {
     const kept = screen.getByRole("form", { name: "Add a supplier" });
     expect(within(kept).getByLabelText<HTMLInputElement>("Supplier").value).toBe("Night porter");
     expect(within(kept).getByLabelText<HTMLInputElement>("Arrives").value).toBe("00:30");
+    // What is typed next goes into the form, not to the board, whose keys change the day.
+    expect(document.activeElement).toBe(within(kept).getByLabelText("Supplier"));
     expect(within(kept).getByText(`Due ${formatInlineDay(tonight, Date.now(), "Europe/London")} at 00:30.`)).toBeTruthy();
     expect(screen.queryByText(/night hours/u)).toBeNull();
     fireEvent.click(within(kept).getByRole("button", { name: "Add" }));
     await settle();
     expect(arrivalsApi.create).toHaveBeenCalledTimes(1);
     expect(arrivalsApi.create.mock.calls[0]?.[1]).toMatchObject({ supplierName: "Night porter", arrivesAt: new Date(tonight).toISOString() });
+  });
+
+  it("gives the keyboard back to the office's open form with nothing typed in it when the day is read again", async () => {
+    const user = useAuthStore.getState().user;
+    if (user === null) throw new Error("Expected test user");
+    useAuthStore.getState().setUser({ ...user, role: "admin" });
+    vi.useRealTimers();
+    const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
+    settingsMock.get.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    settingsMock.get.mockResolvedValue({ dayBoundaryHour: 4 });
+    getCalendarMock.mockResolvedValue(calendarFixture(day()));
+    const settle = async (): Promise<void> => { for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve(); }); };
+    renderBoard();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /^Dinner,/u }));
+    await settle();
+    fireEvent.click(within(screen.getByRole("region", { name: "Suppliers" })).getByRole("button", { name: "Add a supplier" }));
+    const first = within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText("Supplier");
+    expect(document.activeElement).toBe(first);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(BOUNDARY_RETRY_MS); });
+    await settle();
+    const again = within(screen.getByRole("form", { name: "Add a supplier" })).getByLabelText("Supplier");
+    // Drawn afresh with the day it was read again for.
+    expect(again).not.toBe(first);
+    expect(document.activeElement).toBe(again);
   });
 
   it("names on the booking's panel a supplier due on a day the booking does not cover, read by its id, for the office to change or remove", async () => {

@@ -96,6 +96,8 @@ export interface PlanSaveAnswer { readonly data: {
 export interface PlanStateAnswer { readonly data: {
   readonly revision: number; readonly removals: number; readonly notesRemovedAt: number;
   readonly reviewStatus: ConfigurationReviewStatus;
+  /** Both as in the load's `review` (plan-envelope.ts). */
+  readonly sentAt: string | null; readonly savedSinceSent: boolean | null;
   readonly access: { readonly mode: "edit" | "view"; readonly viewReason: PlanViewReason | null; readonly withheld: readonly PlanWithheldSection[] };
   readonly savedAt: string; readonly guests: null;
   /** Proposed for the contract's section 3.10. */
@@ -110,7 +112,7 @@ export const PlanSaveAnswerSchema: z.ZodType<PlanSaveAnswer> = z.strictObject({ 
 }) });
 export const PlanStateAnswerSchema: z.ZodType<PlanStateAnswer> = z.strictObject({ data: z.strictObject({
   revision: RevisionSchema, removals: CountSchema, notesRemovedAt: CountSchema,
-  reviewStatus: ConfigurationReviewStatusSchema,
+  reviewStatus: ConfigurationReviewStatusSchema, sentAt: MomentSchema.nullable(), savedSinceSent: z.boolean().nullable(),
   access: z.strictObject({ mode: z.enum(["edit", "view"]), viewReason: PlanViewReasonSchema.nullable(), withheld: z.array(PlanWithheldSectionSchema) }),
   savedAt: MomentSchema, guests: z.null(), serverNow: MomentSchema,
 }) });

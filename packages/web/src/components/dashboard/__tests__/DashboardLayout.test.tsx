@@ -15,7 +15,10 @@ import { opensDiary } from "../../../lib/role-capabilities.js";
 const mocks = vi.hoisted(() => ({
   venue: vi.fn(), signOut: vi.fn(), bypass: vi.fn(), unreadCount: vi.fn(), subscribe: vi.fn(),
 }));
-vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: mocks.signOut }) }));
+// `signOut` is the provider's request that ends every session of this browser.
+vi.mock("@clerk/react", () => ({
+  useClerk: () => ({ client: { signedInSessions: [], removeSessions: mocks.signOut }, setActive: () => Promise.resolve() }),
+}));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 // The live channel is the real gate with a recorded subscription, so a spec
@@ -245,7 +248,7 @@ describe("DashboardLayout navigation", () => {
     expect(screen.getByText("elaine@example.test")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).toHaveBeenCalledOnce();
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it("lets go of the change record's set-aside entries, which can hold a person's note, when that person signs out", async () => {
@@ -295,7 +298,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(mocks.signOut).not.toHaveBeenCalled();
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it("discards a prior venue response and clears the old identity while switching venues", async () => {
@@ -329,7 +332,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
     expect(await screen.findByRole("heading", { name: "Signed out" })).toBeDefined();
     expect(mocks.signOut).toHaveBeenCalledTimes(localFixture ? 0 : 1);
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it("holds both auth changes until the in-flight stock save is confirmed", async () => {
@@ -373,7 +376,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(account);
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(mocks.signOut).toHaveBeenCalledTimes(localFixture ? 0 : 1);
     expect(proposalsWithWords("admin-1")).toBe(0);
   });
@@ -396,7 +399,7 @@ describe("DashboardLayout navigation", () => {
     const both = await ask();
     expect(both.textContent).toContain("You have not finished with one proposal and an email to a client. Signing out loses what you wrote.");
     fireEvent.click(within(both).getByRole("button", { name: "Discard and sign out" }));
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(recallWords("admin-1", "email", "h1")).toBeNull();
     expect(proposalsWithWords("admin-1")).toBe(0);
   });
@@ -452,7 +455,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.signOut).toHaveBeenCalledOnce();
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(recallDraft("someone-else", "p1")?.draft).toBe(words);
     // Signed out, leaving the page is not held up by the words left on it.
     const leaving = new Event("beforeunload", { cancelable: true });
@@ -496,7 +499,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(other);
     fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
     await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(recallDraft("admin-1", "p1")).toBeNull();
   });
 
@@ -543,7 +546,7 @@ describe("DashboardLayout navigation", () => {
       // Only this person's: whoever else uses this browser keeps theirs.
       expect(localStorage.getItem(theirs)).not.toBeNull();
       expect(useActionLogStore.getState().setAside).toEqual([]);
-      expect(useAuthStore.getState().user).toBeNull();
+      await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     } finally {
       localStorage.removeItem(mine);
       localStorage.removeItem(theirs);
