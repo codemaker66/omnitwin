@@ -235,6 +235,36 @@ describe("describeEventEdit", () => {
     });
   });
 
+  it("says a guest count first set as now, never as a change from 0", () => {
+    expect(describeEventEdit(event({ guestCount: 0 }), event({ guestCount: 90 }), LONDON)).toEqual({
+      summary: "Anderson wedding: guests now 90.",
+      beforeSummary: "no guest count set",
+      afterSummary: "90 guests",
+    });
+  });
+
+  it("says when an event's guest count is taken away", () => {
+    expect(describeEventEdit(event({ guestCount: 90 }), event({ guestCount: 0 }), LONDON)).toEqual({
+      summary: "Anderson wedding: guest count no longer set.",
+      beforeSummary: "90 guests",
+      afterSummary: "no guest count set",
+    });
+  });
+
+  it("reads a count of one as a count, not as none given", () => {
+    const words = describeEventEdit(event({ guestCount: 90 }), event({ guestCount: 1 }), LONDON);
+    expect(words?.summary).toBe("Anderson wedding: guests 90 to 1.");
+    expect(words?.afterSummary).toMatch(/^1 guest/u);
+  });
+
+  it("says a guest count first set and hours moved together, each in its own words", () => {
+    expect(describeEventEdit(event({ guestCount: 0 }), event({ guestCount: 90, startsAt: at("2026-11-14T19:00:00Z") }), LONDON)).toEqual({
+      summary: "Anderson wedding: guests now 90; hours now Sat 14 Nov, 19:00 – 23:00.",
+      beforeSummary: "no guest count set · Sat 14 Nov, 18:00 – 23:00",
+      afterSummary: "90 guests · Sat 14 Nov, 19:00 – 23:00",
+    });
+  });
+
   it("gives the new hours in the venue's clock", () => {
     expect(describeEventEdit(event(), event({ startsAt: at("2026-11-14T19:00:00Z") }), LONDON)).toEqual({
       summary: "Anderson wedding: hours now Sat 14 Nov, 19:00 – 23:00.",

@@ -1,0 +1,72 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-before",
+     "dir": ".",
+     "run": "cp .checks-lab/look-boards.spec.ts packages/web/e2e/look-boards.spec.ts; (cd packages/web && LOOK=before E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-boards.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-boards.spec.ts; exit $c",
+     "old": {
+      "commit": "1a557a0d05b16ce3f6b82dc7ff624eb4dde3b681",
+      "paths": [
+       "packages/web/src/pages/EventDayOpsPage.tsx",
+       "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+       "packages/web/src/pages/hallkeeper/lib/day-board-signals.ts",
+       "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "looked-at-after",
+     "dir": ".",
+     "run": "cp .checks-lab/look-boards.spec.ts packages/web/e2e/look-boards.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-boards.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-boards.spec.ts; exit $c"
+    },
+    {
+     "name": "the-pages-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board.spec.ts e2e/event-day-offline.spec.ts e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "pnpm run typecheck"
+    },
+    {
+     "name": "lint-the-joined-files",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/hallkeeper/lib"
+    },
+    {
+     "name": "day-board-files-after-the-join",
+     "dir": "packages/web",
+     "run": "NO_COLOR=1 node --max-old-space-size=8192 node_modules/vitest/vitest.mjs run src/pages/hallkeeper"
+    },
+    {
+     "name": "event-day-files-after-the-join",
+     "dir": "packages/web",
+     "run": "NO_COLOR=1 node --max-old-space-size=8192 node_modules/vitest/vitest.mjs run src/__tests__/EventDayOpsPage"
+    }
+   ]
+  }
+ }
+}

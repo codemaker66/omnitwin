@@ -259,6 +259,166 @@ describe("the dimensioned gap", () => {
     const second = deriveDayBoard(response, NOW).lanes[0]?.slots[1];
     expect(second?.gapBefore).toEqual({ minutes: 30, neededMinutes: null, short: false });
   });
+
+  /** A venue that clears longer for a wedding than for a meeting, and says nothing of any other function. */
+  const BY_TYPE = [
+    { spaceId: null, eventType: "meeting", name: "Meetings", minutes: 15, isActive: true },
+    { spaceId: null, eventType: "wedding", name: "Weddings", minutes: 60, isActive: true },
+  ];
+
+  it("measures the turn-round by the function coming in", () => {
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "meeting" }),
+      booking(45, 240, { id: BOOKING_2, eventType: "wedding" }),
+    ];
+    const [, wedding] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    // Forty-five minutes is plenty after a meeting, and too short before a wedding.
+    expect(wedding?.gapBefore).toEqual({ minutes: 45, neededMinutes: 60, short: true });
+  });
+
+  it("does not ask a small meeting for a wedding's changeover", () => {
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "wedding" }),
+      booking(45, 240, { id: BOOKING_2, eventType: "meeting" }),
+    ];
+    const [, meeting] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    expect(meeting?.gapBefore).toEqual({ minutes: 45, neededMinutes: 15, short: false });
+  });
+
+  it("shows a viewing the changeover of the function before it", () => {
+    const viewing = { kind: "viewing", state: "viewing", eventId: null, eventType: null, title: "Fraser viewing" };
+    const response = baseResponse();
+    response.turnaroundRules = BY_TYPE;
+    response.entries = [
+      booking(-120, 0, { eventType: "wedding" }),
+      booking(45, 75, { ...viewing, id: BOOKING_2 }),
+    ];
+    const [, show] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    // A show-round has no event type to look a rule up by: the room must
+    // still be cleared of the wedding before anyone is shown it.
+    expect(show?.gapBefore?.neededMinutes).toBe(60);
+  });
+
+  it("asks for no changeover between two viewings", () => {
+    const viewing = { kind: "viewing", state: "viewing", eventId: null, eventType: null };
+    const response = baseResponse();
+    response.turnaroundRules = RULES;
+    response.entries = [booking(-60, -30, viewing), booking(15, 45, { ...viewing, id: BOOKING_2 })];
+    const [, second] = deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+    expect(second?.gapBefore).toEqual({ minutes: 45, neededMinutes: null, short: false });
+  });
+});
+
+describe("one event, two visits to a room", () => {
+  const SET_BREAKFAST = "00000000-0000-4000-8000-0000000000f2";
+  const TALK = "00000000-0000-4000-8000-0000000000f3";
+  const SET_DINNER = "00000000-0000-4000-8000-0000000000f4";
+  const SPEECHES = "00000000-0000-4000-8000-0000000000f5";
+  type Entry = CalendarResponse["entries"][number];
+
+  /** A phase of the event with an id of its own. */
+  function phaseOf(id: string, startOffsetMin: number, endOffsetMin: number, name = "Setup"): Entry {
+    return { ...phase(startOffsetMin, endOffsetMin, name), id } as Entry;
+  }
+
+  /** The breakfast session, 09:00 to 11:00, and the dinner, 18:00 to 21:00. */
+  const morning = booking(-180, -60, { title: "Breakfast session" });
+  const evening = booking(360, 540, { id: BOOKING_2 });
+
+  function dayOf(...entries: Entry[]): CalendarResponse {
+    return { ...baseResponse(), turnaroundRules: RULES, entries };
+  }
+
+  function slotsOf(response: CalendarResponse): readonly DayBoardSlot[] {
+    return deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+  }
+
+  function phaseIds(slot: DayBoardSlot | undefined): readonly string[] | undefined {
+    return slot?.phases.map((entry) => entry.id);
+  }
+
+  const twoVisits = dayOf(
+    morning,
+    evening,
+    phaseOf(SET_BREAKFAST, -240, -180),
+    phaseOf(TALK, -120, -90, "Talk"),
+    phaseOf(SET_DINNER, 240, 360),
+    phaseOf(SPEECHES, 420, 480, "Speeches"),
+  );
+
+  it("gives each visit its own set-up time and running order", () => {
+    const [breakfast, dinner] = slotsOf(twoVisits);
+    expect(phaseIds(breakfast)).toEqual([SET_BREAKFAST, TALK]);
+    expect(phaseIds(dinner)).toEqual([SET_DINNER, SPEECHES]);
+    // The dinner sets up at 16:00, not with the breakfast at 08:00, so at
+    // midday nobody is due yet and the room has five hours.
+    expect(dinner?.setupStartsAtMs).toBe(NOW + 240 * MIN);
+    expect(dinner?.state).toBe("scheduled");
+    expect(dinner?.gapBefore).toEqual({ minutes: 300, neededMinutes: 90, short: false });
+    // And the breakfast keeps its clear-down, to 12:30.
+    expect(breakfast?.segments.clearDownEndsAtMs).toBe(NOW + 30 * MIN);
+    expect(breakfast?.state).toBe("clear-down");
+  });
+
+  it("gives a phase between two visits to the next one, from the minute the first ends", () => {
+    const lastWords = phaseOf(TALK, -61, -50, "Last words");
+    const clearing = phaseOf(SET_DINNER, -60, -30, "Clear-down");
+    const [breakfast, dinner] = slotsOf(dayOf(morning, evening, lastWords, clearing));
+    expect(phaseIds(breakfast)).toEqual([TALK]);
+    // Whatever it is called: the server moves it with the dinner too.
+    expect(phaseIds(dinner)).toEqual([SET_DINNER]);
+  });
+
+  it("keeps a phase after the last visit on the last visit", () => {
+    const [breakfast, dinner] = slotsOf(dayOf(morning, evening, phaseOf(SPEECHES, 555, 600, "Clear-down")));
+    expect(phaseIds(breakfast)).toEqual([]);
+    expect(phaseIds(dinner)).toEqual([SPEECHES]);
+  });
+
+  it("treats two bookings that only touch as two visits", () => {
+    const straightAfter = booking(-60, 60, { id: BOOKING_2 });
+    const [first, second] = slotsOf(dayOf(morning, straightAfter, phaseOf(TALK, -60, -30, "Talk")));
+    expect(phaseIds(first)).toEqual([]);
+    expect(phaseIds(second)).toEqual([TALK]);
+  });
+
+  it("lets two options at overlapping hours share the evening's phases", () => {
+    const option = { kind: "hold", state: "hold" };
+    const slots = slotsOf(dayOf(
+      booking(360, 540, { ...option, rank: 1 }),
+      booking(390, 540, { ...option, rank: 2, id: BOOKING_2 }),
+      phaseOf(SET_DINNER, 240, 360),
+      phaseOf(SPEECHES, 420, 480, "Dinner"),
+    ));
+    expect(slots.map(phaseIds)).toEqual([[SET_DINNER, SPEECHES], [SET_DINNER, SPEECHES]]);
+    expect(slots.map((slot) => slot.setupStartsAtMs)).toEqual([NOW + 240 * MIN, NOW + 240 * MIN]);
+  });
+
+  it("keeps a third option inside a long one in the same visit, whatever ended between them", () => {
+    const option = { kind: "hold", state: "hold" };
+    const slots = slotsOf(dayOf(
+      booking(360, 540, { ...option, rank: 1 }),
+      booking(390, 450, { ...option, rank: 2, id: BOOKING_2 }),
+      booking(480, 540, { ...option, rank: 3, id: "00000000-0000-4000-8000-0000000000b3" }),
+      phaseOf(SET_DINNER, 240, 360),
+    ));
+    expect(slots.map(phaseIds)).toEqual([[SET_DINNER], [SET_DINNER], [SET_DINNER]]);
+  });
+
+  it("puts a visit's phases in order of start, however they were read", () => {
+    const [dinner] = slotsOf(dayOf(evening, phaseOf(SPEECHES, 420, 480, "Speeches"), phaseOf(SET_DINNER, 240, 360)));
+    expect(phaseIds(dinner)).toEqual([SET_DINNER, SPEECHES]);
+  });
+
+  it("keeps every phase on some slot", () => {
+    const shown = deriveDayBoard(twoVisits, NOW).lanes.flatMap((lane) => lane.slots.flatMap((slot) => slot.phases.map((entry) => entry.id)));
+    const read = twoVisits.entries.filter((entry) => entry.entryType === "phase").map((entry) => entry.id);
+    expect(new Set(shown)).toEqual(new Set(read));
+  });
 });
 
 describe("boundary-exact ticks", () => {
