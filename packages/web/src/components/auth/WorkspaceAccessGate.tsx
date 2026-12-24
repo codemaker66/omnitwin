@@ -269,7 +269,7 @@ function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signO
 /** Keep a signed-in account out of operational pages until access is resolved. */
 export function WorkspaceAccessGate({ children }: { readonly children: ReactNode }): React.ReactElement {
   const { accessStatus, accessEmail, accessIdentity, error, retryAccess } = useAuthStore();
-  const { signOut, openUserProfile } = useClerk();
+  const clerk = useClerk();
   const { isLoaded, isSignedIn, user } = useUser();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -289,14 +289,14 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   const handleOpenProfile = (): void => {
     setProfileError(null);
     try {
-      openUserProfile();
+      clerk.openUserProfile();
     } catch {
       setProfileError("Account settings did not open. Please try again.");
     }
   };
   const finishSignOut = async (): Promise<void> => {
     // Nobody is let in here yet, so there is nobody to forget on the page.
-    const out = await signOutHere({ atProvider: () => signOut({ redirectUrl: "/login" }), onThisPage: () => undefined });
+    const out = await signOutHere({ provider: clerk, next: "/login" });
     if (!out) setSignOutError(SIGN_OUT_UNFINISHED);
     setSigningOut(false);
   };
@@ -310,7 +310,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
   const handleLeaving = (): void => {
     setSigningOut(true);
     setSignOutError(null);
-    // The sign-in provider signs out, then leaves the page: nothing on it should hold that.
+    // The account is signed out, then the page is left: nothing on it should hold that.
     letPageGo(true);
   };
   // Another sign-in took the tab before this one was gone: the page holds again, and the way out is offered again.

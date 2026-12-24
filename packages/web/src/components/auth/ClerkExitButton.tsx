@@ -11,7 +11,7 @@ export interface ExitButtonProps {
 }
 
 /**
- * The refusal screen's way out through Clerk's own sign-out.
+ * The refusal screen's way out of an account signed in through Clerk.
  *
  * This lives in its own module on purpose: ProtectedRoute is imported by the
  * router, which every visitor loads, and a static `@clerk/react` import there
@@ -29,7 +29,7 @@ export interface ExitButtonProps {
  * the next person at the same screen is shown nothing meant for this one.
  */
 export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   // Inside the staff shell its header asks first (staff-shell.ts). Outside it
   // nobody else would, so this exit asks about the layout changes kept on this
   // device for the person and takes them off it, as the header's Sign Out and
@@ -42,7 +42,7 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const finishSignOut = async (): Promise<void> => {
-    const out = await signOutHere({ atProvider: () => signOut({ redirectUrl: "/login" }), onThisPage: onLocalSignOut });
+    const out = await signOutHere({ provider: clerk, next: "/login", onThisPage: onLocalSignOut });
     if (!out) setSignOutError(SIGN_OUT_UNFINISHED);
     setSigningOut(false);
   };

@@ -12,7 +12,10 @@ import { letPageGo } from "../../../lib/page-leave.js";
 const mocks = vi.hoisted(() => ({
   getCurrentAuthUser: vi.fn<() => Promise<AuthSessionUser>>(),
   getToken: vi.fn<() => Promise<string | null>>(),
-  signOut: vi.fn<() => Promise<void>>(),
+  /** The provider's request that ends every session of this browser. */
+  endSessions: vi.fn<() => Promise<void>>(),
+  /** Where a full page load takes the page. */
+  goesTo: vi.fn<(address: string) => void>(),
   openUserProfile: vi.fn<() => void>(),
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
   /** The sign-in provider's own state: "error" once its script has failed to load. */
@@ -25,7 +28,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@clerk/react", () => ({
   useUser: () => mocks.identity,
   useAuth: () => ({ getToken: mocks.getToken }),
-  useClerk: () => ({ signOut: mocks.signOut, openUserProfile: mocks.openUserProfile, status: mocks.clerk.status }),
+  useClerk: () => ({ client: { signedInSessions: [], removeSessions: mocks.endSessions }, setActive: () => Promise.resolve(),
+    openUserProfile: mocks.openUserProfile, status: mocks.clerk.status }),
 }));
 vi.mock("../../../api/auth.js", () => ({ getCurrentAuthUser: mocks.getCurrentAuthUser }));
 vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.submitGuestEnquiry }));
@@ -76,10 +80,14 @@ beforeEach(() => {
   useAuthStore.getState().logout();
   useAuthStore.setState({ accessRetry: 0 });
   mocks.getToken.mockResolvedValue("test-token");
+  // The page is left through location.assign, which jsdom does not carry out.
+  const here = window.location;
+  vi.stubGlobal("location", { get href() { return here.href; }, get pathname() { return here.pathname; }, get search() { return here.search; }, assign: mocks.goesTo });
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   forgetProposalMemory();
   letPageGo(false);
 });
@@ -655,13 +663,13 @@ describe("authoritative account access", () => {
       .mockResolvedValueOnce(venueAdmin);
     const freshToken = deferred<string | null>();
     mocks.getToken.mockReturnValueOnce(freshToken.promise);
-    mocks.signOut.mockResolvedValueOnce(undefined);
+    mocks.endSessions.mockResolvedValueOnce(undefined);
     const view = render(<Flow />);
     fireEvent.click(await screen.findByRole("button", { name: "Check my access" }));
     expect(mocks.getToken).toHaveBeenCalledWith({ skipCache: true });
     expect(mocks.getCurrentAuthUser).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
     mocks.identity.isSignedIn = false;
     view.rerender(<Flow />);
 
@@ -675,10 +683,10 @@ describe("authoritative account access", () => {
   it("allows switching accounts while the access request remains unresolved", async () => {
     const request = deferred<AuthSessionUser>();
     mocks.getCurrentAuthUser.mockReturnValue(request.promise);
-    mocks.signOut.mockResolvedValueOnce(undefined);
+    mocks.endSessions.mockResolvedValueOnce(undefined);
     render(<Flow />);
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
     expect(screen.queryByText("Venue operations")).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
@@ -724,7 +732,7 @@ describe("authoritative account access", () => {
     rememberDraft("db-user", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(503, "Unavailable", "SERVER_ERROR"));
     const signout = deferred<undefined>();
-    mocks.signOut.mockReturnValueOnce(signout.promise);
+    mocks.endSessions.mockReturnValueOnce(signout.promise);
     render(<Flow />);
     await screen.findByRole("heading", { name: "Connection unavailable" });
     // Still signed in, and the words can be saved once access is confirmed.
@@ -737,7 +745,7 @@ describe("authoritative account access", () => {
     expect(reloadHeld()).toBe(true);
   });
 
-  it("keeps the page let go once its own sign-out has gone through, while Clerk leaves it", async () => {
+  it("keeps the page let go once its own sign-out has gone through, while the next page loads", async () => {
     const reloadHeld = (): boolean => {
       const event = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(event);
@@ -745,11 +753,11 @@ describe("authoritative account access", () => {
     };
     rememberDraft("db-user", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(503, "Unavailable", "SERVER_ERROR"));
-    mocks.signOut.mockResolvedValueOnce(undefined);
+    mocks.endSessions.mockResolvedValueOnce(undefined);
     render(<Flow />);
     await screen.findByRole("heading", { name: "Connection unavailable" });
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
     await act(async () => { await Promise.resolve(); });
     expect(reloadHeld()).toBe(false);
   });
@@ -757,7 +765,7 @@ describe("authoritative account access", () => {
   it("keeps sign-out errors actionable without leaving a working indicator", async () => {
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invite", "INVITATION_REQUIRED"));
     const signout = deferred<undefined>();
-    mocks.signOut.mockReturnValueOnce(signout.promise);
+    mocks.endSessions.mockReturnValueOnce(signout.promise);
     render(<Flow />);
     fireEvent.click(await screen.findByRole("button", { name: "Use another account" }));
     expect(screen.getByRole("button", { name: "Signing out…" }).getAttribute("aria-busy")).toBe("true");

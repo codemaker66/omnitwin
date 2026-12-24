@@ -193,11 +193,11 @@ interface SignOutProps {
 }
 
 function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
   const finish = async (): Promise<void> => {
-    const out = await signOutHere({ atProvider: () => signOut({ redirectUrl: "/login" }), onThisPage: onLocalSignOut });
+    const out = await signOutHere({ provider: clerk, next: "/login", onThisPage: onLocalSignOut });
     if (!out) setFailed(true);
     setSigningOut(false);
   };

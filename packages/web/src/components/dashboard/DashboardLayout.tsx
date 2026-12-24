@@ -163,11 +163,11 @@ interface SignOutButtonProps {
 }
 
 function ClerkSignOutButton(props: SignOutButtonProps): React.ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [leaving, setLeaving] = useState(false);
   const finish = async (): Promise<void> => {
     const person = useAuthStore.getState().user?.id ?? null;
-    const out = await signOutHere({ atProvider: () => signOut(), onThisPage: props.onLocalSignOut });
+    const out = await signOutHere({ provider: clerk, next: "/", onThisPage: props.onLocalSignOut });
     // Said over the page: the menu this button is in may have been closed since.
     if (!out) useToastStore.getState().addToast(SIGN_OUT_UNFINISHED, "error", { stay: true, person });
     setLeaving(false);

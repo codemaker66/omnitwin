@@ -15,7 +15,10 @@ import { opensDiary } from "../../../lib/role-capabilities.js";
 const mocks = vi.hoisted(() => ({
   venue: vi.fn(), signOut: vi.fn(), bypass: vi.fn(), unreadCount: vi.fn(), subscribe: vi.fn(),
 }));
-vi.mock("@clerk/react", () => ({ useClerk: () => ({ signOut: mocks.signOut }) }));
+// `signOut` is the provider's request that ends every session of this browser.
+vi.mock("@clerk/react", () => ({
+  useClerk: () => ({ client: { signedInSessions: [], removeSessions: mocks.signOut }, setActive: () => Promise.resolve() }),
+}));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.venue }));
 vi.mock("../../../api/notifications.js", () => ({ getUnreadNotificationCount: mocks.unreadCount }));
 // The live channel is the real gate with a recorded subscription, so a spec

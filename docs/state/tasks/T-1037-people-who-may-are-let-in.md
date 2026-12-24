@@ -23,11 +23,14 @@
   boards. The acknowledgement keeps the role of whoever gave it. A Venviewer administrator with no role on that floor is
   recorded as an administrator. Sales, clients, caterers and another venue's floor are refused, as before.
 - **A sign-out is finished at the provider before the page forgets the person** (`signOutHere` in `leave-device.ts`, used by
-  all four ways out). When it is refused, or has had no answer for fifteen seconds, the page says "Sign out did not finish, so
+  all four ways out). Only the provider's request is made, and not its script's own sign-out: that one lets go of the person
+  before it asks, and the page then stood at "Checking access…" with nothing said. When the request is refused, has had no
+  answer for fifteen seconds, or cannot be made because the script has not loaded, the page says "Sign out did not finish, so
   you may still be signed in here. Please try again." where the person pressed. On the staff pages it is said over the page and
-  stays until it is dismissed, since the menu may have been closed. The person stays where they were and the way out is
-  offered again. The button keeps the keyboard's place while it works. If another person has signed in by the time the
-  provider answers, they are left alone.
+  stays until it is dismissed, since the menu may have been closed. The person stays on the page as it was and the way out is
+  offered again. The button keeps the keyboard's place while it works. Once it is done, the person goes from the page, the
+  browser's other tabs are told, and the next page is loaded afresh; an answer that comes after the fifteen seconds does the
+  same. If another person has signed in by the time the provider answers, they are left alone.
 - **The search says of each layout whether the planner opens it for whoever searched** (`opens`), by the rule of the planner's
   own two reads: the floor opens every layout of its venue, an owner their own, and anybody a guest's plan that nobody has
   claimed. One that would be refused stands on the Clients desk without a link and says "a manager or hallkeeper can open it";
