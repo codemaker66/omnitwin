@@ -8,8 +8,8 @@
 
 A pull request that changes only the web app skips the API's jobs, and one that changes only the API skips the browser's (T-868).
 Every task keeps its record in a file of its own, though, and that one file beside the change made the rule run everything. Of the 286
-landings from 3 to 24 December, 19 stayed inside one package to the letter. Another 44 changed one package and nothing else but
-their own record: 40 the web app, 4 the API.
+landings from 3 to 24 December, 18 stayed inside one package to the letter, all in the web app. Another 44 changed one package and
+nothing else but their own record: 40 the web app, 4 the API.
 
 ## What changed
 
@@ -32,4 +32,12 @@ their own record: 40 the web app, 4 the API.
   record alone; and the same on real commits.
 
 ## Checked
+
+- All of `.github`'s own tests: 669, of which 667 passed and 2 were skipped, none failed.
+- Five faults were put into the rule, one at a time, and the test caught each: a link taken for a record, any record file passed
+  over, a badly named path passed over, a record alone taking a short path, and the rule as it was before.
+- The rule before and the rule now were both asked about every one of the 286 landings: 224 are run in full as before, and the 44
+  above change from a full run to their side's.
+- Not proven by its own pull request, which changes `.github` and so runs in full: the first change to the web app that brings
+  its record along will be the first to take the short path.
 
