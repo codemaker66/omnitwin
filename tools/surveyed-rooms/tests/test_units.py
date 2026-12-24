@@ -3368,6 +3368,96 @@ class Inputs(unittest.TestCase):
         self.assertEqual([n for n in os.listdir(os.path.join(work, "data", "pano8k")) if n.endswith(".part")], [])
 
 
+class DepthMaps(unittest.TestCase):
+    """render-depth.mjs and render-depth-room.mjs as they stand, copied beside a stand-in for the page
+    (the real one needs a browser): it answers with a whole map of the byte 7, or with STAND_IN_BYTES
+    bytes of it. Three stations at size 8, so a map is 6 faces x 8 x 8 x 4 = 1536 bytes."""
+
+    SCRIPTS = {"render-depth.mjs": ("grand-hall-survey", []), "render-depth-room.mjs": ("surveyed-rooms", ["build/stations.json"])}
+    STATIONS = ("scan_000", "scan_001", "scan_002")
+
+    @classmethod
+    def setUpClass(cls):
+        if shutil.which("node") is None:
+            raise unittest.SkipTest("no node")
+
+    def setUp(self):
+        self.base = os.path.join(T1, "depth-maps")
+        shutil.rmtree(self.base, ignore_errors=True)
+        hall, rooms, self.work = (os.path.join(self.base, name) for name in ("grand-hall-survey", "surveyed-rooms", "work"))
+        for folder in (hall, rooms, os.path.join(self.work, "data"), os.path.join(self.work, "build")):
+            os.makedirs(folder)
+        shutil.copyfile(legacy.survey_path("render-depth.mjs"), os.path.join(hall, "render-depth.mjs"))
+        shutil.copyfile(os.path.join(ROOMS, "render-depth-room.mjs"), os.path.join(rooms, "render-depth-room.mjs"))
+        if os.path.exists(legacy.survey_path("depth-file.mjs")):
+            shutil.copyfile(legacy.survey_path("depth-file.mjs"), os.path.join(hall, "depth-file.mjs"))
+        with open(os.path.join(hall, "page-server.mjs"), "w", encoding="utf-8", newline="\n") as f:
+            f.write('const BYTES = process.env.STAND_IN_BYTES === undefined ? undefined : Number(process.env.STAND_IN_BYTES);\n'
+                    'export const openMeasuringPage = async () => ({\n'
+                    '  page: { evaluate: async (_fn, [_station, n]) => Buffer.alloc(BYTES ?? 24 * n * n, 7).toString("base64") },\n'
+                    '  close: async () => {},\n'
+                    '});\n')
+        with open(os.path.join(self.work, "data", "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(nodes=[dict(id=sid, pose=dict(t=[i, 0, 1.5])) for i, sid in enumerate(self.STATIONS)]), f)
+        with open(os.path.join(self.work, "build", "stations.json"), "w", encoding="utf-8") as f:
+            json.dump(self.STATIONS, f)
+
+    def folder(self, script):
+        """A script's own, empty folder for its maps, as the script is given it."""
+        out = f"data/{script}-depth8"
+        os.makedirs(os.path.join(self.work, out))
+        return out
+
+    def render(self, script, out, **env):
+        folder, args = self.SCRIPTS[script]
+        return subprocess.run(["node", os.path.join(self.base, folder, script), *args, "8", out],
+                              cwd=self.work, env=dict(os.environ, **env), capture_output=True, text=True)
+
+    def put(self, path, byte, count):
+        with open(path, "wb") as f:
+            f.write(bytes([byte]) * count)
+
+    def holds(self, path):
+        """(how many bytes, which byte values): these files are one byte over and over, so this is all of them."""
+        with open(path, "rb") as f:
+            data = f.read()
+        return len(data), sorted(set(data))
+
+    def maps(self, out):
+        """What every file in a map folder holds, by name: a .part left behind is seen as well."""
+        return {name: self.holds(os.path.join(self.work, out, name)) for name in os.listdir(os.path.join(self.work, out))}
+
+    def test_renders_a_map_again_that_was_cut_short_and_leaves_a_whole_one_alone(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                out = self.folder(script)
+                self.put(os.path.join(self.work, out, "scan_000.f32"), 5, 700)          # a run was stopped while it wrote this one
+                self.put(os.path.join(self.work, out, "scan_001.f32"), 3, 1536)
+                r = self.render(script, out)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.maps(out), {"scan_000.f32": (1536, [7]), "scan_001.f32": (1536, [3]), "scan_002.f32": (1536, [7])})
+
+    def test_does_not_write_into_a_map_that_is_linked_from_another_folder(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                out, elsewhere = self.folder(script), os.path.join(self.base, f"elsewhere-{script}.f32")
+                self.put(elsewhere, 5, 700)
+                os.link(elsewhere, os.path.join(self.work, out, "scan_000.f32"))
+                r = self.render(script, out)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.maps(out)["scan_000.f32"], (1536, [7]))
+                self.assertEqual(self.holds(elsewhere), (700, [5]), "the other folder's map was written into")
+
+    def test_gives_no_name_to_a_map_that_came_out_short(self):
+        for script in self.SCRIPTS:
+            with self.subTest(script=script):
+                out = self.folder(script)
+                r = self.render(script, out, STAND_IN_BYTES="100")
+                self.assertEqual(self.maps(out), {}, "a short map was written")
+                self.assertNotEqual(r.returncode, 0)
+                self.assertRegex(r.stderr, rf"Error: {re.escape(out)}/scan_000\.f32\b.*\b100\b.*\b1536\b")
+
+
 class ReliefMesh(unittest.TestCase):
     """The old relief-mesh.mjs and relief-mesh-room.mjs on the same synthetic depth maps."""
 
