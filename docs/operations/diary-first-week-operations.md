@@ -15,7 +15,8 @@ Run the production smoke suite (read-only by default) **after the deploy,
 then every morning before the venue opens** for the first week:
 
 ```
-PROD_SMOKE=1 SMOKE_BASE_URL=https://venviewer.com SMOKE_API_URL=https://api.venviewer.com \
+PROD_SMOKE=1 E2E_START_SERVER=false \
+SMOKE_BASE_URL=https://venviewer.com SMOKE_API_URL=https://api.venviewer.com \
 SMOKE_EMAIL=<smoke-account> SMOKE_PASSWORD=<its-password> \
 pnpm --filter @omnitwin/web exec playwright test e2e/production-smoke.spec.ts
 ```
@@ -48,7 +49,8 @@ Work top-down; the suite is serial, so an early failure skips later tests
 `curl https://api.venviewer.com/health/version`. If the SHA is right but
 health fails, check Railway service logs for a crash loop (an env-schema
 refusal prints exactly which variable is missing — `env.ts` fails fast).
-Rollback: redeploy the previous Railway deployment (checklist §8).
+Rollback: redeploy the previous Railway deployment ([deploy flow](deploy-flow-current.md),
+whose "Current Gaps" name the rollbacks that lose work).
 
 **`the front door stands` fails**
 → Web-side: check the Vercel deployment (SHA, build log). The API can be
@@ -79,7 +81,7 @@ real booking landed in the 03:00 slot — that is the venue working; move on.
 
 **Escalation rule of thumb:** one red morning = investigate before the
 venue opens; the same surface red twice = treat as an incident and use the
-checklist §8 rollback paths. Log every red in the results table with what
+rollback above. Log every red in the results table with what
 you did.
 
 ## 3. Hold-reminder cadence (T-7/3/1 delivery)

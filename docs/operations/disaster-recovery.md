@@ -161,7 +161,7 @@ measurement at the next drill.
 There is no status page. During any outage longer than a few minutes, Blake
 tells the Trades Hall events team by phone or email: what is down, what still
 works (guests can usually still plan and enquire), and when he will next update
-them. After it, a short note in that day's `docs/sessions/` log: what happened,
+them. After it, a short record of its own in `docs/state/tasks/`: what happened,
 how it was found, how long it lasted, what was lost (if anything) and what
 changes.
 

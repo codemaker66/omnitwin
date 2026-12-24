@@ -59,11 +59,10 @@ dashboards before a release.
 - Railway builds the API container before the migration workflow runs; the
   pre-deploy command migrates before promotion (PR #63) and `/health/ready`
   refuses while the image's journal is ahead of the database (T-653), so the
-  container never serves ahead of its schema. The web deployment is not gated
-  the same way: for a release that carries a
-  migration, the new web build can talk to the previous API for the CI plus
-  Deploy duration (about 15 to 20 minutes), where before it was the new API
-  that ran ahead of its migration.
+  container never serves ahead of its schema. The web deployment waits for
+  neither: the new web build can talk to the previous API until Railway
+  promotes the new one, two and a half to three minutes after the push, and
+  for longer if the pre-deploy command or the probe refuses.
 - `deploy.yml` applies migrations after CI, but it does not poll Railway,
   Vercel, or live health checks before declaring the release usable.
 - There is no repo-level release ID shared across web, API, database migration,
@@ -208,14 +207,14 @@ pnpm audit --audit-level=moderate
 pnpm lint
 pnpm typecheck
 pnpm test
-VITE_CLERK_PUBLISHABLE_KEY=pk_test_dummy pnpm build
+VITE_CLERK_PUBLISHABLE_KEY=pk_live_local_validation_only pnpm build
 ```
 
 For web-visible changes, also run the affected Playwright slices. For the
 Trades Hall visual route, include:
 
 ```bash
-pnpm --filter @omnitwin/web e2e -- e2e/trades-hall-visual.spec.ts --workers=1
+pnpm --filter @omnitwin/web e2e e2e/trades-hall-visual.spec.ts --workers=1
 ```
 
 Before pushing `master`, confirm:
@@ -249,12 +248,8 @@ curl https://api.venviewer.com/health/ready
 curl https://api.venviewer.com/health/version
 ```
 
-5. Open the live web routes that changed. For the current Trades Hall visual
-   route, use:
-
-```text
-https://venviewer.com/dev/trades-hall-visual
-```
+5. Open the live web routes that changed. An address under `/dev/` exists only in
+   a development build: the live site answers it with its "not found" page.
 
 If an affected provider is on an unintended revision, or required migrations failed,
 stop treating the release as verified and investigate before making customer

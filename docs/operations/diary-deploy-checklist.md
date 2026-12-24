@@ -1,5 +1,14 @@
 # Production release checklist — web (Vercel) + API (Railway)
 
+> **A record of July to September 2026, not the procedure.** A change goes live as
+> [the shipping contract](../../.claude/conventions/shipping-changes.md) and
+> [the current deploy flow](deploy-flow-current.md) say. Since this was written:
+> Railway deploys the API from `master` by itself and migrates before it serves
+> ([deploy ordering](../engineering/deploy-ordering.md)), so §3 (migrations by hand), §4
+> (a push straight to `master`) and §5 with the API line of §8 (`railway up`) are closed to
+> laptops, and `master`'s CI is no longer red (§9). The probes of §6 and the smoke run of §7
+> still hold.
+
 **Standing delivery policy — 7 September 2026:** follow the
 [build, ship and verify contract](../../.claude/conventions/shipping-changes.md).
 Requested product changes include their verified release. Existing access,
@@ -11,13 +20,13 @@ requesting an already-authorized deployment again.
 **7 September 2026 release override:** use the [current combined-demo procedure](trades-hall-demo-release-2026-09-07.md). The historical ledger, local secret-file target and deployment-state assertions below are not current instructions for T-601. In particular, the old local production URL file points to a different database; obtain and pin the active service target in memory. Retain the historical incident details as evidence.
 
 **Rewritten:** 2026-07-25, after driving the first real end-to-end deploy on 2026-07-20 and finding that most of the previous version was wrong. Every claim below was checked against the repo or against production; anything that cannot be checked from the repo is marked **[unverified]**.
-**Supersedes:** the T-523 Diary cutover plan. This is now the standing procedure for **any** release, not a one-off.
+**Supersedes:** the T-523 Diary cutover plan. It then became the standing procedure for **any** release.
 **Companion:** `docs/operations/diary-production-rollout-runbook.md` (diagnostic / emergency selective-apply only).
 
 **Coupled docs — fix in the same commit or the owner reads the wrong thing one click away:**
 - `docs/RUNBOOK.md` § "Deploying a change → API (Railway)" says Railway watches `packages/api/**`. **That was RIGHT** (corrected here 2026-09-02 after reading the deployment metadata: the service is GitHub-connected and skips pushes that miss its watch patterns). Its "Required in production" table was corrected on 24 December 2026.
-- `docs/operations/deploy-flow-current.md` says "The API deployment is expected to be handled by Railway's GitHub integration". **True, with the watch-pattern caveat above** — a push that changes only docs, web, or the Dockerfile does not build.
-- `docs/operations/diary-first-week-operations.md` repeats this doc's old broken smoke command (missing `E2E_START_SERVER=false`).
+- `docs/operations/deploy-flow-current.md` says "The API deployment is expected to be handled by Railway's GitHub integration". **True, with the watch-pattern caveat above** — a push that changes only docs or web does not build.
+- `docs/operations/diary-first-week-operations.md` gives the smoke command of §7 for the first week.
 
 ## Who does what
 
