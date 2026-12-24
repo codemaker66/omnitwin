@@ -31,6 +31,11 @@ import { captureBoundaryError } from "./observability/sentry.js";
 //   - any other error reaches Sentry once and shows AppErrorBoundary's
 //     recovery screen.
 //
+// What none of this can answer for is the app's own first file: the first
+// script in index.html does, by the same rules and with the same words. It
+// also has Safari let go of a broken file, or the reload would be handed the
+// same one again (T-1066).
+//
 // Vite's own preload failure (`vite:preloadError`) takes the same one reload,
 // asked for the same way, except a script's failure while optional code loads
 // (loadOptional): a measurement that will not load costs only itself. It never
@@ -232,7 +237,9 @@ export function RouteErrorFallback(): ReactElement | null {
   // A reload is on its way; the recovery screen would only flash.
   if (decision === "reload") return null;
   if (decision === "asking") return <ConnectionCheck />;
-  return <RecoveryScreen error={error} kind={decision === "unreachable" ? "network" : classifyError(error)} />;
+  // Each browser has its own words for a part that will not load ("Importing a module script failed." in Safari).
+  // The visitor reads the same ones everywhere.
+  return <RecoveryScreen error={error} kind={decision === "unreachable" || isChunkLoadError(error) ? "network" : classifyError(error)} />;
 }
 
 /** While the app's own server is asked whether a reload would be served: the

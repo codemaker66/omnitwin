@@ -7,6 +7,59 @@
          resolve to 0 and full-bleed chrome sits beneath the phone's own
          furniture. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      // When one of the page's own files will not load (T-1066). This stands before the first link that asks for a file,
+      // so it hears them all. src/route-error-boundary.tsx answers for a page's parts, but only once the app runs.
+      (function () {
+        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, failed = false;
+
+        // Safari keeps a file that was asked for ahead and broke off, and gives the broken one to the next page too: a
+        // reload would lead back to the same error. It lets go of it once the file is asked for in another way. Nobody
+        // needs the answer, so the question is called off at once.
+        function free(address) {
+          if (!apple || !address || freed[address]) return;
+          freed[address] = true;
+          var question = new AbortController();
+          fetch(address, { method: "HEAD", signal: question.signal }).catch(function () {});
+          question.abort();
+        }
+
+        // The recovery screen's own words (src/error-boundary.tsx), for a page that never came as far as showing it.
+        function say() {
+          var opening = document.getElementById("vv-bootstrap");
+          if (!opening) return;
+          opening.innerHTML = '<div class="vv-boot-failed" role="alert"><h1>Couldn\'t reach the server</h1><p>Check your internet connection, then try again.</p><button type="button">Try again</button></div>';
+          opening.querySelector("button").onclick = function () { location.reload(); };
+        }
+
+        // As the app does for a page's part: one reload a minute for this tab, and only where it would be served.
+        function reopen() {
+          var last = 0, question = new AbortController(), limit;
+          if (!document.getElementById("vv-bootstrap")) return;
+          try { last = Number(sessionStorage.getItem(RELOADED)); } catch (_e) { last = Date.now(); }
+          if (navigator.onLine === false || (last > 0 && Date.now() - last < 60000)) { say(); return; }
+          limit = setTimeout(function () { question.abort(); }, 5000);
+          fetch(location.pathname + location.search, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: question.signal })
+            .then(function (answer) {
+              clearTimeout(limit);
+              if (!answer.ok) throw new Error(String(answer.status));
+              sessionStorage.setItem(RELOADED, String(Date.now()));
+              location.reload();
+            })
+            .catch(say);
+        }
+
+        addEventListener("error", function (event) {
+          var part = event.target;
+          if (part instanceof HTMLLinkElement && /preload$/.test(part.rel)) free(part.href);
+          // The app's first script, or a piece it cannot start without.
+          if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed) return;
+          failed = true;
+          free(part.src);
+          if (document.readyState === "loading") addEventListener("DOMContentLoaded", reopen); else reopen();
+        }, true);
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <!-- Both minted from favicon.svg by scripts/prepare-web-app-icons.mjs. -->
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -174,6 +227,16 @@
         color: #fbf5e9;
       }
 
+      /* The opening screen when the app's first file would not load. */
+      .vv-boot-failed { max-width: 25rem; text-align: center; }
+      .vv-boot-failed h1 { font: 600 24px/1.25 system-ui, sans-serif; }
+      .vv-boot-failed p { margin: 10px 0 20px; font-size: 16px; }
+      .vv-boot-failed button {
+        min-height: 44px; padding: 10px 24px; border: 1px solid currentColor; border-radius: 8px;
+        background: transparent; color: inherit; font: 600 16px/1.4 system-ui, sans-serif; cursor: pointer;
+      }
+      html[data-route-boot="planner"] .vv-boot-failed { text-align: left; }
+
       /* Scrollbar: register furniture, not decoration — a sage thumb that
          darkens to forest on hover, over the surface's own ground. Dark
          subsystems declare `color-scheme: dark` and get the matching track. */
@@ -238,6 +301,7 @@
       </div>
       <noscript><style>#vv-bootstrap { display: none; }</style><p class="vv-activity-boot">Enable JavaScript to open Venviewer.</p></noscript>
     </div>
-    <script type="module" src="/src/main.tsx" onerror="document.getElementById('vv-bootstrap').textContent='Venviewer could not start. Reload this page to try again.'"></script>
+    <!-- No onerror here: the build writes this tag anew and drops it. The first script above answers for it. -->
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
