@@ -5,7 +5,16 @@ cd packages/web
 V="node node_modules/vitest/vitest.mjs run"; OUT=../../lab-out; bad=0
 NEAR="src/__tests__/first-file-fails.test.tsx src/__tests__/route-error-boundary.test.tsx src/__tests__/planner-boot-prefetch.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/startup-guardrails.test.ts src/__tests__/activity-convention.test.ts src/lib/__tests__/home-route-preload-plugin.test.ts src/lib/__tests__/route-documents.test.tsx src/lib/__tests__/planner-intent.test.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/__tests__/error-boundary.test.tsx src/__tests__/vercel-cache-headers.test.ts"
 build() { (cd ../.. && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck pnpm --filter @omnitwin/web build > lab-out/build.log 2>&1); local e=$?; echo "LAB the build ended with $e after ${SECONDS}s"; [ $e -eq 0 ] || { tail -20 $OUT/build.log | sed 's/^/LAB   /'; bad=1; }; }
+look() { # the finished pages when their first file fails, in Chromium and in Edge
+  build
+  node node_modules/vite/bin/vite.js preview --mode development --port 4311 --strictPort > $OUT/preview.log 2>&1 & site=$!
+  for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:4311/ && break; sleep 0.5; done
+  mkdir -p $OUT/look $OUT/look-edge; node ../../.checks-lab/look.mjs http://localhost:4311 $OUT/look & one=$!; node ../../.checks-lab/look.mjs http://localhost:4311 $OUT/look-edge msedge | sed 's/^LAB look/LAB Edge/' & two=$!
+  wait $one || bad=1; wait $two || bad=1
+  kill $site
+}
 case "$1" in
+browser-pictures) look ;;
 check)
   (cd ../.. && pnpm --filter @omnitwin/web run typecheck > lab-out/types.log 2>&1) & types=$!
   node ./node_modules/eslint/bin/eslint.js $(git diff --name-only --diff-filter=AM --relative origin/master -- 'src/*.ts' 'src/*.tsx' 'e2e/*.ts') > $OUT/lint.log 2>&1; l=$?
@@ -47,11 +56,7 @@ browser-first-file)
   git show origin/master:packages/web/index.html > index.html
   run without-the-mend e2e/navigation.spec.ts -g "$CASE" --retries=0 && bad=1
   git show HEAD:packages/web/index.html > index.html
-  build
-  node node_modules/vite/bin/vite.js preview --mode development --port 4311 --strictPort > $OUT/preview.log 2>&1 & site=$!
-  for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:4311/ && break; sleep 0.5; done
-  mkdir -p $OUT/look; node ../../.checks-lab/look.mjs http://localhost:4311 $OUT/look || bad=1
-  kill $site
+  look
   ;;
 esac
 exit $bad
