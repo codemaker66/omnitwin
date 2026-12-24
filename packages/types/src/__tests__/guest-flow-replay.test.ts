@@ -159,6 +159,151 @@ describe("Guest Flow Replay v0", () => {
     expect(replay.staffLanes[0]?.id).toBe("service-lane");
   });
 
+  it("refuses a floor too large to work out before it starts, and says why", () => {
+    const millimetres = [{ x: 0, y: 0 }, { x: 30_000, y: 0 }, { x: 30_000, y: 20_000 }, { x: 0, y: 20_000 }];
+    const words = "A floor of 30,000 m by 20,000 m is larger than guest flow can work out (about 100 m by 100 m). Check that the outline is in metres.";
+    expect(() => runGuestFlowReplayV0({ ...INPUT, roomPolygon: millimetres })).toThrow(words);
+    const refused = CreateGuestFlowReplayScenarioSchema.safeParse({ name: "Arrival", input: { ...INPUT, roomPolygon: millimetres } });
+    expect(refused.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([["input.roomPolygon", words]]);
+    const large = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+    expect(CreateGuestFlowReplayScenarioSchema.safeParse({ name: "Arrival", input: { ...INPUT, roomPolygon: large } }).success).toBe(true);
+  });
+
+  it("takes a destination with the longest name and id it accepts", () => {
+    const replay = runGuestFlowReplayV0({
+      ...INPUT,
+      destinations: [{ id: "d".repeat(120), label: "L".repeat(160), point: { x: 19, y: 6 }, weight: 1 }],
+    });
+    expect(replay.queueZones).toHaveLength(1);
+    expect(replay.queueZones[0]?.destinationId).toBe("d".repeat(120));
+    expect(replay.queueZones[0]?.label).toMatch(/^L{40,}… queue zone$/u);
+  });
+});
+
+/** An empty 10 m by 10 m room, one door on the left and one place to go on the right. */
+const EMPTY_ROOM: GuestFlowReplayInput = {
+  ...INPUT,
+  roomPolygon: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+  obstacles: [],
+  entrances: [{ id: "door", label: "West door", point: { x: 1, y: 5 }, widthM: 1 }],
+  destinations: [{ id: "bar", label: "Bar", point: { x: 9, y: 5 }, weight: 1 }],
+  staffLanes: [],
+  phase: { phaseId: null, label: "Arrival", durationMinutes: 10 },
+  agentCount: 2,
+};
+
+function wall(x: number, fromY: number, toY: number): GuestFlowReplayInput["obstacles"][number] {
+  return {
+    id: "wall", label: "Screen",
+    polygon: [{ x: x - 0.5, y: fromY }, { x: x + 0.5, y: fromY }, { x: x + 0.5, y: toY }, { x: x - 0.5, y: toY }],
+  };
+}
+
+function kinds(replay: ReturnType<typeof runGuestFlowReplayV0>): readonly string[] {
+  return replay.routeConflicts.map((conflict) => conflict.conflictType);
+}
+
+describe("Guest Flow Replay v0: the figures mean what they are called", () => {
+  it("draws nobody through the furniture when there is no way round, and says so", () => {
+    const replay = runGuestFlowReplayV0({ ...EMPTY_ROOM, obstacles: [wall(5, -1, 11)], agentCount: 20 });
+
+    expect(replay.trajectories).toEqual([]);
+    expect(replay.metrics).toMatchObject({ agentCount: 0, averageTravelDistanceM: 0, averageTravelTimeSeconds: 0, maxDensity: 0 });
+    expect(replay.queueZones).toEqual([]);
+    expect(replay.routeConflicts).toMatchObject([{
+      id: "no-route-1", severity: "review", point: { x: 9, y: 5 },
+      message: "No walking route was found from West door to Bar for 20 guests, so they are left out.",
+    }]);
+    expect(replay.routeConflicts[0]?.involvedAgentIds).toHaveLength(20);
+    expect(GuestFlowReplayArtifactSchema.safeParse(replay).success).toBe(true);
+  });
+
+  it("finds the way between tables that stand a metre and a half apart", () => {
+    const tables = [3.4, 7, 10.5, 14, 17.6].flatMap((x) => [3.2, 7.3].map((y) => ({
+      id: `table-${String(x)}-${String(y)}`, label: "Round table",
+      polygon: Array.from({ length: 8 }, (_, i) => ({ x: x + 0.915 * Math.cos((i * Math.PI) / 4), y: y + 0.915 * Math.sin((i * Math.PI) / 4) })),
+    })));
+    const replay = runGuestFlowReplayV0({
+      ...EMPTY_ROOM,
+      roomPolygon: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+      obstacles: tables,
+      destinations: [{ id: "seats", label: "Table seating", point: { x: 10.5, y: 5.25 }, weight: 1 }],
+      agentCount: 40,
+    });
+    expect(replay.metrics.agentCount).toBe(40);
+  });
+
+  it("calls a route a detour only when it goes round something", () => {
+    expect(kinds(runGuestFlowReplayV0({ ...EMPTY_ROOM, obstacles: [wall(5, 3, 7)] }))).toContain("obstacle_avoidance");
+    expect(kinds(runGuestFlowReplayV0({ ...EMPTY_ROOM, obstacles: [wall(5, 0, 2)] }))).not.toContain("obstacle_avoidance");
+    // The bar itself, two metres deep, stands where the guests are going.
+    const bar = EMPTY_ROOM.destinations[0]?.point ?? { x: 9, y: 5 };
+    const counter = { id: "bar-counter", label: "Bar counter", polygon: [
+      { x: bar.x - 1, y: bar.y - 1 }, { x: bar.x + 1, y: bar.y - 1 }, { x: bar.x + 1, y: bar.y + 1 }, { x: bar.x - 1, y: bar.y + 1 }] };
+    expect(kinds(runGuestFlowReplayV0({ ...EMPTY_ROOM, obstacles: [counter] }))).not.toContain("obstacle_avoidance");
+  });
+
+  it("counts density as people in one place at one moment", () => {
+    // Seven guests over ten minutes: each is there before the next comes in.
+    const apart = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 7 });
+    expect(apart.densityHeatmap.maxDensity).toBe(Number((1 / 2.25).toFixed(3)));
+    expect(kinds(apart)).toEqual([]);
+    // Two hundred in one minute stand close together.
+    const together = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 200, phase: { ...EMPTY_ROOM.phase, durationMinutes: 1 } });
+    expect(together.densityHeatmap.maxDensity).toBeGreaterThan(1);
+    expect(together.densityHeatmap.maxDensity).toBeLessThan(200 / 2.25);
+  });
+
+  it("flags two guests as crossing only while both are walking", () => {
+    expect(kinds(runGuestFlowReplayV0(EMPTY_ROOM))).toEqual([]);
+    const crowd = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 200, phase: { ...EMPTY_ROOM.phase, durationMinutes: 1 } });
+    expect(kinds(crowd)).toContain("route_crossing");
+  });
+
+  it("sees a guest cross a staff lane between two turns of the route", () => {
+    const replay = runGuestFlowReplayV0({
+      ...EMPTY_ROOM, agentCount: 1,
+      staffLanes: [{ id: "service", label: "Service lane", line: [{ x: 6.2, y: 0 }, { x: 6.2, y: 10 }] }],
+    });
+    const overlap = replay.routeConflicts.find((conflict) => conflict.conflictType === "staff_lane_overlap");
+    expect(overlap?.point.x).toBeCloseTo(6.2, 1);
+    expect(kinds(runGuestFlowReplayV0({
+      ...EMPTY_ROOM, agentCount: 1,
+      staffLanes: [{ id: "far", label: "Far lane", line: [{ x: 0, y: 9.8 }, { x: 10, y: 9.8 }] }],
+    }))).not.toContain("staff_lane_overlap");
+  });
+
+  it("gives an average walk without the time before a guest set off or stood in a queue", () => {
+    const one = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 1 });
+    const many = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 100, phase: { ...EMPTY_ROOM.phase, durationMinutes: 1 } });
+    const longest = 9 / 0.75;
+    expect(one.metrics.averageTravelTimeSeconds).toBeLessThanOrEqual(longest + 1);
+    expect(many.metrics.averageTravelTimeSeconds).toBeLessThanOrEqual(longest + 1);
+  });
+
+  it("makes a queue out of who arrives when, not out of how many came in all", () => {
+    // A bar serves ten a minute. Eleven guests over ten minutes never meet there.
+    const calm = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 11 });
+    expect(calm.queueZones[0]).toMatchObject({ estimatedAgents: 11, peakAgents: 1, estimatedWaitSeconds: 0, serviceRatePerMinute: 10 });
+    // Sixty in one minute: fifty are still waiting when the last comes, five minutes' work.
+    const rush = runGuestFlowReplayV0({ ...EMPTY_ROOM, agentCount: 60, phase: { ...EMPTY_ROOM.phase, durationMinutes: 1 } });
+    expect(rush.queueZones[0]?.peakAgents).toBeGreaterThan(44);
+    expect(rush.queueZones[0]?.peakAgents).toBeLessThan(56);
+    expect(rush.queueZones[0]?.estimatedWaitSeconds).toBeGreaterThan(270);
+    expect(rush.queueZones[0]?.estimatedWaitSeconds).toBeLessThan(330);
+    expect(rush.metrics.maxQueueWaitSeconds).toBe(rush.queueZones[0]?.estimatedWaitSeconds);
+  });
+
+  it("spreads the guests over the whole arrival window that was chosen", () => {
+    const lastStart = (durationMinutes: number): number | undefined => runGuestFlowReplayV0({
+      ...EMPTY_ROOM, agentCount: 11, phase: { ...EMPTY_ROOM.phase, durationMinutes },
+    }).trajectories.at(-1)?.points[0]?.t;
+    expect(lastStart(10)).toBe(600);
+    expect(lastStart(30)).toBe(1800);
+  });
+});
+
+describe("Guest Flow Replay v0: what is stored", () => {
   it("validates persisted replay API contracts", () => {
     const artifact = runGuestFlowReplayV0(INPUT);
     const createdAt = "2026-06-12T12:00:00.000Z";

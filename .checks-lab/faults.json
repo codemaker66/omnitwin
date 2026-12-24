@@ -1,0 +1,52 @@
+{
+ "a-lost-first-link-reads-as-not-made": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "  if (refusal === null) {\n    return `${sentBefore",
+  "to": "  if (refusal === null && lost === \"earlier\") {\n    return `${sentBefore"
+ },
+ "a-second-press-that-is-refused-forgets-the-lost-one": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const lost = !saveMayHaveLanded(err) ? before :",
+  "to": "const lost = !saveMayHaveLanded(err) ? null :"
+ },
+ "the-link-that-a-sent-pass-has-is-said-to-be-untouched-though-the-answer-was-lost": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "input.sentBefore ? \"link\" : \"nothing\"",
+  "to": "\"nothing\""
+ },
+ "a-lost-earlier-pass-is-forgotten-at-the-next-lost-press": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "before === null || before === \"nothing\" ? stops : before",
+  "to": "stops"
+ },
+ "another-pass-is-withdrawn-unnamed": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "next !== null && next.id !== phase.named &&",
+  "to": "next !== null && next.id === \"none\" &&"
+ },
+ "a-draft-is-said-to-stop-working": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (passState(earlier) === \"draft\") return",
+  "to": "if (earlier.id === \"none\") return"
+ },
+ "a-pass-whose-own-answer-was-lost-is-called-not-made": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "        if (saveMayHaveLanded(err)) {\n          // The pass may stand",
+  "to": "        if (saveMayHaveLanded(err) && err === null) {\n          // The pass may stand"
+ },
+ "the-board-is-not-read-again-after-a-pass-whose-answer-was-lost": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "so Close reads the board again.\n          changedRef.current = true;\n          setError",
+  "to": "so Close reads the board again.\n          setError"
+ },
+ "a-session-that-ended-reads-as-any-refusal": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "if (err.status === 401) return",
+  "to": "if (err.status === 499) return"
+ },
+ "a-lost-pass-still-says-it-waits-as-not-sent": {
+  "file": "packages/web/src/components/supplier-passes/IssuePassSheet.tsx",
+  "from": "const waits = phase.lost === null &&",
+  "to": "const waits ="
+ }
+}

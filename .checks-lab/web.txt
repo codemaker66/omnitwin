@@ -1,0 +1,16 @@
+src/__tests__/OpsHandoffPage.test.tsx
+src/__tests__/room-geometries.test.ts
+src/components/dashboard/__tests__/ExecutiveAnalyticsView.test.tsx
+src/components/dashboard/__tests__/TeamView.test.tsx
+src/components/dashboard/inventory/__tests__/InventoryWindowForm.test.tsx
+src/components/dashboard/inventory/__tests__/inventory-window.test.ts
+src/components/dashboard/rota/__tests__/RotaWeekTable.test.tsx
+src/components/dashboard/rota/__tests__/rota-format.test.ts
+src/components/supplier-passes/__tests__/IssuePassSheet.test.tsx
+src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx
+src/components/supplier-passes/__tests__/supplier-pass-words.test.ts
+src/hooks/__tests__/use-cockpit-replay.test.tsx
+src/hooks/__tests__/use-event-conversation.test.tsx
+src/hooks/__tests__/use-event-requests.test.tsx
+src/lib/__tests__/cockpit-flow-panel-model.test.ts
+src/components/editor/__tests__/review-move-refusal.test.ts

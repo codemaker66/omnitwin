@@ -67,7 +67,9 @@ export const EmailSchema = z
   .string()
   .trim()
   .min(1, "Email must not be empty")
-  .max(320, "Email must be at most 320 characters")
+  // As long as the columns that keep it: a longer one was refused by the database,
+  // after the form had taken it.
+  .max(255, "Email must be at most 255 characters")
   .check(z.email("Email must be a valid email address"));
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,7 @@ import {
   functionsByDay,
   holdWords,
   leaveSpan,
+  minutesInWeek,
   nameList,
   noticeSentence,
   personFacts,
@@ -190,6 +191,27 @@ describe("the week in numbers", () => {
     });
     // 7 h 30 + 4 h + 7 h 30 working, rounded to whole hours.
     expect(summary).toEqual({ shifts: 3, people: 1, unfilled: 1, withWarnings: 1, drafts: 2, hours: 19 });
+  });
+});
+
+describe("a shift that runs from one week into the next", () => {
+  // The night the clocks do not change: Sunday 22:00 to Monday 02:00, British Summer Time.
+  const night = { startsAt: "2026-10-04T21:00:00.000Z", endsAt: "2026-10-05T01:00:00.000Z" };
+  const before = { from: "2026-09-27T23:00:00.000Z", to: "2026-10-04T23:00:00.000Z" };
+  const after = { from: "2026-10-04T23:00:00.000Z", to: "2026-10-11T23:00:00.000Z" };
+
+  it("gives each week the hours worked in it", () => {
+    expect([before, after].map((week) => minutesInWeek({ ...night, breakMinutes: 0 }, week))).toEqual([120, 120]);
+    const carried = shift({ id: "00000000-0000-4000-8000-0000000000c1", ...night, breakMinutes: 0 });
+    expect([before, after].map((week) => weekSummary({ ...week, shifts: [carried] }).hours)).toEqual([2, 2]);
+  });
+
+  it("shares its break, so that the two weeks together make exactly the shift", () => {
+    for (const breakMinutes of [15, 20, 45]) {
+      const uneven = { startsAt: "2026-10-04T20:15:00.000Z", endsAt: "2026-10-05T01:00:00.000Z", breakMinutes };
+      expect(minutesInWeek(uneven, before) + minutesInWeek(uneven, after)).toBe(285 - breakMinutes);
+      expect(minutesInWeek(uneven, before)).toBeGreaterThan(minutesInWeek(uneven, after));
+    }
   });
 });
 

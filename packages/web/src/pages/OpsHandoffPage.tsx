@@ -58,25 +58,20 @@ function EmptyState(props: { readonly children: string }): ReactElement {
   return <p className="ops-handoff-empty">{props.children}</p>;
 }
 
+/** The approved layout's own version, which the compiler writes into the
+ *  pack's source label. The pack's `version` counts packs, not layouts. */
+export function approvedLayoutVersion(sourceLabel: string): string {
+  const version = /\bsnapshot v(\d+)\b/iu.exec(sourceLabel)?.[1];
+  return version === undefined ? "Not recorded" : `v${version}`;
+}
+
 export function OpsHandoffPage(): ReactElement {
   const { handoffPackId } = useParams<{ handoffPackId: string }>();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-
-  const loadPack = useCallback(() => {
-    if (handoffPackId === undefined || handoffPackId.length === 0) {
-      setState({ kind: "error", message: "The handoff pack link is missing an ID." });
-      return;
-    }
-    setState({ kind: "loading" });
-    getOpsHandoffPack(handoffPackId)
-      .then((bundle) => { setState({ kind: "ready", bundle }); })
-      .catch(() => {
-        setState({
-          kind: "error",
-          message: "This handoff pack could not be loaded. Check the link or compile it again from an approved snapshot.",
-        });
-      });
-  }, [handoffPackId]);
+  // Retry asks again through the same effect, so an answer for a pack or an
+  // attempt that has been left behind is never shown.
+  const [attempt, setAttempt] = useState(0);
+  const loadPack = useCallback(() => { setAttempt((count) => count + 1); }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +93,7 @@ export function OpsHandoffPage(): ReactElement {
         }
       });
     return () => { cancelled = true; };
-  }, [handoffPackId]);
+  }, [handoffPackId, attempt]);
 
   const handlePrint = useCallback(() => {
     window.print();
@@ -161,7 +156,7 @@ export function OpsHandoffPage(): ReactElement {
       <div className="ops-handoff-page">
       <header className="ops-handoff-hero">
         <div>
-          <p className="ops-handoff-kicker">Internal</p>
+          <p className="ops-handoff-kicker">{`Internal · pack v${String(bundle.pack.version)}`}</p>
           <h1>Ops handoff pack</h1>
           <p>{bundle.pack.summary}</p>
         </div>
@@ -172,7 +167,7 @@ export function OpsHandoffPage(): ReactElement {
       </header>
 
       <section className="ops-handoff-metrics" aria-label="Handoff overview">
-        <Metric label="Snapshot" value={`v${String(bundle.pack.version)}`} />
+        <Metric label="Snapshot" value={approvedLayoutVersion(bundle.pack.sourceLabel)} />
         <Metric label="Pick lines" value={bundle.pickListItems.length} />
         <Metric label="Tasks" value={bundle.opsTasks.length} />
         <Metric label="Supplier notes" value={bundle.supplierInstructions.length} />

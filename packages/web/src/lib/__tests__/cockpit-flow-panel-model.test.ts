@@ -61,6 +61,10 @@ describe("buildFlowPanelModel", () => {
 
   it("mirrors the artifact's queue zones", () => {
     expect(model.queues).toHaveLength(SURVEYED.queueZones.length);
+    // The length of the queue, not the forty who came to it over half an hour.
+    expect(SURVEYED.queueZones.map((zone) => zone.estimatedAgents)).toEqual([40]);
+    expect(model.queues.map((queue) => queue.agents)).toEqual(SURVEYED.queueZones.map((zone) => zone.peakAgents));
+    expect(model.queues[0]?.agents).toBeLessThan(5);
   });
 
   it("only uses the three known severities", () => {
