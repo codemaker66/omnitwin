@@ -75,6 +75,24 @@ describe("PolygonEditor", () => {
   // Initial render
   // -------------------------------------------------------------------------
 
+  it("says which walls cross once the box is left, and nothing while the distance is being typed", () => {
+    render(<TestHarness initial={RECTANGLE_10X10} />);
+    expect(said()).toBe("");
+    // The third corner is taken below the first, so the wall from it crosses the first wall.
+    type(box(3, "down"), "", "-", "-8");
+    expect(said()).toBe("");
+    fireEvent.blur(box(3, "down"));
+    expect(said()).toBe("The wall from corner 1 crosses the wall from corner 3. Put the corners in order round the edge of the room.");
+    type(box(3, "down"), "5");
+    fireEvent.blur(box(3, "down"));
+    expect(said()).toBe("");
+  });
+
+  it("says that corners in one line enclose no floor", () => {
+    render(<TestHarness initial={[{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }]} />);
+    expect(said()).toBe("These corners enclose no floor. A room needs at least three that are not in one line.");
+  });
+
   it("renders the editor scaffold and readout", () => {
     const { getByTestId } = render(<TestHarness initial={[]} />);
     expect(getByTestId("polygon-editor")).toBeDefined();

@@ -39,7 +39,7 @@ export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, on
     return (
       <div style={rowStyle}>
         <button type="button" onClick={onFillIn} style={quietButtonStyle}>Fill in your remembered note</button>
-        <span style={lineStyle}>Remembered with your account since {longDate(remembered.consentedAt)}.</span>
+        <span style={lineStyle}>Remembered with your account since {longDate(remembered.consentedAt, remembered.venueTimeZone)}.</span>
       </div>
     );
   }
@@ -48,7 +48,7 @@ export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, on
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {memory.prefilled && remembered !== null && (
         <div style={rowStyle}>
-          <span style={lineStyle}>Filled in from the note you asked us to remember on {longDate(remembered.consentedAt)}.</span>
+          <span style={lineStyle}>Filled in from the note you asked us to remember on {longDate(remembered.consentedAt, remembered.venueTimeZone)}.</span>
           <button type="button" onClick={onLeaveOut} style={quietButtonStyle}>Leave it out of this event</button>
         </div>
       )}
@@ -79,7 +79,7 @@ export function RememberDietaryNote({ memory, note, onTickedChange, onFillIn, on
 function SaveConsequence({ memory, note }: { readonly memory: DietaryMemoryState; readonly note: string }): React.ReactElement | null {
   const remembered = memory.remembered;
   if (remembered === null) return null;
-  const since = longDate(remembered.consentedAt);
+  const since = longDate(remembered.consentedAt, remembered.venueTimeZone);
   const link = (
     <a href={REMEMBERED_NOTES_PATH} target="_blank" rel="noopener noreferrer" style={{ color: GOLD, textUnderlineOffset: 3 }}>
       See or remove remembered notes

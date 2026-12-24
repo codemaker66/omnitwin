@@ -70,6 +70,9 @@ export const RememberedDietaryNoteSchema = z.object({
   id: z.uuid(),
   venueId: z.uuid(),
   venueName: z.string(),
+  /** The venue's own clock, for the days this note is dated by. Absent from an
+   *  API older than this field. */
+  venueTimeZone: z.string().min(1).max(100).optional(),
   otherAllergies: z.string().min(1).max(DIETARY_MEMORY_NOTE_MAX),
   /** The words beside the box when the client ticked it. */
   consentWording: z.string().min(1),

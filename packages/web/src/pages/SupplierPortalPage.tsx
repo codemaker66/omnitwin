@@ -386,9 +386,12 @@ export function SupplierPortalPage(): ReactElement {
             <div className="supplier-pass__question" id={questionId}>
               <div className="supplier-pass__field">
                 <label htmlFor="supplier-pass-question">Your question</label>
+                {/* Held while it is on its way: it closes once it is in, and
+                    words added meanwhile would go with it unsent. */}
                 <textarea
                   id="supplier-pass-question"
                   value={question}
+                  readOnly={sending === "needs_clarification"}
                   onChange={(event) => { setQuestion(event.target.value); }}
                   maxLength={4000}
                   rows={4}
