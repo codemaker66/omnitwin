@@ -63,7 +63,11 @@ describe("codeForAddress", () => {
 
 describe("reaching for a link", () => {
   let stop: () => void = () => undefined;
-  beforeEach(() => { stop = installRouteIntent(routes); });
+  const pressed = vi.fn<(address: URL) => void>();
+  beforeEach(() => {
+    pressed.mockClear();
+    stop = installRouteIntent(routes, pressed);
+  });
   afterEach(() => { stop(); });
 
   function control(html: string): Element {
@@ -116,6 +120,18 @@ describe("reaching for a link", () => {
   it.each(["mouse", "touch", "pen"])("asks at once when a %s press lands", (pointerType) => {
     down(control('<a href="/diary">Diary</a>'), pointerType);
     expect(diary.preloadAhead).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which page a press opens, whatever its address names, and says nothing of one only reached for", () => {
+    const desks = control('<button type="button" data-opens="/dashboard?view=proposals">Proposals</button>');
+    over(desks);
+    vi.advanceTimersByTime(ROUTE_REST_MS);
+    expect(pressed).not.toHaveBeenCalled();
+    down(desks);
+    expect(pressed.mock.calls.map(([address]) => address.pathname + address.search)).toEqual(["/dashboard?view=proposals"]);
+    down(control(`<a href="${window.location.pathname}${window.location.search}#enquire">Enquire</a>`));
+    down(control('<a href="https://example.test/diary">Another site</a>'));
+    expect(pressed).toHaveBeenCalledTimes(1);
   });
 
   it("serves a button that names the address it opens", () => {

@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import { API_URL } from "../config/env.js";
+import { addAhead, askAhead, forgetAnswersAhead, takeAhead, type Answered } from "./answers-ahead.js";
 import { getTokenGetter } from "./auth-bridge.js";
 
 // ---------------------------------------------------------------------------
@@ -224,7 +225,38 @@ function responseError(status: number, body: unknown, method: string, path: stri
     details === undefined ? objectField(error, "details") : details, body, `${method} ${path}`);
 }
 
+function authorization(token: string | null): Record<string, string> {
+  return token === null ? {} : { Authorization: `Bearer ${token}` };
+}
+
+/** One question a page will ask, asked before it does (answers-ahead.ts). */
+async function sendAhead(path: string): Promise<Answered> {
+  const askedWith = await getAuthToken();
+  return { askedWith, response: await fetch(`${API_URL}${path}`, { method: "GET", headers: authorization(askedWith) }) };
+}
+/** Asks for the page being opened what it will ask with `api.get`, as its link
+ *  goes down; whatever was asked for another page is let go. */
+export function askPageAhead(paths: readonly string[]): void {
+  askAhead(paths, sendAhead);
+}
+/** Asks for more of the same page. */
+export function askPageAheadToo(paths: readonly string[]): void {
+  addAhead(paths, sendAhead);
+}
+
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
+  if (READ_METHODS.has(opts.method)) return exchange(opts, schema);
+  // What was read before a change, or while it was being made, is not shown
+  // after it.
+  forgetAnswersAhead();
+  try {
+    return await exchange(opts, schema);
+  } finally {
+    forgetAnswersAhead();
+  }
+}
+
+async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
   const headers: Record<string, string> = { ...opts.headers };
 
   if (opts.idempotencyKey !== undefined) {
@@ -235,12 +267,13 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
     headers["X-Plan-Claim-Secret"] = opts.planClaimSecret;
   }
 
+  let token: string | null = null;
   if (opts.skipAuth !== true) {
-    const token = await getAuthToken();
-    if (token !== null) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+    token = await getAuthToken();
+    Object.assign(headers, authorization(token));
   }
+  // Only a plain signed-in reading can have been asked ahead.
+  const plain = opts.method === "GET" && opts.skipAuth !== true && opts.headers === undefined && opts.planClaimSecret === undefined;
 
   const fetchOpts: RequestInit = {
     method: opts.method,
@@ -262,7 +295,7 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${opts.path}`, fetchOpts);
+    res = (plain ? await takeAhead(opts.path, token, opts.signal) : null) ?? await fetch(`${API_URL}${opts.path}`, fetchOpts);
   } catch (err) {
     // A reading that its page stopped fails as it did: the connection is fine.
     // A change is left out: stopping it does not call it back, so the API may

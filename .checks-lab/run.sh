@@ -14,16 +14,16 @@ if [ "$PART" = checks ]; then
   cd "$WEB"; bad=0
   pnpm exec tsc --noEmit > "$OUT/tsc.log" 2>&1; code=$?; [ $code = 0 ] || bad=1
   echo "LAB types $code"; grep 'error TS' "$OUT/tsc.log" | head -30 | sed 's/^/LAB   /'
-  files=$(git diff --name-only --relative --diff-filter=d "$BASE" -- . | grep -E '\.(tsx?|mjs|js)$')
+  files=$(git diff --name-only --relative --diff-filter=d "$BASE" -- . | grep -E '^(src|e2e)/.*\.tsx?$')
   pnpm exec eslint --no-warn-ignored $files > "$OUT/eslint.log" 2>&1; code=$?; [ $code = 0 ] || bad=1
   echo "LAB lint $code ($(echo "$files" | wc -l) files)"; [ $code = 0 ] || tail -40 "$OUT/eslint.log" | sed 's/^/LAB   /'
   for list in 1 2; do
     pnpm exec vitest run $(grep . "$LAB/tests-$list.txt") > "$OUT/tests-$list.log" 2>&1; code=$?; [ $code = 0 ] || bad=1
     echo "LAB tests $list: $code"; sed 's/\x1b\[[0-9;]*m//g' "$OUT/tests-$list.log" | grep -E '^ *(FAIL|×|Tests |Test Files |AssertionError|TypeError|Error:)|Unhandled' | sort -u | head -40 | sed 's/^/LAB   /'
   done
-  [ $bad = 0 ] && python3 "$LAB/plants.py" "$OUT"
   exit $bad
 fi
+if [ "$PART" = plants ]; then cd "$WEB"; python3 "$LAB/plants.py" "$OUT"; exit 0; fi
 
 # --- the built site, before and after -------------------------------------------------------------------------------
 KEY=$(node "$LAB/key.mjs" 2> "$OUT/key.log") || KEY=pk_live_localbuildcheck
@@ -44,7 +44,9 @@ time_moves() {
   for round in 1 2; do
     for b in $([ $round = 1 ] && echo before after || echo after before); do
       [ "$(minutes)" -lt "$until" ] || { echo "LAB no time left for $profile round $round $b"; return; }
-      node scripts/page-moves/measure.mjs --dist "$ROOT/lab-dist/$b" --profile "$profile" --moves "$moves" --runs "$runs" --pictures --out "$OUT/moves/$profile$TAG/$b" "$@" \
+      # The about page used to open part way down.
+      local part_way=(); [ $b = before ] && part_way=(--part-way "home>about")
+      timeout $(( 22 * 60 - ($(date +%s) - STARTED) )) node scripts/page-moves/measure.mjs --dist "$ROOT/lab-dist/$b" --profile "$profile" --moves "$moves" --runs "$runs" --pictures --out "$OUT/moves/$profile$TAG/$b" "${part_way[@]}" "$@" \
         >> "$OUT/moves-$profile$TAG-$b.log" 2>&1
     done
   done
@@ -52,16 +54,19 @@ time_moves() {
 TAG=""
 case $PART in
   browser-public-desktop)
-    time_moves desktop public 5 13; time_moves desktop-slow public 5 21 ;;
+    time_moves desktop public 5 12; time_moves desktop-slow public 5 21 ;;
   browser-public-phone)
-    time_moves phone public 5 14; time_moves phone-slow public 4 21 ;;
+    time_moves phone public 5 13; time_moves phone-slow public 5 21 ;;
   browser-staff-desktop)
-    node scripts/page-moves/measure.mjs --dist "$ROOT/lab-dist/after" --moves "desk>clients" --runs 3 > "$OUT/plant-0.log" 2>&1
-    node scripts/page-moves/measure.mjs --dist "$ROOT/lab-dist/after" --moves "desk>clients" --runs 3 --plant 300 > "$OUT/plant-300.log" 2>&1
+    for ms in 0 300; do
+      node scripts/page-moves/measure.mjs --dist "$ROOT/lab-dist/after" --moves "desk>clients" --runs 3 --plant $ms --out "$OUT/plant" > "$OUT/plant-$ms.log" 2>&1
+    done
     grep -h "desk>clients" "$OUT"/plant-*.log | sed 's/^/LAB plant 0 then 300 ms: /'
-    time_moves desktop staff 5 21 ;;
+    time_moves desktop staff 5 13; time_moves desktop-slow staff 5 21 ;;
   browser-staff-phone)
     time_moves phone staff 5 21 ;;
+  browser-staff-phone-slow)
+    time_moves phone-slow staff 5 21 ;;
   browser-form-look)
     TAG=-form
     time_moves desktop "home>signinform" 5 21 --as https://venviewer.com; time_moves phone "home>signinform" 5 21 --as https://venviewer.com

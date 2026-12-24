@@ -1,5 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { Window as HappyWindow } from "happy-dom";
 import { requestClerkScripts } from "../clerk-scripts.js";
+
+// The test's document fetches no script: it says at once that each has come,
+// so that a test decides for itself when one has not.
+const settings = window.happyDOM.settings as typeof window.happyDOM.settings
+  & Pick<HappyWindow["happyDOM"]["settings"], "handleDisabledFileLoadingAsSuccess">;
+const asItWas = settings.handleDisabledFileLoadingAsSuccess;
+beforeAll(() => { settings.handleDisabledFileLoadingAsSuccess = true; });
+afterAll(() => { settings.handleDisabledFileLoadingAsSuccess = asItWas; });
 
 /** A made-up key for a made-up host, in Clerk's own form: the host and a "$", in base 64. */
 const KEY = `pk_live_${btoa("clerk.example.test$")}`;

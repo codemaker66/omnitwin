@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { useLocation, useNavigationType } from "react-router-dom";
+import { NavigationType, useLocation, useNavigationType } from "react-router-dom";
 import "./new-page.css";
 
 // ---------------------------------------------------------------------------
@@ -26,7 +26,7 @@ export function NewPageTop(): null {
   useLayoutEffect(() => {
     if (topOf.current === pathname) return;
     topOf.current = pathname;
-    if (action === "POP" || hash !== "") return;
+    if (action === NavigationType.Pop || hash !== "") return;
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [action, hash, pathname]);
   return null;

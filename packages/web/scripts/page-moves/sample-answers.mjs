@@ -154,6 +154,11 @@ const ANSWERS = {
   [`${venuePath}/requests`]: empty,
   [`${venuePath}/supplier-arrivals`]: empty,
   [`${venuePath}/handlers`]: empty,
+  // What the API's own table starts a venue at, with the day running to four in the morning.
+  [`${venuePath}/operating-settings`]: () => ({ data: {
+    escalationNowSeconds: 120, escalationSoonSeconds: 300, escalationRoutineSeconds: 900, quietHoursStart: "22:00", quietHoursEnd: "07:00",
+    dutyAdminUserId: null, dayBoundaryHour: 4, handoverReliefSeconds: 300, wallShowsGuestDetails: false,
+  } }),
   [`${venuePath}/proposal-templates`]: empty,
   [`${venuePath}/pricing`]: empty,
   "/notifications/unread-count": () => ({ data: { unread: 2 } }),

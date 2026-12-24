@@ -32,6 +32,8 @@
 //     --plant 300        makes every API answer this much later. The moves that wait for an answer
 //                        must come out later by as much: the check that this measures anything
 //     --refuse <pattern> the API answers these addresses with 503
+//     --part-way <moves> moves whose page this build opens part way down, its heading out of sight
+//                        (as the about page once did): timed to when it is there at all
 //     --card             draws on the graphics card, for the 3D pages
 //     --returning        a browser that has been to sign-in before, and is signed out
 //   node scripts/page-moves/measure.mjs --live https://venviewer.com --moves home>signinform
@@ -93,6 +95,7 @@ const runs = Number(arg("runs", "10"));
 const rest = Number(arg("rest", "120"));
 const plantMs = Number(arg("plant", "0"));
 const refuse = arg("refuse", null);
+const partWay = arg("part-way", "").split(",");
 const out = resolve(arg("out", join(tmpdir(), "page-moves")));
 mkdirSync(out, { recursive: true });
 const fileFor = (name, ending) => join(out, `${profileName}-${name.replace(/[^a-z0-9]+/giu, "-")}${ending}`);
@@ -131,6 +134,20 @@ const timed = async (page) => {
   return page.evaluate(() => window.pageMoves.read());
 };
 
+/** Where the element stands once it has come to rest inside the window: pictures that load as the page is
+ *  scrolled to it can still push it away. */
+async function atRest(target) {
+  let last = null;
+  for (let tries = 0; tries < 40; tries += 1) {
+    await target.scrollIntoViewIfNeeded();
+    const box = await target.boundingBox();
+    if (box !== null && last !== null && box.x === last.x && box.y === last.y && box.y >= 0 && box.y + box.height <= profile.page.viewport.height) return box;
+    last = box;
+    await sleep(100);
+  }
+  throw new Error("What is pressed never came to rest in the window");
+}
+
 async function pressAndTime(page, devtools, move) {
   const target = page.locator(move.press.sel).first();
   if (move.press.open !== undefined) {
@@ -138,10 +155,8 @@ async function pressAndTime(page, devtools, move) {
     await target.waitFor({ state: "visible" });
     await sleep(200);
   }
-  await target.scrollIntoViewIfNeeded();
+  const box = await atRest(target);
   await page.evaluate((dest) => { window.pageMoves.arm(dest); }, move.dest);
-  const box = await target.boundingBox();
-  if (box === null) throw new Error("There is nothing to press");
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   if (profile.page.hasTouch) {
     await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -197,9 +212,14 @@ async function run(name, move, got, { keep, picture }) {
     const warm = await pressAndTime(page, devtools, move);
     if (keep) for (const [kind, result] of Object.entries({ cold, back, warm })) got[kind].push(result);
   } catch (error) {
-    // Say what kept the page from counting: a wanted element that is covered, faded or not there.
-    const state = await page.evaluate(({ ready, dest }) => ({
+    // Say what kept the page from counting: a wanted element that is covered, faded or not there; a file still
+    // on its way; or a browser that has stopped drawing, which is no fault of the page's.
+    const state = await page.evaluate(async ({ ready, dest }) => ({
       at: location.href, marks: window.pageMoves?.read()?.marks,
+      drawing: await Promise.race([
+        new Promise((done) => { requestAnimationFrame(() => { done("yes"); }); }), new Promise((done) => { setTimeout(() => { done("no"); }, 2_000); }),
+      ]),
+      lastFile: performance.getEntriesByType("resource").slice(-2).map((entry) => `${entry.name.split("/").at(-1) ?? ""} at ${String(Math.round(entry.responseEnd))} of ${String(Math.round(performance.now()))}`),
       start: [ready.heading, ready.main].map((want) => window.pageMoves?.why(want)), next: [dest.heading, dest.main].map((want) => window.pageMoves?.why(want)),
     }), move).catch(() => null);
     got.faults.push(`${String(error).split("\n")[0].slice(0, 160)} ${JSON.stringify(state)}`);
@@ -215,12 +235,27 @@ function percentile(times, share) {
 }
 
 const results = {};
+const record = join(out, `${profileName}-${String(Date.now())}.json`);
+/** After every move, so that a run cut short keeps what it has. */
+function writeRecord() {
+  writeFileSync(record, JSON.stringify({
+    at: new Date().toISOString(), site: live ?? dist, as: named, returning: flag("returning"), profile: profileName, runs, rest, settle: SETTLE_MS, apiMs: API_MS, plantMs, results,
+  }));
+}
 console.log(`${profileName}, ${String(runs)} runs, median / 90th percentile in ms${plantMs > 0 ? `, every API answer ${String(plantMs)} ms late` : ""}`);
+const withoutPlace = (want) => ({ ...want, offscreen: true });
+function moveNamed(name) {
+  const move = MOVES[name];
+  if (!partWay.includes(name)) return move;
+  return { ...move, dest: { ...move.dest, heading: withoutPlace(move.dest.heading), main: withoutPlace(move.dest.main) } };
+}
 for (const name of names) {
+  const move = moveNamed(name);
   const got = { cold: [], warm: [], back: [], faults: [] };
-  if (server !== null) await run(name, MOVES[name], got, { keep: false, picture: false });
-  for (let n = 0; n < runs; n += 1) await run(name, MOVES[name], got, { keep: true, picture: n === 0 && flag("pictures") });
+  if (server !== null) await run(name, move, got, { keep: false, picture: false });
+  for (let n = 0; n < runs; n += 1) await run(name, move, got, { keep: true, picture: n === 0 && flag("pictures") });
   results[name] = got;
+  writeRecord();
   const shown = ["cold", "warm", "back"].map((kind) => {
     const times = got[kind].map((result) => result.total);
     return `${kind} ${[0.5, 0.9].map((share) => String(Math.round(percentile(times, share))).padStart(5)).join(" /")}`;
@@ -228,8 +263,6 @@ for (const name of names) {
   console.log(`${name.padEnd(17)} ${shown.join("   ")}${got.faults.length > 0 ? `\n  ${String(got.faults.length)} went wrong: ${got.faults.join("\n  ")}` : ""}`);
 }
 if (server !== null && server.notAnswered.size > 0) console.log(`Asked of the API and not answered here: ${[...server.notAnswered].join(", ")}`);
-const record = join(out, `${profileName}-${String(Date.now())}.json`);
-writeFileSync(record, JSON.stringify({ at: new Date().toISOString(), site: live ?? dist, as: named, returning: flag("returning"), profile: profileName, runs, rest, settle: SETTLE_MS, apiMs: API_MS, plantMs, results }));
 console.log(`Every run: ${record}`);
 await browser.close();
 await server?.stop();

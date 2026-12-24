@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { ANSWER_AHEAD_MS, forgetAnswersAhead } from "../answers-ahead.js";
+import { _resetTokenGetterForTests, setTokenGetter } from "../auth-bridge.js";
+import { api, askPageAhead } from "../client.js";
+
+// ---------------------------------------------------------------------------
+// What a page will ask first is asked as its link goes down, and handed to the
+// page as it asks the same thing. The page must never be given an answer older
+// than a change, nor one that was given to someone else.
+// ---------------------------------------------------------------------------
+
+const PATH = "/calendar?venueId=venue-1";
+const Words = z.string();
+const fetchMock = vi.fn<typeof fetch>();
+const answers = (words: string, status = 200): Response => new Response(JSON.stringify({ data: words }), { status });
+const asks = (): number => fetchMock.mock.calls.length;
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(() => Promise.resolve(answers(`answer ${String(asks())}`)));
+  vi.stubGlobal("fetch", fetchMock);
+  setTokenGetter(() => Promise.resolve("token-a"));
+});
+afterEach(() => {
+  forgetAnswersAhead();
+  _resetTokenGetterForTests();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("an answer asked for at the press", () => {
+  it("is handed to the page as it asks, once, and was asked for as the page would", async () => {
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    expect(await api.get(PATH, Words)).toBe("answer 1");
+    expect(asks()).toBe(1);
+    expect(await api.get(PATH, Words)).toBe("answer 2");
+    const headers = fetchMock.mock.calls.map(([, init]) => new Headers(init?.headers).get("Authorization"));
+    expect(headers).toEqual(["Bearer token-a", "Bearer token-a"]);
+  });
+
+  it("is waited for when it is still on its way", async () => {
+    let arrive: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { arrive = resolve; }));
+    askPageAhead([PATH]);
+    const page = api.get(PATH, Words);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    arrive(answers("late"));
+    expect(await page).toBe("late");
+    expect(asks()).toBe(1);
+  });
+
+  it("is never handed to someone else who has signed in since", async () => {
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    setTokenGetter(() => Promise.resolve("token-b"));
+    expect(await api.get(PATH, Words)).toBe("answer 2");
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Authorization")).toBe("Bearer token-b");
+  });
+
+  it("is not shown after a change made since, nor when it was read while one was being made", async () => {
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    await api.post("/bookings", {}, undefined, Words);
+    expect(await api.get(PATH, Words)).toBe("answer 3");
+
+    let made: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { made = resolve; }));
+    const change = api.patch("/bookings/1", {}, Words);
+    await vi.waitFor(() => { expect(asks()).toBe(4); });
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(5); });
+    made(answers("made"));
+    await change;
+    expect(await api.get(PATH, Words)).toBe("answer 6");
+  });
+
+  it("is let go after a few seconds, and by the next press", async () => {
+    vi.useFakeTimers();
+    askPageAhead([PATH]);
+    await vi.advanceTimersByTimeAsync(ANSWER_AHEAD_MS);
+    expect(await api.get(PATH, Words)).toBe("answer 2");
+    askPageAhead([PATH]);
+    askPageAhead(["/clients/recent"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asks()).toBe(4);
+    expect(await api.get(PATH, Words)).toBe("answer 5");
+  });
+
+  it.each([
+    ["the line was down", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the API refused or failed", () => Promise.resolve(answers("no", 503))],
+  ])("is asked for again by the page when %s, and the page says how that went", async (_why, failing) => {
+    fetchMock.mockImplementationOnce(failing);
+    askPageAhead([PATH]);
+    expect(await api.get(PATH, Words)).toBe("answer 2");
+    fetchMock.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
+    askPageAhead([PATH]);
+    await expect(api.get(PATH, Words)).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+  });
+
+  it("stops being waited for when its page has gone", async () => {
+    fetchMock.mockImplementationOnce(() => new Promise(() => undefined));
+    askPageAhead([PATH]);
+    const page = new AbortController();
+    const reading = api.get(PATH, Words, page.signal);
+    page.abort();
+    await expect(reading).rejects.toMatchObject({ name: "AbortError" });
+    expect(asks()).toBe(1);
+  });
+
+  it("is only for a plain signed-in reading", async () => {
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    expect(await api.get(PATH, Words, undefined, { headers: { "X-As-Written": "1" } })).toBe("answer 2");
+    expect(await api.getPublic(PATH, Words)).toBe("answer 3");
+    expect(await api.get(PATH, Words)).toBe("answer 1");
+  });
+});

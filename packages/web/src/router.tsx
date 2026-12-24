@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, type ReactElement } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { useAuthStore } from "./stores/auth-store.js";
 import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
 import { hasBeenToSignIn, hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
@@ -274,6 +274,17 @@ function StaffShellRoute(): ReactElement {
   return <><StaffPagesAhead /><PersistentStaffShell /></>;
 }
 
+/** Asks what a staff page will ask first, as its link goes down
+ *  (lib/staff-questions-ahead.ts). Comes with the staff pages' own code. */
+let askStaffPageAhead: ((address: URL) => void) | null = null;
+const StaffQuestions: AheadLoadable = {
+  preload: () => { void StaffQuestions.preloadAhead(); },
+  preloadAhead: async () => {
+    const questions = await loadAhead(() => import("./lib/staff-questions-ahead.js")).catch(() => null);
+    if (questions !== null) askStaffPageAhead = questions.askStaffPageAhead;
+  },
+};
+
 /** The staff pages a person moves between all day, for useCodeWhenIdle: the
  *  ones their role may open, the desks' first. */
 function useStaffPagesAhead(): readonly AheadLoadable[] {
@@ -282,6 +293,7 @@ function useStaffPagesAhead(): readonly AheadLoadable[] {
     if (user === null) return [];
     const platform = user.platformRole === "admin";
     return [
+      StaffQuestions,
       ...(opensDashboard(user) ? [DashboardPage] : []),
       ...(opensDiary(user) ? [DiaryBoardPage] : []),
       ...(platform || hasRole(VENUE_DAY_ROLES, user.role) ? [DayBoardRoute] : []),
@@ -303,18 +315,42 @@ function StaffPagesAhead(): ReactElement {
   return <CodeAhead code={useStaffPagesAhead()} />;
 }
 
+/** Whatever goes wrong in something nobody can see costs only itself. */
+class Unseen extends Component<{ readonly children: ReactNode }, { readonly failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { readonly failed: boolean } { return { failed: true }; }
+  override render(): ReactNode { return this.state.failed ? null : this.props.children; }
+}
+
+/** CodeAhead for a public page that offers "Log in". After the code, a browser
+ *  that has been to sign-in before gets Clerk itself ready, which is most of
+ *  what its form waits for; to any other, Clerk is not mentioned. */
+function PublicPagesAhead({ code }: { readonly code: readonly AheadLoadable[] }): ReactElement | null {
+  const [SignInAhead, setSignInAhead] = useState<ComponentType | null>(null);
+  const all = useMemo((): readonly AheadLoadable[] => {
+    const signIn = async (): Promise<void> => {
+      if (!hasBeenToSignIn()) return;
+      const provider = await loadAhead(() => import("./components/auth/ClerkRouteProvider.js")).catch(() => null);
+      if (provider !== null) setSignInAhead(() => provider.SignInAhead);
+    };
+    return [...code, { preload: () => { void signIn(); }, preloadAhead: signIn }];
+  }, [code]);
+  useCodeWhenIdle(all);
+  return SignInAhead === null ? null : <Unseen><SignInAhead /></Unseen>;
+}
+
 /** From the front door: the about page and signing in (the planner has a way
  *  of its own, lib/planner-intent.ts). */
-const FROM_THE_FRONT_DOOR: readonly AheadLoadable[] = [FreshPage, ClerkRouteProvider, LoginPage, SignInForm];
+const FROM_THE_FRONT_DOOR: readonly AheadLoadable[] = [FreshPage, ClerkRouteProvider, LoginPage];
 /** From the about page, for someone who came straight to it: the rooms and
  *  signing in, as its header offers. */
-const FROM_THE_ABOUT_PAGE: readonly AheadLoadable[] = [RoomsHomePage, ClerkRouteProvider, LoginPage, SignInForm];
+const FROM_THE_ABOUT_PAGE: readonly AheadLoadable[] = [RoomsHomePage, ClerkRouteProvider, LoginPage];
 /** From an event's sheet, which stands outside the staff shell: back to the day. */
-const FROM_A_SHEET: readonly AheadLoadable[] = [PersistentStaffShell, DayBoardRoute];
+const FROM_A_SHEET: readonly AheadLoadable[] = [StaffQuestions, PersistentStaffShell, DayBoardRoute];
 
 /** A staff page under the persistent shell: its guard and page open beneath
  *  the header, which stays as the pages change. */
-function staffPage(path: string, page: Preloadable, node: ReactElement): RouteObject {
+function staffPage(path: string, page: AheadLoadable, node: ReactElement): RouteObject {
   return { path, ...opens(page), element: node };
 }
 
@@ -504,7 +540,7 @@ if (typeof window !== "undefined") installStaleChunkReload(window);
 /** What stands around every page. While it does, reaching for a link to any
  *  page in the table below asks for that page's code (lib/route-ahead.ts). */
 function AppFrame(): ReactElement {
-  useEffect(() => installRouteIntent(router.routes), []);
+  useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
   return <><NewPageTop /><PlannerArrivalShell /><NewPageTitle /><PageOpening router={router} /></>;
 }
 
@@ -547,7 +583,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // it renders the same composer as `/` (pages/fresh/FreshEnquiry.tsx).
     path: "/fresh",
     ...opens(FreshPage),
-    element: withSuspense(<><FreshPage /><CodeAhead code={FROM_THE_ABOUT_PAGE} /></>),
+    element: withSuspense(<><FreshPage /><PublicPagesAhead code={FROM_THE_ABOUT_PAGE} /></>),
   },
   {
     path: "/living-hall",
@@ -920,7 +956,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // redirect here.
     path: "/",
     ...opens(RoomsHomePage),
-    element: withSuspense(<><RoomsHomePage /><CodeAhead code={FROM_THE_FRONT_DOOR} /></>),
+    element: withSuspense(<><RoomsHomePage /><PublicPagesAhead code={FROM_THE_FRONT_DOOR} /></>),
   },
   {
     // Role-aware post-sign-in destination. Used by the in-app Venviewer

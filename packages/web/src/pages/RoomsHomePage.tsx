@@ -1,6 +1,6 @@
 import { roomPosterSources } from "../lib/room-posters.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Link, useNavigationType } from "react-router-dom";
+import { Link, NavigationType, useNavigationType } from "react-router-dom";
 import {
   roomCardFacts,
   roomsWithCardFacts,
@@ -260,7 +260,7 @@ export function RoomsHomePage(): ReactElement {
   // that things resolve in place rather than arriving from somewhere. Someone
   // who comes here from another page, or comes back, gets it at once: the fade
   // would hold a finished page back for half a second each time.
-  const cameFromAPage = useNavigationType() !== "POP";
+  const cameFromAPage = useNavigationType() !== NavigationType.Pop;
   const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage);
   useEffect(() => {
     frontDoorShown = true;

@@ -33,9 +33,12 @@ Rules that keep this safe:
 
 - **Only code, never data.** The page's guard still decides whether it opens and what it
   reads, and nothing is asked of the API for a page nobody has opened.
-- **Nothing goes to another company before the press.** The sign-in form's scripts come
-  from Clerk, and asking for them tells Clerk the address of the visitor's device. They
-  are asked for as `/login` opens (`components/auth/clerk-scripts.ts`), not on hover.
+- **Nobody is sent to another company before they press.** The sign-in form's scripts
+  come from Clerk, and asking for them tells Clerk the address of the visitor's device.
+  The privacy page says that Clerk has to do with people who sign in, so they are asked
+  for as "Log in" goes down, never while someone passes it. A browser that has been to
+  sign-in before (Clerk's own `__client_uat` cookie says so) gets them ahead like any
+  other code (`SignInForm` in `router.tsx`, `components/auth/clerk-scripts.ts`).
 - **A failure ahead of the press costs nothing.** It never reloads the page in use
   (`loadAhead` in `route-error-boundary.tsx`); if the page is then opened, it is asked
   for again, and what fails then is shown.
@@ -62,7 +65,12 @@ site for it and what each option does. The clock runs in the page itself. An ele
 counts once it is inside the window, opaque and not covered, so a page that is still
 faded or behind a curtain is not there yet.
 
-Its phone is a slowed desktop browser, not a phone: read it for what changed between two
-builds, and check a real phone before you promise anyone a number. Run it with
-`--plant 300` once before you rely on it: the moves that wait for the API have to come
-out later by as much.
+There are four profiles: a desktop on an office line and on a hall's shared Wi-Fi, a
+phone on good 4G and on weak 4G. The phone is a slowed desktop browser, not a phone:
+read it for what changed between two builds, and check a real phone before you promise
+anyone a number. Run the tool with `--plant 300` once before you rely on it: the moves
+that wait for the API have to come out later by as much.
+
+The sign-in form is Clerk's, and Clerk answers only under the site's own name. `--as`
+serves a build under that name in the test browser alone, so that a change to it can be
+timed before it is live.

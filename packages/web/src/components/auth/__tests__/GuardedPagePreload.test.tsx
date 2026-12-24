@@ -23,6 +23,12 @@ const probe = vi.hoisted(() => ({
   beenToSignIn: false,
   /** How often Clerk's own scripts, for the sign-in form, were asked for. */
   formAsked: 0,
+  /** The staff pages whose first questions were asked as their link went down. */
+  asked: [] as string[],
+  /** Whether Clerk itself is at work behind a public page. */
+  clerkBehind: false,
+  /** Clerk cannot start there. */
+  clerkFails: false,
   /** Keeps the Clerk provider suspended until released. */
   providerReady: Promise.resolve(),
 }));
@@ -66,6 +72,11 @@ vi.mock("../ClerkRouteProvider.js", () => ({
     };
   },
   requestSignInForm: () => { probe.formAsked += 1; },
+  SignInAhead: () => {
+    if (probe.clerkFails) throw new Error("Clerk will not start");
+    probe.clerkBehind = true;
+    return null;
+  },
 }));
 // The provider is stubbed above, so the denial screen's "Use another account"
 // needs Clerk's hook stubbed with it; everything else stays the real package.
@@ -92,6 +103,9 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => ({
 // The planner's route start reads the venue lists as /plan matches (T-685); its
 // own tests cover that. These cases are about which chunks load, and in what order.
 vi.mock("../../../lib/planner-route-start.js", () => ({ startPlannerRoute: vi.fn() }));
+vi.mock("../../../lib/staff-questions-ahead.js", () => ({
+  askStaffPageAhead: (address: URL) => { probe.asked.push(address.pathname + address.search); },
+}));
 vi.mock("../../../pages/LoginPage.js", () => ({ LoginPage: () => <div>Sign in page</div> }));
 // The Day Board's route module wraps the board in the requests provider.
 vi.mock("../../../pages/hallkeeper/DayBoardRoute.js", () => pageModule("DayBoardRoute"));
@@ -193,6 +207,9 @@ beforeEach(async () => {
   probe.sessionHint = false;
   probe.beenToSignIn = false;
   probe.formAsked = 0;
+  probe.asked.length = 0;
+  probe.clerkBehind = false;
+  probe.clerkFails = false;
   probe.providerReady = Promise.resolve();
   const [app, auth] = await Promise.all([import("../../../router.js"), import("../../../stores/auth-store.js")]);
   authStore = auth.useAuthStore;
@@ -355,6 +372,12 @@ describe("the staff pages' code, once one has finished", () => {
     }, { timeout: 10_000 });
     expect(probe.rendered.every((name) => name === own?.page)).toBe(true);
     expect(probe.fetched).toEqual([own?.page]);
+
+    // From then on a page's first questions are asked as its link goes down.
+    expect(probe.asked).toEqual([]);
+    const link = [...document.querySelectorAll("header a[href]")].find((each) => each.getAttribute("href") !== path);
+    link?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(probe.asked).toEqual([link?.getAttribute("href")]);
   });
 });
 
@@ -370,16 +393,29 @@ describe("the public pages' code, once one has finished", () => {
   });
 
   // The form's scripts come from Clerk's own host, and most visitors never sign in.
-  it("asks Clerk for nothing on behalf of a browser that has never been to sign-in, and gets the form ready for one that has", async () => {
+  it.each([["the front door", "/"], ["the about page", "/fresh"]])(
+    "%s has nothing to do with Clerk for a browser that has never been to sign-in, and gets it ready for one that has", async (_page, path) => {
+      authStore.getState().logout();
+      show(path);
+      await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider"]); }, { timeout: 15_000 });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+      expect(probe.formAsked).toBe(0);
+      expect(probe.clerkBehind).toBe(false);
+      cleanup();
+      probe.beenToSignIn = true;
+      show(path);
+      await vi.waitFor(() => { expect(probe.clerkBehind).toBe(true); }, { timeout: 15_000 });
+    });
+
+  it("keeps the page when Clerk cannot start behind it", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
     authStore.getState().logout();
-    show("/");
-    await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider"]); }, { timeout: 15_000 });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
-    expect(probe.formAsked).toBe(0);
-    cleanup();
     probe.beenToSignIn = true;
+    probe.clerkFails = true;
     show("/");
-    await vi.waitFor(() => { expect(probe.formAsked).toBe(1); }, { timeout: 15_000 });
+    await vi.waitFor(() => { expect(quiet).toHaveBeenCalled(); }, { timeout: 15_000 });
+    expect(screen.getByRole("heading", { level: 1, name: "Grand Hall" })).toBeTruthy();
+    quiet.mockRestore();
   });
 });
 

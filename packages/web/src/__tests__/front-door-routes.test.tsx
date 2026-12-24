@@ -46,19 +46,22 @@ describe("the retired home pages", () => {
 // page's code as someone reaches for them, which is what brings the page inside
 // half a second of the press (lib/route-ahead.ts); a link whose route names no
 // code quietly goes back to starting its download with the press. The Plan
-// links are whole-page loads with a way of their own (lib/planner-intent.ts).
+// links are whole-page loads with a way of their own (lib/planner-intent.ts),
+// and a room's own page is its scan in 3D, which brings itself.
 describe("the public pages' links", () => {
   it.each([
-    ["the front door", "/", "Grand Hall", ["/login", "/tour", "/fresh", "/privacy", "/terms"]],
+    ["the front door", "/", "Grand Hall", ["/login", "/venues/trades-hall/twin", "/fresh", "/privacy", "/terms"]],
     ["the about page", "/fresh", /lit for/u, ["/", "/login", "/tour", "/privacy"]],
     ["the privacy policy", "/privacy", "Privacy Policy", ["/", "/terms", "/accessibility"]],
   ] as const)("on %s each name the code of the page they open", async (_page, address, heading, main) => {
+    // Where the browser is counts: a page's links to itself need no code.
+    window.history.replaceState(null, "", address);
     const router = createMemoryRouter(routes, { initialEntries: [address] });
     render(<RouterProvider router={router} />);
     await screen.findByRole("heading", { name: heading, level: 1 }, FIRST_RENDER);
     const addresses = [...document.querySelectorAll<HTMLAnchorElement>("a[href^='/']")]
       .map((link) => link.getAttribute("href") ?? "")
-      .filter((href) => !href.startsWith("/plan"));
+      .filter((href) => !href.startsWith("/plan") && !href.startsWith("/room/"));
     expect(addresses).toEqual(expect.arrayContaining([...main]));
     for (const href of addresses) expect(codeForAddress(routes, href), href).not.toEqual([]);
     router.dispose();

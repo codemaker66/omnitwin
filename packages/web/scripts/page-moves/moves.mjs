@@ -19,14 +19,15 @@ export const SEED_USER = {
 
 const FRONT_DOOR = { heading: at("h1", "Grand Hall"), main: at(".rooms__heroActions a") };
 /** Its foot, where the browser returns someone who pressed a link there. */
-const FRONT_DOOR_FOOT = { heading: at('.rooms__footLinks a, h1'), main: at(".rooms__footLegal a, .rooms__heroActions a") };
+const FRONT_DOOR_FOOT = { heading: at(".rooms__footLinks a, #enquire a, h1"), main: at(".rooms__footLegal a, #enquire button, .rooms__heroActions a") };
 const ABOUT = { heading: at("h1"), main: { sel: "img.fr-hero-photo", loaded: true } };
 const SIGN_IN = { heading: at("h1", "Sign in"), main: at(".auth-page__form-shell") };
 const LEGAL = { heading: at("h1"), main: at("main p") };
 const ENQUIRIES = { heading: at("h1", "Enquiries"), main: at("[data-enquiry-id], .enq-row, [data-row-key]", "Elaine Fraser") };
 const DIARY = { heading: at("h1", "Diary"), main: at("[data-entry-id], .diary-ribbon, [data-booking-id], .diary-booking") };
 const DAY_BOARD = { heading: at(".dayboard-overline"), main: at(".dayboard-room", "Chamber dinner") };
-const SHEET = { heading: at("h1", "Grand Hall"), main: at('[role="checkbox"]') };
+/** Its guests and pieces: a phone's first screen ends above the list itself, which comes with them. */
+const SHEET = { heading: at("h1", "Grand Hall"), main: at(".hkf-facts span", "pieces to set") };
 
 const ENQUIRIES_ADDRESS = "/dashboard?view=enquiries";
 /** A button in the staff header's More menu, which is opened first. */

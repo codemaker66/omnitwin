@@ -37,9 +37,7 @@ export function requestSignInForm(): void {
   if (!isE2EAuthBypassEnabled()) requestClerkScripts(clerkPublishableKey());
 }
 
-export function ClerkRouteProvider({ children }: ClerkRouteProviderProps): ReactElement {
-  if (isE2EAuthBypassEnabled()) return <>{children}</>;
-
+function Clerk({ children }: { readonly children?: ReactNode }): ReactElement {
   return (
     <ClerkProvider
       publishableKey={clerkPublishableKey()}
@@ -47,8 +45,30 @@ export function ClerkRouteProvider({ children }: ClerkRouteProviderProps): React
       appearance={VENVIEWER_CLERK_APPEARANCE}
       localization={VENVIEWER_CLERK_LOCALIZATION}
     >
+      {children}
+    </ClerkProvider>
+  );
+}
+
+/**
+ * Clerk at work behind a public page, for a browser that has been to sign-in
+ * before (the router asks, lib/clerk-session-hint.ts): by the press on "Log in"
+ * it has loaded and knows whether anyone is signed in, and only the form is
+ * still to be drawn. Nothing on the screen, and nothing asked of our own API.
+ * Clerk itself stays loaded when this page is left, and whatever failed here
+ * is tried again by the provider of the page that opens.
+ */
+export function SignInAhead(): ReactElement | null {
+  return isE2EAuthBypassEnabled() ? null : <Clerk />;
+}
+
+export function ClerkRouteProvider({ children }: ClerkRouteProviderProps): ReactElement {
+  if (isE2EAuthBypassEnabled()) return <>{children}</>;
+
+  return (
+    <Clerk>
       <ClerkAuthBridge />
       <WorkspaceAccessGate>{children}</WorkspaceAccessGate>
-    </ClerkProvider>
+    </Clerk>
   );
 }

@@ -156,7 +156,7 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     const opens = [...document.querySelectorAll<HTMLElement>("[data-opens]")];
     expect(opens.map((button) => button.textContent)).toEqual(expect.arrayContaining(["Rota", "Inventory", "Enquiries", "Proposals", "Clients"]));
-    for (const link of document.querySelectorAll(".dashboard-layout-more-links button")) expect(link.getAttribute("data-opens"), link.textContent).not.toBeNull();
+    for (const link of document.querySelectorAll(".dashboard-layout-more-links button")) expect(link.getAttribute("data-opens"), link.textContent ?? "").not.toBeNull();
     const proposals = screen.getByRole("button", { name: "Proposals" });
     fireEvent.click(proposals);
     expect(screen.getByLabelText("Current route").textContent).toBe(proposals.dataset["opens"]);

@@ -20,9 +20,11 @@ import type { AheadLoadable } from "./lazy-with-preload.js";
 // (useCodeWhenIdle); their code comes once the page is quiet, one at a time.
 // A phone has no hover, so there this is the only head start.
 //
-// Only code is asked for, never data: the page's guard still decides whether
-// it opens and what it reads. The planner's routes name no code here. Its Plan
-// links have their own way (planner-intent.ts).
+// Only code is asked for here: the page's guard still decides whether it
+// opens. `onPress` hears of each press on a link to another page, for whoever
+// asks that page's first questions as well (staff-questions-ahead.ts). The
+// planner's routes name no code here. Its Plan links have their own way
+// (planner-intent.ts).
 // ---------------------------------------------------------------------------
 
 /** What a route carries so that its code can be asked for before it opens. */
@@ -34,17 +36,21 @@ export function isRouteCodeHandle(handle: unknown): handle is RouteCodeHandle {
   return typeof handle === "object" && handle !== null && "code" in handle && Array.isArray(handle.code);
 }
 
+/** An address on this site, or null for any other. */
+function addressHere(address: string): URL | null {
+  try {
+    const url = new URL(address, window.location.href);
+    return url.origin === window.location.origin ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The code of the page at an address: every matched route's, outermost first.
  *  Nothing for another site's address, or the page already showing. */
 export function codeForAddress(routes: RouteObject[], address: string): readonly AheadLoadable[] {
-  const here = window.location;
-  let url: URL;
-  try {
-    url = new URL(address, here.href);
-  } catch {
-    return [];
-  }
-  if (url.origin !== here.origin || url.pathname === here.pathname) return [];
+  const url = addressHere(address);
+  if (url === null || url.pathname === window.location.pathname) return [];
   return (matchRoutes(routes, url.pathname) ?? [])
     .flatMap(({ route }) => (isRouteCodeHandle(route.handle) ? route.handle.code : []));
 }
@@ -64,7 +70,7 @@ function addressAt(target: EventTarget | null): string | null {
 }
 
 /** Asks for a page's code when someone reaches for any link to it. */
-export function installRouteIntent(routes: RouteObject[], page: Document = document): () => void {
+export function installRouteIntent(routes: RouteObject[], onPress?: (address: URL) => void, page: Document = document): () => void {
   let waiting: { readonly address: string; readonly timer: number } | null = null;
 
   function ask(address: string, pressed: boolean): void {
@@ -96,6 +102,8 @@ export function installRouteIntent(routes: RouteObject[], page: Document = docum
     if (event.pointerType === "touch" && dataSaverOn()) return;
     forget();
     ask(address, true);
+    const url = addressHere(address);
+    if (url !== null && url.pathname + url.search !== window.location.pathname + window.location.search) onPress?.(url);
   }
 
   page.addEventListener("pointerover", onPointerOver, { passive: true });
