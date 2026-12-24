@@ -489,6 +489,12 @@ export function compileFoundryPlanOnlyDossier(
       "Plan request does not bind the supplied ingest manifest.",
     );
   }
+  if (request.projectId !== manifest.projectId) {
+    throw new FoundryIntegrityError(
+      "PLAN_PROJECT_MISMATCH",
+      "Plan request names another project than the supplied ingest manifest.",
+    );
+  }
   const recipeProbe = planJob(
     request,
     "local_cpu",

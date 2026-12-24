@@ -431,6 +431,23 @@ describe("Foundry plan-only compiler", () => {
     }), sourceManifest)).toThrow("Plan recipe does not form a valid acyclic JobSpec stage graph");
   });
 
+  it("refuses a request for another project", () => {
+    const sourceManifest = manifest();
+    const input = request(sourceManifest, { projectId: "another-project" });
+
+    expect(() => compileFoundryPlanOnlyDossier(input, sourceManifest)).toThrow(
+      expect.objectContaining({
+        code: "PLAN_PROJECT_MISMATCH",
+        message: "Plan request names another project than the supplied ingest manifest.",
+      }),
+    );
+    // A request for other files altogether is told that first.
+    expect(() => compileFoundryPlanOnlyDossier({
+      ...input,
+      ingestManifestSha256: `sha256:${"0".repeat(64)}`,
+    }, sourceManifest)).toThrow("Plan request does not bind the supplied ingest manifest");
+  });
+
   it("detects dossier tampering", () => {
     const sourceManifest = manifest();
     const dossier = compileFoundryPlanOnlyDossier(request(sourceManifest), sourceManifest);

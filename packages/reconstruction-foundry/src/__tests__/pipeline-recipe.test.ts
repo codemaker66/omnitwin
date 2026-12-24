@@ -640,6 +640,38 @@ describe("Foundry reconstruction recipe compiler", () => {
     );
   });
 
+  it("refuses a recipe that names another project", () => {
+    const sourceManifest = manifest();
+    const { recipeSha256: _recipeSha256, ...payload } = compile({
+      hdAppearance: "captured_only",
+      includeSemanticInference: false,
+      buildOperationalMesh: true,
+      buildNeuralRepresentation: false,
+    }, sourceManifest);
+    const rehashed = (changes: Partial<typeof payload>) => {
+      const changedPayload = { ...payload, ...changes };
+      return {
+        ...changedPayload,
+        recipeSha256: computeFoundryReconstructionRecipeSha256(changedPayload),
+      };
+    };
+
+    const otherProject = rehashed({ projectId: "another-project" });
+    expect(FoundryReconstructionRecipeV0Schema.safeParse(otherProject).success).toBe(true);
+    expect(() => verifyFoundryReconstructionRecipeRoutingV0(otherProject, sourceManifest)).toThrow(
+      expect.objectContaining({
+        code: "PIPELINE_RECIPE_PROJECT_MISMATCH",
+        message:
+          "The reconstruction recipe names another project than the supplied ingest manifest.",
+      }),
+    );
+    // A recipe for other files altogether is told that first.
+    expect(() => verifyFoundryReconstructionRecipeRoutingV0(rehashed({
+      projectId: "another-project",
+      ingestManifestSha256: `sha256:${"0".repeat(64)}`,
+    }), sourceManifest)).toThrow("does not bind the supplied ingest manifest");
+  });
+
   it("rejects rehashed mutations of deterministic stage policy fields", () => {
     const sourceManifest = manifest();
     const recipe = compile({
