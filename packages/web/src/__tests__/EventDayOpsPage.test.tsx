@@ -998,6 +998,76 @@ describe("EventDayOpsPage", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Blake event day, as amended");
   });
 
+  it("keeps a task done when a reading that set out before the press lands after it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const minutesOn = (minutes: number): string => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+      const first = (status: OpsTask["status"], updatedAt: string): OpsTask => ({ ...task(status), updatedAt });
+      const second = (status: OpsTask["status"], updatedAt: string): OpsTask => ({
+        ...task(status), id: "00000000-0000-4000-8000-000000003088", title: "Dress the top table",
+        sourceRef: "furniture|Centre|Top Table|1", sortOrder: 1, updatedAt,
+      });
+      // A reading as the server gives it: the tasks as they stood when it was taken, and its own count of them.
+      const reading = (...opsTasks: OpsTask[]): EventDayOpsBoard => {
+        const board = boardFixture();
+        if (board.handoffPack === null) throw new Error("The board has a handoff");
+        const count = (...statuses: OpsTask["status"][]): number => opsTasks.filter((one) => statuses.includes(one.status)).length;
+        return {
+          ...board,
+          handoffPack: { ...board.handoffPack, opsTasks },
+          setupProgress: {
+            totalTasks: opsTasks.length,
+            doneTasks: count("done"),
+            blockedTasks: count("blocked"),
+            activeTasks: count("todo", "in_progress"),
+            percent: Math.round((count("done") / opsTasks.length) * 100),
+          },
+        };
+      };
+      const row = (title: string): HTMLElement => {
+        const article = screen.getByText(title).closest("article");
+        if (article === null) throw new Error(`No row for ${title}`);
+        return article;
+      };
+      const statusOf = (title: string): string => row(title).querySelector("span")?.textContent ?? "";
+      const tenSecondsPass = async (): Promise<void> => {
+        await act(async () => { vi.advanceTimersByTime(10_000); await Promise.resolve(); });
+      };
+      let landHeld: ((board: EventDayOpsBoard) => void) | undefined;
+      mockGetEventDayOpsBoard
+        .mockResolvedValueOnce(reading(first("todo", NOW), second("todo", NOW)))
+        .mockImplementationOnce(() => new Promise<EventDayOpsBoard>((resolve) => { landHeld = resolve; }));
+      renderPage();
+      await screen.findByText("Dress the top table");
+      await tenSecondsPass();
+      expect(landHeld).toBeDefined();
+
+      mockUpdateOpsTaskStatus.mockResolvedValue(first("done", minutesOn(1)));
+      fireEvent.click(within(row("Set 12 x Round Table")).getByRole("button", { name: "Done" }));
+      await screen.findByText("Task status updated.");
+      expect(statusOf("Set 12 x Round Table")).toBe("Done");
+      // The press joined the reading already out: none newer is coming to put it right.
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(2);
+
+      // Taken before Done was written, and after a colleague started the other task.
+      await act(async () => { landHeld?.(reading(first("todo", NOW), second("in_progress", minutesOn(0.5)))); await Promise.resolve(); });
+      await waitFor(() => { expect(statusOf("Dress the top table")).toBe("In progress"); });
+      expect(statusOf("Set 12 x Round Table")).toBe("Done");
+      expect(screen.getByText("1 of 2 tasks done.")).toBeTruthy();
+      expect(screen.getByText("50% done")).toBeTruthy();
+
+      // A newer write is drawn as read: a colleague has blocked the task since.
+      mockGetEventDayOpsBoard.mockResolvedValue(reading(first("blocked", minutesOn(3)), second("in_progress", minutesOn(0.5))));
+      await tenSecondsPass();
+      await waitFor(() => { expect(statusOf("Set 12 x Round Table")).toBe("Blocked"); });
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("0 of 2 tasks done.")).toBeTruthy();
+      expect(screen.getByText("1 blocked")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("leaves the focus on a Try again that stays, when a read that found the changes and a newer one that did not answer together", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockGetChangesAwaitingAcknowledgement.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));

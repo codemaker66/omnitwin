@@ -1013,14 +1013,22 @@ export function EventDayOpsPage(): ReactElement {
    *  and only if no read that set out after it has landed first. */
   const landRead = useCallback((forEvent: string, seq: number, board: EventDayOpsBoard, changes: readonly ChangeFeedItem[] | null): BoardRead => {
     if (currentEventRef.current !== forEvent) return "stale";
-    // Whatever the order reads land in, the latest write per task is kept.
-    for (const task of board.handoffPack?.opsTasks ?? []) learnServerTask(serverTasks.current, task);
+    // Whatever the order reads land in, the latest write per task is kept. A
+    // task this read holds as it stood before a write the server has told the
+    // page of since (a press answered while the read was out) is drawn at that
+    // write, and counted so; the rest of the task, and of the board, as read.
+    let drawn = board;
+    for (const task of board.handoffPack?.opsTasks ?? []) {
+      if (learnServerTask(serverTasks.current, task)) continue;
+      const known = serverTasks.current.get(task.id);
+      if (known !== undefined) drawn = updateTaskInBoard(drawn, { ...task, status: known.status, updatedAt: known.updatedAt });
+    }
     const boardFresh = seq >= readsLandedRef.current;
     const feedFresh = seq > feedLandedRef.current && (changes !== null || boardFresh);
     if (!boardFresh && !feedFresh) return "stale";
     if (boardFresh) {
       readsLandedRef.current = seq;
-      setState({ kind: "ready", board });
+      setState({ kind: "ready", board: drawn });
     }
     if (feedFresh) {
       if (changes !== null) feedLandedRef.current = seq;
