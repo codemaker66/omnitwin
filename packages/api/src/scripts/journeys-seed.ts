@@ -1,6 +1,7 @@
 import {
-  contractDocumentDigest, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
-  PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, type ClientFileEntryKind, type FloorPlanPoint, type ProposalVersionPayload,
+  addRotaDays, contractDocumentDigest, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
+  PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, rotaInstant, rotaLocalDate, rotaWeekdayIndex,
+  type ClientFileEntryKind, type FloorPlanPoint, type ProposalVersionPayload,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
@@ -20,13 +21,15 @@ import { insertBoundBookings } from "../services/event-binding.js";
 // events' own, which the Diary's writer gives; the manifest returned here is
 // what the stack hands the journeys, so the web side holds no id of its own.
 //
-// Two journeys read a date, so their records sit on fixed dates (June 2031),
-// and the manifest names the clock their browser is set to. The client's
-// history sits on fixed dates too, but is read on the day it is run: what is
-// past is in 2025 and 2026, and what is to come is in 2031. Two read the
-// present (today's events, a fact about a room now): the API refuses a fact
-// ahead of its own clock, so their records are anchored on the clock the seed
-// is given, from an hour before it to five hours after.
+// One journey reads a date, so its records sit on a fixed one (June 2031), and
+// the manifest names the clock its browser is set to. The client's history sits
+// on fixed dates too, but is read on the day it is run: what is past is in 2025
+// and 2026, and what is to come is in 2031. Two read the present (today's
+// events, a fact about a room now): the API refuses a fact ahead of its own
+// clock, so their records are anchored on the clock the seed is given, from an
+// hour before it to five hours after. One reads the present week: the Diary
+// opens on the week the server's clock is in, so the hold it moves is on another
+// day of that week.
 //
 // Bookings are written through insertBoundBookings, so each hold and each
 // confirmed booking has its event exactly as the API would have made it.
@@ -38,6 +41,7 @@ export const JOURNEYS_FIXTURE_SOURCE = "journeys:stack";
 const id = (n: number): string => `7a000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 const VENUE_ID = id(1);
+const VENUE_TIME_ZONE = "Europe/London";
 const ROOMS = {
   assemblyHall: { id: id(21), name: "Assembly Hall", slug: "assembly-hall", widthM: 21, lengthM: 10, heightM: 7 },
   gardenRoom: { id: id(22), name: "Garden Room", slug: "garden-room", widthM: 12, lengthM: 7, heightM: 4 },
@@ -91,8 +95,8 @@ export interface JourneysManifest {
     readonly hold: JourneyBooking;
     readonly freeRoom: { readonly id: string; readonly name: string };
   };
-  /** Job 5: a hold in the week of `clock`, moved later by `moveMinutes`. */
-  readonly moveAHold: { readonly clock: string; readonly hold: JourneyBooking; readonly moveMinutes: number };
+  /** Job 5: a hold on another day of the week the stack was started in, moved later by `moveMinutes`. */
+  readonly moveAHold: { readonly hold: JourneyBooking; readonly moveMinutes: number };
   /** Jobs 16 and 17: today, as the stack's own clock had it when it seeded. */
   readonly today: {
     readonly anchoredAt: string;
@@ -148,6 +152,16 @@ function rectangle(widthM: number, lengthM: number): FloorPlanPoint[] {
 const QUARTER_HOUR_MS = 15 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * The day of the hold that job 5 moves: tomorrow, or on a Sunday the day before.
+ * It is always in the week the Diary opens on, which is the week of today from
+ * Monday to Sunday, and never on today, whose board and rooms are jobs 16 and 17's.
+ */
+export function dayOfTheMovedHold(nowMs: number): string {
+  const today = rotaLocalDate(nowMs, VENUE_TIME_ZONE);
+  return addRotaDays(today, rotaWeekdayIndex(today) === 6 ? -1 : 1);
+}
 
 type BookingInsert = typeof bookings.$inferInsert;
 
@@ -260,7 +274,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     name: "Journey House",
     slug: "journey-house",
     address: "A fixture for the journeys suite; not a real venue",
-    timezone: "Europe/London",
+    timezone: VENUE_TIME_ZONE,
   });
 
   await db.insert(spaces).values(Object.values(ROOMS).map((room, index) => {
@@ -298,11 +312,13 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     ...held(new Date("2031-05-30T12:00:00+01:00"), PEOPLE.sales, "Ring the client about numbers"),
   } satisfies BookingInsert;
 
-  // Job 5. A hold on Tuesday 17 June 2031, in the week the journey's clock (Monday 16 June) opens the Diary on.
+  // Job 5. A hold from 12:00 to 17:00 by the venue's clock, on another day of this week. A stack started in the last
+  // minutes of a Sunday can be read on the Monday after, when the Diary opens on the next week: start it again.
+  const movedDay = dayOfTheMovedHold(nowMs);
   const movedHold = {
     ...base, id: id(33), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Hartley reception", eventType: "reception",
-    startsAt: new Date("2031-06-17T12:00:00+01:00"), endsAt: new Date("2031-06-17T17:00:00+01:00"),
-    ...held(new Date("2031-06-20T12:00:00+01:00"), PEOPLE.staff, "Send the menu choices"),
+    startsAt: new Date(rotaInstant(movedDay, 12 * 60, VENUE_TIME_ZONE)), endsAt: new Date(rotaInstant(movedDay, 17 * 60, VENUE_TIME_ZONE)),
+    ...held(new Date(nowMs + 5 * DAY_MS), PEOPLE.staff, "Send the menu choices"),
   } satisfies BookingInsert;
 
   // Jobs 16 and 17. Today, whatever day the stack is started on: a dinner under way in the hall and a hold later
@@ -341,7 +357,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
   };
 
   return {
-    venue: { id: VENUE_ID, name: "Journey House", slug: "journey-house", timeZone: "Europe/London" },
+    venue: { id: VENUE_ID, name: "Journey House", slug: "journey-house", timeZone: VENUE_TIME_ZONE },
     rooms: Object.values(ROOMS).map((room) => ({ id: room.id, name: room.name })),
     people: PEOPLE,
     checkADate: {
@@ -351,7 +367,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
       hold: described(dateHold, ROOMS.gardenRoom),
       freeRoom: { id: ROOMS.library.id, name: ROOMS.library.name },
     },
-    moveAHold: { clock: "2031-06-16T08:00:00.000Z", hold: described(movedHold, ROOMS.gardenRoom), moveMinutes: 120 },
+    moveAHold: { hold: described(movedHold, ROOMS.gardenRoom), moveMinutes: 120 },
     today: {
       anchoredAt: new Date(anchor).toISOString(),
       confirmed: described(todayConfirmed, ROOMS.assemblyHall),

@@ -144,15 +144,20 @@ export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inf
 /** events.event_type holds this many characters; an enquiry's may hold 100. */
 const EVENT_TYPE_LENGTH = 80;
 
-/** The name and occasion createEventFor stores for an event made from a seed: the occasion trimmed (as
- *  JavaScript trims), none when blank, then cut by characters to the column, as the join's left() cuts it; the
+/** An occasion as an event and a booking hold it: trimmed (as JavaScript trims), none when blank, then cut by
+ *  characters to the column, as the join's left() cuts it. */
+export function occasionAsHeld(occasion: string | null | undefined): string | null {
+  const trimmed = occasion?.trim() ?? "";
+  return trimmed === "" ? null : Array.from(trimmed).slice(0, EVENT_TYPE_LENGTH).join("");
+}
+
+/** The name and occasion createEventFor stores for an event made from a seed: the occasion as it is held, and the
  *  name eventNameFor makes from the seed's title, that occasion and the venue's day of its start. */
 export function eventNameOfSeed(
   seed: Pick<EventSeed, "title" | "eventType" | "startsAt">,
   timeZone: string,
 ): { readonly name: string; readonly eventType: string | null } {
-  const occasion = seed.eventType?.trim() ?? "";
-  const eventType = occasion === "" ? null : Array.from(occasion).slice(0, EVENT_TYPE_LENGTH).join("");
+  const eventType = occasionAsHeld(seed.eventType);
   return { name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone }), eventType };
 }
 
