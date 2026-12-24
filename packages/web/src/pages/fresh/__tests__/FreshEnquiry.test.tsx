@@ -587,20 +587,22 @@ describe("FreshEnquiry — a guest count is a whole number from 2 to 999", () =>
     expectNothingSaid();
   });
 
-  it("names the fields in the order they stand in: the guests, then the date, then the email", () => {
+  it("names every field that is wrong at once, and speaks of the first in the order they stand in: the guests, the date, the email", () => {
     render(<FreshEnquiry />);
     const date = screen.getByLabelText<HTMLInputElement>(FRESH_ENQUIRY_DATE_LABEL);
     giveGuests("1");
     fireEvent.change(date, { target: { value: "2020-01-01" } });
     send("not an address");
     expectHeldOnTheGuests();
-    expect(screen.queryByText(FRESH_ENQUIRY_DATE_BEFORE_TODAY)).toBeNull();
+    for (const words of [FRESH_ENQUIRY_DATE_BEFORE_TODAY, FRESH_ENQUIRY_EMAIL_INVALID]) {
+      expect(screen.getByText(words).getAttribute("role"), "seen, and not spoken over the first").toBeNull();
+    }
     giveGuests("61");
-    send("not an address");
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
     expect(document.activeElement).toBe(date);
     expect(screen.getByRole("alert").textContent).toBe(FRESH_ENQUIRY_DATE_BEFORE_TODAY);
     fireEvent.change(date, { target: { value: "" } });
-    send("not an address");
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /^Your email/u }));
     expect(screen.getByRole("alert").textContent).toBe(FRESH_ENQUIRY_EMAIL_INVALID);
     expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
@@ -655,7 +657,7 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
   });
 
-  it("says that a later change to any of the fields was not sent, until the field is as it was", async () => {
+  it("says that a later change to any of the questions was not sent, until it is as it was", async () => {
     window.history.replaceState({}, "", "/?room=saloon#enquire");
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-fields" });
     render(<FreshEnquiry />);
@@ -676,9 +678,6 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
       ["the occasion, taken off", () => { choose("Dinner"); }, () => { choose("Dinner"); }],
       ["the guests", () => { giveGuests("41"); }, () => { giveGuests("40"); }],
       ["the date", date(""), date("2099-03-14")],
-      ["the name", text(/^Your name/u, ""), text(/^Your name/u, "Ailsa")],
-      ["the email", text(/^Your email/u, "other@example.test"), text(/^Your email/u, "couple@example.test")],
-      ["the telephone", text(/^Phone/u, "0141 000 0001"), text(/^Phone/u, "0141 000 0000")],
     ];
     for (const [field, change, putBack] of changes) {
       change();
@@ -687,6 +686,36 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
       putBack();
       expect(screen.queryByText(CHANGED), `with ${field} as it was`).toBeNull();
     }
+  });
+
+  // Once it is sent the sheet is the visitor's copy: it is signed with what the
+  // hall was given, and has no field that looks as if it could still be changed.
+  it.each([
+    ["the name", /^Your name/u, "Morag"],
+    ["the email", /^Your email/u, "other@example.test"],
+    ["the telephone", /^Phone/u, "0141 000 0001"],
+  ])("keeps the signature that was sent when %s is changed while it is on its way, and says the change was not", async (_field, name, later) => {
+    const held = heldAnswer();
+    render(<FreshEnquiry />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Your name/u }), { target: { value: "Ailsa" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^Phone/u }), { target: { value: "0141 000 0000" } });
+    send();
+    await posted();
+    fireEvent.change(screen.getByRole("textbox", { name }), { target: { value: later } });
+    held.arrive();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect([...document.querySelectorAll(".fr-enq-signed p")].map((line) => line.textContent))
+      .toEqual(["Ailsa", "couple@example.test", "0141 000 0000"]);
+    expect(await screen.findByText(CHANGED)).toBeTruthy();
+    expect(document.querySelectorAll(".fr-enq-compose input")).toHaveLength(0);
+  });
+
+  it("signs the copy with the email alone when no more was given", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-email" });
+    render(<FreshEnquiry />);
+    send();
+    await screen.findByText(FRESH_ENQUIRY_SENT_TITLE);
+    expect([...document.querySelectorAll(".fr-enq-signed p")].map((line) => line.textContent)).toEqual(["couple@example.test"]);
   });
 
   it("says so in a status of its own, there and empty from the moment the confirmation is, under its line and above the telephone", async () => {
@@ -860,6 +889,17 @@ describe("FreshEnquiry — Copy says when it was refused", () => {
     ].join("\n")]]);
     expect(copied.mock.calls[0]?.[0]).toBe(`${subject()}\n\n${letter()}`);
     expect(place().textContent).toBe("");
+  });
+
+  it("copies the letter signed as the page shows it, with whichever of the three was given", async () => {
+    const copied = vi.fn<(words: string) => Promise<void>>().mockResolvedValue(undefined);
+    clipboard(copied);
+    render(<FreshEnquiry />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^Your name/u }), { target: { value: " Ailsa " } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^Phone/u }), { target: { value: "0141 000 0000" } });
+    copy();
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(copied.mock.calls[0]?.[0]).toBe(`${subject()}\n\n${letter()}\nAilsa\n0141 000 0000`);
   });
 
   it("copies what was sent, not what was changed since, while the enquiry is on its way", () => {
@@ -1302,7 +1342,7 @@ describe("FreshEnquiry — a date from today", () => {
     fireEvent.change(date, { target: { value: "2027-04-29" } });
     send("not an address");
     expectHeldOnTheDate(date, "Choose a date from today onwards.");
-    expect(screen.queryByText("Enter a valid email address."), "the email's turn comes once the date is right").toBeNull();
+    expect(screen.getByText("Enter a valid email address.").getAttribute("role"), "seen, and not spoken over the date").toBeNull();
   });
 
   it("keeps the reason as Send said it when the guest leaves the field while it still holds no date", () => {
@@ -1431,5 +1471,60 @@ describe("FreshEnquiry — what a keyboard and a screen reader are told", () => 
     });
     expect(screen.getByRole("status", { name: FRESH_ENQUIRY_SENT_TITLE })).toBe(confirmation);
     expect(confirmation.textContent).toContain(FRESH_ENQUIRY_SENT_LINE);
+  });
+});
+
+describe("FreshEnquiry — the room beside the letter", () => {
+  const rooms = (): readonly (string | null)[] => [...document.querySelectorAll(".fr-enq-photo img")].map((picture) => picture.getAttribute("src"));
+
+  const named = (): string | null | undefined => document.querySelector(".fr-enq-room-name")?.textContent;
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("answers the whole number and all at once: 120 on its way never speaks of 12, in the room, its name, the answer or the letter", () => {
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    const before = [named(), letter(), ...answer(), ...rooms()];
+    act(() => { guestsField().focus(); });
+    for (const typed of ["1", "12", "120"]) {
+      giveGuests(typed);
+      act(() => { vi.advanceTimersByTime(200); });
+      expect([named(), letter(), ...answer(), ...rooms()], `with ${typed} typed`).toEqual(before);
+    }
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(answer()[0]).toBe("For 120 seated for the wedding breakfast, The Grand Hall is the right scale — published capacity 180.");
+    expect(letter()).toContain("120 guests, date still open.\nThe Grand Hall looks the right scale for our numbers.");
+    expect(named()).toBe("The Grand Hall");
+    giveGuests("55");
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(named(), "the name and the sentence change together").toBe("The Saloon");
+    expect(answer()[0]).toContain("For 55 ");
+  });
+
+  it("answers at once when the field is left", () => {
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    act(() => { guestsField().focus(); });
+    giveGuests("55");
+    expect(named()).toBe("The Grand Hall");
+    act(() => { guestsField().blur(); });
+    expect(named()).toBe("The Saloon");
+    expect(letter()).toContain("55 guests");
+  });
+
+  it("sends the last digit though the page has not answered it yet, and then shows what it sent", () => {
+    mocks.submitGuestEnquiry.mockReturnValueOnce(new Promise(() => undefined));
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "couple@example.test" } });
+    act(() => { guestsField().focus(); });
+    giveGuests("55");
+    expect(letter()).not.toContain("55 guests");
+    fireEvent.submit(screen.getByTestId("enquiry-composer"));
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
+    expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ guestCount: 55, message: letter() });
+    expect(letter()).toContain("55 guests");
+    expect(named()).toBe("The Saloon");
   });
 });
