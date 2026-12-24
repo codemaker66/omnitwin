@@ -822,7 +822,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => buildingDay(lanes, [...earlierArrivals, ...dayArrivals], { date: shownDate, dayBoundaryHour, timeZone }, dayPhases),
     [lanes, earlierArrivals, dayArrivals, shownDate, dayBoundaryHour, timeZone, dayPhases],
   );
-  const acknowledgesChanges = !wall && user !== null && (user.role === "hallkeeper" || user.role === "staff" || user.role === "admin");
+  // As the API takes it: from anybody who works the venue's floor.
+  const acknowledgesChanges = !wall && user !== null && hasRole(VENUE_FLOOR_ROLES, user.role);
 
   // Live, offline or stale (D10); and every breath stops the instant the
   // socket drops after it has been up (D3 law 6), a minute before the band.

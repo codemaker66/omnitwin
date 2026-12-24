@@ -3,7 +3,7 @@ import { useClerk } from "@clerk/react";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { SignOutAskContext } from "../dashboard/staff-shell.js";
-import { leaveThisDevice } from "./leave-device.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "./leave-device.js";
 import { useSignOutLayouts } from "./sign-out-layouts.js";
 
 export interface ExitButtonProps {
@@ -42,16 +42,12 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
   const finishSignOut = async (): Promise<void> => {
-    try {
-      onLocalSignOut();
-      await signOut({ redirectUrl: "/login" });
-    } catch {
-      setSignOutError("Sign out did not finish. Please try again.");
-    } finally {
-      setSigningOut(false);
-    }
+    const out = await signOutHere({ atProvider: () => signOut({ redirectUrl: "/login" }), onThisPage: onLocalSignOut });
+    if (!out) setSignOutError(SIGN_OUT_UNFINISHED);
+    setSigningOut(false);
   };
   const handleSignOut = (): void => {
+    if (signingOut) return;
     leaveThisDevice({
       askFirst: shellAsk ?? ownAsk.askFirst,
       onLeaving: () => { setSigningOut(true); setSignOutError(null); },
@@ -62,7 +58,7 @@ export function ClerkExitButton({ onLocalSignOut }: ExitButtonProps): React.Reac
 
   return (
     <>
-      <button type="button" className="vv-button primary" disabled={signingOut} aria-busy={signingOut}
+      <button type="button" className="vv-button primary" aria-disabled={signingOut} aria-busy={signingOut}
         onClick={handleSignOut}>
         {signingOut && <ActivityIndicator size={18} />}
         {signingOut ? "Signing out…" : "Use another account"}

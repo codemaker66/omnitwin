@@ -350,7 +350,11 @@ function clientTarget(row: ResultRow, query: string): FindTarget {
     case "proposal":
       return { kind: "href", href: dashboardHref({ view: "proposals", proposal: row.id }), newTab: false };
     case "layout":
-      return { kind: "href", href: `/plan/${row.id}`, newTab: true };
+      // One the planner would refuse them stands on the Clients desk, which
+      // says who can open it.
+      return row.opens
+        ? { kind: "href", href: `/plan/${row.id}`, newTab: true }
+        : { kind: "href", href: searchHref(query), newTab: false };
   }
 }
 
