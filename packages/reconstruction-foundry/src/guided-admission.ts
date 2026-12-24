@@ -15,7 +15,7 @@ import {
 } from "@omnitwin/types";
 import { z } from "zod";
 import { FoundryIntegrityError } from "./errors.js";
-import { findUntrueDuplicateExclusion } from "./intake-admission-rules.js";
+import { findUntrueDuplicateExclusion, receiptSaysXbin } from "./intake-admission-rules.js";
 import { admitUniversalIntakeReceipt } from "./intake-admission.js";
 import {
   FoundryUniversalIntakeReceiptSchema,
@@ -493,11 +493,7 @@ function assertRoleAndParents(
       );
     }
   }
-  const receiptSaysXbin =
-    file.detection.candidates.some((candidate) => candidate.inputType === "xgrids_xbin") ||
-    file.inspection.magicHex.startsWith("58424147") ||
-    file.path.toLowerCase().endsWith(".xbin");
-  if (receiptSaysXbin && choice.inputType !== "xgrids_xbin") {
+  if (receiptSaysXbin(file) && choice.inputType !== "xgrids_xbin") {
     return fail(
       "GUIDED_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
       `Raw XGRIDS file "${file.path}" cannot be relabelled as another format to bypass its safety restriction.`,

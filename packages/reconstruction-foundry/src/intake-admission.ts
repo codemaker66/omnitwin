@@ -12,7 +12,7 @@ import {
   type FoundryIntakeAdmissionResultV0,
 } from "@omnitwin/types";
 import { FoundryIntegrityError } from "./errors.js";
-import { findUntrueDuplicateExclusion } from "./intake-admission-rules.js";
+import { findUntrueDuplicateExclusion, receiptSaysXbin } from "./intake-admission-rules.js";
 import { FoundryUniversalIntakeReceiptSchema } from "./intake-receipt.js";
 
 const TECHNICALLY_BLOCKED_TYPES = new Set<FoundryInputType>(["xgrids_xbin"]);
@@ -130,6 +130,12 @@ export function admitUniversalIntakeReceipt(
       return fail(
         "INTAKE_ADMISSION_CLASSIFICATION_MISMATCH",
         `Selected input type was not a detector candidate: ${decision.path}`,
+      );
+    }
+    if (receiptSaysXbin(receiptFile) && asset.inputType !== "xgrids_xbin") {
+      return fail(
+        "INTAKE_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
+        `Raw XGRIDS payload cannot be admitted as another format: ${decision.path}`,
       );
     }
     if (

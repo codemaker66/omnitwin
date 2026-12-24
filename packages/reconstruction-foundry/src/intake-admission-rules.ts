@@ -1,7 +1,10 @@
 // Claims in a review that the receipt itself can settle. The guided screen and
 // the command line both ask here, and each words its own refusal, so that one of
 // them cannot accept such a claim while the other refuses it.
-import type { FoundryUniversalIntakeReceipt } from "./intake-receipt.js";
+import type {
+  FoundryUniversalIntakeFile,
+  FoundryUniversalIntakeReceipt,
+} from "./intake-receipt.js";
 
 /**
  * The first file, in the order given, that is excluded as a duplicate although
@@ -24,4 +27,15 @@ export function findUntrueDuplicateExclusion(
     }
   }
   return null;
+}
+
+/** Whether the receipt knows a file as raw XGRIDS: by the detector, its first bytes or its name. */
+export function receiptSaysXbin(
+  file: Pick<FoundryUniversalIntakeFile, "path" | "detection" | "inspection">,
+): boolean {
+  return (
+    file.detection.candidates.some((candidate) => candidate.inputType === "xgrids_xbin") ||
+    file.inspection.magicHex.startsWith("58424147") ||
+    file.path.toLowerCase().endsWith(".xbin")
+  );
 }

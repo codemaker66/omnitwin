@@ -12,6 +12,7 @@ import {
   type FoundryIntakeAdmissionReviewPayload,
 } from "@omnitwin/types";
 import { FoundryIntegrityError } from "../errors.js";
+import { receiptSaysXbin } from "../intake-admission-rules.js";
 import { admitUniversalIntakeReceipt } from "../intake-admission.js";
 import { inspectUniversalIntake, type FoundryUniversalIntakeReceipt } from "../intake-receipt.js";
 
@@ -250,6 +251,84 @@ describe("universal intake admission", () => {
       inputType: "xgrids_xbin",
       accessState: "blocked_technical",
     });
+  });
+
+  it.each([
+    { says: "its first bytes and its name", path: "model.xbin", accessState: "direct" },
+    { says: "its first bytes and its name", path: "model.xbin", accessState: "metadata_only" },
+    { says: "its first bytes", path: "renamed.ply", accessState: "direct" },
+    { says: "its first bytes", path: "renamed.ply", accessState: "metadata_only" },
+    { says: "its name", path: "other.xbin", accessState: "direct" },
+    { says: "its name", path: "other.xbin", accessState: "metadata_only" },
+  ])(
+    "does not let an override hide a raw XGRIDS file: $path by $says, $accessState",
+    async ({ path, accessState }) => {
+      const receipt = await receiptFixture([
+        ["other.xbin", Buffer.from("not the magic", "ascii")],
+        ["renamed.ply", Buffer.from("XBAGfixture", "ascii")],
+      ]);
+      const payload = reviewPayload(receipt, path, {
+        inputType: "obj",
+        captureState: "reference",
+        accessState,
+      });
+      const review = finalizeFoundryIntakeAdmissionReview({
+        ...payload,
+        decisions: payload.decisions.map((decision) =>
+          decision.action === "admit"
+            ? {
+                ...decision,
+                classification: {
+                  method: "operator_override" as const,
+                  rationale: "A separate parser report identifies this payload as OBJ.",
+                  evidenceReferences: ["parser-report:sha256:fixture"],
+                },
+              }
+            : decision,
+        ),
+      });
+
+      expect(refusalOf(() => admitUniversalIntakeReceipt(receipt, review))).toEqual({
+        code: "INTAKE_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
+        message: `Raw XGRIDS payload cannot be admitted as another format: ${path}`,
+      });
+    },
+  );
+
+  it("does not let the detector's second guess hide a raw XGRIDS file", async () => {
+    const receipt = await receiptFixture([["renamed.ply", Buffer.from("XBAGfixture", "ascii")]]);
+    const review = finalizeFoundryIntakeAdmissionReview(
+      reviewPayload(receipt, "renamed.ply", { inputType: "ply_point_cloud" }),
+    );
+
+    expect(refusalOf(() => admitUniversalIntakeReceipt(receipt, review))).toEqual({
+      code: "INTAKE_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
+      message: "Raw XGRIDS payload cannot be admitted as another format: renamed.ply",
+    });
+  });
+
+  // Today's detector goes by the same bytes and the same name, so a whole receipt
+  // cannot show that each sign is enough by itself.
+  it.each([
+    { sign: "the detector", path: "payload.dat", magicHex: "00", detected: true },
+    { sign: "the first bytes", path: "payload.dat", magicHex: "5842414700", detected: false },
+    { sign: "the name", path: "PAYLOAD.XBIN", magicHex: "00", detected: false },
+  ])("knows a raw XGRIDS file by $sign alone", async ({ path, magicHex, detected }) => {
+    const receipt = await receiptFixture();
+    const [xbin, other] = ["model.xbin", "capture.e57"].map((name) =>
+      receipt.files.find((file) => file.path === name),
+    );
+    if (xbin === undefined || other === undefined) throw new Error("missing fixture file");
+
+    expect(receiptSaysXbin(xbin)).toBe(true);
+    expect(receiptSaysXbin(other)).toBe(false);
+    expect(
+      receiptSaysXbin({
+        path,
+        detection: detected ? xbin.detection : other.detection,
+        inspection: { ...other.inspection, magicHex },
+      }),
+    ).toBe(true);
   });
 
   it("refuses an exclusion as a duplicate when no other file is the same", async () => {
