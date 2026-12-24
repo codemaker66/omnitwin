@@ -48,6 +48,9 @@ The Day Board is what the floor team works from: on the office screen, on a phon
 
 - The board and the setup sheet can still differ when the set-up ended before the day shown began, or when an arrival phase was given
   another name: the day's read does not hold them.
+- Where one event has two visits in a room, a clear-down timed between them is still taken for the later visit's set-up on the board.
+  The setup sheet leaves it out. The calendar's answer does not say which phase is a clear-down, so this needs the server. It was so
+  before.
 - A request that is open when its booking is moved off today stays open, and keeps the keyboard.
 - On paper the date ends in a dot with nothing after it, and a notice keeps its "Try again" button, as before.
 - A supplier form with nothing typed in it is let go without a word when its booking leaves the day, as before.
@@ -66,4 +69,5 @@ On rented machines, on the change as it stood on master 018ca000:
   a desk, a phone and the wall; the wall at two sizes, with nothing cut off and no event's name for a room in use; and the paper, which
   is the same from a board narrowed to one room as from the whole one. No text on them is too faint to read by the house's measure.
 
-Not done: nothing was tried on a venue's own live board.
+Not done: nothing was tried on a real phone, in Safari, with a screen reader or on a venue's own live board. The phone in the pictures
+is a browser window of a phone's size.

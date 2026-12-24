@@ -18,6 +18,11 @@ const LEAD_MS = 24 * 60 * MIN_MS;
  * One difference is meant. The sheet does not ask what kind of booking it is;
  * the board promises no set-up for a show-round, nor for a room the house has
  * taken out of use.
+ *
+ * One is not. The sheet leaves out a clear-down that begins before the booking,
+ * which clears the visit before it. The calendar's phases do not say which of
+ * them is a clear-down, so where one event has two visits in a room, one timed
+ * between them is still read here as the later visit's set-up.
  */
 export function setupFrom(
   booking: { readonly kind: CalendarBookingEntry["kind"]; readonly startsAt: string; readonly endsAt: string },
