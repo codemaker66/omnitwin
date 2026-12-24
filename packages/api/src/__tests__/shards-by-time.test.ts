@@ -1,8 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { TestSpecification, Vitest } from "vitest/node";
-import { dealByTime, ShardsByTime, START_OF_A_FILE } from "./helpers/shards-by-time.js";
+import { dealByTime, filesOfShard, START_OF_A_FILE } from "./helpers/shards-by-time.js";
 
 const root = resolve(import.meta.dirname, "../..");
 const times = JSON.parse(readFileSync(join(import.meta.dirname, "helpers/shard-times.json"), "utf8")) as Record<string, number>;
@@ -35,14 +34,13 @@ describe("how CI's shards share the API's test files", () => {
     for (const file of Object.keys(times)) expect(existsSync(join(root, file)), file).toBe(true);
   });
 
-  it("has Vitest run each shard's own files: the twelve lanes together, every file there is", async () => {
-    const found = files.map((file) => ({ moduleId: join(root, file) }) as TestSpecification);
-    const shardOf = (shard: { index: number; count: number } | undefined): Promise<TestSpecification[]> =>
-      new ShardsByTime({ config: { root, shard } } as unknown as Vitest).shard(found);
-    const lanes = await Promise.all(Array.from({ length: 12 }, (_, lane) => shardOf({ index: lane + 1, count: 12 })));
+  it("gives each shard its own files: the twelve lanes together, every file there is", () => {
+    const found = files.map((file) => ({ moduleId: join(root, file) }));
+    const lanes = Array.from({ length: 12 }, (_, lane) => filesOfShard(found, { root, shard: { index: lane + 1, count: 12 } }));
     expect(Math.min(...lanes.map((lane) => lane.length))).toBeGreaterThan(0);
     expect(lanes.flat().map((file) => file.moduleId).sort()).toEqual(found.map((file) => file.moduleId).sort());
-    expect(await shardOf(undefined)).toEqual(found);
+    expect(filesOfShard(found, { root })).toEqual(found);
+    expect(() => filesOfShard([...found, ...found.slice(0, 1)], { root, shard: { index: 1, count: 12 } })).toThrow("one path");
   });
 
   it("refuses a list with a file in it twice, and no shards at all", () => {

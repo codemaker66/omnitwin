@@ -49,13 +49,22 @@ function measuredSeconds(): Record<string, number> {
   }));
 }
 
+interface Run {
+  readonly root: string;
+  readonly shard?: { readonly index: number; readonly count: number } | undefined;
+}
+
+/** The files that this run's shard has to do: every one of them when the run has no shards. */
+export function filesOfShard<File extends { readonly moduleId: string }>(files: readonly File[], { root, shard }: Run): File[] {
+  if (shard === undefined) return [...files];
+  const byPath = new Map(files.map((file) => [relative(root, file.moduleId).replaceAll("\\", "/"), file]));
+  if (byPath.size !== files.length) throw new Error("Two test files have one path");
+  const mine = new Set(dealByTime([...byPath.keys()], measuredSeconds(), shard.count)[shard.index - 1]);
+  return [...byPath].filter(([path]) => mine.has(path)).map(([, file]) => file);
+}
+
 export class ShardsByTime extends BaseSequencer {
   override shard(files: TestSpecification[]): Promise<TestSpecification[]> {
-    const { root, shard } = this.ctx.config;
-    if (shard === undefined) return Promise.resolve(files);
-    const byPath = new Map(files.map((file) => [relative(root, file.moduleId).replaceAll("\\", "/"), file]));
-    if (byPath.size !== files.length) throw new Error("Two test files have one path");
-    const mine = new Set(dealByTime([...byPath.keys()], measuredSeconds(), shard.count)[shard.index - 1]);
-    return Promise.resolve([...byPath].filter(([path]) => mine.has(path)).map(([, file]) => file));
+    return Promise.resolve(filesOfShard(files, this.ctx.config));
   }
 }

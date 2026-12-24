@@ -41,10 +41,10 @@ Every figure is from hosted machines on 24 December, against the same commit's o
 | Part | Before | After | The same work? |
 | --- | --- | --- | --- |
 | Browser cases, all 467 of that day, one at a time | 2,665 s | 1,539 s | the same outcome for each, but for one contrast check, mended since |
-| Database gates | 3 machines | 1 machine, 232 s of tests | 2,584, 72 and 49 tests, all passed, as before |
-| API | 4 machines, 311 to 501 s | 3 machines, 175 to 225 s of tests | all 107 required suites ran every test |
-| Lint | 386 s | 298 s | the same 2,718 files, none left out |
-| Smaller packages | 459 s | 191 s | the same number of tests |
+| Database gates | 3 machines | 1 machine, 224 s of tests | 2,597, 72 and 49 tests, all passed, as before |
+| API | 4 machines, 311 to 501 s | 3 machines, 178 to 201 s of tests | all 107 required suites ran every test |
+| Lint | 386 s | 219 s | the same files, none left out |
+| Smaller packages | 459 s | 186 s | the same number of tests |
 
 - The installer without fonts: 106 shards of December ended up without them after the wait; 100 ran to their end and all passed.
 - The release gate is as strict as it was: every case, each once, one worker, no second try counted as a pass.
