@@ -722,7 +722,7 @@ describe("FreshEnquiry — after Send the page shows what was sent", () => {
     const held120: string[] = [];
     const watch = new MutationObserver(() => {
       const status = document.querySelectorAll<HTMLElement>(".fr-enq-sent [role='status']")[1];
-      if (status !== undefined) held120.push(status.textContent);
+      if (status !== undefined) held120.push(status.textContent ?? "");
     });
     watch.observe(document.body, { subtree: true, childList: true, characterData: true });
     try {

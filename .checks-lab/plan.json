@@ -58,34 +58,6 @@
      "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts e2e/front-door-responsive.spec.ts e2e/navigation.spec.ts e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --test-list-invert=/tmp/not-cpu-tests.txt --update-snapshots=none --reporter=list"
     }
    ]
-  },
-  "2": {
-   "steps": [
-    {
-     "name": "types-built",
-     "dir": ".",
-     "run": "pnpm --filter @omnitwin/types build"
-    },
-    {
-     "name": "whole-web-suite-half-1",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
-    }
-   ]
-  },
-  "3": {
-   "steps": [
-    {
-     "name": "types-built",
-     "dir": ".",
-     "run": "pnpm --filter @omnitwin/types build"
-    },
-    {
-     "name": "whole-web-suite-half-2",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
-    }
-   ]
   }
  }
 }
