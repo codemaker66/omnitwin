@@ -96,8 +96,15 @@ const ENVELOPE_FIELDS = {
   }),
   review: z.strictObject({
     status: ConfigurationReviewStatusSchema,
-    /** The venue's note with a review. Null for a reader who is not shown it. */
+    /** The venue's note with a review: what it asked to change, or why it said no. Null in any other state, and for a
+     *  reader who is not shown it. */
     note: z.string().nullable(),
+    /** When the plan last went to the venue, while its review holds it. Null once it is its planner's to change
+     *  again, when no time was kept, and for a reader who is not told. */
+    sentAt: z.iso.datetime().nullable(),
+    /** Whether the plan was saved again after it was sent. Null when its review does not hold it, when nobody
+     *  recorded which version went, and for a reader who is not told. */
+    savedSinceSent: z.boolean().nullable(),
     sentVersion: VersionSchema.nullable(),
     approvedVersion: VersionSchema.nullable(),
   }),
