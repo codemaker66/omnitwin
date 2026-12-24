@@ -101,6 +101,12 @@ describe("an answer as the schema sends it", () => {
     expect(EventBriefExtractionSchema.safeParse(answerAsContract(sent())).success).toBe(true);
   });
 
+  it("reads a number below nothing as one, for the interpretation to say why it is held back", () => {
+    const below = answerAsContract(sent({ budgetGbp: { value: "-500", source: "stated", words: "minus five hundred", basis: "" } })) as typeof AS_CONTRACT;
+    expect(below.fields.budgetGbp.value).toBe(-500);
+    expect(EventBriefExtractionSchema.safeParse(below).success).toBe(true);
+  });
+
   it("passes on a number written any other way, for the contract to refuse rather than guess", () => {
     const words = answerAsContract(sent({ guestCount: { value: "about 120", source: "inferred", words: "about 120", basis: "x" } })) as typeof AS_CONTRACT;
     expect(words.fields.guestCount.value).toBe("about 120");

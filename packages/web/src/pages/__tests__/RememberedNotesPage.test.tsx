@@ -56,6 +56,20 @@ describe("remembered allergy notes", () => {
     expect(consequence?.textContent).toContain(`keeps it until ${String(DIETARY_NOTE_RETENTION.daysAfterEvent)} days`);
   });
 
+  it("dates a note by the venue's own clock", async () => {
+    // Half past midnight in Glasgow on 18 July; a venue in New York is still on the 17th.
+    const late = "2026-07-17T23:30:00.000Z";
+    listMock.mockResolvedValue([
+      note({ consentedAt: late, updatedAt: late, venueTimeZone: "Europe/London" }),
+      note({ id: "00000000-0000-4000-8000-0000000000f2", venueName: "Harbour House", consentedAt: late, updatedAt: late, venueTimeZone: "America/New_York" }),
+    ]);
+    renderPage();
+    const cards = await screen.findAllByRole("listitem");
+    const of = (venue: string): string => cards.map((card) => card.textContent ?? "").find((words) => words.includes(venue)) ?? "";
+    expect(of("Trades Hall")).toContain("Remembered on 18 July 2026");
+    expect(of("Harbour House")).toContain("Remembered on 17 July 2026");
+  });
+
   it("removes a note at once and says what that means for the next layout", async () => {
     listMock.mockResolvedValue([note()]);
     removeMock.mockResolvedValue(undefined);

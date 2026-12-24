@@ -97,6 +97,12 @@ const slotBoxes = unsentWords<ReadonlyMap<string, Box>>((boxes) =>
 const NO_BOXES: ReadonlyMap<string, Box> = new Map();
 const FLOOR_KEY = "floor";
 const PAGE_LIMIT = 200;
+/** How often an open thread asks who has seen or noted your messages: a
+ *  receipt is announced by nothing, unlike a new message. */
+export const RECEIPTS_READ_EVERY_MS = 15_000;
+/** The end of the thread this is asked for: what became of older messages
+ *  comes with the next opening. */
+const RECEIPTS_FOLLOWED = 20;
 /** Messages this device has already told the server it read or noted, so a
  *  thread reopened an hour later does not say so twice. */
 const marked = new Set<string>();
@@ -203,8 +209,11 @@ function mergePage(current: ThreadPage | undefined, fresh: ThreadPage, replace: 
   if (replace && kept.length === 0) return fresh;
   const known = new Set(kept.map((message) => message.id));
   const added = fresh.messages.filter((message) => !known.has(message.id));
+  // A message read again is shown as it now stands: who has it moves on.
+  const again = new Map(fresh.messages.map((message) => [message.id, message]));
+  const asItStands = kept.map((message) => again.get(message.id) ?? message);
   return {
-    messages: added.length === 0 ? kept : [...kept, ...added].sort(byCursor),
+    messages: added.length === 0 ? asItStands : [...asItStands, ...added].sort(byCursor),
     cursor: replace ? fresh.cursor : Math.max(current.cursor, fresh.cursor),
   };
 }
@@ -294,11 +303,13 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   // --- messages, from the cursor -------------------------------------------
   /** A thread a live message has just told this screen of. */
   const arrivedThread = useRef<string | null>(null);
-  const fetchThread = useCallback(async (threadId: string, replace: boolean): Promise<void> => {
+  /** `from`: read again from this cursor, for what has changed on messages
+   *  already here, and on to the end of the thread. */
+  const fetchThread = useCallback(async (threadId: string, replace: boolean, from?: number): Promise<void> => {
     // What was already written when a thread is opened is there to read, not news.
     const history = pagesRef.current.get(threadId) === undefined && arrivedThread.current !== threadId;
     arrivedThread.current = null;
-    let after = replace ? 0 : pagesRef.current.get(threadId)?.cursor ?? 0;
+    let after = replace ? 0 : from ?? pagesRef.current.get(threadId)?.cursor ?? 0;
     let whole = replace;
     let more: boolean;
     try {
@@ -325,6 +336,26 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
     if (selectedThreadId === null) return;
     void fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
   }, [selectedThreadId, fetchThread]);
+
+  // Your own message not yet noted by everyone it went to: the thread is read
+  // again from there, so "Delivered", "Seen" and "Noted" follow what they do.
+  // Never from further on than reading has reached: a colleague's message saved
+  // just before yours may still be unread here, and would be passed over.
+  const askReceiptsFrom = useMemo<number | null>(() => {
+    const waiting = (page?.messages ?? []).slice(-RECEIPTS_FOLLOWED).find((message) =>
+      message.authorUserId !== null && message.authorUserId === meId && message.receipts.some((receipt) => receipt.acknowledgedAt === null));
+    return page === undefined || waiting === undefined ? null : Math.min(page.cursor, waiting.cursor - 1);
+  }, [page, meId]);
+  useEffect(() => {
+    if (selectedThreadId === null || askReceiptsFrom === null) return;
+    let out = false;
+    const timer = window.setInterval(() => {
+      if (out || document.visibilityState !== "visible") return;
+      out = true;
+      void fetchThread(selectedThreadId, false, askReceiptsFrom).finally(() => { out = false; });
+    }, RECEIPTS_READ_EVERY_MS);
+    return () => { window.clearInterval(timer); };
+  }, [selectedThreadId, askReceiptsFrom, fetchThread]);
 
   // Live: a message in the open thread fetches forward, and one in a thread of
   // this slot that is not here yet (a colleague's first note, a conversation

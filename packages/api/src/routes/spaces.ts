@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, asc, isNotNull, isNull, sql } from "drizzle-orm";
-import { MAX_DIMENSION_METRES, SpaceSlugSchema, type FloorPlanPoint, polygonBoundingBox } from "@omnitwin/types";
+import { floorPlanOutlineFault, floorPlanOutlineFaultWords, MAX_DIMENSION_METRES, SpaceSlugSchema, type FloorPlanPoint, polygonBoundingBox } from "@omnitwin/types";
 import { spaces, venues, referenceLoadouts } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -43,7 +43,12 @@ const FloorPlanOutlineBody = z
     if (outline.length < 3) return true;
     const { widthM, lengthM } = polygonBoundingBox(outline);
     return widthM > 0 && lengthM > 0 && widthM <= MAX_DIMENSION_METRES && lengthM <= MAX_DIMENSION_METRES;
-  }, `The room must be more than 0 and at most ${String(MAX_DIMENSION_METRES)} metres wide and long`);
+  }, `The room must be more than 0 and at most ${String(MAX_DIMENSION_METRES)} metres wide and long`)
+  // Furniture is placed inside it, so it has to have an inside.
+  .superRefine((outline, context) => {
+    const fault = floorPlanOutlineFault(outline);
+    if (fault !== null) context.addIssue({ code: "custom", message: floorPlanOutlineFaultWords(fault) });
+  });
 
 const CreateSpaceBody = z.object({
   name: z.string().trim().min(1).max(200),

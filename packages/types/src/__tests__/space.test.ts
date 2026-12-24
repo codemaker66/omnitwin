@@ -8,6 +8,9 @@ import {
   SpaceSchema,
   CreateSpaceSchema,
   polygonBoundingBox,
+  floorPlanOutlineFault,
+  floorPlanOutlineFaultWords,
+  MAX_OUTLINE_CORNERS,
   TRADES_HALL_GRAND_HALL_DIMENSIONS,
   TRADES_HALL_ROBERT_ADAM_ROOM_DIMENSIONS,
   TRADES_HALL_RECEPTION_ROOM_DIMENSIONS,
@@ -669,5 +672,54 @@ describe("polygonBoundingBox", () => {
       expect(bbox.widthM).toBeCloseTo(target!.w, 5);
       expect(bbox.lengthM).toBeCloseTo(target!.l, 5);
     }
+  });
+});
+
+describe("floorPlanOutlineFault", () => {
+  it("passes a triangle, a box, and every floor and room this repository keeps for Trades Hall", () => {
+    expect(floorPlanOutlineFault(validTriangle)).toBeNull();
+    expect(floorPlanOutlineFault(validRectangle)).toBeNull();
+    expect(floorPlanOutlineFault([...validRectangle].reverse())).toBeNull();
+    for (const slug of TRADES_HALL_SHAPED_ROOM_SLUGS) expect(floorPlanOutlineFault(TRADES_HALL_ROOM_FLOORS[slug].outline), slug).toBeNull();
+  });
+
+  it("names the two walls that cross, by the corners they start from", () => {
+    const bow = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }];
+    const fault = floorPlanOutlineFault(bow);
+    expect(fault).toEqual({ kind: "walls-cross", first: 2, second: 4 });
+    if (fault === null) throw new Error("no fault");
+    expect(floorPlanOutlineFaultWords(fault)).toBe("The wall from corner 2 crosses the wall from corner 4. Put the corners in order round the edge of the room.");
+  });
+
+  it("finds no floor in corners that stand in one line, or in one place", () => {
+    for (const outline of [
+      [{ x: 0, y: 0 }, { x: 5, y: 5 }, { x: 10, y: 10 }],
+      [{ x: 2, y: 2 }, { x: 2, y: 2 }, { x: 2, y: 2 }],
+      [{ x: 0, y: 0 }, { x: 10, y: 0 }],
+    ]) expect(floorPlanOutlineFault(outline)).toEqual({ kind: "no-floor" });
+    expect(floorPlanOutlineFaultWords({ kind: "no-floor" })).toBe("These corners enclose no floor. A room needs at least three that are not in one line.");
+  });
+
+  it("looks at no outline of more corners than a room is drawn with", () => {
+    const ring = (corners: number): { x: number; y: number }[] => Array.from({ length: corners }, (_, at) => ({
+      x: 10 + 10 * Math.cos((2 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * at) / corners),
+    }));
+    expect(floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS))).toBeNull();
+    const fault = floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS + 1));
+    expect(fault).toEqual({ kind: "too-many-corners", corners: 501 });
+    if (fault === null) throw new Error("no fault");
+    expect(floorPlanOutlineFaultWords(fault)).toBe("This outline has 501 corners. A room can have 500 at most.");
+  });
+
+  it("lets walls touch: a corner given twice, an alcove that meets a wall, a hall round a courtyard", () => {
+    expect(floorPlanOutlineFault([...validRectangle, { x: 0, y: 10.5 }])).toBeNull();
+    expect(floorPlanOutlineFault([
+      { x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 5, y: 0 }, { x: 0, y: 10 },
+    ])).toBeNull();
+    // Out to the courtyard's edge, round it, and back along the same line.
+    expect(floorPlanOutlineFault([
+      { x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }, { x: 0, y: 0 },
+      { x: 5, y: 5 }, { x: 5, y: 15 }, { x: 15, y: 15 }, { x: 15, y: 5 }, { x: 5, y: 5 },
+    ])).toBeNull();
   });
 });

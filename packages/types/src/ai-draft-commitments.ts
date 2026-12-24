@@ -265,6 +265,8 @@ const PATTERNS: Readonly<Record<AIDraftCommitmentKind, readonly RegExp[]>> = {
     // A chargeable thing said to cost nothing: "room hire is free when you book dinner", "corkage is waived".
     /\b(?:hire|room\s+hire|venue\s+hire|corkage|parking|cake\s+cutting|delivery|set-up|setup)\s+(?:is|are|would\s+be|will\s+be|comes)\s+(?:also\s+)?(?:free|included|waived|complimentary)\b/giu,
     /\b(?:deposit|discount|surcharge|service\s+charge|reduction)\s+of\s+\d{1,3}(?:\.\d)?\s?%/giu,
+    // The share said after it: "the deposit is 25%", "a deposit on booking would be 25 per cent".
+    new RegExp(String.raw`\b(?:deposit|discount|surcharge|service\s+charge|reduction)s?(?:\s+[a-z]+){0,3}?\s+(?:is|are|would\s+be|will\s+be|stands\s+at|comes?\s+to)\s+${APPROX}\d{1,3}(?:\.\d{1,2})?\s?(?:%|per\s?cent\b)`, "giu"),
     // Said as a summary's label: "Price: 4,500 for the evening", "Deposit: 25%".
     new RegExp(String.raw`\b(?:price|cost|deposit|fee|hire|room\s+hire|venue\s+hire|total|quote|rate|minimum\s+spend|per\s+head)\s*[:\u2013\u2014-]\s*(?:about\s+|around\s+|approx\.?\s+|roughly\s+)?(?:[£$\u20ac]\s{0,3})?${NUM}${WHOLE}(?!\s*(?:guests|people|persons|covers|delegates|attendees|seated|standing|tables|chairs|staff))`, "giu"),
     // Said as a label with no colon, where a line, a list's item or a clause starts, never "previews total 98,252
@@ -345,6 +347,9 @@ const PATTERNS: Readonly<Record<AIDraftCommitmentKind, readonly RegExp[]>> = {
     /\bwe\s+(?:still\s+)?have\s+(?:one|two|three|four|a\s+few|a\s+couple|\d{1,2})\s+(?:left|remaining)\b|\bgoing\s+fast\b/giu,
     /\byou(?:'d|\u2019d|\s+would|'ll|\u2019ll|\s+will)\s+have\s+(?:it|the\s+(?:[a-z]+\s+)?(?:hall|room|saloon|building|guildhall|venue|place))\s+to\s+yoursel(?:f|ves)\b/giu,
     new RegExp(String.raw`\bwe\s+can\s+do\s+${DATED}`, "giu"),
+    // A date kept for the client, by its own name: "we have reserved 17 June for you", "I've held Saturday 14 June",
+    // never a time to visit or to talk ("we have booked Tuesday for your visit").
+    new RegExp(String.raw`\b(?:we|i)(?:'ve|\u2019ve|'ll|\u2019ll|\s+have|\s+will|\s+can|\s+could)?\s+(?:(?:now|already|provisionally|also|happily)\s+){0,2}(?:hold|held|reserve|reserved|secure|secured|block|blocked|book|booked|pencil|pencilled|penciled)\s+(?:(?:in|off|out)\s+)?${DATED}(?![a-z0-9]|(?:\s+(?:at|from)\s+\d{1,2}(?:[.:]\d{2})?\s?(?:am|pm)?)?\s+(?:for|at|to)\s+(?:(?:a|an|the|our|your)\s+)?(?:[a-z]+\s+){0,2}?(?:visit|viewing|call|tour|meeting|tasting|walk|chat|see|show|talk|meet|speak)\b)`, "giu"),
     new RegExp(String.raw`\b(?:we|i)(?:(?:'re|\u2019re|\s+are|'m|\u2019m|\s+am)?\s+(?:able|happy|pleased|delighted|glad)\s+to|\s+${MODAL}(?:\s+be\s+able\s+to)?)\s+offer\s+you\s+(?:(?:the\s+)?(?:[a-z]+\s+)?(?:hall|saloon|room|suite|date|day|evening|space)\b(?:[^.!?\n]{0,20}?\b(?:on|for)\s+${DATE})?|${DATED})`, "giu"),
     // The date accepted, or the room given: "17 September 2027 works well for us", "the room is yours on the 17th".
     new RegExp(String.raw`\b(?:${DATE}|(?:that|this|the|your)\s+date)\s+works\s+(?:well\s+|nicely\s+|perfectly\s+)?for\s+us\b`, "giu"),
@@ -375,6 +380,9 @@ const PATTERNS: Readonly<Record<AIDraftCommitmentKind, readonly RegExp[]>> = {
     new RegExp(String.raw`\b${ROOM}\s+(?:has|offers|provides|boasts)\s+${ABOUT}${NUM}${WHOLE}\s+(?:seats|places|covers)\b(?!\s+(?:at|per|to|around|on)\s+(?:each|a|every|the)\s+(?:table|round))|\bthere(?:\s+are|'re|\u2019re|\s+would\s+be|\s+will\s+be)\s+${ABOUT}${NUM}${WHOLE}\s+(?:seats|places|covers)\s+(?:in|at)\s+(?:the\s+)?(?:[a-z]+\s+)?(?:hall|saloon|room|suite|venue)\b`, "giu"),
     new RegExp(String.raw`\b(?:hall|room|saloon|suite)\s*(?:[:\u2013\u2014]|\s-)\s*${ABOUT}${NUM}${WHOLE}\s+(?:seated|standing|theatre|cabaret|classroom|banquet|boardroom|reception|dining|guests|people|pax|covers|max(?:imum)?)\b`, "giu"),
     new RegExp(String.raw`\b${ROOM}\s+(?:can|could|will|would)\s+(?:easily\s+|comfortably\s+|happily\s+)?do\s+${ABOUT}${COUNT}(?=\s+(?:${PEOPLE}|for\b|at\b|on\s+rounds\b))`, "giu"),
+    // A small number in words, said of a room: "the suite seats eight", "the room holds six guests". Alone or
+    // before the people only, for "the room holds two portraits" is no capacity.
+    new RegExp(String.raw`\b(?:(?:hall|room|saloon|suite|space|venue)(?:\s+${MODAL})?\s+(?:only\s+)?(?:comfortably\s+|easily\s+|happily\s+)?(?:seats?|sits?|holds?|accommodates?|fits?|sleeps?)|it\s+(?:only\s+)?(?:comfortably\s+|easily\s+|happily\s+)?(?:seats|sleeps))\s+${ABOUT}${UNIT_WORD}(?:\s+(?:to|or)\s+(?:${UNIT_WORD}|ten|twelve))?(?=\s*(?:$|[.,;:!?)\u2014\u2013])|\s+(?:${PEOPLE}|comfortably|easily|or\s+so)\b)`, "giu"),
     // A capacity given: "a capacity of 180", "capacity's 220", "180 capacity", "within capacity".
     new RegExp(String.raw`\bcapacity(?:\s+(?:of|is|for|would\s+be|will\s+be)|'s|\u2019s)\s+${ABOUT}${COUNT}`, "giu"),
     new RegExp(String.raw`\bcapacity\s+(?:in|of|for)\s+(?:the\s+)?(?:[a-z]+\s+){0,3}?(?:is|of)\s+${ABOUT}${COUNT}`, "giu"),

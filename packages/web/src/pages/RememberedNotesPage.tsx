@@ -48,7 +48,7 @@ export function RememberedNotesPage(): React.ReactElement {
     setLoad((current) => current.kind === "ready"
       ? { kind: "ready", notes: current.notes.filter((candidate) => candidate.id !== note.id) }
       : current);
-    setRemoved((current) => [...current, { id: note.id, venueName: note.venueName, on: longDate(new Date().toISOString()) }]);
+    setRemoved((current) => [...current, { id: note.id, venueName: note.venueName, on: longDate(new Date().toISOString(), note.venueTimeZone) }]);
   }, []);
 
   return (
@@ -123,14 +123,14 @@ function NoteCard({ note, onRemoved }: {
       <p className="rn-venue">{note.venueName}</p>
       <blockquote className="rn-text">{note.otherAllergies}</blockquote>
       <p className="rn-meta">
-        Remembered on {longDate(note.consentedAt)}
-        {note.updatedAt !== note.consentedAt && <> · last saved {longDate(note.updatedAt)}</>}
+        Remembered on {longDate(note.consentedAt, note.venueTimeZone)}
+        {note.updatedAt !== note.consentedAt && <> · last saved {longDate(note.updatedAt, note.venueTimeZone)}</>}
         {note.sourceLayout !== null && <> · from your layout &ldquo;{note.sourceLayout.name}&rdquo;</>}
       </p>
       <details className="rn-agreed">
         <summary>What you agreed to</summary>
         <p>{note.consentWording}</p>
-        <p>Agreed on {longDate(note.consentedAt)}.</p>
+        <p>Agreed on {longDate(note.consentedAt, note.venueTimeZone)}.</p>
       </details>
       <div className="rn-actions">
         <button
