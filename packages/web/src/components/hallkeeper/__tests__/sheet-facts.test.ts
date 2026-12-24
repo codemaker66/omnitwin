@@ -76,6 +76,18 @@ describe("the printed sheet's times", () => {
       .toBe("Ready by 17:30 · The planner's time · no booking holds this room yet");
     expect(formatSheetTimes({ timing: null, instructions: null }, LONDON)).toBe("No booking holds this room yet");
   });
+
+  // T-1041: opened for an event since cancelled or lost, a sheet with no hours
+  // of its own never reads as a room waiting for its booking.
+  it("says an event is no longer going ahead only where it would say no booking holds the room", () => {
+    const timing = { eventStart: "2026-10-03T17:30:00.000Z", setupBy: "2026-10-03T15:00:00.000Z", bufferMinutes: 150 };
+    expect(formatSheetTimes({ timing: null, instructions: null }, LONDON, true)).toBe("No longer going ahead");
+    expect(formatSheetTimes({ timing: null, instructions: final("2026-10-03T16:30:00.000Z") }, LONDON, true))
+      .toBe("Ready by 17:30 · The planner's time · no booking holds this room yet");
+    // Another event that is going ahead holds the room: its hours stand.
+    expect(formatSheetTimes({ timing, instructions: null }, LONDON, true))
+      .toBe("Setup from 16:00 · Ready by 18:30 · Guests in 18:30 · Sat, 3 Oct 2026");
+  });
 });
 
 describe("the planner's next deadline", () => {

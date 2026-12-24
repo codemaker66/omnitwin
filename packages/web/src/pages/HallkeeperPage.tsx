@@ -29,6 +29,7 @@ import type {
 } from "@omnitwin/types";
 import {
   BRAND,
+  EVENT_NOT_GOING_AHEAD,
   EventInstructionsSchema,
   HallkeeperSheetV2Schema,
   PHASE_METADATA,
@@ -44,6 +45,7 @@ import { InstructionsBanner, hasPlannerBrief } from "../components/hallkeeper/In
 import { InteractiveFloorPlan } from "../components/hallkeeper/InteractiveFloorPlan.js";
 import { HallkeeperStatusBanner } from "../components/hallkeeper/HallkeeperStatusBanner.js";
 import { HallkeeperWorkspace } from "../components/hallkeeper/HallkeeperWorkspace.js";
+import { useHallkeeperContext } from "../components/hallkeeper/useHallkeeperContext.js";
 import { ProtectedPremisesBlock } from "../components/hallkeeper/ProtectedPremisesBlock.js";
 import { SheetStandingMark, describeSheetStanding } from "../components/hallkeeper/SheetStandingMark.js";
 import { useSheetStanding } from "../components/hallkeeper/useSheetStanding.js";
@@ -1440,6 +1442,9 @@ export function HallkeeperPage(): React.ReactElement {
   // Whether this screen is still the version in force, asked again while it stays open (goal 05).
   const standingResult = useSheetStanding(data?.paperCheck);
   const standing = describeSheetStanding(standingResult, data?.approval?.version ?? null);
+  // The event this sheet was opened for, read once for the screen and the printed copy, so the two cannot differ.
+  const eventContext = useHallkeeperContext(data?.config.id, eventId);
+  const eventNotGoingAhead = eventContext.context?.notGoingAhead === true;
 
   if (loading) {
     return <main className="hk-page hk-sheet-state" aria-label="Hallkeeper sheet loading">
@@ -1480,7 +1485,7 @@ export function HallkeeperPage(): React.ReactElement {
     : deadlineWhen(new Date(sharedChecksAsOf).toISOString(), data.venue.timezone, venueDay(Date.now(), data.venue.timezone));
 
   return <main className="hk-page hk-focused-page" aria-label={`Hallkeeper sheet for ${data.config.name} at ${data.venue.name}`}>
-    <HallkeeperWorkspace key={data.config.id} data={data} checks={checks} onToggle={handleToggle}
+    <HallkeeperWorkspace key={data.config.id} data={data} eventContext={eventContext} checks={checks} onToggle={handleToggle}
       highlightedRowKey={highlightedRowKey} onHighlight={setHighlightedRowKey} disabled={progressUnavailable}
       checksReadOnly={checksReadOnly}
       downloadBusy={downloadBusy} onDownload={handleDownload} onPrint={handlePrint}
@@ -1522,7 +1527,8 @@ export function HallkeeperPage(): React.ReactElement {
       <h1>{data.space.name}</h1><h2>{data.config.name}</h2><p>{data.venue.name} · {formatDims(data.space)} · {data.config.guestCount} guests · {formatLayoutStyle(data.config.layoutStyle)}</p>
       <p className="hk-print-version">{paperCopyLine(data, printedAt)}</p>
       {standing !== null && <SheetStandingMark standing={standing} />}
-      <p>{formatSheetTimes({ timing: data.timing, instructions: data.instructions }, data.venue.timezone)}</p>
+      {eventNotGoingAhead && <div className="hkf-approval-band is-brick hk-standing"><span>{EVENT_NOT_GOING_AHEAD}</span></div>}
+      <p>{formatSheetTimes({ timing: data.timing, instructions: data.instructions }, data.venue.timezone, eventNotGoingAhead)}</p>
       <HallkeeperStatusBanner key={data.config.id} configId={data.config.id} timeZone={data.venue.timezone} />
       {approval !== null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
       <p>{progressUnavailable ? "Shared checks unavailable" : `${String(counts.checkedRows)} of ${String(counts.totalRows)} setup rows checked${checksReadAt === null ? "" : `; other people's checks as read at ${checksReadAt}`}`}</p>
