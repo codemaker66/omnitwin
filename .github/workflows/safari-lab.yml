@@ -1,0 +1,49 @@
+# Measuring only, never merged: what a visitor sees when a file of the built site breaks off half way (T-1066).
+name: Safari lab
+
+on:
+  push:
+    branches:
+      - "claude/t1066-checks-lab-*"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: safari-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac, where: mac, on: macos-26 }
+          - { name: iphone, where: iphone, on: macos-26 }
+          - { name: mac-15, where: mac, on: macos-15 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .checks-lab
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sites
+          path: ${{ runner.temp }}/sites
+          run-id: "51676392950"
+          github-token: ${{ github.token }}
+      - name: Measure
+        run: bash .checks-lab/safari/run.sh ${{ matrix.where }} "$RUNNER_TEMP/sites" 840
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/safari/results-*.json
+            ${{ runner.temp }}/safari/screen-*.png
+          retention-days: 7
