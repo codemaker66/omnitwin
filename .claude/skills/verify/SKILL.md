@@ -54,7 +54,9 @@ bash .claude/skills/verify/whole-app.sh --hold     # starts it and leaves it up,
 ```
 
 While `--hold` runs, look at any page as any of the made-up people, on a computer and on a phone. It saves both
-pictures, and says every error on the page, every refused request and whether the page is wider than the screen:
+pictures, and says every error on the page, every refused request and whether the page is wider than the screen. The
+app takes 100 requests a minute from one person: when several looks have used them up, the tool says so, waits and
+looks once more.
 
 ```bash
 node .claude/skills/verify/look.mjs manager /dashboard

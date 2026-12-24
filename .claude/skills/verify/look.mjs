@@ -47,9 +47,9 @@ async function atRest(page, open) {
 
 const sizes = { computer: { viewport: { width: 1440, height: 900 } }, phone: devices['iPhone 13'] };
 const browser = await chromium.launch();
-let bad = 0;
-for (const [size, device] of Object.entries(sizes)) {
-  const { defaultBrowserType: _engine, ...options } = device;
+
+/** Looks once at one size. Answers what it saw, and for how many seconds the app takes no more requests from this person. */
+async function look(size, { defaultBrowserType: _engine, ...options }) {
   const context = await browser.newContext({ ...options, timezoneId: 'Europe/London', serviceWorkers: 'block' });
   if (person !== undefined) {
     // The development build's own test sign-in, as the journeys plant it (e2e/journeys/support/stack.ts).
@@ -61,13 +61,16 @@ for (const [size, device] of Object.entries(sizes)) {
   }
   const page = await context.newPage();
   const wrong = [], open = new Set();
-  let waiting = [];
+  let waiting = [], pause = 0;
   // A live channel stays open for good, so it is no reason to wait.
   page.on('request', (asked) => { if (!['eventsource', 'websocket'].includes(asked.resourceType())) open.add(asked); });
   for (const end of ['requestfinished', 'requestfailed']) page.on(end, (asked) => { open.delete(asked); });
   page.on('pageerror', (error) => wrong.push(`error on the page: ${error.message}`));
   page.on('console', (message) => { if (message.type() === 'error') wrong.push(`console: ${message.text()}`); });
-  page.on('response', (answer) => { if (answer.status() >= 400) wrong.push(`${answer.status()} from ${answer.request().method()} ${answer.url()}`); });
+  page.on('response', (answer) => {
+    if (answer.status() >= 400) wrong.push(`${answer.status()} from ${answer.request().method()} ${answer.url()}`);
+    if (answer.status() === 429) pause = Math.max(pause, Number(answer.headers()['retry-after'] ?? 60) + 1);
+  });
   try {
     await page.goto(WEB + path, { waitUntil: 'load' });
     waiting = await atRest(page, open);
@@ -77,12 +80,24 @@ for (const [size, device] of Object.entries(sizes)) {
   if (wide > 0) wrong.push(`the page is ${wide} px wider than the screen`);
   const picture = join(pictures, `${who}-${path.replace(/[^a-z0-9]+/giu, '-').replace(/^-|-$/gu, '') || 'home'}-${size}.png`);
   await page.screenshot({ path: picture, fullPage: true });
-  console.log(`${size}: ${page.url()} "${await page.title()}"\n  picture: ${picture}`);
-  if (waiting.length > 0) console.log(`  still waiting after ten seconds for ${waiting.join(', ')}`);
-  for (const line of [...new Set(wrong)]) console.log(`  ${line}`);
-  if (wrong.length === 0) console.log('  nothing went wrong');
-  bad += wrong.length;
+  const seen = [`${size}: ${page.url()} "${await page.title()}"`, `  picture: ${picture}`];
+  if (waiting.length > 0) seen.push(`  still waiting after ten seconds for ${waiting.join(', ')}`);
+  seen.push(...(wrong.length === 0 ? ['  nothing went wrong'] : [...new Set(wrong)].map((line) => `  ${line}`)));
   await context.close();
+  return { seen, bad: wrong.length, pause };
+}
+
+let bad = 0;
+for (const [size, device] of Object.entries(sizes)) {
+  let result = await look(size, device);
+  // The app takes 100 requests a minute from one person (packages/api/src/middleware/rate-limits.ts), and looks one
+  // after another use them up. That is no fault of the page, so it is looked at again once the minute is over.
+  if (result.pause > 0) {
+    console.log(`${size}: the app takes no more requests from this person for ${result.pause} s; ${steps === null ? 'looking again after that' : 'the walk may have stopped half way, so start it again after that'}`);
+    if (steps === null) { await new Promise((done) => { setTimeout(done, result.pause * 1000); }); result = await look(size, device); }
+  }
+  for (const line of result.seen) console.log(line);
+  bad += result.bad;
 }
 await browser.close();
 process.exit(bad === 0 ? 0 : 1);

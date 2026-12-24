@@ -27,7 +27,10 @@ by the journeys' own stand-in.
 
 - On a hosted Ubuntu machine, from a fresh clone (run 51607788430): the five journeys passed in 56 seconds, start and clearing up
   included, with no container or server left behind. With `--hold`, four pages as three of the made-up people, on both sizes.
-- On the owner's Windows PC, with PostgreSQL installed and Docker off: the database and its data came up, but the API had not
+- Again on the evening's master (run 51676733196): the app stood after 27 seconds, and six looks at five pages, one of them a walk
+  from the desk to the Diary, took 6 to 12 seconds each with nothing wrong. An earlier try had called the Diary broken because
+  the looks had used up the 100 requests a minute that the app takes from one person, so the tool now waits and looks again.
+- On a Windows PC, with PostgreSQL installed and Docker off: the database and its data came up, but the API had not
   answered after six minutes on a disk and a processor that were both full, and the run stopped there. The limits are longer now.
 - `ci-health` against 380 attempts of seven days: a change waited 18.8 minutes in the middle case and 31.0 in the slowest tenth.
 
