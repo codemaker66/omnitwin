@@ -309,17 +309,6 @@ export async function getLatestSnapshot(configId: string): Promise<SnapshotEnvel
   return res;
 }
 
-export async function getSnapshotByVersion(
-  configId: string,
-  version: number,
-): Promise<SnapshotEnvelope> {
-  const res = await api.get(
-    `/configurations/${configId}/snapshot/${String(version)}`,
-    SnapshotResponseSchema,
-  );
-  return res;
-}
-
 // ---------------------------------------------------------------------------
 // Review presence — heartbeat + viewers list
 // ---------------------------------------------------------------------------
