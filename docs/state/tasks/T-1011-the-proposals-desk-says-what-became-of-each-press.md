@@ -30,7 +30,9 @@
 
 - Saving a version, sending, archiving, renaming, replying, making a link and starting a proposal each look for what they
   did before the desk says anything: it is there, it is not there, or nobody can tell. Where it is found, nothing is left
-  to press again. Where nobody can tell, a second press may do it twice, and the desk says to look before pressing.
+  to press again, but for a send whose link did not come back: a new link is issued for the client. Where nobody can
+  tell, a second press may do it twice, and the desk says to look before pressing; of a further link it says to issue
+  another.
 - When one of these steps fails on a proposal the booker has since left, that is said where they are now, with the
   proposal's name: on the desk, or by a notice that stays until it is put away anywhere else in the dashboard.
 - A proposal, or the whole desk, left and opened again while one of these steps is on its way shows the step as it stands,
