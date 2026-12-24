@@ -469,7 +469,7 @@ export function recordChange<T extends HistoryObject>(
 
 /** Highest gesture seq across both stacks (undo parks entries in `future`,
  *  so a fresh gesture after undos must still outnumber them). */
-function highestSeq<T extends HistoryObject>(history: EditorHistory<T>): number {
+export function highestSeq<T extends HistoryObject>(history: EditorHistory<T>): number {
   let highest = 0;
   for (const entry of history.past) highest = Math.max(highest, entry.seq);
   for (const entry of history.future) highest = Math.max(highest, entry.seq);

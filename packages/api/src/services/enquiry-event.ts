@@ -9,6 +9,7 @@ import {
 } from "@omnitwin/types";
 import { z } from "zod";
 import { enquiries, events } from "../db/schema.js";
+import { isPhoneNumberAlone, titleWithoutCallersNumber } from "./enquiry-contact.js";
 import {
   BOOKING_TITLE_LENGTH,
   createEventFor,
@@ -88,13 +89,22 @@ export type EnquiryEventOutcome =
 
 const CLOSED_STATES: ReadonlySet<string> = new Set(CLOSED_ENQUIRY_STATES);
 
+/** What an enquiry is named from, and what it is filed under when its person
+ *  gave no name: their email, or, for a caller who gave none, the number they
+ *  rang from (T-1024). */
+export interface EnquiryFiledUnder {
+  readonly name: string;
+  readonly email: string | null;
+  readonly guestPhone: string | null;
+}
+
 /** Who a hold made from an enquiry is titled after: the enquiry's name, or
- *  its email when the name is blank. Public enquiries stored before
+ *  its email when the name is blank (the number a caller rang from, when they
+ *  gave no email). Public enquiries stored before
  *  GuestEnquirySchema treated a blank name as no name can hold "" here, and
  *  an empty title fails every Diary read for the venue. */
-export function enquiryTitleName(enquiry: { readonly name: string; readonly email: string }): string {
-  const name = enquiry.name.trim();
-  return name === "" ? enquiry.email.trim() : name;
+export function enquiryTitleName(enquiry: EnquiryFiledUnder): string {
+  return [enquiry.name, enquiry.email, enquiry.guestPhone].map((said) => said?.trim() ?? "").find((said) => said !== "") ?? "";
 }
 
 /**
@@ -102,17 +112,18 @@ export function enquiryTitleName(enquiry: { readonly name: string; readonly emai
  * as the hold route works them out (POST /bookings/from-enquiry): the title
  * is "<who> — <occasion>" cut to a booking title's length; the client name is
  * the enquiry's name, or none when that is an email address (a guest who gave
- * no name is filed under their email, and a name can hold another address).
+ * no name is filed under their email, and a name can hold another address) or
+ * the number they rang from, which is no name either.
  */
-export function enquiryEventNaming(enquiry: {
-  readonly name: string;
-  readonly email: string;
+export function enquiryEventNaming(enquiry: EnquiryFiledUnder & {
   readonly eventType: string | null;
 }): { readonly title: string; readonly clientName: string | null } {
   const occasion = occasionLabel(enquiry.eventType);
   const who = enquiryTitleName(enquiry);
   const title = `${who}${occasion === null ? "" : ` — ${occasion}`}`.slice(0, BOOKING_TITLE_LENGTH);
-  const clientName = holdsEmailAddress(who) || who.toLowerCase() === enquiry.email.trim().toLowerCase() ? null : enquiry.name;
+  const filedUnderContact = holdsEmailAddress(who) || who.toLowerCase() === enquiry.email?.trim().toLowerCase()
+    || isPhoneNumberAlone(who, enquiry.guestPhone);
+  const clientName = filedUnderContact ? null : enquiry.name;
   return { title, clientName };
 }
 
@@ -205,11 +216,9 @@ export function eventReached(reach: EnquiryReach, waits: EnquiryWaits): EnquiryR
 }
 
 /** What an event made for an enquiry is made from. */
-export interface EnquiryForEvent {
+export interface EnquiryForEvent extends EnquiryFiledUnder {
   readonly id: string;
   readonly venueId: string;
-  readonly name: string;
-  readonly email: string;
   readonly eventType: string | null;
   readonly fixtureSource: string | null;
 }
@@ -242,18 +251,21 @@ export async function makeEnquiryEvent(conn: BindConn, enquiry: EnquiryForEvent,
  * What makeEnquiryEvent gives createEventFor from an enquiry: the title its
  * first hold would have (enquiryEventNaming), its occasion, and its client's
  * name. A title that is only the enquiry's email cut short names nothing
- * (titleWithoutEnquiryEmail; eventNameFor sees any other address). The
- * copied name's forms (writtenCopyOf, services/people-erasure.ts) are read
+ * (titleWithoutEnquiryEmail; eventNameFor sees any other address), and a
+ * caller's number is left out of it (titleWithoutCallersNumber): an event's
+ * name travels to the client's page, the hallkeeper's sheet and supplier
+ * passes. The copied name's forms (writtenCopyOf, services/people-erasure.ts) are read
  * off this and createEventFor's naming (eventNameOfSeed), so they cannot
  * drift from what is written.
  */
-export function enquiryEventSeed(enquiry: { readonly name: string; readonly email: string; readonly eventType: string | null }): {
+export function enquiryEventSeed(enquiry: EnquiryFiledUnder & { readonly eventType: string | null }): {
   readonly title: string;
   readonly eventType: string | null;
   readonly clientName: string | null;
 } {
   const naming = enquiryEventNaming(enquiry);
-  return { title: titleWithoutEnquiryEmail(naming.title, enquiry.email), eventType: enquiry.eventType, clientName: naming.clientName };
+  const title = titleWithoutCallersNumber(titleWithoutEnquiryEmail(naming.title, enquiry.email), enquiry.guestPhone);
+  return { title, eventType: enquiry.eventType, clientName: naming.clientName };
 }
 
 /**
@@ -272,6 +284,7 @@ export async function ensureEnquiryEvent(conn: BindConn, enquiryId: string, byUs
     state: enquiries.state,
     name: enquiries.name,
     email: enquiries.email,
+    guestPhone: enquiries.guestPhone,
     eventType: enquiries.eventType,
     eventId: enquiries.eventId,
     configurationId: enquiries.configurationId,

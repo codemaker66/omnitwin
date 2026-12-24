@@ -89,7 +89,7 @@ const ENGINE_DEFINITION: CanonicalJsonValue = {
   generators: ["dinner_round_grid_v1", "theatre_split_aisle_grid_v0"],
   pricing: "integer_minor_units_v0",
   repairs: "witness_causal_hints_v0",
-  guestFlow: "deterministic_replay_summary_with_explicit_assumptions_v0",
+  guestFlow: "deterministic_replay_summary_with_explicit_assumptions_v1",
 };
 
 export const EVENT_ARCHITECT_ENGINE_DIGEST = sha256Hex(

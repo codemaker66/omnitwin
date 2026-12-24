@@ -83,6 +83,7 @@ import {
   reconstructionReleases,
   reconstructionReviewEvidenceArtifacts,
 } from "../db/schema.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 type ReleaseRow = typeof reconstructionReleases.$inferSelect;
 type QaRow = typeof reconstructionReleaseQaRuns.$inferSelect;
@@ -2582,12 +2583,7 @@ export class ReconstructionFoundryService implements ReconstructionFoundryServic
       });
     } catch (error: unknown) {
       if (error instanceof ReconstructionFoundryRevisionConflictError) throw error;
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        error.code === "23505"
-      ) {
+      if (sqlStateOf(error) === "23505") {
         const concurrent = await channelForScope(
           this.db,
           target.venueSlug,

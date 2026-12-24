@@ -18,7 +18,8 @@ import { sendPush, type PushDeps, type PushSendRecord } from "./push.js";
 // ---------------------------------------------------------------------------
 // The three things a device is ever told (goal 19 S7, D8):
 //   a request landed for you      everyone the request's audience names,
-//                                 less whoever raised it
+//                                 less whoever raised it; and again when it
+//                                 is reopened, less whoever reopened it
 //   a request escalated to you    the duty admins the escalation reached
 //   a reply to your request       the person who raised the request, when
 //                                 someone else wrote
@@ -43,13 +44,18 @@ export function pushForRequestLanded(
   return keptUntilClosed(unattended(() => requestLanded(db, request, deps)));
 }
 
-async function requestLanded(db: Database, request: VenueRequest, deps: PushDeps): Promise<readonly PushSendRecord[]> {
+/** Everyone the request was asked of as they stand now, less one person. */
+async function audienceLess(db: Database, request: VenueRequest, userId: string | null): Promise<readonly string[]> {
   const audience = await db
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.venueId, request.venueId), inArray(users.role, [...request.audienceRoles])))
     .limit(200);
-  const userIds = audience.map((person) => person.id).filter((id) => id !== request.requestedByUserId);
+  return audience.map((person) => person.id).filter((id) => id !== userId);
+}
+
+async function requestLanded(db: Database, request: VenueRequest, deps: PushDeps): Promise<readonly PushSendRecord[]> {
+  const userIds = await audienceLess(db, request, request.requestedByUserId);
   return sendPush(db, {
     venueId: request.venueId,
     userIds,
@@ -59,6 +65,36 @@ async function requestLanded(db: Database, request: VenueRequest, deps: PushDeps
     url: DAY_BOARD_PATH,
     tag: `request:${request.id}`,
     idempotencyKeyBase: `push:request.landed:${request.id}`,
+  }, deps);
+}
+
+/** A reopened request is asked of the floor again, so it lands again: once per
+ *  reopening, so the instant is part of the key. */
+export function pushForRequestReopened(
+  db: Database,
+  request: VenueRequest,
+  reopenedBy: { readonly id: string; readonly name: string },
+  deps: PushDeps = {},
+): Promise<readonly PushSendRecord[]> {
+  return keptUntilClosed(unattended(() => requestReopened(db, request, reopenedBy, deps)));
+}
+
+async function requestReopened(
+  db: Database,
+  request: VenueRequest,
+  reopenedBy: { readonly id: string; readonly name: string },
+  deps: PushDeps,
+): Promise<readonly PushSendRecord[]> {
+  const reopenedAt = request.reopenedAt ?? request.createdAt;
+  return sendPush(db, {
+    venueId: request.venueId,
+    userIds: await audienceLess(db, request, reopenedBy.id),
+    event: "request.landed",
+    title: `Asked for again: ${summariseRequest({ kind: request.kind, quantity: request.quantity, roomName: request.roomName })}`,
+    body: `${reopenedBy.name} reopened this, ${roomWords(request)}.`,
+    url: DAY_BOARD_PATH,
+    tag: `request:${request.id}`,
+    idempotencyKeyBase: `push:request.reopened:${request.id}:${String(Date.parse(reopenedAt))}`,
   }, deps);
 }
 

@@ -4,6 +4,7 @@ import {
   countPhrase,
   deskGreeting,
   deskSummary,
+  enquiryAddress,
   eventDateLong,
   eventDateParts,
   eventLead,
@@ -50,6 +51,13 @@ describe("stage words", () => {
     expect(stageNouns("rejected")).toEqual(["declined enquiry", "declined enquiries"]);
     expect(guestsPhrase(1)).toBe("1 guest");
     expect(guestsPhrase(1200)).toBe("1,200 guests");
+  });
+
+  it("has an address to write to only when one is written: the guest's own first, and never a blank", () => {
+    expect(enquiryAddress({ guestEmail: "guest@example.test", email: "form@example.test" })).toBe("guest@example.test");
+    expect(enquiryAddress({ guestEmail: "  ", email: "form@example.test" })).toBe("form@example.test");
+    expect(enquiryAddress({ guestEmail: null, email: null })).toBeNull();
+    expect(enquiryAddress({ guestEmail: "", email: " " })).toBeNull();
   });
 
   it("puts a client's message on one line, or nothing when it is blank", () => {

@@ -387,13 +387,14 @@ describe("the Issue pass sheet", () => {
     expect(mockLink).not.toHaveBeenCalled();
   });
 
-  it("says a pass made without its link waits as Not sent, and makes the link on request", async () => {
+  it("says a pass whose link was refused waits as Not sent, and makes the link on request", async () => {
     const dialog = await openSheet();
     mockCreate.mockResolvedValue(bundleFor(NEW_PASS));
-    mockLink.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR")).mockResolvedValueOnce(linkFor(NEW_PASS));
+    mockLink.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED")).mockResolvedValueOnce(linkFor(NEW_PASS));
     fireEvent.click(within(dialog).getByRole("button", { name: "Make the pass" }));
     expect((await within(dialog).findByRole("alert")).textContent)
       .toBe("The pass for The Ceilidh Collective was made, but its link was not. Nothing was sent.");
+    expect(within(dialog).getByText("It waits on the board as “Not sent” until its link is made.")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Make the link" }));
     expect(await screen.findByRole("heading", { name: "Pass ready for The Ceilidh Collective" })).toBeTruthy();
     expect(mockLink).toHaveBeenCalledTimes(2);

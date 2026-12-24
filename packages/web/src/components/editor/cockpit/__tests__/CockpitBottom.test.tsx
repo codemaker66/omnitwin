@@ -2719,7 +2719,10 @@ describe("CockpitBottom room layout timeline", () => {
       timelineApi.getRoomLayoutTimeline.mockResolvedValueOnce(response(frames));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID, DINNER_ID, PARTY_ID, LEADING_ID]));
       renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${PARTY_ID}`);
-      fireEvent.click(await screen.findByRole("button", { name: "Exit preview" }));
+      // The way out is there from the first moment. Taken while the phase is still opening, it leads back to the day's first.
+      const exit = await screen.findByRole("button", { name: "Exit preview" });
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+      fireEvent.click(exit);
       const freeze = await screen.findByRole("button", { name: FREEZE });
       expect(phaseOnBar()).toBe("Evening party");
       return freeze;

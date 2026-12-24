@@ -16,11 +16,14 @@ import {
   latestObservation,
   observationMeansInUse,
   observationMeansOver,
+  requestRoundStart,
+  requestWaitingSince,
 } from "@omnitwin/types";
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
+import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 
 // ---------------------------------------------------------------------------
 // The Day Board state machine (Day Board S1; goal 19 S3 under D1, D3, D9).
@@ -34,10 +37,11 @@ import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 // which is what makes every boundary unit-testable.
 //
 // The law of time (D1): times exist only as Diary bookings and their phases.
-// Setup is the booking's earliest phase in the room (or doors); doors is the
-// booking's start; live ends at the booking's end; clear-down runs to the
-// end plus the venue's turnaround rule, cut short by the next setup in the
-// lane. Nothing here writes a time.
+// Setup is the earliest of the booking's own phases in the room (or doors):
+// an event that uses a room twice in a day gives each visit its own phases
+// (phasesByBooking). Doors is the booking's start; live ends at the booking's
+// end; clear-down runs to the end plus the venue's turnaround rule, cut short
+// by the next setup in the lane. Nothing here writes a time.
 //
 // The attention system (D3): green as the organisers are due, amber as the
 // guests are, deep amber at the doors, and live in the house's calm ink
@@ -100,7 +104,9 @@ export interface SlotSegments {
 /** The dimensioned gap between the previous slot's end and this slot's setup. */
 export interface LaneGap {
   readonly minutes: number;
-  /** The turnaround the previous booking needs, or null when uncovered. */
+  /** The turnaround the function coming in needs; before a viewing, the one
+   *  the function before it needs. Null when no rule covers it, or when what
+   *  this slot follows is itself a viewing. */
   readonly neededMinutes: number | null;
   readonly short: boolean;
 }
@@ -116,7 +122,8 @@ export interface SlotAttention {
   readonly unownedCount: number;
   /** The owner to name when every open request has one. */
   readonly ownerName: string | null;
-  /** The oldest unowned request's arrival, for "waiting 3 min". */
+  /** Since when the longest-waiting unowned request has waited, for "waiting
+   *  3 min": since it was asked, reopened or handed on. */
   readonly waitingSinceMs: number | null;
   /** One 200 ms arrival stamp while the newest request is fresh. */
   readonly arrived: boolean;
@@ -129,6 +136,8 @@ export interface DayBoardSlot {
   /** The event's guest count as stated, or null while nobody has given one. */
   readonly guestCount: number | null;
   readonly clientName: string | null;
+  /** This booking's own phases in its room, by start (phasesByBooking): not
+   *  every phase of its event there, when the event is in the room twice. */
   readonly phases: readonly CalendarPhaseEntry[];
   readonly title: string;
   readonly eventType: string | null;
@@ -139,7 +148,8 @@ export interface DayBoardSlot {
   readonly bookingLabel: string;
   readonly startsAtMs: number;
   readonly endsAtMs: number;
-  /** Earliest scheduled phase in this room, falling back to booking start.
+  /** The earliest of this booking's own `phases`, falling back to booking
+   * start: never an earlier visit's, when its event is in the room twice.
    * This does not establish actual arrival or physical setup readiness. */
   readonly setupStartsAtMs: number;
   readonly segments: SlotSegments;
@@ -200,12 +210,19 @@ export interface DayBoardSlotRequest {
   readonly ownerName?: string | null;
   /** ISO-8601 instant, as the API serialises it. */
   readonly createdAt: string;
+  /** When it was last opened again, and last handed on: it has waited since. */
+  readonly reopenedAt?: string | null;
+  readonly handedOverAt?: string | null;
+  /** While it is handed on and not taken yet: who it was handed to. */
+  readonly handoverToUserId?: string | null;
+  readonly handoverToName?: string | null;
 }
 
 export interface DayBoardRequestSignal {
   /** Everything not yet finished. */
   readonly openCount: number;
-  /** Of those, the ones nobody has even said they have seen. */
+  /** Of those, the ones nobody has taken: seen is not taken, and one handed
+   *  on waits until its relief takes it. */
   readonly waitingCount: number;
   /** At least one urgent request is still waiting. */
   readonly urgent: boolean;
@@ -227,6 +244,21 @@ function unowned(request: DayBoardSlotRequest): boolean {
   return isUnownedRequest({ state: request.state, ownerUserId: request.ownerUserId ?? null });
 }
 
+/** When this round of a request began: it arrives again when it is reopened. */
+function arrivedAtMs(request: DayBoardSlotRequest): number {
+  return Date.parse(requestRoundStart({ createdAt: request.createdAt, reopenedAt: request.reopenedAt ?? null }));
+}
+
+/** Since when it has waited for somebody to take it. */
+function waitingSinceMs(request: DayBoardSlotRequest): number {
+  return Date.parse(requestWaitingSince({
+    state: request.state,
+    createdAt: request.createdAt,
+    reopenedAt: request.reopenedAt ?? null,
+    handedOverAt: request.handedOverAt ?? null,
+  }));
+}
+
 /**
  * What a slot says about its open requests at a given instant. Pure, so the
  * slab, the board and the tests all agree — and so "one pulse, then steady"
@@ -239,12 +271,12 @@ export function deriveSlotRequestSignal(
   const open = requests.filter(isOpenRequest);
   if (open.length === 0) return null;
 
-  const waiting = open.filter((request) => request.state === "sent" || request.state === "reopened");
+  const waiting = open.filter(unowned);
   const newest = open.reduce<DayBoardSlotRequest | null>((latest, request) => {
     if (latest === null) return request;
-    return Date.parse(request.createdAt) > Date.parse(latest.createdAt) ? request : latest;
+    return arrivedAtMs(request) > arrivedAtMs(latest) ? request : latest;
   }, null);
-  const newestAtMs = newest === null ? null : Date.parse(newest.createdAt);
+  const newestAtMs = newest === null ? null : arrivedAtMs(newest);
   const fresh = newestAtMs !== null
     && nowMs - newestAtMs >= 0
     && nowMs - newestAtMs < REQUEST_PULSE_WINDOW_MS;
@@ -278,7 +310,7 @@ export function deriveSlotAttention(
   if (open.length === 0) return null;
   const nobodyHas = open.filter(unowned);
   const urgent = nobodyHas.some((request) => request.urgency === "now");
-  const newestAtMs = Math.max(...open.map((request) => Date.parse(request.createdAt)));
+  const newestAtMs = Math.max(...open.map(arrivedAtMs));
   const arrived = nowMs - newestAtMs >= 0 && nowMs - newestAtMs < REQUEST_PULSE_WINDOW_MS;
   const owned = open.filter((request) => !unowned(request));
   const ownerName = owned.length === 0
@@ -289,7 +321,7 @@ export function deriveSlotAttention(
     count: open.length,
     unownedCount: nobodyHas.length,
     ownerName,
-    waitingSinceMs: nobodyHas.length === 0 ? null : Math.min(...nobodyHas.map((request) => Date.parse(request.createdAt))),
+    waitingSinceMs: nobodyHas.length === 0 ? null : Math.min(...nobodyHas.map(waitingSinceMs)),
     arrived,
   };
 }
@@ -421,8 +453,13 @@ export interface UnownedRequest {
   readonly quantity: number | null;
   readonly urgency: RequestUrgency;
   readonly state: RequestState;
-  readonly createdAtMs: number;
-  /** "Chairs × 10 · Grand Hall · waiting 3 min" */
+  /** Since when it has waited: asked, reopened or handed on. */
+  readonly waitingSinceMs: number;
+  /** Whether the reader of the board may be told to take it. One handed to a
+   *  colleague is that colleague's to take, and nobody else's to be sent to. */
+  readonly forReader: boolean;
+  /** "Chairs × 10 · Grand Hall · waiting 3 min", or "… · handed to Callum,
+   *  waiting 3 min" while his taking it is waited for. */
   readonly line: string;
 }
 
@@ -432,7 +469,8 @@ export type NextActionKind = "request" | "slot" | "quiet";
 export interface NextAction {
   readonly kind: NextActionKind;
   /** Before the words of a request: "URGENT" for an urgent one, "Take now"
-   *  for any other. Null for a slot or a quiet day. */
+   *  for any other, "Not taken yet" for one a colleague was handed. Null for
+   *  a slot or a quiet day. */
   readonly label: string | null;
   /** What to take or where to look: "Chairs × 10 · Saloon · waiting 3 min". */
   readonly words: string;
@@ -472,27 +510,16 @@ export function formatMinutes(totalMinutes: number): string {
   return `${String(hours)}${NO_BREAK_SPACE}h${NO_BREAK_SPACE}${String(rest).padStart(2, "0")}`;
 }
 
-/** The venue's turnaround for a booking: the most specific active rule for
- *  (room, event type), ties toward the largest minutes — the server's own
- *  resolution, repeated so the slab can draw what the engine enforces. */
+/** The minutes of the venue's turnaround rule for a room and an event type,
+ *  or null when none covers them: the one resolution the Diary and the planner
+ *  read too, which mirrors the server's (turnaround-guidelines.ts). A changeover
+ *  is looked up by the function coming in, a slot's own clear-down by its own. */
 export function resolveTurnaroundMinutes(
   rules: readonly CalendarTurnaroundRule[] | undefined,
   spaceId: string,
   eventType: string | null,
 ): number | null {
-  if (rules === undefined) return null;
-  let best: { readonly specificity: number; readonly minutes: number } | null = null;
-  for (const rule of rules) {
-    if (!rule.isActive) continue;
-    const roomMatch = rule.spaceId === null ? 0 : rule.spaceId === spaceId ? 2 : -1;
-    const typeMatch = rule.eventType === null ? 0 : eventType !== null && rule.eventType === eventType ? 1 : -1;
-    if (roomMatch < 0 || typeMatch < 0) continue;
-    const specificity = roomMatch + typeMatch;
-    if (best === null || specificity > best.specificity || (specificity === best.specificity && rule.minutes > best.minutes)) {
-      best = { specificity, minutes: rule.minutes };
-    }
-  }
-  return best?.minutes ?? null;
+  return resolveTurnaroundRule(rules, spaceId, eventType)?.minutes ?? null;
 }
 
 /** A booking runs for days once it lasts most of one or more: an
@@ -625,29 +652,44 @@ export function isBoardWorthy(entry: CalendarBookingEntry): boolean {
   return entry.status === "active" && entry.kind !== "prospect";
 }
 
-function unownedLine(request: DayBoardSlotRequest, roomName: string | null, nowMs: number): string {
+function unownedLine(request: DayBoardSlotRequest, roomName: string | null, nowMs: number, readerId: string | null): string {
   const what = request.quantity === null
     ? describeRequestKind(request.kind)
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
-  const waiting = Math.max(0, Math.floor((nowMs - Date.parse(request.createdAt)) / MIN_MS));
+  const waiting = Math.max(0, Math.floor((nowMs - waitingSinceMs(request)) / MIN_MS));
   const where = roomName === null ? what : `${what} · ${roomName}`;
-  return `${where} · waiting ${formatMinutes(waiting)}`;
+  // Handed on, it is somebody's to take: who, before for how long.
+  const to = request.state !== "handed-over" ? ""
+    : handedTo(request, readerId) ? "handed to you, "
+      : `handed to ${request.handoverToName ?? "a colleague"}, `;
+  return `${where} · ${to}waiting ${formatMinutes(waiting)}`;
+}
+
+function handedTo(request: DayBoardSlotRequest, readerId: string | null): boolean {
+  return readerId !== null && request.handoverToUserId === readerId;
 }
 
 /** This hallkeeper's next action: an urgent request nobody owns first, then
  *  any unowned request, then the slot nearest its next moment, then quiet.
- *  A request carries its label ("URGENT" or "Take now") apart from its
- *  words, so the board can set the label in capitals of its own. */
+ *  One that waits for the colleague it was handed to comes after those of the
+ *  same urgency that the reader could take themselves, and never tells them
+ *  to take it: an urgent one stands first on everybody's board as "URGENT",
+ *  with whose it is to take.
+ *  A request carries its label ("URGENT", "Take now" or "Not taken yet")
+ *  apart from its words, so the board can set the label in capitals of its
+ *  own. */
 export function deriveNextAction(
   lanes: readonly DayBoardLane[],
   unownedRail: readonly UnownedRequest[],
   nowMs: number,
   timeZone: string = VENUE_TIME_ZONE,
 ): NextAction {
-  const first = unownedRail[0];
+  const pressing = unownedRail.filter((item) => item.urgency === "now");
+  const first = pressing.find((item) => item.forReader) ?? pressing[0]
+    ?? unownedRail.find((item) => item.forReader) ?? unownedRail[0];
   if (first !== undefined) {
     const urgent = first.urgency === "now";
-    const label = urgent ? "URGENT" : "Take now";
+    const label = urgent ? "URGENT" : first.forReader ? "Take now" : "Not taken yet";
     return {
       kind: "request", label, words: first.line, urgent, line: `${label}: ${first.line}`,
       bookingId: first.bookingId, requestId: first.id,
@@ -676,6 +718,62 @@ export function deriveNextAction(
   return quietly("slot", `${room} · ${slot.countdown}`, slot.bookingId);
 }
 
+/** One visit of an event to a room: a booking, or bookings that overlap. */
+interface Visit {
+  readonly bookingIds: string[];
+  /** When the last of its bookings ends. */
+  endsAtMs: number;
+  readonly phases: CalendarPhaseEntry[];
+}
+
+/**
+ * Each booking's own phases, by booking id and sorted by start, from one
+ * room's bookings (in order of start) and that room's phases.
+ *
+ * An event can use a room more than once in a day (a breakfast session and an
+ * evening dinner), and each visit has a set-up and a running order of its own.
+ * Bookings of one event that overlap (two options for one evening) are one
+ * visit and share its phases; bookings that only touch are two. A phase is the
+ * visit's it starts in, start included and end not. One that starts in none is
+ * the next visit's to start, whatever it is called, and one after the last
+ * visit stays with the last. So an event booked here once keeps every phase,
+ * and no phase of an event booked here is left off every slot, which the
+ * building's day would then count as a loose one (building-day.ts).
+ *
+ * This is the server's own reading: a booking moved in the Diary takes the
+ * phases that start before it ends and in no other booking of its event in the
+ * room (phaseMovesWithBooking, packages/api event-binding.ts), so a phase
+ * between two visits goes with the later one.
+ */
+function phasesByBooking(
+  bookings: readonly CalendarBookingEntry[],
+  phases: readonly CalendarPhaseEntry[],
+): ReadonlyMap<string, readonly CalendarPhaseEntry[]> {
+  const visitsByEvent = new Map<string, Visit[]>();
+  for (const booking of bookings) {
+    if (booking.eventId === null) continue;
+    const visits = visitsByEvent.get(booking.eventId) ?? [];
+    visitsByEvent.set(booking.eventId, visits);
+    const endsAtMs = Date.parse(booking.endsAt);
+    const last = visits[visits.length - 1];
+    if (last !== undefined && Date.parse(booking.startsAt) < last.endsAtMs) {
+      last.bookingIds.push(booking.id);
+      last.endsAtMs = Math.max(last.endsAtMs, endsAtMs);
+    } else {
+      visits.push({ bookingIds: [booking.id], endsAtMs, phases: [] });
+    }
+  }
+  for (const phase of [...phases].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))) {
+    const visits = visitsByEvent.get(phase.eventId) ?? [];
+    const startsAtMs = Date.parse(phase.startsAt);
+    // The first visit not over by then is the one it starts in, or the next to start.
+    const visit = visits.find((candidate) => startsAtMs < candidate.endsAtMs) ?? visits[visits.length - 1];
+    visit?.phases.push(phase);
+  }
+  return new Map([...visitsByEvent.values()].flat()
+    .flatMap((visit) => visit.bookingIds.map((id) => [id, visit.phases] as const)));
+}
+
 export function deriveDayBoard(
   response: CalendarResponse,
   nowMs: number,
@@ -689,6 +787,9 @@ export function deriveDayBoard(
   /** The venue's day boundary hour (S8): a booking that runs for days counts
    *  its days on the board's day, as the heading does. Midnight by default. */
   dayBoundaryHour = 0,
+  /** Who reads the board, so a request handed to them says so. Null where it
+   *  is nobody in particular, as on the wall. */
+  readerId: string | null = null,
 ): DayBoard {
   const requestsByBooking = groupRequestsByBooking(requests);
   const observationsByBooking = groupObservationsByBooking(observations);
@@ -730,23 +831,19 @@ export function deriveDayBoard(
       .filter((entry) => entry.spaceId === room.id)
       .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 
+    // Each booking's own phases, worked out once, so its setup start and its
+    // running order can never differ.
+    const ownPhases = phasesByBooking(entries, phases.filter((phase) => phase.spaceId === room.id));
+
     // Setup starts, per slot, so a clear-down can be cut short by the next.
-    const setupStarts = entries.map((entry) => {
-      const bookingPhases = phases.filter(
-        (candidate) => candidate.eventId === entry.eventId && candidate.spaceId === entry.spaceId,
-      );
-      return bookingPhases.reduce(
-        (earliest, candidate) => Math.min(earliest, Date.parse(candidate.startsAt)),
-        Date.parse(entry.startsAt),
-      );
-    });
+    const setupStarts = entries.map((entry) => (ownPhases.get(entry.id) ?? []).reduce(
+      (earliest, candidate) => Math.min(earliest, Date.parse(candidate.startsAt)),
+      Date.parse(entry.startsAt),
+    ));
 
     const slots = entries.map((entry, index) => {
       const startsAtMs = Date.parse(entry.startsAt);
       const endsAtMs = Date.parse(entry.endsAt);
-      const bookingPhases = phases
-        .filter((candidate) => candidate.eventId === entry.eventId && candidate.spaceId === entry.spaceId)
-        .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
       const setupStartsAtMs = setupStarts[index] ?? startsAtMs;
       // A viewing is a show-round (migration 0100): it leaves nothing to
       // clear, so it has no clear-down of its own.
@@ -828,16 +925,24 @@ export function deriveDayBoard(
       let changeoverFromMs: number | null = null;
       if (previous !== undefined) {
         const previousEnd = Date.parse(previous.endsAt);
-        // After a viewing there is nothing to clear; before one, the room
-        // still needs the previous function's changeover to be shown.
+        // The changeover is the one the function coming in needs, as the
+        // venue's rules, the Diary and the server's check measure it. After a
+        // viewing there is nothing to clear. Before one, which has no event
+        // type and no changeover of its own, the room still needs the
+        // previous function's changeover to be shown.
         const needed = previous.kind === "viewing"
           ? null
-          : resolveTurnaroundMinutes(response.turnaroundRules, room.id, previous.eventType);
+          : resolveTurnaroundMinutes(
+            response.turnaroundRules,
+            room.id,
+            entry.kind === "viewing" ? previous.eventType : entry.eventType,
+          );
         const minutes = Math.max(0, Math.round((setupStartsAtMs - previousEnd) / MIN_MS));
         gapBefore = { minutes, neededMinutes: needed, short: needed !== null && minutes < needed };
-        // The room before this one was seen and has not been cleared: once
-        // the turnaround it needs no longer fits before this setup, this slot
-        // is at risk. An unseen room raises nothing: no signal, no exception.
+        // The booking before this one was seen and its room has not been
+        // cleared: once that changeover no longer fits before this setup,
+        // this slot is at risk. An unseen room raises nothing: no signal,
+        // no exception.
         const previousSeen = latestObservation(factsFor(observationsByBooking, previous.id, room.id));
         if (needed !== null && previousSeen !== null && previousSeen.kind !== "cleaned" && nowMs < startsAtMs) {
           const riskFromMs = Math.max(previousEnd, setupStartsAtMs - needed * MIN_MS);
@@ -866,7 +971,7 @@ export function deriveDayBoard(
         eventId: entry.eventId,
         guestCount: statedGuestCount(entry.guestCount),
         clientName: entry.clientName ?? null,
-        phases: bookingPhases,
+        phases: ownPhases.get(entry.id) ?? [],
         title: entry.title,
         eventType: entry.eventType,
         kind: entry.kind,
@@ -1007,8 +1112,9 @@ export function deriveDayBoard(
         quantity: request.quantity,
         urgency: request.urgency,
         state: request.state,
-        createdAtMs: Date.parse(request.createdAt),
-        line: unownedLine(request, roomName, nowMs),
+        waitingSinceMs: waitingSinceMs(request),
+        forReader: request.state !== "handed-over" || handedTo(request, readerId),
+        line: unownedLine(request, roomName, nowMs, readerId),
       };
     })
     // Urgent first, then the longest wait: the order the panel says it keeps
@@ -1017,7 +1123,7 @@ export function deriveDayBoard(
     // under one asked for "soon" at 13:40 while the sentence names its wait.
     .sort((a, b) => {
       const byUrgency = (a.urgency === "now" ? 0 : 1) - (b.urgency === "now" ? 0 : 1);
-      return byUrgency !== 0 ? byUrgency : a.createdAtMs - b.createdAtMs;
+      return byUrgency !== 0 ? byUrgency : a.waitingSinceMs - b.waitingSinceMs;
     });
 
   return { lanes, nextBoundaryMs, unowned: rail, nextAction: deriveNextAction(lanes, rail, nowMs, timeZone) };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarResponse } from "@omnitwin/types";
-import { deriveDayBoard, type DayBoardSlotObservation } from "../day-board-state.js";
+import { deriveDayBoard, formatMinutes, type DayBoardSlotObservation } from "../day-board-state.js";
 
 // ---------------------------------------------------------------------------
 // Observations on the board (goal 19 S5; D1, D3) — tests written FIRST.
@@ -192,6 +192,23 @@ describe("changeover at risk from what was seen", () => {
     expect(slot.exceptionDetail).toBe("Chamber dinner not yet cleared · 15\u00a0min until setup, 30\u00a0min needed");
     expect(slot.countdown).toBe("Changeover at risk · Guests · 15\u00a0min");
     expect(slot.gapBefore).toEqual({ minutes: 25, neededMinutes: 30, short: true });
+  });
+
+  it("warns by what the function coming in needs", () => {
+    // Set-up in forty minutes: time enough for a meeting's quarter of an
+    // hour, too little for the hour a wedding needs.
+    const meeting = { ...booking(BOOKING, EVENT, "Trustees' meeting", -300, -10), eventType: "meeting" } as Entry;
+    const wedding = { ...booking(BOOKING_2, EVENT_2, "Fraser wedding", 40, 300), eventType: "wedding" } as Entry;
+    const calendar: CalendarResponse = {
+      ...response([meeting, wedding]),
+      turnaroundRules: [
+        { spaceId: null, eventType: "meeting", name: "Meetings", minutes: 15, isActive: true },
+        { spaceId: null, eventType: "wedding", name: "Weddings", minutes: 60, isActive: true },
+      ],
+    };
+    const slot = deriveDayBoard(calendar, NOW, ZONE, [], [fact(BOOKING, "live", -60)]).lanes[0]?.slots[1];
+    expect(slot?.exception).toBe("turnaround-at-risk");
+    expect(slot?.exceptionDetail?.endsWith(`${formatMinutes(60)} needed`)).toBe(true);
   });
 
   it("clears the moment the room before is cleaned", () => {

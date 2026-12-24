@@ -302,6 +302,23 @@ describe("revenue analytics services", () => {
     expect(dashboard.comfortFloorWarnings).toContain("Aisle spacing needs review.");
     expect(dashboard.reviewBottlenecks.length).toBeGreaterThan(0);
   });
+
+  it("reads back a scenario with the longest name it stores, whatever its review gates", () => {
+    const pipeline = buildPipelineSummary({ pipelineValueMinor: 100_000, enquiryCount: 1, proposalStatusCounts: { sent: 1 }, acceptedProposalCount: 0 });
+    const name = `${"Summer dinner ".repeat(35)}Glasgow 26`;
+    expect(name).toHaveLength(500);
+    for (const [reviewGateCount, tail] of [[1, ": 1 review gate"], [12, ": 12 review gates"]] as const) {
+      const dashboard = buildVenueDashboardAnalytics({
+        generatedAt: NOW, pipeline, roomUtilisation: [], comfortConstraints: [],
+        revenueScenarios: [{ ...scenario(), name, reviewGateCount }],
+      });
+      expect(dashboard.revenueScenarios[0]?.name).toBe(name);
+      const line = dashboard.reviewBottlenecks[0] ?? "";
+      expect(line.length).toBeLessThanOrEqual(500);
+      expect(line.startsWith("Summer dinner Summer dinner")).toBe(true);
+      expect(line.endsWith(`…${tail}`)).toBe(true);
+    }
+  });
 });
 
 describe("revenue analytics routes", () => {

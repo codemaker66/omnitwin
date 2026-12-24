@@ -941,9 +941,34 @@ describe("DayBoardPage", () => {
     renderWithRequests(requestsLane([request], { move }));
     await screen.findByText("Chamber dinner");
     expect(screen.queryByRole("button", { name: "Take it" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Chairs × 10 · Grand Hall · waiting 3\u00a0min" }));
+    // Nor is it told to: whose it is to take is said in place of "Take now".
+    expect(document.querySelector(".dayboard-next-label")?.textContent).toBe("Not taken yet");
+    expect(screen.getByText("It is the one named at the top.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Chairs × 10 · Grand Hall · handed to Fiona, waiting 3\u00a0min" }));
     expect(screen.getByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeTruthy();
     expect(move).not.toHaveBeenCalled();
+  });
+
+  it("tells the colleague it was handed to to take it, on their own board and not on the wall", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    const me = useAuthStore.getState().user;
+    if (me === null) throw new Error("Somebody is signed in on this board");
+    const lane = requestsLane([venueRequest({
+      state: "handed-over", ownerUserId: "00000000-0000-4000-8000-0000000000aa", ownerName: "Graham",
+      handoverToUserId: me.id, handoverToName: me.name, createdAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+      handedOverAt: new Date(Date.now() - 3 * 60_000).toISOString(),
+    })]);
+    renderWithRequests(lane);
+    await screen.findByText("Chamber dinner");
+    const said = (): readonly (string | null | undefined)[] => [
+      document.querySelector(".dayboard-next-label")?.textContent, document.querySelector(".dayboard-next-line")?.textContent,
+    ];
+    expect(said()).toEqual(["Take now", "Chairs × 10 · Grand Hall · handed to you, waiting 3\u00a0min"]);
+    expect(screen.getByRole("button", { name: "Take it" })).toBeTruthy();
+    cleanup();
+    renderWithRequests(lane, "/hallkeeper/today?register=wall");
+    await screen.findByText("Chamber dinner");
+    expect(said()).toEqual(["Not taken yet", `Chairs × 10 · Grand Hall · handed to ${me.name}, waiting 3\u00a0min`]);
   });
 
   it("lists the requests nobody has urgent first, then the longest wait, never repeating the one to take now", async () => {
@@ -3805,13 +3830,13 @@ describe("DayBoardPage: who comes to the building", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const dinner = await screen.findByRole("region", { name: "Suppliers" });
     fireEvent.click(within(dinner).getByRole("button", { name: "Mark Thistle & Fern Flowers arrived" }));
-    expect(await within(dinner).findByText("Couldn’t mark that: Network error — check your connection.")).toBeTruthy();
+    expect(await within(dinner).findByText("That may not have gone through: Network error — check your connection.")).toBeTruthy();
     // The lunch has ended: it waits under the room's All of today.
     openAllOfToday("Grand Hall");
     fireEvent.click(screen.getByRole("button", { name: /^Lunch,/u }));
     const lunch = await screen.findByRole("region", { name: "Suppliers" });
     expect(await within(lunch).findByText("Ferry Road Cakes")).toBeTruthy();
-    expect(within(lunch).queryByText(/Couldn’t mark that/u)).toBeNull();
+    expect(within(lunch).queryByText(/That may not have gone through/u)).toBeNull();
   });
 
   it("names nobody as late from a read that has since failed", async () => {
