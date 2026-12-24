@@ -40,7 +40,8 @@ This part keeps the record. It has no screen yet: "Log a call" on the Enquiries 
   named by it: the deal takes its occasion, and its proposal, contract and payment take the deal's name; the event takes its
   occasion and day, and has no client name until somebody gives one. That holds wherever an event is
   made: by the routes, by a hold on the Diary, by a deal or a proposal, and by the nightly join of old records, whose text in
-  the database migration 0120 changes in its three places and nowhere else.
+  the database migration 0120 changes in its three places and nowhere else. A contract needs an address: once one has been
+  added for them, it is made out to the address until somebody gives a name.
 - **Erasure and the 24-month pass** find such an enquiry by its number, when no other live person at the venue holds it.
 - **The sentence is read more carefully** (T-941's open points): "31 June", "120pax", "2027-03-14", "before 14 June", "Mr
   Smith's daughter", Hogmanay. A note that opens with the caller, as on a pad ("Sarah Jones, 07700 900123, a wedding"), gives

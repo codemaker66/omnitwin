@@ -13,6 +13,8 @@ import { isPhoneNumberAlone } from "./enquiry-contact.js";
 // A share link is minted for the proposal, not for a person; the person the
 // venue addressed the proposal to is the identity a link speaks for. The
 // contract names them and their email, and a signature records that email.
+// Someone filed under the number they rang from has no name here, whether or
+// not an email has been added for them since: a contract names the email.
 // ---------------------------------------------------------------------------
 
 export interface ProposalClient {
@@ -39,7 +41,7 @@ export async function proposalClient(
     }
   }
   if (contact !== undefined && contact.email !== null && contact.email.trim() !== "") {
-    return { name: contact.name, email: contact.email.trim() };
+    return { name: isPhoneNumberAlone(contact.name, contact.phone) ? null : contact.name, email: contact.email.trim() };
   }
   const enquiryId = proposal.enquiryId ?? sourceEnquiryId;
   if (enquiryId !== null) {
@@ -47,7 +49,9 @@ export async function proposalClient(
       .where(and(eq(enquiries.id, enquiryId), eq(enquiries.venueId, proposal.venueId)))
       .limit(1);
     const address = enquiry?.email?.trim() ?? "";
-    if (enquiry !== undefined && address !== "") return { name: enquiry.name, email: address };
+    if (enquiry !== undefined && address !== "") {
+      return { name: isPhoneNumberAlone(enquiry.name, enquiry.guestPhone) ? null : enquiry.name, email: address };
+    }
     // A caller who gave only a phone number: their name, when they gave one.
     if (contact === undefined && enquiry !== undefined && !isPhoneNumberAlone(enquiry.name, enquiry.guestPhone)) {
       return { name: enquiry.name, email: null };

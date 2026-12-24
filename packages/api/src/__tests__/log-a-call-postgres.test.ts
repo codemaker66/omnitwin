@@ -6,6 +6,8 @@ import { bookingRoutes } from "../routes/bookings.js";
 import { crmRoutes } from "../routes/crm.js";
 import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
 import { enquiryIntakeRoutes } from "../routes/enquiry-intake.js";
+import { peopleRoutes } from "../routes/people.js";
+import { contractClient } from "../services/contracts.js";
 import { sendEmail, sendEmailAsync } from "../services/email.js";
 import { readSpineInvariant } from "../services/event-spine-invariant.js";
 import { proposalClient } from "../services/proposal-client.js";
@@ -110,6 +112,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       await server.register(enquiryIntakeRoutes, { db, prefix: "/venues" });
       await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
       await server.register(crmRoutes, { db, prefix: "/crm" });
+      await server.register(peopleRoutes, { db, prefix: "/people" });
       await server.register(bookingRoutes, { db, prefix: "/bookings" });
     });
     async function room(venueId: string, name: string, order: number): Promise<string> {
@@ -643,7 +646,22 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       const deal = await f.server.inject({ method: "POST", url: `/crm/from-enquiry/${unnamed.enquiryId}`, headers: f.bearer("staff") });
       expect(deal.statusCode, deal.body).toBe(201);
       const opportunityId = deal.json<{ data: { opportunity: { id: string } } }>().data.opportunity.id;
-      expect(await proposalClient(f.db, { venueId: f.venueId, opportunityId, enquiryId: null })).toEqual({ name: null, email: null });
+      const throughTheDeal = (): ReturnType<typeof proposalClient> => proposalClient(f.db, { venueId: f.venueId, opportunityId, enquiryId: null });
+      expect(await throughTheDeal()).toEqual({ name: null, email: null });
+      // An address added to their record since: only now can they have a contract, and it is made out to the address.
+      const address = `contract.${run}@example.test`;
+      const personId = (await stored(unnamed.enquiryId)).contact_id ?? "";
+      const added = await f.server.inject({
+        method: "POST", url: `/people/${personId}/contact-points`, headers: f.bearer("staff"), payload: { kind: "email", value: address },
+      });
+      expect(added.statusCode, added.body).toBe(201);
+      expect(await throughTheDeal()).toEqual({ name: null, email: address });
+      expect(contractClient(await throughTheDeal())).toEqual({ name: address, email: address });
+      // The same when the address was put on the enquiry itself; a name they gave stays theirs.
+      for (const [{ enquiryId }, name] of [[unnamed, null], [named, "Beathan Low"]] as const) {
+        await f.db.transaction((tx) => writeEnquiryEdit(tx, enquiryId, { email: address }));
+        expect(await addressedTo(enquiryId)).toEqual({ name, email: address });
+      }
     });
   });
 
