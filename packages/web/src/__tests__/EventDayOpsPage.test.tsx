@@ -1835,18 +1835,178 @@ describe("EventDayOpsPage", () => {
 
       await replayQueue();
       expect(statusesSent()).toEqual(["in_progress", "done", "done"]);
-      // #418: the presses went as pressed; the replay goes against what the
-      // task held once Start had landed, not against To do.
+      // #418: both presses went against To do, which the task held when they
+      // were made (T-1041); the replay goes against what it held once Start
+      // had landed.
       expect(mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => (input as UpdateOpsTaskStatusInput).expectedStatus))
-        .toEqual([undefined, undefined, "in_progress"]);
+        .toEqual(["todo", "todo", "in_progress"]);
+      expect(await queue.list()).toEqual([]);
+    });
+
+    // T-1041: two quick presses travel as two requests, and a hall's Wi-Fi can
+    // deliver the second one first. A press sent at once says what came before
+    // it, as a replay does, so the server refuses the one that arrives late.
+    it("ends on Done when Done reaches the server before Start does", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      expect(server.waiting()).toBe(2);
+      expect(await queue.list()).toEqual([]);
+
+      await answer(() => { server.answerPress("done"); });
+      await answer(() => { server.answerPress("in_progress"); });
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      expect(statusesSent()).toEqual(["in_progress", "done"]);
+      expect(await queue.list()).toEqual([]);
+      // Start is over, and nothing is said of it: Done speaks for the task.
+      expect(screen.queryByText("Saving event-day changes…")).toBeNull();
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      expect(screen.queryByText("Task update was rejected by the server.")).toBeNull();
+      expect(document.body.textContent).not.toContain("was not applied");
+    });
+
+    it("sends each of two quick presses once when they arrive in order", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      await answer(() => { server.answerPress("in_progress"); });
+      await answer(() => { server.answerPress("done"); });
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      const [start, done] = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(start).toEqual({ status: "in_progress", idempotencyKey: start?.idempotencyKey, expectedStatus: "todo" });
+      // Written over Start because it names Start's key, not because the task still held To do.
+      expect(done).toEqual({ status: "done", idempotencyKey: done?.idempotencyKey, expectedStatus: "todo", earlierPressKeys: [start?.idempotencyKey] });
+      expect(server.requests()).toBe(2);
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("writes a press over a colleague's change this page had not read, as before", async () => {
+      const queue = await realQueue();
+      const server = fakeServer();
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      server.writeAs("blocked");
+      await pressOn("Start");
+      // The second send goes out only once the first has been answered.
+      await answer(server.answerAll);
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(1);
+      expect(mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => (input as UpdateOpsTaskStatusInput).expectedStatus)).toEqual(["todo", "blocked"]);
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      expect(shownStatus()).toBe("In progress");
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("puts Start back when Done, pressed after it, is refused", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "done" ? "refused" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      server.writeAs("blocked");
+      // Start meets the colleague's Block while Done has the last word: it is over, and says nothing.
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(statusesSent()).toEqual(["in_progress", "done"]);
+      expect(screen.queryByText("Task update was rejected by the server.")).toBeNull();
+      expect(await queue.list()).toEqual([]);
+      // Done is refused: Start has the last word again, and waits to be sent.
+      await answer(() => { server.answerPress("done"); });
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+
+      await syncOn();
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(2);
+      expect(await queue.list()).toEqual([]);
+      await waitFor(() => { expect(shownStatus()).toBe("In progress"); });
+    });
+
+    it("stops sending a press after three conflicts", async () => {
+      const queue = await realQueue();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      // Every time it arrives, another device has just blocked the task again.
+      let writes = 0;
+      mockUpdateOpsTaskStatus.mockImplementation(() => {
+        writes += 1;
+        return Promise.reject(new ApiError(409, "This task moved on before this status arrived.", "TASK_STATUS_CONFLICT", {
+          task: { ...task("blocked"), updatedAt: new Date(Date.parse(NOW) + writes * 1000).toISOString() },
+        }));
+      });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+
+      expect(await screen.findByText("Task update was rejected by the server.")).toBeTruthy();
+      const sent = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(sent.map((input) => input.expectedStatus)).toEqual(["todo", "blocked", "blocked"]);
+      expect(new Set(sent.map((input) => input.idempotencyKey)).size).toBe(1);
+      // The board shows the task as the refusal gave it, not as it was before the press.
+      expect(shownStatus()).toBe("Blocked");
+      expect(await queue.list()).toEqual([]);
+      expect(screen.queryByText("Saving event-day changes…")).toBeNull();
+    });
+
+    it("sends a press as it used to while the API does not know the fields", async () => {
+      const queue = await realQueue();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus
+        // The API before #418: its body schema is strict, and names the keys it does not know.
+        .mockRejectedValueOnce(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
+          { code: "unrecognized_keys", keys: ["expectedStatus"], path: [], message: "Unrecognized key: \"expectedStatus\"" },
+        ]))
+        .mockResolvedValueOnce(task("in_progress"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+
+      expect(await screen.findByText("Task status updated.")).toBeTruthy();
+      const [first, asBefore] = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(first?.expectedStatus).toBe("todo");
+      expect(asBefore).toEqual({ status: "in_progress", idempotencyKey: first?.idempotencyKey });
+      expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(2);
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("goes on sending after more than twenty presses of one task", async () => {
+      const queue = await realQueue();
+      const server = fakeServer();
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      for (let press = 0; press < 22; press += 1) {
+        await pressOn(press % 2 === 0 ? "Start" : "Done");
+        await answer(server.answerAll);
+      }
+
+      expect(server.requests()).toBe(22);
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      // The newest twenty: the latest press is the likeliest to be the task's last write.
+      const sent = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(sent.at(-1)?.earlierPressKeys).toEqual(sent.slice(1, 21).map((input) => input.idempotencyKey));
       expect(await queue.list()).toEqual([]);
     });
 
     // DT2 (review of d9d5eeb4): the wait in replayQueuedTaskStatus. Start is
     // still on its way when Done fails and is queued, and the connection
-    // returns before Start is answered. Sent now, Done's replay could reach
-    // the server first and be written, and Start, applied as pressed, would
-    // then end the task In progress. It waits, and goes against what Start wrote.
+    // returns before Start is answered. What Done's replay goes against depends
+    // on where Start ends, so it waits, and goes against what Start wrote.
     it("holds a queued press back while an earlier press of the page is still on its way, then replays it against that press's write", async () => {
       const queue = await realQueue();
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
@@ -2081,7 +2241,9 @@ describe("EventDayOpsPage", () => {
     // is answered, after any later press that landed meanwhile. A further
     // set adds another device's Block ("w") while a lost Start's replay is on
     // its way, and another presses Start again (an undo) while Done's replay
-    // is on its way. At the end the connection is back for good. In every order the
+    // is on its way. The last set (T-1041) decides the first sends too only
+    // when they are answered, so that a later press can reach the server
+    // before an earlier one. At the end the connection is back for good. In every order the
     // server must end on the latest status pressed, here or on that other
     // device, that it did not refuse, with nothing sent again under a new
     // key and nothing left in the queue. (Round four: the
@@ -2101,6 +2263,9 @@ describe("EventDayOpsPage", () => {
         /** The server decides the replay when it is answered, not when it is
          *  sent: after a later press that may have landed meanwhile. */
         readonly lateReplay: boolean;
+        /** The server decides a first send that lands when it is answered too:
+         *  presses reach it in the order they are answered, not pressed. */
+        readonly lateFirst?: boolean;
         /** The buttons pressed, in turn (Start, Done, Block when not given). */
         readonly presses?: readonly Press[];
       }
@@ -2165,11 +2330,23 @@ describe("EventDayOpsPage", () => {
       const UNDO_WHILE_REPLAYING: readonly Order[] = product([FATES, FATES, FATES]).map((fates): Order => ({
         fates, presses: UNDO_PRESSES, schedule: ["p0", "a0", "p1", "a1", "d", "p2", "a2", "r"], lateReplay: true,
       }));
+      // T-1041: the requests of quick presses arrive in the order they are
+      // answered. Every pair of fates on every two-press schedule, and every
+      // triple on the schedule answered newest first.
+      const FIRST_SENDS_LATE: readonly Order[] = [
+        ...product([FATES, FATES]).flatMap((fates) => schedules(2).map((schedule): Order => ({
+          fates, schedule, lateReplay: true, lateFirst: true,
+        }))),
+        ...product([FATES, FATES, FATES]).map((fates): Order => ({
+          fates, schedule: ["p0", "p1", "p2", "a2", "a1", "a0", "d", "r"], lateReplay: true, lateFirst: true,
+        })),
+      ];
       const ORDERS: readonly Order[] = [
         ...IN_SEND_ORDER.map((order): Order => ({ ...order, lateReplay: false })),
         ...IN_SEND_ORDER.map((order): Order => ({ ...order, lateReplay: true })),
         ...OTHER_WRITER,
         ...UNDO_WHILE_REPLAYING,
+        ...FIRST_SENDS_LATE,
       ];
 
       // Ruling D (#411's treatment): every pull request runs a smaller table,
@@ -2177,7 +2354,7 @@ describe("EventDayOpsPage", () => {
       // and every fate of each press on every schedule and in both replay
       // modes; the named orders (a reload, another device, two pages, orders
       // 1 and 4) are cases of their own below. VENVIEWER_FULL_SWEEPS=1 runs
-      // all 752. No CI job sets it: whoever changes the replay rule (this
+      // all 1008. No CI job sets it: whoever changes the rule (this
       // page's press, queue and replay functions, the queue's task row, or
       // the service's updateOpsTaskStatusIfStillHeld) runs the full table
       // once, by hand, before asking for review, and quotes its count.
@@ -2209,6 +2386,9 @@ describe("EventDayOpsPage", () => {
         // The undo while a replay is on its way: Done failing and queued, so
         // its replay is the one on its way, with every fate of either Start.
         ...UNDO_WHILE_REPLAYING.filter((order) => order.fates[1] === "fails"),
+        // First sends decided when answered: those whose first press lands,
+        // which are the ones it can be written late in, over a later press.
+        ...FIRST_SENDS_LATE.filter((order) => order.fates[0] === "lands"),
       ];
       const TABLE = FULL_SWEEPS ? ORDERS : PER_PULL_REQUEST;
       let judged = 0;
@@ -2225,7 +2405,7 @@ describe("EventDayOpsPage", () => {
           return event.startsWith("p") ? label : `${label} answered`;
         };
         const fates = order.fates.map((fate, index) => `${presses[index]?.label ?? "?"} ${fate}`).join(", ");
-        return `${fates}: ${order.schedule.map(words).join(", ")}${order.lateReplay ? " (replay decided when answered)" : ""}`;
+        return `${fates}: ${order.schedule.map(words).join(", ")}${order.lateReplay ? " (replay decided when answered)" : ""}${order.lateFirst === true ? " (first sends decided when answered)" : ""}`;
       }
 
       /** The status the server must end on: the latest press it did not
@@ -2261,6 +2441,7 @@ describe("EventDayOpsPage", () => {
         const server = fakeServer({
           fateOf: (status, occurrence) => order.fates[pressOfFirstSend(order, status, occurrence)] ?? "lands",
           lateReplay: order.lateReplay,
+          lateFirst: order.lateFirst,
         });
         renderPage();
         await screen.findByText("Set 12 x Round Table");
@@ -2291,20 +2472,22 @@ describe("EventDayOpsPage", () => {
         return { server, queue };
       }
 
-      it("runs every fate combination, every schedule and both replay modes, another device's write behind a lost Start's replay, and an undo while a replay is on its way (all 752 orders with VENVIEWER_FULL_SWEEPS=1)", () => {
+      it("runs every fate combination, every schedule and both replay modes, another device's write behind a lost Start's replay, an undo while a replay is on its way, and first sends that arrive as they are answered (all 1008 orders with VENVIEWER_FULL_SWEEPS=1)", () => {
         expect(schedules(2)).toHaveLength(12);
-        expect(ORDERS).toHaveLength(2 * (16 * 12 + 64 * 2) + 4 * 12 + 64);
-        expect(TABLE).toHaveLength(FULL_SWEEPS ? 752 : 12 * 4 + 64 + 15 + 16);
-        const ownOnly = TABLE.filter((order) => !order.schedule.includes("w") && order.presses === undefined);
+        expect(ORDERS).toHaveLength(2 * (16 * 12 + 64 * 2) + 4 * 12 + 64 + (16 * 12 + 64));
+        expect(TABLE).toHaveLength(FULL_SWEEPS ? 1008 : 12 * 4 + 64 + 15 + 16 + (4 * 12 + 16));
+        const decidedAsSent = (order: Order): boolean => order.lateFirst !== true;
+        const ownOnly = TABLE.filter((order) => decidedAsSent(order) && !order.schedule.includes("w") && order.presses === undefined);
         const otherWriter = TABLE.filter((order) => order.schedule.includes("w"));
         const undo = TABLE.filter((order) => order.presses === UNDO_PRESSES);
+        const firstSendsLate = TABLE.filter((order) => !decidedAsSent(order));
         const seen = (orders: readonly Order[], pick: (order: Order) => string): ReadonlySet<string> => new Set(orders.map(pick));
         expect(seen(ownOnly, (order) => order.fates.join())).toEqual(new Set(IN_SEND_ORDER.map((order) => order.fates.join())));
         // Pairwise: each press's every fate on every schedule, and in both replay modes.
         const pairs = (orders: readonly Order[], pick: (order: Order) => string): ReadonlySet<string> => new Set(orders.flatMap(
           (order) => order.fates.map((fate, at) => `${String(order.fates.length)} presses, press ${String(at)} ${fate}: ${pick(order)}`),
         ));
-        const everyOwnOrder = ORDERS.filter((order) => !order.schedule.includes("w") && order.presses === undefined);
+        const everyOwnOrder = ORDERS.filter((order) => decidedAsSent(order) && !order.schedule.includes("w") && order.presses === undefined);
         expect(pairs(ownOnly, (order) => order.schedule.join())).toEqual(pairs(everyOwnOrder, (order) => order.schedule.join()));
         expect(pairs(ownOnly, (order) => String(order.lateReplay))).toEqual(pairs(everyOwnOrder, (order) => String(order.lateReplay)));
         // Another device's write: Start's answer lost and its replay decided
@@ -2319,6 +2502,13 @@ describe("EventDayOpsPage", () => {
         expect(seen(undo, (order) => order.fates[0] ?? "")).toEqual(new Set(FATES));
         expect(seen(undo, (order) => order.fates[2] ?? "")).toEqual(new Set(FATES));
         expect(seen(undo, (order) => order.fates[1] ?? "")).toEqual(new Set(FULL_SWEEPS ? FATES : ["fails"]));
+        // First sends decided when answered: every order of the later presses'
+        // fates and the schedule, with the first press landing (every fate of
+        // it in the full table).
+        const later = (order: Order): string => `${order.fates.slice(1).join()}: ${order.schedule.join()}`;
+        expect(firstSendsLate.every((order) => order.lateReplay)).toBe(true);
+        expect(seen(firstSendsLate, later)).toEqual(new Set(FIRST_SENDS_LATE.map(later)));
+        expect(seen(firstSendsLate, (order) => order.fates[0] ?? "")).toEqual(new Set(FULL_SWEEPS ? FATES : ["lands"]));
       });
 
       const ends = async (order: Order): Promise<void> => {
