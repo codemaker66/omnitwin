@@ -1,67 +1,31 @@
 import type { StoredPlanDocumentV1 } from "@omnitwin/types/plan-document";
 import { planStoredContentDigest } from "@omnitwin/types/plan-held";
 import { projectPlanDocument } from "@omnitwin/types/plan-projection";
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 import { PLAN_ROWS_WRITER_SETTING } from "../../lib/plan-rows-guard.js";
 
 // ---------------------------------------------------------------------------
 // Document plans in a disposable test database (tests only).
 //
-// Until saving a plan as one document opens, the database admits no plan but
-// a row plan: configurations_plan_format_check is IN (1). A test of what
-// meets a document plan (the row guard, the older routes' refusal, the
-// verifier) needs one anyway, so it widens the check for the time it runs and
-// puts it back as it found it, under one advisory lock, so that two files
-// never widen and narrow the check across each other. A test of the release
-// as it ships runs outside, where the database refuses format 2.
+// The database admits a document plan (migration plan_format_two), and no route
+// makes one yet, so a test of what meets one (the row guard, the older
+// routes' refusal, the writer, the verifier) plants its own. The verifier and
+// the nightly work read every document plan there is, so the plans of a case
+// are the only ones while it runs: one advisory lock keeps two files apart,
+// and each case's plans go with it.
 // ---------------------------------------------------------------------------
 
-const PLAN_FORMAT_CHECK = "configurations_plan_format_check";
-const ADMITS_DOCUMENT_PLANS = "CHECK (plan_format IN (1, 2))";
 /** The advisory lock's key: hashtextextended of this text, as phase-layout-snapshot-postgres.test.ts keys its own. */
 const LOCK_TEXT = "venviewer tests: document plans admitted";
 
 let inside = false;
 
-async function checkDefinition(client: PoolClient): Promise<string> {
-  const found = await client.query<{ definition: string }>(
-    `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
-      WHERE conname = $1 AND conrelid = 'configurations'::regclass`,
-    [PLAN_FORMAT_CHECK],
-  );
-  const definition = found.rows[0]?.definition;
-  if (found.rows.length !== 1 || definition === undefined || !/^CHECK \(.*\)$/u.test(definition)) {
-    throw new Error(`The test database has no single ${PLAN_FORMAT_CHECK}: is it migrated to plan documents?`);
-  }
-  return definition;
-}
-
-/** Replaces the check in place under its own name. `definition` is the catalogue's own text or the constant above, never a caller's. */
-async function setCheck(client: PoolClient, definition: string): Promise<void> {
-  await client.query(
-    `ALTER TABLE configurations DROP CONSTRAINT ${PLAN_FORMAT_CHECK}, ADD CONSTRAINT ${PLAN_FORMAT_CHECK} ${definition}`,
-  );
-}
-
-/** Removes every document plan (its document, save records and rows go with it) and puts the check back. One transaction. */
-async function removeDocumentPlans(client: PoolClient, definition: string): Promise<void> {
-  await client.query("BEGIN");
-  try {
-    await client.query("DELETE FROM configurations WHERE plan_format = 2");
-    await setCheck(client, definition);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  }
-}
-
 /**
- * Runs `work` with plan_format 2 admitted in the disposable test database,
- * under an advisory lock so two files never widen and narrow the check across
- * each other; removes every document plan and narrows the check again
- * afterwards. It does not nest, and it holds one of the pool's connections
- * while `work` runs, so the pool must lend at least two.
+ * Runs `work` as the only one that has document plans in the disposable test
+ * database, under an advisory lock, and removes every one afterwards (its
+ * document, save records and rows go with it). It does not nest, and it holds
+ * one of the pool's connections while `work` runs, so the pool must lend at
+ * least two.
  */
 export async function withDocumentPlans<T>(pool: Pool, work: () => Promise<T>): Promise<T> {
   if (inside) throw new Error("withDocumentPlans does not nest");
@@ -70,8 +34,6 @@ export async function withDocumentPlans<T>(pool: Pool, work: () => Promise<T>): 
   try {
     await held.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [LOCK_TEXT]);
     try {
-      const before = await checkDefinition(held);
-      await setCheck(held, ADMITS_DOCUMENT_PLANS);
       let outcome: { readonly done: true; readonly value: T } | { readonly done: false; readonly error: unknown };
       try {
         outcome = { done: true, value: await work() };
@@ -79,7 +41,7 @@ export async function withDocumentPlans<T>(pool: Pool, work: () => Promise<T>): 
         outcome = { done: false, error };
       }
       try {
-        await removeDocumentPlans(held, before);
+        await held.query("DELETE FROM configurations WHERE plan_format = 2");
       } catch (cleanup) {
         if (outcome.done) throw cleanup;
         throw new AggregateError([outcome.error, cleanup], "The work failed, and so did removing its document plans");
@@ -100,10 +62,10 @@ export async function withDocumentPlans<T>(pool: Pool, work: () => Promise<T>): 
  * format 2, its stored document, its projected rows (declared to the guard),
  * no save record.
  *
- * Only inside withDocumentPlans: elsewhere the database refuses format 2. The
- * plan is made at revision 1, with layout style `custom` (contract 1.9: a plan
- * made through the bridge starts so), visibility `public` for a public preview
- * and `private` otherwise, its guest count from `counts.plannedGuests` (0 when
+ * Only inside withDocumentPlans, which removes it. The plan is made at
+ * revision 1, with layout style `custom` (contract 1.9: a plan made through
+ * the bridge starts so), visibility `public` for a public preview and
+ * `private` otherwise, its guest count from `counts.plannedGuests` (0 when
  * null), and no short code, slug or claim secret: a test opens it by its id.
  * Each row's note is `notes` in its metadata, as the writer adds it; a note
  * for an id that has no row is refused. Numbers are rounded by their columns.
