@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { inspectUniversalIntakeWithSourceFactsV5 } from "../intake-receipt.js";
-import { compileFoundrySourceReadinessMapV5 } from "../source-readiness-v5.js";
+import {
+  FoundrySourceReadinessMapV5Schema,
+  compileFoundrySourceReadinessMapV5,
+} from "../source-readiness-v5.js";
 
 const roots: string[] = [];
 
@@ -37,6 +40,53 @@ function jpegFixture(): Buffer {
   ]);
 }
 
+/** A quarter of the files, as nearly as whole pairs allow, are pairs of the same bytes. */
+function deliveryWithPairs(fileCount: number): {
+  readonly files: Readonly<Record<string, Buffer>>;
+  readonly pairedPaths: readonly string[];
+} {
+  const pairedCount = 2 * Math.floor(fileCount / 8);
+  const files: Record<string, Buffer> = {};
+  const pairedPaths: string[] = [];
+  for (let index = 0; index < fileCount; index += 1) {
+    const path = `note-${String(index).padStart(4, "0")}.txt`;
+    const content = index < pairedCount ? `pair ${String(Math.floor(index / 2))}` : `alone ${String(index)}`;
+    files[path] = Buffer.from(content, "ascii");
+    if (index < pairedCount) pairedPaths.push(path);
+  }
+  return { files, pairedPaths };
+}
+
+const SEARCHING_METHODS = ["filter", "some", "find", "findIndex", "every"] as const;
+type ArrayCallback = (this: unknown, ...values: unknown[]) => unknown;
+type SearchingMethod = (this: unknown[], callback: ArrayCallback, thisArg?: unknown) => unknown;
+
+/** How often the functions handed to the searching methods of arrays are called while it runs. */
+function countSearchCalls(action: () => void): number {
+  let calls = 0;
+  const originals = SEARCHING_METHODS.map((name) => {
+    const descriptor = Object.getOwnPropertyDescriptor(Array.prototype, name);
+    if (descriptor === undefined) throw new Error(`Array.prototype.${name} is missing`);
+    return { name, descriptor, method: descriptor.value as SearchingMethod };
+  });
+  try {
+    for (const { name, descriptor, method } of originals) {
+      const counting: SearchingMethod = function (callback, thisArg) {
+        const counted: ArrayCallback = function (...values) {
+          calls += 1;
+          return callback.apply(this, values);
+        };
+        return method.call(this, counted, thisArg);
+      };
+      Object.defineProperty(Array.prototype, name, { ...descriptor, value: counting });
+    }
+    action();
+  } finally {
+    for (const { name, descriptor } of originals) Object.defineProperty(Array.prototype, name, descriptor);
+  }
+  return calls;
+}
+
 describe("Source Readiness Map V5 of a whole delivery", () => {
   it("keeps the records of version 5 to the byte", async () => {
     const inspected = await inspectUniversalIntakeWithSourceFactsV5(await delivery({
@@ -61,5 +111,55 @@ describe("Source Readiness Map V5 of a whole delivery", () => {
       factsSha256: "77149af4ee52e26e78ce6ad50db63bb668a282aa69957cb96e458b299d652838",
       readinessSha256: "e1503cbeb31931f9a58d14eb5b668b377cd91ad88aaab683a11629b71b6810d4",
     });
+  });
+
+  it("finds exact copies with work that grows with the number of files", async () => {
+    const searchCalls: number[] = [];
+    // With 100 and 200 files, the calls made once for each file hide most of a comparison of all with all.
+    for (const fileCount of [200, 400]) {
+      const { files, pairedPaths } = deliveryWithPairs(fileCount);
+      const inspected = await inspectUniversalIntakeWithSourceFactsV5(await delivery(files));
+      const compiled: ReturnType<typeof compileFoundrySourceReadinessMapV5>[] = [];
+      searchCalls.push(countSearchCalls(() => { compiled.push(compileFoundrySourceReadinessMapV5(inspected)); }));
+
+      const readiness = compiled[0];
+      if (readiness?.state !== "available") throw new Error("expected V5 readiness");
+      expect(readiness.files.map((file) => [file.path, file.duplicate])).toEqual(
+        inspected.receipt.files.map((file) => [
+          file.path,
+          pairedPaths.includes(file.path)
+            ? { status: "exact_content_duplicate", groupSha256: file.sha256 }
+            : { status: "unique", groupSha256: null },
+        ]),
+      );
+    }
+    const [callsFor200 = 0, callsFor400 = 0] = searchCalls;
+    expect(callsFor200).toBeGreaterThan(0);
+    expect(callsFor400 / callsFor200).toBeLessThan(2.5);
+  });
+
+  it("still refuses a map that denies a copy", async () => {
+    const inspected = await inspectUniversalIntakeWithSourceFactsV5(await delivery({
+      "first.txt": Buffer.from("the same", "ascii"),
+      "other.txt": Buffer.from("not that", "ascii"),
+      "second.txt": Buffer.from("the same", "ascii"),
+    }));
+    const readiness = compileFoundrySourceReadinessMapV5(inspected);
+    expect(readiness.files.map((file) => file.duplicate.status)).toEqual([
+      "exact_content_duplicate",
+      "unique",
+      "exact_content_duplicate",
+    ]);
+
+    const denied = FoundrySourceReadinessMapV5Schema.safeParse({
+      ...readiness,
+      files: readiness.files.map((file) =>
+        file.path === "second.txt" ? { ...file, duplicate: { status: "unique", groupSha256: null } } : file
+      ),
+    });
+    expect(denied.error?.issues).toContainEqual(expect.objectContaining({
+      path: ["files", 2, "duplicate"],
+      message: "file duplicate status contradicts the complete readiness file set",
+    }));
   });
 });
