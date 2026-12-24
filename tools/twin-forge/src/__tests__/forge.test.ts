@@ -356,7 +356,24 @@ describe("forge CLI", () => {
     expect(failed.code).not.toBe(0);
   });
 
-  it("still forges an ops-grade-2cm bundle when no tier is given", async () => {
+  it("names every option that --refresh-manifest refuses, one with an empty value too", async () => {
+    const parent = await mkdtemp(join(tmpdir(), "forge-cli-refresh-refused-"));
+
+    const failed = await runCli([
+      "--refresh-manifest",
+      "--poses", join(parent, "not-there.json"),
+      "--out", join(parent, "published"),
+      "--name", "Trades Hall Glasgow",
+      "--mesh=",
+    ]);
+    expect(failed.stderr).toContain("it cannot be combined with --mesh, --name\n");
+    expect(failed.code).not.toBe(0);
+  });
+
+  it.each([
+    { given: [], tier: "ops-grade-2cm" },
+    { given: ["--tier", "planning-grade-5cm"], tier: "planning-grade-5cm" },
+  ])("forges a $tier bundle when the tier given is $given", async ({ given, tier }) => {
     const parent = await mkdtemp(join(tmpdir(), "forge-cli-tier-"));
     const src = join(parent, "source");
     const out = join(parent, "published");
@@ -371,9 +388,10 @@ describe("forge CLI", () => {
       "--out", out,
       "--venue", "trades-hall",
       "--name", "Trades Hall Glasgow",
+      ...given,
     ]);
     expect(result).toEqual({ code: 0, stderr: "" });
     const manifest = TwinManifestSchema.parse(JSON.parse(await readFile(join(out, "manifest.json"), "utf8")));
-    expect(manifest.tier).toBe("ops-grade-2cm");
+    expect(manifest.tier).toBe(tier);
   });
 });

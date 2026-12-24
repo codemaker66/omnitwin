@@ -67,21 +67,26 @@ const MINI_MANIFEST = {
   },
 };
 
-/** A regular grid of 28 x 24 x 22 points over a room of 13.4 x 11.2 m. */
-function roomObj(heightM: number): string {
+type Point = readonly [number, number, number];
+
+/** A regular grid of 28 x 24 x 22 points from one corner of a box to the other. */
+function boxObj(from: Point, to: Point): string {
   const [nx, ny, nz] = [28, 24, 22];
-  const at = (index: number, count: number, lengthM: number): string =>
-    ((index / (count - 1)) * lengthM).toFixed(4);
+  const at = (index: number, count: number, axis: 0 | 1 | 2): string =>
+    (from[axis] + (index / (count - 1)) * (to[axis] - from[axis])).toFixed(4);
   const lines: string[] = [];
   for (let x = 0; x < nx; x += 1) {
     for (let y = 0; y < ny; y += 1) {
       for (let z = 0; z < nz; z += 1) {
-        lines.push(`v ${at(x, nx, 13.4)} ${at(y, ny, 11.2)} ${at(z, nz, heightM)}`);
+        lines.push(`v ${at(x, nx, 0)} ${at(y, ny, 1)} ${at(z, nz, 2)}`);
       }
     }
   }
   return `${lines.join("\n")}\n`;
 }
+
+/** The reception room, 13.4 x 11.2 m. */
+const roomObj = (heightM: number): string => boxObj([0, 0, 0], [13.4, 11.2, heightM]);
 
 async function runCli(args: readonly string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const cli = fileURLToPath(new URL("../cli.ts", import.meta.url));
@@ -104,10 +109,10 @@ async function runCli(args: readonly string[]): Promise<{ code: number | null; s
   return { code, stdout, stderr };
 }
 
-/** The reception room's row of the printed table, by column. */
-function receptionRow(stdout: string): { widthM: string; depthM: string; heightM: string; confidence: string; verdict: string } {
-  const row = stdout.split("\n").find((line) => line.startsWith("reception-room"));
-  if (row === undefined) throw new Error(`no row for the reception room in:\n${stdout}`);
+/** A room's row of the printed table, by column. */
+function rowOf(stdout: string, room = "reception-room"): { widthM: string; depthM: string; heightM: string; confidence: string; verdict: string } {
+  const row = stdout.split("\n").find((line) => line.startsWith(room));
+  if (row === undefined) throw new Error(`no row for ${room} in:\n${stdout}`);
   const [, , , widthM = "", depthM = "", heightM = "", , confidence = "", verdict = ""] = row.trim().split(/\s+/);
   return { widthM, depthM, heightM, confidence, verdict };
 }
@@ -132,7 +137,7 @@ describe("lcc2 measure", () => {
 
     const measured = await runCli(["measure", "--scans", scans, "--room", "reception-room"]);
     expect(measured.stderr).toBe("");
-    expect(receptionRow(measured.stdout)).toEqual({
+    expect(rowOf(measured.stdout)).toEqual({
       widthM: "13.40",
       depthM: "11.20",
       heightM: "3.69",
@@ -163,11 +168,33 @@ describe("lcc2 measure", () => {
     expect(written).toContain('"alignmentConfidence": "confident"');
   });
 
+  // The south gallery's own crop: x -6.5 to 2.2, y -12 to 1.6, z -2.3 to 2.2.
+  it.each<[string, Point, Point]>([
+    ["to the west", [-14, -11, -2], [-7, 1, 1.6]],
+    ["to the east", [2.5, -11, -2], [9.5, 1, 1.6]],
+    ["to the south", [-6, -20, -2], [2, -12.5, 1.6]],
+    ["to the north", [-6, 2, -2], [2, 9.5, 1.6]],
+    ["below", [-6, -11, -6], [2, 1, -2.5]],
+    ["above", [-6, -11, 2.4], [2, 1, 6]],
+  ])("leaves out of a room's size what was scanned %s", async (_side, from, to) => {
+    const gallery = join(scans, "scan_output_1_south");
+    await mkdir(join(gallery, "lcc2-result"), { recursive: true });
+    await mkdir(join(gallery, "mesh-files"));
+    await writeFile(join(gallery, "lcc2-result", "South Gallery.lcc2"), JSON.stringify(MINI_MANIFEST));
+    await writeFile(join(gallery, "mesh-files", "South Gallery.obj"), boxObj([-6, -11, -2], [2, 1, 1.6]) + boxObj(from, to));
+
+    const measured = await runCli(["measure", "--scans", scans, "--room", "south-gallery"]);
+    expect(measured.stderr).toBe("");
+    expect(rowOf(measured.stdout, "south-gallery")).toMatchObject({
+      widthM: "8.00", depthM: "12.00", heightM: "3.13", confidence: "confident",
+    });
+  });
+
   it("still refuses a room that is too high", async () => {
     await writeFile(join(captureDir, "mesh-files", "Reception_Room.obj"), roomObj(4.8));
 
     const measured = await runCli(["measure", "--scans", scans, "--room", "reception-room"]);
-    expect(receptionRow(measured.stdout)).toMatchObject({
+    expect(rowOf(measured.stdout)).toMatchObject({
       heightM: "4.29",
       confidence: "review",
       verdict: "disagrees",

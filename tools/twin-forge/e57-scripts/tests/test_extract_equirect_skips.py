@@ -170,6 +170,21 @@ class SkippedSweepsTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(self.report()["sweeps"]["scan_001"], "MISSING_IMAGES")
 
+    def test_the_last_line_counts_every_target_and_not_only_the_skipped(self) -> None:
+        self.run_script("0-1")
+        for name in ("scan_000.jpg", "scan_000_8192.jpg", "scan_000_preview.jpg"):
+            Image.new("RGB", TRUTH_SIZE).save(self.out / name)
+        report = self.report()
+        report["sweeps"]["scan_000"] = {"sweep_ncc": 0.9, "ambiguous": []}
+        self.report_path.write_text(json.dumps(report), encoding="utf-8")
+
+        status, last_line = self.run_script("0-1")
+        self.assertEqual(
+            last_line,
+            "INCOMPLETE: 1 of 2 targeted sweeps have no panorama (scan_001 MISSING_IMAGES); 0 ambiguous photos",
+        )
+        self.assertEqual(status, 1)
+
     def test_only_a_target_whose_entry_is_a_reason_was_skipped(self) -> None:
         sweeps = {
             "scan_000": {"sweep_ncc": 0.9, "ambiguous": []},

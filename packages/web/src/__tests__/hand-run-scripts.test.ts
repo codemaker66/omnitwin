@@ -45,10 +45,17 @@ describe("the scripts that are run by hand", () => {
     expect(source).toContain("result.verdict = phoneDragVerdict(");
     expect(source.match(/\bresult\.verdict\s*=[^=]/gu)).toHaveLength(1);
     expect(source).not.toContain("unmeasured:");
+    // A run that broke off has no checks to fail: the function has to be told.
+    expect(source).toMatch(/catch \(error\) \{[^}]*hardFault = true;/u);
+    expect(source).toMatch(/gpuErrors\.length > 0\) \{[^}]*hardFault = true;/u);
+    expect(source).toMatch(/^\s*hardFault, gestures:/mu);
   });
 
   it("names every picture of a room with the tested function", () => {
-    expect(code("surveyed-room-lab.mjs")).toContain("join(OUT, roomCaptureName(PROFILE, pose))");
+    const source = code("surveyed-room-lab.mjs");
+    expect(source).toContain("join(OUT, roomCaptureName(PROFILE, pose))");
+    // "walls" asks for each by its number: as a text it would take a typed wall's name.
+    expect(source).toContain("summary.status.walls.map((_, index) => index)");
   });
 
   it("names no drive, so each one reads and writes where anybody can", () => {

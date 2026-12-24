@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -134,6 +135,14 @@ class CapturesAreNeverWrittenTo(XbagExtractCase):
         capture = self.file("capture.bin", capture_bytes())
         offset = capture_bytes().find(access_unit(b""))
         self.assert_refused(capture, capture, "extract", capture, offset, capture)
+
+    def test_extract_knows_its_capture_under_another_name(self) -> None:
+        # Two names of one file: writing to either empties both.
+        capture = self.file("capture.bin", capture_bytes())
+        link = self.folder / "frame.h264"
+        os.link(capture, link)
+        offset = capture_bytes().find(access_unit(b""))
+        self.assert_refused(capture, link, "extract", capture, offset, link)
 
     def test_extract_does_not_decode_into_its_own_capture(self) -> None:
         capture = self.file("capture.bin", capture_bytes())
