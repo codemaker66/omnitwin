@@ -1,7 +1,15 @@
 # OMNITWIN — Production Setup Playbook
 
 
-**The single source of truth for getting OMNITWIN in front of real paying customers.**
+**How the live site was to be set up, written in April 2026, before the first launch.**
+
+
+**Read this first (24 December 2026).** The site has been live since: the web app at `venviewer.com` on Vercel, the API at `api.venviewer.com` on Railway, the database at Neon. So this is a record of the plan, not a list of what to do now, and parts of it were never built (`docker-compose.test.yml`, the `seed-customer` script, the PostHog and Plain steps, billing by subscription). For the work of today read:
+
+- [the runbook](RUNBOOK.md) when something is broken or a setting has to change;
+- [the current deploy flow](operations/deploy-flow-current.md) for how a change goes live;
+- `packages/api/.env.production.example` and `packages/web/.env.production.example` for the settings, never the lists below;
+- [bringing in a venue](operations/client-onboarding.md) for a new customer.
 
 
 This file is written so a non-engineer can follow it. Every step says exactly what to click and what to send back. Tick the boxes as you go.
@@ -472,7 +480,6 @@ Before you send the first paying customer a link, every box on this list must be
 
 ### Security
 - [ ] All default passwords rotated
-- [ ] `JWT_SECRET` regenerated (use `openssl rand -hex 32`)
 - [ ] No dev credentials in prod Railway env
 - [ ] Clerk production instance locked to production domain only
 - [ ] R2 bucket public-URL scope limited to `omnitwin-prod` only

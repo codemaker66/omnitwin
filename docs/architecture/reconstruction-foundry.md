@@ -129,6 +129,8 @@ from one representation to another.
   in
   `docs/reports/calibration-trajectory-source-facts-v5-evidence-2026-07-17.json`.
 
+These five evidence records were never added to this repository.
+
 The next bounded local profile should cover ordinary non-Gaussian point
 geometry without widening V1-V5, beginning with PLY and adding LAS/LAZ or XYZ
 only where real local inputs and explicit limits support them. Property/header

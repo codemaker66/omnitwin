@@ -15,7 +15,7 @@ requesting an already-authorized deployment again.
 **Companion:** `docs/operations/diary-production-rollout-runbook.md` (diagnostic / emergency selective-apply only).
 
 **Coupled docs — fix in the same commit or the owner reads the wrong thing one click away:**
-- `docs/RUNBOOK.md` § "Deploying a change → API (Railway)" says Railway watches `packages/api/**`. **That was RIGHT** (corrected here 2026-09-02 after reading the deployment metadata: the service is GitHub-connected and skips pushes that miss its watch patterns). Its "Required in production" env table is still wrong: it lists `JWT_SECRET` (never read by `env.ts`) and omits `PUBLIC_API_ORIGIN` plus all four `RUNTIME_PROFILE_R2_*`.
+- `docs/RUNBOOK.md` § "Deploying a change → API (Railway)" says Railway watches `packages/api/**`. **That was RIGHT** (corrected here 2026-09-02 after reading the deployment metadata: the service is GitHub-connected and skips pushes that miss its watch patterns). Its "Required in production" table was corrected on 24 December 2026.
 - `docs/operations/deploy-flow-current.md` says "The API deployment is expected to be handled by Railway's GitHub integration". **True, with the watch-pattern caveat above** — a push that changes only docs, web, or the Dockerfile does not build.
 - `docs/operations/diary-first-week-operations.md` repeats this doc's old broken smoke command (missing `E2E_START_SERVER=false`).
 
@@ -108,9 +108,9 @@ Complete, from `packages/api/src/env.ts`. **A miss crashes boot behind Railway's
 - **[OWNER] Before switching AI on:** set a spend limit on the Anthropic Console workspace the key belongs to. It is the hard backstop behind the per-venue allowance.
 - See [AI usage and billing](../engineering/ai-usage-and-billing.md).
 
-**Boots fine but is broken — not schema-enforced:** `CORS_ORIGINS` (defaults to localhost only; without production origins the browser cannot call the API), `CLERK_PUBLISHABLE_KEY`, `RESEND_API_KEY` (email silently logs to console), `EMAIL_FROM`.
+**Boots fine but is broken — not schema-enforced:** `CORS_ORIGINS` (defaults to localhost only; without production origins the browser cannot call the API), `RESEND_API_KEY` (email silently logs to console), `EMAIL_FROM`.
 
-**Read by nothing** (present in examples/RUNBOOK but ignored): `JWT_SECRET`, `STRIPE_*`. `GIT_SHA` / `BUILD_TIMESTAMP` are read only by `/health/version` and are never set — see §9.
+**Read by nothing:** `JWT_SECRET`, `CLERK_PUBLISHABLE_KEY` (the web app has its own) and `STRIPE_PUBLISHABLE_KEY`. `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_DEPOSIT_VENUE_SLUG` turn on deposits, all three or none; with a live secret key the API does not start ([deposits](../engineering/deposits-and-signatures.md)). `GIT_SHA` / `BUILD_TIMESTAMP` are read only by `/health/version` and are never set — see §9.
 
 ## 3. Apply migrations — before any push
 

@@ -43,10 +43,10 @@ Configure an external monitor, such as Better Stack, Cloudflare, or another prov
 
 Required checks:
 
-- Web home page: `https://omnitwin-web.vercel.app/`
-- API liveness: `https://omnitwinapi-production.up.railway.app/health/live`
-- API readiness: `https://omnitwinapi-production.up.railway.app/health/ready`
-- API observability: `https://omnitwinapi-production.up.railway.app/health/observability`
+- Web home page: `https://venviewer.com/`
+- API liveness: `https://api.venviewer.com/health/live`
+- API readiness: `https://api.venviewer.com/health/ready`
+- API observability: `https://api.venviewer.com/health/observability`
 
 Policy:
 
