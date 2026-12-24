@@ -279,6 +279,7 @@ describe("an internal request", () => {
     type("Reason for request", WORDS);
     press("Prepare request");
     await screen.findByText(/^Facts changed\./u);
+    await assessedAgain();
     await open(REMEDY);
     expect(field("Request type")).toBe("hire_request");
     type("Requested quantity", "20");
