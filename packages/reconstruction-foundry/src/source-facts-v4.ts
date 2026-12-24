@@ -240,7 +240,7 @@ const MediaLimitsSchema = z.record(
   z.string().trim().min(1).max(120),
   z.number().int().int().nonnegative(),
 ).superRefine((limits, ctx) => {
-  if (JSON.stringify(limits) !== JSON.stringify(FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_LIMITS)) {
+  if (stableCanonicalJson(limits) !== stableCanonicalJson(FOUNDRY_MEDIA_CONTAINER_SOURCE_FACTS_LIMITS)) {
     ctx.addIssue({ code: "custom", message: "media limits must match the immutable inspector profile" });
   }
 });
