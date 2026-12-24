@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG } from "../enquiry.js";
 import { findUnsupportedProposalClaim } from "../proposal.js";
 import {
@@ -243,20 +243,41 @@ describe("claim safety", () => {
     }
   });
 
-  it("provenance names its date and source", () => {
-    expect(VENUE_TRUTH_PROVENANCE.capacities).toContain("2026-07-09");
-    expect(VENUE_TRUTH_PROVENANCE.pricing).toContain("2026-07-09");
+  it("provenance names its source, and its date as the house writes one", () => {
+    for (const sentence of [VENUE_TRUTH_PROVENANCE.capacities, VENUE_TRUTH_PROVENANCE.pricing]) {
+      expect(sentence).toContain("the Trades Hall team, 9 July 2026");
+      expect(sentence).not.toMatch(/\d+-\d+-\d+/u);
+    }
+    // The record keeps its ISO day, and the short label its short month (T-1036).
+    expect(VENUE_TRUTH_STATEMENTS.capacities.statedOn).toBe("2026-07-09");
+    expect(VENUE_TRUTH_STATEMENTS.pricing.statedOn).toBe("2026-07-09");
+    expect(venueTruthStatementLabel(VENUE_TRUTH_STATEMENTS.capacities)).toBe("Published guide · Trades Hall · 9 Jul 2026");
   });
 
   it("keeps the provenance sentences word for word while writing them from the statements", () => {
     expect(VENUE_TRUTH_PROVENANCE.capacities).toBe(
-      "Capacity figures confirmed by the Trades Hall team, 2026-07-09 — a planning guide; final numbers depend on your layout.",
+      "Capacity figures confirmed by the Trades Hall team, 9 July 2026 — a planning guide; final numbers depend on your layout.",
     );
     expect(VENUE_TRUTH_PROVENANCE.pricing).toBe(
-      "Room-hire rates provided by the Trades Hall team, 2026-07-09. Catering and services are quoted separately by the events team.",
+      "Room-hire rates provided by the Trades Hall team, 9 July 2026. Catering and services are quoted separately by the events team.",
     );
-    expect(VENUE_TRUTH_PROVENANCE.capacities).toContain(VENUE_TRUTH_STATEMENTS.capacities.statedOn);
-    expect(VENUE_TRUTH_PROVENANCE.pricing).toContain(VENUE_TRUTH_STATEMENTS.pricing.statedOn);
+  });
+
+  // The sentences are written once, as the module loads, so it is loaded again
+  // under a clock that is still on the 8th when the 9th begins in UTC.
+  it("reads the stated day in UTC, whatever zone the reader's clock keeps", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    vi.resetModules();
+    try {
+      expect(new Date("2026-07-09T00:00:00Z").getDate()).toBe(8);
+      const there = await import("../trades-hall-venue-truth.js");
+      expect(there.VENUE_TRUTH_PROVENANCE.capacities).toContain("team, 9 July 2026 —");
+      expect(there.VENUE_TRUTH_PROVENANCE.pricing).toContain("team, 9 July 2026.");
+      expect(there.venueTruthStatementLabel(there.VENUE_TRUTH_STATEMENTS.capacities)).toContain("9 Jul 2026");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("labels a figure with who stated it and when, in plain words", () => {
