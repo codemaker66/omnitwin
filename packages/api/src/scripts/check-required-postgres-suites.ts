@@ -88,6 +88,7 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/requests-living-postgres.test.ts",
   "src/__tests__/requests-offline-replay-postgres.test.ts",
   "src/__tests__/requests-postgres.test.ts",
+  "src/__tests__/requests-reach-postgres.test.ts",
   "src/__tests__/requests-reopen-escalation-postgres.test.ts",
   "src/__tests__/room-delete-writers-postgres.test.ts",
   "src/__tests__/rooms-and-venues-postgres.test.ts",

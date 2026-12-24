@@ -232,6 +232,37 @@
   color: #454d43;
 }
 
+/* What became of a press, under what was pressed. Always in the page, so that
+   a screen reader hears it speak; while it is empty it takes no room, nor the
+   gap its form or row would leave for it. */
+.event-day-said {
+  color: #3a453b;
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  font-weight: 700;
+  margin: 0;
+  /* Brought into view, it stands clear of the bar at the top of the page. */
+  scroll-margin: 176px 0 16px;
+}
+
+.event-day-said:empty { position: absolute; }
+.event-day-said:not(:empty) { margin-top: 10px; }
+.event-day-said:not(:empty) + .event-day-change-feed,
+.event-day-said:not(:empty) + .event-day-muted { margin-top: 10px; }
+.event-day-issue-form .event-day-said:not(:empty),
+.event-day-issue-list .event-day-said:not(:empty) { margin-top: 0; }
+
+/* An issue resolved or closed leaves its place in the lists, so what is said of
+   it stays at the foot of the screen for as long as they are on it. */
+.event-day-issues > .event-day-said:not(:empty) {
+  background: var(--hk-ivory-raised);
+  border: 1px solid var(--hk-line);
+  border-radius: 8px;
+  bottom: 12px;
+  padding: 10px 12px;
+  position: sticky;
+}
+
 /* A change feed that could not be read: said in place, with a way to try
    again, above whatever was last read. */
 .event-day-feed-notice {
@@ -521,6 +552,10 @@
     align-items: flex-start;
     margin-bottom: 0;
   }
+
+  /* Under the form, not in the narrow column of the headings. */
+  .event-day-issues { grid-column: 2; }
+  .event-day-issues > :first-child { margin-top: 0; }
 
   .event-day-task-list,
   .event-day-change-feed,

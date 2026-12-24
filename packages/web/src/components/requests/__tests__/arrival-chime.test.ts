@@ -110,6 +110,14 @@ describe("which arrivals chime", () => {
     expect(chimeWorthy(rememberForChime([escalated]), [escalated], ADMIN).escalations).toEqual([]);
   });
 
+  it("chimes for those the server says it escalated to, and for nobody else: not an administrator who is off duty", () => {
+    const memory = rememberForChime([request("a")]);
+    const at = "2026-10-10T10:03:00.000Z";
+    const MANAGER = { id: "00000000-0000-4000-8000-0000000000fd", role: "manager" };
+    expect(chimeWorthy(memory, [request("a", { escalatedAt: at, escalatedToYou: true })], MANAGER).escalations).toEqual(["a"]);
+    expect(chimeWorthy(memory, [request("a", { escalatedAt: at, escalatedToYou: false })], ADMIN).escalations).toEqual([]);
+  });
+
   it("counts a request that is new and already escalated once, as an arrival", () => {
     const decision = chimeWorthy(rememberForChime([]), [request("a", { escalatedAt: "2026-10-10T10:03:00.000Z" })], ADMIN);
     expect(decision).toEqual({ arrivals: ["a"], escalations: [] });

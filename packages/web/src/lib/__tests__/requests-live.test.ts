@@ -165,6 +165,19 @@ describe("the requests live channel", () => {
     }
   });
 
+  it("tells every surface to read again when it opens, the first time as after a drop: what came before was not heard", () => {
+    const heard: RequestsLiveEvent[] = [];
+    const unsubscribe = subscribeRequestsLive((event) => { heard.push(event); });
+    try {
+      __handleFrameForTests(JSON.stringify({ type: "hello", venueId: "venue-1", presence: [] }));
+      expect(heard).toEqual([{ kind: "connection", connected: true }, { kind: "reconnected" }]);
+      __handleFrameForTests(JSON.stringify({ type: "hello", venueId: "venue-1", presence: [] }));
+      expect(heard.filter((event) => event.kind === "reconnected")).toHaveLength(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("announces a fact about a room as an observation event (goal 19 S5)", () => {
     const heard: RequestsLiveEvent[] = [];
     const unsubscribe = subscribeRequestsLive((event) => { heard.push(event); });
