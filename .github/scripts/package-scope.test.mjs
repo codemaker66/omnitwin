@@ -129,20 +129,23 @@ test('a change is on one side only when every changed file is a plain file of th
   }
 });
 
+// A task's own record, and what stands near it by its name or its place and is not one: a name that is not plainly safe, another
+// kind of file, a folder deeper, the shared list, a session log, another folder.
+const RECORD = 'docs/state/tasks/T-1-a-short-name.md';
+const NOT_A_RECORD = ['docs/state/tasks/T-1 a.md', 'docs/state/tasks/T-1:a.md', 'docs/state/tasks/T-1-caf\u00e9.md', 'docs/state/tasks/con.md',
+  'docs/state/tasks/notes.md', 'docs/state/tasks/T-1.json', 'docs/state/tasks/older/T-1.md', 'docs/state/tasks/T-.md/page.md',
+  'docs/state/T-1.md', 'docs/state/tasks.md', 'docs/sessions/2026-12-01.md', 'docs/engineering/T-1.md',
+  '.github/T-1.md', `packages/types/${RECORD}`, `tools/${RECORD}`];
+
 test('a task record beside a change is passed over; a record alone, one that is not plain and any other file are not', () => {
-  const RECORD = 'docs/state/tasks/T-1-a-short-name.md';
   for (const [own, scope] of [['packages/web/src/App.tsx', 'web'], ['packages/api/src/server.ts', 'api']]) {
     for (const record of [added(RECORD), modified(RECORD), deleted(RECORD)]) {
-      assert.equal(packageScope([record, modified(own)]).scope, scope, `${record.path} before ${own}`);
-      assert.equal(packageScope([modified(own), record]).scope, scope, `${record.path} after ${own}`);
+      assert.equal(packageScope([record, modified(own)]).scope, scope, `${record.status} before ${own}`);
+      assert.equal(packageScope([modified(own), record]).scope, scope, `${record.status} after ${own}`);
     }
-    // A record that is a link, a submodule, an executable or badly named, the shared list, a session log and every other page keep the change in full scope.
+    // A record that is a link, a submodule or an executable, and every file that is not a record, keep the change in full scope.
     for (const beside of [added(RECORD, '120000'), added(RECORD, '160000'), added(RECORD, '100755'), modified(RECORD, '100644', '120000'),
-      { status: 'T', path: RECORD, oldMode: '100644', newMode: '100644' }, added('docs/state/tasks/con.md'), added('docs/state/tasks/T 1.md'),
-      added('docs/state/tasks/T-1.json'), added('docs/state/T-1.md'), added('docs/engineering/T-1.md'), added(`packages/types/${RECORD}`),
-      modified('docs/state/tasks.md'), modified('docs/sessions/2026-12-01.md'), added('docs/state/tasks/older/T-1.md'), added('docs/state/tasks/notes.md'),
-      added('docs/state/tasks/T-.md/page.md'), added('.github/T-1.md'), added(`tools/${RECORD}`),
-      added('docs/state/tasks/T-1 a.md'), added('docs/state/tasks/T-1:a.md'), added('docs/state/tasks/T-1-caf\u00e9.md')])
+      { status: 'T', path: RECORD, oldMode: '100644', newMode: '100644' }, ...NOT_A_RECORD.flatMap((path) => [added(path), modified(path)])])
       assert.deepEqual(packageScope([modified(own), beside]).outside, [beside], `${own} + ${JSON.stringify(beside)}`);
     // Beside a record, what the other side's jobs read still counts.
     assert.equal(packageScope([added(RECORD), modified(own), modified(own.replace(/src.*/u, 'package.json'))]).scope, 'full');
@@ -151,7 +154,7 @@ test('a task record beside a change is passed over; a record alone, one that is 
   assert.equal(packageScope([added(`packages/web/${RECORD}`)]).scope, 'web');
   assert.deepEqual(packageScope([modified('packages/web/src/App.tsx'), added(RECORD), modified('packages/api/src/server.ts')]),
     { scope: 'full', reason: 'the change touches both the web app and the API', outside: [] });
-  assert.deepEqual(packageScope([added(RECORD), deleted('docs/state/tasks/T-2-another.md')]),
+  assert.deepEqual(packageScope([added(RECORD), deleted(RECORD.replace('T-1', 'T-2'))]),
     { scope: 'full', reason: 'only task records changed, which is for the record rule to answer', outside: [] });
 });
 
@@ -221,7 +224,6 @@ test('git comparison: a change inside one package is on its side; a change in bo
   const locked = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 3;\n', 'pnpm-lock.yaml': 'lockfileVersion: 10\n' }, 'web and the lockfile');
   assert.deepEqual(decideFromGit(removed, locked, repo.root).outside, [modified('pnpm-lock.yaml')]);
   // A task's record beside the change keeps it on its side, and is counted; alone it is on neither.
-  const RECORD = 'docs/state/tasks/T-1-a-short-name.md';
   const recorded = repo.commit({ 'packages/web/src/App.tsx': 'export const app = 4;\n', [RECORD]: '# T-1\n' }, 'web and its record');
   const besideWeb = decideFromGit(locked, recorded, repo.root);
   assert.deepEqual({ scope: besideWeb.scope, changedFiles: besideWeb.changedFiles }, { scope: 'web', changedFiles: 2 });

@@ -28,7 +28,8 @@ their own record: 40 the web app, 4 the API.
 ## Held by
 
 - `.github/scripts/package-scope.test.mjs`: a record beside a web change and beside an API change, before and after it in the list, added,
-  changed and deleted; 21 neighbours that must not be passed over; a record alone; and the same on real commits.
+  changed and deleted; five records that are not plain files and fifteen files that are no task's record, none of them passed over; a
+  record alone; and the same on real commits.
 
 ## Checked
 
