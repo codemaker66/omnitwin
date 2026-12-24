@@ -448,6 +448,8 @@ describe.skipIf(target === undefined)("a new plan kept as one document, on the m
     well(await ask("POST", `/configurations/${request.id}/review/submit`, headers, {}));
     expect(await state()).toMatchObject({ revision: 2, reviewStatus: "submitted", access: { mode: "view" } });
 
+    // Taken back first: what the venue is judging is not its maker's to delete.
+    well(await ask("POST", `/configurations/${request.id}/review/withdraw`, headers, {}));
     well(await ask("DELETE", `/configurations/${request.id}`, headers), 204);
     expect((await ask("GET", `/plans/${request.id}`, headers)).json()).toMatchObject({ code: "PLAN_NOT_FOUND" });
     expect(refusal(await bench.make(request, headers))).toEqual({ status: 409, body: TAKEN });
