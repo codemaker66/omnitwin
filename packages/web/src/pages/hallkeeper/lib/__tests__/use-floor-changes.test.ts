@@ -156,6 +156,17 @@ describe("floorChangesBySlot", () => {
     expect(bySlot.get(CEREMONY)).toEqual([]);
   });
 
+  it("keeps a set-up on its own event's slot when another event's booking overlaps it in the room", () => {
+    const SETUP = "00000000-0000-4000-8000-0000000000f2";
+    const MEETING = "00000000-0000-4000-8000-0000000000b5";
+    const hall = [{ slots: [
+      slot(MEETING, "00000000-0000-4000-8000-0000000000e2", "Trustees' meeting", ["15:00", "17:00"]),
+      slot(DINNER, WEDDING, "Wedding dinner", ["18:00", "23:00"], [phase(SETUP, "16:00", "17:30")]),
+    ] }];
+    const bySlot = floorChangesBySlot(hall, waiting(change("c16", SETUP)), seenWith(undefined, hall));
+    expect(bySlot.get(DINNER)?.map((item) => item.id)).toEqual(["c16"]);
+  });
+
   it("tells the slots that remain of a booking seen on this day that has moved away", () => {
     const seen = seenWith(undefined, friday);
     const afterwards = [{ slots: [slot(CEREMONY, WEDDING, "Wedding ceremony", ["14:00", "15:00"])] }];
