@@ -1,5 +1,13 @@
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +26,7 @@ import {
   captureReferenceVerificationSourceIdentityV0,
   type ReferenceVerificationSourceIdentityV0,
 } from "../reference-verification-bridge.js";
+import { REFERENCE_INTEGRITY_VERIFY_JOB_KIND_V0 } from "../reference-verification-job.js";
 import {
   startLocalFoundryApp,
   type LocalFoundryAppHandle,
@@ -221,6 +230,54 @@ function parseJson(response: HttpResult): unknown {
   return JSON.parse(response.body) as unknown;
 }
 
+/** Starts a check on the controller and reads its status until it has finished. */
+async function finishCheck(
+  controller: LocalReferenceVerificationControllerV0,
+  fixture: VerificationFixture,
+): Promise<LocalReferenceVerificationPublicV0> {
+  let current = await controller.start(fixture.admission.result.resultSha256, "1".repeat(32));
+  const deadline = Date.now() + 5_000;
+  while (current.phase === "checking" && Date.now() < deadline) {
+    current = await controller.status(current.jobId, current.revision, current.run);
+  }
+  expect(current.phase).toBe("finished");
+  return current;
+}
+
+/** Builds a draft through the app, checks its files and reads the status until the check has finished. */
+async function finishCheckThroughApp(
+  app: LocalFoundryAppHandle,
+  receipt: FoundryUniversalIntakeReceipt,
+): Promise<LocalReferenceVerificationPublicV0> {
+  const admissionResponse = await postJson(app, "/api/admission-draft", admissionBody(receipt));
+  expect(admissionResponse.status, admissionResponse.body).toBe(201);
+  const admission = parseJson(admissionResponse) as { readonly resultSha256: string };
+  const started = await postJson(app, "/api/reference-verification/start", {
+    admissionResultSha256: admission.resultSha256,
+    requestId: "1".repeat(32),
+  });
+  expect(started.status, started.body).toBe(202);
+  let current = parseJson(started) as LocalReferenceVerificationPublicV0;
+  const deadline = Date.now() + 5_000;
+  while (current.phase === "checking" && Date.now() < deadline) {
+    const status = await postJson(app, "/api/reference-verification/status", {
+      jobId: current.jobId,
+      revision: current.revision,
+      run: current.run,
+    });
+    expect(status.status, status.body).toBe(200);
+    current = parseJson(status) as LocalReferenceVerificationPublicV0;
+  }
+  expect(current.phase).toBe("finished");
+  return current;
+}
+
+/** Another folder, with a file of the same name in it, where the scans used to be. */
+async function putAnotherFolderInPlace(source: string): Promise<void> {
+  await mkdir(source);
+  await writeFile(join(source, "capture.obj"), "# another delivery\nv 1 1 1\n");
+}
+
 function expectSanitizedVerificationBody(text: string, fixture: VerificationFixture): void {
   const parsed = JSON.parse(text) as Record<string, unknown>;
   expect(Object.keys(parsed).sort()).toEqual([
@@ -343,6 +400,101 @@ describe("local reference verification controller", () => {
     failConfirmation = false;
     const current = await controller.current();
     expect(current?.jobId).toBe(started.jobId);
+    await expect(controller.shutdown()).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ["nothing stands in their place", false],
+    ["another folder stands in their place", true],
+  ])("can be stopped after the scans are gone and %s", async (_place, replaced) => {
+    const fixture = await makeVerificationFixture();
+    const controller = await LocalReferenceVerificationControllerV0.create({
+      source: fixture.source,
+      trustedStartupSourceIdentity: fixture.startupIdentity,
+      receipt: fixture.receipt,
+      admissionDraft: fixture.admission,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openControllers.push(controller);
+    await finishCheck(controller, fixture);
+
+    await rename(fixture.source, `${fixture.source}-unplugged`);
+    if (replaced) await putAnotherFolderInPlace(fixture.source);
+
+    // Showing the check still needs the scans; knowing that it stopped does not.
+    await expect(controller.current()).rejects.toThrow();
+    await expect(controller.shutdown()).resolves.toBeUndefined();
+    await expect(controller.current()).rejects.toMatchObject({
+      code: "LOCAL_REFERENCE_CONTROLLER_CLOSED",
+    });
+  });
+
+  it("can be stopped after the scans are gone while they are being read", async () => {
+    const fixture = await makeVerificationFixture({ bytes: 8 * 1024 * 1024 });
+    const firstRead = deferred();
+    const releaseRead = deferred();
+    const controller = await LocalReferenceVerificationControllerV0.create({
+      source: fixture.source,
+      trustedStartupSourceIdentity: fixture.startupIdentity,
+      receipt: fixture.receipt,
+      admissionDraft: fixture.admission,
+      privateStateRoot: fixture.privateStateRoot,
+      testHooks: {
+        checkpointIntervalBytes: 64 * 1024,
+        readBufferBytes: 64 * 1024,
+        onMeasuredProgress: async (event) => {
+          if (event.currentOffsetBytes > 0) {
+            firstRead.resolve();
+            await releaseRead.promise;
+          }
+        },
+      },
+    });
+    openControllers.push(controller);
+    await controller.start(fixture.admission.result.resultSha256, "1".repeat(32));
+    await firstRead.promise;
+
+    await rename(fixture.source, `${fixture.source}-unplugged`);
+    expect(controller.isActive()).toBe(true);
+    const stopped = controller.shutdown();
+    releaseRead.resolve();
+    await expect(stopped).resolves.toBeUndefined();
+    expect(controller.isActive()).toBe(false);
+  }, 20_000);
+
+  it.each([
+    ["its final result", "outputs"],
+    ["its newest state", "state"],
+  ])("does not confirm a stop from a damaged record: %s", async (_record, folder) => {
+    const fixture = await makeVerificationFixture();
+    const controller = await LocalReferenceVerificationControllerV0.create({
+      source: fixture.source,
+      trustedStartupSourceIdentity: fixture.startupIdentity,
+      receipt: fixture.receipt,
+      admissionDraft: fixture.admission,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openControllers.push(controller);
+    const finished = await finishCheck(controller, fixture);
+    const records = join(
+      fixture.privateStateRoot,
+      REFERENCE_INTEGRITY_VERIFY_JOB_KIND_V0,
+      finished.jobId,
+      folder,
+    );
+    const name = folder === "outputs"
+      ? "deterministic-result.json"
+      : (await readdir(records)).sort().at(-1);
+    if (name === undefined) throw new Error("the finished check left no state record");
+    const recordPath = join(records, name);
+    const intact = await readFile(recordPath);
+
+    await writeFile(recordPath, Buffer.concat([intact, Buffer.from(" ")]));
+    await expect(controller.shutdown()).rejects.toMatchObject({
+      code: "REFERENCE_EVIDENCE_NOT_CANONICAL",
+    });
+
+    await writeFile(recordPath, intact);
     await expect(controller.shutdown()).resolves.toBeUndefined();
   });
 });
@@ -535,6 +687,30 @@ describe("local reference verification HTTP boundary", () => {
     expect(privateText).not.toContain(fixture.source);
     expect(privateText).not.toContain(fixture.privateStateRoot);
   }, 20_000);
+
+  it.each([
+    ["the Stop button", "operator"],
+    ["the program's own stop", "programmatic"],
+  ] as const)("stops the session after the scans are gone, with %s", async (_way, reason) => {
+    const fixture = await makeVerificationFixture();
+    const app = await startLocalFoundryApp({
+      source: fixture.source,
+      privateStateRoot: fixture.privateStateRoot,
+    });
+    openApps.push(app);
+    await finishCheckThroughApp(app, await waitForReady(app));
+
+    await rename(fixture.source, `${fixture.source}-unplugged`);
+
+    if (reason === "operator") {
+      const stop = await postJson(app, "/api/stop", {});
+      expect(stop.status, stop.body).toBe(202);
+    } else {
+      await expect(app.stop()).resolves.toBeUndefined();
+    }
+    await expect(app.closed).resolves.toEqual({ reason });
+    expect(app.getPhase()).toBe("stopped");
+  });
 
   it("fails closed with path-free copy when the startup source object or admission digest is stale", async () => {
     const fixture = await makeVerificationFixture();
