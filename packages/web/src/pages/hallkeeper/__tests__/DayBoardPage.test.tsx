@@ -1795,6 +1795,153 @@ describe("DayBoardPage", () => {
     expect(screen.queryByText(/checked$/u)).toBeNull();
   });
 
+  describe("once the setup sheet cannot be read again", () => {
+    /** The sheet is read each minute while its slot is open. */
+    const MINUTE_MS = 60_000;
+    const RELINKED = "00000000-0000-4000-8000-0000000000c2";
+    const UNREAD = /the setup sheet could not be read since/u;
+    // The clock's own timers are faked, so the page is let settle on the real one.
+    const realTimeout = globalThis.setTimeout;
+
+    beforeEach(() => {
+      const today = msToWallInput(Date.now(), "Europe/London").slice(0, 10);
+      vi.useFakeTimers({
+        toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"],
+        now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now(),
+      });
+      getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
+      linkLayout(CONFIG_ID);
+    });
+
+    afterEach(() => {
+      cleanup();
+      vi.useRealTimers();
+    });
+
+    function linkLayout(configurationId: string): void {
+      resolveLayoutsMock.mockResolvedValue({
+        eventName: "Chamber dinner", roomName: "Grand Hall", unavailableCount: 0,
+        layouts: [{ configurationId, name: "Banquet 120", spaceName: "Grand Hall" }],
+      });
+    }
+
+    function sheetWith(checked: number): Record<string, unknown> {
+      return { configId: CONFIG_ID, readyBy: "2026-06-12T15:00:00.000Z", eventStart: "2026-06-12T17:30:00.000Z", total: 43, checked };
+    }
+
+    /** A reading nobody answers; called off, it rejects, as the client's own does. */
+    function unanswered(_configId: string, _eventId: string | null, signal: AbortSignal): Promise<unknown> {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => { reject(new DOMException("The reading was called off.", "AbortError")); });
+      });
+    }
+
+    async function flush(): Promise<void> {
+      for (let round = 0; round < 6; round += 1) {
+        await act(async () => { await new Promise((resolve) => { realTimeout(resolve, 5); }); });
+      }
+    }
+
+    async function pass(ms: number): Promise<void> {
+      act(() => { vi.advanceTimersByTime(ms); });
+      await flush();
+    }
+
+    async function pressDinner(): Promise<void> {
+      fireEvent.click(screen.getByRole("button", { name: /^Chamber dinner,/u }));
+      await flush();
+    }
+
+    it("keeps the sheet's line and says when it was read, once it cannot be read again", async () => {
+      getSummaryMock.mockResolvedValueOnce(sheetWith(12))
+        .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+        .mockResolvedValueOnce(sheetWith(20));
+      renderBoard();
+      await flush();
+      await pressDinner();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+
+      // The line was asked for at two; the reading a minute later fails.
+      await pass(MINUTE_MS);
+      expect(getSummaryMock).toHaveBeenCalledTimes(2);
+      const line = screen.getByText("Ready by 16:00 · 12 of 43 checked").closest(".dayboard-slot-progress");
+      const words = screen.getByText("As read at 14:00; the setup sheet could not be read since.");
+      expect(words.className).toBe("dayboard-changes-unread");
+      expect(line?.nextElementSibling).toBe(words);
+      expect(line?.querySelector(".dayboard-slot-progress-bar")).not.toBeNull();
+
+      await pass(MINUTE_MS);
+      expect(screen.getByText("Ready by 16:00 · 20 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      // Answered, that reading has nothing left to run out.
+      await pass(30_000);
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("says so when the next reading is never answered", async () => {
+      const late = deferred<unknown>();
+      getSummaryMock.mockResolvedValueOnce(sheetWith(12)).mockReturnValueOnce(late.promise);
+      renderBoard();
+      await flush();
+      await pressDinner();
+      await pass(MINUTE_MS);
+      expect(getSummaryMock).toHaveBeenCalledTimes(2);
+      await pass(24_000);
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      await pass(1_000);
+      expect(screen.getByText("As read at 14:00; the setup sheet could not be read since.")).toBeTruthy();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+
+      // Late, but nothing has asked since: it lands.
+      await act(async () => { late.resolve(sheetWith(15)); await late.promise; });
+      await flush();
+      expect(screen.getByText("Ready by 16:00 · 15 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("shows no line and no words while no reading has landed, however long the first one takes", async () => {
+      getSummaryMock.mockImplementation(unanswered);
+      renderBoard();
+      await flush();
+      await pressDinner();
+      await pass(30_000);
+      expect(getSummaryMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/checked$/u)).toBeNull();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+
+    it("says nothing when a reading was only called off", async () => {
+      getSummaryMock.mockResolvedValueOnce(sheetWith(12)).mockImplementation(unanswered);
+      renderBoard();
+      await flush();
+      await pressDinner();
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+
+      // The office links another layout as the minute's reading goes out: that
+      // reading is called off, and the other sheet has no line of its own yet.
+      linkLayout(RELINKED);
+      await pass(MINUTE_MS);
+      expect(getSummaryMock.mock.calls.map(([configId]) => configId as string)).toEqual([CONFIG_ID, CONFIG_ID, RELINKED]);
+      expect(screen.queryByText(/checked$/u)).toBeNull();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      // And links the first again: its line is back, and no reading of it failed.
+      linkLayout(CONFIG_ID);
+      await pass(MINUTE_MS);
+      expect(getSummaryMock).toHaveBeenLastCalledWith(CONFIG_ID, EVENT_ID, expect.any(AbortSignal));
+      expect(screen.getByText("Ready by 16:00 · 12 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+
+      // The slot is closed on a reading still out, and opened again.
+      fireEvent.click(screen.getByRole("button", { name: /^Close, back to/u }));
+      await flush();
+      getSummaryMock.mockResolvedValueOnce(sheetWith(14));
+      await pressDinner();
+      expect(screen.getByText("Ready by 16:00 · 14 of 43 checked")).toBeTruthy();
+      expect(screen.queryByText(UNREAD)).toBeNull();
+    });
+  });
+
   it("says why there is no sheet yet and what to do instead of rendering nothing", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([bookingWithEvent()]));
     renderBoard();

@@ -39,60 +39,96 @@ import { ChangeList, MORE_WAITING, MORE_WAITING_ELSEWHERE, changeWhen, gotItLabe
 // ---------------------------------------------------------------------------
 
 const SUMMARY_REFRESH_MS = 60_000;
+/** How long a sheet's read may go unanswered before it counts as failed: a half-open connection never answers. */
+const SUMMARY_READ_TIMEOUT_MS = 25_000;
+
+interface SheetSummaryRead {
+  readonly key: string;
+  readonly value: HallkeeperSheetSummary;
+  /** When it was asked for (device clock). */
+  readonly askedAtMs: number;
+  /** A later read has failed: the value is as it was at that time. */
+  readonly unread: boolean;
+}
 
 /**
  * A sheet's ready-by time and rows checked, read now and each minute while
- * the slot is open. A failed read keeps the last line it had; before any
- * read lands there is no line at all, rather than a guess.
+ * the slot is open. A read that fails, or that nobody answers for 25 seconds,
+ * keeps the last line and marks it unread since; a read called off is no
+ * failure. Before any read lands there is no line at all, rather than a guess.
  */
-function useSheetSummary(configId: string, eventId: string | null): HallkeeperSheetSummary | null {
+function useSheetSummary(configId: string, eventId: string | null): SheetSummaryRead | null {
   const key = `${configId}:${eventId ?? ""}`;
-  const [summary, setSummary] = useState<{ readonly key: string; readonly value: HallkeeperSheetSummary } | null>(null);
+  const [summary, setSummary] = useState<SheetSummaryRead | null>(null);
   useEffect(() => {
     let reading: AbortController | null = null;
+    let unanswered: number | undefined;
+    const failed = (): void => {
+      setSummary((current) => (current?.key === key ? { ...current, unread: true } : current));
+    };
     const read = (): void => {
       if (typeof document !== "undefined" && document.hidden) return;
       reading?.abort();
+      window.clearTimeout(unanswered);
       const current = new AbortController();
       reading = current;
+      const askedAtMs = Date.now();
+      // Unanswered, it has failed, but is not called off: a late answer that
+      // nothing has overtaken still lands.
+      unanswered = window.setTimeout(failed, SUMMARY_READ_TIMEOUT_MS);
       void getSheetSummary(configId, eventId, current.signal)
-        .then((value) => { if (!current.signal.aborted) setSummary({ key, value }); })
+        .then((value) => {
+          if (current.signal.aborted) return;
+          window.clearTimeout(unanswered);
+          setSummary({ key, value, askedAtMs, unread: false });
+        })
         .catch(() => {
-          // Keep the last line; the next minute reads again.
+          if (current.signal.aborted) return;
+          window.clearTimeout(unanswered);
+          // Keep the last line, and say from when it is; the next minute reads again.
+          failed();
         });
     };
     read();
     const timer = window.setInterval(read, SUMMARY_REFRESH_MS);
     return () => {
       window.clearInterval(timer);
+      window.clearTimeout(unanswered);
       reading?.abort();
     };
   }, [configId, eventId, key]);
-  return summary?.key === key ? summary.value : null;
+  return summary?.key === key ? summary : null;
 }
 
 /** Under the sheet's door: "Ready by 16:00 · 12 of 43 checked", with a thin
- *  bar that turns sage when every row is checked. */
+ *  bar that turns sage when every row is checked, and from when the line is
+ *  once the sheet could not be read again. */
 function SheetProgress({ configId, eventId, timeZone }: {
   readonly configId: string;
   readonly eventId: string | null;
   readonly timeZone: string;
 }): ReactElement | null {
-  const summary = useSheetSummary(configId, eventId);
-  if (summary === null) return null;
+  const read = useSheetSummary(configId, eventId);
+  if (read === null) return null;
+  const summary = read.value;
   const complete = summary.total > 0 && summary.checked === summary.total;
   return (
-    <p className={`dayboard-slot-progress${complete ? " is-complete" : ""}`}>
-      <span className="dayboard-slot-progress-words">
-        {complete && <Check size={14} aria-hidden="true" />}
-        {sheetProgressLine(summary, timeZone)}
-      </span>
-      {summary.total > 0 && (
-        <span className="dayboard-slot-progress-bar" aria-hidden="true">
-          <span style={{ width: `${String(Math.round(summary.checked / summary.total * 100))}%` }} />
+    <>
+      <p className={`dayboard-slot-progress${complete ? " is-complete" : ""}`}>
+        <span className="dayboard-slot-progress-words">
+          {complete && <Check size={14} aria-hidden="true" />}
+          {sheetProgressLine(summary, timeZone)}
         </span>
+        {summary.total > 0 && (
+          <span className="dayboard-slot-progress-bar" aria-hidden="true">
+            <span style={{ width: `${String(Math.round(summary.checked / summary.total * 100))}%` }} />
+          </span>
+        )}
+      </p>
+      {read.unread && (
+        <p className="dayboard-changes-unread">As read at {formatWallTime(correctedNowMs(read.askedAtMs), timeZone)}; the setup sheet could not be read since.</p>
       )}
-    </p>
+    </>
   );
 }
 
