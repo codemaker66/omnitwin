@@ -60,8 +60,9 @@ exception and the known limits are in [Room floors](../../engineering/room-floor
 
 ## Open
 
-- **T-814, not started. Refuse a degenerate floor outline, or plan it as no floor.** Impact 2, effort 1 day. Found in
-  the first review (WG6); it was there before, and release 3 lets it reach Trades Hall's named rooms. The API accepts
+- **T-814, the API's half done in [T-1040](T-1040-a-page-speaks-of-the-readers-own-venue.md): no such outline is saved any
+  more. A room stored earlier still is as described here. Refuse a degenerate floor outline, or plan it as no floor.**
+  Impact 2, effort 1 day. Found in the first review (WG6); it was there before, and release 3 lets it reach Trades Hall's named rooms. The API accepts
   any outline of three or more points. The planner finds no floor in an area of 0 and takes a centred bow-tie for a
   rectangle, so it plans on the centred rectangle of the bounds while the API judges the row. Done means the API
   refuses such an outline with a clear error, or the planner treats an area of 0 as no floor, with a test for each

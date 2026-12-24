@@ -156,7 +156,7 @@ flowchart LR
   F --> G["Trusted-key verification + private envelope receipt"]
   G --> H["Immutable public R2 publication + readback"]
   H --> I["CAS production channel pointer"]
-  I --> J["Browser resolves pointer and hashes manifest bytes"]
+  I -.-> J["Not built yet: browser resolves pointer and hashes manifest bytes"]
   I --> K["Audited one-click rollback"]
 ```
 
@@ -178,13 +178,16 @@ flowchart LR
 - Public objects use a release-digest prefix, create-if-absent writes,
   immutable caching, and byte readback.
 - The public descriptor is `no-store`; runtime assets are immutable. The
-  browser verifies raw manifest bytes before schema parsing or asset loading.
+  visitors' tour reads neither of them yet and checks no digest: it loads
+  `<VITE_TWIN_ASSET_BASE>/<venue>/manifest.json` and validates its schema
+  (T-486).
 
 ## Discoverable surfaces
 
-- Platform-admin navigation: **Dashboard → Runtime Foundry**.
-- Capture pipeline handoff: **Capture Factory → Open Runtime Foundry**.
-- Legacy room diagnostics: visible link inside Runtime Foundry.
+- Operator API: `/admin/reconstruction-foundry/…` (platform-admin only).
+- Operator page: not connected yet. The dashboard has no Foundry view and the
+  capture intake page has no link to one.
+- Legacy room diagnostics: `/dev/assets/rooms`.
 - Public runtime: `/venues/:venueSlug/twin`.
 - Operator CLI: `pnpm reconstruction:foundry --help`.
 

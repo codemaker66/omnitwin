@@ -13,6 +13,7 @@ import {
   eventArchitectOpsReviewerAuthorityFor,
   type EventArchitectOpsReviewerAuthority,
 } from "@omnitwin/types";
+import { GuestFlowRoomTooLargeError } from "@omnitwin/types/guest-flow-replay";
 import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
@@ -120,6 +121,9 @@ function architectError(reply: FastifyReply, error: unknown): FastifyReply | nul
       code: "ASSET_CATALOGUE_NOT_READY",
       details: { missingAssetIds: error.missingAssetIds },
     });
+  }
+  if (error instanceof GuestFlowRoomTooLargeError) {
+    return reply.status(422).send({ error: `${error.message} Nothing was saved.`, code: "ROOM_TOO_LARGE_FOR_GUEST_FLOW" });
   }
   if (error instanceof EventArchitectPlacementOutOfBoundsError) {
     // Only a planner bug can cause this, so it is loud: logged at error level

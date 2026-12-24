@@ -236,10 +236,43 @@ export const VenueRequestSchema = z.object({
   handoverDueAt: IsoInstant.nullable().optional(),
   underwayAt: IsoInstant.nullable(),
   reopenedAt: IsoInstant.nullable(),
+  /** When this round of the request began: its last reopening, else its
+   *  making. A finished request that is reopened and taken again can read just
+   *  as it did before (the same state, the same owner), so a step says which
+   *  round it was pressed in (`expectedRoundStartedAt`). Absent from an older
+   *  server, which would refuse a step that named one. */
+  roundStartedAt: IsoInstant.optional(),
+  /** On a list only: this request has escalated, and the person reading the
+   *  list is one of those its venue's escalations go to as it is read. Absent from an older server, and
+   *  wherever a request is not read for one person. */
+  escalatedToYou: z.boolean().optional(),
   createdAt: IsoInstant,
   updatedAt: IsoInstant,
 });
 export type VenueRequest = z.infer<typeof VenueRequestSchema>;
+
+/** When this round of a request began: its last reopening, else its making. */
+export function requestRoundStart<Instant>(request: {
+  readonly createdAt: Instant;
+  readonly reopenedAt: Instant | null;
+}): Instant {
+  return request.reopenedAt ?? request.createdAt;
+}
+
+/** Since when a request has been waiting for somebody to take it: since it was
+ *  handed over, while its relief has not taken it; else since this round of it
+ *  began. Never since it was first made, once it has been reopened or handed
+ *  on: "waiting 3 hours" would then say that nobody had answered for three. */
+export function requestWaitingSince<Instant>(request: {
+  readonly state: RequestState;
+  readonly createdAt: Instant;
+  readonly reopenedAt: Instant | null;
+  readonly handedOverAt: Instant | null;
+}): Instant {
+  return request.state === "handed-over" && request.handedOverAt !== null
+    ? request.handedOverAt
+    : requestRoundStart(request);
+}
 
 export const RequestStatusHistoryEntrySchema = z.object({
   id: UUID,
@@ -293,22 +326,35 @@ const ExpectedState = RequestStateSchema.optional();
  *  The state's name alone cannot tell Elaine's "accepted" from Graham's, so
  *  a replayed step names the owner it was pressed against too. */
 const ExpectedOwner = UUID.nullable().optional();
+/** The round the step was pressed in (`roundStartedAt` as the page read it).
+ *  A request finished, reopened and taken again by the same person has the
+ *  same state and owner as before; only this tells an old "Done" from a new
+ *  one. Sent only to a server that names rounds: an older one refuses a key
+ *  it does not know. */
+const ExpectedRound = IsoInstant.optional();
 
 /** Strict on purpose: a body carrying `audienceRoles` is a 400, not a silent
  *  no-op — the audience is decided once and the caller should hear that. */
 export const RequestTransitionSchema = z.discriminatedUnion("to", [
-  z.object({ to: z.literal("acknowledged"), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner }).strict(),
-  z.object({ to: z.literal("accepted"), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner }).strict(),
-  z.object({ to: z.literal("underway"), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner }).strict(),
-  z.object({ to: z.literal("handed-over"), toUserId: UUID, expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner }).strict(),
+  z.object({ to: z.literal("acknowledged"), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner, expectedRoundStartedAt: ExpectedRound }).strict(),
+  z.object({ to: z.literal("accepted"), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner, expectedRoundStartedAt: ExpectedRound }).strict(),
+  z.object({ to: z.literal("underway"), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner, expectedRoundStartedAt: ExpectedRound }).strict(),
+  z.object({ to: z.literal("handed-over"), toUserId: UUID, expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner, expectedRoundStartedAt: ExpectedRound }).strict(),
   z.object({
     to: z.literal("resolved"),
     outcome: RequestOutcomeSchema,
     note: Detail.nullish(),
     expectedState: ExpectedState,
     expectedOwnerUserId: ExpectedOwner,
+    expectedRoundStartedAt: ExpectedRound,
   }).strict(),
-  z.object({ to: z.literal("reopened"), note: Detail.nullish(), expectedState: ExpectedState, expectedOwnerUserId: ExpectedOwner }).strict(),
+  z.object({
+    to: z.literal("reopened"),
+    note: Detail.nullish(),
+    expectedState: ExpectedState,
+    expectedOwnerUserId: ExpectedOwner,
+    expectedRoundStartedAt: ExpectedRound,
+  }).strict(),
 ]);
 export type RequestTransition = z.infer<typeof RequestTransitionSchema>;
 
@@ -332,6 +378,10 @@ export const RequestListQuerySchema = z.object({
   /** "open" is the board's question: everything not yet finished. */
   status: z.enum(["open", "all"]).default("open"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+  /** The next page: only requests made before this one, newest first. A page
+   *  that comes back full may not be all of it, and what it leaves out is
+   *  what has waited longest. */
+  olderThan: RequestIdSchema.optional(),
 }).strict();
 export type RequestListQuery = z.infer<typeof RequestListQuerySchema>;
 
@@ -349,7 +399,9 @@ export function isOpenRequest(request: { readonly state: RequestState }): boolea
   return request.state !== "resolved";
 }
 
-/** Nobody owns it yet: the UNOWNED rail and the attention ring key off this. */
+/** Nobody has it now: nobody took it (seen or not), it was reopened, or it was
+ *  handed to somebody who has not taken it yet. The board's waiting rail and
+ *  the attention ring key off this. */
 export function isUnownedRequest(request: { readonly state: RequestState; readonly ownerUserId: string | null }): boolean {
   return isOpenRequest(request) && (request.ownerUserId === null || request.state === "handed-over" || request.state === "reopened");
 }

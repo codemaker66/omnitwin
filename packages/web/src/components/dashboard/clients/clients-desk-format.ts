@@ -239,7 +239,10 @@ function enquiryRow(enquiry: RecentEnquiry): ResultRow {
   return {
     key: `enquiry:${enquiry.id}`, kind: "enquiry", title: name, enquiryId: enquiry.id, ref, date: enquiry.preferredDate,
     state: enquiry.state,
-    detail: [occasionLabel(enquiry.eventType), enquiry.guestEmail ?? enquiry.email].filter((part): part is string => part !== null).join(" · "),
+    // Where they are answered: their address, or the number of a caller who
+    // gave none, unless the row is already titled by it.
+    detail: [occasionLabel(enquiry.eventType), enquiry.guestEmail ?? enquiry.email ?? (enquiry.guestPhone === name ? null : enquiry.guestPhone)]
+      .filter((part): part is string => part !== null).join(" · "),
   };
 }
 

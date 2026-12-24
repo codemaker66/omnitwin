@@ -12,6 +12,7 @@ interface FlightState {
 }
 
 interface Flight {
+  readonly key: string;
   readonly state: FlightState;
   readonly promise: Promise<Buffer>;
 }
@@ -112,12 +113,6 @@ export class RuntimeProfileVerifiedByteCache {
   }
 
   private subscribe(flight: Flight, signal?: AbortSignal): Promise<Buffer> {
-    if (signal?.aborted === true) {
-      if (flight.state.consumers === 0 && !flight.state.settled) {
-        flight.state.controller.abort(signal.reason);
-      }
-      return Promise.reject(abortError(signal.reason));
-    }
     flight.state.consumers += 1;
     return new Promise((resolve, reject) => {
       let consumerSettled = false;
@@ -127,6 +122,9 @@ export class RuntimeProfileVerifiedByteCache {
         signal?.removeEventListener("abort", handleAbort);
         flight.state.consumers -= 1;
         if (flight.state.consumers === 0 && !flight.state.settled) {
+          // Forget the download before cancelling it: whoever asks next must
+          // start a new one, not inherit this cancellation.
+          this.flights.delete(flight.key);
           flight.state.controller.abort(
             new DOMException("All runtime profile byte consumers disconnected", "AbortError"),
           );
@@ -163,13 +161,13 @@ export class RuntimeProfileVerifiedByteCache {
     signal: AbortSignal | undefined,
     loader: (signal: AbortSignal) => Promise<Buffer>,
   ): Promise<Buffer> {
+    // A request cancelled before it asked starts nothing: a download that
+    // nobody listens to would end as an unhandled rejection.
+    if (signal?.aborted === true) return Promise.reject(abortError(signal.reason));
+
     const key = cacheKey(identity);
     const cached = this.cached(key);
-    if (cached !== null) {
-      return signal?.aborted === true
-        ? Promise.reject(abortError(signal.reason))
-        : Promise.resolve(cached);
-    }
+    if (cached !== null) return Promise.resolve(cached);
 
     const currentFlight = this.flights.get(key);
     if (currentFlight !== undefined) return this.subscribe(currentFlight, signal);
@@ -188,9 +186,10 @@ export class RuntimeProfileVerifiedByteCache {
       })
       .finally(() => {
         state.settled = true;
-        this.flights.delete(key);
+        // An abandoned download can end after its successor has begun.
+        if (this.flights.get(key) === flight) this.flights.delete(key);
       });
-    const flight = { state, promise } satisfies Flight;
+    const flight: Flight = { key, state, promise };
     this.flights.set(key, flight);
     return this.subscribe(flight, signal);
   }

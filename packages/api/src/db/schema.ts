@@ -591,9 +591,10 @@ export const configurations = pgTable("configurations", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   /**
    * How the plan is kept (migration 0115; docs/engineering/studio-bridge.md
-   * 8.1): 1, a row plan, its pieces on placed_objects. The check admits
-   * nothing else until saving a plan as one document opens. The document's
-   * own tables are in ./plan-schema.ts.
+   * 8.1): 1, a row plan, its pieces on placed_objects; 2, a document plan
+   * (admitted by migration plan_format_two), its record in plan_documents and
+   * its pieces' rows written from that. The document's own tables are in
+   * ./plan-schema.ts.
    */
   planFormat: integer("plan_format").notNull().default(1),
   /** A count that goes up each time words are taken out of any copy of the plan. Starts at 1. */
@@ -612,7 +613,7 @@ export const configurations = pgTable("configurations", {
   check("configurations_review_status_check", sql`${table.reviewStatus} IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'changes_requested', 'withdrawn', 'archived')`),
   check("configurations_visibility_check", sql`${table.visibility} IN ('private', 'staff', 'public')`),
   check("configurations_layout_style_check", sql`${table.layoutStyle} IN ('ceremony', 'dinner-rounds', 'dinner-banquet', 'theatre', 'boardroom', 'cabaret', 'cocktail', 'custom')`),
-  check("configurations_plan_format_check", sql`${table.planFormat} IN (1)`),
+  check("configurations_plan_format_check", sql`${table.planFormat} IN (1, 2)`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -802,7 +803,9 @@ export const enquiries = pgTable("enquiries", {
   guestName: text("guest_name"),
   state: varchar("state", { length: 20 }).notNull().default("draft"),
   name: varchar("name", { length: 200 }).notNull(),
-  email: varchar("email", { length: 255 }).notNull(),
+  // Migration 0120: NULL for a caller who gave only a phone number. A guest's
+  // own form always gives one (GuestEnquirySchema).
+  email: varchar("email", { length: 255 }),
   preferredDate: date("preferred_date"),
   eventType: varchar("event_type", { length: 100 }),
   estimatedGuests: integer("estimated_guests"),
@@ -840,6 +843,11 @@ export const enquiries = pgTable("enquiries", {
   // venue. Moved, never emptied (trigger enquiries_event_link_kept); withheld
   // from the enquiry's customer (routes/enquiries.ts asSeenBy).
   eventId: uuid("event_id"),
+  // Migration 0120: the member of the venue's team who wrote the call down,
+  // NULL for what guests send themselves; and the press that logged it, so a
+  // second one after a lost answer finds the first (services/enquiry-intake.ts).
+  loggedByUserId: uuid("logged_by_user_id"),
+  idempotencyKey: uuid("idempotency_key"),
 }, (table) => [
   // Migration 0100: the key an engagement event pins itself to its venue by.
   unique("enquiries_id_venue_unique").on(table.id, table.venueId),
@@ -873,6 +881,14 @@ export const enquiries = pgTable("enquiries", {
     "enquiries_attribution_whole",
     sql`${table.acquisitionChannel} IS NOT NULL OR (${table.referrerHost} IS NULL AND ${table.utmSource} IS NULL AND ${table.utmMedium} IS NULL AND ${table.utmCampaign} IS NULL)`,
   ),
+  foreignKey({ columns: [table.loggedByUserId], foreignColumns: [users.id], name: "enquiries_logged_by_user_fk" })
+    .onDelete("set null"),
+  // Migration 0120: whoever asks can be answered. A blank counts as neither.
+  check(
+    "enquiries_reachable_check",
+    sql`btrim(coalesce(${table.email}, '')) <> '' OR btrim(coalesce(${table.guestPhone}, '')) <> ''`,
+  ),
+  uniqueIndex("enquiries_idempotency_idx").on(table.venueId, table.idempotencyKey),
   index("enquiries_venue_state_idx").on(table.venueId, table.state),
   index("enquiries_user_id_idx").on(table.userId),
   // Migration 0071: latest enquiry per configuration, and the FK check when
@@ -6590,6 +6606,9 @@ export const venueSettings = pgTable("venue_settings", {
   escalationRoutineSeconds: integer("escalation_routine_seconds").notNull().default(900),
   quietHoursStart: time("quiet_hours_start").notNull().default("22:00"),
   quietHoursEnd: time("quiet_hours_end").notNull().default("07:00"),
+  /** Who an escalation reaches first: an administrator or manager of the
+   *  venue. Left empty, or naming somebody who no longer is one, it reaches
+   *  every administrator, and where there is none, the managers. */
   dutyAdminUserId: uuid("duty_admin_user_id").references(() => users.id, { onDelete: "set null" }),
   dayBoundaryHour: integer("day_boundary_hour").notNull().default(4),
   handoverReliefSeconds: integer("handover_relief_seconds").notNull().default(300),

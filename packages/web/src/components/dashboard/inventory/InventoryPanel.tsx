@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ArrowUpRight, List, MapPin, Search, SlidersHorizontal } from "lucide-react";
 import type { InventoryStock } from "@omnitwin/types";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -9,6 +9,7 @@ import { InventoryDemand } from "./InventoryDemand.js";
 import { InventoryImpact, InventoryRemedyShortcut } from "./InventoryImpact.js";
 import { InventoryPicture } from "./InventoryPicture.js";
 import { openingInventoryItemId } from "./inventory-opening-item.js";
+import { InventoryClockContext } from "./inventory-window.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { inventoryErrorMessage } from "./inventory-form.js";
 import "./InventoryPanel.css";
@@ -18,6 +19,13 @@ function StockFigures({ item }: { readonly item: VenueInventoryItem }): ReactEle
   return <dl className="inventory-hero-numbers"><div><dd>{item.stock?.ownedQuantity.toLocaleString("en-GB") ?? "—"}</dd><dt>Owned</dt></div>
     <div><dd>{item.stock?.damagedQuantity.toLocaleString("en-GB") ?? "—"}</dd><dt>Damaged</dt></div>
     <div><dd>{item.stock?.unavailableQuantity.toLocaleString("en-GB") ?? "—"}</dd><dt>Other unavailable</dt></div></dl>;
+}
+
+/** Keeps the venue's time zone from the last assessment while the next one is chosen. */
+function InventoryClock({ timeZone, children }: { readonly timeZone: string | null; readonly children: ReactNode }): ReactElement {
+  const [known, setKnown] = useState(timeZone);
+  if (timeZone !== null && timeZone !== known) setKnown(timeZone);
+  return <InventoryClockContext.Provider value={timeZone ?? known}>{children}</InventoryClockContext.Provider>;
 }
 
 function InventoryWorkspace({ actorId, venueId }: { readonly actorId: string; readonly venueId: string }): ReactElement {
@@ -116,7 +124,7 @@ function InventoryWorkspace({ actorId, venueId }: { readonly actorId: string; re
                   <span>{item.stock?.ownedQuantity.toLocaleString("en-GB") ?? "Not recorded"}<ArrowUpRight size={16} /></span></button></li>)}</ul>}
             </div>
           </div>
-          <InventoryImpact demand={demand} assetId={selectedId} />
+          <InventoryClock timeZone={demand.assessment?.timeZone ?? null}><InventoryImpact demand={demand} assetId={selectedId} /></InventoryClock>
           <aside className="inventory-correction-pane" id="inventory-correction" aria-label="Stock correction workspace">
             {selected !== null && editorOpen ? <InventoryEditor key={selected.catalogue.id} ref={editor} presentation="inline" actorId={actorId} venueId={venueId}
               item={selected} onClose={closeEditor} onSaved={onSaved} remedies={<InventoryRemedyShortcut demand={demand}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, UpdateSupplierArrival } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import {
   createSupplierArrival,
   listBookingSupplierArrivals,
@@ -299,8 +300,16 @@ export function useSupplierArrivals(
         note(newArrivalKey(about.bookingId), `Couldn’t ${verb}: ${about.name} is no longer on the board.`);
         return "gone";
       }
-      note(id, `Couldn’t ${verb}: ${reason(error)}.`,
-        about === null ? undefined : { bookingId: about.bookingId, words: `Couldn’t ${verb} for ${about.name}: ${reason(error)}.` });
+      // Only a refusal is said not to have been done. Where no clear answer
+      // came it may have gone through: the client's words say so where they
+      // are its own, and the board read again shows how it stands.
+      if (saysItMayHaveGoneThrough(error)) {
+        note(id, error.message, about === null ? undefined : { bookingId: about.bookingId, words: `For ${about.name}: ${error.message}` });
+      } else {
+        const failed = error instanceof ApiError && saveMayHaveLanded(error) ? "That may not have gone through" : `Couldn’t ${verb}`;
+        note(id, `${failed}: ${reason(error)}.`,
+          about === null ? undefined : { bookingId: about.bookingId, words: `${failed} for ${about.name}: ${reason(error)}.` });
+      }
       return error instanceof ApiError && error.status === 409 ? "stale" : "failed";
     } finally {
       setBusy((current) => new Set([...current].filter((item) => item !== id)));

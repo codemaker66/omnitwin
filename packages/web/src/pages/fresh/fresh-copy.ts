@@ -234,12 +234,12 @@ export const FRESH_ENQUIRY_DATE_NOT_A_DATE = "Choose a date from the calendar.";
 export const FRESH_ENQUIRY_SENT_TITLE = "Enquiry sent";
 export const FRESH_ENQUIRY_SENT_LINE =
   "The events team will reply by email.";
-/** T-616: this used to read "Try your email app or call the hall." The email
- *  app was the mailto the composer no longer offers, so half the instruction
- *  pointed nowhere. The phone number sits on screen beside this line and is
- *  the fallback that actually reaches a person. */
-export const FRESH_ENQUIRY_ERROR =
-  "Enquiry not sent. Try again, or call the hall.";
+/** Said when the API refused the enquiry in a way another Send would meet
+ *  again (what it was sent, or the venue it names): another go cannot help.
+ *  The phone number sits on screen beside this line and is the fallback that
+ *  actually reaches a person. One of the route's own limits says which it was,
+ *  and when to send again, instead (api/enquiry-limit-words.ts). */
+export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
 /** Said when no answer came back to say how the enquiry went: the API stores
  *  one before it answers, so this one may have reached the hall, and a second
  *  Send would make another. */
@@ -365,7 +365,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_NOT_A_DATE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
-    FRESH_ENQUIRY_ERROR,
+    FRESH_ENQUIRY_REFUSED,
     FRESH_ENQUIRY_UNANSWERED,
     FRESH_ENQUIRY_CRAFT_PREFIX,
     FRESH_ENQUIRY_PRIVACY_NOTE,

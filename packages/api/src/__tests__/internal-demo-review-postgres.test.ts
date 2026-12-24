@@ -147,6 +147,34 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     expect(frozen?.gangwayReview?.items).toEqual([pinch]);
   });
 
+  it("waits for whoever is moving a phase of its event, and lets them finish: never each waiting on the other", async () => {
+    // Its event is reached through a phase alone, as when a phase's layout was frozen from this plan.
+    const f = await fixture({ linked: false });
+    const phaseId = randomUUID();
+    await db.insert(schema.eventPhases).values({ id: phaseId, eventId: f.eventId, spaceId: f.roomId, name: "Setup", sortOrder: 0, durationMinutes: 60 });
+    await db.insert(schema.phaseLayoutSnapshots).values({ eventPhaseId: phaseId, configurationId: f.configId });
+
+    // The one who moves the phase holds the event first, as saving a phase and moving a booking both do.
+    const mover = await pool.connect();
+    try {
+      await mover.query("BEGIN");
+      await mover.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [f.eventId]);
+      const submitted = post(f, "submit", { notifyTeam: false });
+      await expect.poll(async () => (await pool.query<{ waiting: number }>(
+        "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      )).rows[0]?.waiting, { timeout: 10_000 }).toBe(1);
+      await mover.query("UPDATE event_phases SET duration_minutes = 90 WHERE id = $1", [phaseId]);
+      await mover.query("COMMIT");
+      const answer = await submitted;
+      expect(answer.statusCode, answer.body).toBe(200);
+    } finally {
+      await mover.query("ROLLBACK").catch(() => undefined);
+      mover.release();
+    }
+    expect((await db.select().from(schema.eventPhases).where(eq(schema.eventPhases.id, phaseId)))[0]?.durationMinutes).toBe(90);
+    expect((await state(f)).audit[0]).toMatchObject({ metadata: { eventIds: [f.eventId], transition: "submitted" } });
+  });
+
   /** The fixture's layout, owned instead by someone on another venue's team.
    *  Anyone may plan in a venue's room, so another venue's team can. */
   async function ownedElsewhere(f: Fixture, role: string): Promise<Fixture> {
@@ -473,6 +501,34 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     expect(listed.find((entry) => entry["id"] === unlinked.configId)).toMatchObject({
       reviewStatus: "submitted", spaceName: "Room", plannerName: "Test actor", eventStartsAt: null, stageByName: "Test actor",
     });
+  });
+
+  it("dates a layout in review by the booking still to come, and by the last one once all are over", async () => {
+    const submitted = async (name: string, days: readonly string[]): Promise<Fixture> => {
+      const f = await fixture({ name: `${name} plan`, eventName: `${name} event` });
+      await db.insert(schema.bookings).values(days.map((startsAt) => ({
+        venueId: f.venueId, spaceId: f.roomId, eventId: f.eventId, kind: "ink" as const, title: `${name} booking`,
+        startsAt: new Date(startsAt), endsAt: new Date(Date.parse(startsAt) + 4 * 3_600_000),
+      })));
+      expect((await post(f, "submit")).statusCode).toBe(200);
+      return f;
+    };
+    const dateOnTheDesk = async (f: Fixture): Promise<unknown> => {
+      const response = await server.inject({ method: "GET", url: "/configurations/reviews/pending", headers: f.headers });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { entries: Record<string, unknown>[] } }>().data.entries
+        .find((entry) => entry["id"] === f.configId)?.["eventStartsAt"];
+    };
+
+    const returning = await submitted("Returning", ["2020-03-07T18:00:00.000Z", "2030-03-09T18:00:00.000Z"]);
+    expect(await dateOnTheDesk(returning)).toBe("2030-03-09T18:00:00.000Z");
+    // Written later day first: the order is the desk's own, not the one they were booked in.
+    const past = await submitted("Past", ["2020-03-09T18:00:00.000Z", "2020-03-07T18:00:00.000Z"]);
+    expect(await dateOnTheDesk(past)).toBe("2020-03-09T18:00:00.000Z");
+    // One that is running now is not over yet.
+    const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    const running = await submitted("Running", ["2030-03-09T18:00:00.000Z", anHourAgo]);
+    expect(await dateOnTheDesk(running)).toBe(anHourAgo);
   });
 
   it("rejects missing auth and a string false at runtime", async () => {

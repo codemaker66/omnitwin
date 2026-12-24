@@ -401,6 +401,16 @@ describe("the sentence under the title", () => {
       .toBe("Every request is in hand. One function is live.");
   });
 
+  it("never says that no one is on a request a colleague was handed", () => {
+    const handed: DayBoardSlotRequest = {
+      ...request("r1", "a", 60, "user-fiona"), state: "handed-over", handoverToUserId: "user-callum", handoverToName: "Callum",
+      handedOverAt: new Date(NOW - 7 * MIN).toISOString(),
+    };
+    expect(today([booking("a", -60, 60)], [handed])).toBe("One request was handed on and is not taken yet, waiting 7\u00a0min. One function is live.");
+    expect(today([booking("a", -60, 60)], [handed, request("r2", "a", 9)]))
+      .toBe("Two requests are not taken yet; the longest has waited 9\u00a0min. One function is live.");
+  });
+
   it("counts functions, so one room live and getting ready for its next says both", () => {
     // The lunch is live; the next function's organisers are due now, its setup an hour off.
     expect(today([booking("a", -60, 30), booking("b", 60, 160)])).toBe("One function is live and one is getting ready.");

@@ -142,6 +142,18 @@ describe.skipIf(target === undefined)("remembered allergy notes on migrated Post
     expect(row?.consentWording).toBe(`${DIETARY_MEMORY_CONSENT.question} ${DIETARY_MEMORY_CONSENT.detail}`);
   });
 
+  it("says the venue's own clock with each note, for the days it is dated by", async () => {
+    const client = await person("planner");
+    const saved = await remember(client, await layout(client, NOTE));
+    expect(RememberedDietaryNoteSchema.parse(saved.json<{ data: unknown }>().data).venueTimeZone).toBe("Europe/London");
+    await db.update(schema.venues).set({ timezone: "America/New_York" }).where(eq(schema.venues.id, venueId));
+    try {
+      expect((await listFor(client)).map((note) => note.venueTimeZone)).toEqual(["America/New_York"]);
+    } finally {
+      await db.update(schema.venues).set({ timezone: "Europe/London" }).where(eq(schema.venues.id, venueId));
+    }
+  });
+
   it("prefills the next event: the account reads its note for the venue, and a later save replaces it under the same consent", async () => {
     const client = await person("client");
     const first = await layout(client, NOTE);

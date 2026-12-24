@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import {
   COUNTABLE_REQUEST_KINDS,
   REQUEST_KINDS,
@@ -7,6 +7,7 @@ import {
   describeRequestState,
   describeRequestUrgency,
   isClientSideRole,
+  isUnownedRequest,
   nextRequestState,
   type RequestKind,
   type RequestOutcome,
@@ -20,9 +21,11 @@ import {
   type DayBoardSlotRequest,
 } from "../../pages/hallkeeper/lib/day-board-state.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useToastStore } from "../../stores/toast-store.js";
 import { SlotConversation } from "../conversations/SlotConversation.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { mayTakeRequest, mintRequestKey, projectRequest, stepWords, useSlotRequests, type WaitingStep } from "./requests-context.js";
+import { ASK_NOT_CONFIRMED, mayTakeRequest, mintRequestKey, projectRequest, stepWords, useSlotRequests, type AskAnswer, type WaitingStep } from "./requests-context.js";
+import { useKeptFocus } from "./use-kept-focus.js";
 import "./slot-requests.css";
 
 // ---------------------------------------------------------------------------
@@ -79,6 +82,10 @@ export function toBoardRequest(request: VenueRequest): DayBoardSlotRequest {
     ownerUserId: request.ownerUserId,
     ownerName: request.ownerName,
     createdAt: request.createdAt,
+    reopenedAt: request.reopenedAt,
+    handedOverAt: request.handedOverAt,
+    handoverToUserId: request.handoverToUserId,
+    handoverToName: request.handoverToName,
   };
 }
 
@@ -107,7 +114,18 @@ function waitingLines(steps: readonly WaitingStep[], meId: string | null): reado
   ];
 }
 
-function whatWasAsked(request: VenueRequest): string {
+/** Who is to take it, to whoever reads it. To the person who has it, it says
+ *  that it is still theirs, whoever handed it on: the relief may never come,
+ *  and they can take it back. */
+function handoverWords(request: VenueRequest, meId: string | null): string {
+  const from = request.ownerName ?? "A colleague";
+  const to = request.handoverToName ?? "a colleague";
+  if (meId !== null && request.handoverToUserId === meId) return `${from} handed this to you.`;
+  if (meId !== null && request.ownerUserId === meId) return `This is being handed to ${to}. It stays yours until they take it.`;
+  return `${from} is handing this to ${to}.`;
+}
+
+function whatWasAsked(request: Pick<VenueRequest, "kind" | "quantity">): string {
   return request.quantity === null
     ? describeRequestKind(request.kind)
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
@@ -125,7 +143,6 @@ function RequestCard({ request, nowMs }: {
   // L9: the next press follows the presses still waiting to send.
   const next = projectRequest(request, waiting, meId);
   const mine = next.mine;
-  const handedToMe = next.state === "handed-over" && request.handoverToUserId !== null && request.handoverToUserId === meId;
   const busy = busyId === request.id;
   // Only this request's own failure is said on its card.
   const failed = failure?.on === "request" && failure.requestId === request.id ? failure.message : null;
@@ -145,6 +162,9 @@ function RequestCard({ request, nowMs }: {
   const [target, setTarget] = useState("");
   const asker = isClientSideRole(request.requestedByRole) ? `${request.requestedByName} (client)` : request.requestedByName;
   const quiet = !handing && !finishing;
+  // A step replaces the button that took it: the card keeps the keyboard.
+  const whatRef = useRef<HTMLParagraphElement>(null);
+  const kept = useKeptFocus(() => whatRef.current);
 
   const openHandover = (): void => {
     setFinishing(false);
@@ -157,10 +177,10 @@ function RequestCard({ request, nowMs }: {
   };
 
   return (
-    <li className="vv-request" data-urgency={request.urgency} data-state={request.state}>
-      <p className="vv-request-what">
+    <li className="vv-request" data-urgency={request.urgency} data-state={request.state} {...kept}>
+      <p className="vv-request-what" ref={whatRef} tabIndex={-1}>
         {whatWasAsked(request)}
-        {request.urgency === "now" && request.state === "sent"
+        {request.urgency === "now" && isUnownedRequest(request)
           ? <span className="vv-request-urgent">{describeRequestUrgency(request.urgency)}</span>
           : null}
       </p>
@@ -170,11 +190,7 @@ function RequestCard({ request, nowMs }: {
         {request.ownerName === null || request.state === "handed-over" ? null : <> · {request.ownerName}</>}
       </p>
       {request.state === "handed-over" && (
-        <p className="vv-request-handover-note">
-          {handedToMe
-            ? `${request.ownerName ?? "A colleague"} handed this to you.`
-            : `${request.ownerName ?? "A colleague"} is handing this to ${request.handoverToName ?? "a colleague"}.`}
-        </p>
+        <p className="vv-request-handover-note">{handoverWords(request, meId)}</p>
       )}
       {request.detail === null ? null : <p className="vv-request-detail">{request.detail}</p>}
       {waitingLines(waiting, meId).map((line) => <p key={line} className="vv-request-waiting">{line}</p>)}
@@ -292,24 +308,76 @@ function RequestCard({ request, nowMs }: {
   );
 }
 
-function Composer({ slot, onClose }: {
+/** A request being written, as the fields hold it. */
+interface AskDraft {
+  readonly kind: RequestKind;
+  readonly urgency: RequestUrgency;
+  readonly quantity: string;
+  readonly detail: string;
+}
+
+/** What the form asks for, as the house would keep it. */
+function askedFor(draft: AskDraft): Pick<VenueRequest, "kind" | "urgency" | "quantity" | "detail"> {
+  const quantity = Number.parseInt(draft.quantity, 10);
+  return {
+    kind: draft.kind,
+    urgency: draft.urgency,
+    quantity: COUNTABLE_KINDS.includes(draft.kind) && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
+    detail: draft.detail.trim() === "" ? null : draft.detail.trim(),
+  };
+}
+
+/** A refusal after a try left open speaks of itself alone. */
+function afterATryLeftOpen(refusal: string): string {
+  return `${refusal.replace(/[\s.]+$/u, "")}. This try was not sent; the one before it may have been.`;
+}
+
+/**
+ * What became of an ask that did not end in a request, for the person who has
+ * put the form away since, or closed the booking it was on: with nothing said
+ * they would think the house had it. It names what was asked for and where.
+ */
+function leftBehindWords(asked: string, answer: AskAnswer, earlierLeftOpen: boolean): string {
+  if (answer.unsure) {
+    return `No clear answer came back to your request for ${asked}, so this page cannot tell whether it was sent. Look for it on the booking, and ask again if it is not there.`;
+  }
+  const why = answer.why ?? "";
+  return `Your request for ${asked} was not sent. ${earlierLeftOpen ? afterATryLeftOpen(why) : why}`.trim();
+}
+
+function Composer({ slot, firstChoiceRef, onClose }: {
   readonly slot: SlotRequestsProps;
+  readonly firstChoiceRef: RefObject<HTMLButtonElement>;
   readonly onClose: () => void;
 }): ReactElement {
   const { ask, askingKeys, failure } = useSlotRequests();
-  // One key per composer: pressing "Send it" again after a failure replays
-  // the same request rather than making a second.
-  const [idempotencyKey] = useState(mintRequestKey);
+  // One key per request: pressing "Send it" again after a failure replays the
+  // same request rather than making a second.
+  const [idempotencyKey, setIdempotencyKey] = useState(mintRequestKey);
   const asking = askingKeys.has(idempotencyKey);
   // Only this composer's own failure is said here, beside its "Send it".
   const failed = failure?.on === "ask" && failure.idempotencyKey === idempotencyKey ? failure.message : null;
-  const [kind, setKind] = useState<RequestKind>("refreshments");
-  const [urgency, setUrgency] = useState<RequestUrgency>("soon");
-  const [quantity, setQuantity] = useState("");
-  const [detail, setDetail] = useState("");
-
+  // A try under this key was left without a clear answer: the house may have it.
+  const [unsure, setUnsure] = useState(false);
+  // What was changed since the house took the request, and so was not sent.
+  const [changedSince, setChangedSince] = useState<string | null>(null);
+  const [draft, setDraft] = useState<AskDraft>({ kind: "refreshments", urgency: "soon", quantity: "", detail: "" });
+  // What the fields hold when the answer comes, not when "Send it" was pressed.
+  const latest = useRef(draft);
+  const write = (changes: Partial<AskDraft>): void => {
+    latest.current = { ...latest.current, ...changes };
+    setDraft(latest.current);
+  };
+  const { kind, urgency, quantity, detail } = draft;
   const countable = COUNTABLE_KINDS.includes(kind);
-  const parsedQuantity = Number.parseInt(quantity, 10);
+  const said = changedSince ?? (failed !== null && unsure && failed !== ASK_NOT_CONFIRMED ? afterATryLeftOpen(failed) : failed);
+  // Whether this form is still there when its answer comes: "Not now" and
+  // closing the booking put it away, and a second one may be open by then.
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
 
   return (
     <form
@@ -320,26 +388,49 @@ function Composer({ slot, onClose }: {
         // The composer stays open while the request travels, so "Sending…"
         // is seen, and closes only once it is made. A failure leaves it open,
         // with what was chosen and typed, saying why and ready to send again.
-        void ask(slot, {
-          kind,
-          urgency,
-          quantity: countable && Number.isFinite(parsedQuantity) && parsedQuantity > 0
-            ? parsedQuantity
-            : null,
-          detail: detail.trim() === "" ? null : detail.trim(),
-          idempotencyKey,
-        }).then((made) => { if (made) onClose(); });
+        setChangedSince(null);
+        const asked = askedFor(draft);
+        const person = useAuthStore.getState().user?.id ?? null;
+        void ask(slot, { ...asked, idempotencyKey }).then((answer) => {
+          const made = answer.made;
+          // An answer speaks to the form that sent it and to no other. With
+          // that form gone, a failure is said over the page, to the person
+          // who asked, until they put it away.
+          if (!onScreen.current) {
+            if (made === null) {
+              const what = `${whatWasAsked(asked)} (${slot.roomName})`;
+              useToastStore.getState().addToast(leftBehindWords(what, answer, unsure), "error", { stay: true, person });
+            }
+            return;
+          }
+          if (made === null) {
+            if (answer.unsure) setUnsure(true);
+            return;
+          }
+          const now = askedFor(latest.current);
+          if (now.kind === made.kind && now.urgency === made.urgency && now.quantity === made.quantity && now.detail === made.detail) {
+            onClose();
+            return;
+          }
+          // Changed while it was on its way, or after a send whose answer was
+          // lost: the house holds it as it was first sent, and the change
+          // waits here as a request of its own.
+          setIdempotencyKey(mintRequestKey());
+          setUnsure(false);
+          setChangedSince(`Your request for ${whatWasAsked(made)} was sent, as it stood then. What you have changed here has not been sent. “Send it” asks for it as a second request.`);
+        });
       }}
     >
       <fieldset className="vv-request-choices">
         <legend>What do you need?</legend>
-        {REQUEST_KINDS.map((option) => (
+        {REQUEST_KINDS.map((option, index) => (
           <button
             key={option}
+            ref={index === 0 ? firstChoiceRef : undefined}
             type="button"
             className="vv-request-choice"
             aria-pressed={kind === option}
-            onClick={() => { setKind(option); }}
+            onClick={() => { write({ kind: option }); }}
           >
             {describeRequestKind(option)}
           </button>
@@ -354,7 +445,7 @@ function Composer({ slot, onClose }: {
             type="button"
             className="vv-request-choice"
             aria-pressed={urgency === option}
-            onClick={() => { setUrgency(option); }}
+            onClick={() => { write({ urgency: option }); }}
           >
             {describeRequestUrgency(option)}
           </button>
@@ -370,7 +461,7 @@ function Composer({ slot, onClose }: {
             max={999}
             inputMode="numeric"
             value={quantity}
-            onChange={(event) => { setQuantity(event.target.value); }}
+            onChange={(event) => { write({ quantity: event.target.value }); }}
           />
         </label>
       )}
@@ -382,18 +473,20 @@ function Composer({ slot, onClose }: {
           maxLength={500}
           value={detail}
           placeholder={`For ${slot.roomName}`}
-          onChange={(event) => { setDetail(event.target.value); }}
+          onChange={(event) => { write({ detail: event.target.value }); }}
         />
       </label>
 
       <div className="vv-request-actions">
-        <button type="submit" className="vv-request-action vv-request-action--take" disabled={asking} aria-busy={asking}>
+        {/* Never `disabled` while it sends: a browser takes the keyboard's
+            place from a button that is switched off. */}
+        <button type="submit" className="vv-request-action vv-request-action--take" aria-disabled={asking} aria-busy={asking}>
           {asking ? <ActivityIndicator size={16} /> : null}
           {asking ? "Sending…" : "Send it"}
         </button>
         <button type="button" className="vv-request-action" onClick={onClose}>Not now</button>
       </div>
-      {failed === null || asking ? null : <p className="vv-request-error" role="alert">{failed}</p>}
+      {said === null || asking ? null : <p className="vv-request-error" role="alert">{said}</p>}
     </form>
   );
 }
@@ -409,6 +502,12 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
   const requests = requestsFor(props.bookingId);
   const notices = replayNotices(props.bookingId);
 
+  // A finished request takes its card away, and the composer opens and closes
+  // over its own button: the keyboard goes to where the next ask begins.
+  const askRef = useRef<HTMLButtonElement>(null);
+  const firstChoiceRef = useRef<HTMLButtonElement>(null);
+  const kept = useKeptFocus(() => askRef.current ?? firstChoiceRef.current);
+
   const signal = useMemo(
     () => deriveSlotRequestSignal(requests.map(toBoardRequest), nowMs),
     [requests, nowMs],
@@ -419,7 +518,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
   if (status === "loading" && requests.length === 0 && notices.length === 0 && !composing) return null;
 
   return (
-    <section className="vv-requests" aria-label={`Requests for ${props.roomName}`}>
+    <section className="vv-requests" aria-label={`Requests for ${props.roomName}`} {...kept}>
       {/* A load that failed is said, never shown as a room with nothing
           asked: an empty slab would claim that nobody wants anything. */}
       {status === "error" ? (
@@ -447,7 +546,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
       {signal === null ? null : (
         <p className="vv-requests-summary" data-urgent={signal.urgent} aria-live="polite">
           <span
-            key={signal.newestId ?? "steady"}
+            key={signal.newestId === null ? "steady" : `${signal.newestId}:${String(signal.newestAtMs)}`}
             className="vv-requests-dot"
             data-motion={signal.motion}
             aria-hidden="true"
@@ -478,9 +577,9 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
       )}
 
       {composing
-        ? <Composer slot={props} onClose={() => { setComposing(false); }} />
+        ? <Composer slot={props} firstChoiceRef={firstChoiceRef} onClose={() => { setComposing(false); }} />
         : (
-          <button type="button" className="vv-request-ask" onClick={() => { setComposing(true); }}>
+          <button ref={askRef} type="button" className="vv-request-ask" onClick={() => { setComposing(true); }}>
             Ask for something
           </button>
         )}

@@ -744,6 +744,58 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(await progressRecorded(secondPack.id)).toEqual({ fromPackId: firstPack.id, kept: 1, leftOnEarlierPack: 1 });
   });
 
+  // Long texts go on in tasks of their own (ops-compiler.ts): each is a line
+  // like any other, so what the floor did on it goes with it.
+  it("keeps the marks on the tasks that carry the rest of long instructions, on a new pack and a newly approved plan", async () => {
+    const f = await fixture();
+    const long = (what: string, count: number): string => Array.from({ length: count }, (_, index) =>
+      `TEST ONLY ${what} ${String(index + 1)}, leave the east side clear until the piano is in.`).join(" ");
+    await approveChanged(f, async () => {
+      await db.update(schema.configurations).set({ metadata: { instructions: { ...INSTRUCTIONS, dietary: null, specialInstructions: long("instruction", 50) } } })
+        .where(eq(schema.configurations.id, f.configId));
+      await db.update(schema.placedObjects).set({ metadata: { groupId: f.tableId, notes: long("note", 70) }, coordinateWriteToken: randomUUID() })
+        .where(eq(schema.placedObjects.id, f.tableId));
+    });
+    const first = await f.compile();
+    expect(first.statusCode, first.body).toBe(201);
+    const firstPack = first.json<PackBody>().data.pack;
+    const lines = await tasksOf(firstPack.id);
+    const rest = taskOf(lines, (task) => task.title.startsWith("Read the rest of the special instructions"), "rest of the special instructions");
+    const notes = taskOf(lines, (task) => task.title.includes(": more notes (2 of 2)"), "rest of the table's notes");
+    expect(rest.detail).toContain("TEST ONLY instruction 50,");
+    expect(notes.detail).toContain("TEST ONLY note 70,");
+    await updateOpsTaskStatus(db, { opsTaskId: rest.id, status: "done", actorUserId: f.userId });
+    await updateOpsTaskStatus(db, { opsTaskId: notes.id, status: "done", actorUserId: f.userId });
+    const marked = await tasksOf(firstPack.id);
+    const marks = await marksOf(firstPack.id);
+
+    // The same plan compiled again is the same pack; the board reads it.
+    expect((await f.compile()).json<PackBody>().data.pack.id).toBe(firstPack.id);
+    expect((await board(f)).setupProgress).toMatchObject({ totalTasks: lines.length, doneTasks: 2 });
+
+    // Renamed and approved again, with nothing moved and no word changed.
+    await approveChanged(f, async () => {
+      await db.update(schema.configurations).set({ name: "TEST ONLY dinner, renamed" }).where(eq(schema.configurations.id, f.configId));
+    });
+    const second = await f.compile();
+    expect(second.statusCode, second.body).toBe(201);
+    const secondPack = second.json<PackBody>().data.pack;
+    expect(secondPack.id).not.toBe(firstPack.id);
+    expect((await tasksOf(secondPack.id)).map((task) => [words(task), task.status])).toEqual(marked.map((task) => [words(task), task.status]));
+    expect(await marksOf(secondPack.id)).toEqual(marks);
+
+    // One word of the instructions changed: the rest of them is to be read again.
+    await approveChanged(f, async () => {
+      await db.update(schema.configurations).set({ metadata: { instructions: { ...INSTRUCTIONS, dietary: null, specialInstructions: long("instruction", 50).replace("instruction 50,", "instruction 51,") } } })
+        .where(eq(schema.configurations.id, f.configId));
+    });
+    const third = await f.compile();
+    expect(third.statusCode, third.body).toBe(201);
+    const after = await tasksOf(third.json<PackBody>().data.pack.id);
+    expect(taskOf(after, (task) => task.title === rest.title, "rest of the special instructions").status).toBe("todo");
+    expect(taskOf(after, (task) => task.title === notes.title, "rest of the table's notes").status).toBe("done");
+  });
+
   it("keeps the floor's marks on a newly approved plan that leaves the pieces where they stood", async () => {
     const f = await fixture();
     const first = await f.compile();

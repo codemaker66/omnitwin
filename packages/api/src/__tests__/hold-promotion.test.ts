@@ -24,6 +24,7 @@ describe("composePromotionNotice", () => {
     movedBy: "Moira Stewart",
     officeContact: null,
     owned: true,
+    confirmedOver: [],
   };
 
   it("says what happened, who did it, and that nothing was sent", () => {
@@ -48,8 +49,23 @@ describe("composePromotionNotice", () => {
     expect(unowned.body).toContain("Nothing has been sent.");
   });
 
+  it("names the confirmed booking that stands on the date, and offers no email while it does", () => {
+    const text = composePromotionNotice({ ...base, officeContact: "Moira Stewart", confirmedOver: ["Chamber dinner"] });
+    expect(text.title).toBe("Now 1st option: Saturday 15 June 2030, Grand Hall");
+    expect(text.body).toBe("MacLeod wedding has moved up. The hold ahead of it was released by Moira Stewart. "
+      + "Chamber dinner is confirmed for some or all of that time, so this hold cannot be confirmed while it stands. "
+      + "There is nothing to offer the client yet.");
+    const unowned = composePromotionNotice({ ...base, owned: false, confirmedOver: ["Morning fair", "Chamber dinner"] });
+    expect(unowned.body).toContain("Morning fair and Chamber dinner are confirmed for some or all of that time, so this hold cannot be confirmed while they stand.");
+    expect(unowned.body).toContain("Give it an owner in the Diary.");
+    expect(unowned.body).not.toContain("drafted email");
+  });
+
   it("uses no system words", () => {
-    const text = JSON.stringify(composePromotionNotice({ ...base, officeContact: "Moira Stewart" }));
+    const text = JSON.stringify([
+      composePromotionNotice({ ...base, officeContact: "Moira Stewart" }),
+      composePromotionNotice({ ...base, confirmedOver: ["Chamber dinner"] }),
+    ]);
     for (const word of ["rank", "ladder", "pencil", " ink", "resequence", "hash", "snapshot", "token"]) {
       expect(text.toLowerCase()).not.toContain(word);
     }
@@ -82,6 +98,16 @@ describe("composePromotionDraft", () => {
     expect(draft.body).toContain("Your provisional booking of The Saloon on Saturday 15 June 2030 is now joint 1st option.");
     expect(draft.body).toContain("Please let me know whether you would like to confirm, and I will take you through the next steps.");
     expect(draft.body.endsWith("Kind regards,\n\nTrades Hall")).toBe(true);
+  });
+
+  it.each([
+    ["a phone number", "07700 900123"], ["a number with its country", "+44 7700 900123"], ["an address", "guest@example.test"], ["a web address", "th-deposit.example"], ["nothing", "  "],
+  ])("greets nobody by %s", (_what, contactName) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe("Hello,");
+  });
+
+  it.each([["Siobhán O’Neill", "Dear Siobhán,"], [" J.R.R. Tolkien ", "Dear J.R.R.,"], ["Anne-Marie", "Dear Anne-Marie,"]])("greets %s by the first word of a real name", (contactName, greeting) => {
+    expect(composePromotionDraft({ ...base, contactName }).body.split("\n")[0]).toBe(greeting);
   });
 
   it("carries no praise or cheerleading", () => {

@@ -112,6 +112,21 @@ describe("guest-flow replay API", () => {
     expect(body.details[0]?.path).toEqual(["input"]);
   });
 
+  it("refuses a floor too large to work out, and says why", async () => {
+    const roomPolygon = [{ x: 0, y: 0 }, { x: 21_000, y: 0 }, { x: 21_000, y: 10_500 }, { x: 0, y: 10_500 }];
+    const res = await server.inject({
+      method: "POST",
+      url: "/guest-flow/scenarios",
+      headers: { authorization: `Bearer ${staffToken()}` },
+      payload: { name: "Drawn in millimetres", input: { ...INPUT, roomPolygon } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ details: Array<{ path: string[]; message: string }> }>().details).toMatchObject([{
+      path: ["input", "roomPolygon"],
+      message: "A floor of 21,000 m by 10,500 m is larger than guest flow can work out (about 100 m by 100 m). Check that the outline is in metres.",
+    }]);
+  });
+
   it("reports at most twenty issues for a body zod does walk", async () => {
     const badPoints = Array.from({ length: 1000 }, () => ({ x: "east", y: "north" }));
     const res = await server.inject({

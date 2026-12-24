@@ -25,15 +25,20 @@ import {
   type QueuedRequestStep,
 } from "../../lib/event-day-offline-queue.js";
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
+import { correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { SlotRequests } from "./SlotRequests.js";
 import { useAuthStore } from "../../stores/auth-store.js";
-import { chimeWorthy, playArrivalChime, rememberForChime, type ChimeMemory } from "../../lib/sound-registry.js";
+import { chimeWorthy, playArrivalChime, rememberForChime, useChimeArming, type ChimeMemory } from "../../lib/sound-registry.js";
 import {
+  ASK_NOT_CONFIRMED,
   SLOT_REQUESTS_UNAVAILABLE,
   SlotRequestsContext,
   mintRequestKey,
   projectRequest,
+  roundSeen,
   stepWords,
+  type AskAnswer,
   type AskForSomething,
   type ReplayNotice,
   type SlotRequestFailure,
@@ -60,7 +65,14 @@ import {
 // Snapshot doctrine throughout: a live frame says "something changed", never
 // what changed. The provider refetches and the server's answer is the truth.
 // A late answer cannot overwrite a newer one — every response carries the
-// sequence it was asked with, and a stale one is dropped on arrival.
+// sequence it was asked with, and a stale one is dropped on arrival. The
+// answer to a press is an answer too: a list asked for before it is dropped
+// and asked for again, and one that landed while the press was on its way is
+// newer than the press's own answer, so it stands.
+//
+// Every press says what its card showed: whose the request was, and which
+// round of it this is. A "Done" on a card a few seconds behind never closes
+// what somebody else has taken up since; the server refuses it, by name.
 //
 // Offline (L9). Every step pressed on a slab carries a key minted at the
 // press. A step that cannot reach the server for want of a connection waits
@@ -129,6 +141,7 @@ function readableStep(op: QueuedRequestStep): boolean {
   return RequestTransitionSchema.safeParse(op.transition).success
     && RequestStateSchema.safeParse(op.expectedState).success
     && (op.expectedOwnerUserId === null || typeof op.expectedOwnerUserId === "string")
+    && (op.expectedRoundStartedAt === undefined || typeof op.expectedRoundStartedAt === "string")
     && typeof op.summary === "string";
 }
 
@@ -140,10 +153,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const userRole = user?.role ?? null;
   const isStaff = listensForFloorRequests(user);
   const enabled = venueId !== null && isStaff;
+  useChimeArming(enabled);
 
   const [requests, setRequests] = useState<readonly VenueRequest[]>([]);
   const [status, setStatus] = useState<SlotRequestsApi["status"]>("loading");
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  // The venue's clock, as the board reads it, never this device's own.
+  const [nowMs, setNowMs] = useState(() => correctedNowMs());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [askingKeys, setAskingKeys] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [failure, setFailure] = useState<SlotRequestFailure | null>(null);
@@ -154,6 +169,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
 
   // Monotonic: a slow answer to an old question never lands on a newer one.
   const sequenceRef = useRef(0);
+  // The read still travelling, by its sequence, and how many have landed: an
+  // answer to a press looks at both to know which of the two is newer.
+  const readingRef = useRef<number | null>(null);
+  const landedRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
   // The chime's memory of the last snapshot (goal 19 S4): which requests
   // were already known, and which were already escalated. Null until the
@@ -170,14 +189,17 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     if (venueId === null || !isStaff) return Promise.resolve();
     sequenceRef.current += 1;
     const sequence = sequenceRef.current;
+    readingRef.current = sequence;
     return listVenueRequests(venueId, { status: "open" })
       .then((snapshot) => {
         if (sequence !== sequenceRef.current) return;
+        readingRef.current = null;
+        landedRef.current += 1;
         setRequests(snapshot);
         setStatus("ready");
         // The clock moves with the snapshot, so a request that has just
         // arrived is judged fresh and the slot pulses exactly once.
-        setNowMs(Date.now());
+        setNowMs(correctedNowMs());
         // One chime per arrival that is not this person's own ask, one per
         // escalation to this administrator; the first snapshot is silent.
         if (userId !== null && userRole !== null) {
@@ -188,12 +210,16 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       })
       .catch(() => {
         if (sequence !== sequenceRef.current) return;
+        readingRef.current = null;
         setStatus("error");
       });
   }, [venueId, isStaff, userId, userRole]);
 
   useEffect(() => {
     if (!enabled) {
+      // A read asked for the last person or venue is nobody's now.
+      sequenceRef.current += 1;
+      readingRef.current = null;
       setRequests([]);
       setStatus("loading");
       chimeMemory.current = null;
@@ -251,7 +277,8 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     };
     const unsubscribe = subscribeRequestsLive((event) => {
       if (event.kind === "request" && event.venueId === venueId) scheduleRefresh();
-      // A reconnect replays the snapshot rather than trusting what was missed.
+      // The channel opened, the first time or again: what happened before it
+      // did was not heard, so the list is read again rather than trusted.
       if (event.kind === "reconnected") scheduleRefresh();
     });
     return () => {
@@ -263,15 +290,29 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     };
   }, [enabled, venueId, refresh]);
 
-  // A slow clock for "four minutes ago". Never per frame.
+  // A slow clock for "four minutes ago". Never per frame. A new reading of
+  // the venue's clock may move "now" by minutes, so it is taken at once.
   useEffect(() => {
     if (!enabled) return;
-    const timer = window.setInterval(() => { setNowMs(Date.now()); }, CLOCK_TICK_MS);
-    return () => { window.clearInterval(timer); };
+    const tell = (): void => { setNowMs(correctedNowMs()); };
+    const timer = window.setInterval(tell, CLOCK_TICK_MS);
+    const leave = subscribeClock(tell);
+    return () => {
+      window.clearInterval(timer);
+      leave();
+    };
   }, [enabled]);
 
-  const merge = useCallback((updated: VenueRequest): void => {
+  /** Lay the server's answer to a press on the list. `pressedAt` is how many
+   *  lists had landed when it was pressed: one that landed since was read
+   *  after this answer was on its way, and may hold a later step. */
+  const merge = useCallback((updated: VenueRequest, pressedAt: number, made = false): void => {
+    const listLandedSince = landedRef.current !== pressedAt;
     setRequests((current) => {
+      const known = current.find((item) => item.id === updated.id);
+      if (known !== undefined && Date.parse(known.updatedAt) > Date.parse(updated.updatedAt)) return current;
+      // Gone from a list read since: finished by somebody in the meantime.
+      if (known === undefined && listLandedSince && !made) return current;
       const withoutIt = current.filter((item) => item.id !== updated.id);
       // A finished request leaves the slab; everything else stays, newest first.
       if (updated.state === "resolved") return withoutIt;
@@ -279,12 +320,16 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
       );
     });
-    setNowMs(Date.now());
+    setNowMs(correctedNowMs());
     // What this phone wrote is known to it: the next snapshot does not chime for it.
     if (chimeMemory.current !== null) {
       chimeMemory.current = new Map(chimeMemory.current).set(updated.id, updated.escalatedAt);
     }
-  }, []);
+    // A list still travelling was asked for before this step was made, and
+    // would put the card back as it stood; and where one landed on the way,
+    // the two are told apart by asking. Either way the list is read again.
+    if (readingRef.current !== null || listLandedSince) void refresh();
+  }, [refresh]);
 
   // Replay this venue's waiting steps, as the person who pressed them, in the
   // order they were pressed; everything else in the queue is left for the
@@ -313,11 +358,16 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         say(op, `Your “${stepWords(op.transition)}” on ${op.summary} was not sent: the step before it was not.`);
         return Promise.resolve("refused" as const);
       }
-      const expected = { expectedState: op.expectedState, expectedOwnerUserId: op.expectedOwnerUserId };
+      const expected = {
+        expectedState: op.expectedState,
+        expectedOwnerUserId: op.expectedOwnerUserId,
+        ...(op.expectedRoundStartedAt === undefined ? {} : { expectedRoundStartedAt: op.expectedRoundStartedAt }),
+      };
+      const pressedAt = landedRef.current;
       return moveVenueRequest(op.requestId, { ...op.transition, ...expected }, op.commandId)
         .then((moved) => {
           answered = true;
-          merge(moved);
+          merge(moved, pressedAt);
           return "applied" as const;
         })
         .catch((cause: unknown) => {
@@ -354,7 +404,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     void readWaiting().then(() => drain());
     const onOnline = (): void => { void drain(); };
     window.addEventListener("online", onOnline);
-    // The socket coming back is the surest sign the floor can be reached.
+    // The socket opening is the surest sign the floor can be reached.
     const unsubscribe = subscribeRequestsLive((event) => {
       if (event.kind === "reconnected") void drain();
     });
@@ -396,11 +446,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const ask = useCallback((
     slot: { readonly bookingId: string; readonly eventId: string | null; readonly roomId: string },
     input: AskForSomething,
-  ): Promise<boolean> => {
-    if (venueId === null) return Promise.resolve(false);
+  ): Promise<AskAnswer> => {
+    if (venueId === null) return Promise.resolve({ made: null, unsure: false, why: null });
     const key = input.idempotencyKey;
     setAskingKeys((current) => new Set(current).add(key));
     setFailure(null);
+    const pressedAt = landedRef.current;
     return makeVenueRequest(venueId, {
       roomId: slot.roomId,
       bookingId: slot.bookingId,
@@ -412,12 +463,14 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       idempotencyKey: key,
     })
       .then((made) => {
-        merge(made);
-        return true;
+        merge(made, pressedAt, true);
+        return { made, unsure: false, why: null };
       })
       .catch((cause: unknown) => {
-        setFailure({ on: "ask", idempotencyKey: key, message: messageFor(cause) });
-        return false;
+        const unsure = saveMayHaveLanded(cause);
+        const why = unsure ? null : messageFor(cause);
+        setFailure({ on: "ask", idempotencyKey: key, message: why ?? ASK_NOT_CONFIRMED });
+        return { made: null, unsure, why };
       })
       .finally(() => {
         setAskingKeys((current) => {
@@ -431,7 +484,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // Keep a press for later, under the key it was pressed with (L9).
   const keep = useCallback((request: VenueRequest, transition: RequestTransition, commandId: string): Promise<void> => {
     if (venueId === null || userId === null) return Promise.reject(new Error("No venue to keep this for."));
-    const projected = projectRequest(request, waiting.get(request.id) ?? [], userId);
+    const before = waiting.get(request.id) ?? NO_STEPS;
+    const projected = projectRequest(request, before, userId);
+    const round = roundSeen(request, before, userId);
     return enqueueEventDayRequestStep({
       venueId,
       requestId: request.id,
@@ -442,6 +497,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       // with their own waiting steps landed on it.
       expectedState: projected.state,
       expectedOwnerUserId: projected.ownerUserId,
+      ...(round === null ? {} : { expectedRoundStartedAt: round }),
       commandId,
       authorUserId: userId,
       authorName: userName ?? "A colleague",
@@ -475,8 +531,17 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         .finally(() => { setBusyId(null); });
       return;
     }
-    void moveVenueRequest(request.id, transition, commandId)
-      .then(merge)
+    // What this card showed: whose it was, and which round of it. Not the
+    // state: a colleague's "Seen" while this was on its way changes nothing
+    // that "I’ll do it" depends on, and the server judges the ladder itself.
+    const round = roundSeen(request, NO_STEPS, userId);
+    const seen = {
+      expectedOwnerUserId: request.ownerUserId,
+      ...(round === null ? {} : { expectedRoundStartedAt: round }),
+    };
+    const pressedAt = landedRef.current;
+    void moveVenueRequest(request.id, { ...transition, ...seen }, commandId)
+      .then((moved) => { merge(moved, pressedAt); })
       .catch((cause: unknown) => {
         const failure = classifyStepFailure(cause);
         // The server has it; its next snapshot says so.

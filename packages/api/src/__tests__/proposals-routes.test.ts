@@ -482,9 +482,9 @@ describe("proposal/quote source guards", () => {
     expect(source).not.toContain("toFixed");
   });
 
-  it("proposals route mints share codes via the house generator and hashes payloads", async () => {
+  it("proposals route hashes payloads, and mints no short share code: a client is only ever given a token link", async () => {
     const source = await readFile(resolve("src/routes/proposals.ts"), "utf-8");
-    expect(source).toContain("generateUniqueShortCode");
+    expect(source).not.toContain("generateUniqueShortCode");
     expect(source).toContain("proposalVersionPayloadDigest");
     expect(source).toContain("canTransitionProposal");
     expect(source).toContain("proposalStatusHistory");

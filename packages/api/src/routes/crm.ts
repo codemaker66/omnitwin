@@ -23,6 +23,7 @@ import { OPEN_PIPELINE_STAGES, PIPELINE_VALUE_CURRENCY, loadPipelineValueMinor }
 import { ensureEnquiryPerson, ensurePrimaryAccount } from "../services/people-link.js";
 import { isCommercialMember } from "../services/people-records.js";
 import { clipped } from "../services/client-answer-notice.js";
+import { isPhoneNumberAlone } from "../services/enquiry-contact.js";
 import { EVENT_HAS_OPEN_DEAL, EventHasOpenDeal, eventForNewDeal, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
 import { RETRY_ANSWER } from "../utils/sql-state.js";
 import { outsideTestVenues } from "../services/test-venue.js";
@@ -124,8 +125,10 @@ export async function crmRoutes(
     const clientPhone = enquiry.guestPhone;
     const eventLabel = occasionLabel(enquiry.eventType) ?? "Event";
     // opportunities.title holds 200 characters; the occasion (up to 100)
-    // and the guest's name (up to 200) together can be longer.
-    const title = clipped(`${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX);
+    // and the guest's name (up to 200) together can be longer. A caller who
+    // gave no name is filed under their number, and the deal is not named by
+    // it: its title goes on to the proposal, the contract and the payment.
+    const title = clipped(isPhoneNumberAlone(clientName, clientPhone) ? eventLabel : `${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX);
     // The event the deal was to join, for naming an open deal the
     // one-open-deal index met after the transaction has rolled back.
     const joining: { eventId: string | null } = { eventId: null };
@@ -345,9 +348,12 @@ export async function crmRoutes(
     // the current page, so paging the board never hides a due task. They stay
     // in due-date order — this strip is the urgency queue, not a feed — with
     // createdAt/id as the tiebreak so its own paging is a total order too.
-    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(where);
+    // A deal that was archived has been put away, and what was owed on it with
+    // it: the board does not list it, so neither does this strip.
+    const listedVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities)
+      .where(and(where, ne(opportunities.stage, "archived")));
     const taskWhere = and(
-      inArray(followUpTasks.opportunityId, openVenueOpportunityIds),
+      inArray(followUpTasks.opportunityId, listedVenueOpportunityIds),
       eq(followUpTasks.status, "open"),
     );
     const [taskTotalRow] = await db.select({ count: sql<number>`count(*)::int` }).from(followUpTasks).where(taskWhere);

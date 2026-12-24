@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import type { FloorPlanPoint } from "@omnitwin/types";
+import { floorPlanOutlineFault, type FloorPlanPoint } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
 import { ApiError } from "../../api/client.js";
 import * as pricingApi from "../../api/pricing.js";
@@ -20,8 +20,6 @@ import {
 import { clockFace, describeWindow, readWindowDraft, ruleSaveError, WINDOW_COPY } from "./pricing-rule-window.js";
 import "./AdminPanel.css";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-
-const MIN_POLYGON_POINTS = 3;
 
 function slugify(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -384,7 +382,7 @@ export function AdminPanel(): ReactElement {
     spaceName.trim() === "" ||
     spaceHeight.trim() === "" ||
     outlinePartial ||
-    spaceOutline.length < MIN_POLYGON_POINTS;
+    floorPlanOutlineFault(spaceOutline) !== null;
   const editSpaceTyped: RoomFormValues = {
     name: editSpaceName.trim(), heightM: Number.parseFloat(editSpaceHeight), floorPlanOutline: editSpaceOutline,
   };
@@ -396,7 +394,8 @@ export function AdminPanel(): ReactElement {
     editSpaceName.trim() === "" ||
     editSpaceHeight.trim() === "" ||
     outlinePartial ||
-    editSpaceOutline.length < MIN_POLYGON_POINTS;
+    // An old room's own shape never holds back another change to it.
+    (editSpaceChanges.includes("floorPlanOutline") && floorPlanOutlineFault(editSpaceOutline) !== null);
   const ruleWindow = readWindowDraft({ from: ruleFrom, until: ruleUntil });
   const ruleWindowNote = ruleFromPartial || ruleUntilPartial
     ? WINDOW_COPY.clockNeeded

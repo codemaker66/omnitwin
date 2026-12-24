@@ -217,6 +217,17 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
     expect(drafted.ok && drafted.draft.to).toEqual({ name: "Jane MacLeod", email: "jane.macleod@example.test", source: "enquiry" });
   });
 
+  it("drafts the email to nobody, and greets nobody by a number, when the enquirer rang and gave nothing else (T-1024)", async () => {
+    const f = await ladder();
+    await db.update(schema.enquiries).set({ name: "07700 900123", email: null, guestPhone: "07700 900123" }).where(eq(schema.enquiries.venueId, f.venueId));
+    expect((await transitionBookingCore(db, f.actor, f.first, { toState: "lost" })).ok).toBe(true);
+    const reader: MutationActor = { id: f.office, venueId: f.venueId, role: "staff", platformRole: "none" };
+    const drafted = await loadPromotionDraft(db, reader, f.second, new Date("2030-06-01T09:00:00.000Z"));
+    expect(drafted.ok).toBe(true);
+    expect(drafted.ok && drafted.draft.to).toBeNull();
+    expect(drafted.ok && drafted.draft.body.split("\n")[0]).toBe("Hello,");
+  });
+
   // notify-jobs-2: the joint flag outlives a joint partner (the resequence
   // moves ranks only), so the draft must say who shares 1st option now.
   async function jointSecondPair() {
@@ -260,6 +271,43 @@ describe.skipIf(target === undefined)("the promoted 2nd option is told, on migra
     const drafted = await loadPromotionDraft(db, f.owner, f.second, new Date("2030-05-01T09:00:00.000Z"));
     expect(drafted.ok && drafted.draft.body)
       .toContain("Your provisional booking of the Grand Hall on Saturday 15 June 2030 is now joint 1st option.");
+  });
+
+  // A hold may stand under a booking confirmed for part of its time: moving up
+  // does not make the date free, so nobody is told to offer it to the client.
+  it("says what is confirmed on the date, and drafts no email until that booking goes", async () => {
+    const f = await ladder();
+    const [dinner] = await insertBoundBookings(db, [
+      { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", title: "Chamber dinner",
+        startsAt: new Date("2030-06-15T21:00:00.000Z"), endsAt: new Date("2030-06-16T00:00:00.000Z"), createdBy: f.office },
+      // Neither touches the hold: one ends as it starts, one is in the past of this story.
+      { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", title: "Morning fair",
+        startsAt: new Date("2030-06-15T09:00:00.000Z"), endsAt: DAY, createdBy: f.office },
+      { id: randomUUID(), venueId: f.venueId, spaceId: f.spaceId, kind: "ink", status: "cancelled", title: "Cancelled ball",
+        startsAt: DAY, endsAt: DAY_END, createdBy: f.office },
+    ]);
+    if (dinner === undefined) throw new Error("the confirmed booking was not made");
+    expect((await transitionBookingCore(db, f.actor, f.first, { toState: "released" })).ok).toBe(true);
+
+    const [notice] = await noticesFor(f.venueId);
+    expect(notice?.title).toBe("Now 1st option: Saturday 15 June 2030, Grand Hall");
+    expect(notice?.body).toBe("MacLeod wedding has moved up. The hold ahead of it was released by Moira Stewart. "
+      + "Chamber dinner is confirmed for some or all of that time, so this hold cannot be confirmed while it stands. "
+      + "There is nothing to offer the client yet.");
+
+    const owner: MutationActor = { id: f.secondOwner, venueId: f.venueId, role: "sales", platformRole: "none" };
+    const now = new Date("2030-05-01T09:00:00.000Z");
+    expect(await loadPromotionDraft(db, owner, f.second, now)).toEqual({
+      ok: false,
+      status: 409,
+      code: "DATE_CONFIRMED",
+      error: "Chamber dinner is confirmed for some or all of that time, so this hold cannot be confirmed while it stands. There is nothing to send the client yet.",
+    });
+
+    // The dinner is called off: the date is the client's to confirm again.
+    expect((await transitionBookingCore(db, f.actor, dinner.id, { toState: "cancelled" })).ok).toBe(true);
+    const drafted = await loadPromotionDraft(db, owner, f.second, now);
+    expect(drafted.ok && drafted.draft.body).toContain("is now 1st option.");
   });
 
   it("rolls the exit and the new ranks back when the notice cannot be written", async () => {

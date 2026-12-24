@@ -5,8 +5,9 @@ import numpy as np
 
 import os
 
-# The work directory: the twin's manifest.json, mesh/dollhouse.glb and pano512/
-# (tools/grand-hall-survey/fetch_inputs.py), and the decoded mesh under mesh/
+# The work directory: the twin's manifest.json and dollhouse.glb directly in it, as
+# tools/grand-hall-survey/fetch_inputs.py leaves them in its data folder; pano512/scan_NNN.webp,
+# the twin's tiles/scan_NNN/equirect_512.webp saved by hand; and the decoded mesh under mesh/
 # (positions.f32, indices.u32, chunks.u16 from tools/grand-hall-survey/dump-mesh.mjs).
 ROOT = os.environ.get("ROOMS_SURVEY_WORK", "work")
 OUT = os.environ.get("SALOON_MEASURE_OUT", ROOT + "/saloon-measure")

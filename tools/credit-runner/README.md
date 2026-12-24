@@ -187,8 +187,8 @@ What to build, where, the constraints, the tests to add, and what done looks lik
 | `acceptance` | required | A shell command run at the repository root in the container. Quote it if it contains `#` or `:`. |
 | `mutation` | none | For a test-only change: a command that breaks the code under test; the tests must then fail. |
 | `precondition` | none | A cheap check, run right after checkout, that the code the brief cites has not moved. The agent runs it and records its result in `precondition.json`, in its own container, so the file is advisory like the verifier: a false, unreadable or missing one rejects the run, and a true one proves nothing. |
-| `model` | `claude-opus-5-5` | Only that value: the sandbox agent runs one model, so `run` and `collect` refuse any other. |
-| `effort` | `high` | Only that value, for the same reason. |
+| `model` | `claude-opus-5-6` | Only that value: the sandbox agent runs one model, so `run` and `collect` refuse any other. |
+| `effort` | `xhigh` | Only that value, for the same reason. |
 | `enabled` | `true` | Only `true`: the lane runs every spec it is given, so `run` and `collect` refuse `false`. |
 | `read_only` | `false` | Only `false`: the sandbox agent always has its full toolset, so `run` and `collect` refuse `true`. |
 | `install` | `true` | Only `true`: the agent always installs, so `run` and `collect` refuse `false`. |

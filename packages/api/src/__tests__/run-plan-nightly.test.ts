@@ -26,7 +26,7 @@ async function run(): Promise<{ readonly lines: readonly string[]; readonly ende
 
 beforeEach(() => {
   vi.clearAllMocks();
-  verifyMock.mockResolvedValue({ checked: 12, mismatched: 0 });
+  verifyMock.mockResolvedValue({ checked: 12, mismatched: 0, unread: 0 });
   pruneMock.mockResolvedValue(5);
 });
 
@@ -45,7 +45,7 @@ describe("the nightly script for document plans", () => {
 
   it("compares every plan, removes records older than thirty days, and logs counts only", async () => {
     const { lines, ended } = await run();
-    expect(ended).toEqual({ checked: 12, mismatched: 0, saveRecordsRemoved: 5 });
+    expect(ended).toEqual({ checked: 12, mismatched: 0, unread: 0, saveRecordsRemoved: 5 });
     // Every plan: the night's check has no limit.
     expect(verifyMock.mock.calls).toEqual([[db]]);
     expect(pruneMock.mock.calls).toEqual([[db, 30, now]]);
@@ -56,12 +56,24 @@ describe("the nightly script for document plans", () => {
   });
 
   it("a plan that differs fails the job after the other pass has run, and the log gives its count and not the plan", async () => {
-    verifyMock.mockResolvedValue({ checked: 12, mismatched: 2 });
+    verifyMock.mockResolvedValue({ checked: 12, mismatched: 2, unread: 0 });
     const { lines, ended } = await run();
     expect(ended).toBeInstanceOf(Error);
     expect(lines).toEqual([
       "[plans] Compared 12 document plan(s) with their stored documents; 2 differ(s)",
-      "[plans] The audit log names each plan that differs; no plan was changed",
+      "[plans] The audit log names each of them; no plan was changed",
+      "[plans] Removed 5 save record(s) older than 30 days",
+    ]);
+  });
+
+  it("a plan that could not be compared fails the job as well, though none that could differs", async () => {
+    verifyMock.mockResolvedValue({ checked: 11, mismatched: 0, unread: 1 });
+    const { lines, ended } = await run();
+    expect(ended).toBeInstanceOf(Error);
+    expect(lines).toEqual([
+      "[plans] Compared 11 document plan(s) with their stored documents; 0 differ(s)",
+      "[plans] 1 more document plan(s) could not be compared",
+      "[plans] The audit log names each of them; no plan was changed",
       "[plans] Removed 5 save record(s) older than 30 days",
     ]);
   });
@@ -117,7 +129,7 @@ describe("the script itself, as a job runs it", () => {
   });
 
   it("ends with 1 when a plan differs, and when no database is named", async () => {
-    verifyMock.mockResolvedValue({ checked: 12, mismatched: 2 });
+    verifyMock.mockResolvedValue({ checked: 12, mismatched: 2, unread: 0 });
     expect(await runAsTheScript("postgres://nobody.invalid/none")).toMatchObject({ code: 1 });
     // The exit is a stand-in, so what follows it here is held: a real one ends the program.
     verifyMock.mockReturnValue(new Promise(() => undefined));

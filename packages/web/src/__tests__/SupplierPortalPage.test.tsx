@@ -255,6 +255,23 @@ describe("SupplierPortalPage", () => {
       .toBe("Sent. Trades Hall Glasgow's team has your question. If it is urgent, ring Kerry Mackay on 0141 496 0100.");
   });
 
+  it("holds the question while it is on its way, so nothing typed meanwhile goes with it when it closes", async () => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack());
+    let refuse: (error: Error) => void = () => undefined;
+    mockAcknowledgeSupplierShare.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    renderSupplierPortal();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask a question" }));
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Your question");
+    fireEvent.change(box, { target: { value: "Which door do we load through?" } });
+    expect(box.readOnly).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Send my question" }));
+    await waitFor(() => { expect(box.readOnly).toBe(true); });
+    // Not sent: the words are there, and can be changed again.
+    await act(async () => { refuse(new ApiError(0, "Network error", "NETWORK_ERROR")); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.getByLabelText<HTMLTextAreaElement>("Your question").readOnly).toBe(false); });
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Your question").value).toBe("Which door do we load through?");
+  });
+
   it("asks for a name before any reply, because the venue reads it with the reply", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack({ contactName: null, passDetails: details({ addressedTo: null }) }));
     renderSupplierPortal();

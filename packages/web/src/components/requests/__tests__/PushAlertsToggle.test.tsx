@@ -57,6 +57,18 @@ describe("PushAlertsToggle", () => {
     expect(await screen.findByText("Alerts are not switched on for this venue yet.")).toBeTruthy();
   });
 
+  it("keeps the switch, and says that alerts are off, when the browser's question was put away", async () => {
+    mocks.readPushAlertsState.mockResolvedValue("off");
+    mocks.subscribeThisDevice.mockResolvedValueOnce("not-chosen").mockResolvedValueOnce("on");
+    render(<PushAlertsToggle venueId={VENUE} deviceKind="phone" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on alerts on this device" }));
+    expect(await screen.findByText(/Nothing was chosen in the browser's question, so alerts are still off\./u)).toBeTruthy();
+    expect(screen.queryByText(/blocked for this site/u)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on alerts on this device" }));
+    expect((await screen.findByText(/Alerts on this device: on/u))).toBeTruthy();
+    expect(screen.queryByText(/Nothing was chosen/u)).toBeNull();
+  });
+
   it("keeps the switch and says what failed when the press fails", async () => {
     mocks.readPushAlertsState.mockResolvedValue("off");
     mocks.subscribeThisDevice.mockRejectedValue(new Error("The browser gave no usable subscription"));

@@ -35,9 +35,27 @@ function isExposedByDisclosure(node: HTMLElement): boolean {
   return true;
 }
 
+const FORM_CONTROLS: ReadonlySet<string> = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA"]);
+
+/** Switched off itself, or by a fieldset around it: the browser gives neither
+ *  the focus. What stands in a fieldset's own legend stays on. */
+function isSwitchedOff(node: HTMLElement): boolean {
+  if (node.hasAttribute("disabled")) return true;
+  if (!FORM_CONTROLS.has(node.tagName)) return false;
+  let ancestor = node.parentElement;
+  while (ancestor !== null) {
+    if (ancestor.tagName === "FIELDSET" && ancestor.hasAttribute("disabled")) {
+      const legend = Array.from(ancestor.children).find((child) => child.tagName === "LEGEND");
+      if (legend?.contains(node) !== true) return true;
+    }
+    ancestor = ancestor.parentElement;
+  }
+  return false;
+}
+
 function visibleFocusableNodes(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((node) => !node.hasAttribute("disabled"))
+    .filter((node) => !isSwitchedOff(node))
     .filter((node) => node.getAttribute("tabindex") !== "-1")
     .filter((node) => node.closest("[hidden], [aria-hidden='true']") === null)
     .filter(isExposedByDisclosure)
@@ -109,7 +127,13 @@ export function useFocusTrap<T extends HTMLElement>(
       }
 
       if (e.shiftKey) {
-        if (document.activeElement === first) {
+        // A heading a dialog focuses as it opens or answers (tabindex -1) is
+        // not a stop of its own. Standing before the first stop, the browser's
+        // own Shift+Tab from it would leave the dialog for the page behind.
+        const active = document.activeElement;
+        const beforeFirst = active !== null &&
+          (first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+        if (active === first || beforeFirst) {
           e.preventDefault();
           last.focus();
         }

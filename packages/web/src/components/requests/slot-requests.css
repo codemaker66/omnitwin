@@ -233,6 +233,7 @@
   border-color: var(--hk-copper, #986246);
 }
 
+.vv-request-what:focus-visible,
 .vv-request-action:focus-visible,
 .vv-request-ask:focus-visible,
 .vv-request-choice:focus-visible {
@@ -249,12 +250,14 @@
   display: inline-flex;
   font-weight: 600;
   gap: 8px;
+  justify-content: center;
 }
 
-/* A press that is not yet possible (nothing typed, nobody chosen) keeps
+/* A press that is not possible now (nothing typed, nobody chosen, one on its way) keeps
    readable words: dim ink on the same ground, never a faded ghost, so the
    readability audit and a tired eye both still read it. */
-.vv-request-action[disabled] {
+.vv-request-action[disabled],
+.vv-request-action[aria-disabled="true"] {
   cursor: default;
   border-color: var(--hk-line, #e4dcd0);
   color: var(--hk-ink-dim, #575a4e);

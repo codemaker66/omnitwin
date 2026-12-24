@@ -397,7 +397,8 @@
   pointer-events: none;
 }
 
-/* "URGENT" in brick capitals; "Take now" in the request's copper. */
+/* "URGENT" in brick capitals; "Take now" and "Not taken yet" in the
+   request's copper. */
 .dayboard-next-label {
   flex: none;
   color: var(--lt-ring);
@@ -2578,6 +2579,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .is-lead .dayboard-slab-title { font-size: 18px; }
   .dayboard-sheet .dayboard-detail-frame .dayboard-detail { margin: 0 -18px; }
   .dayboard-detail { --db-panel-pad: 18px; }
+  /* Opened from a room or a request, it stops below the next action, which stays at the top. */
+  .dayboard-detail-frame { scroll-margin-top: 150px; }
   /* A phone is too narrow for the leaning frame: it would cross the words. */
   .dayboard-detail::before { display: none; }
 }

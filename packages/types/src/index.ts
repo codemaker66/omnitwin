@@ -30,6 +30,10 @@ export {
   CreateSpaceSchema,
   polygonBoundingBox,
   polygonAreaM2,
+  floorPlanOutlineFault,
+  floorPlanOutlineFaultWords,
+  type FloorPlanOutlineFault,
+  MAX_OUTLINE_CORNERS,
   MAX_DIMENSION_METRES,
   type SpaceId,
   type SpaceDimensions,
@@ -1119,6 +1123,7 @@ export {
   EnquiryIdSchema,
   ENQUIRY_STATUSES,
   EnquiryStatusSchema,
+  HOLDABLE_ENQUIRY_STATES,
   VALID_ENQUIRY_TRANSITIONS,
   isValidEnquiryTransition,
   EnquirySchema,
@@ -1224,6 +1229,11 @@ export {
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
   ProposalVersionPayloadSchema,
+  ProposalVersionContentSchema,
+  findClaimInQuoteOrIncluded,
+  MAX_QUOTE_NAME_LENGTH,
+  MAX_PROPOSAL_TITLE_LENGTH,
+  MAX_QUOTE_LINE_DESCRIPTION_LENGTH,
   proposalVersionPayloadDigest,
   PROPOSAL_NEXT_LAYOUT_CHANGES,
   ProposalNextLayoutChangeSchema,
@@ -2686,6 +2696,9 @@ export * from "./room-layout-timeline.js";
 // T-637 slice B: the staff rota and its working-time checks.
 export * from "./staff-rota.js";
 export * from "./staff-rota-checks.js";
+// Who holds a room, and the changeovers between them: the server's check and
+// the Diary's timeline measure by the same rule.
+export * from "./room-occupancy.js";
 
 // A look over a value's depth, keys and numbers before a schema reads it.
 export * from "./json-shape.js";

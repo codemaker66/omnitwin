@@ -274,7 +274,9 @@ function Rail({ unowned, excludeId, today, onOpen }: {
   const order = listed.some((item) => item.urgency === "now") ? "urgent first, then the longest wait" : "longest wait first";
   // The heading counts every one, so the note says where the one not listed is.
   const above = listed.length < unowned.length;
-  const note = listed.length === 0 ? "It is the one to take now." : above ? `After the one to take now: ${order}` : order;
+  // One a colleague was handed is named at the top without being this reader's to take.
+  const lead = unowned.find((item) => item.id === excludeId)?.forReader === false ? "the one named at the top" : "the one to take now";
+  const note = listed.length === 0 ? `It is ${lead}.` : above ? `After ${lead}: ${order}` : order;
   return (
     <aside className="dayboard-rail" aria-label="Unclaimed requests" data-count={unowned.length}>
       <h2 className="dayboard-rail-title">Unclaimed requests</h2>
@@ -345,7 +347,8 @@ interface TakeOffer {
 }
 
 /** This hallkeeper's next action, one line at the top, always (D7): a
- *  label ("URGENT" for an urgent request, "Take now" for any other), the
+ *  label ("URGENT" for an urgent request, "Take now" for any other, "Not
+ *  taken yet" for one that waits for the colleague it was handed to), the
  *  words, and Take it when this person may take the request; otherwise the
  *  words open the slot. The visible line is not a live region, because its
  *  minutes tick; a hidden region says each NEW action once, assertively only
@@ -701,11 +704,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // calendar day that has just begun is one step ahead and can be opened.
   const today = msToWallInput(boardDayAnchorMs(nowMs, dayBoundaryHour, timeZone), timeZone).slice(0, 10);
 
+  // The wall is read by whoever passes: nothing on it is handed "to you".
+  const readerId = wall ? null : user?.id ?? null;
   const board = useMemo(
     () => (data === null
       ? null
-      : deriveDayBoard(data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour)),
-    [data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour],
+      : deriveDayBoard(data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour, readerId)),
+    [data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour, readerId],
   );
   const lanes = board?.lanes ?? NO_LANES;
   // What changed since the floor last looked, on the day's events: read by
@@ -776,8 +781,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const rota = useRotaDay(venueId, range, timeZone, venueId !== null && !wall);
   const refreshRota = rota.refresh;
   useEffect(() => { if (data !== null) refreshRota(); }, [data, refreshRota]);
-  // Refresh reads the day now: the bookings, and the rota with them.
-  const refreshDay = useCallback(() => { refetch(); refreshRota(true); }, [refetch, refreshRota]);
+  // Refresh reads the day now: the bookings, and with them the rota and what
+  // was recorded in the rooms.
+  const refreshObservations = observationsApi.refresh;
+  const refreshDay = useCallback(() => { refetch(); refreshRota(true); void refreshObservations(); }, [refetch, refreshRota, refreshObservations]);
   const rotaShifts = rota.shifts;
   const rotaPeople = rota.people;
   const crew = useMemo(
@@ -992,10 +999,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       take: () => { requestsApi.move(nextRequest, { to: "accepted" }); },
     };
   }
-  const nextCreatedAtMs = nextAction?.kind === "request"
-    ? board?.unowned.find((request) => request.id === nextAction.requestId)?.createdAtMs ?? null
+  const nextWaitingSinceMs = nextAction?.kind === "request"
+    ? board?.unowned.find((request) => request.id === nextAction.requestId)?.waitingSinceMs ?? null
     : null;
-  const nextArrived = nextCreatedAtMs !== null && nowMs - nextCreatedAtMs >= 0 && nowMs - nextCreatedAtMs < REQUEST_PULSE_WINDOW_MS;
+  const nextArrived = nextWaitingSinceMs !== null && nowMs - nextWaitingSinceMs >= 0 && nowMs - nextWaitingSinceMs < REQUEST_PULSE_WINDOW_MS;
   const nextLine = nextAction === null ? null : (
     <NextActionLine action={nextAction} offer={offer} arrived={nextArrived} frozen={frozen} onOpen={openSlot} wall={wall} />
   );
@@ -1176,6 +1183,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         <div className="dayboard-notice" role="status">
           <p>Couldn’t read what changed since {formatWallTime(correctedNowMs(floor.failedSinceMs), timeZone)}. The board tries again each minute; the marks are as last read.</p>
           <button type="button" className="dayboard-button" onClick={floor.refresh}>Try again</button>
+        </div>
+      ) : null}
+      {/* The rooms stand as last recorded, and say from when once what other
+          people recorded could not be read again; it needs no press. */}
+      {observationsApi.asReadAtMs !== null && busyLanes > 0 ? (
+        <div className="dayboard-notice" role="status">
+          <p>What other people recorded in the rooms is as read at {formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)}; it could not be read since. The board tries again every 30 seconds.</p>
         </div>
       ) : null}
       {/* A function seen on this day that has left it leaves the rooms; what

@@ -370,6 +370,23 @@ describe.skipIf(target === undefined)("conversations on migrated PostgreSQL", ()
     expect(refused(await markReceiptCore(db, f.staff, sent.message.id, { mark: "read" })).code).toBe("OWN_MESSAGE");
   });
 
+  it("names who has read a message in the order they read it, whoever had it first", async () => {
+    const f = await fixture();
+    const floor = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "staff-private", subject: "booking", bookingId: f.bookingId })).thread;
+    const sent = granted(await sendMessageCore(db, f.staff, floor.id, send("Chairs are out.")));
+    const names = async (): Promise<readonly string[]> =>
+      (granted(await listMessagesCore(db, f.staff, floor.id, { after: 0, limit: 50 })).messages[0]?.receipts ?? []).map((receipt) => receipt.recipientName);
+
+    granted(await listMessagesCore(db, f.hallkeeper, floor.id, { after: 0, limit: 50 }));
+    granted(await listMessagesCore(db, f.admin, floor.id, { after: 0, limit: 50 }));
+    expect(await names()).toEqual(["Elaine", "The administrator"]);
+
+    granted(await markReceiptCore(db, f.admin, sent.message.id, { mark: "read" }));
+    expect(await names()).toEqual(["The administrator", "Elaine"]);
+    granted(await markReceiptCore(db, f.hallkeeper, sent.message.id, { mark: "acknowledged" }));
+    expect(await names()).toEqual(["The administrator", "Elaine"]);
+  });
+
   it("gives the client one snapshot of the event's client-facing threads from a cursor, with the server's clock", async () => {
     const f = await fixture();
     const pub = granted(await openThreadCore(db, f.staff, f.venueId, { audience: "client-facing", subject: "booking", bookingId: f.bookingId })).thread;

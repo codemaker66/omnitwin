@@ -126,7 +126,8 @@ const RecentEnquirySchema = z.object({
   id: z.string(),
   state: z.string(),
   name: z.string(),
-  email: z.string(),
+  /** Null for a caller who gave only a phone number. */
+  email: z.string().nullable(),
   guestEmail: z.string().nullable(),
   guestPhone: z.string().nullable(),
   guestName: z.string().nullable(),

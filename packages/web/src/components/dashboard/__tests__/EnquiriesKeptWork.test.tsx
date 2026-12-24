@@ -149,6 +149,19 @@ describe("a note for a decision", () => {
     expect(note().value).toBe(FULL);
   });
 
+  // T-1024: a caller who gave only a number is sent nothing, so their note was never on its way to them.
+  it("is said to be not saved, never not sent, when the enquiry holds no address to send it to", async () => {
+    const rang = { ...enquiry(1), email: null, guestEmail: null, guestPhone: "07700 900123" };
+    mocks.listEnquiryPage.mockResolvedValue(page([rang, enquiry(2)]));
+    render(<EnquiriesView />);
+    await open(1);
+    press("Decline…");
+    type(FULL);
+    fireEvent.click(row(2));
+    fireEvent.click(row(1));
+    expect(within(panel(1)).getByText("Your note for declining is kept, and not saved yet. Press “Decline…” to go on with it.")).toBeDefined();
+  });
+
   it("is still there when the question is cancelled and asked again, though nobody is told that it waits", async () => {
     render(<EnquiriesView />);
     await open(1);
@@ -214,7 +227,8 @@ describe("a colleague's change landing in the list", () => {
     expect(chip()).toBe("Approved");
     expect(screen.queryByRole("button", { name: "Decline and email" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Decline…" })).toBeNull();
-    expect(mocks.getEnquiryHistory.mock.calls.length).toBe(reads + 1);
+    // The timeline is asked for once the page has been drawn with the news.
+    await waitFor(() => { expect(mocks.getEnquiryHistory.mock.calls.length).toBe(reads + 1); });
     expect(screen.getByText("What you wrote for declining was not sent: this enquiry is approved now.")).toBeDefined();
     expect(within(panel(1)).getByText(FULL)).toBeDefined();
     press("Let the note go");
