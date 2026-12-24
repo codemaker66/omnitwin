@@ -116,6 +116,9 @@ export function moveRefusal(error: unknown, move: ReviewMove): string {
       return `${words.notDone}: this plan cannot have a practice review. Tick Email the venue's reviewers, then send it.`;
     case "NOT_FOUND":
       return `${words.notDone}: it could not be found. It may have been deleted.`;
+    // A plan the new planner has saved is changed only there; this panel's page can hold it from before that save.
+    case "PLAN_FORMAT_NEWER":
+      return `${words.notDone}: it was last saved in the new planner. Open it there to ${move === "submit" ? "send" : "withdraw"} it.`;
     // The panel's request is made by this page: one the route cannot read is mended by the page made afresh.
     case "VALIDATION_ERROR":
       return `${words.notDone}. Reload the page, then ${words.again}.`;
