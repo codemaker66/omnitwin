@@ -14,6 +14,12 @@ import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const PLATFORM_POSTGRES_TEST_FILES = [
+  // The two longest stand first, one for each half: every second file goes to the same half, so a suite added further down
+  // moves the short ones across and never puts these two together.
+  // Erasing a person (below), and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
+  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
+  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
   "src/__tests__/api-hot-paths-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
@@ -174,8 +180,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.
   "src/__tests__/people-erasure-postgres.test.ts",
-  // ...and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
-  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // ...and what was theirs once: a deal, a proposal or a date's event given on since loses their name and stays the other client's.
   "src/__tests__/people-erasure-given-on-postgres.test.ts",
   // Deal writes during a merge or undo: never to the closed record, no deadlock, RETRY on a lock conflict.
@@ -222,9 +226,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/test-venue-postgres.test.ts",
   // The Reception Room checks see every column, rule and safety trigger of the published packages' table, and miss one that is switched off.
   "src/__tests__/reception-frontier-contract-postgres.test.ts",
-  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text.
-  // It takes over a minute, and every second file goes to the same half: it stands here so that the longer half does not get it.
-  "src/__tests__/event-spine-links-migration-postgres.test.ts",
 ] as const;
 
 /** A suite no gate runs: why, and the database function it tests with the migration that wrote it. */

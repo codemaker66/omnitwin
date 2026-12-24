@@ -18,6 +18,7 @@ import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { documentSaving } from "../services/plan-document-write.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
+import { removeVenueTeamMember } from "../services/venue-team-removal.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
 import { race, watchedDatabase, type StatementRef, type WatchedDatabase } from "./helpers/plan-race.js";
@@ -261,6 +262,20 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
       // Who may save goes by the request's own sign-in, and a colleague's plan is still theirs to save.
       ends: ["done gone", "RETRY gone", "done 40P01"], judgedAgain: "done",
     },
+    "its owner taken off the venue's team": {
+      // The removal holds the account and wants its plans, as the deletion does, and is no cycle: it changes no key of
+      // the account, so its hold lets the save name its saver (services/venue-team-removal.ts, FOR NO KEY UPDATE).
+      saver: OWNER,
+      run: ({ plan }) => pass(async () => {
+        const { rows } = await bench.pool.query<{ id: string }>("SELECT user_id AS id FROM configurations WHERE id = $1", [plan.id]);
+        return (await removeVenueTeamMember(theirs.db, { venueId: bench.them.venueId, userId: rows[0]?.id ?? "", actorUserId: bench.them.readers.admin.id })).kind;
+      }),
+      ends: ["done removed"], judgedAgain: "done",
+      after: async ({ plan }) => {
+        const { rows } = await bench.pool.query<{ user_id: string | null }>("SELECT user_id FROM configurations WHERE id = $1", [plan.id]);
+        expect(rows).toEqual([{ user_id: null }]);
+      },
+    },
   };
 
   /** Plants the plan, races the two at one place, and holds what must be true however they fell together. */
@@ -329,7 +344,16 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     expect(await verifyPlanProjections(bench.db as never)).toMatchObject({ mismatched: 0, unread: 0 });
   }
 
-  it.each(Object.keys(OTHERS).filter((name) => name !== "an account deleted that owns the plan" && name !== "a save by the older planner"))("%s", async (name) => bench.whileOpen(async () => {
+  /** Somebody new on the venue's team, who owns the plan of one race: what the other writer does to them is done once. */
+  const newOnTheTeam = async (): Promise<{ readonly ownerId: string; readonly headers: Record<string, string> }> => {
+    const id = randomUUID();
+    const account = { id, email: `${id}@example.test`, name: "TEST ONLY leaving", role: "staff", platformRole: "none" as const, venueId: bench.them.venueId };
+    await bench.db.insert(schema.users).values({ ...account, clerkId: `user_${id.replaceAll("-", "")}` });
+    return { ownerId: id, headers: { authorization: `Bearer ${JSON.stringify(account)}` } };
+  };
+  const LEAVING = ["an account deleted that owns the plan", "its owner taken off the venue's team"];
+
+  it.each(Object.keys(OTHERS).filter((name) => !LEAVING.includes(name) && name !== "a save by the older planner"))("%s", async (name) => bench.whileOpen(async () => {
     const writer = OTHERS[name];
     if (writer === undefined) throw new Error(`No writer: ${name}`);
     await everyPlace(writer);
@@ -338,13 +362,13 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   it("an account deleted that owns the plan: PostgreSQL ends one of the two whole, and sent again the save is stored", async () => bench.whileOpen(async () => {
     const writer = OTHERS["an account deleted that owns the plan"];
     if (writer === undefined) throw new Error("No such writer");
-    const { venueId } = bench.them;
-    await everyPlace(writer, async () => {
-      const id = randomUUID();
-      const account = { id, email: `${id}@example.test`, name: "TEST ONLY leaving", role: "staff", platformRole: "none" as const, venueId };
-      await bench.db.insert(schema.users).values({ ...account, clerkId: `user_${id.replaceAll("-", "")}` });
-      return { ownerId: id, headers: { authorization: `Bearer ${JSON.stringify(account)}` } };
-    });
+    await everyPlace(writer, newOnTheTeam);
+  }));
+
+  it("its owner taken off the venue's team: both are done, whichever came first", async () => bench.whileOpen(async () => {
+    const writer = OTHERS["its owner taken off the venue's team"];
+    if (writer === undefined) throw new Error("No such writer");
+    await everyPlace(writer, newOnTheTeam);
   }));
 
   it("the older planner's save never touches the plan, whenever it comes", async () => bench.whileOpen(async () => {

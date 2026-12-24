@@ -314,16 +314,18 @@ whatever the row holds. With no document plan to save, opening the save route ch
   exactly when the load says the plan can be changed.
 - `plan-save-races-postgres.test.ts`: a save stopped before its statements in turn while another writer of the plan runs,
   and the other writer stopped while the save runs: a second save, the same save, a claim, a submit, an approval, a
-  withdrawal, a deletion, a rename, Event details, a freeze, the sweep, the switch, the note-keeping pass, an erasure and an
-  account's deletion. Today's planner is met one way only, because it is refused before it opens a transaction. Each of them
-  also goes all the way once between the save's two judgements, and what the save is then answered is named for each. Two
-  writers of a plan's row are in none of these races: under Open.
+  withdrawal, a deletion, a rename, Event details, a freeze, the sweep, the switch, the note-keeping pass, an erasure, an
+  account's deletion and its owner taken off the venue's team. Today's planner is met one way only, because it is refused
+  before it opens a transaction. Each of them also goes all the way once between the save's two judgements, and what the
+  save is then answered is named for each. Two writers of a plan's row are in none of these races: under Open.
 - The gate has time for a cover of these two: a third of the places, others for each writer, and each asker at a third of
   the plans that no save can be stored in. `VENVIEWER_PLAN_SAVE_RUN=whole` in the environment runs every one, and is due
   when the writer, its order of locks or another writer of a plan changes.
 - `plan-save-failures-postgres.test.ts`: the connection ended before each statement, the answer lost, and each of the five
   tables refusing the write or passing it over with no error: nothing or the whole save, and the same request then settles it.
 - `plan-switches-postgres.test.ts`: the row, a missing row, and the operator's command.
+- The gate's own list begins with its two longest suites, one for each half. Every second file goes to the same half, so each
+  suite added anywhere used to swap them, and with these five both long ones stood together.
 
 **How it is taken back.** While neither switch has been opened on production: by a revert that goes forward and keeps
 the migration `plan_format_two` byte for byte and its entry in the journal. Once one has been opened: by
@@ -342,6 +344,17 @@ closing it, and never by an earlier API ([the standing rule](../../operations/de
   (`services/dietary-retention.ts`) and a public preview's picture (`routes/public-configs.ts`). Each is one change of the
   row, and safe by reading. Today's planner has to be raced for real by the part that adopts older plans, because only there
   do the two write the same plan.
+- **A piece whose note no document can hold** (too long, or not text) cannot be left out of a save by anybody, not even by
+  somebody who is shown notes: the writer refuses with `HELD_PIECE_OMITTED`. The contract says that the server's rule lets it
+  be removed (4.6) and lists the question as open. No such plan can exist yet. To be settled with Studio's side before older
+  plans are adopted.
+- **The maker's own save, sent again without the claim secret**, is a conflict that says that none of theirs landed, though it
+  did. Nothing is lost: the bridge then loads the plan and compares. It should say that it cannot say.
+- **A write that a trigger passes over** is answered 500 each time, and a device repeats a 500 without end. Close to
+  impossible; to be decided before a switch is opened.
+- **`stands_for` under a random id** is worked out from a document that may hold a note, so it stands for up to thirty days
+  after that note is removed. It is answered to nobody. The deletion of old save records needs its schedule before opening,
+  and whoever writes a clean-up must not go by `notes_in_id`.
 - **A guess at a withheld note** sent as that piece's note is stored when it is right and refused when it is wrong. That is
   today's rule for a public plan (`lib/guest-plan-notes.ts`), at one save a guess, and the contract keeps it (4.6).
 - **Today's public preview is named in a log line** when a conflict cannot read who changed it (`routes/public-configs.ts`):
