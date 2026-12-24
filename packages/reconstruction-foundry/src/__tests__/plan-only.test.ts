@@ -17,6 +17,7 @@ const IMAGE = `registry.example/foundry-inspect@sha256:${"b".repeat(64)}`;
 
 function manifest(
   rightsOverrides: Partial<FoundryIngestManifestV0["assets"][number]["rights"]> = {},
+  assetOverrides: Partial<FoundryIngestManifestV0["assets"][number]> = {},
 ): FoundryIngestManifestV0 {
   return FoundryIngestManifestV0Schema.parse({
     schemaVersion: FOUNDRY_INGEST_MANIFEST_V0,
@@ -69,6 +70,7 @@ function manifest(
         decisiveNextTest: "Run the bounded E57 metadata worker.",
       },
       notes: [],
+      ...assetOverrides,
     }],
     provenanceEdges: [],
     generatedRegions: [],
@@ -264,6 +266,105 @@ describe("Foundry plan-only compiler", () => {
     expect(candidate.status).toBe("blocked_plan_only");
     expect(candidate.blockers).toContain("rights:inspect:e57-main:model_training_not_allowed");
     expect(candidate.jobSpec?.executionIntent).toBe("plan_only");
+  });
+
+  // The schema keeps "raw_capture" for files that are read directly, so a file
+  // in any other access state is a "reference" here.
+  it.each([
+    { accessState: "metadata_only", rightsBlockers: [] },
+    { accessState: "blocked_technical", rightsBlockers: [] },
+    {
+      accessState: "blocked_legal",
+      rightsBlockers: ["rights:inspect:e57-main:rights_record_incomplete"],
+    },
+    { accessState: "unknown", rightsBlockers: [] },
+  ] as const)(
+    "blocks every route for a file that may not be processed: $accessState",
+    ({ accessState, rightsBlockers }) => {
+      const sourceManifest = manifest({}, { captureState: "reference", accessState });
+
+      const { candidates } = compileFoundryPlanOnlyDossier(
+        request(sourceManifest),
+        sourceManifest,
+      );
+
+      expect(candidates.map(({ providerKind, status, blockers }) => ({
+        providerKind,
+        status,
+        blockers,
+      }))).toEqual(["local_cpu", "runpod"].map((providerKind) => ({
+        providerKind,
+        status: "blocked_plan_only",
+        blockers: [
+          ...rightsBlockers,
+          "source_asset_access_does_not_allow_processing:e57-main",
+        ],
+      })));
+    },
+  );
+
+  it.each([
+    { accessState: "blocked_technical", captureState: "reference" },
+    { accessState: "direct", captureState: "raw_capture" },
+  ] as const)(
+    "blocks a raw XGRIDS file whatever its access state: $accessState",
+    ({ accessState, captureState }) => {
+      const sourceManifest = manifest({}, {
+        relativePath: "capture.xbin",
+        inputType: "xgrids_xbin",
+        mediaType: "application/octet-stream",
+        captureState,
+        accessState,
+      });
+
+      const { candidates } = compileFoundryPlanOnlyDossier(
+        request(sourceManifest),
+        sourceManifest,
+      );
+
+      expect(candidates).toHaveLength(2);
+      for (const candidate of candidates) {
+        expect(candidate.status).toBe("blocked_plan_only");
+        expect(candidate.blockers).toEqual([
+          "proprietary_xgrids_xbin_decoder_not_verified:e57-main",
+        ]);
+      }
+    },
+  );
+
+  it("lets a file that no step reads stand by", () => {
+    const readable = manifest();
+    const sourceManifest = FoundryIngestManifestV0Schema.parse({
+      ...readable,
+      assets: [
+        ...readable.assets,
+        ...manifest({}, {
+          id: "site-notes",
+          relativePath: "reference.e57",
+          sha256: `sha256:${"c".repeat(64)}`,
+          captureState: "reference",
+          accessState: "metadata_only",
+        }).assets,
+      ],
+    });
+
+    const { candidates } = compileFoundryPlanOnlyDossier(
+      request(sourceManifest),
+      sourceManifest,
+    );
+
+    expect(candidates).toHaveLength(2);
+    for (const candidate of candidates) {
+      expect(candidate.status).toBe("viable_plan_only");
+      expect(candidate.blockers).toEqual([]);
+    }
+  });
+
+  it("keeps a plan for readable files to the byte", () => {
+    // Taken on the code as it was before files that may not be read blocked a plan.
+    expect(compileFoundryPlanOnlyDossier(request(manifest()), manifest()).dossierSha256).toBe(
+      "sha256:e9943b29ed24afdd167e0365fcf82e00c35ad51a0b15c1f206b845a580c871d6",
+    );
   });
 
   it("blocks stale estimates, capacity misses, and cost above cap", () => {
