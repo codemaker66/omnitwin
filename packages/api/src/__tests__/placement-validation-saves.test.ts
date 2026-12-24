@@ -40,6 +40,14 @@ function databaseHolding({ rooms, pieces }: HeldRows): Database {
 const ROOM = "room";
 const LAYOUT = "layout";
 
+/** The room's floor: a square from (0, 0) to (10, 10). */
+const SQUARE_FLOOR: readonly FloorPlanPoint[] = [
+  { x: 0, y: 0 },
+  { x: 10, y: 0 },
+  { x: 10, y: 10 },
+  { x: 0, y: 10 },
+];
+
 describe("refusedPlacements: a room with no floor on record", () => {
   const db = databaseHolding({ rooms: [], pieces: [] });
 
@@ -52,5 +60,29 @@ describe("refusedPlacements: a room with no floor on record", () => {
 
   it("lets a layout be emptied whatever is known about its room", async () => {
     expect(await refusedPlacements(db, ROOM, LAYOUT, [])).toEqual([]);
+  });
+});
+
+describe("refusedPlacements: a save over pieces the layout already holds", () => {
+  it("judges the new and the moved pieces of a save, and leaves alone one that stays where it stood", async () => {
+    const db = databaseHolding({
+      rooms: [{ outline: SQUARE_FLOOR }],
+      pieces: [
+        // Off the floor since the room was redrawn.
+        { id: "standing", positionX: "15.000", positionZ: "5.000" },
+        { id: "neighbour", positionX: "5.000", positionZ: "5.000" },
+      ],
+    });
+    const save = [
+      { id: "standing", positionX: 15, positionZ: 5, rotationY: 1.2 }, // turned where it stands
+      { id: "neighbour", positionX: 12, positionZ: 5 }, // moved off the floor
+      { positionX: 5, positionZ: 6 }, // new, on the floor
+      { positionX: 11, positionZ: 5 }, // new, off the floor
+    ];
+
+    expect(await refusedPlacements(db, ROOM, LAYOUT, save)).toEqual([
+      { index: 1, positionX: 12, positionZ: 5 },
+      { index: 3, positionX: 11, positionZ: 5 },
+    ]);
   });
 });
