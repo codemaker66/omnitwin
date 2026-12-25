@@ -8,7 +8,13 @@ vi.mock("../../observability/sentry.js", () => sentry);
 const { resetFailureReportsForTests } = await import("../../observability/failure-reports.js");
 const { keepGoingWhenTranslated } = await import("../translated-page.js");
 
-/** What a browser's translation does: each text is taken out, and a <font> with other words is put where it stood, or beside it first. */
+const own: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(Node.prototype);
+
+/**
+ * What a browser's translation does: each text is taken out, and a <font> with other words is put where it stood, or beside it first.
+ * A browser does so without the page's own insertBefore and removeChild. happy-dom's replaceWith goes through them, and would pass
+ * for a change of React's, so they are as they were while it translates.
+ */
 async function translate(root: Node, beside = false): Promise<void> {
   const swap = (parent: Node): void => {
     for (const child of [...parent.childNodes]) {
@@ -19,7 +25,10 @@ async function translate(root: Node, beside = false): Promise<void> {
       if (beside) { child.after(words); child.remove(); } else child.replaceWith(words);
     }
   };
+  const guarded: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(Node.prototype);
+  Object.defineProperties(Node.prototype, own);
   swap(root);
+  Object.defineProperties(Node.prototype, guarded);
   await seen();
 }
 
@@ -40,8 +49,6 @@ function Status({ sending, late, guests }: Line): ReactNode {
 function Rooms({ order }: { readonly order: readonly string[] }): ReactNode {
   return <p data-testid="rooms">{order.map((room) => <Fragment key={room}>{room}</Fragment>)}</p>;
 }
-
-const own: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(Node.prototype);
 
 afterEach(() => {
   cleanup();
