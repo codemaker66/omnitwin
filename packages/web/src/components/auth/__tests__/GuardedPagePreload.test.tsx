@@ -3,6 +3,7 @@ import type { Window as HappyWindow } from "happy-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router-dom";
+import { codeForAddress } from "../../../lib/route-ahead.js";
 import type { AuthUser } from "../../../stores/auth-store.js";
 
 // Guarded pages request their code while the account check runs, but only the
@@ -444,7 +445,20 @@ describe("reaching for a link", () => {
     expect(probe.rendered).toEqual([]);
   });
 
-  it("asks Clerk for the sign-in form as Log in goes down, and not while a stranger only rests on it", async () => {
+  it("asks Clerk for the sign-in form ahead of the press only in a browser that has been to sign-in", async () => {
+    // One after another: of two imports of one stand-in at the same moment, Vitest gives the second the real module,
+    // and the form would be asked for where nothing here counts it.
+    const reachForLogIn = async (pressed: boolean): Promise<number> => {
+      for (const code of codeForAddress(routes, "/login")) await code.preloadAhead(pressed);
+      return probe.formAsked;
+    };
+    expect(await reachForLogIn(false)).toBe(0);
+    expect(await reachForLogIn(true)).toBe(1);
+    probe.beenToSignIn = true;
+    expect(await reachForLogIn(false)).toBe(2);
+  });
+
+  it("asks Clerk for the sign-in form as Log in goes down", async () => {
     authStore.getState().logout();
     show("/pricing");
     await screen.findByRole("heading", { name: "Venviewer subscriptions are not yet public" });
@@ -453,8 +467,6 @@ describe("reaching for a link", () => {
     document.body.append(link);
     link.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
     await vi.waitFor(() => { expect(probe.loaded).toEqual(["ClerkRouteProvider"]); });
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
-    expect(probe.formAsked).toBe(0);
     link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }));
     await vi.waitFor(() => { expect(probe.formAsked).toBe(1); });
     link.remove();
