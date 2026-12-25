@@ -42,6 +42,13 @@ function only<T>(rows: readonly T[], what: string): T {
 
 const deskPath = (proposalId: string): string => `/dashboard?view=proposals&proposal=${proposalId}`;
 
+/** A step of a plan, as EXPLAIN (FORMAT JSON) gives it: a table it reads, and the name the statement gives that table. */
+interface PlanStep {
+  readonly "Relation Name"?: string;
+  readonly Alias?: string;
+  readonly Plans?: readonly PlanStep[];
+}
+
 // Thirty seconds a case: the two-connection cases wait on several locks in
 // turn (each wait polls up to ten seconds), which the default ten-second case
 // budget can cut short on a loaded machine.
@@ -2414,6 +2421,42 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(cutoffs).toBe(2);
     // The two reads the pass takes its candidates from are among them.
     expect(sent.flat().filter((statement) => statement.startsWith('select c."id", c."venue_id" as "venueid"'))).toHaveLength(2);
+  });
+
+  it("reads each table at no more places than the 24-month pass's search of people names it", async () => {
+    // PostgreSQL may put a side query in place of every mention of it, and then reads its tables again at
+    // each: more than a thousand places for the hundred names in this search, which a busy venue's night did
+    // not get through. A plan keeps the name the search gives a table (u, then u_1, u_2), so what is counted is
+    // places, whatever the venue holds: no time, and an index changes how a place is read, never how many.
+    const sent: { readonly text: string; readonly values: unknown[] }[] = [];
+    const db: Database = drizzle(f.pool, { schema, logger: { logQuery: (text, values) => { sent.push({ text, values }); } } });
+    // A night so long ago that nobody is due: the search is sent, and has nobody to look up.
+    expect(await eraseLapsedPeople(db, { now: new Date("1990-01-01T12:00:00Z"), dryRun: true })).toMatchObject({ people: 0, failed: 0 });
+    const search = sent.find(({ text }) => text.trimStart().startsWith('select c."id", c."venue_id" as "venueId"'));
+    if (search === undefined) throw new Error("the search of people was not sent");
+    const explained = await f.pool.query<{ "QUERY PLAN": readonly { readonly Plan: PlanStep }[] }>(`explain (format json) ${search.text}`, search.values);
+    const named = new Map<string, number>();
+    for (const [, table = "", name = ""] of search.text.matchAll(/"(\w+)"\s+as\s+"?(\w+)"?/gu)) {
+      named.set(`${table} ${name}`, (named.get(`${table} ${name}`) ?? 0) + 1);
+    }
+    const read = new Map<string, number>();
+    const steps = explained.rows.flatMap((row) => row["QUERY PLAN"].map((one) => one.Plan));
+    for (let step = steps.pop(); step !== undefined; step = steps.pop()) {
+      const table = step["Relation Name"];
+      if (table !== undefined) {
+        const place = `${table} ${(step.Alias ?? table).replace(/_\d+$/u, "")}`;
+        read.set(place, (read.get(place) ?? 0) + 1);
+      }
+      steps.push(...(step.Plans ?? []));
+    }
+    // Whether another person leads a deal is asked by both filters that sort the deals: one row by its key.
+    const leader = "contacts ol";
+    const tooOften = [...read].filter(([place, times]) => times > (named.get(place) ?? 0) + (place === leader ? 1 : 0))
+      .map(([place, times]) => `${place}: read at ${String(times)} places, named ${String(named.get(place) ?? 0)} times`);
+    expect(tooOften).toEqual([]);
+    // The names are the search's own, so nothing was missed for being called something else.
+    expect([...read.keys()].filter((place) => !named.has(place))).toEqual([]);
+    expect(read.get("enquiries u")).toBe(1);
   });
 
   it("erases people and lone enquiries 24 months after the last contact of any kind, and rehearses it exactly", async () => {
