@@ -1,0 +1,192 @@
+{
+ "missing-evidence-passes": {
+  "file": "packages/studio-bridge/src/kit/evidence.ts",
+  "from": "    this.lines.push(`wanted: seen.${name}, ${wanted}`);\n    return null;",
+  "to": "    return null;"
+ },
+ "a-missing-view-passes": {
+  "file": "packages/studio-bridge/src/kit/evidence.ts",
+  "from": "    if (missing.length > 0) {",
+  "to": "    if (missing.length > keys.length) {"
+ },
+ "an-empty-list-is-evidence": {
+  "file": "packages/studio-bridge/src/kit/evidence.ts",
+  "from": "(empty === \"may be empty\" || value.length > 0)",
+  "to": "(empty === \"may be empty\" || value.length >= 0)"
+ },
+ "an-early-call-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "looking.must(!entryBeforeOpen,",
+  "to": "looking.must(!entryBeforeOpen || true,"
+ },
+ "links-are-not-read": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": ".searchParams.get(\"plan\") !== ref",
+  "to": ".searchParams.get(\"plan\") === null"
+ },
+ "counter-1-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "room.rev === 1)",
+  "to": "room.rev === 0)"
+ },
+ "a-centimetre-is-nothing": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "const MILLIMETRE = 0.001;",
+  "to": "const MILLIMETRE = 0.01;"
+ },
+ "a-whole-turn-is-a-difference": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))",
+  "to": "Math.abs(a - b)"
+ },
+ "two-notices-are-one": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "report.notices.length === 1 && all.every",
+  "to": "report.notices.length >= 1 && all.every"
+ },
+ "another-record-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "&& names.every((name) => always.includes(name) || besides.includes(name));",
+  "to": "&& names.length > 0;"
+ },
+ "a-part-of-a-failed-change-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "none || isOne(all),",
+  "to": "none || isOne(always),"
+ },
+ "a-failed-change-need-not-fail": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "report.faultsMet > 0 || report.calls.some(({ refused }) => refused !== null), \"nothing failed",
+  "to": "report.calls.length > 0, \"nothing failed"
+ },
+ "the-shorter-line-goes-first": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": ".sort((a, b) => b.length - a.length).reduce",
+  "to": ".sort((a, b) => a.length - b.length).reduce"
+ },
+ "a-try-while-view-only-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "  looking.must(triedWhileViewOnly === 0, `",
+  "to": "  looking.must(triedWhileViewOnly < 9, `"
+ },
+ "a-shorter-stack-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "room.stacks.join() !== before.join()",
+  "to": "room.stacks.length !== before.length"
+ },
+ "issues-are-not-compared": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "looking.must(alike(wanted, got),",
+  "to": "looking.must(got.length <= 99,"
+ },
+ "any-number-will-do": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "numbers.includes(notes)",
+  "to": "numbers.length > 0"
+ },
+ "a-table-more-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "looking.must(alike(drawing.tables, tables),",
+  "to": "looking.must(drawing.tables.length >= tables.length,"
+ },
+ "the-store-may-stop-a-removal": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "report.notices.length === 0 && reached === 0",
+  "to": "report.notices.length === 0"
+ },
+ "a-stale-token-need-not-stop": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "refusals(report, \"stale-sidecar\") > 0 && report.notices",
+  "to": "report.notices"
+ },
+ "stuck-busy-is-let-by": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "looking.report.busy === false, \"the function",
+  "to": "looking.report.busy !== null, \"the function"
+ },
+ "one-of-two-numbers-will-do": {
+  "file": "packages/studio-bridge/src/kit/checks.ts",
+  "from": "return !wanted.every((one)",
+  "to": "return !wanted.some((one)"
+ },
+ "members-of-a-stack-are-not-counted": {
+  "file": "packages/studio-bridge/src/kit/standing.ts",
+  "from": "...above.map((member) => pieceOf(member, String(stored[\"id\"])))",
+  "to": "...above.slice(0, 0).map((member) => pieceOf(member, String(stored[\"id\"])))"
+ },
+ "a-mark-is-not-seen": {
+  "file": "packages/studio-bridge/src/kit/standing.ts",
+  "from": "Object.hasOwn(stored, \"noteHeld\")",
+  "to": "stored[\"noteHeld\"] === false"
+ },
+ "a-lost-table-is-not-seen": {
+  "file": "packages/studio-bridge/src/kit/standing.ts",
+  "from": "groups.get(chair) === null || groups.get(chair) !== groups.get(table)",
+  "to": "groups.get(chair) === null"
+ },
+ "a-dropped-prior-is-not-seen": {
+  "file": "packages/studio-bridge/src/kit/standing.ts",
+  "from": "before.prior.filter((row) => !kept.has(row)).length",
+  "to": "before.prior.filter((row) => kept.has(row) && !kept.has(row)).length"
+ },
+ "clear-is-not-heard": {
+  "file": "packages/studio-bridge/src/kit/raw-storage.ts",
+  "from": "if (name === \"clear\") heard(\"every key\", \"clear\");\n        else forPlan",
+  "to": "forPlan"
+ },
+ "a-plain-property-is-not-heard": {
+  "file": "packages/studio-bridge/src/kit/raw-storage.ts",
+  "from": "    set: (target, name, value) => {\n      forPlan(name, \"write\");",
+  "to": "    set: (target, name, value) => {"
+ },
+ "the-ear-stays-on": {
+  "file": "packages/studio-bridge/src/kit/raw-storage.ts",
+  "from": "  return () => { for (const back of undo) back(); };",
+  "to": "  return () => { undo.length = 0; };"
+ },
+ "a-tab-record-is-a-notice": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "      if (!ofThePlan) return act();\n",
+  "to": ""
+ },
+ "a-joined-write-is-told-twice": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "receipt !== null && !receipt.joined && receipt",
+  "to": "receipt !== null && receipt"
+ },
+ "the-open-page-does-not-hear": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "    if (this.first !== null) this.tell(\"visible\");",
+  "to": "    if (this.first === null) this.tell(\"visible\");"
+ },
+ "a-plan-is-open-by-itself": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "private closed: ReadOnlyReason | null = \"saving-not-open\";",
+  "to": "private closed: ReadOnlyReason | null = null;"
+ },
+ "a-refusal-is-told-twice": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "    if (this.counted.has(error)) return true;\n",
+  "to": ""
+ },
+ "the-maker-has-no-secret": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "(planId === this.planId || planId === ref) ? SECRET",
+  "to": "planId === this.planId ? SECRET"
+ },
+ "nothing-is-early": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "    if (this.outcome === null) this.early = true;",
+  "to": "    if (this.first !== null && this.outcome === null) this.early = true;"
+ },
+ "the-reload-forgets-the-device": {
+  "file": "packages/studio-bridge/src/kit/fake.ts",
+  "from": "    this.tab = this.tab.reload();",
+  "to": "    this.tab = new Device().tab();"
+ },
+ "a-row-has-no-reason": {
+  "file": "packages/studio-bridge/src/kit/rows.ts",
+  "from": "viewReason: isClosed({ readOnly }) ? readOnly as PlanViewReason : null",
+  "to": "viewReason: null"
+ }
+}

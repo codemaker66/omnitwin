@@ -1,0 +1,268 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck",
+     "dir": "packages/studio-bridge",
+     "run": "pnpm run typecheck"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "pnpm run typecheck"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/plan-fixtures-s2 src/__tests__/plan-fixtures-s2.test.ts"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json"
+    },
+    {
+     "name": "types-sample-plans",
+     "dir": "packages/types",
+     "run": "node ./node_modules/vitest/vitest.mjs run src/__tests__/plan-fixtures-s2.test.ts src/__tests__/plan-projection.test.ts src/__tests__/plan-document.test.ts"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit-1\" && ls -l \"$LAB_OUT/kit-1\" \"$LAB_OUT/kit-1/fixtures\""
+    },
+    {
+     "name": "every-case-but-the-long-ones",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default --exclude '**/explore.*' --exclude '**/sessions.test.ts' --exclude '**/machine.*'"
+    },
+    {
+     "name": "the-long-ones",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default src/__tests__/protocol/explore.save.test.ts src/__tests__/protocol/explore.tabs.test.ts src/__tests__/protocol/sessions.test.ts src/__tests__/records/machine.pages.test.ts src/__tests__/records/machine.sessions.test.ts src/__tests__/records/machine.worlds.test.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browsers",
+     "run": "bash .checks-lab/install-browsers.sh"
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit-1\" && ls -l \"$LAB_OUT/kit-1\" \"$LAB_OUT/kit-1/fixtures\""
+    },
+    {
+     "name": "kit-chromium",
+     "run": "node .checks-lab/kit-page.mjs \"$LAB_OUT/kit-1\" chromium"
+    },
+    {
+     "name": "kit-firefox",
+     "run": "node .checks-lab/kit-page.mjs \"$LAB_OUT/kit-1\" firefox"
+    },
+    {
+     "name": "kit-webkit",
+     "run": "node .checks-lab/kit-page.mjs \"$LAB_OUT/kit-1\" webkit"
+    },
+    {
+     "name": "missing-evidence-passes",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh missing-evidence-passes same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-missing-view-passes",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-missing-view-passes same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-empty-list-is-evidence",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh an-empty-list-is-evidence same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-early-call-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh an-early-call-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "links-are-not-read",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh links-are-not-read same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "counter-1-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh counter-1-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-centimetre-is-nothing",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-centimetre-is-nothing same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-whole-turn-is-a-difference",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-whole-turn-is-a-difference same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "two-notices-are-one",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh two-notices-are-one same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-record-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh another-record-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-part-of-a-failed-change-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-part-of-a-failed-change-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-failed-change-need-not-fail",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-failed-change-need-not-fail same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-shorter-line-goes-first",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-shorter-line-goes-first same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-try-while-view-only-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-try-while-view-only-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-shorter-stack-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-shorter-stack-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "issues-are-not-compared",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh issues-are-not-compared same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "any-number-will-do",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh any-number-will-do same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-table-more-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-table-more-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-store-may-stop-a-removal",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-store-may-stop-a-removal same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-stale-token-need-not-stop",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-stale-token-need-not-stop same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "stuck-busy-is-let-by",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh stuck-busy-is-let-by same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "one-of-two-numbers-will-do",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh one-of-two-numbers-will-do same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "members-of-a-stack-are-not-counted",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh members-of-a-stack-are-not-counted same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-mark-is-not-seen",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-mark-is-not-seen same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-lost-table-is-not-seen",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-lost-table-is-not-seen same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-dropped-prior-is-not-seen",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-dropped-prior-is-not-seen same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "clear-is-not-heard",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh clear-is-not-heard same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plain-property-is-not-heard",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-plain-property-is-not-heard same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-ear-stays-on",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-ear-stays-on same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-tab-record-is-a-notice",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-tab-record-is-a-notice same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-joined-write-is-told-twice",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-joined-write-is-told-twice same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-open-page-does-not-hear",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-open-page-does-not-hear same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-is-open-by-itself",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-plan-is-open-by-itself same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-refusal-is-told-twice",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-refusal-is-told-twice same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-maker-has-no-secret",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-maker-has-no-secret same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nothing-is-early",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh nothing-is-early same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-reload-forgets-the-device",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh the-reload-forgets-the-device same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-row-has-no-reason",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault.sh a-row-has-no-reason same src/__tests__/kit/checks.test.ts src/__tests__/kit/stand-in.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}
