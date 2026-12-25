@@ -23,6 +23,11 @@
 `keptUntilClosed`, as the other work after an answer is. The wait keeps its limit of five seconds, and what the route answers, and when,
 is the same.
 
+One number in a test goes with it, because this change's own checks run that test: "the pool's two lines on a pool that goes quiet"
+(`__tests__/helpers/connection-wait-cases.ts`) waited three seconds for a line that comes after three seconds, since T-1056 raised the
+one and not the other. On a quick and quiet machine it gave up a few milliseconds early (run 51840871782). It now looks for up to thirty
+seconds, as every other case of that file does. No other look in the API's suites is that short beside what it waits for.
+
 ## Held by
 
 `configuration-review-email-failure-postgres.test.ts`, "a review email whose text is still being made is waited for before the API's
