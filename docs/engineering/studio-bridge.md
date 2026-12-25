@@ -316,6 +316,12 @@ The venue's floor is admin, manager, staff and hallkeeper, at the plan's venue.
 
 A reader's class, `as`, is the first of these that fits: `venue` or `platform`, `owner`, `maker` (a public preview, with its claim secret), `link` (a public preview, for anybody else, signed in or not).
 
+**The address's note (T-1089, 25 December 2026).** Every link to a plan, in mails, on the desks and in bookmarks, names the older planner's address, `/plan/<id>`. That one address decides where the plan opens, so no link is ever rewritten:
+
+- **The older load answers carry `openIn: "studio"`** for a document plan, and no such key for a row plan. It is a word for what to do and not the plan's format. A page loaded before it passes over it.
+- **The older planner's page then leads to Studio**, in its own place in the browser's history and before it draws anything, when `/studio/state.json` says that Studio is open. No answer to that within three seconds is a no, and the plan opens where it always did.
+- **It leads nobody on whose unsent work the older planner keeps on this device for that plan** (rows 15 and 76). Studio's own link to that work is this address, and it has to arrive. A save from there is refused with 4.5's sentence, which now has a button to the plan in Studio beside it and no "Try again".
+
 ### 3.3 What each reader receives
 
 | Section | maker | link | owner | venue | platform |
