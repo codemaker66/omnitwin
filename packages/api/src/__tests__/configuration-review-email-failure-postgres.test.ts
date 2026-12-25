@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
+import { workBesideSettled } from "../db/connection-wait.js";
 import * as schema from "../db/schema.js";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
 import { initSentry } from "../observability/sentry.js";
@@ -28,6 +29,9 @@ import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 //
 // With a log line that cannot be written, the report is the channel left, so
 // it is made first and still reaches error monitoring.
+//
+// And an email whose text is still being made when the API stops for a release
+// is waited for, as one that is being sent is (T-1088).
 //
 // The route runs on the migrated disposable platform database through the
 // production logger; only the templates are made to fail, the send is a
@@ -55,9 +59,11 @@ const brokenLog = { on: false };
 /** A template whose render fails, as an async template's does: a rejected promise. */
 const unrendered = vi.hoisted(() => (template: string) => (): Promise<never> =>
   Promise.reject(new Error(`TEST ONLY: the ${template} email could not be rendered`)));
+/** When set, the submission's text in place of its failure. */
+const submitted = vi.hoisted((): { text: Promise<{ subject: string; html: string }> | null } => ({ text: null }));
 vi.mock("../services/email-templates.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/email-templates.js")>(),
-  configSubmitted: unrendered("submitted"),
+  configSubmitted: () => submitted.text ?? unrendered("submitted")(),
   configApproved: unrendered("approved"),
   hallkeeperNotified: unrendered("hallkeeper"),
 }));
@@ -119,6 +125,7 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     email.mockReset();
     sdk.captureException.mockClear();
     brokenLog.on = false;
+    submitted.text = null;
     unhandled.length = 0;
   });
 
@@ -295,5 +302,21 @@ describe.skipIf(target === undefined)("a review email that cannot be rendered, o
     expect(reports(), "the failure is reported to error monitoring once, by its event and key, and nothing else is")
       .toEqual(expectedReports("email.render_failed", { [key]: unrenderedError("submitted") }));
     expect(renderFailures([key]), "the broken log wrote the line after all").toEqual([]);
+  });
+
+  it("a review email whose text is still being made is waited for before the API's connections close", async () => {
+    const f = await fixture();
+    expect(await workBesideSettled(5_000), "an earlier case left work behind").toBe(true);
+    let textIsMade = (): void => undefined;
+    submitted.text = new Promise((resolve) => { textIsMade = () => { resolve({ subject: "TEST ONLY submitted", html: "<p>TEST ONLY</p>" }); }; });
+
+    // The submission is answered while its email's text is being made. A release now closes the pool, which waits for this.
+    const { key } = await submit(f);
+    expect(email).not.toHaveBeenCalled();
+    expect(await workBesideSettled(50), "nothing waits for the email, so a release would lose it").toBe(false);
+
+    textIsMade();
+    expect(await workBesideSettled(5_000)).toBe(true);
+    expect(email.mock.calls.map(([, options]) => options.idempotencyKey)).toEqual([key]);
   });
 });
