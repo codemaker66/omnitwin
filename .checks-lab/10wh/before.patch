@@ -1,0 +1,2990 @@
+diff --git a/docs/engineering/README.md b/docs/engineering/README.md
+index ba5e70dad18..44d40dc8a9e 100644
+--- a/docs/engineering/README.md
++++ b/docs/engineering/README.md
+@@ -26,7 +26,6 @@ to current code and useful checks; it is not another layer of instructions.
+ | The marked test venue (checks on the live site that write) | [Note](test-venue.md), `services/test-venue.ts`, `services/email-venue.ts`, `routes/venues.ts` | Marked when it is made and never after; in no public list, its business in no platform admin's list or figure; its email goes to one address, and it takes no money. A new list over every venue leaves it out; a new kind of email names its record in `EMAIL_RECORDS` |
+ | Venue settings and the venue registry (the venue's details, its rooms and floor plans, changeover times, dates for the public) | `components/dashboard/VenueSettings.tsx`, `AdminPanel.tsx`, `PolygonEditor.tsx`, `changeovers/`, `forward-book/`, `lib/saved-or-yours.ts`; `routes/venues.ts`, `routes/spaces.ts`, `services/booked-ahead.ts`, `services/room-liveness.ts`, `utils/shown-values.ts` | A save sends only what was changed, with what the form was showing: a field someone else changed since is refused and both are shown. A room or a venue still booked ahead is not deleted, and every write that books a room takes the room and the venue first. After an answer that never came the page reads again before it says anything |
+ | Deploy ordering and readiness | [Deploy ordering](deploy-ordering.md), [Current deploy flow](../operations/deploy-flow-current.md), `packages/api/src/db/migration-readiness.ts` | The pre-deploy command migrates before Railway promotes (PR #63); `/health/ready` refuses while the image's migration journal is ahead of the database (T-653), the second layer |
+-| The sign-in check of every request and of the live lines | [Access policy](../operations/auth-access-policy.md), `middleware/auth.ts`, `middleware/clerk-keys.ts`, `middleware/clerk-email.ts`, `middleware/sign-in-ready.ts`, `ws/layout-socket.ts` | One door for requests and live lines. What the provider answered counts for five minutes at most, from the question; its notice wins over an answer on its way; after a notice, or a refusal of somebody asked for alone, the list of the team says nothing about them; the team's is read ahead every half minute, everybody else's as they come; a live line opens only on an answer about that one person; nobody waits longer than five seconds for an answer, a question without one is put again beside the open one every five, and a late one counts for the next request; no database query on a timer of its own; a provider that cannot be asked is a 503 and lets nobody in; no name, address or id in a log |
+ | Venue team and offboarding (invitations, removal from the Team tab, a deleted Clerk account) | [Access notes](live-coediting.md#operating-limits), `routes/venue-team.ts`, `services/workspace-invitations.ts`, `services/venue-team-removal.ts`, `services/offboarding.ts`, `routes/webhooks.ts`, `middleware/auth.ts` | The email's lock before any users row; a removal takes its venue's lock first and judges the remover again from the row; a removal never takes a venue's last administrator (a Clerk account deletion still can); a removal gives the venue only that venue's layouts and enquiries; the allergy notes an account asked us to remember end with it |
+ | Work that runs later (the job list) | [The job list](the-job-list.md), `packages/api/src/services/jobs/`, `routes/admin-jobs.ts`, `packages/web/src/components/dashboard/StuckWork.tsx` | At least once, so every handler is safe to repeat; a payload holds ids only; a handler runs outside any transaction, takes locks in the one house order and holds no event or booking lock across an outside call; the database's clock decides what is due; the worker is off unless `JOBS_WORKER=on` |
+ | Reconstruction | `packages/reconstruction-foundry/`, `tools/reconstruction-foundry/`, `tools/capture-factory/` | Source provenance, calibration, evaluation separation and current spend gates |
+diff --git a/docs/engineering/studio-bridge.md b/docs/engineering/studio-bridge.md
+index efa23712be2..5be2f4ba3da 100644
+--- a/docs/engineering/studio-bridge.md
++++ b/docs/engineering/studio-bridge.md
+@@ -1214,7 +1214,7 @@ The platform, at `eb49e9138`; rows E42 and E45 to E47 at `a973ecb5f`. READ unles
+ | E31 | Health words are blanked from logs and error reports by field name | `packages/types/src/event-requirements.ts:146-200` |
+ | E32 | What the privacy page says now about allergy notes | `packages/web/src/pages/LegalPage.tsx:138-141, 316-319, 583-587` |
+ | E40 | The web application's token getter gives null for every cause: nobody signed in, or any error the sign-in library throws. A request then goes with no token. The library itself waits until it has loaded, however long, and then gives null when it holds no session (READ). With the browser offline and its token, good for a minute, run out, it throws its offline error after about 15 seconds of its own tries (its documentation; not run) | `packages/web/src/api/client.ts:41-49, 123-139`; `packages/web/src/components/auth/ClerkAuthBridge.tsx:31-60`; `@clerk/react` 6.11.0, `createGetToken`, `clerkLoaded` and `ClerkOfflineError` |
+-| E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here. A 503 `SIGN_IN_UNAVAILABLE` is no refusal of the sign-in: the sign-in provider could not be asked, and the request is tried again like any that had no answer | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts` (`resolutionFromUser`) |
++| E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts:100-125` |
+ | E42 | The older planner labels a dining table it places with the lowest free "Table N" only while its `tableNumbers` feature is on; it is off by default, and only the newer frame (`?chrome=hud`, kept on the device that asked) turns it on. Otherwise a table is stored with no label, and the number shown on it is worked out from the floor each time and not stored. The sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/planner-features.ts` (`tableNumbers`); `packages/web/src/stores/placement-store.ts` (`withTableNumbers`); `packages/web/src/components/planner-hud/HudFrame.tsx`; `packages/web/src/lib/floor-names.ts:8-23, 69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
+ | E43 | What an error answer carries: `error`, `code` and `details`, and nothing else | `middleware/error-normalizer.ts:73-78, 152-190`; `index.ts:276-284`; `routes/public-configs.ts:452-459` |
+ | E45 | A piece placed in the older planner's 3D room reaches the save at sort order 0, and the save and the batch writer store it as sent. How many stored plans tie is INFERRED: no stored plan was read. | `packages/web/src/components/editor/EditorBridge.tsx`: `placedItemToEditor`; `packages/web/src/stores/editor-store.ts`: `editorToBatch`; `lib/placed-object-batch.ts` |
+diff --git a/docs/operations/auth-access-policy.md b/docs/operations/auth-access-policy.md
+index 8fdd1af436f..19b0b587f1a 100644
+--- a/docs/operations/auth-access-policy.md
++++ b/docs/operations/auth-access-policy.md
+@@ -11,47 +11,9 @@ The API may create or link a local `users` row only when one of these is true:
+ - A pending `user_invitations` record matches the verified email or email domain.
+ - An approved-domain policy is explicitly configured in environment variables.
+ 
+-Missing email, invalid email, and unverified email fail closed. A session
+-token may carry the email with an explicit verified claim, such as
+-`email_verified=true` or a supported `*_verification_status=verified` claim. For
+-a token without one, which is what Clerk sends by default, the API asks Clerk for
+-the account and refuses it when it is banned or locked, or when its primary
+-address is not verified.
+-
+-## What the check holds in memory, and for how long
+-
+-Nothing here is written down: it lives in the API's memory and ends with the
+-process (`packages/api/src/middleware/clerk-email.ts`, `clerk-keys.ts` and
+-`sign-in-ready.ts`).
+-
+-- Clerk's signing keys, and each person's verdict (their verified address, or the
+-  refusal), for five minutes at most from the moment they were asked for; a
+-  refusal for one minute.
+-- The keys and the team's verdicts are asked for again every half minute, so that
+-  nobody on the team waits for Clerk. The team is whoever holds a venue role or a
+-  platform role; it is read from the database again within a minute of any
+-  request, and whoever left it is no longer asked for. A day after the last
+-  request nobody is. Clients and planners are asked for as they come.
+-- Clerk's webhook ends a person's verdict at once, and an answer asked for before
+-  the notice is not kept after it. For five minutes from then on only an answer
+-  about that person alone counts, not what the question about the team says. The
+-  same holds for whoever Clerk refused when it was asked for them alone.
+-- Somebody back after five minutes of silence is asked for anew. A verdict less
+-  than a minute old lets them in meanwhile; with an older one they wait.
+-- A live line (the Diary's, a layout's) stays open for hours once it is let in. It
+-  opens on an answer about that person alone, asked for within the last five
+-  minutes, or waits for a new one.
+-- When Clerk cannot be reached, nobody is let in who is not covered by an answer
+-  still held. The refusal is a 503 with the code `SIGN_IN_UNAVAILABLE`: it says
+-  that Clerk did not answer, not that the sign-in has ended. Nobody waits longer
+-  than five seconds for an answer. The question itself stays open for 25 at most,
+-  whoever comes meanwhile waits for the same one, and an answer that comes late
+-  counts for the next request. One that was lost on the way is put a second time;
+-  one without any answer is put again every five seconds beside the one still
+-  open, and the first answer to any of them counts.
+-- A token is judged by Clerk's library with every option of
+-  `clerkTokenVerificationOptions`. When Clerk's answer about its keys cannot be
+-  read here, the library reads them for itself, as it does by default.
++Missing email, invalid email, and unverified email fail closed. The Clerk JWT
++template must include an explicit verified-email claim, such as
++`email_verified=true` or a supported `*_verification_status=verified` claim.
+ 
+ ## Invitation records
+ 
+diff --git a/docs/operations/disaster-recovery.md b/docs/operations/disaster-recovery.md
+index 879b72cdf5b..c9b748aa19b 100644
+--- a/docs/operations/disaster-recovery.md
++++ b/docs/operations/disaster-recovery.md
+@@ -138,9 +138,7 @@ measurement at the next drill.
+ 
+ ### Clerk outage
+ 
+-- **Signal:** sign-in fails while the API is healthy. Requests are refused with 503 `SIGN_IN_UNAVAILABLE`, and the log
+-  says `sign_in_ready.failing` once, and `sign_in_ready.well` when Clerk answers again. People at work are let in for up
+-  to five minutes on what is held.
++- **Signal:** sign-in fails while the API is healthy.
+ - **Recover:** wait for Clerk. Guests can still plan and send enquiries; staff can read nothing that needs sign-in.
+ - **RTO:** Clerk's. **RPO:** nothing is lost, because accounts are linked to our own user rows.
+ 
+diff --git a/packages/api/src/__tests__/clerk-token-email-gate.test.ts b/packages/api/src/__tests__/clerk-token-email-gate.test.ts
+index cee75b1f004..6fc10c98e48 100644
+--- a/packages/api/src/__tests__/clerk-token-email-gate.test.ts
++++ b/packages/api/src/__tests__/clerk-token-email-gate.test.ts
+@@ -4,11 +4,8 @@ import type { FastifyInstance } from "fastify";
+ 
+ const verifyTokenMock = vi.hoisted(() => vi.fn());
+ 
+-// Asked for these people, Clerk knows nobody. (Where it cannot be asked at all
+-// the answer is another: sign-in-unavailable.test.ts.)
+ vi.mock("@clerk/backend", () => ({
+   verifyToken: verifyTokenMock,
+-  createClerkClient: () => ({ users: { getUser: () => Promise.reject(Object.assign(new Error("Not Found"), { status: 404 })) } }),
+ }));
+ 
+ async function buildAuthProbeServer(): Promise<FastifyInstance> {
+diff --git a/packages/api/src/__tests__/helpers/sign-in-provider-stand-in.ts b/packages/api/src/__tests__/helpers/sign-in-provider-stand-in.ts
+deleted file mode 100644
+index b9639ef46cc..00000000000
+--- a/packages/api/src/__tests__/helpers/sign-in-provider-stand-in.ts
++++ /dev/null
+@@ -1,149 +0,0 @@
+-import { generateKeyPairSync, type KeyObject } from "node:crypto";
+-import { vi } from "vitest";
+-import { currentClaims, sessionToken, type SessionClaims } from "./clerk-session-token.js";
+-
+-// The sign-in provider as the API meets it: the three addresses of its Backend
+-// API that the sign-in check asks, answered here instead of over the network,
+-// and every question counted. The tokens are really signed and judged by the
+-// real library.
+-
+-type Question = "keys" | "team" | "one";
+-type Mood =
+-  | "well"
+-  /** Never answers. */
+-  | "silent"
+-  /** Answers every question with this status. */
+-  | { readonly refuses: number };
+-
+-export interface StandInPerson {
+-  email: string;
+-  verified: boolean;
+-  banned: boolean;
+-}
+-
+-export interface StandInProvider {
+-  mood: Mood;
+-  /** How long each answer takes, by the test's clock. It is made up before the wait. */
+-  lateMs: number;
+-  /** How many of the next answers are lost on the way back. */
+-  lost: number;
+-  /** How the keys are put into an answer. */
+-  keysAnswer: (keys: readonly object[]) => Response;
+-  /** The questions so far, in order; one about a list of people counts once. */
+-  readonly asked: Question[];
+-  /** Whom each question about a list named. */
+-  readonly teamAsked: string[][];
+-  /** What it knows. Changed by a test as an administrator would in its dashboard. */
+-  readonly people: Map<string, StandInPerson>;
+-  /** The names of the keys that it publishes now. */
+-  readonly keysPublished: Set<string>;
+-  person(clerkId: string, overrides?: Partial<StandInPerson>): StandInPerson;
+-  /** A token as the provider signs it for this person now, with no email claim. */
+-  token(clerkId: string, options?: { readonly key?: string; readonly claims?: SessionClaims }): string;
+-  /** Every question of this kind from now on waits until the returned function is called. Its answer was made up before the wait. */
+-  hold(kind: Question): () => void;
+-}
+-
+-const REAL_FETCH = globalThis.fetch;
+-const pairs = new Map<string, { readonly publicKey: KeyObject; readonly privatePem: string }>();
+-
+-function pair(name: string): { readonly publicKey: KeyObject; readonly privatePem: string } {
+-  const known = pairs.get(name);
+-  if (known !== undefined) return known;
+-  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+-  const made = { publicKey, privatePem: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
+-  pairs.set(name, made);
+-  return made;
+-}
+-
+-/** Stands in for the provider until vi.unstubAllGlobals(). */
+-export function standInProvider(): StandInProvider {
+-  const gates = new Map<Question, Promise<void>>();
+-
+-  const personAnswer = (clerkId: string): object | null => {
+-    const person = provider.people.get(clerkId);
+-    return person === undefined ? null : {
+-      id: clerkId, object: "user", primary_email_address_id: "em_1", banned: person.banned, locked: false,
+-      email_addresses: [{ id: "em_1", object: "email_address", email_address: person.email, linked_to: [],
+-        verification: { status: person.verified ? "verified" : "unverified", strategy: "email_code" } }],
+-      phone_numbers: [], web3_wallets: [], external_accounts: [], created_at: 1, updated_at: 1,
+-    };
+-  };
+-
+-  const answer = (url: URL): Response => {
+-    if (url.pathname === "/v1/jwks") {
+-      return provider.keysAnswer([...provider.keysPublished].map((name) =>
+-        ({ ...pair(name).publicKey.export({ format: "jwk" }), kid: name, alg: "RS256", use: "sig" })));
+-    }
+-    if (url.pathname === "/v1/users/count") return Response.json({ object: "total_count", total_count: provider.people.size });
+-    if (url.pathname === "/v1/users") {
+-      // Ten people, as the provider does, unless the question says how many.
+-      const most = Number(url.searchParams.get("limit") ?? 10);
+-      return Response.json(url.searchParams.getAll("user_id").flatMap((id) => personAnswer(id) ?? []).slice(0, most));
+-    }
+-    const person = personAnswer(url.pathname.replace("/v1/users/", ""));
+-    return person === null ? Response.json({ errors: [{ code: "resource_not_found", message: "not found" }] }, { status: 404 }) : Response.json(person);
+-  };
+-
+-  const provider: StandInProvider = {
+-    mood: "well",
+-    lateMs: 0,
+-    lost: 0,
+-    keysAnswer: (keys) => Response.json({ keys }),
+-    asked: [],
+-    teamAsked: [],
+-    people: new Map(),
+-    keysPublished: new Set(["key_1"]),
+-    person(clerkId, overrides = {}) {
+-      const person = { email: `${clerkId}@stand-in.test`, verified: true, banned: false, ...overrides };
+-      provider.people.set(clerkId, person);
+-      return person;
+-    },
+-    token(clerkId, { key = "key_1", claims = {} } = {}) {
+-      return sessionToken(pair(key).privatePem, currentClaims({ sub: clerkId, email: undefined, email_verified: undefined, ...claims }),
+-        { alg: "RS256", typ: "JWT", kid: key });
+-    },
+-    hold(kind) {
+-      let open!: () => void;
+-      gates.set(kind, new Promise<void>((resolve) => { open = resolve; }));
+-      return () => { gates.delete(kind); open(); };
+-    },
+-  };
+-
+-  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+-    const url = new URL(input instanceof Request ? input.url : input);
+-    if (url.hostname !== "api.clerk.com") return REAL_FETCH(input, init);
+-    const kind: Question = url.pathname === "/v1/jwks" ? "keys" : /^\/v1\/users(\/count)?$/u.test(url.pathname) ? "team" : "one";
+-    // The library asks for a list and for its length together: one question here.
+-    if (url.pathname !== "/v1/users/count") provider.asked.push(kind);
+-    if (url.pathname === "/v1/users") provider.teamAsked.push(url.searchParams.getAll("user_id"));
+-    if (provider.mood === "silent") return new Promise(() => undefined);
+-    if (provider.mood !== "well") return Response.json({ errors: [] }, { status: provider.mood.refuses });
+-    const said = answer(url);
+-    if (provider.lateMs > 0) await new Promise((resolve) => { setTimeout(resolve, provider.lateMs); });
+-    await gates.get(kind);
+-    if (provider.lost > 0) {
+-      provider.lost -= 1;
+-      throw new TypeError("fetch failed");
+-    }
+-    return said;
+-  });
+-  return provider;
+-}
+-
+-const turn = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+-
+-/** Lets everything that is under way go on until it waits for a clock, or for the provider. */
+-export async function settled(): Promise<void> {
+-  for (let turns = 0; turns < 40; turns += 1) await turn();
+-}
+-
+-/** Waits, by the real clock and at most five seconds, until this is so. */
+-export async function until(so: () => boolean, what: string): Promise<void> {
+-  const began = performance.now();
+-  while (!so()) {
+-    if (performance.now() - began > 5_000) throw new Error(`Waited in vain until ${what}`);
+-    await turn();
+-  }
+-  await settled();
+-}
+diff --git a/packages/api/src/__tests__/middleware/clerk-email-team.test.ts b/packages/api/src/__tests__/middleware/clerk-email-team.test.ts
+deleted file mode 100644
+index 70c249b37e7..00000000000
+--- a/packages/api/src/__tests__/middleware/clerk-email-team.test.ts
++++ /dev/null
+@@ -1,547 +0,0 @@
+-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import {
+-  clearClerkEmailCache,
+-  evictClerkEmailCacheEntry,
+-  peopleHeld,
+-  refreshTeamVerdicts,
+-  resolveVerifiedClerkEmailWithFallback,
+-  type EmailVerdict,
+-} from "../../middleware/clerk-email.js";
+-import { ASKED_AGAIN_AFTER_MS, PROVIDER_ANSWER_HELD_MS, PROVIDER_LIMIT_MS, PROVIDER_WAIT_MS } from "../../middleware/sign-in-provider.js";
+-import { settled, standInProvider, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// The team's verified details, asked for before they are needed: how long a
+-// verdict counts, what a notice does to an answer on its way, and who is let
+-// go of. The provider is a counting stand-in behind the real client, and the
+-// clock is moved by hand.
+-// ---------------------------------------------------------------------------
+-
+-const SECOND = 1_000;
+-const MINUTE = 60 * SECOND;
+-const LET_IN = (who: string): EmailVerdict => ({ ok: true, email: `${who}@stand-in.test` });
+-const NOT_ASKED = { ok: false, code: "SIGN_IN_UNAVAILABLE" };
+-const REFUSED = { ok: false, code: "EMAIL_UNVERIFIED" };
+-
+-let provider: StandInProvider;
+-const comes = (who: string): Promise<EmailVerdict> => resolveVerifiedClerkEmailWithFallback({ sub: who }, who);
+-const opensLine = (who: string): Promise<EmailVerdict> => resolveVerifiedClerkEmailWithFallback({ sub: who }, who, undefined, { staysOpen: true });
+-const passes = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+-
+-beforeEach(() => {
+-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+-  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+-  clearClerkEmailCache();
+-  provider = standInProvider();
+-  provider.person("user_a");
+-  provider.person("user_b");
+-});
+-
+-afterEach(() => {
+-  vi.useRealTimers();
+-  vi.restoreAllMocks();
+-  vi.unstubAllGlobals();
+-  vi.unstubAllEnvs();
+-});
+-
+-/** The question asked for one person alone has gone out, and was answered unless the provider holds it. */
+-const theirOwnQuestion = (): Promise<void> => until(() => provider.asked.includes("one"), "somebody is asked for alone");
+-
+-/** user_a is at work: known, and here a moment ago. */
+-async function atWork(): Promise<void> {
+-  await refreshTeamVerdicts(["user_a", "user_b"]);
+-  await comes("user_a");
+-  await theirOwnQuestion();
+-  provider.asked.length = 0;
+-}
+-
+-describe("the team's verified details", () => {
+-  it("are ready before anybody comes: nobody waits for the provider", async () => {
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    const letAnswer = provider.hold("one");
+-    expect(await Promise.all([comes("user_a"), comes("user_b"), comes("user_a")])).toEqual([LET_IN("user_a"), LET_IN("user_b"), LET_IN("user_a")]);
+-    letAnswer();
+-    await settled();
+-  });
+-
+-  it("are asked for again without a question of the person's own while they work", async () => {
+-    await atWork();
+-    for (let halfMinute = 0; halfMinute < 40; halfMinute += 1) {
+-      await passes(30 * SECOND);
+-      await refreshTeamVerdicts(["user_a"]);
+-      expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    }
+-    expect(provider.asked.filter((kind) => kind === "one")).toEqual([]);
+-  });
+-
+-  it("follow the provider at the next asking when somebody is banned or no longer verified", async () => {
+-    await atWork();
+-    provider.person("user_a", { banned: true });
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    provider.person("user_a", { verified: false });
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    provider.person("user_a");
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-  });
+-
+-  it("count for five minutes from the moment they were asked for, and then nobody is let in on them", async () => {
+-    await atWork();
+-    await passes(MINUTE);
+-    const letAnswer = provider.hold("team");
+-    const asking = refreshTeamVerdicts(["user_a"]);
+-    await until(() => provider.asked.includes("team"), "the team is asked for");
+-    await passes(4 * SECOND);
+-    letAnswer();
+-    await asking;
+-    provider.mood = { refuses: 429 };
+-    // At work all the while, so that only the age of the verdict decides.
+-    for (let second = 4; second < 300; second += 4) {
+-      expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-      await passes(4 * SECOND);
+-    }
+-    expect(await comes("user_a")).toMatchObject(NOT_ASKED);
+-  });
+-
+-  it("are asked for a hundred at a time, side by side, and a refusal loses nothing of what is held", async () => {
+-    const team = Array.from({ length: 250 }, (_, n) => `user_${String(n)}`);
+-    for (const who of team) provider.person(who);
+-    await refreshTeamVerdicts(team);
+-    expect(provider.teamAsked.map((ids) => ids.length)).toEqual([100, 100, 50]);
+-    expect(peopleHeld()).toHaveLength(250);
+-
+-    provider.mood = { refuses: 429 };
+-    provider.asked.length = 0;
+-    await expect(refreshTeamVerdicts(team)).rejects.toMatchObject({ status: 429 });
+-    await settled();
+-    expect(provider.asked).toEqual(["team", "team", "team"]);
+-    expect(peopleHeld()).toHaveLength(250);
+-    expect(await comes("user_249")).toEqual(LET_IN("user_249"));
+-    // They are asked for alone as well, being here for the first time: that answer is not the one to be lost.
+-    await theirOwnQuestion();
+-
+-    // The answer about the first hundred is lost, and nobody asks a second time for it before the next look. The others are held.
+-    clearClerkEmailCache();
+-    provider.mood = "well";
+-    provider.asked.length = 0;
+-    provider.lost = 1;
+-    await expect(refreshTeamVerdicts(team)).rejects.toThrow();
+-    await until(() => peopleHeld().length > 0, "the others are answered");
+-    expect([...peopleHeld()].sort()).toEqual(team.slice(100).sort());
+-    expect(provider.asked).toEqual(["team", "team", "team"]);
+-  });
+-
+-  it.each([6, 20])("are held also when they come after %i seconds, and given up after twenty-five", async (seconds) => {
+-    provider.lateMs = seconds * SECOND;
+-    const asking = refreshTeamVerdicts(["user_a"]);
+-    await until(() => provider.asked.includes("team"), "the team is asked for");
+-    await passes(provider.lateMs);
+-    await asking;
+-    provider.lateMs = 0;
+-    const letAnswer = provider.hold("one");
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    letAnswer();
+-    await settled();
+-
+-    provider.mood = "silent";
+-    provider.asked.length = 0;
+-    const inVain = refreshTeamVerdicts(["user_a"]).then(() => "answered", () => "given up");
+-    await until(() => provider.asked.includes("team"), "the team is asked for");
+-    await passes(PROVIDER_LIMIT_MS);
+-    expect(await inVain).toBe("given up");
+-  });
+-});
+-
+-describe("somebody asked for alone", () => {
+-  it("is asked for again a minute after a refusal, not five", async () => {
+-    provider.person("user_a", { verified: false });
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    provider.person("user_a");
+-    await passes(MINUTE - 1);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    await passes(1);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-  });
+-
+-  it("is judged by the newer answer when one about the team that was asked for earlier comes after it", async () => {
+-    const letAnswer = provider.hold("team");
+-    const asking = refreshTeamVerdicts(["user_a"]);
+-    await until(() => provider.asked.includes("team"), "the team is asked for");
+-    provider.person("user_a", { banned: true });
+-    await passes(SECOND);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    letAnswer();
+-    await asking;
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-  });
+-
+-  it("is in when the first answer was lost and the second was not", async () => {
+-    provider.lost = 1;
+-    const coming = comes("user_a");
+-    await until(() => provider.asked.length === 1, "they are asked for");
+-    await passes(ASKED_AGAIN_AFTER_MS);
+-    expect(await coming).toEqual(LET_IN("user_a"));
+-    expect(provider.asked).toEqual(["one", "one"]);
+-  });
+-
+-  it.each([[6, 2], [18, 4]])("is told after five seconds that no answer came, and is in at the next try once it is there, after %i", async (seconds, questions) => {
+-    provider.lateMs = seconds * SECOND;
+-    const first = comes("user_a");
+-    await theirOwnQuestion();
+-    await passes(PROVIDER_WAIT_MS);
+-    expect(await first).toMatchObject(NOT_ASKED);
+-    await passes(provider.lateMs - PROVIDER_WAIT_MS);
+-    await settled();
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    expect(provider.asked).toHaveLength(questions);
+-  });
+-
+-  it("is let in by the older answer when that comes first, and need not wait for the later one", async () => {
+-    provider.lateMs = 6 * SECOND;
+-    const first = comes("user_a");
+-    await theirOwnQuestion();
+-    await passes(PROVIDER_WAIT_MS);
+-    expect(await first).toMatchObject(NOT_ASKED);
+-    const second = comes("user_a");
+-    await passes(SECOND);
+-    expect(await second).toEqual(LET_IN("user_a"));
+-    await passes(PROVIDER_LIMIT_MS);
+-    expect(provider.asked).toEqual(["one", "one"]);
+-  });
+-
+-  it("is in at the next try when the first question dies without a word, not once it is given up", async () => {
+-    provider.mood = "silent";
+-    const first = comes("user_a");
+-    await theirOwnQuestion();
+-    provider.mood = "well";
+-    provider.lateMs = 300;
+-    await passes(PROVIDER_WAIT_MS);
+-    expect(await first).toMatchObject(NOT_ASKED);
+-    const second = comes("user_a");
+-    await passes(provider.lateMs);
+-    expect(await second).toEqual(LET_IN("user_a"));
+-    expect(provider.asked).toEqual(["one", "one"]);
+-    expect(vi.getTimerCount()).toBe(0);
+-  });
+-
+-  it("is asked for once when the answer takes less than five seconds", async () => {
+-    provider.lateMs = PROVIDER_WAIT_MS - 1;
+-    const coming = comes("user_a");
+-    await theirOwnQuestion();
+-    await passes(provider.lateMs);
+-    expect(await coming).toEqual(LET_IN("user_a"));
+-    expect(vi.getTimerCount()).toBe(0);
+-    await passes(PROVIDER_LIMIT_MS);
+-    expect(provider.asked).toEqual(["one"]);
+-  });
+-
+-  it("is in within five seconds of the end of ten silent minutes, in which they tried again and again", async () => {
+-    provider.mood = "silent";
+-    // Ten seconds more, so that a question is open when the provider is well again.
+-    for (let waited = 0; waited < 10 * MINUTE + 10 * SECOND; waited += PROVIDER_WAIT_MS) {
+-      const coming = comes("user_a");
+-      await theirOwnQuestion();
+-      await passes(PROVIDER_WAIT_MS);
+-      expect(await coming).toMatchObject(NOT_ASKED);
+-    }
+-    await passes(SECOND);
+-    provider.mood = "well";
+-    const coming = comes("user_a");
+-    await passes(PROVIDER_WAIT_MS - SECOND);
+-    expect(await coming).toEqual(LET_IN("user_a"));
+-  });
+-
+-  it("is given up after twenty-five seconds and five questions: nothing goes on, and answers lost after that harm nobody", async () => {
+-    const unhandled = vi.fn();
+-    process.on("unhandledRejection", unhandled);
+-    try {
+-      const lose = provider.hold("one");
+-      provider.lost = 5;
+-      for (let attempt = 1; attempt <= 5; attempt += 1) {
+-        const coming = comes("user_a");
+-        await until(() => provider.asked.length === attempt, "the question is put every five seconds");
+-        await passes(PROVIDER_WAIT_MS);
+-        expect(await coming).toMatchObject(NOT_ASKED);
+-      }
+-      await settled();
+-      expect(vi.getTimerCount()).toBe(0);
+-      lose();
+-      await until(() => provider.lost === 0, "all five answers are lost");
+-      await passes(PROVIDER_LIMIT_MS);
+-      expect(provider.asked).toHaveLength(5);
+-      expect(vi.getTimerCount()).toBe(0);
+-      expect(unhandled).not.toHaveBeenCalled();
+-      expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    } finally {
+-      process.off("unhandledRejection", unhandled);
+-    }
+-  });
+-
+-  it("is judged by the team's newer answer when their own, asked for earlier, comes after it", async () => {
+-    const letAnswer = provider.hold("one");
+-    const early = comes("user_a");
+-    await theirOwnQuestion();
+-    provider.person("user_a", { banned: true });
+-    await passes(SECOND);
+-    await refreshTeamVerdicts(["user_a"]);
+-    letAnswer();
+-    await early;
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-  });
+-
+-  it("is asked for once when the provider knows nobody of that name", async () => {
+-    expect(await comes("user_unknown")).toMatchObject({ ok: false, code: "EMAIL_REQUIRED" });
+-    expect(provider.asked).toEqual(["one"]);
+-  });
+-});
+-
+-describe("a notice from the provider", () => {
+-  it("wins over an answer about the team that was already on its way", async () => {
+-    await atWork();
+-    const letAnswer = provider.hold("team");
+-    const asking = refreshTeamVerdicts(["user_a", "user_b"]);
+-    await until(() => provider.asked.includes("team"), "the team is asked for");
+-    provider.person("user_a", { banned: true });
+-    evictClerkEmailCacheEntry("user_a");
+-    await passes(1);
+-    letAnswer();
+-    await asking;
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    expect(await comes("user_b")).toEqual(LET_IN("user_b"));
+-  });
+-
+-  it("wins over an answer about the person that was already on its way", async () => {
+-    const letAnswer = provider.hold("one");
+-    const early = comes("user_a");
+-    await theirOwnQuestion();
+-    provider.person("user_a", { banned: true });
+-    evictClerkEmailCacheEntry("user_a");
+-    await passes(1);
+-    // Whoever comes after the notice does not wait for the answer from before it.
+-    const late = comes("user_a");
+-    await until(() => provider.asked.length === 2, "they are asked for anew");
+-    letAnswer();
+-    expect(await early).toEqual(LET_IN("user_a"));
+-    expect(await late).toMatchObject(REFUSED);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    expect(provider.asked).toEqual(["one", "one"]);
+-  });
+-
+-  it("still wins when the team is asked for between it and that answer", async () => {
+-    const letAnswer = provider.hold("one");
+-    const early = comes("user_a");
+-    await theirOwnQuestion();
+-    provider.person("user_a", { banned: true });
+-    evictClerkEmailCacheEntry("user_a");
+-    await passes(SECOND);
+-    await refreshTeamVerdicts(["user_b"]);
+-    letAnswer();
+-    await early;
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-  });
+-
+-  it("is followed by an answer about that person alone, not by the provider's list, which may be behind", async () => {
+-    await atWork();
+-    provider.person("user_a", { banned: true });
+-    evictClerkEmailCacheEntry("user_a");
+-    await passes(1);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    // The list still has them as they were, and user_b as well.
+-    provider.person("user_a");
+-    await passes(20 * SECOND);
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    // Five minutes on the notice is forgotten, and the list counts for them again.
+-    await passes(PROVIDER_ANSWER_HELD_MS);
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    const letAnswer = provider.hold("one");
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    letAnswer();
+-    await settled();
+-  });
+-
+-  it("leaves one question for whoever comes after it, also once the answer from before it is in", async () => {
+-    const letEarly = provider.hold("one");
+-    const early = comes("user_a");
+-    await theirOwnQuestion();
+-    evictClerkEmailCacheEntry("user_a");
+-    await passes(1);
+-    const letLate = provider.hold("one");
+-    const late = comes("user_a");
+-    await until(() => provider.asked.length === 2, "they are asked for anew");
+-    letEarly();
+-    await early;
+-    const later = comes("user_a");
+-    letLate();
+-    expect(await Promise.all([late, later])).toEqual([LET_IN("user_a"), LET_IN("user_a")]);
+-    expect(provider.asked).toEqual(["one", "one"]);
+-  });
+-});
+-
+-describe("a refusal of somebody who was asked for alone, without a notice", () => {
+-  it("stands against the provider's list, which may be behind, for requests and for a live line, until they are asked for again", async () => {
+-    provider.person("user_a", { banned: true });
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    // The list still has them as they were.
+-    provider.person("user_a");
+-    await passes(30 * SECOND);
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    expect(await opensLine("user_a")).toMatchObject(REFUSED);
+-    expect(provider.asked).toEqual(["one", "team"]);
+-    // A refusal counts for a minute; then their own new answer lets them in.
+-    await passes(30 * SECOND);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    expect(await opensLine("user_a")).toEqual(LET_IN("user_a"));
+-    expect(provider.asked).toEqual(["one", "team", "one"]);
+-  });
+-
+-  it("stands also when the list was asked for after them and answered first", async () => {
+-    provider.person("user_a", { banned: true });
+-    const letAnswer = provider.hold("one");
+-    const coming = comes("user_a");
+-    await theirOwnQuestion();
+-    provider.person("user_a");
+-    await passes(SECOND);
+-    await refreshTeamVerdicts(["user_a"]);
+-    letAnswer();
+-    expect(await coming).toMatchObject(REFUSED);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    expect(await opensLine("user_a")).toMatchObject(REFUSED);
+-  });
+-
+-  it("does not undo a newer answer about them alone, when it comes after that", async () => {
+-    provider.person("user_a", { banned: true });
+-    const letEarly = provider.hold("one");
+-    const early = comes("user_a");
+-    await theirOwnQuestion();
+-    provider.person("user_a");
+-    evictClerkEmailCacheEntry("user_a");
+-    await passes(1);
+-    const letLate = provider.hold("one");
+-    const late = comes("user_a");
+-    await until(() => provider.asked.length === 2, "they are asked for anew");
+-    letLate();
+-    expect(await late).toEqual(LET_IN("user_a"));
+-    letEarly();
+-    expect(await early).toMatchObject(REFUSED);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    expect(provider.asked).toEqual(["one", "one"]);
+-  });
+-});
+-
+-describe("somebody who comes back after five minutes of silence", () => {
+-  it("is asked for anew at that moment: in on a verdict less than a minute old, and judged by the answer from the next request on", async () => {
+-    await atWork();
+-    await passes(10 * MINUTE);
+-    await refreshTeamVerdicts(["user_a"]);
+-    provider.person("user_a", { banned: true });
+-    await passes(29 * SECOND);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    await theirOwnQuestion();
+-    expect(provider.asked).toEqual(["team", "one"]);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-  });
+-
+-  it("is not taken for somebody at work before that answer has come", async () => {
+-    await atWork();
+-    await passes(10 * MINUTE);
+-    await refreshTeamVerdicts(["user_a"]);
+-    provider.mood = { refuses: 429 };
+-    await passes(29 * SECOND);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    await theirOwnQuestion();
+-    await passes(31 * SECOND);
+-    expect(await comes("user_a")).toMatchObject(NOT_ASKED);
+-  });
+-
+-  it("waits for the answer when the verdict held is older than that", async () => {
+-    await atWork();
+-    await passes(10 * MINUTE);
+-    await refreshTeamVerdicts(["user_a"]);
+-    provider.person("user_a", { banned: true });
+-    await passes(MINUTE);
+-    expect(await comes("user_a")).toMatchObject(REFUSED);
+-    expect(provider.asked).toEqual(["team", "one"]);
+-  });
+-
+-  it("is not let in on an older verdict when the provider cannot be asked, however often they try", async () => {
+-    await atWork();
+-    await passes(10 * MINUTE);
+-    await refreshTeamVerdicts(["user_a"]);
+-    provider.mood = { refuses: 429 };
+-    await passes(MINUTE);
+-    for (let attempt = 0; attempt < 3; attempt += 1) expect(await comes("user_a")).toMatchObject(NOT_ASKED);
+-    provider.mood = "well";
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-  });
+-});
+-
+-describe("a live line, which stays open once it is let in", () => {
+-  it("waits for the answer about that person when they come back, however new the team's is", async () => {
+-    await atWork();
+-    await passes(10 * MINUTE);
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    provider.person("user_a", { banned: true });
+-    await passes(5 * SECOND);
+-    expect(await opensLine("user_a")).toMatchObject(REFUSED);
+-    expect(await opensLine("user_b")).toEqual(LET_IN("user_b"));
+-  });
+-
+-  it("asks nobody again within five minutes of that answer, and then once more, also for somebody at work", async () => {
+-    expect(await opensLine("user_a")).toEqual(LET_IN("user_a"));
+-    for (let halfMinute = 0; halfMinute < 9; halfMinute += 1) {
+-      await passes(30 * SECOND);
+-      await refreshTeamVerdicts(["user_a"]);
+-      expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    }
+-    expect(await opensLine("user_a")).toEqual(LET_IN("user_a"));
+-    expect(provider.asked.filter((kind) => kind === "one")).toHaveLength(1);
+-
+-    provider.person("user_a", { banned: true });
+-    await passes(30 * SECOND);
+-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+-    expect(await opensLine("user_a")).toMatchObject(REFUSED);
+-  });
+-
+-  it("opens at the next try with a provider that takes six seconds", async () => {
+-    provider.lateMs = 6 * SECOND;
+-    const first = opensLine("user_a");
+-    await theirOwnQuestion();
+-    await passes(PROVIDER_WAIT_MS);
+-    expect(await first).toMatchObject(NOT_ASKED);
+-    await passes(SECOND);
+-    await settled();
+-    expect(await opensLine("user_a")).toEqual(LET_IN("user_a"));
+-  });
+-});
+-
+-describe("what is held of people", () => {
+-  it("is gone once it has run out, and holds nobody whom the provider no longer names", async () => {
+-    await atWork();
+-    await comes("user_customer");
+-    expect([...peopleHeld()].sort()).toEqual(["user_a", "user_b", "user_customer"]);
+-
+-    provider.people.delete("user_b");
+-    await passes(1);
+-    await refreshTeamVerdicts(["user_a", "user_b"]);
+-    expect([...peopleHeld()].sort()).toEqual(["user_a", "user_customer"]);
+-
+-    evictClerkEmailCacheEntry("user_b");
+-    await passes(PROVIDER_ANSWER_HELD_MS);
+-    await refreshTeamVerdicts([]);
+-    expect(peopleHeld()).toEqual([]);
+-  });
+-
+-  it("is never more than a thousand people", async () => {
+-    for (let n = 0; n < 1_005; n += 1) {
+-      await resolveVerifiedClerkEmailWithFallback({}, `user_${String(n)}`, () => Promise.resolve({
+-        primaryEmailAddressId: "em_1", emailAddresses: [{ id: "em_1", emailAddress: "person@stand-in.test", verification: { status: "verified" } }],
+-      }));
+-    }
+-    expect(peopleHeld()).toHaveLength(1_000);
+-  });
+-});
+diff --git a/packages/api/src/__tests__/middleware/clerk-email.test.ts b/packages/api/src/__tests__/middleware/clerk-email.test.ts
+index dd213dcdbe3..92fe019c18c 100644
+--- a/packages/api/src/__tests__/middleware/clerk-email.test.ts
++++ b/packages/api/src/__tests__/middleware/clerk-email.test.ts
+@@ -141,7 +141,7 @@ describe("resolveVerifiedClerkEmailWithFallback", () => {
+   it("logs a failed lookup without the address and the number its words quote", async () => {
+     vi.stubEnv("CLERK_SECRET_KEY", "sk_test_not_a_real_clerk_secret_key");
+     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+-    getUser.mockRejectedValue(new Error("lookup of jane.guest@example.test (0141 552 2418) timed out"));
++    getUser.mockRejectedValueOnce(new Error("lookup of jane.guest@example.test (0141 552 2418) timed out"));
+     expect((await resolveVerifiedClerkEmailWithFallback({}, CLERK_ID)).ok).toBe(false);
+     expect(log.mock.calls).toEqual([["[clerk-email] Backend-API fallback unavailable:", "lookup of [email address] ([phone number]) timed out"]]);
+   });
+diff --git a/packages/api/src/__tests__/middleware/clerk-keys.test.ts b/packages/api/src/__tests__/middleware/clerk-keys.test.ts
+deleted file mode 100644
+index 4c1edea1ee9..00000000000
+--- a/packages/api/src/__tests__/middleware/clerk-keys.test.ts
++++ /dev/null
+@@ -1,249 +0,0 @@
+-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import { clearSigningKeys, readSigningKeys, verifySessionToken } from "../../middleware/clerk-keys.js";
+-import {
+-  ASKED_AGAIN_AFTER_MS,
+-  PROVIDER_ANSWER_HELD_MS,
+-  PROVIDER_LIMIT_MS,
+-  PROVIDER_WAIT_MS,
+-  SignInProviderUnreachable,
+-} from "../../middleware/sign-in-provider.js";
+-import { sessionKeys, sessionToken, currentClaims } from "../helpers/clerk-session-token.js";
+-import { settled, standInProvider, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// The sign-in provider's signing keys. The provider is a counting stand-in and
+-// the clock is moved by hand; the tokens are really signed, and judged by the
+-// real library.
+-// ---------------------------------------------------------------------------
+-
+-const SECRET = { secretKey: "sk_test_stand_in" };
+-let provider: StandInProvider;
+-
+-beforeEach(() => {
+-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+-  clearSigningKeys();
+-  provider = standInProvider();
+-});
+-
+-afterEach(() => {
+-  vi.useRealTimers();
+-  vi.unstubAllGlobals();
+-});
+-
+-describe("the provider's signing keys", () => {
+-  it("are not asked for by anybody whose token names a key that is held", async () => {
+-    await readSigningKeys(SECRET.secretKey);
+-    for (const who of ["user_a", "user_b", "user_c"]) {
+-      expect((await verifySessionToken(provider.token(who), SECRET)).sub).toBe(who);
+-    }
+-    expect(provider.asked).toEqual(["keys"]);
+-  });
+-
+-  it("are asked for once when twenty people come together and none are held", async () => {
+-    const claims = await Promise.all(Array.from({ length: 20 }, (_, n) => verifySessionToken(provider.token(`user_${String(n)}`), SECRET)));
+-    expect(claims.map((one) => one.sub)).toEqual(Array.from({ length: 20 }, (_, n) => `user_${String(n)}`));
+-    expect(provider.asked).toEqual(["keys"]);
+-  });
+-
+-  it("replace the ones before them whole: a key that is no longer published counts no more", async () => {
+-    await readSigningKeys(SECRET.secretKey);
+-    await verifySessionToken(provider.token("user_a"), SECRET);
+-
+-    provider.keysPublished.clear();
+-    provider.keysPublished.add("key_2");
+-    await readSigningKeys(SECRET.secretKey);
+-
+-    await expect(verifySessionToken(provider.token("user_a"), SECRET)).rejects.toThrow("names no signing key");
+-    expect((await verifySessionToken(provider.token("user_a", { key: "key_2" }), SECRET)).sub).toBe("user_a");
+-  });
+-
+-  it("are used for five minutes from the moment they were asked for, however slowly they came", async () => {
+-    const letIn = provider.hold("keys");
+-    const reading = readSigningKeys(SECRET.secretKey);
+-    await vi.advanceTimersByTimeAsync(3_000);
+-    letIn();
+-    await reading;
+-    provider.mood = { refuses: 429 };
+-
+-    await vi.advanceTimersByTimeAsync(PROVIDER_ANSWER_HELD_MS - 3_000 - 1);
+-    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+-    await vi.advanceTimersByTimeAsync(1);
+-    await expect(verifySessionToken(provider.token("user_a"), SECRET)).rejects.toBeInstanceOf(SignInProviderUnreachable);
+-  });
+-
+-  it("are asked for again when a token names one not heard of yet, and only once for many such tokens", async () => {
+-    await readSigningKeys(SECRET.secretKey);
+-    provider.keysPublished.add("key_2");
+-    const newcomers = await Promise.all(["user_a", "user_b"].map((who) => verifySessionToken(provider.token(who, { key: "key_2" }), SECRET)));
+-    expect(newcomers.map((one) => one.sub)).toEqual(["user_a", "user_b"]);
+-    expect(provider.asked).toEqual(["keys", "keys"]);
+-
+-    // A name that the provider does not know is refused, and what is held is as it was.
+-    const strangers = await Promise.allSettled(["user_a", "user_b"].map((who) => verifySessionToken(provider.token(who, { key: "key_unknown" }), SECRET)));
+-    expect(strangers.map((one) => one.status)).toEqual(["rejected", "rejected"]);
+-    expect(strangers.some((one) => one.status === "rejected" && one.reason instanceof SignInProviderUnreachable)).toBe(false);
+-    expect(provider.asked).toEqual(["keys", "keys", "keys"]);
+-    await verifySessionToken(provider.token("user_a"), SECRET);
+-    expect(provider.asked).toHaveLength(3);
+-  });
+-
+-  it("stay as they were when a reading fails or answers with something else", async () => {
+-    await readSigningKeys(SECRET.secretKey);
+-    provider.mood = { refuses: 429 };
+-    await expect(readSigningKeys(SECRET.secretKey)).rejects.toMatchObject({ cause: { status: 429 } });
+-    expect(provider.asked).toHaveLength(2); // a refusal is an answer: not asked again
+-    provider.mood = "well";
+-    provider.keysPublished.clear();
+-    await expect(readSigningKeys(SECRET.secretKey)).rejects.toThrow();
+-    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+-  });
+-
+-  it.each([[6, 2], [18, 4]])("turn away whoever has waited five seconds for them, and let in whoever comes once they are there, after %i", async (seconds, questions) => {
+-    provider.lateMs = seconds * 1_000;
+-    const first = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+-    await until(() => provider.asked.length === 1, "the keys are asked for");
+-    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+-    expect(await first).toBeInstanceOf(SignInProviderUnreachable);
+-    await vi.advanceTimersByTimeAsync(provider.lateMs - PROVIDER_WAIT_MS);
+-    await settled();
+-    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+-    expect(provider.asked).toHaveLength(questions);
+-  });
+-
+-  it("end in a refusal after five seconds when the provider is silent, and are there within five more once it answers", async () => {
+-    provider.mood = "silent";
+-    const waiting = Promise.allSettled([verifySessionToken(provider.token("user_a"), SECRET), verifySessionToken(provider.token("user_b"), SECRET)]);
+-    let over = false;
+-    void waiting.then(() => { over = true; });
+-    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS - 1);
+-    await settled();
+-    expect(over).toBe(false);
+-    await vi.advanceTimersByTimeAsync(1);
+-    for (const one of await waiting) {
+-      expect(one.status === "rejected" && one.reason instanceof SignInProviderUnreachable).toBe(true);
+-    }
+-
+-    // Whoever comes meanwhile waits for the first answer there is, and asks nothing of their own.
+-    const next = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+-    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+-    expect(await next).toBeInstanceOf(SignInProviderUnreachable);
+-    expect(provider.asked).toEqual(["keys", "keys", "keys"]);
+-
+-    provider.mood = "well";
+-    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+-    await settled();
+-    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+-    expect(provider.asked).toHaveLength(4);
+-  });
+-
+-  it("are asked for no more once a later question is refused, though the first is still open", async () => {
+-    provider.mood = "silent";
+-    const first = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+-    await until(() => provider.asked.length === 1, "the keys are asked for");
+-    provider.mood = { refuses: 429 };
+-    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+-    expect(await first).toBeInstanceOf(SignInProviderUnreachable);
+-    await settled();
+-    expect(vi.getTimerCount()).toBe(0);
+-    expect(provider.asked).toHaveLength(2);
+-  });
+-
+-  it("are asked for a second time when the first answer was lost, or was a fault of the provider's own", async () => {
+-    const trouble = [() => { provider.lost = 1; }, () => { provider.mood = { refuses: 502 }; }];
+-    for (const [n, begins] of trouble.entries()) {
+-      clearSigningKeys();
+-      begins();
+-      const comes = verifySessionToken(provider.token("user_a"), SECRET);
+-      await until(() => provider.asked.length === 2 * n + 1, "the keys are asked for");
+-      provider.mood = "well";
+-      await vi.advanceTimersByTimeAsync(ASKED_AGAIN_AFTER_MS);
+-      expect((await comes).sub).toBe("user_a");
+-      expect(provider.asked).toHaveLength(2 * n + 2);
+-    }
+-  });
+-
+-  it("are asked for twice at most when the answers are lost, and never once the question is given up", async () => {
+-    provider.lost = 2;
+-    const twice = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+-    await until(() => provider.lost === 1, "the first is lost");
+-    await vi.advanceTimersByTimeAsync(ASKED_AGAIN_AFTER_MS);
+-    expect(await twice).toBeInstanceOf(SignInProviderUnreachable);
+-    expect(provider.asked).toHaveLength(2);
+-
+-    const lose = provider.hold("keys");
+-    provider.lost = 5;
+-    const late = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+-    await until(() => provider.asked.length === 3, "the keys are asked for");
+-    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS - 1);
+-    expect(await late).toBeInstanceOf(SignInProviderUnreachable);
+-    lose();
+-    await settled();
+-    await vi.advanceTimersByTimeAsync(1);
+-    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS);
+-    await settled();
+-    expect(provider.lost).toBe(0);
+-    expect(provider.asked).toHaveLength(2 + 5);
+-  });
+-
+-  it("are read from an answer marked as JSON in other words, and past a key without a name", async () => {
+-    provider.keysAnswer = (keys) => new Response(JSON.stringify({ keys: [{ kty: "RSA" }, null, ...keys] }),
+-      { headers: { "Content-Type": "application/json; charset=utf-8" } });
+-    await readSigningKeys(SECRET.secretKey);
+-    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+-    expect(provider.asked).toEqual(["keys"]);
+-  });
+-
+-  it("are read by the library's own check when the answer cannot be read here, and it is as strict", async () => {
+-    // With a list called "data" in it, the library's client hands on that list alone.
+-    provider.keysAnswer = (keys) => Response.json({ data: [], keys });
+-    await expect(readSigningKeys(SECRET.secretKey)).rejects.not.toBeInstanceOf(SignInProviderUnreachable);
+-    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+-    const forged = sessionToken(sessionKeys().privatePem, currentClaims({ sub: "user_a" }), { alg: "RS256", typ: "JWT", kid: "key_1" });
+-    await expect(verifySessionToken(forged, SECRET)).rejects.toThrow("signature");
+-    const elsewhere = provider.token("user_a", { claims: { azp: "https://elsewhere.test" } });
+-    await expect(verifySessionToken(elsewhere, { ...SECRET, authorizedParties: ["https://here.test"] })).rejects.toThrow("azp");
+-  });
+-});
+-
+-describe("a token judged with the keys held", () => {
+-  it("is refused as the library refuses it: another's signature, run out, not begun, no key named, no token at all", async () => {
+-    await readSigningKeys(SECRET.secretKey);
+-    const now = Math.floor(Date.now() / 1000);
+-    const forged = sessionToken(sessionKeys().privatePem, currentClaims({ sub: "user_a" }), { alg: "RS256", typ: "JWT", kid: "key_1" });
+-    const [head, , signature] = provider.token("user_a").split(".");
+-    const altered = [head, Buffer.from(JSON.stringify(currentClaims({ sub: "user_b" }))).toString("base64url"), signature].join(".");
+-    for (const token of [
+-      forged,
+-      altered,
+-      provider.token("user_a", { claims: { iat: now - 120, nbf: now - 120, exp: now - 60 } }),
+-      provider.token("user_a", { claims: { iat: now + 600, nbf: now + 600, exp: now + 900 } }),
+-      sessionToken(sessionKeys().privatePem, currentClaims(), { alg: "RS256", typ: "JWT" }),
+-      sessionToken(sessionKeys().privatePem, currentClaims(), { alg: "none", typ: "JWT", kid: "key_1" }),
+-      "not-a-token",
+-      "",
+-    ]) {
+-      const refusal: unknown = await verifySessionToken(token, SECRET).then(() => "let in", (error: unknown) => error);
+-      expect(refusal).toBeInstanceOf(Error);
+-      expect(refusal).not.toBeInstanceOf(SignInProviderUnreachable);
+-    }
+-    // Not one of them was a reason to ask the provider.
+-    expect(provider.asked).toEqual(["keys"]);
+-  });
+-
+-  it("is held to every condition that the library is given: the site it was made for, and whom it is meant for", async () => {
+-    const options = { ...SECRET, authorizedParties: ["https://here.test"], audience: "venviewer" };
+-    const made = (claims: { azp: string; aud: string }): Promise<{ sub: string }> => verifySessionToken(provider.token("user_a", { claims }), options);
+-    expect((await made({ azp: "https://here.test", aud: "venviewer" })).sub).toBe("user_a");
+-    await expect(made({ azp: "https://elsewhere.test", aud: "venviewer" })).rejects.toThrow("azp");
+-    await expect(made({ azp: "https://here.test", aud: "another" })).rejects.toThrow("audience");
+-  });
+-
+-  it("is judged with the key given in the settings, when there is one, and the provider is never asked", async () => {
+-    const keys = sessionKeys();
+-    const options = { ...SECRET, jwtKey: keys.publicPem };
+-    const header = { alg: "RS256", typ: "JWT", kid: "key_of_the_settings" };
+-    expect((await verifySessionToken(sessionToken(keys.privatePem, currentClaims({ sub: "user_a" }), header), options)).sub).toBe("user_a");
+-    await expect(verifySessionToken(provider.token("user_a", { key: "key_of_the_settings" }), options)).rejects.toThrow();
+-    expect(provider.asked).toEqual([]);
+-  });
+-});
+diff --git a/packages/api/src/__tests__/middleware/sign-in-ready.test.ts b/packages/api/src/__tests__/middleware/sign-in-ready.test.ts
+deleted file mode 100644
+index b93a5a7cda8..00000000000
+--- a/packages/api/src/__tests__/middleware/sign-in-ready.test.ts
++++ /dev/null
+@@ -1,294 +0,0 @@
+-import { readFile } from "node:fs/promises";
+-import { resolve } from "node:path";
+-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import type { Database } from "../../db/client.js";
+-import type { SignInReadyOptions } from "../../middleware/sign-in-ready.js";
+-import type * as SentryModule from "../../observability/sentry.js";
+-import { standInProvider, settled, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// When the provider and the database are asked behind the scenes, and when no
+-// longer. Who is on the team, and what a request then finds ready, is shown on
+-// a real database in sign-in-ready-postgres.test.ts; here the team is a list
+-// and its readings are counted.
+-// ---------------------------------------------------------------------------
+-
+-const ownScope = vi.hoisted(() => vi.fn());
+-vi.mock("../../observability/sentry.js", async (importOriginal) => ({
+-  ...await importOriginal<typeof SentryModule>(),
+-  inOwnScope: (work: () => unknown): unknown => { ownScope(); return work(); },
+-}));
+-
+-process.env["DATABASE_URL"] = "postgresql://mock:mock@127.0.0.1:1/mock";
+-process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
+-
+-const { clearClerkEmailCache, evictClerkEmailCacheEntry, peopleHeld, resolveVerifiedClerkEmailWithFallback } = await import("../../middleware/clerk-email.js");
+-const { clearSigningKeys } = await import("../../middleware/clerk-keys.js");
+-const { PROVIDER_LIMIT_MS } = await import("../../middleware/sign-in-provider.js");
+-const { LOOK_EVERY_MS, startSignInReady } = await import("../../middleware/sign-in-ready.js");
+-const { buildServer, START_OPTIONS } = await import("../../index.js");
+-const { validateEnv } = await import("../../env.js");
+-
+-const MINUTE = 60_000;
+-const HOUR = 60 * MINUTE;
+-const looks = (ms: number): number => ms / LOOK_EVERY_MS;
+-
+-let provider: StandInProvider;
+-let team: string[];
+-let teamReadings: number;
+-/** The database's answer waits for this, when there is one. */
+-let databaseHeld: Promise<void> | null;
+-let stops: (() => void)[];
+-const log = { info: vi.fn(), warn: vi.fn() };
+-
+-/** The team as the one query answers it. */
+-interface TeamQuery {
+-  readonly from: () => TeamQuery;
+-  readonly where: () => TeamQuery;
+-  readonly orderBy: () => TeamQuery;
+-  readonly limit: () => Promise<{ readonly clerkId: string }[]>;
+-}
+-const teamQuery: TeamQuery = {
+-  from: () => teamQuery,
+-  where: () => teamQuery,
+-  orderBy: () => teamQuery,
+-  limit: async () => {
+-    teamReadings += 1;
+-    const rows = team.map((clerkId) => ({ clerkId }));
+-    await databaseHeld;
+-    return rows;
+-  },
+-};
+-const db = Object.assign({} as Database, { select: () => teamQuery });
+-
+-function start(overrides: Partial<SignInReadyOptions> = {}): () => void {
+-  const stop = startSignInReady({ db, log, secretKey: "sk_test_stand_in", ...overrides });
+-  stops.push(stop);
+-  return stop;
+-}
+-
+-const count = (kind: "keys" | "team" | "one"): number => provider.asked.filter((one) => one === kind).length;
+-const comes = (who: string): ReturnType<typeof resolveVerifiedClerkEmailWithFallback> => resolveVerifiedClerkEmailWithFallback({ sub: who }, who);
+-const somebodyComes = async (who: string): Promise<void> => { await comes(who); };
+-
+-/** Moves the clock on, a look at a time, and lets each look finish. */
+-async function passes(ms: number): Promise<void> {
+-  for (let left = ms; left > 0; left -= LOOK_EVERY_MS) {
+-    await vi.advanceTimersByTimeAsync(Math.min(left, LOOK_EVERY_MS));
+-    await settled();
+-  }
+-}
+-
+-beforeEach(() => {
+-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+-  vi.clearAllMocks();
+-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+-  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+-  clearSigningKeys();
+-  clearClerkEmailCache();
+-  provider = standInProvider();
+-  team = ["user_a", "user_b"];
+-  for (const who of team) provider.person(who);
+-  teamReadings = 0;
+-  databaseHeld = null;
+-  stops = [];
+-});
+-
+-afterEach(() => {
+-  for (const stop of stops) stop();
+-  vi.restoreAllMocks();
+-  vi.useRealTimers();
+-  vi.unstubAllGlobals();
+-  vi.unstubAllEnvs();
+-});
+-
+-describe("what the sign-in check needs is kept ready", () => {
+-  it("at the start and every half minute from then on, in two questions a time", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    expect(provider.asked).toHaveLength(2);
+-    await passes(5 * MINUTE);
+-    expect([count("keys"), count("team"), count("one")]).toEqual([11, 11, 0]);
+-  });
+-
+-  it("in a scope of its own each time, so that no request's error report carries these questions", async () => {
+-    start();
+-    expect(ownScope).toHaveBeenCalledTimes(1);
+-    await passes(5 * MINUTE);
+-    expect(ownScope).toHaveBeenCalledTimes(1 + looks(5 * MINUTE));
+-  });
+-
+-  it("without the keys when one is given in the settings", async () => {
+-    start({ jwtKey: "PEM-KEY" });
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    expect(provider.asked).toEqual(["team"]);
+-  });
+-
+-  it("reads the team from the database only while somebody is using Venviewer", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    await passes(HOUR);
+-    const beforeAnybody = teamReadings;
+-    // The start, and the look half a minute after it.
+-    expect(beforeAnybody).toBe(2);
+-
+-    await vi.advanceTimersByTimeAsync(10_000);
+-    await somebodyComes("user_a");
+-    await passes(20_000);
+-    expect(teamReadings).toBe(beforeAnybody + 1);
+-    // One more, half a minute after the request or later, and then no more.
+-    await passes(HOUR);
+-    expect(teamReadings).toBe(beforeAnybody + 2);
+-
+-    // A notice changes who is on the team as a request can.
+-    evictClerkEmailCacheEntry("user_b");
+-    await passes(HOUR);
+-    expect(teamReadings).toBe(beforeAnybody + 3);
+-  });
+-
+-  it("asks no more for somebody who has left the team, a minute after any request", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    await passes(HOUR);
+-    await somebodyComes("user_a");
+-    team = ["user_a"];
+-    await passes(MINUTE);
+-    provider.teamAsked.length = 0;
+-    await passes(5 * MINUTE);
+-    expect(provider.teamAsked.every((ids) => ids.join() === "user_a")).toBe(true);
+-    expect(peopleHeld()).toEqual(["user_a"]);
+-  });
+-
+-  it("holds nobody a day after the last request, and the team again soon after the next", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    await somebodyComes("user_a");
+-    await passes(24 * HOUR + 6 * MINUTE);
+-    expect(peopleHeld()).toEqual([]);
+-    provider.asked.length = 0;
+-    await passes(HOUR);
+-    expect(count("team")).toBe(0);
+-    expect(count("keys")).toBe(looks(HOUR));
+-
+-    await somebodyComes("user_b");
+-    expect(count("one")).toBe(1);
+-    await passes(LOOK_EVERY_MS);
+-    expect([...peopleHeld()].sort()).toEqual(["user_a", "user_b"]);
+-  }, 60_000);
+-});
+-
+-describe("when the provider or the database does not answer", () => {
+-  it("it says so once, and once when all is well, naming nobody", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    provider.mood = { refuses: 429 };
+-    await passes(10 * MINUTE);
+-    expect(log.warn).toHaveBeenCalledTimes(1);
+-    expect(log.warn.mock.calls[0]?.[0]).toEqual({ event: "sign_in_ready.failing", keys: "status 429", team: "status 429" });
+-    // One question of each kind at each look and no more, and nothing is held past its time.
+-    expect([count("keys"), count("team")]).toEqual([1 + looks(10 * MINUTE), 1 + looks(10 * MINUTE)]);
+-    expect(peopleHeld()).toEqual([]);
+-
+-    provider.mood = "well";
+-    await passes(MINUTE);
+-    expect(log.info).toHaveBeenCalledTimes(1);
+-    expect(log.info.mock.calls[0]?.[0]).toEqual({ event: "sign_in_ready.well" });
+-    expect(peopleHeld()).toHaveLength(2);
+-    expect(JSON.stringify([log.warn.mock.calls, log.info.mock.calls])).not.toMatch(/user_|@/u);
+-  });
+-
+-  it("lets everybody at work in, without a wait, while the provider takes six seconds for every answer", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    provider.lateMs = 6_000;
+-    for (let tries = 0; tries < 45; tries += 1) {
+-      expect(await comes("user_a")).toMatchObject({ ok: true });
+-      await vi.advanceTimersByTimeAsync(20_000);
+-      await settled();
+-    }
+-    expect(log.warn).not.toHaveBeenCalled();
+-    // The first look had its answer at once, and the last has just begun. Each between them put the question for the keys twice.
+-    expect(count("keys")).toBe(2 * looks(15 * MINUTE));
+-  });
+-
+-  it("asks a silent provider anew at each look, once the question of the one before is given up", async () => {
+-    provider.mood = "silent";
+-    start();
+-    await until(() => provider.asked.length === 2, "both questions have gone out");
+-    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS);
+-    await settled();
+-    // Given up before the next look, and said so.
+-    expect(log.warn.mock.calls.map((line) => line[0] as unknown)).toEqual([{ event: "sign_in_ready.failing", keys: "TimeoutError", team: "TimeoutError" }]);
+-    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS - PROVIDER_LIMIT_MS);
+-    await settled();
+-    // For the keys, which somebody may wait for, five questions in that time; for the team, which nobody does, one.
+-    expect([count("keys"), count("team")]).toEqual([5 + 1, 1 + 1]);
+-    await passes(5 * MINUTE);
+-    expect([count("keys"), count("team")]).toEqual([5 * 11 + 1, 11 + 1]);
+-    expect(log.warn).toHaveBeenCalledTimes(1);
+-  });
+-
+-  it("gives a silent database five seconds, and goes on asking for the people it last named", async () => {
+-    start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    await somebodyComes("user_a");
+-    databaseHeld = new Promise(() => undefined);
+-    provider.asked.length = 0;
+-    await passes(MINUTE);
+-    expect(log.warn.mock.calls.map((line) => line[0] as unknown)).toEqual([{ event: "sign_in_ready.failing", keys: "ok", team: "TimeoutError" }]);
+-    expect([count("keys"), count("team")]).toEqual([2, 2]);
+-    expect(peopleHeld()).toHaveLength(2);
+-  });
+-});
+-
+-describe("the timer", () => {
+-  it("runs once however often it is started, stops when it is told to, and does not hold the process open", async () => {
+-    const intervals = vi.spyOn(globalThis, "setInterval");
+-    start();
+-    const stop = start();
+-    await until(() => peopleHeld().length === 2, "the team is known");
+-    for (const one of intervals.mock.results) expect((one.value as NodeJS.Timeout).hasRef()).toBe(false);
+-
+-    provider.asked.length = 0;
+-    await passes(MINUTE);
+-    expect(provider.asked).toHaveLength(2 * looks(MINUTE));
+-    stop();
+-    provider.asked.length = 0;
+-    await passes(HOUR);
+-    expect(provider.asked).toEqual([]);
+-  });
+-
+-  it("says nothing more once it is stopped, of a question that was still on its way", async () => {
+-    provider.mood = "silent";
+-    const stop = start();
+-    await until(() => provider.asked.length === 2, "both questions have gone out");
+-    stop();
+-    await passes(PROVIDER_LIMIT_MS);
+-    expect(log.warn).not.toHaveBeenCalled();
+-  });
+-
+-  it("is asked for by the real start", async () => {
+-    expect(START_OPTIONS.signInReady).toBe(true);
+-    expect(await readFile(resolve("src/index.ts"), "utf8")).toContain("const server = await buildServer(env, START_OPTIONS);");
+-  });
+-
+-  it("is not started by building a server, only with what the real start asks for, and stops with the server", async () => {
+-    vi.stubEnv("CLERK_JWT_KEY", "");
+-    vi.useRealTimers();
+-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+-    const quiet = await buildServer(validateEnv());
+-    await vi.advanceTimersByTimeAsync(MINUTE);
+-    await settled();
+-    expect(provider.asked).toEqual([]);
+-    await quiet.close();
+-
+-    const server = await buildServer(validateEnv(), START_OPTIONS);
+-    await until(() => count("keys") === 1, "the keys are asked for");
+-    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+-    await until(() => count("keys") === 2, "they are asked for again");
+-    await server.close();
+-    await vi.advanceTimersByTimeAsync(HOUR);
+-    await settled();
+-    expect(count("keys")).toBe(2);
+-  }, 60_000);
+-});
+diff --git a/packages/api/src/__tests__/sign-in-ready-postgres.test.ts b/packages/api/src/__tests__/sign-in-ready-postgres.test.ts
+deleted file mode 100644
+index 99e7d937ff0..00000000000
+--- a/packages/api/src/__tests__/sign-in-ready-postgres.test.ts
++++ /dev/null
+@@ -1,231 +0,0 @@
+-import { randomUUID } from "node:crypto";
+-import websocket from "@fastify/websocket";
+-import Fastify, { type FastifyInstance } from "fastify";
+-import { drizzle } from "drizzle-orm/node-postgres";
+-import { eq } from "drizzle-orm";
+-import { Pool } from "pg";
+-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+-import type { Database } from "../db/client.js";
+-import * as schema from "../db/schema.js";
+-import { authenticate, setAuthDb } from "../middleware/auth.js";
+-import { clearClerkEmailCache, peopleHeld } from "../middleware/clerk-email.js";
+-import { clearSigningKeys } from "../middleware/clerk-keys.js";
+-import { LOOK_EVERY_MS, startSignInReady, TEAM_LIMIT } from "../middleware/sign-in-ready.js";
+-import { databasePersistence, processClerkWebhookEvent } from "../routes/webhooks.js";
+-import { registerDiaryLive } from "../ws/diary-live.js";
+-import { registerLayoutSocket, resolveWsUser } from "../ws/layout-socket.js";
+-import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// The whole sign-in check with what it needs kept ready, on the migrated
+-// disposable platform database: who is asked for ahead of time, what a request
+-// and the live line then ask of the provider while somebody waits, and what
+-// follows when a person leaves. The provider is a counting stand-in; the
+-// tokens are really signed, and the clock is moved by hand.
+-//
+-// The accounts live in a temporary table of this suite's one connection, laid
+-// over the shared one, so that the team is exactly who is written here. Never
+-// reads DATABASE_URL or an env file.
+-// ---------------------------------------------------------------------------
+-
+-process.env["NODE_ENV"] = "test";
+-const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
+-if (target !== undefined) {
+-  const parsed = new URL(target);
+-  if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || parsed.port !== "55477"
+-    || parsed.pathname !== "/venviewer_platform_test" || parsed.search || parsed.hash) {
+-    throw new Error("Sign-in readiness tests require the explicit disposable platform database");
+-  }
+-}
+-
+-const VENUE = randomUUID();
+-
+-describe.skipIf(target === undefined)("the sign-in check, with what it needs kept ready", () => {
+-  let pool: Pool;
+-  let db: Database;
+-  let server: FastifyInstance;
+-  let provider: StandInProvider;
+-  let stop: () => void = () => undefined;
+-
+-  beforeAll(async () => {
+-    if (target === undefined) throw new Error("Explicit test database required");
+-    // One connection, kept: a temporary table is seen by the connection that made it.
+-    pool = new Pool({ connectionString: target, max: 1, idleTimeoutMillis: 0, application_name: `sign_in_ready_${randomUUID()}`,
+-      options: "-c statement_timeout=15000 -c lock_timeout=12000" });
+-    expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name)
+-      .toBe("venviewer_platform_test");
+-    await pool.query("CREATE TEMPORARY TABLE users (LIKE public.users INCLUDING ALL)");
+-    db = drizzle(pool, { schema });
+-    server = Fastify();
+-    server.get("/me", { preHandler: [authenticate] }, (request) => request.user);
+-    await server.ready();
+-  }, 60_000);
+-
+-  afterAll(async () => {
+-    await server?.close();
+-    await pool?.end();
+-  });
+-
+-  beforeEach(async () => {
+-    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+-    vi.stubEnv("CLERK_JWT_KEY", "");
+-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+-    await pool.query("TRUNCATE pg_temp.users");
+-    clearSigningKeys();
+-    clearClerkEmailCache();
+-    provider = standInProvider();
+-    setAuthDb(db);
+-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+-  });
+-
+-  afterEach(() => {
+-    stop();
+-    vi.useRealTimers();
+-    vi.unstubAllGlobals();
+-    vi.unstubAllEnvs();
+-    vi.restoreAllMocks();
+-  });
+-
+-  async function person(role: string, platformRole = "none", linked = true): Promise<string> {
+-    const clerkId = `user_${randomUUID()}`;
+-    const { email } = provider.person(clerkId);
+-    await db.insert(schema.users).values({ name: `TEST ONLY ${role}`, email, role, platformRole, venueId: VENUE, clerkId: linked ? clerkId : null });
+-    return clerkId;
+-  }
+-
+-  const asks = async (clerkId: string): Promise<{ status: number; code: unknown; email: unknown }> => {
+-    const answer = await server.inject({ method: "GET", url: "/me", headers: { authorization: `Bearer ${provider.token(clerkId)}` } });
+-    const body: Record<string, unknown> = answer.json();
+-    return { status: answer.statusCode, code: body["code"], email: body["email"] };
+-  };
+-  const letIn = (clerkId: string): object => ({ status: 200, email: `${clerkId}@stand-in.test` });
+-
+-  const looksDone = (looks: number): Promise<void> => until(() => provider.teamAsked.length >= looks, `the team was asked for ${String(looks)} times`);
+-  async function begin(): Promise<void> {
+-    stop = startSignInReady({ db, secretKey: "sk_test_stand_in", log: { info: vi.fn(), warn: vi.fn() } });
+-    await until(() => peopleHeld().length > 0, "the team is known");
+-  }
+-  async function halfMinute(): Promise<void> {
+-    const before = provider.teamAsked.length;
+-    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+-    await looksDone(before + 1);
+-  }
+-
+-  it("asks ahead for the venue's team and the platform's, and for no customer and no account without a sign-in", async () => {
+-    const team = await Promise.all([
+-      ...["staff", "hallkeeper", "admin", "caterer", "sales", "manager"].map((role) => person(role)),
+-      person("planner", "admin"),
+-    ]);
+-    await Promise.all([person("client"), person("planner"), person("admin", "none", false)]);
+-    await begin();
+-    expect([...provider.teamAsked[0] ?? []].sort()).toEqual([...team].sort());
+-  });
+-
+-  it("lets twenty people in together with no question to the provider that anybody waits for", async () => {
+-    const team = await Promise.all(Array.from({ length: 20 }, () => person("staff")));
+-    await begin();
+-    provider.asked.length = 0;
+-    // Were anybody to wait for an answer, none of them would get in.
+-    const letAnswer = [provider.hold("keys"), provider.hold("one")];
+-    const answers = await Promise.all(team.map((clerkId) => asks(clerkId)));
+-    expect(answers).toMatchObject(team.map((clerkId) => letIn(clerkId)));
+-    expect(provider.asked).not.toContain("keys");
+-    for (const open of letAnswer) open();
+-  });
+-
+-  it("lets the live line in through the same door", async () => {
+-    const clerkId = await person("hallkeeper");
+-    await begin();
+-    // Here already: the page has asked for something before it opens its line.
+-    expect(await asks(clerkId)).toMatchObject(letIn(clerkId));
+-    await until(() => provider.asked.includes("one"), "they are asked for");
+-    provider.asked.length = 0;
+-    const letAnswer = [provider.hold("keys"), provider.hold("one")];
+-    expect(await resolveWsUser(db, provider.token(clerkId), false)).toMatchObject({ clerkId, userRole: "hallkeeper" });
+-    expect(provider.asked).toEqual([]);
+-    for (const open of letAnswer) open();
+-  });
+-
+-  it.each([
+-    { whose: "the Diary's", path: "/ws/diary", welcome: "hello", refusal: "FORBIDDEN" },
+-    { whose: "a layout's", path: `/ws/configurations/${randomUUID()}`, welcome: "authenticated", refusal: "UNAUTHORIZED" },
+-  ])("opens $whose live line on a new answer only: not for somebody banned without a notice who comes back after a pause", async ({ path, welcome, refusal }) => {
+-    const banned = await person("staff"), stays = await person("staff");
+-    await begin();
+-    for (const clerkId of [banned, stays]) expect(await asks(clerkId)).toMatchObject(letIn(clerkId));
+-    for (let looks = 0; looks < 20; looks += 1) await halfMinute();
+-    provider.person(banned, { banned: true });
+-
+-    const lines = Fastify();
+-    await lines.register(websocket);
+-    await registerLayoutSocket(lines, db);
+-    await registerDiaryLive(lines, db);
+-    await lines.ready();
+-    /** What the line says to somebody who signs in on it: its welcome, or why not. */
+-    const opens = async (clerkId: string): Promise<{ readonly type: string; readonly code?: string }> => {
+-      const socket = await lines.injectWS(path);
+-      const said: { readonly type: string; readonly code?: string }[] = [];
+-      socket.on("message", (raw: Buffer) => { said.push(JSON.parse(raw.toString("utf-8")) as { readonly type: string }); });
+-      socket.send(JSON.stringify({ type: "auth", token: provider.token(clerkId) }));
+-      const answer = (): { readonly type: string; readonly code?: string } | undefined => said.find((one) => one.type === welcome || one.type === "error");
+-      await until(() => answer() !== undefined, "the line answers");
+-      socket.terminate();
+-      return answer() ?? { type: "nothing" };
+-    };
+-    try {
+-      expect(await opens(banned)).toMatchObject({ type: "error", code: refusal });
+-      expect(await opens(stays)).toMatchObject({ type: welcome });
+-    } finally {
+-      await lines.close();
+-    }
+-  }, 30_000);
+-
+-  it("lets the first person in without a wait after an hour in which nobody came", async () => {
+-    const clerkId = await person("staff");
+-    await begin();
+-    for (let looks = 0; looks < 120; looks += 1) await halfMinute();
+-    const letAnswer = provider.hold("one");
+-    expect(await asks(clerkId)).toMatchObject(letIn(clerkId));
+-    letAnswer();
+-  }, 30_000);
+-
+-  it("refuses at the next request a person whose account the provider says is deleted, and holds nothing of them a minute later", async () => {
+-    const leaver = await person("staff"), stays = await person("staff");
+-    await begin();
+-    expect(await asks(leaver)).toMatchObject(letIn(leaver));
+-
+-    provider.people.delete(leaver);
+-    await processClerkWebhookEvent({ type: "user.deleted", data: { id: leaver } }, databasePersistence(db));
+-    expect((await asks(leaver)).status).toBe(403);
+-
+-    await halfMinute();
+-    await halfMinute();
+-    provider.teamAsked.length = 0;
+-    await halfMinute();
+-    expect(provider.teamAsked).toEqual([[stays]]);
+-    // The refusal and the notice run out like everything else.
+-    for (let looks = 0; looks < 10; looks += 1) await halfMinute();
+-    expect(peopleHeld()).toEqual([stays]);
+-  });
+-
+-  it("asks no more for somebody who was moved off the team without any notice, once a request has followed", async () => {
+-    const moved = await person("staff"), stays = await person("admin");
+-    await begin();
+-    for (let looks = 0; looks < 10; looks += 1) await halfMinute();
+-    await db.update(schema.users).set({ role: "client" }).where(eq(schema.users.clerkId, moved));
+-    expect(await asks(stays)).toMatchObject(letIn(stays));
+-    await halfMinute();
+-    expect(provider.teamAsked.at(-1)).toEqual([stays]);
+-  });
+-
+-  it(`asks ahead for ${String(TEAM_LIMIT)} people at most, and lets the others in by asking as they come`, async () => {
+-    const team = Array.from({ length: TEAM_LIMIT + 2 }, () => `user_${randomUUID()}`);
+-    for (const clerkId of team) provider.person(clerkId);
+-    await db.insert(schema.users).values(team.map((clerkId) => ({ name: "TEST ONLY staff", email: `${clerkId}@stand-in.test`, role: "staff", clerkId })));
+-    stop = startSignInReady({ db, secretKey: "sk_test_stand_in", log: { info: vi.fn(), warn: vi.fn() } });
+-    await looksDone(5);
+-    const named = new Set(provider.teamAsked.flat());
+-    expect([provider.teamAsked.length, named.size]).toEqual([5, TEAM_LIMIT]);
+-    for (const clerkId of team.filter((one) => !named.has(one))) expect(await asks(clerkId)).toMatchObject(letIn(clerkId));
+-  });
+-});
+diff --git a/packages/api/src/__tests__/sign-in-unavailable.test.ts b/packages/api/src/__tests__/sign-in-unavailable.test.ts
+deleted file mode 100644
+index 968ade36eb2..00000000000
+--- a/packages/api/src/__tests__/sign-in-unavailable.test.ts
++++ /dev/null
+@@ -1,102 +0,0 @@
+-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import Fastify, { type FastifyInstance } from "fastify";
+-import type { Database } from "../db/client.js";
+-import { authenticate } from "../middleware/auth.js";
+-import { clearClerkEmailCache } from "../middleware/clerk-email.js";
+-import { clearSigningKeys } from "../middleware/clerk-keys.js";
+-import { optionalSignIn } from "../middleware/optional-sign-in.js";
+-import { PROVIDER_WAIT_MS } from "../middleware/sign-in-provider.js";
+-import { resolveWsUser } from "../ws/layout-socket.js";
+-import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// What a request is told when the sign-in provider cannot be asked who sent
+-// it. It is refused, as before; but it is not told that the sign-in is invalid
+-// or that an email address is missing, which nobody knows. The provider is a
+-// stand-in; the way through authenticate(), optionalSignIn() and the live line
+-// is the real one, and none of these requests gets as far as the database.
+-// ---------------------------------------------------------------------------
+-
+-const UNAVAILABLE = {
+-  error: "The sign-in service is slow or not answering, so we could not check who is asking. Try again in a moment.",
+-  code: "SIGN_IN_UNAVAILABLE",
+-};
+-const NO_DATABASE = {} as Database;
+-
+-let provider: StandInProvider;
+-let server: FastifyInstance;
+-const asks = (path: string, token = provider.token("user_a")): Promise<{ statusCode: number; json: () => unknown }> =>
+-  server.inject({ method: "GET", url: path, headers: { authorization: `Bearer ${token}` } });
+-
+-beforeEach(async () => {
+-  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+-  vi.stubEnv("CLERK_JWT_KEY", "");
+-  vi.spyOn(console, "error").mockImplementation(() => undefined);
+-  clearSigningKeys();
+-  clearClerkEmailCache();
+-  provider = standInProvider();
+-  server = Fastify();
+-  server.get("/signed-in", { preHandler: [authenticate] }, () => ({ ok: true }));
+-  server.get("/anybody", async (request, reply) => {
+-    const signIn = await optionalSignIn(request);
+-    return signIn.kind === "refused" ? reply.status(signIn.refusal.status).send(signIn.refusal.body) : { kind: signIn.kind };
+-  });
+-  await server.ready();
+-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+-});
+-
+-afterEach(async () => {
+-  vi.useRealTimers();
+-  await server.close();
+-  vi.unstubAllGlobals();
+-  vi.unstubAllEnvs();
+-  vi.restoreAllMocks();
+-});
+-
+-describe("a request whose sender cannot be checked", () => {
+-  it("is refused with 503 and the cause when the provider refuses its keys", async () => {
+-    provider.mood = { refuses: 429 };
+-    for (const path of ["/signed-in", "/anybody"]) {
+-      const answer = await asks(path);
+-      expect(answer.statusCode).toBe(503);
+-      expect(answer.json()).toEqual(UNAVAILABLE);
+-    }
+-    expect(await resolveWsUser(NO_DATABASE, provider.token("user_a"), false)).toBeNull();
+-  });
+-
+-  it("is refused so when the keys are known but the person cannot be asked for", async () => {
+-    // The provider names nobody of that id: judged, and refused as before.
+-    expect((await asks("/signed-in", provider.token("user_unknown"))).statusCode).toBe(403);
+-    provider.mood = { refuses: 429 };
+-    const answer = await asks("/signed-in");
+-    expect(answer.statusCode).toBe(503);
+-    expect(answer.json()).toEqual(UNAVAILABLE);
+-    expect(await resolveWsUser(NO_DATABASE, provider.token("user_a"), false)).toBeNull();
+-  });
+-
+-  it("is answered after five seconds when the provider is silent, and so is everybody who waits with it", async () => {
+-    provider.mood = "silent";
+-    const waiting = Promise.all([asks("/signed-in"), asks("/signed-in"), asks("/anybody", provider.token("user_b"))]);
+-    await until(() => provider.asked.length > 0, "the provider is asked");
+-    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+-    expect((await waiting).map((answer) => answer.statusCode)).toEqual([503, 503, 503]);
+-    // One question for all three, and put again after five seconds.
+-    expect(provider.asked).toEqual(["keys", "keys"]);
+-  });
+-
+-  it("is still told that its sign-in is invalid when it is, and the provider still answers", async () => {
+-    const other = await asks("/signed-in", provider.token("user_a", { key: "key_not_published" }));
+-    expect(other.statusCode).toBe(401);
+-    expect(other.json()).toEqual({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
+-    const now = Math.floor(Date.now() / 1000);
+-    expect((await asks("/signed-in", provider.token("user_a", { claims: { iat: now - 120, nbf: now - 120, exp: now - 60 } }))).statusCode).toBe(401);
+-  });
+-
+-  it("names nobody in the log", async () => {
+-    await asks("/signed-in", provider.token("user_unknown"));
+-    provider.mood = { refuses: 429 };
+-    await asks("/signed-in");
+-    const lines = vi.mocked(console.error).mock.calls.map((line) => line.join(" "));
+-    expect(lines).toEqual(["[clerk-email] Backend-API fallback unavailable: status 429"]);
+-  });
+-});
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+index b949eb482d1..e35eb1b43a9 100644
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -12,9 +12,8 @@ import { describeFailure } from "./observability/failure-name.js";
+ import { reportFailureAfterWrite } from "./observability/report-failure.js";
+ import { readBuildTimestamp } from "./lib/build-stamp.js";
+ import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
+-import { clerkTokenVerificationOptions, setAuthDb } from "./middleware/auth.js";
++import { setAuthDb } from "./middleware/auth.js";
+ import { registerRateLimits } from "./middleware/rate-limits.js";
+-import { startSignInReady } from "./middleware/sign-in-ready.js";
+ import { venueRoutes } from "./routes/venues.js";
+ import { drizzleVenueLocationStore, venueSkyRoutes } from "./routes/venue-sky.js";
+ import { createVenueSkyService } from "./services/sky/sky-service.js";
+@@ -161,16 +160,8 @@ export interface BuildServerOptions {
+   /** Tests only: the field web vitals route's batch (to write on demand) and
+    *  how often it writes. */
+   readonly webVitals?: Pick<PublicWebVitalsOptions, "batch" | "flushEveryMs">;
+-  /** Keep what the sign-in check needs from its provider ready
+-   *  (middleware/sign-in-ready.ts). Only the server that people use asks for
+-   *  it: a suite that builds one never asks the provider on a timer. */
+-  readonly signInReady?: boolean;
+ }
+ 
+-/** What the server that people use is started with. A value of its own, so that
+- *  a test can hold it: without it all would work, and only be slower. */
+-export const START_OPTIONS: BuildServerOptions = { signInReady: true };
+-
+ /** Builds and configures the Fastify instance (exported for testing).
+  *  Accepts a pre-validated Env so the direct-run entry point can validate
+  *  once and pass the result in, avoiding the double-validation on startup. */
+@@ -539,10 +530,6 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
+ 
+   // Inject DB into auth middleware for Clerk user lookups
+   setAuthDb(db);
+-  if (options.signInReady === true && env.CLERK_SECRET_KEY !== undefined) {
+-    const stop = startSignInReady({ db, log: server.log, ...clerkTokenVerificationOptions(env.CLERK_SECRET_KEY) });
+-    server.addHook("onClose", (_instance, done) => { stop(); done(); });
+-  }
+ 
+   // T-656: every model call is held to its venue's monthly AI allowance and
+   // recorded in the AI usage ledger. One meter serves every AI route.
+@@ -770,7 +757,7 @@ const isDirectRun = process.argv[1]?.endsWith("index.ts") === true ||
+ 
+ if (isDirectRun) {
+   const env = validateEnv();
+-  const server = await buildServer(env, START_OPTIONS);
++  const server = await buildServer(env);
+ 
+   try {
+     await server.listen({ port: env.PORT, host: "0.0.0.0" });
+diff --git a/packages/api/src/lib/errors.ts b/packages/api/src/lib/errors.ts
+index 0a6d3a858d0..0dc4508aeed 100644
+--- a/packages/api/src/lib/errors.ts
++++ b/packages/api/src/lib/errors.ts
+@@ -43,7 +43,6 @@ export type ApiErrorCode =
+   | "RATE_LIMITED"               // Too many requests
+   | "DB_UNREACHABLE"             // No database connection (health probe; a request whose connection was not made in time)
+   | "DB_POOL_FULL"               // Every database connection in use and none came free in time (503)
+-  | "SIGN_IN_UNAVAILABLE"        // The sign-in provider could not be asked who this is (503)
+   | "INTERNAL_ERROR";            // Last-resort fallback
+ 
+ /**
+diff --git a/packages/api/src/middleware/auth.ts b/packages/api/src/middleware/auth.ts
+index 4538c049ed6..51da6fce855 100644
+--- a/packages/api/src/middleware/auth.ts
++++ b/packages/api/src/middleware/auth.ts
+@@ -1,4 +1,5 @@
+ import type { FastifyRequest, FastifyReply } from "fastify";
++import { verifyToken } from "@clerk/backend";
+ import { decodeJwt } from "@clerk/backend/jwt";
+ import { z } from "zod";
+ import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+@@ -51,8 +52,6 @@ export {
+ } from "./auth-email.js";
+ import { normalizeAuthEmail } from "./auth-email.js";
+ import { resolveVerifiedClerkEmailWithFallback } from "./clerk-email.js";
+-import { verifySessionToken } from "./clerk-keys.js";
+-import { SIGN_IN_UNAVAILABLE, SignInProviderUnreachable } from "./sign-in-provider.js";
+ 
+ // Augment FastifyRequest to include user
+ declare module "fastify" {
+@@ -362,8 +361,8 @@ export async function getUserByClerkId(
+ 
+ /**
+  * Clerk token verification options. With CLERK_JWT_KEY (the instance's PEM
+- * public key from the Clerk dashboard) tokens verify locally; otherwise with
+- * the keys Clerk publishes, which clerk-keys.ts reads over the network.
++ * public key from the Clerk dashboard) tokens verify locally; otherwise Clerk
++ * fetches its JWKS over the network and re-fetches it every few minutes.
+  */
+ export function clerkTokenVerificationOptions(
+   secretKey: string,
+@@ -392,13 +391,12 @@ function decodesAsToken(token: string): boolean {
+ // middleware/optional-sign-in.ts.
+ // ---------------------------------------------------------------------------
+ 
+-/** A sign-in that stands, or the answer that refuses it. A 503 is one that
+- *  nobody could judge, because the sign-in provider could not be asked. */
++/** A sign-in that stands, or the answer that refuses it. */
+ export type SignInOutcome =
+   | { readonly ok: true; readonly user: JwtUser }
+-  | { readonly ok: false; readonly status: 401 | 403 | 500 | 503; readonly body: { readonly error: string; readonly code: string } };
++  | { readonly ok: false; readonly status: 401 | 403 | 500; readonly body: { readonly error: string; readonly code: string } };
+ 
+-function refusedSignIn(status: 401 | 403 | 500 | 503, error: string, code: string): SignInOutcome {
++function refusedSignIn(status: 401 | 403 | 500, error: string, code: string): SignInOutcome {
+   return { ok: false, status, body: { error, code } };
+ }
+ 
+@@ -440,25 +438,22 @@ export async function verifySignIn(request: Pick<FastifyRequest, "headers">): Pr
+     return refusedSignIn(500, "Clerk not configured", "SERVER_ERROR");
+   }
+ 
+-  let payload: Awaited<ReturnType<typeof verifySessionToken>>;
++  let payload: Awaited<ReturnType<typeof verifyToken>>;
+   try {
+-    payload = await verifySessionToken(token, clerkTokenVerificationOptions(secretKey));
+-  } catch (error) {
+-    if (error instanceof SignInProviderUnreachable) return refusedSignIn(503, SIGN_IN_UNAVAILABLE.error, SIGN_IN_UNAVAILABLE.code);
++    payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
++  } catch {
+     return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
+   }
+ 
+   const clerkId = payload.sub;
+-  // Claims first (a customised session token); Backend-API fallback for
+-  // default tokens with no email claim, as production issues them — see
+-  // middleware/clerk-email.ts. Both paths fail closed on unverified.
++  // Claims first (production's customised session token); Backend-API
++  // fallback for instances issuing default tokens with no email claim —
++  // see middleware/clerk-email.ts. Both paths fail closed on unverified.
+   const emailResolution = await resolveVerifiedClerkEmailWithFallback(
+     payload as Record<string, unknown>,
+     clerkId,
+   );
+-  if (!emailResolution.ok) {
+-    return refusedSignIn(emailResolution.code === SIGN_IN_UNAVAILABLE.code ? 503 : 403, emailResolution.message, emailResolution.code);
+-  }
++  if (!emailResolution.ok) return refusedSignIn(403, emailResolution.message, emailResolution.code);
+ 
+   if (_db === null) return refusedSignIn(500, "Database not available", "SERVER_ERROR");
+ 
+diff --git a/packages/api/src/middleware/clerk-email.ts b/packages/api/src/middleware/clerk-email.ts
+index 02b04002914..8e8f4473cec 100644
+--- a/packages/api/src/middleware/clerk-email.ts
++++ b/packages/api/src/middleware/clerk-email.ts
+@@ -4,101 +4,60 @@ import {
+   type VerifiedEmailResolution,
+ } from "./auth-email.js";
+ import { scrubErrorMessage } from "../observability/redact.js";
+-import {
+-  askProvider,
+-  PROVIDER_ANSWER_HELD_MS,
+-  PROVIDER_LIMIT_MS,
+-  providerFailure,
+-  SIGN_IN_UNAVAILABLE,
+-  SignInProviderUnreachable,
+-  waitForAnswer,
+-  withinLimit,
+-} from "./sign-in-provider.js";
+ 
+ // ---------------------------------------------------------------------------
+ // Verified-email resolution with a Backend-API fallback (Slice 4, T-518).
+ //
+-// A Clerk session token can be customised to carry `email` and an explicit
+-// verified flag, and then nobody is asked here. Clerk's DEFAULT session token
+-// carries neither, and production sends the default one: this way is the one
+-// that nearly every signed-in request takes there.
++// Venviewer's production Clerk instance customises the session token to carry
++// `email` + an explicit verified flag, and `resolveVerifiedClerkEmail` fails
++// closed without them. Clerk's DEFAULT session token carries neither — so on
++// any instance without that customisation (the dev instance today), every
++// real token was rejected with EMAIL_REQUIRED before this fallback existed.
+ //
+ // When claims are missing, the user's primary email is resolved from Clerk's
+ // Backend API with the instance secret key — strictly more authoritative
+ // than token claims, and still fail-closed: only a primary address whose
+ // verification status is "verified" on a non-banned, non-locked account is
+-// accepted.
++// accepted. With customised claims the fallback never runs, so production
++// behaviour is unchanged.
+ //
+-// A verdict is held for five minutes at most, counted from the moment it was
+-// asked for, and only a verdict that the provider confirmed is held at all.
+-// Five things keep it honest:
+-//  - The team's are asked for again every half minute (sign-in-ready.ts), all
+-//    in one question, so that nobody on it waits for the provider, and a
+-//    change there is known here within that time while the provider answers.
+-//  - The Clerk webhook (user.updated/deleted) evicts a person's verdict, and
+-//    an answer that was asked for before the notice is never held after it.
+-//  - Somebody who comes back after five minutes of silence is asked for anew.
+-//    They wait for that answer unless the verdict held is less than a minute
+-//    old; then they go in on that one, and on the new one once it has come.
+-//  - A live line stays open for hours, so what was learnt of the team lets
+-//    nobody open one: it takes an answer to a question about that person alone.
+-//  - Whoever was refused by such an answer is let in by another such answer
+-//    only, for requests and for lines: the list of the team may be behind it.
++// Post-security-review hardening: per-clerkId eviction wired to the Clerk
++// webhook (user.updated/deleted), in-flight de-duplication, transient
++// Backend-API failures are logged and NOT cached (only confirmed verdicts
++// are), oldest-entry eviction, banned/locked rejection.
+ // ---------------------------------------------------------------------------
+ 
++const CACHE_TTL_MS = 5 * 60 * 1000;
+ /** Negative verdicts recover fast — a user who just verified their email
+  *  should not stay locked out for the full positive TTL (review P2). */
+ const NEGATIVE_CACHE_TTL_MS = 60 * 1000;
+-/** How new a verdict must be to let somebody back in before the answer to
+- *  the question asked for them at that moment. */
+-const NEW_ENOUGH_ON_RETURN_MS = 60 * 1000;
+ const CACHE_MAX_ENTRIES = 1_000;
+-/** The most people the provider takes in one question about a list of them. */
+-const PEOPLE_IN_ONE_QUESTION = 100;
+ 
+ interface CacheEntry {
+   readonly resolution: VerifiedEmailResolution;
+-  readonly askedAt: number;
+   readonly expiresAt: number;
+-  /** When the last answer about this person alone was asked for; 0 while there is none. */
+-  readonly askedAloneAt: number;
+-  /** When this person's own requests last used or asked for it; 0 while they have not come. */
+-  usedAt: number;
+ }
+ 
+-/** What a sign-in is told of its email address: the provider's verdict, or
+- *  that the provider could not be asked. */
+-export type EmailVerdict = VerifiedEmailResolution
+-  | { readonly ok: false; readonly code: typeof SIGN_IN_UNAVAILABLE.code; readonly message: string };
+-
+-const NOT_ASKED: EmailVerdict = { ok: false, code: SIGN_IN_UNAVAILABLE.code, message: SIGN_IN_UNAVAILABLE.error };
+-
+ const cache = new Map<string, CacheEntry>();
+-const inFlight = new Map<string, Promise<EmailVerdict>>();
+-/** When the provider last sent notice that this person had changed, or was last
+- *  asked for them alone and refused them. */
+-const noticedAt = new Map<string, number>();
+-let lastStirAt = 0;
++const inFlight = new Map<string, Promise<VerifiedEmailResolution>>();
+ 
+ /** Test seam: the shape of the Clerk user lookup this module needs.
+  *  Returns the user, null when Clerk CONFIRMS no such user, or
+  *  "unavailable" for transport/API failures (never cached). */
+-export type ClerkUserFetcher = (clerkId: string) => Promise<ClerkUser | null | "unavailable">;
+-
+-interface ClerkUser {
+-  readonly primaryEmailAddressId: string | null;
+-  readonly emailAddresses: readonly {
+-    readonly id: string;
+-    readonly emailAddress: string;
+-    readonly verification: { readonly status: string } | null;
+-  }[];
+-  readonly banned?: boolean;
+-  readonly locked?: boolean;
+-}
+-
+-/** Test seam: whichever of these people the provider knows, by their ids.
+- *  Rejects when it could not be asked. */
+-export type ClerkTeamFetcher = (clerkIds: readonly string[]) => Promise<ReadonlyMap<string, ClerkUser>>;
++export type ClerkUserFetcher = (clerkId: string) => Promise<
++  | {
++      readonly primaryEmailAddressId: string | null;
++      readonly emailAddresses: readonly {
++        readonly id: string;
++        readonly emailAddress: string;
++        readonly verification: { readonly status: string } | null;
++      }[];
++      readonly banned?: boolean;
++      readonly locked?: boolean;
++    }
++  | null
++  | "unavailable"
++>;
+ 
+ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
+   const secretKey = process.env["CLERK_SECRET_KEY"] ?? "";
+@@ -106,232 +65,103 @@ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
+   try {
+     const { createClerkClient } = await import("@clerk/backend");
+     const client = createClerkClient({ secretKey });
+-    return await askProvider(() => client.users.getUser(clerkId));
++    return await client.users.getUser(clerkId);
+   } catch (error) {
+     const status = (error as { status?: number }).status;
+     // 404 is Clerk CONFIRMING the user does not exist — a cacheable verdict.
+     if (status === 404) return null;
+     // Anything else is transport/config trouble — fail closed for THIS
+     // request but never cache it, and leave a trace (no request logger
+-    // exists at module scope).
++    // exists at module scope; this path is dormant in production).
+     // eslint-disable-next-line no-console -- observability for a claims-fallback failure outside request scope
+     console.error(
+       "[clerk-email] Backend-API fallback unavailable:",
+-      scrubErrorMessage(error instanceof Error ? error.message : String(error)) || providerFailure(error),
++      scrubErrorMessage(error instanceof Error ? error.message : String(error)),
+     );
+     return "unavailable";
+   }
+ }
+ 
+-/** Asked once: nobody waits for it, and the next look asks anew. The library
+- *  asks for the length of the list beside the list and gives up both when
+- *  either is lost; it has no way to ask for the list alone. */
+-async function defaultTeamFetcher(clerkIds: readonly string[]): ReturnType<ClerkTeamFetcher> {
+-  const { createClerkClient } = await import("@clerk/backend");
+-  const client = createClerkClient({ secretKey: process.env["CLERK_SECRET_KEY"] ?? "" });
+-  const { data } = await withinLimit(PROVIDER_LIMIT_MS, () => client.users.getUserList({ userId: [...clerkIds], limit: clerkIds.length }));
+-  return new Map(data.map((user) => [user.id, user]));
+-}
+-
+ /** Evict one identity — wired to the Clerk webhook so email/verification
+- *  changes take effect immediately instead of after the TTL. An answer still
+- *  on its way was asked for before the change: whoever comes from now on does
+- *  not wait for it, and it is not held (hold). */
++ *  changes take effect immediately instead of after the TTL. */
+ export function evictClerkEmailCacheEntry(clerkId: string): void {
+   cache.delete(clerkId);
+-  inFlight.delete(clerkId);
+-  lastStirAt = Date.now();
+-  noticedAt.set(clerkId, lastStirAt);
+-}
+-
+-/** Lets go of every verdict that has run out, and of every notice older than
+- *  any question that could still be answered. Until then neither is of use to
+- *  anybody, and both name a person. */
+-function letGoOfTheOld(now: number): void {
+-  for (const [clerkId, entry] of cache) if (entry.expiresAt <= now) cache.delete(clerkId);
+-  for (const [clerkId, at] of noticedAt) if (now - at >= PROVIDER_ANSWER_HELD_MS) noticedAt.delete(clerkId);
+-}
+-
+-/** When somebody last came, or a notice about somebody did; 0 for never.
+- *  Whatever changes who is on the team follows one of the two. */
+-export function lastStir(): number {
+-  return lastStirAt;
+-}
+-
+-/** For tests: the people of whom anything is held. */
+-export function peopleHeld(): readonly string[] {
+-  return [...new Set([...cache.keys(), ...noticedAt.keys()])];
+ }
+ 
+ /** For tests: clear the module cache between cases. */
+ export function clearClerkEmailCache(): void {
+   cache.clear();
+   inFlight.clear();
+-  noticedAt.clear();
+-  lastStirAt = 0;
+ }
+ 
+ function resolutionFromUser(
+-  user: ClerkUser | null,
++  user: Awaited<ReturnType<ClerkUserFetcher>>,
+   fromClaims: VerifiedEmailResolution,
+-): VerifiedEmailResolution {
+-  if (user === null) return fromClaims;
++): { resolution: VerifiedEmailResolution; cacheable: boolean } {
++  if (user === "unavailable") return { resolution: fromClaims, cacheable: false };
++  if (user === null) return { resolution: fromClaims, cacheable: true };
+   if (user.banned === true || user.locked === true) {
+     // The Backend API is the source of truth — a banned/locked account
+     // never gains access through the fallback.
+     return {
+-      ok: false,
+-      code: "EMAIL_UNVERIFIED",
+-      message: "Email address must be verified before access is granted",
++      resolution: {
++        ok: false,
++        code: "EMAIL_UNVERIFIED",
++        message: "Email address must be verified before access is granted",
++      },
++      cacheable: true,
+     };
+   }
+   const primary = user.emailAddresses.find((entry) => entry.id === user.primaryEmailAddressId);
+-  if (primary === undefined) return fromClaims;
++  if (primary === undefined) return { resolution: fromClaims, cacheable: true };
+   if (primary.verification?.status !== "verified") {
+     return {
+-      ok: false,
+-      code: "EMAIL_UNVERIFIED",
+-      message: "Email address must be verified before access is granted",
++      resolution: {
++        ok: false,
++        code: "EMAIL_UNVERIFIED",
++        message: "Email address must be verified before access is granted",
++      },
++      cacheable: true,
+     };
+   }
+   const email = normalizeAuthEmail(primary.emailAddress);
+-  if (email === null) return fromClaims;
+-  return { ok: true, email };
+-}
+-
+-/** Holds a verdict that the provider confirmed, unless what is held is newer,
+- *  or the person changed after it was asked for. */
+-function hold(clerkId: string, resolution: VerifiedEmailResolution, askedAt: number, askedAloneAt: number): void {
+-  const before = cache.get(clerkId);
+-  if (askedAt <= (noticedAt.get(clerkId) ?? 0) || askedAt < (before?.askedAt ?? 0)) return;
+-  if (before === undefined && cache.size >= CACHE_MAX_ENTRIES) {
+-    const oldest = cache.keys().next().value;
+-    if (oldest !== undefined) cache.delete(oldest);
+-  }
+-  const ttl = resolution.ok ? PROVIDER_ANSWER_HELD_MS : NEGATIVE_CACHE_TTL_MS;
+-  cache.set(clerkId, {
+-    resolution,
+-    askedAt,
+-    expiresAt: askedAt + ttl,
+-    askedAloneAt: Math.max(before?.askedAloneAt ?? 0, askedAloneAt),
+-    // Asked for alone: they came.
+-    usedAt: Math.max(before?.usedAt ?? 0, askedAloneAt),
+-  });
+-}
+-
+-/** Holds the refusal of somebody who was asked for alone. Like a notice, it
+- *  stands against what the list of the team says of them, asked for before it
+- *  or after: only a newer answer about them alone replaces it. */
+-function holdRefusal(clerkId: string, refusal: VerifiedEmailResolution, askedAt: number): void {
+-  if ((cache.get(clerkId)?.askedAloneAt ?? 0) <= askedAt) cache.delete(clerkId);
+-  hold(clerkId, refusal, askedAt, askedAt);
+-  noticedAt.set(clerkId, Math.max(noticedAt.get(clerkId) ?? 0, askedAt));
+-}
+-
+-/** Asks the provider for one person. Everybody who needs the same person
+- *  meanwhile waits for the same answer. */
+-function askForOne(
+-  clerkId: string,
+-  fromClaims: VerifiedEmailResolution,
+-  fetchClerkUser: ClerkUserFetcher,
+-): Promise<EmailVerdict> {
+-  const pending = inFlight.get(clerkId);
+-  if (pending !== undefined) return pending;
+-
+-  const askedAt = Date.now();
+-  const lookup = (async (): Promise<EmailVerdict> => {
+-    const user = await fetchClerkUser(clerkId);
+-    if (user === "unavailable") return NOT_ASKED;
+-    const resolution = resolutionFromUser(user, fromClaims);
+-    if (resolution.ok) hold(clerkId, resolution, askedAt, askedAt);
+-    else holdRefusal(clerkId, resolution, askedAt);
+-    return resolution;
+-  })().finally(() => {
+-    // After a notice another question may stand here (evictClerkEmailCacheEntry).
+-    if (inFlight.get(clerkId) === lookup) inFlight.delete(clerkId);
+-  });
+-  inFlight.set(clerkId, lookup);
+-  return lookup;
+-}
+-
+-/** That verdict, or after five seconds that the provider could not be asked.
+- *  The question goes on, and its answer is there for their next request. */
+-async function inTime(verdict: Promise<EmailVerdict>): Promise<EmailVerdict> {
+-  try {
+-    return await waitForAnswer(verdict);
+-  } catch (error) {
+-    if (error instanceof SignInProviderUnreachable) return NOT_ASKED;
+-    throw error;
+-  }
+-}
+-
+-/** What a token without an email address says of itself. */
+-const NOTHING_CLAIMED = resolveVerifiedClerkEmail({});
+-
+-/** Asks for these people in one question. Somebody the provider does not name,
+- *  or for whom it has no primary address, is let go of. Of somebody it sent a
+- *  notice about, or refused when asked for them alone, only an answer about them
+- *  alone counts while that is remembered: nobody promises that its list is as
+- *  new as that. */
+-async function askForSome(clerkIds: readonly string[], fetchTeam: ClerkTeamFetcher): Promise<void> {
+-  const askedAt = Date.now();
+-  const known = await fetchTeam(clerkIds);
+-  for (const clerkId of clerkIds) {
+-    if (noticedAt.has(clerkId)) continue;
+-    const resolution = resolutionFromUser(known.get(clerkId) ?? null, NOTHING_CLAIMED);
+-    if (resolution !== NOTHING_CLAIMED) hold(clerkId, resolution, askedAt, 0);
+-    else if ((cache.get(clerkId)?.askedAt ?? askedAt) < askedAt) cache.delete(clerkId);
+-  }
++  if (email === null) return { resolution: fromClaims, cacheable: true };
++  return { resolution: { ok: true, email }, cacheable: true };
+ }
+ 
+ /**
+- * Asks for everybody on the team, so that their verdicts are ready before
+- * their next requests, and lets go of every verdict held too long. Whoever is
+- * let go of is asked for alone when they come. The hundreds are asked for side
+- * by side, so that a slow answer holds up no other. Rejects when one of the
+- * questions fails: what is held stays, no longer good than before.
+- */
+-export async function refreshTeamVerdicts(
+-  clerkIds: readonly string[],
+-  fetchTeam: ClerkTeamFetcher = defaultTeamFetcher,
+-): Promise<void> {
+-  letGoOfTheOld(Date.now());
+-  const questions: Promise<void>[] = [];
+-  for (let from = 0; from < clerkIds.length; from += PEOPLE_IN_ONE_QUESTION) {
+-    questions.push(askForSome(clerkIds.slice(from, from + PEOPLE_IN_ONE_QUESTION), fetchTeam));
+-  }
+-  await Promise.all(questions);
+-}
+-
+-/**
+- * Resolves a verified email for the token holder: claims first (no network),
+- * then the Backend API (default-claims path). Confirmed verdicts are cached
+- * per clerkId; concurrent misses share one lookup. `staysOpen`: this lets in
+- * something that is not checked again at its next step, as a live line is not.
++ * Resolves a verified email for the token holder: claims first (production
++ * path, no network), then the Backend API (default-claims path). Confirmed
++ * verdicts are cached per clerkId; concurrent misses share one lookup.
+  */
+ export async function resolveVerifiedClerkEmailWithFallback(
+   payload: Record<string, unknown>,
+   clerkId: string,
+   fetchClerkUser: ClerkUserFetcher = defaultFetcher,
+-  { staysOpen = false }: { readonly staysOpen?: boolean } = {},
+-): Promise<EmailVerdict> {
++): Promise<VerifiedEmailResolution> {
+   const fromClaims = resolveVerifiedClerkEmail(payload);
+   if (fromClaims.ok) return fromClaims;
+ 
+-  const now = Date.now();
+-  lastStirAt = now;
+   const cached = cache.get(clerkId);
+-  if (cached !== undefined && cached.expiresAt > now) {
+-    if (now - (staysOpen ? cached.askedAloneAt : cached.usedAt) < PROVIDER_ANSWER_HELD_MS) {
+-      cached.usedAt = now;
+-      return cached.resolution;
+-    }
+-    // Back after a silence, or here for the first time. Not counted as here
+-    // (usedAt) before the answer has come: until then only a new verdict will do.
+-    if (!staysOpen && now - cached.askedAt < NEW_ENOUGH_ON_RETURN_MS) {
+-      void askForOne(clerkId, fromClaims, fetchClerkUser).catch(() => undefined); // whoever waits for one meets its failure
+-      return cached.resolution;
++  if (cached !== undefined && cached.expiresAt > Date.now()) return cached.resolution;
++
++  const pending = inFlight.get(clerkId);
++  if (pending !== undefined) return pending;
++
++  const lookup = (async (): Promise<VerifiedEmailResolution> => {
++    const { resolution, cacheable } = resolutionFromUser(await fetchClerkUser(clerkId), fromClaims);
++    if (cacheable) {
++      if (cache.size >= CACHE_MAX_ENTRIES) {
++        const oldest = cache.keys().next().value;
++        if (oldest !== undefined) cache.delete(oldest);
++      }
++      const ttl = resolution.ok ? CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS;
++      cache.set(clerkId, { resolution, expiresAt: Date.now() + ttl });
+     }
+-  }
+-  return inTime(askForOne(clerkId, fromClaims, fetchClerkUser));
++    return resolution;
++  })().finally(() => {
++    inFlight.delete(clerkId);
++  });
++  inFlight.set(clerkId, lookup);
++  return lookup;
+ }
+diff --git a/packages/api/src/middleware/clerk-keys.ts b/packages/api/src/middleware/clerk-keys.ts
+deleted file mode 100644
+index 6fc4215baed..00000000000
+--- a/packages/api/src/middleware/clerk-keys.ts
++++ /dev/null
+@@ -1,115 +0,0 @@
+-import { createClerkClient, verifyToken, type VerifyTokenOptions } from "@clerk/backend";
+-import { decodeJwt, verifyJwt } from "@clerk/backend/jwt";
+-import { z } from "zod";
+-import { askProvider, PROVIDER_ANSWER_HELD_MS, SignInProviderUnreachable, waitForAnswer } from "./sign-in-provider.js";
+-
+-// ---------------------------------------------------------------------------
+-// The sign-in provider's signing keys, read before anybody needs them.
+-//
+-// @clerk/backend reads them inside whichever request comes first after five
+-// minutes, and each request that comes meanwhile reads them for itself. Here
+-// they are read again behind the scenes (sign-in-ready.ts), everybody who does
+-// have to wait shares one question, and each reading replaces the one before
+-// it whole, so a key the provider has withdrawn goes with the next reading.
+-// The token itself is judged by the library, as before.
+-// ---------------------------------------------------------------------------
+-
+-const KeySetSchema = z.object({ keys: z.array(z.unknown()) });
+-/** What a key must have to be found and used. The rest is the library's to judge. */
+-const SigningKeySchema = z.looseObject({ kid: z.string().min(1), kty: z.string().min(1) });
+-type SigningKey = z.infer<typeof SigningKeySchema>;
+-
+-interface HeldKeys {
+-  readonly byName: ReadonlyMap<string, SigningKey>;
+-  readonly askedAt: number;
+-}
+-
+-let held: HeldKeys | null = null;
+-let reading: Promise<HeldKeys> | null = null;
+-
+-/** The keys of an answer by their names. One without a name is passed over, as
+- *  no token can name it. Throws when there is none to be read. */
+-function namedKeys(answer: unknown): ReadonlyMap<string, SigningKey> {
+-  // The library hands an answer on unread unless it is marked as JSON in exactly its words.
+-  const { keys } = KeySetSchema.parse(typeof answer === "string" ? JSON.parse(answer) as unknown : answer);
+-  const byName = new Map<string, SigningKey>();
+-  for (const one of keys) {
+-    const key = SigningKeySchema.safeParse(one);
+-    if (key.success) byName.set(key.data.kid, key.data);
+-  }
+-  if (byName.size === 0) throw new Error("The sign-in provider's answer holds no signing key");
+-  return byName;
+-}
+-
+-async function readKeySet(secretKey: string): Promise<HeldKeys> {
+-  const askedAt = Date.now();
+-  let answer: unknown;
+-  try {
+-    answer = await askProvider(() => createClerkClient({ secretKey }).jwks.getJwks());
+-  } catch (error) {
+-    throw new SignInProviderUnreachable(error);
+-  }
+-  held = { byName: namedKeys(answer), askedAt };
+-  return held;
+-}
+-
+-/** Reads the keys now, or waits for the reading that is already on its way.
+- *  One that fails leaves what is held as it was, no longer good than before:
+- *  with SignInProviderUnreachable when the provider could not be asked, with
+- *  another error when its answer could not be read. */
+-export function readSigningKeys(secretKey: string): Promise<HeldKeys> {
+-  reading ??= readKeySet(secretKey).finally(() => { reading = null; });
+-  return reading;
+-}
+-
+-/** The key of that name, or undefined when the provider knows none. */
+-async function signingKey(name: string, secretKey: string): Promise<SigningKey | undefined> {
+-  if (held !== null && Date.now() - held.askedAt < PROVIDER_ANSWER_HELD_MS) {
+-    const known = held.byName.get(name);
+-    if (known !== undefined) return known;
+-  }
+-  // None held, held too long, or a name not heard of yet: a key can be new.
+-  return (await waitForAnswer(readSigningKeys(secretKey))).byName.get(name);
+-}
+-
+-/** Whatever the library's verifyToken takes, except for where and how often the
+- *  keys are read, which is settled here. */
+-export type SessionTokenOptions = VerifyTokenOptions
+-  & { readonly apiUrl?: never; readonly apiVersion?: never; readonly skipJwksCache?: never };
+-
+-type SessionClaims = Awaited<ReturnType<typeof verifyToken>>;
+-
+-/**
+- * The library's verifyToken with the keys held here: the same claims for a
+- * token that stands, and a rejection for any other. Rejects with
+- * SignInProviderUnreachable where the token could not be judged at all.
+- */
+-export async function verifySessionToken(token: string, options: SessionTokenOptions): Promise<SessionClaims> {
+-  const { secretKey, jwtKey } = options;
+-  // With a key given in the settings (CLERK_JWT_KEY) nobody is asked.
+-  if (jwtKey !== undefined || secretKey === undefined) return verifyToken(token, options);
+-  let name: unknown;
+-  try {
+-    name = decodeJwt(token).header.kid;
+-  } catch {
+-    // Words that are no token: the library refuses them before it asks for a key.
+-    return verifyToken(token, options);
+-  }
+-  let key: SigningKey | undefined;
+-  try {
+-    if (typeof name === "string" && name !== "") key = await signingKey(name, secretKey);
+-  } catch (error) {
+-    if (error instanceof SignInProviderUnreachable) throw error;
+-    // The provider answered with something that cannot be read here. The
+-    // library's check then reads the keys for itself, and is just as strict.
+-    return verifyToken(token, options);
+-  }
+-  if (key === undefined) throw new Error("The token names no signing key of the provider's");
+-  return verifyJwt(token, { ...options, key });
+-}
+-
+-/** For tests: hold no keys between cases. */
+-export function clearSigningKeys(): void {
+-  held = null;
+-  reading = null;
+-}
+diff --git a/packages/api/src/middleware/optional-sign-in.ts b/packages/api/src/middleware/optional-sign-in.ts
+index fff4d7d5729..47c8af77879 100644
+--- a/packages/api/src/middleware/optional-sign-in.ts
++++ b/packages/api/src/middleware/optional-sign-in.ts
+@@ -13,7 +13,7 @@ import { verifySignIn, type JwtUser, type SignInOutcome } from "./auth.js";
+ // the client offers two ways on: sign in, or send the same request with no
+ // token. An ended or false token has a code of its own for that, and the
+ // refusals of a token that stands (no email address, one not verified, no
+-// account here) keep theirs, as does a token that nobody could judge (503).
++// account here) keep theirs.
+ // ---------------------------------------------------------------------------
+ 
+ export type OptionalSignIn =
+diff --git a/packages/api/src/middleware/sign-in-provider.ts b/packages/api/src/middleware/sign-in-provider.ts
+deleted file mode 100644
+index 5031f2689d4..00000000000
+--- a/packages/api/src/middleware/sign-in-provider.ts
++++ /dev/null
+@@ -1,129 +0,0 @@
+-import { describeFailure } from "../observability/failure-name.js";
+-
+-// ---------------------------------------------------------------------------
+-// What both questions to the sign-in provider share: the signing keys
+-// (clerk-keys.ts) and a person's verified email address (clerk-email.ts).
+-// ---------------------------------------------------------------------------
+-
+-/** How long an answer is used, counted from the moment it was asked for: an
+- *  answer can be no newer than its question. */
+-export const PROVIDER_ANSWER_HELD_MS = 5 * 60 * 1000;
+-
+-/** How long anybody waits for an answer before they are told that none came. */
+-export const PROVIDER_WAIT_MS = 5_000;
+-
+-/**
+- * How long a question stays open when nobody waits for it any more. An answer
+- * that comes late is held all the same, for whoever needs it next: with a
+- * provider that takes six seconds nobody would get in otherwise, however often
+- * they tried. Whoever comes meanwhile waits for the same answer and asks
+- * nothing of their own, so it has to end. It ends before the next half-minute
+- * look (sign-in-ready.ts), which then asks anew.
+- */
+-export const PROVIDER_LIMIT_MS = 25_000;
+-
+-/** One piece of work, given up when its time is up; the signal tells it so. */
+-export async function withinLimit<T>(limitMs: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+-  const time = new AbortController();
+-  let timer: NodeJS.Timeout | undefined;
+-  const timeUp = new Promise<never>((_resolve, reject) => {
+-    timer = setTimeout(() => {
+-      reject(Object.assign(new Error("No answer in time"), { name: "TimeoutError" }));
+-      time.abort();
+-    }, limitMs);
+-  });
+-  try {
+-    return await Promise.race([work(time.signal), timeUp]);
+-  } finally {
+-    clearTimeout(timer);
+-  }
+-}
+-
+-/** Waits for the answer to a question that is on its way, five seconds at most.
+- *  Then it rejects with SignInProviderUnreachable; the question goes on. */
+-export async function waitForAnswer<T>(answer: Promise<T>): Promise<T> {
+-  try {
+-    return await withinLimit(PROVIDER_WAIT_MS, () => answer);
+-  } catch (error) {
+-    if (error instanceof Error && error.name === "TimeoutError") throw new SignInProviderUnreachable(error);
+-    throw error;
+-  }
+-}
+-
+-/** The status the provider answered with, if it answered at all. */
+-function statusOf(error: unknown): number | undefined {
+-  const status: unknown = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
+-  return typeof status === "number" ? status : undefined;
+-}
+-
+-/** How long after a lost question it is put a second time. */
+-export const ASKED_AGAIN_AFTER_MS = 250;
+-
+-/**
+- * A question to the provider that somebody may be waiting for. When it was lost
+- * on the way, or met a fault of the provider's own, it is put a second time, so
+- * that one broken connection turns nobody away. "Too many", "not allowed" and
+- * "no such person" are answers.
+- *
+- * Without any outcome for five seconds it is put again beside the one still
+- * open, and so every five seconds until the limit: a question that died without
+- * a word keeps nobody out until then. The first outcome of any of them counts,
+- * and ends them all. With a provider that takes six seconds that is the oldest
+- * one's, so whoever waits is let in by it and need not wait for a later one.
+- * The caller counts an answer's time from the first question, so an answer to a
+- * later one is used for a little less long, never for longer.
+- */
+-export async function askProvider<T>(question: () => Promise<T>): Promise<T> {
+-  let over = false;
+-  let again: NodeJS.Timeout | undefined;
+-  const put = async (): Promise<T> => {
+-    try {
+-      return await question();
+-    } catch (error) {
+-      if ((statusOf(error) ?? 500) < 500) throw error;
+-      await new Promise((resolve) => { setTimeout(resolve, ASKED_AGAIN_AFTER_MS); });
+-      if (over) throw error;
+-      return question();
+-    }
+-  };
+-  try {
+-    return await withinLimit(PROVIDER_LIMIT_MS, () => new Promise<T>((resolve, reject) => {
+-      const putAndGoOn = (): void => {
+-        again = setTimeout(putAndGoOn, PROVIDER_WAIT_MS);
+-        put().then(resolve, reject);
+-      };
+-      putAndGoOn();
+-    }));
+-  } finally {
+-    over = true;
+-    clearTimeout(again);
+-  }
+-}
+-
+-/** What went wrong, for a log line: the status the provider answered with, or
+- *  the kind of error. Never its message, which could name a person. */
+-export function providerFailure(error: unknown): string {
+-  const failure = error instanceof SignInProviderUnreachable ? error.cause : error;
+-  const status = statusOf(failure);
+-  return status === undefined ? describeFailure(failure) : `status ${String(status)}`;
+-}
+-
+-/**
+- * Said when nobody can be judged, because the provider could not be asked. The
+- * person is refused, as they are for a sign-in that does not stand; but it is
+- * not their sign-in that failed, so they are not told that it has ended. Nor
+- * does anybody know whether an answer is still coming: it may be slow. It
+- * gives the cause alone: screens print it after words of their own.
+- */
+-export const SIGN_IN_UNAVAILABLE = {
+-  error: "The sign-in service is slow or not answering, so we could not check who is asking. Try again in a moment.",
+-  code: "SIGN_IN_UNAVAILABLE",
+-} as const;
+-
+-/** Thrown where nobody can be judged for want of the provider's answer. */
+-export class SignInProviderUnreachable extends Error {
+-  constructor(cause: unknown) {
+-    super("The sign-in provider gave no answer", { cause });
+-    this.name = "SignInProviderUnreachable";
+-  }
+-}
+diff --git a/packages/api/src/middleware/sign-in-ready.ts b/packages/api/src/middleware/sign-in-ready.ts
+deleted file mode 100644
+index 440af527f2e..00000000000
+--- a/packages/api/src/middleware/sign-in-ready.ts
++++ /dev/null
+@@ -1,113 +0,0 @@
+-import type { FastifyBaseLogger } from "fastify";
+-import { and, isNotNull, ne, notInArray, or } from "drizzle-orm";
+-import type { Database } from "../db/client.js";
+-import { users } from "../db/schema.js";
+-import { inOwnScope } from "../observability/sentry.js";
+-import { CLIENT_SIDE_ROLES } from "../utils/query.js";
+-import { lastStir, refreshTeamVerdicts } from "./clerk-email.js";
+-import { readSigningKeys } from "./clerk-keys.js";
+-import { providerFailure, withinLimit } from "./sign-in-provider.js";
+-
+-// ---------------------------------------------------------------------------
+-// Keeps what the sign-in check needs from the provider ready, so that nobody
+-// on the team waits for it: its signing keys and the team's verified email
+-// addresses, asked for together at the start and then every half minute.
+-//
+-// The team is whoever holds a venue role or a platform role on a linked
+-// account. The database is asked who that is at the start, and after that only
+-// within a minute of somebody's request or of a notice from the provider: a
+-// query on a timer would keep the live database awake all day
+-// (docs/engineering/neon.md); like this it falls asleep up to a minute later
+-// than it would have. One such reading always comes after what the request or
+-// the notice did, so whoever was taken off the team by it is no longer asked
+-// for a minute later. A day after the last request nobody is: the next person
+-// waits for their own answer once, and the team is read again.
+-//
+-// Nothing is written anywhere: what is held lives in this process's memory, for
+-// five minutes at most (clerk-email.ts).
+-// ---------------------------------------------------------------------------
+-
+-export const LOOK_EVERY_MS = 30_000;
+-/** For how long after a request or a notice the team is read again at each look:
+- *  twice the time between looks, so that one comes half a minute later or more,
+- *  when what was asked for is done. */
+-const TEAM_READ_FOR_MS = 2 * LOOK_EVERY_MS;
+-const TEAM_KEPT_FOR_MS = 24 * 60 * 60 * 1000;
+-const DATABASE_LIMIT_MS = 5_000;
+-/** Past this many, whoever is not among them is asked for as they come. */
+-export const TEAM_LIMIT = 500;
+-
+-async function readTeam(db: Pick<Database, "select">): Promise<readonly string[]> {
+-  const rows = await db.select({ clerkId: users.clerkId }).from(users)
+-    .where(and(
+-      isNotNull(users.clerkId),
+-      or(notInArray(users.role, [...CLIENT_SIDE_ROLES]), ne(users.platformRole, "none")),
+-    ))
+-    .orderBy(users.id)
+-    .limit(TEAM_LIMIT);
+-  return rows.flatMap((row) => row.clerkId === null ? [] : [row.clerkId]);
+-}
+-
+-export interface SignInReadyOptions {
+-  readonly db: Pick<Database, "select">;
+-  readonly secretKey: string;
+-  /** The key given in the settings (CLERK_JWT_KEY): with one, the provider's are not needed. */
+-  readonly jwtKey?: string | undefined;
+-  readonly log: Pick<FastifyBaseLogger, "info" | "warn">;
+-}
+-
+-let stopRunning: (() => void) | null = null;
+-
+-/** Starts it, in place of one that still runs, and returns what stops it. */
+-export function startSignInReady(options: SignInReadyOptions): () => void {
+-  stopRunning?.();
+-  const startedAt = Date.now();
+-  let team: readonly string[] = [];
+-  let failing = false;
+-  let stopped = false;
+-
+-  const lookAtTeam = async (): Promise<void> => {
+-    const quietFor = Date.now() - Math.max(startedAt, lastStir());
+-    if (quietFor >= TEAM_KEPT_FOR_MS) team = [];
+-    try {
+-      if (quietFor < TEAM_READ_FOR_MS) team = await withinLimit(DATABASE_LIMIT_MS, () => readTeam(options.db));
+-    } finally {
+-      // Also when the database did not answer: the list is then as it was.
+-      await refreshTeamVerdicts(team);
+-    }
+-  };
+-
+-  // Over when the next begins: the database is given up after five seconds, and
+-  // the provider, asked for everybody side by side, after 25 (PROVIDER_LIMIT_MS).
+-  const look = async (): Promise<void> => {
+-    const [keys, people] = await Promise.allSettled([
+-      options.jwtKey === undefined ? readSigningKeys(options.secretKey) : undefined,
+-      lookAtTeam(),
+-    ]);
+-    if (stopped) return;
+-    const failed = keys.status === "rejected" || people.status === "rejected";
+-    if (failed && !failing) {
+-      options.log.warn({
+-        event: "sign_in_ready.failing",
+-        keys: keys.status === "rejected" ? providerFailure(keys.reason) : "ok",
+-        team: people.status === "rejected" ? providerFailure(people.reason) : "ok",
+-      }, "What the sign-in check needs could not be read ahead; asked for again every half minute, and by whoever comes");
+-    } else if (!failed && failing) {
+-      options.log.info({ event: "sign_in_ready.well" }, "What the sign-in check needs is read ahead again");
+-    }
+-    failing = failed;
+-  };
+-
+-  // Each in a scope of its own, the first one too: the trail of a request's
+-  // error report would otherwise be full of these questions.
+-  void inOwnScope(look);
+-  const timer = setInterval(() => { void inOwnScope(look); }, LOOK_EVERY_MS);
+-  timer.unref();
+-  const stop = (): void => {
+-    stopped = true;
+-    clearInterval(timer);
+-    if (stopRunning === stop) stopRunning = null;
+-  };
+-  stopRunning = stop;
+-  return stop;
+-}
+diff --git a/packages/api/src/scripts/run-platform-postgres-tests.ts b/packages/api/src/scripts/run-platform-postgres-tests.ts
+index 91be94081b1..3ac9af6790c 100644
+--- a/packages/api/src/scripts/run-platform-postgres-tests.ts
++++ b/packages/api/src/scripts/run-platform-postgres-tests.ts
+@@ -155,8 +155,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
+   "src/__tests__/clerk-offboarding-postgres.test.ts",
+   // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
+   "src/__tests__/venue-team-removal-postgres.test.ts",
+-  // What the sign-in check needs from Clerk is ready before a request comes: for whom, until when, and what a request then finds.
+-  "src/__tests__/sign-in-ready-postgres.test.ts",
+   // A socket that never signs in is closed at a deadline, on both socket routes.
+   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
+   // What cannot be kept is refused in words, never a 500: each case is one the API fuzzer found (scripts/fuzz-api.ts).
+diff --git a/packages/api/src/services/plan-save-admit.ts b/packages/api/src/services/plan-save-admit.ts
+index 2f60b56fc36..e7ec2a117b0 100644
+--- a/packages/api/src/services/plan-save-admit.ts
++++ b/packages/api/src/services/plan-save-admit.ts
+@@ -61,11 +61,11 @@ export type AdmittedSave =
+     readonly bytes: number;
+   }
+   // 500 is the sign-in's own, when no token can be verified here at all: the load answers the same.
+-  | Refused<400 | 401 | 403 | 404 | 413 | 422 | 500 | 503>;
++  | Refused<400 | 401 | 403 | 404 | 413 | 422 | 500>;
+ 
+ export type AdmittedNewPlan =
+   | { readonly kind: "admitted"; readonly request: PlanNewRequest; readonly caller: PlanCaller; readonly address: string }
+-  | Refused<400 | 401 | 403 | 413 | 500 | 503>;
++  | Refused<400 | 401 | 403 | 413 | 500>;
+ 
+ export type PlanSaveOutcome =
+   | { readonly kind: "saved"; readonly answer: PlanSaveAnswer["data"] }
+diff --git a/packages/api/src/utils/query.ts b/packages/api/src/utils/query.ts
+index f14411ac585..29cc8b7f210 100644
+--- a/packages/api/src/utils/query.ts
++++ b/packages/api/src/utils/query.ts
+@@ -313,7 +313,7 @@ export function canRecordForwardBook(
+ // ---------------------------------------------------------------------------
+ 
+ /** The client's side of the house: the people who plan a room and propose. */
+-export const CLIENT_SIDE_ROLES: ReadonlySet<string> = new Set(["client", "planner"]);
++const CLIENT_SIDE_ROLES: ReadonlySet<string> = new Set(["client", "planner"]);
+ 
+ /** Who may pencil a hold linked to a plan at the venue: the office, everyone
+  *  who may ink (booking-mutations' DIARY_WRITE_ROLES, restated here so this
+diff --git a/packages/api/src/ws/layout-socket.ts b/packages/api/src/ws/layout-socket.ts
+index 6f87484d61c..6250f28618b 100644
+--- a/packages/api/src/ws/layout-socket.ts
++++ b/packages/api/src/ws/layout-socket.ts
+@@ -6,7 +6,6 @@ import { configurations, users } from "../db/schema.js";
+ import type { Database } from "../db/client.js";
+ import { clerkTokenVerificationOptions, getUserByClerkId } from "../middleware/auth.js";
+ import { resolveVerifiedClerkEmailWithFallback } from "../middleware/clerk-email.js";
+-import { verifySessionToken } from "../middleware/clerk-keys.js";
+ import { subscribe } from "../observability/event-bus.js";
+ import { LayoutLiveHub, type LayoutLiveConnection } from "./layout-live.js";
+ import {
+@@ -77,15 +76,14 @@ export async function resolveWsUser(
+   }
+ 
+   try {
++    const { verifyToken } = await import("@clerk/backend");
+     const secretKey = process.env["CLERK_SECRET_KEY"] ?? "";
+-    const payload = await verifySessionToken(token, clerkTokenVerificationOptions(secretKey));
++    const payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
+     // Claims first; Backend-API fallback when the instance issues default
+     // tokens with no email claim (middleware/clerk-email.ts). Fail-closed.
+     const emailResolution = await resolveVerifiedClerkEmailWithFallback(
+       payload as Record<string, unknown>,
+       payload.sub,
+-      undefined,
+-      { staysOpen: true },
+     );
+     if (!emailResolution.ok) return null;
+ 
+diff --git a/packages/web/src/components/auth/ClerkAuthBridge.tsx b/packages/web/src/components/auth/ClerkAuthBridge.tsx
+index ee3efc7656c..39515dcc866 100644
+--- a/packages/web/src/components/auth/ClerkAuthBridge.tsx
++++ b/packages/web/src/components/auth/ClerkAuthBridge.tsx
+@@ -4,7 +4,6 @@ import { useAuthStore } from "../../stores/auth-store.js";
+ import { setTokenGetter } from "../../api/auth-bridge.js";
+ import { getCurrentAuthUser } from "../../api/auth.js";
+ import { ApiError } from "../../api/client.js";
+-import { senderNotChecked } from "../../lib/may-have-landed.js";
+ 
+ /** Clerk proves identity; only the API may populate venue and platform access. */
+ export function ClerkAuthBridge(): null {
+@@ -49,12 +48,9 @@ export function ClerkAuthBridge(): null {
+       }).catch((error: unknown) => {
+         if (cancelled) return;
+         const pending = error instanceof ApiError && error.code === "INVITATION_REQUIRED";
+-        // The API could not ask the sign-in service who this is: signing in again would mend nothing.
+-        const unasked = senderNotChecked(error);
+         useAuthStore.getState().failAccessCheck(
+           pending ? "Your account is ready. Venue access is waiting for an invitation."
+-            : unasked ? "The sign-in service is slow or not answering, so we could not check your venue access. Try again in a moment."
+-              : "We could not confirm your venue access. Try again, or sign in again if your session has expired.",
++            : "We could not confirm your venue access. Try again, or sign in again if your session has expired.",
+           pending,
+         );
+       });
+diff --git a/packages/web/src/components/auth/__tests__/WorkspaceAccess.test.tsx b/packages/web/src/components/auth/__tests__/WorkspaceAccess.test.tsx
+index 9ab6f180eb5..104a61fc635 100644
+--- a/packages/web/src/components/auth/__tests__/WorkspaceAccess.test.tsx
++++ b/packages/web/src/components/auth/__tests__/WorkspaceAccess.test.tsx
+@@ -701,17 +701,6 @@ describe("authoritative account access", () => {
+     await screen.findByText("Venue operations");
+   });
+ 
+-  it("says that the sign-in service is slow or not answering, and asks nobody to sign in again for it", async () => {
+-    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(503, "The sign-in service is slow or not answering, so we could not check who is asking.", "SIGN_IN_UNAVAILABLE"));
+-    render(<Flow />);
+-    await screen.findByRole("heading", { name: "Connection unavailable" });
+-    expect(screen.getByRole("alert").textContent).toContain("The sign-in service is slow or not answering, so we could not check your venue access.");
+-    expect(screen.getByRole("alert").textContent).not.toContain("sign in again");
+-    mocks.getCurrentAuthUser.mockResolvedValueOnce(venueAdmin);
+-    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+-    await screen.findByText("Venue operations");
+-  });
+-
+   it("discards an old identity response after sign out", async () => {
+     const request = deferred<AuthSessionUser>();
+     mocks.getCurrentAuthUser.mockReturnValueOnce(request.promise);
+diff --git a/packages/web/src/components/dashboard/__tests__/answer-unknown.test.ts b/packages/web/src/components/dashboard/__tests__/answer-unknown.test.ts
+deleted file mode 100644
+index ca27ff93208..00000000000
+--- a/packages/web/src/components/dashboard/__tests__/answer-unknown.test.ts
++++ /dev/null
+@@ -1,16 +0,0 @@
+-import { describe, expect, it } from "vitest";
+-import { ApiError } from "../../../api/client.js";
+-import { answerUnknown } from "../answer-unknown.js";
+-
+-describe("whether nobody can tell what became of a request", () => {
+-  it("is so with no answer, and with a failure of the server's that does not say", () => {
+-    expect(answerUnknown(new TypeError("Failed to fetch"))).toBe(true);
+-    expect(answerUnknown(new ApiError(0, "Network error", "NETWORK_ERROR"))).toBe(true);
+-    expect(answerUnknown(new ApiError(503, "Every connection is in use", "DB_POOL_FULL"))).toBe(true);
+-  });
+-
+-  it("is not so with a refusal, nor when the API could not check who sent it: nothing was done", () => {
+-    expect(answerUnknown(new ApiError(409, "Changed", "RETRY"))).toBe(false);
+-    expect(answerUnknown(new ApiError(503, "The sign-in service is slow or not answering", "SIGN_IN_UNAVAILABLE"))).toBe(false);
+-  });
+-});
+diff --git a/packages/web/src/components/dashboard/answer-unknown.ts b/packages/web/src/components/dashboard/answer-unknown.ts
+index 1240d618670..b7e30d89587 100644
+--- a/packages/web/src/components/dashboard/answer-unknown.ts
++++ b/packages/web/src/components/dashboard/answer-unknown.ts
+@@ -1,9 +1,7 @@
+ import { ApiError } from "../../api/client.js";
+-import { senderNotChecked } from "../../lib/may-have-landed.js";
+ 
+ /** Whether nobody can tell what became of a request: no answer, or one that
+  *  does not say. A refusal says that nothing was changed. */
+ export function answerUnknown(error: unknown): boolean {
+-  if (senderNotChecked(error)) return false;
+   return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+ }
+diff --git a/packages/web/src/lib/__tests__/unheard-save.test.ts b/packages/web/src/lib/__tests__/unheard-save.test.ts
+index 92d26a201aa..515c030d4fc 100644
+--- a/packages/web/src/lib/__tests__/unheard-save.test.ts
++++ b/packages/web/src/lib/__tests__/unheard-save.test.ts
+@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
+ import { ApiError } from "../../api/client.js";
+ import type { PlacedObject } from "../../api/configurations.js";
+ import { editorToBatch, placedObjectToEditor, type EditorObject } from "../../stores/editor-store.js";
+-import { leavesUnknown, settlesNothing } from "../may-have-landed.js";
+ import { holdsDocument } from "../saved-layout-content.js";
+ import {
+   UnheardSaves,
+@@ -59,14 +58,6 @@ describe("a failure that may follow a stored save", () => {
+     expect(saveMayHaveLanded(new ApiError(409, "Changed", "REVISION_CONFLICT"))).toBe(false);
+     expect(saveMayHaveLanded(new ApiError(422, "Off the floor", "PLACEMENT_OUT_OF_BOUNDS"))).toBe(false);
+   });
+-
+-  it("is not the 503 of a sender who could not be checked, which says nothing of the change sent before it", () => {
+-    const unchecked = new ApiError(503, "The sign-in service is slow or not answering", "SIGN_IN_UNAVAILABLE");
+-    expect(saveMayHaveLanded(unchecked)).toBe(false);
+-    expect(saveMayHaveLanded(new ApiError(503, "Every connection is in use", "DB_POOL_FULL"))).toBe(true);
+-    expect(settlesNothing(unchecked)).toBe(true);
+-    expect([leavesUnknown(unchecked, false), leavesUnknown(unchecked, true)]).toEqual([false, true]);
+-  });
+ });
+ 
+ describe("a refusal for identities that are other layouts' rows", () => {
+diff --git a/packages/web/src/lib/may-have-landed.ts b/packages/web/src/lib/may-have-landed.ts
+index 951ab736f4b..22412991986 100644
+--- a/packages/web/src/lib/may-have-landed.ts
++++ b/packages/web/src/lib/may-have-landed.ts
+@@ -1,14 +1,5 @@
+ import { ApiError } from "../api/client.js";
+ 
+-/**
+- * Whether the API turned the request away because it could not ask the sign-in
+- * service who sent it. A server's failure by its number (503), but given before
+- * the request was looked at: nothing was done.
+- */
+-export function senderNotChecked(failure: unknown): boolean {
+-  return failure instanceof ApiError && failure.code === "SIGN_IN_UNAVAILABLE";
+-}
+-
+ /**
+  * Whether a save that failed this way may have been stored all the same. A
+  * refusal (any 4xx but 408) is answered before anything is written. No answer
+@@ -19,19 +10,18 @@ export function senderNotChecked(failure: unknown): boolean {
+  */
+ export function saveMayHaveLanded(failure: unknown): boolean {
+   if (!(failure instanceof ApiError)) return true;
+-  if (senderNotChecked(failure)) return false;
+   if (failure.status === 408) return true;
+   return failure.status < 400 || failure.status >= 500;
+ }
+ 
+ /** Answers that come before a change is looked at at all: signed out, not
+- *  allowed, too many requests. So does senderNotChecked's. */
++ *  allowed, too many requests. */
+ const SETTLES_NOTHING: readonly number[] = [401, 403, 429];
+ 
+ /** Whether a failure is such an answer. To a change asked for again it says
+  *  nothing of what became of it the first time. */
+ export function settlesNothing(failure: unknown): failure is ApiError {
+-  return failure instanceof ApiError && (SETTLES_NOTHING.includes(failure.status) || senderNotChecked(failure));
++  return failure instanceof ApiError && SETTLES_NOTHING.includes(failure.status);
+ }
+ 
+ /** Whether nobody can say what became of a change that failed this way.
+diff --git a/packages/web/src/pages/diary/components/BookingDrawer.tsx b/packages/web/src/pages/diary/components/BookingDrawer.tsx
+index 53cf7673f73..d72c737a8db 100644
+--- a/packages/web/src/pages/diary/components/BookingDrawer.tsx
++++ b/packages/web/src/pages/diary/components/BookingDrawer.tsx
+@@ -835,7 +835,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
+             at,
+             title,
+             // Signed out, or stopped by a limit: what to put right first.
+-            message: settlesNothing(caught) ? `${caught.message.replace(/\.$/u, "")}. ${words}` : words,
++            message: settlesNothing(caught) ? `${caught.message}. ${words}` : words,
+             times: (unheardNowRef.current?.times ?? 0) + 1,
+             ask: () => { ask(true); },
+           };
+diff --git a/packages/web/src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx b/packages/web/src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx
+index 1b79443dad5..f0234e27bbd 100644
+--- a/packages/web/src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx
++++ b/packages/web/src/pages/diary/components/__tests__/BookingDrawer.unheard.test.tsx
+@@ -296,11 +296,9 @@ describe("BookingDrawer — a change the Diary never said the outcome of", () =>
+     [401, "Session expired — please sign in again", "UNAUTHORIZED"],
+     [403, "Forbidden", "FORBIDDEN"],
+     [429, "Too many requests", "TOO_MANY_REQUESTS"],
+-    [503, "The sign-in service is slow or not answering, so we could not check who is asking. Try again in a moment", "SIGN_IN_UNAVAILABLE"],
+   ])("does not take a signed-out answer, or a limit, for what became of the first one (%i)", async (status, message, code) => {
+     createMock.mockRejectedValueOnce(lost())
+-      // The API ends some of its sentences with a full stop, and some not.
+-      .mockRejectedValueOnce(new ApiError(status, status === 503 ? `${message}.` : message, code))
++      .mockRejectedValueOnce(new ApiError(status, message, code))
+       .mockResolvedValueOnce({ title: "MacLeod wedding" });
+     const view = drawer();
+     fillHold();
+diff --git a/packages/web/src/stores/__tests__/editor-store-preview-routes.test.ts b/packages/web/src/stores/__tests__/editor-store-preview-routes.test.ts
+index 54eaee2a039..af7e7adc3ab 100644
+--- a/packages/web/src/stores/__tests__/editor-store-preview-routes.test.ts
++++ b/packages/web/src/stores/__tests__/editor-store-preview-routes.test.ts
+@@ -234,19 +234,6 @@ describe("opening a public preview while signed in", () => {
+     expect(store()).toMatchObject({ configId: null, error: "Insufficient permissions", isLoading: false });
+   });
+ 
+-  it("opens the preview as a guest would while nobody can say who the person is, and gives that refusal for any other layout", async () => {
+-    useAuthStore.getState().setUser(person("client", null));
+-    vi.mocked(configApi.getConfig).mockRejectedValue(new ApiError(503, "The sign-in service is slow or not answering.", "SIGN_IN_UNAVAILABLE"));
+-    vi.mocked(configApi.getPublicConfig).mockResolvedValueOnce(preview());
+-    await store().loadConfiguration(CONFIG, true);
+-    expect(store()).toMatchObject({ configId: CONFIG, isPublicPreview: true, error: null, isLoading: false });
+-
+-    store().reset();
+-    vi.mocked(configApi.getPublicConfig).mockRejectedValueOnce(new ApiError(404, "Public preview configuration not found", "NOT_FOUND"));
+-    await store().loadConfiguration(CONFIG, true);
+-    expect(store()).toMatchObject({ configId: null, error: "The sign-in service is slow or not answering.", isLoading: false });
+-  });
+-
+   it("does not try the public route when the signed-in read fails for another reason", async () => {
+     useAuthStore.getState().setUser(person("client", null));
+     vi.mocked(configApi.getConfig).mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+diff --git a/packages/web/src/stores/editor-store.ts b/packages/web/src/stores/editor-store.ts
+index 9af60fec2d6..d568039090a 100644
+--- a/packages/web/src/stores/editor-store.ts
++++ b/packages/web/src/stores/editor-store.ts
+@@ -113,7 +113,6 @@ import {
+   type PutBack,
+   type UnheardSave,
+ } from "../lib/unheard-save.js";
+-import { senderNotChecked } from "../lib/may-have-landed.js";
+ import { openLayoutEventKind } from "../lib/event-kind-record.js";
+ import { cutToLength } from "../lib/whole-characters.js";
+ 
+@@ -1933,9 +1932,8 @@ function usesSignedInRoutes(
+ /**
+  * The read that opens a layout. A signed-in person's goes through the
+  * signed-in route, which refuses a public preview to anyone off its venue's
+- * floor, and everybody while the sign-in service does not say who they are. A
+- * guest could open that preview, so a refused read tries the public route
+- * before giving up, and gives the refusal when that has nothing either.
++ * floor. A guest could open that preview, so a refused read tries the public
++ * route before giving up, and gives the refusal when that has nothing either.
+  */
+ async function readLayoutToOpen(
+   configId: string,
+@@ -1946,7 +1944,7 @@ async function readLayoutToOpen(
+   try {
+     return await configApi.getConfig(configId);
+   } catch (refusal) {
+-    if (!(refusal instanceof ApiError) || (refusal.status !== 403 && !senderNotChecked(refusal))) throw refusal;
++    if (!(refusal instanceof ApiError) || refusal.status !== 403) throw refusal;
+     try {
+       return handedOff ?? await configApi.getPublicConfig(configId);
+     } catch {

@@ -12,8 +12,9 @@ import { describeFailure } from "./observability/failure-name.js";
 import { reportFailureAfterWrite } from "./observability/report-failure.js";
 import { readBuildTimestamp } from "./lib/build-stamp.js";
 import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
-import { setAuthDb } from "./middleware/auth.js";
+import { clerkTokenVerificationOptions, setAuthDb } from "./middleware/auth.js";
 import { registerRateLimits } from "./middleware/rate-limits.js";
+import { startSignInReady } from "./middleware/sign-in-ready.js";
 import { venueRoutes } from "./routes/venues.js";
 import { drizzleVenueLocationStore, venueSkyRoutes } from "./routes/venue-sky.js";
 import { createVenueSkyService } from "./services/sky/sky-service.js";
@@ -160,7 +161,15 @@ export interface BuildServerOptions {
   /** Tests only: the field web vitals route's batch (to write on demand) and
    *  how often it writes. */
   readonly webVitals?: Pick<PublicWebVitalsOptions, "batch" | "flushEveryMs">;
+  /** Keep what the sign-in check needs from its provider ready
+   *  (middleware/sign-in-ready.ts). Only the server that people use asks for
+   *  it: a suite that builds one never asks the provider on a timer. */
+  readonly signInReady?: boolean;
 }
+
+/** What the server that people use is started with. A value of its own, so that
+ *  a test can hold it: without it all would work, and only be slower. */
+export const START_OPTIONS: BuildServerOptions = { signInReady: true };
 
 /** Builds and configures the Fastify instance (exported for testing).
  *  Accepts a pre-validated Env so the direct-run entry point can validate
@@ -530,6 +539,10 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
 
   // Inject DB into auth middleware for Clerk user lookups
   setAuthDb(db);
+  if (options.signInReady === true && env.CLERK_SECRET_KEY !== undefined) {
+    const stop = startSignInReady({ db, log: server.log, ...clerkTokenVerificationOptions(env.CLERK_SECRET_KEY) });
+    server.addHook("onClose", (_instance, done) => { stop(); done(); });
+  }
 
   // T-656: every model call is held to its venue's monthly AI allowance and
   // recorded in the AI usage ledger. One meter serves every AI route.
@@ -757,7 +770,7 @@ const isDirectRun = process.argv[1]?.endsWith("index.ts") === true ||
 
 if (isDirectRun) {
   const env = validateEnv();
-  const server = await buildServer(env);
+  const server = await buildServer(env, START_OPTIONS);
 
   try {
     await server.listen({ port: env.PORT, host: "0.0.0.0" });
