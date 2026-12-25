@@ -2,14 +2,14 @@
  * Display-sized WebP copies of images that pages draw far smaller than their
  * sources.
  *
- *   node scripts/build-image-ladders.mjs <repository>
+ *   node scripts/build-image-ladders.mjs <repository> [set directory]
  *
  * <repository> is a checkout whose tools/twin-forge has its dependencies
- * installed; sharp is pinned there. Sources are never modified and remain the
- * files of record. Each output directory gets a provenance.json with the
- * source and variant hashes and every variant's encoding error, measured
- * against the exact Lanczos resample of its source (alpha-premultiplied, the
- * way it is composited).
+ * installed; sharp is pinned there. With a set's directory, only that set is
+ * written. Sources are never modified and remain the files of record. Each
+ * output directory gets a provenance.json with the source and variant hashes
+ * and every variant's encoding error, measured against the exact Lanczos
+ * resample of its source (alpha-premultiplied, the way it is composited).
  *
  * Widths come from the largest box each page draws the image at, measured in
  * Chromium across viewports: 1x, 2x and 3x of that box, never above the
@@ -22,8 +22,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repository = process.argv[2];
-if (!repository) throw new Error('Usage: node build-image-ladders.mjs <repository-with-twin-forge-dependencies>');
+const [repository, only] = process.argv.slice(2);
+if (!repository) throw new Error('Usage: node build-image-ladders.mjs <repository-with-twin-forge-dependencies> [set directory]');
 const sharp = createRequire(path.resolve(repository, 'tools/twin-forge/package.json'))('sharp');
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -61,7 +61,16 @@ const SETS = [
     ],
     encoding: 'near-lossless',
   },
+  {
+    directory: 'public/room-plans/cleaned/ladder',
+    purpose: 'Room plans for the hall team: light copies of the cleaned drawings to look at. Each PNG carries a C2PA provenance stamp that a copy cannot, and stays the file of record. A copy keeps its pixel size, because the page draws a plan at that size where there is room, and so that a zoom or a print is as sharp.',
+    sources: ['grand-hall', 'saloon', 'robert-adam-room', 'reception-room', 'south-gallery'].map((room) => `public/room-plans/cleaned/${room}.png`),
+    widths: ['source'],
+    encoding: 'near-lossless',
+    paperLevels: 4,
+  },
 ];
+if (only !== undefined && !SETS.some((set) => set.directory === only)) throw new Error(`No set is written to ${only}.`);
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -83,7 +92,27 @@ function encodingError(reference, decoded) {
   return { psnrDb: mse === 0 ? null : Number((10 * Math.log10((255 * 255) / mse)).toFixed(2)), maxChannelError: Math.round(max) };
 }
 
+/**
+ * A drawing's paper has a faint grain, a level or two either way, and that
+ * grain is most of what its file weighs. A pixel within `levels` of the paper's
+ * colour (each channel's commonest value) in every channel takes that colour.
+ * Lines, letters and their soft edges are further off and keep their own.
+ */
+function evenPaper(pixels, levels) {
+  const paper = [0, 1, 2].map((channel) => {
+    const counts = new Array(256).fill(0);
+    for (let index = channel; index < pixels.length; index += 4) counts[pixels[index]] += 1;
+    return counts.indexOf(Math.max(...counts));
+  });
+  const even = Buffer.from(pixels);
+  for (let index = 0; index < even.length; index += 4) {
+    if (paper.every((value, channel) => Math.abs(pixels[index + channel] - value) <= levels)) even.set(paper, index);
+  }
+  return even;
+}
+
 for (const set of SETS) {
+  if (only !== undefined && set.directory !== only) continue;
   const directory = path.join(web, set.directory);
   await fs.mkdir(directory, { recursive: true });
   const encoding = ENCODINGS[set.encoding];
@@ -105,7 +134,8 @@ for (const set of SETS) {
       const { width: outWidth, height: outHeight } = reference.info;
       const raw = { width: outWidth, height: outHeight, channels: 4 };
       const hasAlpha = metadata.hasAlpha === true;
-      const encoder = hasAlpha ? sharp(reference.data, { raw }) : sharp(reference.data, { raw }).removeAlpha();
+      const pixels = set.paperLevels === undefined ? reference.data : evenPaper(reference.data, set.paperLevels);
+      const encoder = hasAlpha ? sharp(pixels, { raw }) : sharp(pixels, { raw }).removeAlpha();
       const bytes = await encoder.webp(encoding.options).toBuffer();
       const decoded = await sharp(bytes).ensureAlpha().raw().toBuffer();
       const name = `${base}-${outWidth}.webp`;
@@ -129,6 +159,7 @@ for (const set of SETS) {
       tool: `sharp ${sharp.versions.sharp} (libvips ${sharp.versions.vips}, libwebp ${sharp.versions.webp})`,
       resize: 'Lanczos3 with premultiplied alpha; aspect ratio kept; no crop; source-width copies are not resampled',
       encoding: encoding.label,
+      ...(set.paperLevels === undefined ? {} : { paper: `pixels within ${set.paperLevels} levels of the paper's colour in every channel take that colour; all others keep their own` }),
       error: 'psnrDb and maxChannelError compare each decoded copy with the exact resample of its source (premultiplied RGBA; psnrDb is null when identical)',
     },
     images,

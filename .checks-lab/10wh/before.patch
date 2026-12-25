@@ -1,0 +1,80 @@
+diff --git a/packages/web/src/components/hallkeeper/RoomPlanReference.tsx b/packages/web/src/components/hallkeeper/RoomPlanReference.tsx
+index b036f17c549..718ff2de879 100644
+--- a/packages/web/src/components/hallkeeper/RoomPlanReference.tsx
++++ b/packages/web/src/components/hallkeeper/RoomPlanReference.tsx
+@@ -31,7 +31,7 @@ function RoomPlanViewer({ room, compact }: RoomPlanReferenceProps): ReactElement
+           <Download size={16} aria-hidden="true" /> Download original
+         </a>
+       </div>
+-      <ReferenceImage key={src} room={room} src={src} copySrc={view === "cleaned" ? room.cleanedCopySrc : null} original={view === "original"} />
++      <ReferenceImage key={src} room={room} src={src} original={view === "original"} />
+       <div className="hk-room-reference-caption">
+         <p>{view === "cleaned" ? "Cleaned reference" : "Supplied reference"} · Source dimensions are annotations, not a scale.</p>
+         {room.sourceNote !== undefined && <p>{room.sourceNote}</p>}
+@@ -43,15 +43,12 @@ function RoomPlanViewer({ room, compact }: RoomPlanReferenceProps): ReactElement
+   );
+ }
+ 
+-function ReferenceImage({ room, src, copySrc, original }: {
++function ReferenceImage({ room, src, original }: {
+   readonly room: HallkeeperRoomPlan;
+   readonly src: string;
+-  readonly copySrc: string | null;
+   readonly original: boolean;
+ }): ReactElement {
+   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+-  // The light copy first. If it will not load, the drawing itself is asked for before the page says that it could not.
+-  const [shownSrc, setShownSrc] = useState(copySrc ?? src);
+   const crop = original ? room.originalCrop : undefined;
+   const cropStyle: CSSProperties | undefined = crop === undefined ? undefined : {
+     width: `${String(crop.sourceWidth / crop.width * 100)}%`,
+@@ -59,8 +56,8 @@ function ReferenceImage({ room, src, copySrc, original }: {
+     top: `${String(-crop.y / crop.height * 100)}%`,
+   };
+   const plan = <img className={crop === undefined ? "hk-room-reference-image" : "hk-room-reference-cropped-image"}
+-    src={shownSrc} alt={`${room.name} ${original ? "original" : "cleaned"} reference plan${crop === undefined ? "" : ", left-hand room detail"}`}
+-    style={cropStyle} onLoad={() => { setStatus("ready"); }} onError={() => { if (shownSrc === src) setStatus("error"); else setShownSrc(src); }} />;
++    src={src} alt={`${room.name} ${original ? "original" : "cleaned"} reference plan${crop === undefined ? "" : ", left-hand room detail"}`}
++    style={cropStyle} onLoad={() => { setStatus("ready"); }} onError={() => { setStatus("error"); }} />;
+   return (
+     <div className="hk-room-reference-paper" data-source-view={original ? "original" : "cleaned"}>
+       {status === "loading" && <ActivityStatus className="hk-room-reference-loading">Loading room reference…</ActivityStatus>}
+diff --git a/packages/web/src/data/hallkeeper-room-plans.ts b/packages/web/src/data/hallkeeper-room-plans.ts
+index a19040c5105..3925cf33b5b 100644
+--- a/packages/web/src/data/hallkeeper-room-plans.ts
++++ b/packages/web/src/data/hallkeeper-room-plans.ts
+@@ -13,10 +13,7 @@ export interface RoomPlanCrop {
+ export interface HallkeeperRoomPlan {
+   readonly slug: string;
+   readonly name: string;
+-  /** The cleaned drawing's file of record: a PNG with its provenance stamp. */
+   readonly cleanedSrc: string | null;
+-  /** The light copy the page shows, as many pixels wide and high as the PNG. scripts/build-image-ladders.mjs cuts it from that PNG. */
+-  readonly cleanedCopySrc: string | null;
+   readonly originalSrc: string;
+   /** Pixel viewport only. Never a room measurement or a geometry transform. */
+   readonly originalCrop?: RoomPlanCrop;
+@@ -24,17 +21,17 @@ export interface HallkeeperRoomPlan {
+ }
+ 
+ export const HALLKEEPER_ROOM_PLANS: readonly HallkeeperRoomPlan[] = [
+-  { slug: "grand-hall", name: "Grand Hall", cleanedSrc: "/room-plans/cleaned/grand-hall.png", cleanedCopySrc: "/room-plans/cleaned/ladder/grand-hall-1551.webp", originalSrc: "/room-plans/originals/grand-hall.png" },
+-  { slug: "saloon", name: "Saloon", cleanedSrc: "/room-plans/cleaned/saloon.png", cleanedCopySrc: "/room-plans/cleaned/ladder/saloon-1133.webp", originalSrc: "/room-plans/originals/saloon.png" },
+-  { slug: "robert-adam-room", name: "Robert Adam Room", cleanedSrc: "/room-plans/cleaned/robert-adam-room.png", cleanedCopySrc: "/room-plans/cleaned/ladder/robert-adam-room-1254.webp", originalSrc: "/room-plans/originals/robert-adam-room.png", sourceNote: "Both connected sections belong to this room. Unlabelled source symbols are retained." },
+-  { slug: "reception-room", name: "Reception Room", cleanedSrc: "/room-plans/cleaned/reception-room.png", cleanedCopySrc: "/room-plans/cleaned/ladder/reception-room-1088.webp", originalSrc: "/room-plans/originals/reception-room.png" },
++  { slug: "grand-hall", name: "Grand Hall", cleanedSrc: "/room-plans/cleaned/grand-hall.png", originalSrc: "/room-plans/originals/grand-hall.png" },
++  { slug: "saloon", name: "Saloon", cleanedSrc: "/room-plans/cleaned/saloon.png", originalSrc: "/room-plans/originals/saloon.png" },
++  { slug: "robert-adam-room", name: "Robert Adam Room", cleanedSrc: "/room-plans/cleaned/robert-adam-room.png", originalSrc: "/room-plans/originals/robert-adam-room.png", sourceNote: "Both connected sections belong to this room. Unlabelled source symbols are retained." },
++  { slug: "reception-room", name: "Reception Room", cleanedSrc: "/room-plans/cleaned/reception-room.png", originalSrc: "/room-plans/originals/reception-room.png" },
+   {
+-    slug: "north-gallery", name: "North Gallery", cleanedSrc: null, cleanedCopySrc: null,
++    slug: "north-gallery", name: "North Gallery", cleanedSrc: null,
+     originalSrc: "/room-plans/originals/galleries-combined.png",
+     originalCrop: { sourceWidth: 742, sourceHeight: 649, x: 44, y: 40, width: 320, height: 566 },
+     sourceNote: "Left-hand room from the supplied combined drawing. The original download retains both galleries.",
+   },
+-  { slug: "south-gallery", name: "South Gallery", cleanedSrc: "/room-plans/cleaned/south-gallery.png", cleanedCopySrc: "/room-plans/cleaned/ladder/south-gallery-1131.webp", originalSrc: "/room-plans/originals/south-gallery.png" },
++  { slug: "south-gallery", name: "South Gallery", cleanedSrc: "/room-plans/cleaned/south-gallery.png", originalSrc: "/room-plans/originals/south-gallery.png" },
+ ];
+ 
+ export function getHallkeeperRoomPlan(slug: string | null | undefined): HallkeeperRoomPlan | null {

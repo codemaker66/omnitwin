@@ -27,6 +27,7 @@ interface LadderProvenance {
 const LADDERS = [
   "/trades-house-media/assets/crests/ladder/provenance.json",
   "/trades-house-media/assets/ladder/provenance.json",
+  "/room-plans/cleaned/ladder/provenance.json",
 ] as const;
 
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");

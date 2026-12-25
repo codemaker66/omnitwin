@@ -1,0 +1,114 @@
+{
+  "schemaVersion": "venviewer.image-ladder.v1",
+  "generator": "packages/web/scripts/build-image-ladders.mjs",
+  "purpose": "Room plans for the hall team: light copies of the cleaned drawings to look at. Each PNG carries a C2PA provenance stamp that a copy cannot, and stays the file of record. A copy keeps its pixel size, because the page draws a plan at that size where there is room, and so that a zoom or a print is as sharp.",
+  "transformation": {
+    "tool": "sharp 0.35.5 (libvips 8.18.7, libwebp 1.6.0)",
+    "resize": "Lanczos3 with premultiplied alpha; aspect ratio kept; no crop; source-width copies are not resampled",
+    "encoding": "WebP near-lossless (libwebp near_lossless 60), effort 6",
+    "paper": "pixels within 4 levels of the paper's colour in every channel take that colour; all others keep their own",
+    "error": "psnrDb and maxChannelError compare each decoded copy with the exact resample of its source (premultiplied RGBA; psnrDb is null when identical)"
+  },
+  "images": [
+    {
+      "source": {
+        "path": "/room-plans/cleaned/grand-hall.png",
+        "width": 1551,
+        "height": 1014,
+        "bytes": 737387,
+        "sha256": "07102e569ccd8d4673e2155daf778d9ca3bc24daa43447b1a4860be23a69d6ac"
+      },
+      "variants": [
+        {
+          "path": "/room-plans/cleaned/ladder/grand-hall-1551.webp",
+          "width": 1551,
+          "height": 1014,
+          "bytes": 48498,
+          "sha256": "588cc696ca379e649739137bbb1fc447df6ecf4008d3b0d1e71f1c6379945f9a",
+          "psnrDb": 51.81,
+          "maxChannelError": 6
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/room-plans/cleaned/saloon.png",
+        "width": 1133,
+        "height": 1388,
+        "bytes": 1179961,
+        "sha256": "b4386f6918de67b1545128d05ab42fce5baaa6a41ad94f75ff7d4071f7739039"
+      },
+      "variants": [
+        {
+          "path": "/room-plans/cleaned/ladder/saloon-1133.webp",
+          "width": 1133,
+          "height": 1388,
+          "bytes": 54224,
+          "sha256": "8e7679b2adc10c4bd8cd065dcd4ed03138b48f477a9c503ba355171875de2173",
+          "psnrDb": 50.95,
+          "maxChannelError": 6
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/room-plans/cleaned/robert-adam-room.png",
+        "width": 1254,
+        "height": 1254,
+        "bytes": 913905,
+        "sha256": "981040fac6156894dbddf3aa16463daefe10583ab5a6fb8a4a22d5d81d4dc7f5"
+      },
+      "variants": [
+        {
+          "path": "/room-plans/cleaned/ladder/robert-adam-room-1254.webp",
+          "width": 1254,
+          "height": 1254,
+          "bytes": 54890,
+          "sha256": "2760e45aa09f35606e37a3a5e7ee775f3ba8911e0f37f6fc3dc12a5c2c598cf1",
+          "psnrDb": 51.42,
+          "maxChannelError": 6
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/room-plans/cleaned/reception-room.png",
+        "width": 1088,
+        "height": 1446,
+        "bytes": 816622,
+        "sha256": "c921dcd0278d1fa65373578373a73d282e984dd075e601bf790304b8ab60ca64"
+      },
+      "variants": [
+        {
+          "path": "/room-plans/cleaned/ladder/reception-room-1088.webp",
+          "width": 1088,
+          "height": 1446,
+          "bytes": 45988,
+          "sha256": "132327a3c28dbb922c89831050042327aca2648379210e17e6a9dcc2afc93f6f",
+          "psnrDb": 51.98,
+          "maxChannelError": 6
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/room-plans/cleaned/south-gallery.png",
+        "width": 1131,
+        "height": 1391,
+        "bytes": 841546,
+        "sha256": "523b5598b96364a7751cdab7d39d21f7431e6a566445487c1b0e746f785fd841"
+      },
+      "variants": [
+        {
+          "path": "/room-plans/cleaned/ladder/south-gallery-1131.webp",
+          "width": 1131,
+          "height": 1391,
+          "bytes": 29034,
+          "sha256": "aad59c33a1461e7e40a570d3e6c0bfcc3949c1bc8a12c7398c5a7a093acfd749",
+          "psnrDb": 52.62,
+          "maxChannelError": 6
+        }
+      ]
+    }
+  ]
+}
