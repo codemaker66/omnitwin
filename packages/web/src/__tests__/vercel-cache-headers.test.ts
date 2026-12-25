@@ -27,6 +27,8 @@ const vercel = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")) as {
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const REVALIDATING = "public, max-age=3600, stale-while-revalidate=604800";
+/** The function that answers for a file that is not there. */
+const MISSING_FILE = "/api/missing-file";
 
 function readGroup(source: string, start: number): { readonly body: string; readonly end: number } {
   let depth = 0;
@@ -129,15 +131,15 @@ describe("vercel.json static caching", () => {
   it("sends every missing file under an immutable rule to an answer of its own", () => {
     const immutable = vercel.headers.filter((rule) => rule.headers.some((header) => header.value === IMMUTABLE)).map((rule) => rule.source);
     expect(immutable.length).toBeGreaterThan(0);
-    const answered = vercel.rewrites.filter((rule) => rule.destination === "/api/missing-file");
-    expect(answered).toEqual(immutable.map((source) => ({ source, destination: "/api/missing-file" })));
+    const answered = vercel.rewrites.filter((rule) => rule.destination === MISSING_FILE);
+    expect(answered).toEqual(immutable.map((source) => ({ source, destination: MISSING_FILE })));
     // The first rule that fits is taken: these stand after every address that has something to show.
     expect(vercel.rewrites.slice(-answered.length)).toEqual(answered);
   });
 
   // What a function says about keeping goes before the rules of vercel.json.
   it("answers for a missing file that there is none, and that nobody is to keep that", async () => {
-    const module = await import(/* @vite-ignore */ pathToFileURL(join(root, "api", "missing-file.js")).href) as {
+    const module = await import(/* @vite-ignore */ pathToFileURL(join(root, `${MISSING_FILE}.js`)).href) as {
       readonly default: (request: unknown, response: unknown) => void;
     };
     const response = { statusCode: 200, setHeader: vi.fn(), end: vi.fn() };
