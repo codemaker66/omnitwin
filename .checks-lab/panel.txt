@@ -1,0 +1,4 @@
+src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx
+src/__tests__/ProposalPage.test.tsx

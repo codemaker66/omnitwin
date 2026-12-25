@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { DepositRequestView, ProposalEvent, ProposalTemplate } from "@omnitwin/types";
+import {
+  RecordPaymentSchema, ReversePaymentSchema, depositDue, depositStandsAt, paymentTotals,
+  type DepositRequestView, type DeskDeposit, type PaymentMovement, type ProposalEvent, type ProposalTemplate, type RecordedPayment,
+} from "@omnitwin/types";
 import type { DeskProposal, ProposalHistoryEntry, StaffProposalVersion } from "../src/api/proposals.js";
 import {
   collectAccessibilityAudit,
@@ -63,6 +66,9 @@ interface Emulator {
   readonly aiAsks: { readonly id: string; readonly body: unknown }[];
   /** Deposit requests by proposal, newest first, as the deposit routes keep them. */
   readonly deposits: Map<string, DepositRequestView[]>;
+  /** What the venue wrote down itself, by proposal, newest first; and the key each press came with. */
+  readonly payments: Map<string, RecordedPayment[]>;
+  readonly paymentKeys: string[];
 }
 
 function proposal(id: string, title: string, status: string, extra: Partial<DeskProposal> = {}): DeskProposal {
@@ -157,6 +163,23 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
     ai: world.ai === undefined ? null : [...world.ai],
     aiAsks: [],
     deposits: new Map(),
+    payments: new Map(),
+    paymentKeys: [],
+  };
+
+  // Payments the venue took itself, as their routes keep them: one deposit
+  // stands where Stripe's reports and these records put it.
+  const movementsOf = (id: string, requestId: string | null): PaymentMovement[] => (emulator.payments.get(id) ?? [])
+    .filter((payment) => requestId === null || payment.depositRequestId === requestId)
+    .map((payment) => ({ direction: payment.direction, amountMinor: payment.amountMinor, takenBack: payment.takenBack !== null })).reverse();
+  const depositsOf = (id: string): DepositRequestView[] => (emulator.deposits.get(id) ?? [])
+    .map((one) => ({ ...one, state: depositStandsAt({ cancelled: one.cancelledAt !== null, amountMinor: one.amountMinor }, one.payments, movementsOf(id, one.id)) }));
+  const deskDeposit = (row: DeskProposal): DeskDeposit | null => {
+    if (row.status !== "accepted") return null;
+    const asked = depositsOf(row.id).find((one) => one.cancelledAt === null);
+    const { heldMinor } = paymentTotals(movementsOf(row.id, asked?.id ?? null));
+    if (asked === undefined) return { state: "not_asked", amountMinor: null, heldMinor, currency: "GBP", toCome: heldMinor <= 0 };
+    return { state: asked.state, amountMinor: asked.amountMinor, heldMinor, currency: "GBP", toCome: depositDue(asked) !== null };
   };
 
   // Templates as the route keeps them: one live template per name whatever
@@ -181,16 +204,20 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
   };
 
   const desk = (url: URL): Record<string, unknown> => {
-    const all = [...emulator.proposals.values()];
+    const all = [...emulator.proposals.values()].map((row) => ({ ...row, deposit: deskDeposit(row) }));
     const group = url.searchParams.get("group");
+    const toCome = url.searchParams.get("deposit") === "to_come";
     const listed = all
-      .filter((row) => group === null || (GROUPS[group] ?? []).includes(row.status))
+      .filter((row) => (group === null || (GROUPS[group] ?? []).includes(row.status)) && (!toCome || row.deposit?.toCome === true))
       .sort((a, b) => (RANK[a.status] ?? 4) - (RANK[b.status] ?? 4) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     const statusCounts: Record<string, number> = {};
     for (const row of all) statusCounts[row.status] = (statusCounts[row.status] ?? 0) + 1;
     const limit = Number(url.searchParams.get("limit") ?? "50");
     const offset = Number(url.searchParams.get("offset") ?? "0");
-    return { data: listed.slice(offset, offset + limit), meta: { total: listed.length, limit, offset }, statusCounts };
+    return {
+      data: listed.slice(offset, offset + limit), meta: { total: listed.length, limit, offset }, statusCounts,
+      depositsToCome: all.filter((row) => row.deposit?.toCome === true).length,
+    };
   };
 
   await page.route(`${API}/**`, (route) => {
@@ -438,7 +465,36 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
       // Deposits as the routes keep them: one in force, figured from the
       // accepted version's total (a half penny rounding up), withdrawn while unpaid.
       if (rest === "/deposit" && method === "GET") {
-        void route.fulfill({ json: { data: { availability: "test", requests: emulator.deposits.get(id) ?? [] } } });
+        void route.fulfill({ json: { data: { availability: "test", requests: depositsOf(id) } } });
+        return;
+      }
+      if (rest === "/payments" && method === "GET") {
+        const payments = emulator.payments.get(id) ?? [];
+        void route.fulfill({ json: { data: {
+          today: NOW.toISOString().slice(0, 10), open: current.status === "accepted", acceptedTotalMinor: current.latestTotalMinor ?? 0, currency: "GBP",
+          ...paymentTotals(movementsOf(id, null)), payments,
+        } } });
+        return;
+      }
+      if (rest === "/payments" && method === "POST") {
+        const { confirmed: _yes, ...body } = RecordPaymentSchema.parse(request.postDataJSON());
+        emulator.paymentKeys.push(request.headers()["idempotency-key"] ?? "none");
+        const payments = emulator.payments.get(id) ?? [];
+        const made: RecordedPayment = {
+          id: `00000000-0000-4000-8000-0000000a${String(payments.length + 1).padStart(4, "0")}`, ...body, currency: "GBP", wordsRemoved: false,
+          recordedBy: "Catherine Tait", recordedAt: NOW.toISOString(), takenBack: null,
+        };
+        emulator.payments.set(id, [made, ...payments]);
+        void route.fulfill({ status: 201, json: { data: { payment: made, cardPage: "none" } } });
+        return;
+      }
+      const takenBack = /^\/payments\/([0-9a-f-]{36})\/reversal$/u.exec(rest);
+      if (takenBack !== null && method === "POST") {
+        const { reason, note } = ReversePaymentSchema.parse(request.postDataJSON());
+        const payments = (emulator.payments.get(id) ?? []).map((one) => one.id !== takenBack[1] ? one
+          : { ...one, takenBack: { reason, note, wordsRemoved: false, by: "Catherine Tait", at: NOW.toISOString() } });
+        emulator.payments.set(id, payments);
+        void route.fulfill({ status: 201, json: { data: { payment: payments.find((one) => one.id === takenBack[1]), cardPage: "none" } } });
         return;
       }
       if (rest === "/deposit" && method === "POST") {
@@ -588,6 +644,9 @@ test.describe("Proposals desk", () => {
   });
 
   test("on an accepted proposal the booker asks for a deposit from the accepted quote, sees it waiting, and withdraws it (Plan 19 L5)", async ({ page }) => {
+    // Then it comes in by bank transfer: from the list of those with none on
+    // record, choosing the row opens the form filled in, and one more press
+    // writes it down. A record that was wrong is taken back, and stays.
     const emulator = await openDesk(page, 1440, 900, { accepted: true });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const problems = watchPageProblems(page);
@@ -608,6 +667,30 @@ test.describe("Proposals desk", () => {
       name: "proposals desk with a deposit asked for", path: `/dashboard?view=proposals&proposal=${GALA}`, problems, maxFocusSteps: 16,
     });
     expectAccessibilityAuditClean(result);
+
+    // The deposit came by bank transfer. Nothing is typed.
+    await page.getByRole("button", { name: "Deposit not on record, 1" }).click();
+    await expect(page).toHaveURL(/deposit=to_come/u);
+    await expect(proposalRow(page, "Crawford wedding proposal")).toHaveCount(0);
+    await expect(proposalRow(page, "Autumn gala proposal")).toContainText("£625 deposit due");
+    await proposalRow(page, "Autumn gala proposal").click();
+    const payments = panel.getByTestId("recorded-payments");
+    const record = payments.getByRole("button", { name: "Record £625.00 received" });
+    await expect(record).toBeVisible();
+    await record.click();
+    await expect(payments.getByTestId("payment-said")).toHaveText("£625.00 received is on record.");
+    await expect(deposit.getByTestId("deposit-state")).toHaveText("Paid: £625.00 received by bank transfer on Tue 6 Oct 2026.");
+    await expect(deposit.getByRole("button", { name: "Withdraw the request" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "No deposit is missing" })).toBeVisible();
+    expect(emulator.payments.get(GALA)).toHaveLength(1);
+    expect(emulator.paymentKeys[0]).toMatch(/^[0-9a-f-]{36}$/u);
+
+    // It was written on the wrong booking: taken back, it counts for nothing and still shows.
+    await payments.getByRole("button", { name: /^Take this record back:/u }).click();
+    await payments.getByRole("radio", { name: "It belongs to another booking" }).check();
+    await payments.getByRole("button", { name: "Take the record back" }).click();
+    await expect(deposit.getByTestId("deposit-state")).toHaveText("Waiting for the client. They have not opened the payment page.");
+    await expect(payments.getByRole("listitem")).toContainText("£625.00 received");
 
     await deposit.getByRole("button", { name: "Withdraw the request" }).click();
     await expect(deposit.getByLabel("Percentage", { exact: true })).toBeVisible();

@@ -5,7 +5,9 @@ import { ApiError } from "../../../../api/client.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { DepositPanel } from "../DepositPanel.js";
 
-const { mockGet, mockRequest, mockCancel } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn() }));
+const { mockGet, mockRequest, mockCancel, mockPayments } = vi.hoisted(() => ({ mockGet: vi.fn(), mockRequest: vi.fn(), mockCancel: vi.fn(), mockPayments: vi.fn() }));
+// What the venue took itself has its own cases in RecordedPayments.test.tsx: nothing here.
+vi.mock("../../../../api/payments.js", () => ({ getProposalPayments: mockPayments, recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn() }));
 vi.mock("../../../../api/deposits.js", () => ({
   getProposalDeposit: mockGet,
   requestProposalDeposit: mockRequest,
@@ -31,7 +33,12 @@ const REQUEST: DepositRequestView = {
 };
 const view = (requests: readonly DepositRequestView[], availability: StaffDepositView["availability"] = "test"): StaffDepositView => ({ availability, requests: [...requests] });
 
-beforeEach(() => { mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); });
+beforeEach(() => {
+  mockGet.mockReset(); mockRequest.mockReset(); mockCancel.mockReset(); mockPayments.mockReset();
+  mockPayments.mockResolvedValue({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  });
+});
 afterEach(() => { cleanup(); });
 
 describe("the deposit on the desk", () => {

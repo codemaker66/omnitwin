@@ -1,4 +1,4 @@
-import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
+import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type DeskDeposit, type PricingType, type ProposalFacts, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
@@ -13,7 +13,25 @@ import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js
 // as what happened rather than as status codes.
 // ---------------------------------------------------------------------------
 
-export type ProposalFilter = ProposalDeskGroup | "all";
+/** What the list shows: a group, every proposal, or the accepted ones with no
+ *  whole deposit on record: one asked for and still to come, or none asked for
+ *  here and no payment written down. */
+export type ProposalFilter = ProposalDeskGroup | "all" | "deposit_to_come";
+
+/** What a filter asks the API for. */
+export function filterQuery(filter: ProposalFilter): { readonly group?: ProposalDeskGroup; readonly deposit?: "to_come" } {
+  if (filter === "all") return {};
+  return filter === "deposit_to_come" ? { deposit: "to_come" } : { group: filter };
+}
+
+/** What the list says when a filter finds none. */
+export function emptyFilterWords(filter: ProposalFilter): { readonly title: string; readonly hint: string } {
+  if (filter === "all") return { title: "No proposals yet", hint: "A proposal is drafted from a deal in the pipeline, or with New proposal." };
+  if (filter === "deposit_to_come") {
+    return { title: "No deposit is missing", hint: "Each accepted proposal has had its deposit, or a payment, on record. Choose All to see every proposal." };
+  }
+  return { title: `Nothing under ${groupWords(filter)}`, hint: "Choose All to see every proposal." };
+}
 
 /** Each group's statuses, as the API groups them (GET /proposals/desk). */
 export const GROUP_STATUSES: Readonly<Record<ProposalDeskGroup, readonly string[]>> = {
@@ -91,7 +109,34 @@ export function rowDetails(row: DeskProposal): string[] {
     occasionLabel(row.eventType),
     row.guestCount === null ? null : `${row.guestCount.toLocaleString("en-GB")} ${row.guestCount === 1 ? "guest" : "guests"}`,
     row.latestTotalMinor === null ? null : money(row.latestTotalMinor, row.latestCurrency ?? "GBP"),
+    rowDeposit(row.deposit ?? null),
   ].filter((part): part is string => part !== null);
+}
+
+/** Where an accepted proposal's deposit stands, in a few words; null where the
+ *  list does not say, or says it in a way this page does not know. */
+export function rowDeposit(deposit: DeskDeposit | null): string | null {
+  if (deposit === null) return null;
+  const held = money(deposit.heldMinor, deposit.currency);
+  if (deposit.state === "not_asked") return deposit.heldMinor > 0 ? `${held} received` : "no payment on record";
+  if (deposit.amountMinor === null) return null;
+  const amount = money(deposit.amountMinor, deposit.currency);
+  switch (deposit.state) {
+    case "requested": return deposit.heldMinor > 0 ? `${held} of ${amount} deposit received` : `${amount} deposit due`;
+    case "processing": return `${amount} deposit on its way`;
+    case "mismatch": return "deposit paid does not match";
+    case "paid": return `${amount} deposit paid`;
+    case "partially_refunded": return "deposit paid, part given back";
+    case "refunded": return "deposit given back";
+    default: return null;
+  }
+}
+
+/** Whether a payment can be written down against it now: asked for or never
+ *  asked for, and none on its way that the page would have to wait for. */
+export function awaitsRecord(row: Pick<DeskProposal, "deposit">): boolean {
+  const deposit = row.deposit ?? null;
+  return deposit !== null && deposit.toCome && (deposit.state === "requested" || deposit.state === "not_asked");
 }
 
 /** Whether the client's link has been opened since the proposal was last

@@ -64,6 +64,7 @@ bookings: only the erased person's name leaves it.
 | `decisions` | the reason given for a prepared decision about a booking (free text) | `subject_kind = 'booking'` and `subject_id` one of their bookings, or a booking of a deal another live person leads that was made from their enquiry | erased (set to null), the only change a decision allows (migration 0108): always on a booking pencilled from their enquiries; on the other bookings, when it names them |
 | `proposal_contract_versions`, `proposal_contract_signatures` | the client's name and email in the contract, the signer's name, email and browser | on their proposals | **kept**: a contract is kept with the booking's records for six years and no statement can change it (migration 0104). The route refuses (`PERSON_HAS_CONTRACT`) |
 | `proposal_deposit_requests`, `deposit_payments` | the deposit and its payment record | on their proposals or events | **kept** for six years with the booking's records; the route refuses |
+| `payments` | money the venue recorded itself: amount, way, day, a reference and a note in staff's words (a transfer often names who paid), who recorded it | on their proposals; on someone else's, by name in the reference or the note | on theirs **kept** for six years with the booking's records, and the route refuses (`PERSON_HAS_CONTRACT`); on someone else's, the reference and the note are taken out whole and the money stays (the one change the table allows: migration `*_payments`) |
 | `quotes`, `follow_up_tasks` | staff-written text that may name the person | by `enquiry_id`, `proposal_id` or the deal | **by hand**: read the text |
 | `users` | email, name, phone, organisation | only if the person has an account | **by hand** (step 3's last item) |
 | `remembered_dietary_notes` | an allergy note | by the person's user id | **by hand** |
@@ -196,7 +197,7 @@ It refuses, changing nothing:
   an event made from their proposal's layout). A booking on the event of a deal another live person leads is that
   person's, even when it was pencilled from their enquiry.
   A released or lost hold is not a booking;
-- `PERSON_HAS_CONTRACT`: a contract prepared or signed, or a deposit requested, on a proposal of theirs;
+- `PERSON_HAS_CONTRACT`: a contract prepared or signed, a deposit requested, or a payment recorded, on a proposal of theirs;
 - `RETRY`: someone changed one of their records at the same moment; try again.
 
 The erasure finds what is theirs with plain reads, then locks it in the house order the other writers use for the

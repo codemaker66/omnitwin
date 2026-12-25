@@ -78,6 +78,11 @@ vi.mock("../../../api/deposits.js", () => ({
   requestProposalDeposit: vi.fn(),
   cancelProposalDeposit: mocks.cancelProposalDeposit,
 }));
+vi.mock("../../../api/payments.js", () => ({
+  getProposalPayments: vi.fn(() => Promise.resolve({
+    today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+  })), recordProposalPayment: vi.fn(), reverseProposalPayment: vi.fn(),
+}));
 vi.mock("../../../api/contracts.js", () => ({
   getProposalContract: mocks.getProposalContract,
   prepareProposalContract: vi.fn(),

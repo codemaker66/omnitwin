@@ -1,0 +1,567 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposals-desk.spec.ts src/__tests__/ProposalPage.test.tsx src/api/payments.ts src/api/proposals.ts src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/clients/__tests__/client-file-format.test.ts src/components/dashboard/clients/client-file-format.ts src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/ProposalsStages.tsx src/components/dashboard/proposals/RecordedPayments.tsx src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx src/components/dashboard/proposals/__tests__/deposit-format.test.ts src/components/dashboard/proposals/__tests__/payment-format.test.ts src/components/dashboard/proposals/__tests__/payment-press.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/deposit-format.ts src/components/dashboard/proposals/payment-format.ts src/components/dashboard/proposals/payment-press.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/proposal/ClientDeposit.tsx src/components/proposal/ClientPayments.tsx src/components/proposal/__tests__/ClientPayments.test.tsx src/lib/payment-words.ts src/pages/DashboardPage.tsx src/pages/ProposalPage.tsx src/pages/__tests__/DashboardPage.deposits-link.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/payments.test.ts src/client-file.ts src/index.ts src/payments.ts"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "faults-in-the-shared-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-table-t",
+     "dir": ".",
+     "run": "node .checks-lab/fresh-database.mjs t"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-pay-desk.spec.ts .checks-lab/look-pay-client.spec.ts packages/web/e2e/; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-pay-desk.spec.ts e2e/look-pay-client.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-pay-desk.spec.ts packages/web/e2e/look-pay-client.spec.ts; exit $c"
+    },
+    {
+     "name": "the-pages-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-contract.spec.ts e2e/proposal-share-link.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "table",
+     "tests": "table.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "table-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^table exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "hand",
+     "tests": "hand.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "hand-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^hand exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "moneydb",
+     "tests": "moneydb.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "moneydb-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^moneydb exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "hand-on-old-code",
+     "tests": "hand.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "2cbe9c6c377fb0981e3776d804bf24d175bdfa0b",
+      "paths": [
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/people.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/stripe-webhook.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/services/accepted-due.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/people-erasure-text.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts",
+       "packages/api/src/services/proposal-event.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "hand-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/hand-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-hand.txt"
+    },
+    {
+     "name": "faults-in-recording-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "words",
+     "tests": "words.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "words-on-old-code",
+     "tests": "words.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "2cbe9c6c377fb0981e3776d804bf24d175bdfa0b",
+      "paths": [
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/people.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/stripe-webhook.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/services/accepted-due.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/people-erasure-text.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts",
+       "packages/api/src/services/proposal-event.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "words-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/words-on-old-code.json\" \"$LAB_OUT/results-3.txt\" on-old-words.txt"
+    },
+    {
+     "name": "list",
+     "tests": "list.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "list-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^list exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-3.txt\""
+    },
+    {
+     "name": "list-on-old-code",
+     "tests": "list.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "2cbe9c6c377fb0981e3776d804bf24d175bdfa0b",
+      "paths": [
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/people.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/stripe-webhook.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/services/accepted-due.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/people-erasure-text.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts",
+       "packages/api/src/services/proposal-event.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "list-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/list-on-old-code.json\" \"$LAB_OUT/results-3.txt\" on-old-list.txt"
+    },
+    {
+     "name": "on-the-migrated-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-in-recording-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "older.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "2cbe9c6c377fb0981e3776d804bf24d175bdfa0b",
+      "paths": [
+       "packages/web/src/api/proposals.ts",
+       "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+       "packages/web/src/components/dashboard/clients/client-file-format.ts",
+       "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+       "packages/web/src/components/dashboard/proposals/ProposalsStages.tsx",
+       "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+       "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+       "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+       "packages/web/src/components/proposal/ClientDeposit.tsx",
+       "packages/web/src/components/proposal/ProposalDocument.css",
+       "packages/web/src/pages/DashboardPage.tsx",
+       "packages/web/src/pages/ProposalPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-on-the-form-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-on-the-clients-page-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "faults-in-the-rows-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "a-card-number-in-one-run-is-kept",
+     "any-long-number-is-taken-for-a-card",
+     "a-card-in-groups-is-not-seen",
+     "an-empty-reference-is-kept-as-empty-words",
+     "an-id-in-capitals-is-another-request",
+     "the-deposit-it-is-for-can-be-left-out",
+     "no-day-is-too-odd",
+     "another-reason-needs-no-words",
+     "a-record-taken-back-still-counts",
+     "a-record-taken-back-still-pays-the-deposit",
+     "money-given-back-is-added",
+     "one-penny-short-is-paid",
+     "a-deposit-given-back-reads-as-paid",
+     "an-odd-payment-at-stripe-is-hidden-by-a-record",
+     "the-way-that-holds-least-is-said",
+     "the-card-page-opens-beside-a-part",
+     "the-card-page-opens-again-once-it-went-back",
+     "a-question-with-nothing-in-it-is-one"
+    ]
+   }
+  },
+  "t": {
+   "fresh": {
+    "against": "table.txt",
+    "names": [
+     "a-row-can-be-changed",
+     "the-words-go-with-the-amount",
+     "words-it-never-had-are-marked-gone",
+     "a-row-can-be-deleted",
+     "the-whole-table-can-be-emptied",
+     "one-payment-is-taken-back-twice",
+     "one-press-is-kept-twice",
+     "a-press-at-one-venue-shuts-the-key-at-another",
+     "a-reversal-can-be-of-another-amount",
+     "a-reversal-can-be-taken-back",
+     "another-proposals-deposit-is-taken",
+     "another-venues-proposal-is-taken",
+     "a-payment-can-be-dated-next-week",
+     "no-day-ahead-for-a-venue-east-of-us",
+     "the-clock-of-the-transaction-is-written"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "hand.txt",
+    "pkg": "api",
+    "names": [
+     "anybody-of-any-venue-can-record",
+     "anybody-of-any-venue-can-read",
+     "a-press-needs-no-key",
+     "a-proposal-nobody-accepted-takes-money",
+     "once-archived-nothing-can-be-recorded",
+     "tomorrow-is-taken",
+     "the-day-is-the-days-in-utc",
+     "a-lost-answer-is-refused-the-second-time",
+     "the-key-answers-for-another-amount",
+     "the-key-answers-for-a-colleague",
+     "the-key-answers-for-other-words",
+     "two-colleagues-do-not-queue",
+     "the-same-money-again-is-not-asked-about",
+     "the-same-money-is-asked-about-after-it-was-taken-back",
+     "another-day-is-the-same-money",
+     "more-than-was-accepted-is-not-asked-about",
+     "a-yes-to-one-sum-is-a-yes-to-every-sum",
+     "a-long-gone-day-is-not-asked-about",
+     "more-is-given-back-than-is-held",
+     "money-goes-back-from-another-place",
+     "taken-back-twice",
+     "a-deposit-written-down-is-still-due",
+     "a-proposal-with-a-payment-moves-to-another-event",
+     "a-failed-bank-payment-always-says-pay-again"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^platform exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "platform-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "2cbe9c6c377fb0981e3776d804bf24d175bdfa0b",
+      "paths": [
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/people.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/stripe-webhook.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/services/accepted-due.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/people-erasure-text.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts",
+       "packages/api/src/services/proposal-event.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "platform-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/platform-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-platform.txt"
+    },
+    {
+     "name": "faults-in-what-is-kept-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "faults-in-the-clients-file-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    },
+    {
+     "name": "faults-in-the-words-j",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs j"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "hand.txt",
+    "pkg": "api",
+    "names": [
+     "taken-back-though-some-went-back",
+     "a-withdrawn-deposit-takes-money",
+     "a-deposit-paid-by-card-is-recorded-again",
+     "a-deposit-is-recorded-as-paid-twice",
+     "the-open-card-page-is-left-open",
+     "a-page-stripe-had-paid-is-called-closed",
+     "a-page-that-could-not-be-closed-is-not-said",
+     "cards-switched-off-says-there-was-no-page",
+     "the-oldest-money-stands-first",
+     "a-taken-back-record-is-not-marked",
+     "other-money-counts-for-the-deposit",
+     "the-client-sees-a-payment-before-accepting",
+     "the-client-is-not-told-it-was-corrected",
+     "a-deposit-with-money-on-it-is-withdrawn",
+     "another-deposit-is-asked-for-beside-held-money",
+     "the-client-pays-by-card-what-is-recorded",
+     "the-race-for-the-card-page-is-lost",
+     "a-proposal-with-money-on-it-is-deleted",
+     "the-list-calls-a-withdrawn-deposit-the-one",
+     "the-list-asks-for-a-deposit-nobody-owes"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "people.txt",
+    "pkg": "api",
+    "names": [
+     "the-payer-in-capitals-keeps-their-name",
+     "somebody-elses-payment-keeps-the-name",
+     "a-persons-payment-does-not-keep-them",
+     "a-paid-proposal-loses-its-names",
+     "a-payment-does-not-keep-a-person-past-the-months",
+     "a-payment-does-not-keep-an-event-past-the-months",
+     "a-payment-does-not-keep-an-enquiry-past-the-months"
+    ]
+   }
+  },
+  "i": {
+   "faults": {
+    "against": "file.txt",
+    "pkg": "api",
+    "names": [
+     "the-file-does-not-say-it-was-taken-back",
+     "the-file-says-a-paid-deposit-is-due"
+    ]
+   }
+  },
+  "j": {
+   "faults": {
+    "against": "words.txt",
+    "pkg": "api",
+    "names": [
+     "a-name-in-capitals-is-not-hers",
+     "an-address-in-the-words-is-not-hers",
+     "somebody-elses-address-is-hers"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "desk.txt",
+    "pkg": "web",
+    "names": [
+     "the-form-starts-empty",
+     "the-whole-deposit-is-offered-after-a-part",
+     "a-withdrawn-deposit-is-offered",
+     "a-typed-amount-moves-with-the-place",
+     "nought-can-be-recorded",
+     "a-new-record-always-stands-first",
+     "the-list-forgets-what-it-came-to",
+     "a-card-paid-in-the-meantime-is-not-said",
+     "a-page-that-stays-open-is-not-said",
+     "two-presses-send-twice",
+     "a-lost-answer-goes-under-a-new-key",
+     "a-lost-answer-is-called-a-failure",
+     "nobody-waits-for-an-answer-that-never-comes",
+     "an-answer-that-comes-late-is-dropped",
+     "a-first-press-refused-late-undoes-the-second",
+     "told-twice-when-both-presses-are-answered",
+     "the-one-who-moved-on-is-not-told",
+     "a-spent-key-is-used-again",
+     "the-form-on-its-way-can-be-changed",
+     "the-words-typed-are-overwritten-by-a-read",
+     "the-keyboard-is-taken-from-somebody-typing",
+     "the-keyboard-is-lost-once-it-is-recorded",
+     "a-yes-stands-where-the-press-was"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "client.txt",
+    "pkg": "web",
+    "names": [
+     "the-client-reads-that-it-came-from-them-when-it-went-back",
+     "the-client-is-not-told-of-a-correction",
+     "the-clients-sum-leaves-out-what-went-back",
+     "a-failed-read-is-silent",
+     "a-second-try-says-nothing",
+     "nothing-held-is-said-of-money-the-venue-has",
+     "the-payments-are-not-read-again-with-the-deposit"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "rows.txt",
+    "pkg": "web",
+    "names": [
+     "paid-twice-is-not-pointed-out",
+     "a-request-with-money-on-it-can-be-withdrawn",
+     "records-nobody-could-read-are-passed-over",
+     "an-earlier-request-with-money-on-it-is-folded-away",
+     "a-part-received-reads-as-none",
+     "a-deposit-that-is-settling-awaits-a-record",
+     "the-list-of-missing-deposits-is-the-whole-list",
+     "words-about-a-payment-are-not-warned-of",
+     "one-persons-payment-form-stays-for-the-next",
+     "the-address-keeps-the-list-that-was-left",
+     "another-desk-keeps-the-list-in-its-address",
+     "every-row-opens-the-payment-form",
+     "the-row-stays-as-it-was-once-paid",
+     "the-clients-file-leaves-out-that-it-was-taken-back"
+    ]
+   }
+  }
+ }
+}

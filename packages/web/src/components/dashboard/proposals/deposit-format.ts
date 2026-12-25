@@ -1,6 +1,11 @@
-import { DEPOSIT_HOLDING_STATES, DEPOSIT_PAGE_LIFETIME_MS, DEPOSIT_PAYABLE_STATES, type DepositPaymentView, type DepositRequestView } from "@omnitwin/types";
+import {
+  DEPOSIT_HOLDING_STATES, DEPOSIT_PAGE_LIFETIME_MS, DEPOSIT_PAYABLE_STATES, depositByRecords, depositRequestState, depositStandsAt,
+  type DepositPaymentView, type DepositRequestState, type DepositRequestView, type ProposalPayments, type RecordedPayment,
+} from "@omnitwin/types";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
+import { paymentMethodWords } from "../../../lib/payment-words.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
+import { dayWords, heldOn, movementOf, recordsOn } from "./payment-format.js";
 
 // ---------------------------------------------------------------------------
 // The deposit on the Proposals desk (Plan 19 L5), in the booker's words.
@@ -87,10 +92,81 @@ export function depositStateWords(request: DepositRequestView, readOnly = false)
   }
 }
 
+/** Where a request stands from Stripe's attempts alone. */
+function stripeState(request: DepositRequestView): DepositRequestState {
+  return depositRequestState(request.cancelledAt !== null, request.payments);
+}
+
+/**
+ * Where a request stands now: from what Stripe reported and what the venue
+ * recorded itself. `records` null: they could not be read, so what the API
+ * made of both when the deposit was read stands.
+ */
+export function depositStanding(request: DepositRequestView, records: ProposalPayments | null): DepositRequestState {
+  if (records === null) return request.state;
+  return depositStandsAt({ cancelled: request.cancelledAt !== null, amountMinor: request.amountMinor }, request.payments, recordsOn(request.id, records).map(movementOf));
+}
+
+/** "£625.00 received by bank transfer on Tue 27 Oct 2026", or over how many payments. */
+function receivedWords(received: readonly RecordedPayment[], currency: string): string {
+  const total = formatMinorAsCurrency(received.reduce((sum, payment) => sum + payment.amountMinor, 0), currency);
+  const [only] = received;
+  if (only !== undefined && received.length === 1) {
+    return [total, "received", paymentMethodWords(only.method), "on", dayWords(only.paidOn)].filter((word) => word !== null).join(" ");
+  }
+  return `${total} received in ${String(received.length)} payments`;
+}
+
+/** What the venue's own records say of a request; null while they say nothing. */
+function recordedWords(request: DepositRequestView, records: ProposalPayments, open: boolean): string | null {
+  const live = recordsOn(request.id, records).filter((payment) => payment.takenBack === null);
+  const held = heldOn(request.id, records);
+  const money = (minor: number): string => formatMinorAsCurrency(minor, request.currency);
+  switch (depositByRecords(request.amountMinor, live.map(movementOf))) {
+    case "paid": {
+      const givenBack = live.some((payment) => payment.direction === "given_back");
+      return givenBack ? `Paid: the venue holds ${money(held)} by its own record.` : `Paid: ${receivedWords(live, request.currency)}.`;
+    }
+    case "partially_refunded": return `Paid, and since then partly given back: the venue holds ${money(held)} by its own record.`;
+    case "refunded": return "Paid, then given back in full, by the venue's own record.";
+    case null: break;
+  }
+  if (held <= 0) return null;
+  const due = `${money(request.amountMinor - held)} is still due`;
+  return `${money(held)} of it is received, by the venue's own record.${open ? ` ${due}, and the client cannot pay that by card while part of it is recorded here.` : ""}`;
+}
+
+/** What the API made of a deposit from records that this page could not read itself. */
+function unreadRecordWords(state: DepositRequestState): string | null {
+  switch (state) {
+    case "paid": return "Paid, by the venue's own record.";
+    case "partially_refunded": return "Paid, by the venue's own record, and since then partly given back.";
+    case "refunded": return "Paid, then given back in full, by the venue's own record.";
+    default: return null;
+  }
+}
+
+/**
+ * Where a request stands, in words, from both sources. What the venue
+ * recorded itself is never said to be Stripe's, nor the other way round, and
+ * money held by both is said to be: one of the two may have to go back.
+ */
+export function depositStandingWords(request: DepositRequestView, records: ProposalPayments | null, readOnly = false): string {
+  const byStripe = stripeState(request);
+  const stripeWords = (): string => depositStateWords({ ...request, state: byStripe }, readOnly);
+  if (records === null) return (request.state === byStripe ? null : unreadRecordWords(request.state)) ?? stripeWords();
+  const recorded = recordedWords(request, records, request.cancelledAt === null && !readOnly);
+  if (recorded === null) return stripeWords();
+  if (byStripe === "requested" || byStripe === "cancelled") return recorded;
+  const both = heldOn(request.id, records) > 0 && request.payments.some((payment) => DEPOSIT_HOLDING_STATES.includes(payment.state));
+  const byCard = stripeWords().replace(/^(?:Paid|Not)\b/u, (first) => first.toLowerCase());
+  return `${recorded} By card: ${byCard}${both ? " Both are on record, so one of the two may have to go back." : ""}`;
+}
+
 /** An earlier request: when it was withdrawn, and what a payment made on it came to. */
-export function earlierRequestWords(request: DepositRequestView): string {
-  const words = depositStateWords(request);
-  return request.cancelledAt === null || request.state === "cancelled" ? words : `Withdrawn${when(request.cancelledAt)}. ${words}`;
+export function earlierRequestWords(request: DepositRequestView, records: ProposalPayments | null = null): string {
+  const words = depositStandingWords(request, records);
+  return request.cancelledAt === null || depositStanding(request, records) === "cancelled" ? words : `Withdrawn${when(request.cancelledAt)}. ${words}`;
 }
 
 /**
@@ -114,15 +190,17 @@ export function pageLeftOpenWords(page: DepositPaymentView): string {
 }
 
 /** Whether an earlier request is one to keep in sight: money came in on it, or still can. */
-export function earlierNeedsSight(request: DepositRequestView, at: number): boolean {
-  return request.state === "mismatch" || request.payments.some((payment) => DEPOSIT_HOLDING_STATES.includes(payment.state)) || pageLeftOpen(request, at) !== null;
+export function earlierNeedsSight(request: DepositRequestView, at: number, records: ProposalPayments | null = null): boolean {
+  return request.state === "mismatch" || (records !== null && heldOn(request.id, records) > 0) || request.payments.some((payment) => DEPOSIT_HOLDING_STATES.includes(payment.state)) || pageLeftOpen(request, at) !== null;
 }
 
 /**
  * Whether a request can still be withdrawn, by the API's own rule: in force,
- * and no attempt holding money. A refunded or mismatched attempt does not hold
- * the request, so the venue can withdraw it and ask again.
+ * and no money held on it, by an attempt or by the venue's own record. A
+ * refunded or mismatched attempt does not hold the request, so the venue can
+ * withdraw it and ask again.
  */
-export function depositWithdrawable(request: DepositRequestView): boolean {
+export function depositWithdrawable(request: DepositRequestView, records: ProposalPayments | null = null): boolean {
+  if (records !== null && heldOn(request.id, records) > 0) return false;
   return request.cancelledAt === null && !request.payments.some((payment) => DEPOSIT_HOLDING_STATES.includes(payment.state));
 }

@@ -219,6 +219,19 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       createdAt: new Date("2026-11-10T10:00:00.000Z"),
     }).returning({ id: schema.depositPayments.id }), "unconfirmed payment").id;
 
+    // The venue wrote down money of its own: a bank transfer, and one it took
+    // back, written down for the wrong booking.
+    const recorded = async (amountMinor: number, at: string): Promise<string> => only(await db.insert(schema.payments).values({
+      venueId, proposalId: id("proposal"), kind: "received", amountMinor, currency: "GBP", method: "bank_transfer", paidOn: "2026-11-11",
+      reference: "TEST ONLY 1042", idempotencyKey: randomUUID(), recordedBy: id("user"), recordedAt: new Date(at),
+    }).returning({ id: schema.payments.id }), "recorded payment").id;
+    ids["bankTransfer"] = await recorded(75_000, "2026-11-11T10:00:00.000Z");
+    ids["wrongTransfer"] = await recorded(9_900, "2026-11-11T11:00:00.000Z");
+    await db.insert(schema.payments).values({
+      venueId, proposalId: id("proposal"), kind: "reversal", amountMinor: 9_900, currency: "GBP", reversesId: id("wrongTransfer"), reversesKind: "received",
+      reason: "wrong_booking", idempotencyKey: randomUUID(), recordedBy: id("user"), recordedAt: new Date("2026-11-11T12:00:00.000Z"),
+    });
+
     // The event of her deal, its booking in the Diary, the requests and the
     // conversations about them.
     ids["event"] = only(await db.insert(schema.events).values({
@@ -304,7 +317,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
 
   const EVERYTHING = [
     "firstEnquiry", "secondEnquiry", "thirdEnquiry", "deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature",
-    "deposit", "payment", "unconfirmedPayment", "event", "booking", "floorRequest", "staffThread", "clientThread",
+    "deposit", "payment", "unconfirmedPayment", "bankTransfer", "wrongTransfer", "event", "booking", "floorRequest", "staffThread", "clientThread",
   ] as const;
 
   function idsOf(names: readonly string[]): string[] {
@@ -340,6 +353,8 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(byId.get(id("deposit"))).toMatchObject({ kind: "deposit-request", summary: "Deposit asked · £250.00" });
     expect(byId.get(id("payment"))).toMatchObject({ kind: "deposit-payment", summary: "Deposit payment · £250.00 · paid" });
     expect(byId.get(id("unconfirmedPayment"))).toMatchObject({ kind: "deposit-payment", summary: "Deposit payment · £250.00 · mismatch" });
+    expect(byId.get(id("bankTransfer"))).toMatchObject({ kind: "payment", summary: "Payment recorded · £750.00", route: `/proposals/${id("proposal")}/payments` });
+    expect(byId.get(id("wrongTransfer"))).toMatchObject({ kind: "payment", summary: "Payment recorded · £99.00 · taken back" });
     expect(byId.get(id("booking"))).toMatchObject({ kind: "booking", route: `/bookings/${id("booking")}` });
     expect(byId.get(id("clientThread"))).toMatchObject({ kind: "conversation", route: `/threads/${id("clientThread")}` });
     // The agreement whose document no longer matches its hash is left out, not summarised.
@@ -365,7 +380,8 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       for (const entry of opened.entries.filter((candidate) => candidate.kind === kind)) {
         const states = CLIENT_FILE_STATES[kind];
         const types = CLIENT_FILE_TYPES[kind];
-        if (states.length === 0) expect(entry.facts?.state, kind).toBeUndefined();
+        // A payment on record has no state while it stands.
+        if (states.length === 0 || entry.id === id("bankTransfer")) expect(entry.facts?.state, kind).toBeUndefined();
         else expect(states, kind).toContain(entry.facts?.state);
         if (types.length > 0) expect(types, kind).toContain(entry.facts?.type);
       }
@@ -380,6 +396,11 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     // One of its two attempts is a mismatch, so the deposit read calls the request one, and so does this.
     expect(factsOf("deposit")).toEqual({ title: "Lindsay wedding", amountMinor: 25_000, currency: "GBP", state: "mismatch" });
     expect(factsOf("payment")).toMatchObject({ amountMinor: 25_000, currency: "GBP", state: "paid" });
+    // Never its reference: that stays on the proposal.
+    expect(factsOf("bankTransfer")).toEqual({
+      title: "Lindsay wedding", type: "received", method: "bank_transfer", day: "2026-11-11", amountMinor: 75_000, currency: "GBP",
+    });
+    expect(factsOf("wrongTransfer")).toMatchObject({ state: "taken_back", amountMinor: 9_900 });
     expect(factsOf("event")).toEqual({ title: "Lindsay wedding", state: "draft", startsAt: "2027-06-05T14:00:00.000Z", eventId: id("event") });
     expect(factsOf("booking")).toEqual({
       title: "Lindsay wedding", state: "ink", type: "ink", startsAt: "2027-06-05T14:00:00.000Z", endsAt: "2027-06-05T23:00:00.000Z",
@@ -389,6 +410,28 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       type: "other", state: "sent", text: "A later start", eventId: id("event"), bookingId: id("booking"),
     });
     expect(factsOf("clientThread")).toEqual({ title: "Menu", type: "client-facing", messages: 0, eventId: id("event") });
+  });
+
+  it("says a deposit is paid once the venue has written down the money for it, and asked for again when that is taken back", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Una", "Banktransfer");
+    const offered = only(await db.insert(schema.proposals).values({ venueId, enquiryId: ours.enquiry, title: "TEST ONLY supper", status: "accepted" })
+      .returning({ id: schema.proposals.id }), "proposal").id;
+    const asked = only(await db.insert(schema.proposalDepositRequests).values({
+      venueId, proposalId: offered, proposalVersion: 1, proposalVersionHash: "a".repeat(64), basis: "amount", quoteTotalMinor: 100_000,
+      amountMinor: 25_000, currency: "GBP",
+    }).returning({ id: schema.proposalDepositRequests.id }), "deposit").id;
+    const standing = async (): Promise<unknown> => (await read(`contact/${ours.person}`)).entries.find((entry) => entry.id === asked)?.facts?.state;
+    expect(await standing()).toBe("requested");
+    const written = { venueId, proposalId: offered, amountMinor: 25_000, currency: "GBP", recordedBy: id("user") };
+    const transfer = only(await db.insert(schema.payments).values({
+      ...written, kind: "received", depositRequestId: asked, method: "bank_transfer", paidOn: "2026-11-11", idempotencyKey: randomUUID(),
+    }).returning({ id: schema.payments.id }), "payment").id;
+    expect(await standing()).toBe("paid");
+    await db.insert(schema.payments).values({
+      ...written, kind: "reversal", reversesId: transfer, reversesKind: "received", reason: "wrong_booking", idempotencyKey: randomUUID(),
+    });
+    expect(await standing()).toBe("requested");
   });
 
   it("sends the instant a booking begins, so one at half past midnight in summer is not read as the day before", async () => {
@@ -482,7 +525,8 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
   });
 
   it("shows each role exactly what it reads on each record's own route", async () => {
-    const commercialRecords = ["deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature", "deposit", "payment", "unconfirmedPayment"];
+    const commercialRecords = ["deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature", "deposit", "payment", "unconfirmedPayment",
+      "bankTransfer", "wrongTransfer"];
     const seen = async (ref: string, role: string): Promise<string[]> => (await file(ref, role)).entries.map((entry) => entry.id).sort();
     // A venue admin is in the admin-only request's audience.
     expect(await seen(`contact/${id("contact")}`, "admin")).toEqual(idsOf([...EVERYTHING, "adminRequest"]));

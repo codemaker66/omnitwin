@@ -1,0 +1,3 @@
+src/components/dashboard/proposals/__tests__/payment-format.test.ts
+src/components/dashboard/proposals/__tests__/payment-press.test.ts
+src/components/dashboard/proposals/__tests__/RecordedPayments.test.tsx

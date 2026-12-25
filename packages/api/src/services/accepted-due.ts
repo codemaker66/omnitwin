@@ -1,8 +1,9 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { depositDue, depositRequestState, type AcceptedDue, type AcceptedDueDetails } from "@omnitwin/types";
+import { depositDue, depositStandsAt, type AcceptedDue, type AcceptedDueDetails } from "@omnitwin/types";
 import { depositPayments, proposalContractSignatures, proposalDepositRequests } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { paymentRowState } from "./payments/deposit-ledger.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 import { latestContractVersion } from "./contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -18,15 +19,17 @@ import { latestContractVersion } from "./contracts.js";
 // when. Money due has no way past.
 //
 // Read inside the transaction that holds the proposal's row. A deposit is
-// asked for, a contract prepared and a signature kept only under that same
-// hold, so none of them can land between this read and the move. Everything
-// that changes the deposit without the hold moves it one way only, towards
+// asked for, a contract prepared, a signature kept and a payment the venue
+// took recorded or taken back only under that same hold, so none of them can
+// land between this read and the move. Everything that changes the deposit
+// without the hold moves it one way only, towards
 // nothing due: a payment landing, a request withdrawn. A read that is a moment
 // behind one of those refuses once, and the next press goes through. The one
 // exception: Stripe reporting, late, another amount for a payment it reported
 // paid turns the request into a mismatch (once seen, a mismatch stays); on a
 // proposal already archived it then shows, read only, for the venue to settle
-// in Stripe.
+// in Stripe. A recorded payment taken back after the archive does the same: the
+// record says what is so, and the deposit it had met shows as asked for again.
 //
 // Nothing else stops a proposal leaving accepted: any new way out of accepted
 // asks this first, inside the same hold.
@@ -43,7 +46,9 @@ export async function acceptedDue(db: Reader, proposalId: string): Promise<Accep
   let deposit: AcceptedDue["deposit"] = null;
   if (inForce !== undefined) {
     const attempts = await db.select().from(depositPayments).where(eq(depositPayments.depositRequestId, inForce.id));
-    deposit = depositDue({ state: depositRequestState(false, attempts.map((attempt) => ({ state: paymentRowState(attempt) }))), cancelledAt: inForce.cancelledAt });
+    const movements = movementsOf(await recordedPayments(db, [proposalId]), inForce.id);
+    const state = depositStandsAt({ cancelled: false, amountMinor: inForce.amountMinor }, attempts.map((attempt) => ({ state: paymentRowState(attempt) })), movements);
+    deposit = depositDue({ state, cancelledAt: inForce.cancelledAt });
   }
   // Only the latest version can be signed; an earlier signature does not sign it.
   let contract: AcceptedDue["contract"] = null;
