@@ -1,0 +1,229 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/cleanup-orphaned-files-postgres.test.ts src/__tests__/night-close-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/uploads.test.ts src/db/schema.ts src/index.ts src/routes/night-close.ts src/routes/uploads.ts src/scripts/run-platform-postgres-tests.ts src/services/building-checks.ts src/services/cleanup.ts src/services/night-close.ts src/services/night-erasure.ts src/services/night-photos.ts src/services/people-erasure.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/night-close.test.ts src/index.ts src/night-close.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "types",
+        "names": [
+          "an-amount-of-nought",
+          "a-thing-stands-twice-in-a-review",
+          "nothing-for-nothing-is-taken",
+          "photographs-with-wine",
+          "a-building-note-is-billed",
+          "a-photograph-twice",
+          "a-clock-ahead-is-believed",
+          "tomorrows-night",
+          "a-late-arrival-for-ever",
+          "the-floor-writes-on-old-nights",
+          "the-office-for-ever",
+          "reviewed-with-something-undecided",
+          "reviewed-while-open"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "a-stranger-uploads-to-a-night",
+          "a-paper-goes-with-a-night",
+          "a-nights-photographs-are-listed"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-kept-photograph-is-deleted",
+          "an-unkept-photograph-stays"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "the-nights-are-forgotten",
+          "another-persons-photographs-go",
+          "an-erasure-says-nothing-of-an-item"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "any-venues-floor-writes",
+          "the-floor-reviews",
+          "anybody-reads-a-night",
+          "the-floor-reads-the-list",
+          "the-floor-reads-a-charge",
+          "the-floor-reads-a-charge-note",
+          "the-floor-reads-the-review-note",
+          "a-replay-is-a-change",
+          "a-stale-change-replaces",
+          "a-change-does-not-count-on",
+          "a-colleagues-words-changed",
+          "the-floor-changes-what-was-decided",
+          "a-change-keeps-the-old-decision",
+          "one-taken-away-comes-back",
+          "taken-away-is-still-shown",
+          "another-nights-id",
+          "a-venues-booking-elsewhere",
+          "a-booking-of-another-day",
+          "another-venues-room",
+          "any-moment-goes-on-any-night",
+          "another-venues-photograph",
+          "any-kind-of-upload",
+          "a-paper-as-a-photograph",
+          "a-photograph-already-kept",
+          "photographs-lose-their-order",
+          "the-last-guest-replaced-unseen",
+          "the-last-guest-on-any-night",
+          "two-closes-stand",
+          "a-late-press-closes-again",
+          "a-press-used-for-two-nights",
+          "anybody-opens-a-night-again",
+          "a-reviewed-night-is-opened",
+          "an-open-night-is-reviewed",
+          "what-came-in-is-passed-over",
+          "a-colleagues-review-replaced-unread",
+          "the-same-review-is-a-second-one",
+          "a-boiler-is-billed",
+          "the-log-holds-words",
+          "a-night-waits-with-its-row-held",
+          "a-show-round-used-the-room",
+          "a-cancelled-party-used-the-room",
+          "done-though-they-came-back",
+          "ended-with-a-part-still-on",
+          "a-supplier-who-left-is-still-in",
+          "a-photograph-goes-back",
+          "nobody-says-a-photograph-went",
+          "photographs-stay-for-ever",
+          "photographs-go-a-day-early",
+          "an-erasure-in-every-venue",
+          "everybodys-photographs-go",
+          "the-review-keeps-the-name",
+          "an-item-keeps-the-name"
+        ]
+      }
+    }
+  }
+}

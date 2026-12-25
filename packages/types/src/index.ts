@@ -1573,6 +1573,8 @@ export * from "./changeover.js";
 export * from "./supplier-arrivals.js";
 // Opening and lock-up: the building's own checks, ticked each day (T-693).
 export * from "./building-checks.js";
+// The night's close: what was used, damaged and noted, handed on once for the whole night (T-1065).
+export * from "./night-close.js";
 
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
