@@ -36,6 +36,16 @@ export default tseslint.config(
     },
   },
   {
+    // The web app's own settings files. The project service looks only for files called tsconfig.json, and none holds them.
+    files: ["packages/web/*.config.ts"],
+    languageOptions: {
+      parserOptions: {
+        projectService: false,
+        project: ["packages/web/tsconfig.config-files.json"],
+      },
+    },
+  },
+  {
     files: ["packages/web/src/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {

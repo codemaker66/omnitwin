@@ -12,6 +12,7 @@ import {
   JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
   JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
 } from "./journeys-stack-target.js";
+import type { FUZZ_DATABASE } from "./fuzz/target.js";
 import { startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
@@ -53,24 +54,24 @@ const migrationsFolder = join(apiRoot, "drizzle");
 const say = (line: string): void => { process.stdout.write(`${line}\n`); };
 
 /** This process's environment becomes exactly the stack's: every other name is removed. */
-function adoptEnvironment(environment: Readonly<Record<string, string>>): void {
+export function adoptEnvironment(environment: Readonly<Record<string, string>>): void {
   for (const name of Object.keys(process.env)) Reflect.deleteProperty(process.env, name);
   Object.assign(process.env, environment);
 }
 
-/** Empties the journeys' own database and migrates it to this checkout. */
-async function rebuildDatabase(target: string): Promise<{ readonly migrateMs: number }> {
+/** Empties a disposable database, the journeys' own or the fuzzer's, and migrates it to this checkout. */
+export async function rebuildDatabase(target: string, database: typeof JOURNEYS_DATABASE | typeof FUZZ_DATABASE = JOURNEYS_DATABASE): Promise<{ readonly migrateMs: number }> {
   const pool = new Pool({ connectionString: target, max: 1, application_name: "journeys-stack", connectionTimeoutMillis: 10_000 });
   try {
     // The address was checked; the server is asked as well, before anything is dropped.
     const identity = (await pool.query<{ database: string }>("SELECT current_database() AS database")).rows[0];
-    if (identity?.database !== JOURNEYS_DATABASE) throw new Error("The server is not on the journeys' own database; nothing was changed");
+    if (identity?.database !== database) throw new Error("The server is not on the disposable database it was asked for; nothing was changed");
     await pool.query("SET TIME ZONE 'UTC'");
     await pool.query("DROP SCHEMA IF EXISTS drizzle CASCADE");
     await pool.query("DROP SCHEMA IF EXISTS public CASCADE");
     await pool.query("CREATE SCHEMA public");
-    // The name is this file's own constant. New sessions, the API's among them, then keep UTC as CI's database does.
-    await pool.query(`ALTER DATABASE ${JOURNEYS_DATABASE} SET timezone TO 'UTC'`);
+    // The name is one of two constants. New sessions, the API's among them, then keep UTC as CI's database does.
+    await pool.query(`ALTER DATABASE ${database} SET timezone TO 'UTC'`);
     const started = performance.now();
     await migrate(drizzle(pool), { migrationsFolder });
     return { migrateMs: Math.round(performance.now() - started) };
