@@ -96,6 +96,7 @@ import { dayBoardRoomView } from "./lib/day-board-photo.js";
 import { picturedRoom } from "./lib/pictured-room.js";
 import type { RoomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
+import { DayBoardDayPdf } from "./DayBoardDayPdf.js";
 import { FormLeftTheDay, formsOffTheDay, hasFormOpen, leavesAFormUnsaved, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
 import {
   DayBoardSlotRequestsContext,
@@ -1699,6 +1700,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
             <Link to="/hallkeeper/rooms">Room plans</Link>
             <button type="button" onClick={() => { setSearchParams({ register: "wall" }); }}>Wall display</button>
             <button type="button" className="dayboard-print" onClick={() => { window.print(); }}>{selectedDate === null ? BOARD_PRINT_COPY.print : BOARD_PRINT_COPY.printDay}</button>
+            <DayBoardDayPdf venueId={venueId} date={shownDate} today={browsingToday} />
             {/* Opt-in, per device (D3 "Sound"): the one control that makes a sound. */}
             {venueId !== null && <ChimeToggle />}
             {venueId !== null && <ShiftHandover venueId={venueId} meId={user?.id ?? null} />}
