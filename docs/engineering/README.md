@@ -168,21 +168,25 @@ E2E_WEB_SERVER=built pnpm --filter @omnitwin/web e2e e2e/<spec>.spec.ts
 The number of shards is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
 tooling test holds the workflow's matrix to it. Playwright cuts the ordered
-cases into shards by count, so the workflow gives each shard a share of the
-count (`PWTEST_SHARD_WEIGHTS`), chosen from measured times so that no shard
-holds far more than the rest. They cannot be made equal: a shard's cases
-together take up to half as long again on one runner as on the next. To
-rebalance them after the suite has changed, download the shard results of two
-or three runs and run the reporter `.github/scripts/e2e-shard-weights.mjs` (its
-header gives the command), then put the line it prints into the E2E job. The
+cases into shards by count, so each shard first works out how many cases every
+one of them takes (`PWTEST_SHARD_WEIGHTS`), from the commit's own cases and
+their measured times, so that no shard holds far more than the rest: a case
+that is added needs nothing done. They cannot be made equal: a shard's cases
+together take up to half as long again on one runner as on the next. The times
+are `.github/scripts/e2e-shard-times.json`. To renew them after the suite has
+changed much, download the shard results of two or three runs, run the reporter
+`.github/scripts/e2e-shard-weights.mjs` (its header gives the command) and
+commit the file it writes. The
 variable is one Playwright's runner reads but does not document, so after a
 Playwright upgrade check that the cases per shard in a run's
 `reconciliation.json` still equal the shares. The shares never decide what
 runs: the browser release gate requires every such case from the eight shards,
-each once. The shards start once the gate tooling has passed. A
-full run by itself then uses every runner that may run at once, so one more
-shard anywhere makes another job wait for a runner, and while another run is
-in flight the jobs of both wait.
+each once. The shards start once the gate tooling has passed. The list of cases
+that the gate holds them against is collected beside them by a job of its own
+(`browser-inventory`), because the gate comes last and every change waits for
+each second in it. A full run by itself uses every runner that may run at once,
+so one more shard anywhere makes another job wait for a runner, and while
+another run is in flight the jobs of both wait.
 
 A pull request into the default branch that changes only the web app skips the
 API's jobs: the database gates, the API's Vitest machines, the check across them

@@ -4,7 +4,12 @@ The reviewed browser inventory has 485 cases. Eight hosted CPU shards execute
 479 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
-skips and expected failures.
+skips and expected failures. What it holds the others against, the list of every
+case of the committed suite and the digest of every committed file, is collected
+by a job of its own (`browser-inventory`) from its own checkout. That job runs
+beside the others, so the final job, for which every change waits, only
+compares; it requires that job to have succeeded, as it does the others, and
+takes what it collected only by the digest that job gave.
 
 **Built site (T-965, 21 December 2026).** The page-load case times the site a
 visitor loads, not the development server the CPU shards serve. A job of its
@@ -35,8 +40,8 @@ in scope. Inside the scope, the final job requires both paths, and a missing GPU
 result is a failed gate, never an exemption. Outside it, the GPU job is skipped
 and the final job requires the complete CPU partition. It records the five GPU
 cases as not in scope, never as passed (`cpu-browser-gate-passed-gpu-not-in-scope`).
-The final job makes the scope decision again on its own and fails if it
-disagrees with the scope job. Shared code outside these rules, such as the
+The inventory job makes the scope decision again on its own, and the final job
+fails if the two disagree. Shared code outside these rules, such as the
 application shell and global styles, can still move the Twin byte budgets. Such
 a regression surfaces at the next in-scope run.
 

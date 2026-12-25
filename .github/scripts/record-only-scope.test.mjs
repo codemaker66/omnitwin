@@ -290,14 +290,14 @@ test('the workflow keeps the names that the ruleset, the Deploy workflow and the
 
 test('every job waits for the scope decision, and the two gates that must never be skipped by accident always run', () => {
   assert.deepEqual([...JOBS.keys()], ['changes', 'audit', 'lint', 'typecheck', 'build', 'native-image', 'test-db-gates', 'test-packages',
-    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'built-site', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-gate']);
+    'test-web', 'test-api', 'test-api-suites', 'test', 'e2e', 'built-site', 'gate-tooling', 'survey-tools', 'gpu-scope', 'gpu-required', 'browser-inventory', 'browser-gate']);
   for (const [key, job] of JOBS) {
     const tie = { needs: job.needs, condition: job.condition };
     if (key === 'changes') assert.deepEqual(tie, { needs: null, condition: null }, key);
     // Test needs the gate tooling as well as its five parts: for an API-only change the browser
     // release gate is skipped, and a failed tooling test must still fail a required check.
     else if (key === 'test') assert.deepEqual(tie, { needs: '[changes, test-db-gates, test-packages, test-web, test-api, test-api-suites, gate-tooling]', condition: 'always()' }, key);
-    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required]',
+    else if (key === 'browser-gate') assert.deepEqual(tie, { needs: '[changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required, browser-inventory]',
       condition: "${{ always() && !(needs.changes.result == 'success' && (needs.changes.outputs.record_only == 'true' || needs.changes.outputs.api_only == 'true')) }}" }, key);
     else if (key === 'gpu-required') assert.deepEqual(tie, { needs: '[gate-tooling, gpu-scope]', condition: "needs.gpu-scope.outputs.required == 'true'" }, key);
     // Three jobs wait for another job as well as for the scope decision. When the job they wait
@@ -310,15 +310,16 @@ test('every job waits for the scope decision, and the two gates that must never 
     // The API's side: its database gates, its Vitest shards and its image.
     else if (['native-image', 'test-db-gates', 'test-api'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_WEB_ONLY }, key);
     // The web app's side: its Vitest shards (the browser shards and the release gate are above),
-    // and the GPU scope job, which has nothing to decide once the package rule has asked the
-    // GPU scope rule itself. The GPU run needs that job, so it is skipped with it.
-    else if (['test-web', 'gpu-scope'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
+    // the GPU scope job, which has nothing to decide once the package rule has asked the
+    // GPU scope rule itself, and the inventory that the release gate holds the browser jobs
+    // against. The GPU run needs the scope job, so it is skipped with it.
+    else if (['test-web', 'gpu-scope', 'browser-inventory'].includes(key)) assert.deepEqual(tie, { needs: 'changes', condition: NOT_API_ONLY }, key);
     // Every other job runs on both paths: lint, typecheck and build, the smaller packages with
     // the claim guard, the audit, the gate tooling and the survey tools.
     else assert.deepEqual(tie, { needs: 'changes', condition: PLAIN }, key);
   }
   // The two package answers are read nowhere but in those conditions, the scope job's own outputs and Test's step.
-  for (const [answer, readers] of [['web_only', 4], ['api_only', 5]]) {
+  for (const [answer, readers] of [['web_only', 4], ['api_only', 6]]) {
     assert.equal(WORKFLOW.split('\n').filter((line) => /^ {4}if: /u.test(line) && line.includes(`needs.changes.outputs.${answer}`)).length, readers, answer);
     assert.equal(WORKFLOW.split(`needs.changes.outputs.${answer}`).length - 1, readers + 1, `${answer}: the conditions and Test`);
   }
@@ -986,22 +987,22 @@ test('the browser shards are the number the release gate requires, in the job, t
     '{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > "$RUNNER_TEMP/not-cpu-tests.txt"\n');
   assert.ok(scriptOf(job, 'Record the scheduled browser inventory').includes(' --list --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard='));
   assert.ok(stepOf(job, 'Run E2E tests').some((line) => line.includes(' e2e --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=')));
-  assert.equal(text.split('--test-list-invert=').length - 1, 2, 'the listing and the run, nothing else');
+  assert.equal(text.split('--test-list-invert=').length - 1, 3, 'the shares, the listing and the run, nothing else');
   assert.ok(stepOf(job, 'Bind CPU artifacts to this checkout and run attempt').includes(
     '        run: node .github/gpu/reconcile-browser.mjs record-cpu --directory packages/web/playwright-report --shard ${{ matrix.shard }}'));
-  // One share for each shard, each a whole number above zero, set once for the whole job so that
-  // the listing and the run cannot be given different ones.
-  const shares = job.lines.map((line) => /^ {6}PWTEST_SHARD_WEIGHTS: "([0-9:]+)"$/u.exec(line)?.[1]).filter(Boolean);
-  assert.equal(shares.length, 1, 'one job-wide PWTEST_SHARD_WEIGHTS');
-  assert.equal(text.split('PWTEST_SHARD_WEIGHTS').length, 2, 'no step sets its own shares');
-  const each = shares[0].split(':');
-  assert.equal(each.length, count);
-  for (const share of each) assert.match(share, /^[1-9]\d*$/u);
   // The cases run against the app built once in this job, by the config the run serves it with, and no other step builds or serves.
-  const built = commandOf(job, "Build the app the cases open, and install Playwright's Chromium");
-  assert.deepEqual(built, ['node .github/scripts/side-by-side.mjs',
+  // Beside the build the shares are worked out, from the same list of cases to leave out. Shares written into the workflow
+  // went stale with the next case (25 December 2026), so nothing in it sets any.
+  const PREPARE = "Build the app the cases open, install Playwright's Chromium, share the cases out";
+  assert.deepEqual(commandOf(job, PREPARE), ['node .github/scripts/side-by-side.mjs',
     '"pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"',
-    '"pnpm --filter @omnitwin/web exec playwright install chromium"']);
+    '"pnpm --filter @omnitwin/web exec playwright install chromium"',
+    '"pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=$RUNNER_TEMP/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs"']);
+  assert.equal(WORKFLOW.split('PWTEST_SHARD_WEIGHTS').length, 1, 'no job and no step sets its own shares');
+  // The shares reach only the steps that follow, so the listing and the run both come after them.
+  const steps = job.lines.filter((line) => line.startsWith('      - name: ')).map((line) => line.slice('      - name: '.length));
+  assert.deepEqual(steps.slice(steps.indexOf('List the cases that other jobs run'), steps.indexOf('Run E2E tests') + 1),
+    ['List the cases that other jobs run', PREPARE, 'Record the scheduled browser inventory', 'Run E2E tests']);
   assert.ok(stepOf(job, 'Run E2E tests').includes('          E2E_WEB_SERVER: built'), 'the run step serves the built app');
   // The warm-up's switch is on the step that runs the cases and nowhere else in the workflow: a listing launches no
   // browser, and no other job's run is given it.
@@ -1055,6 +1056,101 @@ test('the built-site job serves the Build job dist and runs only the built-site 
   for (const line of ['          BUILD_JOB_RESULT: ${{ needs.build.result }}', '          BUILT_SITE_JOB_RESULT: ${{ needs.built-site.result }}',
     '          BUILD_DIST_SHA256: ${{ needs.build.outputs.dist_sha256 }}'])
     assert.ok(verify.includes(line), line);
+});
+
+// The gate comes last, so every change waits for each second in it. What it holds the browser jobs against is therefore
+// collected beside them, by a job with a checkout of its own that reads nothing of theirs.
+const [INVENTORY_STEP, SCOPE_AGAIN] = ['Independently collect every browser case and committed source', 'Independently decide the GPU scope'];
+test('the release gate judges by an inventory that a job of its own collected, and requires that job to have succeeded', () => {
+  const inventory = JOBS.get('browser-inventory'), gate = JOBS.get('browser-gate'), text = inventory.lines.join('\n');
+  // Every case of the committed suite, with no share and no list of cases to take or to leave out, and every committed file.
+  assert.equal(scriptOf(inventory, INVENTORY_STEP), [
+    'pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > browser-gate-evidence/full-inventory.json',
+    'python3 .github/gpu/source_manifest.py --repo "$GITHUB_WORKSPACE" --commit "$GITHUB_SHA" > browser-gate-evidence/source.json', ''].join('\n'));
+  // The policy reads every file of the commit, so this checkout leaves none out.
+  assert.deepEqual(stepOf(inventory, 'Checkout independently for complete inventory').filter(Boolean), ['        uses: actions/checkout@v5']);
+  // It hears of no other job but the scope job that lets it run.
+  assert.doesNotMatch(text, /needs\.(?!changes\.outputs\.)|download-artifact|actions\/cache/u);
+  // Passed on under this run attempt's own name, and read under that name alone.
+  const name = '          name: browser-inventory-${{ github.run_id }}-${{ github.run_attempt }}';
+  const pass = stepOf(inventory, 'Pass them on to the browser release gate'), take = stepOf(gate, 'Download the independent inventory from this run attempt');
+  for (const line of [name, '          path: browser-gate-evidence/', '          if-no-files-found: error']) assert.ok(pass.includes(line), line);
+  assert.deepEqual(take.filter(Boolean), ['        uses: actions/download-artifact@v4', '        with:', name, '          path: browser-gate-evidence']);
+  const verify = stepOf(gate, 'Require the complete unchanged browser inventory and both jobs');
+  assert.ok(verify.includes('          INVENTORY_JOB_RESULT: ${{ needs.browser-inventory.result }}'));
+  assert.deepEqual(commandOf(gate, 'Require the complete unchanged browser inventory and both jobs'), ['node .github/gpu/reconcile-browser.mjs verify',
+    '--artifacts-root browser-artifacts', '--inventory browser-gate-evidence/full-inventory.json', '--source browser-gate-evidence/source.json',
+    '--gpu-scope browser-gate-evidence/gpu-scope.json', '--gpu-directory browser-gate-evidence/gpu', '--output browser-gate-evidence/reconciliation.json']);
+  // The job that decides installs no package and runs none.
+  assert.doesNotMatch(gate.lines.join('\n'), /pnpm|playwright test|npx/u);
+});
+
+test('the release gate takes the inventory only as its job collected it', (t) => {
+  if (!needsBash(t)) return;
+  const inventory = JOBS.get('browser-inventory'), gate = JOBS.get('browser-gate');
+  const [say, take] = [scriptOf(inventory, 'Say what was collected'), scriptOf(gate, 'Take only what that job collected')];
+  assert.ok(inventory.lines.includes('      digest: ${{ steps.collected.outputs.digest }}'));
+  assert.ok(stepOf(gate, 'Take only what that job collected').includes('          COLLECTED: ${{ needs.browser-inventory.outputs.digest }}'));
+  const lay = (files) => {
+    const root = mkdtempSync(join(tmpdir(), 'collected-')); t.after(() => { rmSync(root, { recursive: true, force: true }); });
+    mkdirSync(join(root, 'browser-gate-evidence'));
+    for (const [name, words] of Object.entries(files)) writeFileSync(join(root, 'browser-gate-evidence', name), words);
+    return root;
+  };
+  const files = { 'full-inventory.json': '{"suites":[]}\n', 'source.json': '{"files":[]}\n', 'gpu-scope.json': '{"required":true}\n' };
+  const { status, outputs: { digest } } = runStep(say, lay(files));
+  assert.equal(status, 0);
+  assert.match(digest, /^[0-9a-f]{64}$/u);
+  const taken = (found, told = digest) => runStep(take, lay(found), { COLLECTED: told }).status === 0;
+  assert.equal(taken(files), true);
+  for (const name of Object.keys(files)) {
+    assert.equal(taken({ ...files, [name]: `${files[name]} ` }), false, `another ${name}`);
+    assert.equal(taken(Object.fromEntries(Object.entries(files).filter(([other]) => other !== name))), false, `no ${name}`);
+  }
+  assert.equal(taken({ ...files, 'source.json': files['gpu-scope.json'], 'gpu-scope.json': files['source.json'] }), false, 'two of them changed places');
+  assert.equal(taken({ ...files, 'full-inventory.json': '{"suites":[]}', 'source.json': '\n{"files":[]}\n' }), false, 'the end of one stands in the next');
+  assert.equal(taken(files, ''), false, 'the job said nothing');
+});
+
+test('the inventory job decides the GPU scope for itself in a one-commit checkout: by the change alone, and in scope without a base', (t) => {
+  if (!needsBash(t)) return;
+  const script = scriptOf(JOBS.get('browser-inventory'), SCOPE_AGAIN);
+  const origin = repository('inventory-scope-'); t.after(origin.cleanup);
+  origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
+  origin.commit({ '.github/gpu/gpu-scope.mjs': readFileSync(join(HERE, '..', 'gpu', 'gpu-scope.mjs'), 'utf8'), 'packages/web/src/twin/tour.ts': 'one\n' }, 'start');
+  const trunk = origin.git('rev-parse', '--abbrev-ref', 'HEAD');
+  // Two pull requests, each joined with a master that has meanwhile changed the tour itself.
+  const joined = (branch, files) => {
+    origin.git('checkout', '--quiet', '-b', branch, trunk);
+    origin.commit(files, branch);
+    origin.git('checkout', '--quiet', '-b', `${branch}-joined`, trunk);
+    const base = origin.commit({ 'packages/web/src/twin/tour.ts': `two, before ${branch}\n` }, 'master moved');
+    origin.git('merge', '--quiet', '--no-ff', '-m', 'joined', branch);
+    return { base, head: origin.git('rev-parse', 'HEAD') };
+  };
+  const words = joined('words', { 'docs/notes.md': 'a line\n' }), tour = joined('tour', { 'packages/web/src/twin/shell.ts': 'a line\n' });
+  const answer = (head, event, before, edited = (text) => text) => {
+    const checkout = repository('inventory-scope-checkout-'); t.after(checkout.cleanup);
+    checkout.git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
+    checkout.git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', head);
+    checkout.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+    const ran = runStep(edited(script.replace('sleep 5', 'sleep 0')), checkout.root, { GITHUB_EVENT_NAME: event, EVENT_BEFORE: before, GITHUB_SHA: head });
+    assert.equal(ran.status, 0, ran.stderr);
+    const decision = JSON.parse(readFileSync(join(checkout.root, 'browser-gate-evidence', 'gpu-scope.json'), 'utf8'));
+    assert.deepEqual(ran.outputs, { required: String(decision.required) });
+    return decision;
+  };
+  const quiet = answer(words.head, 'pull_request', '');
+  assert.deepEqual([quiet.base, quiet.required, quiet.changedFiles], [words.base, false, 1]);
+  const loud = answer(tour.head, 'pull_request', '');
+  assert.deepEqual([loud.base, loud.required, loud.reasons], [tour.base, true, [{ path: 'packages/web/src/twin/shell.ts', rule: 'tour' }]]);
+  assert.deepEqual([answer(words.head, 'push', words.base).base, answer(words.head, 'push', words.base).required], [words.base, false]);
+  // No base, and one that the origin does not have.
+  assert.equal(answer(words.head, 'push', '0'.repeat(40)).required, true);
+  assert.equal(answer(words.head, 'push', 'e'.repeat(40)).required, true);
+  // The question for the base fails by itself: in scope too, and never the change compared with itself.
+  const fails = (text) => { const asked = text.replace('$(node .github/gpu/gpu-scope.mjs --event', '$(false --event'); assert.notEqual(asked, text); return asked; };
+  assert.equal(answer(words.head, 'push', words.base, fails).required, true);
 });
 
 /** The words of a step's folded command (`run: >-`), one for each option as written. */
@@ -1322,7 +1418,7 @@ test('no step is skipped by a condition that nobody has looked at', () => {
     'gpu-scope': [['Preserve the scope decision', 'always()']],
     'gpu-required': [['Preserve GPU request and received evidence', 'always()']],
     // The gate downloads GPU evidence only inside the GPU scope, and then requires it.
-    'browser-gate': [['Download required GPU evidence from this run attempt', "steps.scope.outputs.required == 'true'"],
+    'browser-gate': [['Download required GPU evidence from this run attempt', "needs.browser-inventory.outputs.gpu_required == 'true'"],
       ['Preserve complete browser gate evidence', 'always()']],
   };
   const conditions = {};

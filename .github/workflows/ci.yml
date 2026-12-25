@@ -48,8 +48,11 @@
 #   gpu-scope    — decides whether the change reaches the renderer, tour or benchmark
 #   gpu-required — authenticated, bounded hardware run of all five Twin cases,
 #                  only for changes in the GPU scope (Blake, 26 September 2026)
-#   browser-gate — independently collected full inventory and required CPU, built-site
-#                  and GPU union, the built-site receipt's dist the Build job's
+#   browser-inventory — every browser case, every committed file and the need for
+#                  the GPU run, collected independently of the jobs above and
+#                  beside them, for the browser release gate to hold them against
+#   browser-gate — that full inventory and the required CPU, built-site and GPU
+#                  union, the built-site receipt's dist the Build job's
 #
 # Each job is fully isolated and reproducible: pnpm version is pinned to
 # match the local development environment, the lockfile is enforced via
@@ -996,16 +999,6 @@ jobs:
       # Descriptor-pinned capture bytes the planner specs serve; they are
       # staged before the tests run and never fetched inside them (T-654).
       E2E_CAPTURE_CACHE_DIR: /tmp/venviewer-e2e-captures-v1
-      # Playwright cuts the ordered cases into shards by count, and four shards
-      # of equal count took from 3.5 to 13 minutes. These are each shard's
-      # share of the count, chosen from measured times so that no shard holds
-      # far more than the rest; .github/scripts/e2e-shard-weights.mjs works
-      # them out. They cannot be made equal: a shard's cases together take up
-      # to half as long again on one runner as on the next. The listing and the
-      # run both read them. The shares only move the cuts between shards: the
-      # browser release gate requires every CPU case from the eight shards,
-      # each once, whatever the shares are.
-      PWTEST_SHARD_WEIGHTS: "118:30:44:86:61:96:10:23"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -1051,7 +1044,14 @@ jobs:
       - name: Build @omnitwin/types (read by the web app)
         run: pnpm --filter @omnitwin/types build
 
-      - name: Build the app the cases open, and install Playwright's Chromium
+      - name: List the cases that other jobs run
+        # Playwright reads one list of cases to leave out, so the GPU worker's file and the cases the
+        # built-site job runs are joined into it. The browser release gate requires each of them from
+        # its own job, so a case left out here and run nowhere fails that gate.
+        run: |
+          { cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > "$RUNNER_TEMP/not-cpu-tests.txt"
+
+      - name: Build the app the cases open, install Playwright's Chromium, share the cases out
         # The app is its development build, hooks and checks included, made into files once
         # (packages/web/e2e/vite.built.config.ts). Served by the development server, a page of the
         # staff desk is several hundred requests to one process, and every case makes them again.
@@ -1062,17 +1062,17 @@ jobs:
         # passed. Were a library ever missing, the browser would not start and every case would
         # fail, so this cannot turn into a pass. record-baselines.yml installs it the same way, so
         # that a picture is recorded with the fonts it is compared with.
+        #
+        # Playwright cuts the ordered cases into shards by count, and four shards of equal count took
+        # from 3.5 to 13 minutes. So every shard works out how many of this commit's own cases each of
+        # the eight takes, by their measured times, and leaves the answer to the listing and the run
+        # below. All eight come to the same answer. The shares only move the cuts between the shards:
+        # the browser release gate requires every CPU case from the eight, each once, whatever they are.
         run: >-
           node .github/scripts/side-by-side.mjs
           "pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"
           "pnpm --filter @omnitwin/web exec playwright install chromium"
-
-      - name: List the cases that other jobs run
-        # Playwright reads one list of cases to leave out, so the GPU worker's file and the cases the
-        # built-site job runs are joined into it. The browser release gate requires each of them from
-        # its own job, so a case left out here and run nowhere fails that gate.
-        run: |
-          { cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > "$RUNNER_TEMP/not-cpu-tests.txt"
+          "pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert=$RUNNER_TEMP/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs"
 
       - name: Record the scheduled browser inventory
         run: |
@@ -1501,9 +1501,85 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  browser-inventory:
+    name: Browser inventory
+    # What the release gate below holds the browser jobs against, collected from
+    # a checkout of its own that knows nothing of theirs: every case of the
+    # committed suite, every committed file by its digest, and once more whether
+    # the change needs the GPU run. The gate used to collect it itself, after
+    # everything else had ended, and each change waited more than a minute for
+    # that. Here it is ready long before. The gate requires this job to have
+    # succeeded, and no longer installs or runs a package of the change.
+    needs: changes
+    # Skipped for an API-only change, as the gate is.
+    if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    outputs:
+      gpu_required: ${{ steps.scope.outputs.required }}
+      digest: ${{ steps.collected.outputs.digest }}
+    steps:
+      - name: Checkout independently for complete inventory
+        uses: actions/checkout@v5
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Independently decide the GPU scope
+        id: scope
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          mkdir -p browser-gate-evidence
+          # The same base as the GPU scope job, chosen by the same function in gpu-scope.mjs. A base that
+          # cannot be had leaves the change in GPU scope here, and the gate refuses if that job says otherwise.
+          BASE_SHA=$(node .github/gpu/gpu-scope.mjs --event "$GITHUB_EVENT_NAME" --before "$EVENT_BEFORE" --head "$GITHUB_SHA") || BASE_SHA=""
+          if printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$' && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
+            for attempt in 1 2 3; do
+              git fetch --no-tags --depth=1 origin "$BASE_SHA" && break
+              sleep 5
+            done
+          fi
+          node .github/gpu/gpu-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --output browser-gate-evidence/gpu-scope.json
+
+      - name: Install exact frozen dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared runtime for test discovery
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Independently collect every browser case and committed source
+        run: |
+          pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > browser-gate-evidence/full-inventory.json
+          python3 .github/gpu/source_manifest.py --repo "$GITHUB_WORKSPACE" --commit "$GITHUB_SHA" > browser-gate-evidence/source.json
+
+      # Told to the gate directly, so that it takes these three files from the artifact and no others.
+      - name: Say what was collected
+        id: collected
+        run: |
+          echo "digest=$(sha256sum browser-gate-evidence/{full-inventory,source,gpu-scope}.json | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Pass them on to the browser release gate
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-inventory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: browser-gate-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
   browser-gate:
     name: Browser release gate
-    needs: [changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required]
+    needs: [changes, gate-tooling, build, e2e, built-site, gpu-scope, gpu-required, browser-inventory]
     # Runs whatever the jobs it needs did, so that a failed, cancelled or
     # skipped browser job is refused here and never reads as a pass. The two
     # exceptions are changes the scope job itself found to be records only or
@@ -1518,42 +1594,30 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Checkout independently for complete inventory
+      - name: Checkout the gate's own scripts and lists
         uses: actions/checkout@v5
         with:
-          fetch-depth: 0
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4.4.0
-        with:
-          version: 9.15.4
+          persist-credentials: false
+          sparse-checkout: .github/gpu
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: pnpm
+          package-manager-cache: false
 
-      - name: Install exact frozen dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Download the independent inventory from this run attempt
+        uses: actions/download-artifact@v4
+        with:
+          name: browser-inventory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: browser-gate-evidence
 
-      - name: Build shared runtime for test discovery
-        run: pnpm --filter @omnitwin/types build
-
-      - name: Independently collect every browser case and committed source
-        run: |
-          mkdir -p browser-gate-evidence
-          pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json > browser-gate-evidence/full-inventory.json
-          python3 .github/gpu/source_manifest.py --repo "$GITHUB_WORKSPACE" --commit "$GITHUB_SHA" > browser-gate-evidence/source.json
-
-      - name: Independently decide the GPU scope
-        id: scope
+      - name: Take only what that job collected
         env:
-          EVENT_BEFORE: ${{ github.event.before }}
+          COLLECTED: ${{ needs.browser-inventory.outputs.digest }}
         run: |
-          # The same base as the GPU scope job, chosen by the same function in gpu-scope.mjs.
-          BASE_SHA=$(node .github/gpu/gpu-scope.mjs --event "$GITHUB_EVENT_NAME" --before "$EVENT_BEFORE" --head "$GITHUB_SHA") || BASE_SHA=""
-          node .github/gpu/gpu-scope.mjs --base "$BASE_SHA" --head "$GITHUB_SHA" --output browser-gate-evidence/gpu-scope.json
+          HERE=$(sha256sum browser-gate-evidence/{full-inventory,source,gpu-scope}.json | sha256sum | cut -d ' ' -f 1)
+          [ "$HERE" = "$COLLECTED" ] || { echo "::error::This is not the inventory that its job collected."; exit 1; }
 
       - name: Download all CPU shard receipts from this run attempt
         uses: actions/download-artifact@v4
@@ -1568,7 +1632,7 @@ jobs:
           path: browser-artifacts/built-site
 
       - name: Download required GPU evidence from this run attempt
-        if: steps.scope.outputs.required == 'true'
+        if: needs.browser-inventory.outputs.gpu_required == 'true'
         uses: actions/download-artifact@v4
         with:
           name: gpu-results-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1577,6 +1641,7 @@ jobs:
       - name: Require the complete unchanged browser inventory and both jobs
         env:
           TOOLING_JOB_RESULT: ${{ needs.gate-tooling.result }}
+          INVENTORY_JOB_RESULT: ${{ needs.browser-inventory.result }}
           CPU_JOB_RESULT: ${{ needs.e2e.result }}
           BUILD_JOB_RESULT: ${{ needs.build.result }}
           BUILT_SITE_JOB_RESULT: ${{ needs.built-site.result }}

@@ -1249,10 +1249,10 @@ rejected('a built-site run cut into shards fails the gate', (input) => {
 }, /unexpected shard configuration/);
 
 test('final gate requires successful tooling, every CPU shard group, the scope job and the GPU job in scope', () => {
-  const green = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
+  const green = { TOOLING_JOB_RESULT: 'success', INVENTORY_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
     GPU_SCOPE_JOB_RESULT: 'success', GPU_SCOPE_OUTPUT: 'true', GPU_JOB_RESULT: 'success' };
   assert.doesNotThrow(() => requireSuccessfulJobs(green, true));
-  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT', 'GPU_JOB_RESULT']) {
+  for (const key of ['TOOLING_JOB_RESULT', 'INVENTORY_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT', 'GPU_JOB_RESULT']) {
     for (const status of ['skipped', 'failure', 'cancelled', undefined])
       assert.throws(() => requireSuccessfulJobs({ ...green, [key]: status }, true), /all required upstream/);
   }
@@ -1260,13 +1260,13 @@ test('final gate requires successful tooling, every CPU shard group, the scope j
 });
 
 test('outside the GPU scope the GPU job must have been skipped, and the scope job must agree', () => {
-  const quiet = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
+  const quiet = { TOOLING_JOB_RESULT: 'success', INVENTORY_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
     GPU_SCOPE_JOB_RESULT: 'success', GPU_SCOPE_OUTPUT: 'false', GPU_JOB_RESULT: 'skipped' };
   assert.doesNotThrow(() => requireSuccessfulJobs(quiet, false));
   for (const status of ['success', 'failure', 'cancelled', undefined])
     assert.throws(() => requireSuccessfulJobs({ ...quiet, GPU_JOB_RESULT: status }, false), /must be skipped/);
   assert.throws(() => requireSuccessfulJobs({ ...quiet, GPU_SCOPE_OUTPUT: 'true' }, false), /disagree/);
-  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT'])
+  for (const key of ['TOOLING_JOB_RESULT', 'INVENTORY_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT'])
     for (const status of ['skipped', 'failure', 'cancelled', undefined])
       assert.throws(() => requireSuccessfulJobs({ ...quiet, [key]: status }, false), /all required upstream/);
 });
