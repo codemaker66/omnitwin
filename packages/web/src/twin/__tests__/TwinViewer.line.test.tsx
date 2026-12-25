@@ -1,0 +1,335 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Children, isValidElement, type ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { TwinManifestSchema } from "@omnitwin/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PanoStageProps } from "../PanoStage.js";
+import type { TravelControlsProps } from "../TravelControls.js";
+import { TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../__fixtures__/twin-fixture.js";
+
+// ---------------------------------------------------------------------------
+// What the tour puts on the line, and in which order. On a slow line a
+// neighbour's large picture beside the visitor's own is the difference between
+// one second and ten, so the order is held here: his own view, then the
+// neighbours' previews, then their large pictures one at a time.
+//
+// The line is a stub: every request waits until the test lets it land, fail or
+// drop, so no clock decides anything. The canvas is not drawn; what stands on
+// it (the stages, the travel controls, the decode-ahead queue, the model) is
+// read off it. requestAnimationFrame is a hand-cranked queue, as in
+// TwinViewer.usher.test.tsx.
+// ---------------------------------------------------------------------------
+
+const canvas = vi.hoisted(() => ({
+  travel: null as TravelControlsProps | null,
+  stages: new Map<string, PanoStageProps>(),
+  /** The computer's two other takers of the line, as last put on the canvas. */
+  decodesAhead: false,
+  model: false,
+}));
+
+vi.mock("@react-three/fiber", () => ({
+  Canvas: ({ children }: { children?: ReactNode }) => {
+    canvas.decodesAhead = false;
+    canvas.model = false;
+    const inspect = (nodes: ReactNode): void => {
+      Children.forEach(nodes, (node) => {
+        if (!isValidElement(node)) return;
+        const name = typeof node.type === "function" ? node.type.name : "";
+        if (name === "TravelControls") canvas.travel = node.props as TravelControlsProps;
+        else if (name === "PanoStage") {
+          const props = node.props as PanoStageProps;
+          canvas.stages.set(props.nodeId, props);
+        } else if (name === "NeighborWarmer") {
+          canvas.decodesAhead = (node.props as { ownViewServed?: boolean }).ownViewServed ?? true;
+        } else if (name === "ParallaxStage" || name === "DollhouseStage") canvas.model = true;
+        else inspect((node.props as { children?: ReactNode }).children);
+      });
+    };
+    inspect(children);
+    return <div data-testid="canvas" />;
+  },
+  useFrame: (): void => undefined,
+  useThree: (): undefined => undefined,
+}));
+vi.mock("@react-three/drei", () => ({
+  OrbitControls: (): null => null,
+  useGLTF: Object.assign(vi.fn(() => ({ scene: {} })), { preload: vi.fn() }),
+}));
+vi.mock("three/examples/jsm/libs/meshopt_decoder.module.js", () => ({
+  MeshoptDecoder: { ready: Promise.resolve(), supported: true },
+}));
+
+const { TwinViewer } = await import("../TwinViewer.js");
+
+/** The view the tour opens on, its three neighbours, and one beyond the nearest. */
+const OWN = "scan_020";
+const NEAR = "scan_021";
+const MIDDLE = "scan_022";
+const FAR = "scan_023";
+const BEYOND = "scan_024";
+const viewpoint = (id: string, index: number, x: number): unknown => ({
+  id, index, pose: { q: [1, 0, 0, 0], t: [x, 0, 1.5] }, floor: 0, roomSlug: null,
+});
+const MANIFEST = TwinManifestSchema.parse({
+  ...TWIN_FIXTURE_MANIFEST_EQUIRECT,
+  capture: { ...TWIN_FIXTURE_MANIFEST_EQUIRECT.capture, scanCount: 5 },
+  entryNodeId: OWN,
+  nodes: [viewpoint(OWN, 0, 0), viewpoint(NEAR, 1, 2), viewpoint(MIDDLE, 2, -3), viewpoint(FAR, 3, -4), viewpoint(BEYOND, 4, 5)],
+  // Neither the order nor the direction of the edges is the order of distance.
+  edges: [
+    { a: FAR, b: OWN, distanceM: 4 },
+    { a: OWN, b: MIDDLE, distanceM: 3 },
+    { a: OWN, b: NEAR, distanceM: 2 },
+    { a: NEAR, b: BEYOND, distanceM: 3 },
+  ],
+});
+
+const small = (id: string): string => `${id} 512`;
+const large = (id: string): string => `${id} 4096`;
+
+interface OnTheLine { readonly answer: (response: unknown) => void; readonly drop: () => void }
+let asked: string[] = [];
+let stopped: string[] = [];
+const waiting = new Map<string, OnTheLine>();
+
+/** Lets everything that follows from the last event happen. */
+async function settle(): Promise<void> {
+  await act(async () => { for (let turn = 0; turn < 20; turn += 1) await Promise.resolve(); });
+}
+function onTheLine(picture: string): OnTheLine {
+  const one = waiting.get(picture);
+  if (one === undefined) throw new Error(`${picture} is not on the line; there are: ${[...waiting.keys()].join(", ")}`);
+  return one;
+}
+async function land(...pictures: readonly string[]): Promise<void> {
+  for (const picture of pictures) onTheLine(picture).answer({ ok: true, blob: () => Promise.resolve(new Blob([picture])) });
+  await settle();
+}
+/** What has been asked for since the last time this was read. */
+function newlyAsked(): readonly string[] {
+  const since = asked;
+  asked = [];
+  return since;
+}
+
+let clock = 0;
+let lastFrame = 0;
+const frames = new Map<number, FrameRequestCallback>();
+async function glideToTheEnd(): Promise<void> {
+  for (let frame = 0; frame < 300; frame += 1) {
+    clock += 16;
+    const due = [...frames.values()];
+    frames.clear();
+    act(() => { for (const callback of due) callback(clock); });
+  }
+  await settle();
+}
+async function stepTo(id: string): Promise<void> {
+  act(() => { canvas.travel?.onTravel(id); });
+  await settle();
+}
+function stage(id: string): PanoStageProps {
+  const props = canvas.stages.get(id);
+  if (props === undefined) throw new Error(`No stage for ${id}`);
+  return props;
+}
+async function open(address = "/twin"): Promise<void> {
+  render(<MemoryRouter initialEntries={[address]}>
+    <TwinViewer manifest={MANIFEST} assetBase="/twin/test" />
+  </MemoryRouter>);
+  await settle();
+}
+
+beforeEach(() => {
+  asked = [];
+  stopped = [];
+  waiting.clear();
+  canvas.travel = null;
+  canvas.stages.clear();
+  frames.clear();
+  clock = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback): number => {
+    lastFrame += 1;
+    frames.set(lastFrame, callback);
+    return lastFrame;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number): void => { frames.delete(id); });
+  vi.stubGlobal("createImageBitmap", vi.fn());
+  vi.stubGlobal("fetch", (url: string, init?: { signal?: AbortSignal }) => new Promise((resolve, reject) => {
+    const picture = url.replace(/^.*\/tiles\/(\w+)\/equirect_(\d+)\.webp$/u, "$1 $2");
+    asked.push(picture);
+    const done = (): void => { waiting.delete(picture); };
+    waiting.set(picture, {
+      answer: (response) => { done(); resolve(response); },
+      drop: () => { done(); reject(new TypeError("Failed to fetch")); },
+    });
+    init?.signal?.addEventListener("abort", () => {
+      if (!waiting.has(picture)) return;
+      done();
+      stopped.push(picture);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe("the pictures on the line", () => {
+  it("are the visitor's own first, then the neighbours' previews, then their large ones, one after another", async () => {
+    await open();
+    expect(newlyAsked()).toEqual([small(OWN)]);
+    await land(small(OWN));
+    expect(newlyAsked()).toEqual([large(OWN)]);
+    await land(large(OWN));
+    expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
+    await land(small(FAR), small(NEAR));
+    expect(newlyAsked()).toEqual([]);
+    await land(small(MIDDLE));
+    expect(newlyAsked()).toEqual([large(NEAR)]);
+    await land(large(NEAR));
+    expect(newlyAsked()).toEqual([large(MIDDLE)]);
+    await land(large(MIDDLE));
+    expect(newlyAsked()).toEqual([large(FAR)]);
+    await land(large(FAR));
+    expect(newlyAsked()).toEqual([]);
+    expect(stopped).toEqual([]);
+  });
+
+  it.each([
+    ["missing", (picture: string) => { onTheLine(picture).answer({ ok: false }); }],
+    ["lost with the line", (picture: string) => { onTheLine(picture).drop(); }],
+  ])("go on past a picture that is %s", async (_what, fail) => {
+    await open();
+    await land(small(OWN));
+    fail(large(OWN));
+    await settle();
+    fail(small(NEAR));
+    await land(small(MIDDLE), small(FAR));
+    newlyAsked();
+    fail(large(NEAR));
+    await settle();
+    expect(newlyAsked()).toEqual([large(MIDDLE)]);
+    fail(large(MIDDLE));
+    await settle();
+    expect(newlyAsked()).toEqual([large(FAR)]);
+  });
+
+  it("are those of the view he walks to from the moment he sets off, and the rest stops", async () => {
+    await open();
+    await land(small(OWN));
+    await land(large(OWN));
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    await land(large(NEAR));
+    newlyAsked();
+    // MIDDLE's large picture is on its way when he turns to FAR.
+    await stepTo(FAR);
+    expect(stopped).toEqual([large(MIDDLE)]);
+    expect(newlyAsked()).toEqual([small(FAR)]);
+    await land(small(FAR));
+    expect(newlyAsked()).toEqual([large(FAR)]);
+    // The glide ends with it still coming: it is the same request.
+    await glideToTheEnd();
+    expect(canvas.travel?.currentNode.id).toBe(FAR);
+    expect(newlyAsked()).toEqual([]);
+    expect(stopped).toEqual([large(MIDDLE)]);
+    await land(large(FAR));
+    expect(newlyAsked()).toEqual([small(OWN)]);
+  });
+
+  it("go on with a neighbour's large picture that is half here when he steps to that neighbour", async () => {
+    await open();
+    await land(small(OWN));
+    await land(large(OWN));
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    expect(newlyAsked()).toContain(large(NEAR));
+    await stepTo(NEAR);
+    await land(small(NEAR));
+    expect(stopped).toEqual([]);
+    expect(newlyAsked()).toEqual([small(NEAR)]);
+    await land(large(NEAR));
+    expect(newlyAsked()).toEqual([small(OWN), small(BEYOND)]);
+  });
+
+  it("are his own alone when he asks for a failed view again", async () => {
+    await open();
+    await land(small(OWN));
+    onTheLine(large(OWN)).drop();
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    act(() => { stage(OWN).onFailure?.(OWN, true); });
+    newlyAsked();
+    fireEvent.click(screen.getByRole("button", { name: "Retry view" }));
+    await settle();
+    expect(stopped).toEqual([large(NEAR)]);
+    expect(newlyAsked()).toEqual([large(OWN)]);
+    await land(large(OWN));
+    expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
+  });
+
+  it("leave his own to his stage in a browser that can only show pictures by themselves", async () => {
+    // Without createImageBitmap a stage loads an <img>, which shares no request:
+    // asking here as well would send his own pictures twice.
+    vi.stubGlobal("createImageBitmap", undefined);
+    await open();
+    expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    expect(newlyAsked()).toEqual([large(NEAR)]);
+  });
+
+  it("are all given up when the page is left", async () => {
+    await open();
+    await land(small(OWN));
+    cleanup();
+    await settle();
+    expect(stopped).toEqual([large(OWN)]);
+    expect(waiting.size).toBe(0);
+  });
+});
+
+describe("on a computer, the building's model and the decoding ahead", () => {
+  let idle: (() => void)[] = [];
+  const runIdle = async (): Promise<void> => {
+    const due = idle;
+    idle = [];
+    act(() => { for (const run of due) run(); });
+    await settle();
+  };
+  beforeEach(() => {
+    idle = [];
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: fine)", media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal("requestIdleCallback", (run: () => void): number => idle.push(run));
+    vi.stubGlobal("cancelIdleCallback", (): void => { idle = []; });
+  });
+
+  it("wait for the visitor's own large picture", async () => {
+    await open();
+    await land(small(OWN));
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    expect({ model: canvas.model, decodesAhead: canvas.decodesAhead }).toEqual({ model: false, decodesAhead: false });
+    await land(large(OWN));
+    await runIdle();
+    expect({ model: canvas.model, decodesAhead: canvas.decodesAhead }).toEqual({ model: true, decodesAhead: true });
+    // The next view's own picture stops the decoding ahead again, not the model.
+    await stepTo(FAR);
+    expect({ model: canvas.model, decodesAhead: canvas.decodesAhead }).toEqual({ model: true, decodesAhead: false });
+  });
+
+  it("have the line at once when he asks for the dollhouse before his view is sharp", async () => {
+    await open();
+    await land(small(OWN));
+    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+    await settle();
+    expect(canvas.model).toBe(true);
+    expect(stopped).toEqual([large(OWN)]);
+    newlyAsked();
+    // Back in the walk his own view comes first again.
+    fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
+    await settle();
+    expect(newlyAsked()).toEqual([small(OWN)]);
+    await land(small(OWN));
+    expect(newlyAsked()).toEqual([large(OWN)]);
+  });
+});

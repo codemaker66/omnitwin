@@ -803,17 +803,25 @@ function cancelWarmSlice(handle: number): void {
  * stashed and performed in later slices, behind a live deadline check, one
  * bounded texture-residency step per slice. The previous neighbour set's
  * registry refs are released as the walk moves on.
+ *
+ * It rests until the visitor's own view has its pictures (`ownViewServed`): on
+ * a slow line these would stand beside his. Moving on gives up the picture on
+ * its way, unless it is of the view he is walking to.
  */
 function NeighborWarmer({
   neighbors,
   currentNode,
   nodesById,
   assetBase,
+  ownViewServed,
+  ownViewRef,
 }: {
   readonly neighbors: readonly string[];
   readonly currentNode: TwinScanNode;
   readonly nodesById: ReadonlyMap<string, TwinScanNode>;
   readonly assetBase: string;
+  readonly ownViewServed: boolean;
+  readonly ownViewRef: Readonly<MutableRefObject<{ readonly nodeId: string }>>;
 }): null {
   const gl = useThree((state) => state.gl);
   const queue = useMemo(() => {
@@ -827,33 +835,39 @@ function NeighborWarmer({
     return planNeighbourWarm(e57PointToThree(currentNode.pose.t), candidates);
   }, [neighbors, nodesById, currentNode]);
 
-  useEffect(
-    () =>
-      runNeighbourWarmQueue<Texture>({
-        ids: queue,
-        acquire: async (id) => {
-          // warmEquirectBase hands the texture to its callback synchronously
-          // once decoded; stash it rather than uploading, so the ~33.5 MB
-          // upload can be spent in slices that have time for it.
-          const slot: { texture: Texture | null } = { texture: null };
-          const release = await warmEquirectBase(id, assetBase, (texture) => {
-            slot.texture = texture;
-          });
-          const texture = slot.texture;
-          if (texture === null) {
-            release();
-            return null;
-          }
-          return { texture, release };
-        },
-        upload: (texture, deadline) =>
-          advanceTextureResidency(gl, texture, () => canUploadInSlice(deadline)),
-        requestSlice: requestWarmSlice,
-        cancelSlice: cancelWarmSlice,
-        releaseOnDispose: deferWarmReleases,
-      }),
-    [queue, assetBase, gl],
-  );
+  useEffect(() => {
+    if (!ownViewServed) return;
+    const leaving = new AbortController();
+    let fetching: string | null = null;
+    const dispose = runNeighbourWarmQueue<Texture>({
+      ids: queue,
+      acquire: async (id) => {
+        fetching = id;
+        // warmEquirectBase hands the texture to its callback synchronously
+        // once decoded; stash it rather than uploading, so the ~33.5 MB
+        // upload can be spent in slices that have time for it.
+        const slot: { texture: Texture | null } = { texture: null };
+        const release = await warmEquirectBase(id, assetBase, (texture) => {
+          slot.texture = texture;
+        }, leaving.signal);
+        const texture = slot.texture;
+        if (texture === null) {
+          release();
+          return null;
+        }
+        return { texture, release };
+      },
+      upload: (texture, deadline) =>
+        advanceTextureResidency(gl, texture, () => canUploadInSlice(deadline)),
+      requestSlice: requestWarmSlice,
+      cancelSlice: cancelWarmSlice,
+      releaseOnDispose: deferWarmReleases,
+    });
+    return () => {
+      dispose();
+      if (fetching !== ownViewRef.current.nodeId) leaving.abort();
+    };
+  }, [queue, assetBase, gl, ownViewServed, ownViewRef]);
   return null;
 }
 
@@ -1295,10 +1309,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     };
   }, [shimmerPhase]);
 
-  // Hop smoothness: neighbours' full panos are cache-warmed while the
-  // visitor lingers, so travel sharpens from disk, not the network.
-  useTwinPrefetch(manifest.imagery === "equirect" ? walk.neighbors : [], assetBase);
-
   // The dive (Phase 2, Task 6): down = dollhouse → node (arrive lands the
   // walk there); up = surfacing (mode already dollhouse; flight ends on the
   // orbit boot vantage so the rig re-boot is a visual no-op).
@@ -1324,14 +1334,42 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   const extent = useMemo(() => nodeExtent(manifest.nodes), [manifest]);
   const dollhouseCutawayInsetM = dollhouseCutawayInsetForVenue(manifest.venueSlug);
 
+  const nodesById = useMemo(
+    () => new Map<string, TwinScanNode>(manifest.nodes.map((node) => [node.id, node])),
+    [manifest],
+  );
+
+  // The line belongs to the view the visitor stands in, or is walking to: its
+  // own pictures first, then its neighbours', nearest first (the likeliest next
+  // step, and the order NeighborWarmer decodes them in). A mesh mode shows no
+  // panorama, so there the line is the mesh's.
+  const ownViewId = walk.targetId ?? walk.currentId;
+  const { neighborsOf } = walk;
+  const ownNeighboursNearestFirst = useMemo(() => {
+    const own = nodesById.get(ownViewId);
+    if (own === undefined) return [];
+    const candidates = neighborsOf(ownViewId).flatMap((id): WarmCandidate[] => {
+      const node = nodesById.get(id);
+      return node === undefined ? [] : [{ id, position: e57PointToThree(node.pose.t) }];
+    });
+    return planNeighbourWarm(e57PointToThree(own.pose.t), candidates, candidates.length);
+  }, [nodesById, ownViewId, neighborsOf]);
+  const ownViewServed = useTwinPrefetch(
+    manifest.imagery === "equirect" && mode === "walk" ? ownViewId : null,
+    ownNeighboursNearestFirst,
+    assetBase,
+    panoRetries[ownViewId] ?? 0,
+  );
+  const [parallaxReady, setParallaxReady] = useState(false);
+
   // Warm the dollhouse so a Surface dive never flies through an unloaded void.
   // Intent (a hover/focus on the mesh affordances) warms immediately; a capable
   // desktop also warms speculatively after a beat so its dive is always instant
   // — but a mobile / low-memory walk-only visitor never pays the 7 MB unless
-  // they reach for the mesh (finding [33]). The walk's own first paint still
-  // never competes with the fetch (the 2.5 s delay).
+  // they reach for the mesh (finding [33]). The walk's own first view never
+  // competes with the fetch: it waits for parallaxReady, below.
   useEffect(() => {
-    if (meshUrl === null || !(desktopCanWarm || warmMesh)) {
+    if (meshUrl === null || !((desktopCanWarm && parallaxReady) || warmMesh)) {
       return;
     }
     const timer = window.setTimeout(
@@ -1343,12 +1381,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     return () => {
       window.clearTimeout(timer);
     };
-  }, [meshUrl, desktopCanWarm, warmMesh]);
-
-  const nodesById = useMemo(
-    () => new Map<string, TwinScanNode>(manifest.nodes.map((node) => [node.id, node])),
-    [manifest],
-  );
+  }, [meshUrl, desktopCanWarm, parallaxReady, warmMesh]);
 
   const currentNode = nodesById.get(walk.currentId);
   const targetNode = walk.targetId === null ? undefined : nodesById.get(walk.targetId);
@@ -1358,13 +1391,12 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
       : lowerFloorSectionMinimumY(manifest.nodes, currentNode.floor);
   const hopping = targetNode !== undefined;
   // Parallax hops (the moonshot): mount the projective mesh stage only on a
-  // fine-pointer device, and only once the stage is live AND the browser has
-  // idled — the ~7 MB dollhouse glb must never compete with the panos for
-  // first paint (finding [33] still holds: no speculative download before the
-  // visitor is actually walking).
-  const [parallaxReady, setParallaxReady] = useState(false);
+  // fine-pointer device, and only once the stage is live, the first view has
+  // its sharp picture AND the browser has idled — the ~7 MB dollhouse glb must
+  // never compete with that view on the line (finding [33] still holds: no
+  // speculative download before the visitor is actually walking).
   useEffect(() => {
-    if (!stageLive || parallaxReady) {
+    if (!stageLive || !ownViewServed || parallaxReady) {
       return;
     }
     if (
@@ -1390,7 +1422,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     return () => {
       window.clearTimeout(timer);
     };
-  }, [stageLive, parallaxReady]);
+  }, [stageLive, ownViewServed, parallaxReady]);
   // "In motion" holds true through the sub-frame gaps BETWEEN chained hops, so
   // the arriving pano keeps deferring its heavy base upload for the whole walk —
   // not just one hop — and fires it only once you actually stop (~250 ms after
@@ -1697,6 +1729,8 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 currentNode={currentNode}
                 nodesById={nodesById}
                 assetBase={assetBase}
+                ownViewServed={ownViewServed}
+                ownViewRef={activePanoRef}
               />
             )}
             {parallaxReady && meshUrl !== null && (
