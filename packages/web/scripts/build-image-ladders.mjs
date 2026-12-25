@@ -33,6 +33,8 @@ const CRESTS = ['bakers', 'barbers', 'coopers', 'cordiners', 'dyers', 'fleshers'
 // libwebp's near_lossless preprocessing at level 60, which moves a channel by
 // at most a few levels.
 const ENCODINGS = {
+  // For pictures that never stand beside their source: at the size they are drawn the difference is not seen.
+  'quality-86': { options: { quality: 86, alphaQuality: 95, smartSubsample: true, effort: 6 }, label: 'WebP quality 86 (alpha 95), smart chroma subsampling, effort 6' },
   'near-lossless': { options: { nearLossless: true, quality: 60, effort: 6 }, label: 'WebP near-lossless (libwebp near_lossless 60), effort 6' },
 };
 
@@ -50,6 +52,24 @@ const SETS = [
     sources: ['public/trades-house-media/assets/achievement.png', 'public/trades-house-media/assets/crest-sm.png'],
     widths: [216, 432, 648],
     encoding: 'near-lossless',
+  },
+  {
+    directory: 'public/trades-house-media/assets/leaflet',
+    purpose: 'Printable leaflet, two copies of each picture. The small one is what a phone draws first: the A4 sheet stands there at about 0.3 of its size, so one pixel for each CSS pixel of the picture\'s box fills a 3x screen. The large one is for computers, a closer look and paper: 300 dots an inch at the printed size, or the whole source where that has fewer.',
+    sources: [
+      ...CRESTS.map((crest) => ({ path: `public/trades-house-media/assets/crests/${crest}.png`, widths: [96, 'source'] })),
+      { path: 'public/trades-house-media/assets/crest-sm.png', widths: [96, 288] },
+      { path: 'public/trades-house-media/assets/building-gold.png', widths: [160, 480] },
+      { path: 'public/trades-house-media/assets/aerial-dome.jpg', widths: [560, 'source'] },
+      { path: 'public/trades-house-media/assets/tartan.jpg', widths: [360, 'source'] },
+      { path: 'public/trades-house-media/assets/engraving.jpg', widths: [340, 'source'] },
+      { path: 'public/trades-house-media/assets/aerial-city.jpg', widths: [340, 960] },
+      { path: 'public/trades-house-media/assets/staircase.jpg', widths: [342, 960] },
+      { path: 'public/trades-house-media/assets/grand-hall.jpeg', widths: [340, 960] },
+      { path: 'public/trades-house-media/assets/saloon.jpg', widths: [160, 480] },
+      { path: 'public/trades-house-media/assets/ceremony-stained-glass.jpeg', widths: [160, 480] },
+    ],
+    encoding: 'quality-86',
   },
   {
     directory: 'src/assets/inventory-style/ladder',

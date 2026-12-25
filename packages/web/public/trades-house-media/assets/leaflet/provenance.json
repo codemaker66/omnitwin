@@ -1,0 +1,709 @@
+{
+  "schemaVersion": "venviewer.image-ladder.v1",
+  "generator": "packages/web/scripts/build-image-ladders.mjs",
+  "purpose": "Printable leaflet, two copies of each picture. The small one is what a phone draws first: the A4 sheet stands there at about 0.3 of its size, so one pixel for each CSS pixel of the picture's box fills a 3x screen. The large one is for computers, a closer look and paper: 300 dots an inch at the printed size, or the whole source where that has fewer.",
+  "transformation": {
+    "tool": "sharp 0.35.5 (libvips 8.18.7, libwebp 1.6.0)",
+    "resize": "Lanczos3 with premultiplied alpha; aspect ratio kept; no crop; source-width copies are not resampled",
+    "encoding": "WebP quality 86 (alpha 95), smart chroma subsampling, effort 6",
+    "error": "psnrDb and maxChannelError compare each decoded copy with the exact resample of its source (premultiplied RGBA; psnrDb is null when identical)"
+  },
+  "images": [
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/bakers.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 235324,
+        "sha256": "267a5ff620ae820e1a477a66fda59894c9f058de7e3387da8d7d9cb906bd1a0b"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/bakers-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7326,
+          "sha256": "7b87d7155dac5069986d886fd77cd2bc587b2dc39d2bd3f660b54c1fa2587b36",
+          "psnrDb": 30.77,
+          "maxChannelError": 95
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/bakers-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 39488,
+          "sha256": "d8ce1725eb560e33925a40ba373a14d53ab51a122165a02f89a6c8050e6c42b2",
+          "psnrDb": 37.41,
+          "maxChannelError": 48
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/barbers.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 223614,
+        "sha256": "a42933e6476f915df689fc3deb41b09bf1410748da8bfe21600c35aaec49c5c3"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/barbers-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7060,
+          "sha256": "dd7d81dc8585c40da692482921454552a90dd9ef6a09348860bf340c5a7f9538",
+          "psnrDb": 31.7,
+          "maxChannelError": 103
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/barbers-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 36840,
+          "sha256": "314523f52385106f9767cfc4e51d036dca370215a7ef5a704f7acf4f5c249a60",
+          "psnrDb": 38.98,
+          "maxChannelError": 40
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/coopers.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 225735,
+        "sha256": "03e296b8631b4e646f5c3360e78ccd712dbcb6d58922218b7b9d8b4ea8c967b2"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/coopers-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7064,
+          "sha256": "b1d27ae73687fb63b590e8e2730f82258d8986d79e85d54622102947926d49af",
+          "psnrDb": 32.54,
+          "maxChannelError": 77
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/coopers-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 37518,
+          "sha256": "db542c53fb9593ad2117ec21b207ca9000a0afaefa08f02045a6512376552dfa",
+          "psnrDb": 38.67,
+          "maxChannelError": 47
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/cordiners.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 217082,
+        "sha256": "fdf162095ef69938b50536b0028cb4f75eff995689226902508580f326849c62"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/cordiners-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 6884,
+          "sha256": "91173439a15ddc25452e6aea00ccc028a4c2614bbce0843708068338029f45d9",
+          "psnrDb": 34.95,
+          "maxChannelError": 41
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/cordiners-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 35174,
+          "sha256": "19079b679e15e02d0b1e91f78c62ab3983049d3b13565fcadd318d7f76d2f131",
+          "psnrDb": 39.58,
+          "maxChannelError": 27
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/dyers.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 221395,
+        "sha256": "e609b687f7a49f3632de1165b1cd5774f9bb13b25eca4a7eadd5ebe87feee706"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/dyers-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7148,
+          "sha256": "5d97f4a37b1d15a98364031c3aa9a147cb22faf31e556bb9ea4ca74e3bc3e63c",
+          "psnrDb": 33.66,
+          "maxChannelError": 85
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/dyers-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 36382,
+          "sha256": "cef8fc7f810f7427bc88dad23b00c253c7bd90d9581b98bcce443be8005ee5d6",
+          "psnrDb": 39.34,
+          "maxChannelError": 38
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/fleshers.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 229579,
+        "sha256": "81fa4ffd06d32e317926ebddeafb49d0991ff8225bae78788318951bf88e60d3"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/fleshers-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7056,
+          "sha256": "01dd53f2012085f521ba0e4ea7bf9df6f7995bcd76f72b15a9ff6262fb0331d6",
+          "psnrDb": 34.8,
+          "maxChannelError": 43
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/fleshers-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 38236,
+          "sha256": "02e3ad8f16e0b9246d1c2b85d691dd43592e7ea00c50e1c738bf457324663715",
+          "psnrDb": 39.23,
+          "maxChannelError": 27
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/gardeners.png",
+        "width": 320,
+        "height": 384,
+        "bytes": 232329,
+        "sha256": "ed57ca61a2d6037af101216c443b347b341734d2d6684d99b6c850deaaaefe00"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/gardeners-96.webp",
+          "width": 96,
+          "height": 115,
+          "bytes": 5962,
+          "sha256": "e1551045573c2ce4b995f45eedbaccf19067b0d36f2af2baecbf0c6e30fd9814",
+          "psnrDb": 33.73,
+          "maxChannelError": 64
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/gardeners-320.webp",
+          "width": 320,
+          "height": 384,
+          "bytes": 29028,
+          "sha256": "ed929ef6f6455de8f3c53669c1a46ae264e470269546921f4410de1af2f61630",
+          "psnrDb": 39.12,
+          "maxChannelError": 52
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/hammermen.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 209622,
+        "sha256": "982dee6642ed7f96993774868ec001fc2e986d426200a428c3217b8ca00f5f7f"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/hammermen-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 6600,
+          "sha256": "ba0393198aa19bd32548dfdb9d69c9492c58d36be600c4759cb0e2ddcd6e24be",
+          "psnrDb": 31.92,
+          "maxChannelError": 74
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/hammermen-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 34856,
+          "sha256": "251faecece70d6159b2e4705791673bff35441a90c2f8f34a8efdc37cf037b0c",
+          "psnrDb": 38.48,
+          "maxChannelError": 52
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/maltmen.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 226040,
+        "sha256": "d5bbe087c1bec95caceb4f02fb1fb11f38a84fab9dfc94f970fdd48a7f7dc068"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/maltmen-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7052,
+          "sha256": "0fc4330afdc10a6a9790a1dd7aac9268a3f80a85d92765d232dc70d77c5e5100",
+          "psnrDb": 30.48,
+          "maxChannelError": 71
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/maltmen-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 36502,
+          "sha256": "3fb8fa55b88e82245b82936caa072cd8b28cd2949c4853053a7d33c8f40812de",
+          "psnrDb": 37.16,
+          "maxChannelError": 46
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/masons.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 228064,
+        "sha256": "c868689a7f865c32f34f1972878eaf6e3f7aab411af6a42864799a781aa1edc9"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/masons-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7034,
+          "sha256": "9782dffb7545980c0abc1e2c2d3da1cd789975aeb88280cf2752233049a48187",
+          "psnrDb": 34.52,
+          "maxChannelError": 85
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/masons-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 37480,
+          "sha256": "561bf9f8a34019fee1c814c4ac6bed72401feae21185053178ce6b9bece79a14",
+          "psnrDb": 39.38,
+          "maxChannelError": 33
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/skinners.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 222637,
+        "sha256": "ba70da31b15f9213f495fb387fc4a84c0b0a3c20d7472c9b1456ec5c7569f83a"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/skinners-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7286,
+          "sha256": "5102a5af57c37058a0b4279624ad66656b1f75c5066fe09bc593aaef38101d0d",
+          "psnrDb": 34.53,
+          "maxChannelError": 57
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/skinners-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 39262,
+          "sha256": "92430647813a072db53f9198843f2dc0ca7a5a5d3192368bd66ccea79102e0e4",
+          "psnrDb": 39.35,
+          "maxChannelError": 31
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/tailors.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 226622,
+        "sha256": "e0a026e7f247d401c8c1b583d24e5e019568bb3aab62a73de043ae8842fd19fc"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/tailors-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7006,
+          "sha256": "5b093b416a526915db2dc9235a5cfe41b8ca6bdaba1ed23f69b6beb22bdd00c5",
+          "psnrDb": 32.45,
+          "maxChannelError": 69
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/tailors-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 37130,
+          "sha256": "39c4f6a0a234ba55b46dcc0b3c406b5064bb037a0af66c0ceba8abce6bc15bef",
+          "psnrDb": 38.87,
+          "maxChannelError": 45
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/weavers.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 234667,
+        "sha256": "597b6204b63451e72949ac08952a52feb4f993b287210b3fe70947f617258085"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/weavers-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 7168,
+          "sha256": "b3660f09aea4139bb547f17b0a1bc651fda65a7a31cd80fcf0e09776585f3dd6",
+          "psnrDb": 33.41,
+          "maxChannelError": 110
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/weavers-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 38350,
+          "sha256": "8bb258d71b27fc8c7e83626565e00828ec184ef6457e71e71671ebe0a9e1998c",
+          "psnrDb": 39.03,
+          "maxChannelError": 38
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crests/wrights.png",
+        "width": 320,
+        "height": 349,
+        "bytes": 213328,
+        "sha256": "e96767fbe41f47997ac5cde12a1a099408bf018bf77f1a78bcad3f52f009460a"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/wrights-96.webp",
+          "width": 96,
+          "height": 105,
+          "bytes": 6840,
+          "sha256": "eb03fa25d01aeb4681ac1745a2ffc7b40b6faef232184b5494edea706aa45450",
+          "psnrDb": 32.18,
+          "maxChannelError": 74
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/wrights-320.webp",
+          "width": 320,
+          "height": 349,
+          "bytes": 35178,
+          "sha256": "991f70705c074fef365dd347f1e2dea307b9bb89e9f3bb4e08ed1c9440d7b384",
+          "psnrDb": 38.97,
+          "maxChannelError": 32
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/crest-sm.png",
+        "width": 864,
+        "height": 1000,
+        "bytes": 1021691,
+        "sha256": "bf6f406aa179de847169390cd3ec48e5c855d49201cda07f0919726fca59e043"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/crest-sm-96.webp",
+          "width": 96,
+          "height": 111,
+          "bytes": 8842,
+          "sha256": "6b3673655d8e6e26a9dd061e68e2b32ea073cc6d6f353fd5f1459ccc63ac425c",
+          "psnrDb": 32.78,
+          "maxChannelError": 85
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/crest-sm-288.webp",
+          "width": 288,
+          "height": 333,
+          "bytes": 40912,
+          "sha256": "0c621d153ed7ddb10e80eba4496761a0079fe27f163668b084667e4bf79bdec2",
+          "psnrDb": 34.92,
+          "maxChannelError": 81
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/building-gold.png",
+        "width": 2000,
+        "height": 1445,
+        "bytes": 546958,
+        "sha256": "99c2180eed50f14162e9f08346f752722e3130893d8fe40fe0f6332a1393d315"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/building-gold-160.webp",
+          "width": 160,
+          "height": 116,
+          "bytes": 12622,
+          "sha256": "6083648bc3248f3beb42ad5cb1a1623d037be00ba6d2e1ba6f5dcad2db853294",
+          "psnrDb": 49.71,
+          "maxChannelError": 31
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/building-gold-480.webp",
+          "width": 480,
+          "height": 347,
+          "bytes": 77672,
+          "sha256": "4829b5a1d44099195075ec03a54a30277a6fe31b81a00043ebb33e65450d0f57",
+          "psnrDb": 46.63,
+          "maxChannelError": 48
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/aerial-dome.jpg",
+        "width": 1120,
+        "height": 1400,
+        "bytes": 446324,
+        "sha256": "c980bbd4eacefc94ec627d67ee88dcc04925fe7a15c951380f7fb3be5b5e9a2e"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/aerial-dome-560.webp",
+          "width": 560,
+          "height": 700,
+          "bytes": 136730,
+          "sha256": "54190fe33f6b46ec5b990b915e0763dde52dd81802e1803d3c02fb2293c75a48",
+          "psnrDb": 37.69,
+          "maxChannelError": 36
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/aerial-dome-1120.webp",
+          "width": 1120,
+          "height": 1400,
+          "bytes": 386858,
+          "sha256": "c658c2abbfada6c8c53b690a285c5524507a9f2f3831d4ac7ad2ffa9862ebd98",
+          "psnrDb": 39.97,
+          "maxChannelError": 21
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/tartan.jpg",
+        "width": 820,
+        "height": 820,
+        "bytes": 184106,
+        "sha256": "4b3bb512b47581ebfb5b2b92e0c96c9686bb9513def117902a54634a3d183122"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/tartan-360.webp",
+          "width": 360,
+          "height": 360,
+          "bytes": 29610,
+          "sha256": "57e9dcd94c772fd32e04d791bd99f30b8232ef0411cf7c4e0a55e8a8d89b8daf",
+          "psnrDb": 36.77,
+          "maxChannelError": 50
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/tartan-820.webp",
+          "width": 820,
+          "height": 820,
+          "bytes": 197974,
+          "sha256": "749f0d6bb5e4d6cd290dbabeeda81f4b4f7c959ce67e1bac761f5339db50b1ca",
+          "psnrDb": 40.21,
+          "maxChannelError": 24
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/engraving.jpg",
+        "width": 780,
+        "height": 541,
+        "bytes": 161157,
+        "sha256": "1ce00c7ccc7ea7e88589fe93553bf544af20ac624c77b02fa27df26d293e3c9b"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/engraving-340.webp",
+          "width": 340,
+          "height": 236,
+          "bytes": 29610,
+          "sha256": "2c3602cd3f03c53f62c7eeac7042dc4ae4a9d27c8bc535a5148295c07a47736c",
+          "psnrDb": 38.14,
+          "maxChannelError": 30
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/engraving-780.webp",
+          "width": 780,
+          "height": 541,
+          "bytes": 145408,
+          "sha256": "ddd2e4c801ad81f91258fb51cf197fd8f280d294ae6dfbcca57ea9fee4675f6d",
+          "psnrDb": 39.71,
+          "maxChannelError": 22
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/aerial-city.jpg",
+        "width": 1400,
+        "height": 788,
+        "bytes": 244127,
+        "sha256": "37af9672c92a8756e7da06bc168075e3a1680958d9d572b6620a2da83eac68b2"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/aerial-city-340.webp",
+          "width": 340,
+          "height": 191,
+          "bytes": 16578,
+          "sha256": "ee66e0db47bee0d65bd0e8092db65453d5967c1d307b8949320ee82b31680a63",
+          "psnrDb": 36.89,
+          "maxChannelError": 40
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/aerial-city-960.webp",
+          "width": 960,
+          "height": 540,
+          "bytes": 109400,
+          "sha256": "9e0f230f239c01f9494d2a24bdbc499ac123f496002955a27b7fab5a33b14b96",
+          "psnrDb": 39.68,
+          "maxChannelError": 28
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/staircase.jpg",
+        "width": 1400,
+        "height": 933,
+        "bytes": 325712,
+        "sha256": "5215888372d624ec5751b18b947046f41bbfc1f934b2efdda6dbaef9c7d15fbb"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/staircase-342.webp",
+          "width": 342,
+          "height": 228,
+          "bytes": 29852,
+          "sha256": "45e3f43b566cb16a4b0d97b6ae495b9b8f7a98aa6233ec71ccf4486796b04492",
+          "psnrDb": 34.49,
+          "maxChannelError": 48
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/staircase-960.webp",
+          "width": 960,
+          "height": 640,
+          "bytes": 159286,
+          "sha256": "0a66c1742bfb19c375a37f51ab1f38e449dff5f2aad583ba58018e46aab07831",
+          "psnrDb": 38.69,
+          "maxChannelError": 33
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/grand-hall.jpeg",
+        "width": 1535,
+        "height": 1024,
+        "bytes": 913540,
+        "sha256": "31d6062aff0c962dab8e0bc57efa0e12616c06f166fa9fff7a4273a4c45fcf9b"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/grand-hall-340.webp",
+          "width": 340,
+          "height": 227,
+          "bytes": 32100,
+          "sha256": "d05e6d8bd5ea34a8cf71750aec7db8a3c6817f6472b20f944a5c156ff46ca913",
+          "psnrDb": 34.3,
+          "maxChannelError": 50
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/grand-hall-960.webp",
+          "width": 960,
+          "height": 640,
+          "bytes": 226146,
+          "sha256": "05d4e31fc4d09e684bc339819b9c898dddda36fe9f15761d142c4c659433fdbb",
+          "psnrDb": 36.97,
+          "maxChannelError": 37
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/saloon.jpg",
+        "width": 1400,
+        "height": 935,
+        "bytes": 303389,
+        "sha256": "fcf4580a7f24c2349e60593766db4aa4e43edecb9dd544a7ce7677cc175af3fe"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/saloon-160.webp",
+          "width": 160,
+          "height": 107,
+          "bytes": 7034,
+          "sha256": "34615413993667315daaeef6f38137b297551547b813d6847edae1fcec3163f9",
+          "psnrDb": 35.61,
+          "maxChannelError": 35
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/saloon-480.webp",
+          "width": 480,
+          "height": 321,
+          "bytes": 48296,
+          "sha256": "f5fcf80953f7be0d8dcfd1261440847a194aab59c66e1e087e6ebd4779ad60d9",
+          "psnrDb": 37.33,
+          "maxChannelError": 41
+        }
+      ]
+    },
+    {
+      "source": {
+        "path": "/trades-house-media/assets/ceremony-stained-glass.jpeg",
+        "width": 1536,
+        "height": 1024,
+        "bytes": 711246,
+        "sha256": "0919e3c9fae9dedc0ea14d618cbde38f2837c83faff1b03ceceb879c4b77fb5e"
+      },
+      "variants": [
+        {
+          "path": "/trades-house-media/assets/leaflet/ceremony-stained-glass-160.webp",
+          "width": 160,
+          "height": 107,
+          "bytes": 6324,
+          "sha256": "5e762d0f0dfc2a52d91efa2e2f82794beb96ef3815d7e77c97d967741e87baa9",
+          "psnrDb": 35.93,
+          "maxChannelError": 38
+        },
+        {
+          "path": "/trades-house-media/assets/leaflet/ceremony-stained-glass-480.webp",
+          "width": 480,
+          "height": 320,
+          "bytes": 45990,
+          "sha256": "943d62e0e8183d7ac65895e743283465309b8bdf0f4638cfed5a191ec9763976",
+          "psnrDb": 35.93,
+          "maxChannelError": 45
+        }
+      ]
+    }
+  ]
+}
