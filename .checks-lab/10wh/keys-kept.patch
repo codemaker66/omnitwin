@@ -1,0 +1,267 @@
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -10,6 +10,7 @@
+ import { readBuildTimestamp } from "./lib/build-stamp.js";
+ import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
+ import { setAuthDb } from "./middleware/auth.js";
++import { startSignInReady } from "./middleware/sign-in-ready.js";
+ import { registerRateLimits } from "./middleware/rate-limits.js";
+ import { venueRoutes } from "./routes/venues.js";
+ import { drizzleVenueLocationStore, venueSkyRoutes } from "./routes/venue-sky.js";
+@@ -499,6 +500,12 @@
+ 
+   // Inject DB into auth middleware for Clerk user lookups
+   setAuthDb(db);
++  // Scratch (10WH lab): sign-in keys and the team's details kept ready.
++  const signInSecret = process.env["CLERK_SECRET_KEY"] ?? "";
++  if (signInSecret !== "" && (process.env["CLERK_JWT_KEY"] ?? "").trim() === "") {
++    const stopSignInReady = startSignInReady(db, signInSecret, (line) => { server.log.warn(line); });
++    server.addHook("onClose", () => { stopSignInReady(); });
++  }
+ 
+   // T-656: every model call is held to its venue's monthly AI allowance and
+   // recorded in the AI usage ledger. One meter serves every AI route.
+diff --git a/packages/api/src/middleware/auth.ts b/packages/api/src/middleware/auth.ts
+--- a/packages/api/src/middleware/auth.ts
++++ b/packages/api/src/middleware/auth.ts
+@@ -1,5 +1,6 @@
+ import type { FastifyRequest, FastifyReply } from "fastify";
+-import { verifyToken } from "@clerk/backend";
++import type { verifyToken } from "@clerk/backend";
++import { verifySessionToken } from "./clerk-keys.js";
+ import { decodeJwt } from "@clerk/backend/jwt";
+ import { z } from "zod";
+ import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
+@@ -440,7 +441,7 @@
+ 
+   let payload: Awaited<ReturnType<typeof verifyToken>>;
+   try {
+-    payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
++    payload = await verifySessionToken(token, clerkTokenVerificationOptions(secretKey));
+   } catch {
+     return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
+   }
+diff --git a/packages/api/src/middleware/clerk-email.ts b/packages/api/src/middleware/clerk-email.ts
+--- a/packages/api/src/middleware/clerk-email.ts
++++ b/packages/api/src/middleware/clerk-email.ts
+@@ -35,10 +35,65 @@
+ interface CacheEntry {
+   readonly resolution: VerifiedEmailResolution;
+   readonly expiresAt: number;
++  readonly askedAt: number;
+ }
+ 
+ const cache = new Map<string, CacheEntry>();
+ const inFlight = new Map<string, Promise<VerifiedEmailResolution>>();
++// Scratch (10WH lab): the team as it stood at the start, and whoever has signed in within the last hour, are asked for
++// together every half minute. A verdict is never used past CACHE_TTL_MS from the moment it was asked for.
++const SEEN_FOR_MS = 60 * 60 * 1000;
++const MAX_KEPT_READY = 500;
++/** The provider takes at most 100 names in one question. */
++const NAMES_AT_ONCE = 100;
++const team = new Set<string>();
++const seenAt = new Map<string, number>();
++
++export function rememberToAskFor(clerkId: string): void { if (team.size < MAX_KEPT_READY) team.add(clerkId); }
++
++type ClerkUser = Exclude<Awaited<ReturnType<ClerkUserFetcher>>, null | "unavailable">;
++/** Test seam: the people of these names that the provider knows, or "unavailable". */
++export type ClerkTeamFetcher = (clerkIds: readonly string[]) => Promise<ReadonlyMap<string, ClerkUser> | "unavailable">;
++
++async function defaultTeamFetcher(clerkIds: readonly string[]): ReturnType<ClerkTeamFetcher> {
++  const secretKey = process.env["CLERK_SECRET_KEY"] ?? "";
++  if (secretKey === "") return "unavailable";
++  try {
++    const { createClerkClient } = await import("@clerk/backend");
++    const { data } = await createClerkClient({ secretKey }).users.getUserList({ userId: [...clerkIds], limit: clerkIds.length });
++    return new Map(data.map((user) => [user.id, user]));
++  } catch { return "unavailable"; }
++}
++
++/** Background only: asks for everybody to keep ready, up to a hundred in one question. */
++export async function refreshVerdicts(fetchTeam: ClerkTeamFetcher = defaultTeamFetcher): Promise<void> {
++  const now = Date.now();
++  for (const [id, at] of seenAt) if (now - at > SEEN_FOR_MS) seenAt.delete(id);
++  const names = [...new Set([...team, ...seenAt.keys()])].slice(0, MAX_KEPT_READY);
++  for (let i = 0; i < names.length; i += NAMES_AT_ONCE) {
++    const asked = names.slice(i, i + NAMES_AT_ONCE);
++    const askedAt = Date.now();
++    const people = await fetchTeam(asked);
++    if (people === "unavailable") continue;
++    for (const id of asked) {
++      if ((cache.get(id)?.askedAt ?? 0) > askedAt) continue;
++      const user = people.get(id);
++      // Not in the answer: nothing is kept, and that person is asked for alone when they come.
++      if (user === undefined) { cache.delete(id); continue; }
++      const { resolution } = resolutionFromUser(user, NOTHING_CLAIMED);
++      keep(id, resolution, askedAt);
++    }
++  }
++}
++
++function keep(clerkId: string, resolution: VerifiedEmailResolution, askedAt: number): void {
++  if (!cache.has(clerkId) && cache.size >= CACHE_MAX_ENTRIES) {
++    const oldest = cache.keys().next().value;
++    if (oldest !== undefined) cache.delete(oldest);
++  }
++  cache.set(clerkId, { resolution, askedAt, expiresAt: askedAt + (resolution.ok ? CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS) });
++}
++const NOTHING_CLAIMED = resolveVerifiedClerkEmail({});
+ 
+ /** Test seam: the shape of the Clerk user lookup this module needs.
+  *  Returns the user, null when Clerk CONFIRMS no such user, or
+@@ -91,6 +146,8 @@
+ export function clearClerkEmailCache(): void {
+   cache.clear();
+   inFlight.clear();
++  team.clear();
++  seenAt.clear();
+ }
+ 
+ function resolutionFromUser(
+@@ -141,22 +198,17 @@
+   const fromClaims = resolveVerifiedClerkEmail(payload);
+   if (fromClaims.ok) return fromClaims;
+ 
++  seenAt.set(clerkId, Date.now());
+   const cached = cache.get(clerkId);
+   if (cached !== undefined && cached.expiresAt > Date.now()) return cached.resolution;
+ 
+   const pending = inFlight.get(clerkId);
+   if (pending !== undefined) return pending;
+ 
+-  const lookup = (async (): Promise<VerifiedEmailResolution> => {
++  const askedAt = Date.now();
++  const lookup: Promise<VerifiedEmailResolution> = (async (): Promise<VerifiedEmailResolution> => {
+     const { resolution, cacheable } = resolutionFromUser(await fetchClerkUser(clerkId), fromClaims);
+-    if (cacheable) {
+-      if (cache.size >= CACHE_MAX_ENTRIES) {
+-        const oldest = cache.keys().next().value;
+-        if (oldest !== undefined) cache.delete(oldest);
+-      }
+-      const ttl = resolution.ok ? CACHE_TTL_MS : NEGATIVE_CACHE_TTL_MS;
+-      cache.set(clerkId, { resolution, expiresAt: Date.now() + ttl });
+-    }
++    if (cacheable) keep(clerkId, resolution, askedAt);
+     return resolution;
+   })().finally(() => {
+     inFlight.delete(clerkId);
+diff --git a/packages/api/src/middleware/clerk-keys.ts b/packages/api/src/middleware/clerk-keys.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/api/src/middleware/clerk-keys.ts
+@@ -0,0 +1,62 @@
++import { createClerkClient, verifyToken } from "@clerk/backend";
++import { decodeJwt, verifyJwt } from "@clerk/backend/jwt";
++
++// Scratch for a measurement (10WH lab), not a finished change: the sign-in keys, read before anybody needs them.
++// They are read again in the background once a minute. A set is used for at most KEYS_TRUSTED_MS after it was asked for
++// and each reading replaces the one before. Every token is judged by the library itself (verifyJwt).
++
++export const KEYS_TRUSTED_MS = 5 * 60_000;
++export const KEYS_REFRESH_MS = 55_000;
++
++interface HeldKeys { readonly byId: ReadonlyMap<string, JsonWebKey>; readonly readAt: number }
++
++let held: HeldKeys | null = null;
++let asking: Promise<HeldKeys> | null = null;
++
++async function readKeys(secretKey: string): Promise<HeldKeys> {
++  // Counted from before the question: the answer can be no older than this.
++  const readAt = Date.now();
++  const { keys } = await createClerkClient({ secretKey }).jwks.getJwks();
++  if (keys === undefined || keys.length === 0) throw new Error("The sign-in provider named no signing keys");
++  held = { byId: new Map(keys.flatMap((key) => key.kid === undefined ? [] : [[key.kid, key as JsonWebKey] as const])), readAt };
++  return held;
++}
++
++/** One question at a time: everybody who needs the keys at that moment waits for the same answer. */
++export function refreshKeys(secretKey: string): Promise<HeldKeys> {
++  asking ??= readKeys(secretKey).finally(() => { asking = null; });
++  return asking;
++}
++
++export function keysNeedRefresh(now = Date.now()): boolean {
++  return held === null || now - held.readAt >= KEYS_REFRESH_MS;
++}
++
++async function keyNamed(kid: string, secretKey: string): Promise<JsonWebKey> {
++  if (held !== null && Date.now() - held.readAt < KEYS_TRUSTED_MS) {
++    const known = held.byId.get(kid);
++    if (known !== undefined) return known;
++  }
++  // Not held, too old, or a name we have not heard of: ask now.
++  const fresh = await refreshKeys(secretKey);
++  const key = fresh.byId.get(kid);
++  if (key === undefined) throw new Error("No signing key of the provider's has this name");
++  return key;
++}
++
++function keyName(token: string): string | null {
++  try {
++    const { kid } = decodeJwt(token).header;
++    return typeof kid === "string" && kid !== "" ? kid : null;
++  } catch { return null; }
++}
++
++/** As the library's verifyToken, with the keys ready beforehand. Throws for every token that does not stand. */
++export async function verifySessionToken(token: string, options: { readonly secretKey: string; readonly jwtKey?: string }): ReturnType<typeof verifyToken> {
++  const kid = options.jwtKey === undefined ? keyName(token) : null;
++  // A key given in the settings, or words that are no token: the library's own way, as before.
++  if (kid === null) return verifyToken(token, options);
++  return verifyJwt(token, { key: await keyNamed(kid, options.secretKey) });
++}
++
++export function clearKeysForTests(): void { held = null; asking = null; }
+diff --git a/packages/api/src/middleware/sign-in-ready.ts b/packages/api/src/middleware/sign-in-ready.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/api/src/middleware/sign-in-ready.ts
+@@ -0,0 +1,31 @@
++import { and, isNotNull, ne } from "drizzle-orm";
++import { users } from "../db/schema.js";
++import type { Database } from "../db/client.js";
++import { keysNeedRefresh, refreshKeys } from "./clerk-keys.js";
++import { rememberToAskFor, refreshVerdicts } from "./clerk-email.js";
++
++// Scratch for a measurement (10WH lab): sign-in keys and the team's details kept ready.
++// The database is read once, at the start; the timer asks the sign-in provider only.
++
++const LOOK_EVERY_MS = 30_000;
++const STAFF_AT_START = 500;
++
++export function startSignInReady(db: Database, secretKey: string, log: (line: string) => void): () => void {
++  let busy = false;
++  const look = async (): Promise<void> => {
++    if (busy) return;
++    busy = true;
++    try {
++      await Promise.all([
++        keysNeedRefresh() ? refreshKeys(secretKey).then(() => undefined, () => { log("sign-in keys not refreshed; asked again shortly"); }) : undefined,
++        refreshVerdicts(),
++      ]);
++    } finally { busy = false; }
++  };
++  void db.select({ clerkId: users.clerkId }).from(users).where(and(isNotNull(users.clerkId), ne(users.role, "client"))).limit(STAFF_AT_START)
++    .then((rows) => { for (const row of rows) if (row.clerkId !== null) rememberToAskFor(row.clerkId); }, () => { log("the team was not read at the start; each person is asked for at their first request"); })
++    .then(look);
++  const timer = setInterval(() => { void look(); }, LOOK_EVERY_MS);
++  timer.unref();
++  return () => { clearInterval(timer); };
++}
+diff --git a/packages/api/src/ws/layout-socket.ts b/packages/api/src/ws/layout-socket.ts
+--- a/packages/api/src/ws/layout-socket.ts
++++ b/packages/api/src/ws/layout-socket.ts
+@@ -76,9 +76,9 @@
+   }
+ 
+   try {
+-    const { verifyToken } = await import("@clerk/backend");
++    const { verifySessionToken } = await import("../middleware/clerk-keys.js");
+     const secretKey = process.env["CLERK_SECRET_KEY"] ?? "";
+-    const payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
++    const payload = await verifySessionToken(token, clerkTokenVerificationOptions(secretKey));
+     // Claims first; Backend-API fallback when the instance issues default
+     // tokens with no email claim (middleware/clerk-email.ts). Fail-closed.
+     const emailResolution = await resolveVerifiedClerkEmailWithFallback(
