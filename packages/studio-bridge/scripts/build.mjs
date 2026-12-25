@@ -1,0 +1,75 @@
+// Builds the one module that Studio's first module loads, dist/venviewer-bridge.js, with nothing left in it to import:
+// `VITE_API_URL=… VITE_CLERK_PUBLISHABLE_KEY=… pnpm --filter @omnitwin/studio-bridge build:page`. Both settings are the
+// web application's own, are written into the module, and are no secrets. Without one of them nothing is built.
+import { readFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
+import { build } from "vite";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+export const FILE = "venviewer-bridge.js";
+/** What a visitor may be asked to fetch before their plan opens, compressed. Studio waits for this module and for nothing else of ours. */
+export const LIMIT_KB = 75;
+
+/** The settings as the module holds them, or an error that says which one is wrong. */
+export function settingsFrom(env) {
+  const [api, signInKey] = ["VITE_API_URL", "VITE_CLERK_PUBLISHABLE_KEY"].map((name) => {
+    const value = env[name]?.trim() ?? "";
+    if (value === "") throw new Error(`${name} is not set, and the bridge cannot work without it`);
+    return value;
+  });
+  let address;
+  try {
+    address = new URL(api);
+  } catch {
+    throw new Error("VITE_API_URL is not an address");
+  }
+  const here = ["localhost", "127.0.0.1"].includes(address.hostname);
+  if (address.protocol !== "https:" && !(address.protocol === "http:" && here)) throw new Error("VITE_API_URL is not an https address");
+  if (address.origin !== api.replace(/\/$/u, "")) throw new Error("VITE_API_URL is more than the address of a server");
+  const coded = /^pk_(?:test|live)_([A-Za-z0-9+/_=-]+)$/u.exec(signInKey)?.[1];
+  if (coded === undefined) throw new Error("VITE_CLERK_PUBLISHABLE_KEY is not a publishable key");
+  // The page asks the server that the key names who is signed in. With a key that names none, everybody would be taken for signed out.
+  if (!/^[a-z0-9][a-z0-9.-]*\.[a-z0-9]+\$$/iu.test(Buffer.from(coded, "base64").toString("latin1"))) throw new Error("VITE_CLERK_PUBLISHABLE_KEY names no sign-in server");
+  return { api: address.origin, signInKey };
+}
+
+/** The module's own text, for these settings. */
+export async function moduleFor(settings) {
+  const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const made = await build({
+    root, configFile: false, envDir: false, publicDir: false, logLevel: "warn",
+    define: { VENVIEWER_BRIDGE: JSON.stringify({ ...settings, version }) },
+    build: {
+      write: false, target: "es2022", modulePreload: false,
+      rollupOptions: {
+        input: join(root, "src/entry.ts"),
+        preserveEntrySignatures: "strict",
+        output: { format: "es", entryFileNames: FILE, inlineDynamicImports: true },
+      },
+    },
+  });
+  const files = [made].flat().flatMap(({ output }) => output);
+  const [module] = files;
+  if (files.length !== 1 || module.type !== "chunk") throw new Error(`The bridge is to be one file, and came out as ${files.map(({ fileName }) => fileName).join(", ")}`);
+  const asks = [...module.imports, ...module.dynamicImports];
+  if (asks.length > 0) throw new Error(`The bridge still imports ${asks.join(", ")}`);
+  return module.code;
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    const code = await moduleFor(settingsFrom(process.env));
+    const size = gzipSync(code).length / 1024;
+    const to = join(root, "dist");
+    await mkdir(to, { recursive: true });
+    await writeFile(join(to, FILE), code);
+    process.stdout.write(`dist/${FILE}: ${(code.length / 1024).toFixed(1)} KB, ${size.toFixed(1)} KB compressed\n`);
+    if (size > LIMIT_KB) throw new Error(`That is more than the ${String(LIMIT_KB)} KB a visitor is asked to wait for`);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  }
+}
