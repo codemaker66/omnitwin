@@ -181,11 +181,11 @@ index 0000000000000000000000000000000000000000..77570dc4214595121414a142514ed408
 +--> statement-breakpoint
 +SET LOCAL lock_timeout TO DEFAULT;
 diff --git a/packages/api/drizzle/0127_client_search_indexes.sql b/packages/api/drizzle/0127_client_search_indexes.sql
-index 371964cbff6c86daaf2c57044391b5e130873119..c6fcf8188c0f54fb596753c0af817acbdb4d31a8 100644
+index bd753cbb4dfc74ef5fea15777955bca7b8667338..b533888dbb8e0484f7955116c124b19d61a59bba 100644
 --- a/packages/api/drizzle/0127_client_search_indexes.sql
 +++ b/packages/api/drizzle/0127_client_search_indexes.sql
 @@ -1,7 +1,7 @@
- -- Finding a person: twelve indexes for the client search, the lists of the
+ -- Finding a person: four indexes for the client search, the lists of the
  -- Clients desk and a client's file.
  --
 --- 0127 at journal idx 119, after 0121 (plan documents can be stored). A
@@ -1619,7 +1619,7 @@ index b6801eaee384dead8a271168826c2666afceb944..6b2b1116d5bd070d4377e6cd777c1ea7
            DROP TABLE IF EXISTS "deposit_payments";
            DROP TABLE IF EXISTS "proposal_deposit_requests";
 diff --git a/packages/api/src/db/schema.ts b/packages/api/src/db/schema.ts
-index fefd0bcbf2b1105d11c50338e5400d40bf2c7259..431a2feffb2990a4c1e68428257b9687775039f6 100644
+index c044884f615ef7966bcb63ea9a38fd5c1682d7df..1a4960458386eb79b5aecf434c16cc93b23402b3 100644
 --- a/packages/api/src/db/schema.ts
 +++ b/packages/api/src/db/schema.ts
 @@ -46,6 +46,9 @@ import type {
@@ -1632,7 +1632,7 @@ index fefd0bcbf2b1105d11c50338e5400d40bf2c7259..431a2feffb2990a4c1e68428257b9687
    PriceBasis,
    VatStatement,
    AnalyticsSnapshotPayload,
-@@ -2948,6 +2951,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
+@@ -2934,6 +2937,7 @@ export const proposalDepositRequests = pgTable("proposal_deposit_requests", {
    unique("proposal_deposit_requests_id_venue_unique").on(table.id, table.venueId),
    uniqueIndex("proposal_deposit_requests_one_in_force").on(table.proposalId).where(sql`${table.cancelledAt} IS NULL`),
    index("proposal_deposit_requests_proposal_idx").on(table.proposalId, table.createdAt),
@@ -1640,7 +1640,7 @@ index fefd0bcbf2b1105d11c50338e5400d40bf2c7259..431a2feffb2990a4c1e68428257b9687
  ]);
  
  export const depositPayments = pgTable("deposit_payments", {
-@@ -2980,6 +2984,50 @@ export const depositPayments = pgTable("deposit_payments", {
+@@ -2966,6 +2970,50 @@ export const depositPayments = pgTable("deposit_payments", {
    index("deposit_payments_request_idx").on(table.depositRequestId, table.createdAt),
  ]);
  
@@ -1692,7 +1692,7 @@ index fefd0bcbf2b1105d11c50338e5400d40bf2c7259..431a2feffb2990a4c1e68428257b9687
    id: uuid("id").primaryKey().defaultRandom(),
    venueId: uuid("venue_id").notNull().references(() => venues.id),
 diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
-index 5685d8f798b266a49a6861d2a9cf3004676d29cd..f9c052cab47ca3f1cedc172fa9e98a93fcb4d3c6 100644
+index 6ae08f8d7d75e45635d0ce4d8f1e981d9af79163..0d79f7a16550427d092d24e6a42b73e3c0f34cad 100644
 --- a/packages/api/src/index.ts
 +++ b/packages/api/src/index.ts
 @@ -57,6 +57,7 @@ import { adminJobsRoutes } from "./routes/admin-jobs.js";
@@ -1703,7 +1703,7 @@ index 5685d8f798b266a49a6861d2a9cf3004676d29cd..f9c052cab47ca3f1cedc172fa9e98a93
  import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/contracts.js";
  import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
  import { documentSaving } from "./services/plan-document-write.js";
-@@ -672,6 +673,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
+@@ -678,6 +679,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
    // Deposits on an accepted proposal (Plan 19 L5), Stripe test mode only.
    await server.register(proposalDepositRoutes, { db, payments: depositPayments, prefix: "/proposals" });
    await server.register(proposalShareDepositRoutes, { db, payments: depositPayments, prefix: "/proposal-share" });

@@ -30,10 +30,8 @@ import {
 // a name from noise. The closest come first, and of two that are equally close
 // and of one name always the same one (its id is the last key of every order).
 //
-// The seven lists are one question to the database (listsTogether). Each finds
-// its rows through a trigram index (migration client_search_indexes), not by
-// reading its whole table. What an index narrows a list to always stands beside
-// the exact test, never in its place.
+// The seven lists are one question to the database (listsTogether): whoever
+// searches waits for one journey there and back, not for seven.
 //
 // The venue floor (hallkeepers included) finds people, leads and layouts, as
 // before. Contacts, accounts, deals and proposals are the commercial record,
@@ -79,8 +77,6 @@ export function containsPattern(query: string): string {
 export interface Matcher {
   /** True when any of the columns matches. */
   readonly where: (...columns: readonly (AnyPgColumn | SQL)[]) => SQL;
-  /** `where`, narrowed so that a trigram index on the columns finds the rows: only after setForSearch. */
-  readonly found: (...columns: readonly (AnyPgColumn | SQL)[]) => SQL;
   /** How well the best of the columns matches, for ordering (1 for a substring). */
   readonly rank: (...columns: readonly (AnyPgColumn | SQL)[]) => SQL<number>;
 }
@@ -89,38 +85,15 @@ export function matcher(query: string): Matcher {
   const pattern = containsPattern(query);
   const lowered = query.toLowerCase();
   const fuzzy = query.length >= FUZZY_MIN_LENGTH;
-  const close = (column: AnyPgColumn | SQL): SQL => sql`word_similarity(${lowered}, lower(${column})) >= ${WORD_SIMILARITY_THRESHOLD}`;
   const one = (column: AnyPgColumn | SQL): SQL => fuzzy
-    ? sql`(${column} ILIKE ${pattern} OR ${close(column)})`
+    ? sql`(${column} ILIKE ${pattern} OR word_similarity(${lowered}, lower(${column})) >= ${WORD_SIMILARITY_THRESHOLD})`
     : sql`${column} ILIKE ${pattern}`;
-  // `<%` is the same comparison, and the form an index can answer; its limit is a setting.
-  const narrowed = (column: AnyPgColumn | SQL): SQL => fuzzy
-    ? sql`(${column} ILIKE ${pattern} OR (${lowered}::text <% ${column} AND ${close(column)}))`
-    : one(column);
   const score = (column: AnyPgColumn | SQL): SQL =>
     sql`COALESCE(CASE WHEN ${column} ILIKE ${pattern} THEN 1 ELSE word_similarity(${lowered}, lower(${column})) END, 0)`;
   return {
     where: (...columns) => sql`(${sql.join(columns.map(one), sql` OR `)})`,
-    found: (...columns) => sql`(${sql.join(columns.map(narrowed), sql` OR `)})`,
     rank: (...columns) => sql<number>`GREATEST(${sql.join(columns.map(score), sql`, `)})`,
   };
-}
-
-/**
- * What the search needs of PostgreSQL, for the caller's transaction alone: a
- * plain SET would stay on the pooled connection for whoever is given it next.
- *
- * - The limit that `<%` compares with is this search's, whatever the
- *   database's own is.
- * - The price of a page read out of order is that of a disk that need not
- *   turn. The planner does not know how dear it is to compare words, so at the
- *   default price it takes reading a whole table for the cheaper way.
- * - The just-in-time compiler is off, as in the 24-month pass: it can take
- *   longer over a long statement than the statement does.
- */
-async function setForSearch(db: PeopleConn): Promise<void> {
-  await db.execute(sql`SELECT set_config('pg_trgm.word_similarity_threshold', ${String(WORD_SIMILARITY_THRESHOLD)}, true),
-    set_config('random_page_cost', '1.1', true), set_config('jit', 'off', true)`);
 }
 
 /** A guest lead's columns as a venue check reads them: the outer query's
@@ -206,13 +179,7 @@ export function nationalPhoneDigits(column: AnyPgColumn | SQL): SQL {
 /** Whether a stored phone holds the digits asked for; never for a query that
  *  is not a phone number (phoneDigits). */
 function phoneHolds(digits: string | null, column: AnyPgColumn | SQL): SQL {
-  if (digits === null) return sql`FALSE`;
-  // The national form is the digits as typed, or a 0 before what follows the
-  // country code: so the digits as typed hold these without a leading 0. The
-  // trigram indexes of users and guest_leads are on this expression, and serve it
-  // only while it is written the same way in both places.
-  const typed = sql`regexp_replace(${column}, '[^0-9]', '', 'g')`;
-  return sql`(${typed} LIKE ${`%${digits.replace(/^0/u, "")}%`} AND strpos(${nationalPhoneDigits(column)}, ${digits}) > 0)`;
+  return digits === null ? sql`FALSE` : sql`(strpos(${nationalPhoneDigits(column)}, ${digits}) > 0)`;
 }
 
 // What a row of each list is. An id is any text: a row made by hand need not have an id of the kind the app makes.
@@ -257,7 +224,6 @@ export interface ClientSearchResults {
   readonly proposals: readonly z.infer<typeof ProposalFound>[];
 }
 
-/** The seven lists, in the caller's transaction: what the search sets holds until that ends. */
 export async function searchClients(db: PeopleConn, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
   const match = matcher(query);
   // A query that is a phone number also finds whoever holds it.
@@ -289,7 +255,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     rank: userRank,
   }))
     .from(users)
-    .where(and(or(match.found(userName, users.organizationName, users.email), userPhone), venueUsers))
+    .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), venueUsers))
     .orderBy(desc(userRank), users.email, users.id)
     .limit(LIMIT);
 
@@ -316,7 +282,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     rank: leadRank,
   }))
     .from(guestLeads)
-    .where(and(or(match.found(guestLeads.name, guestLeads.email), leadPhone), venueLeads))
+    .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), venueLeads))
     .orderBy(desc(leadRank), guestLeads.email, guestLeads.id)
     .limit(LIMIT);
 
@@ -334,7 +300,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
   }))
     .from(configurations)
     .leftJoin(spaces, eq(spaces.id, configurations.spaceId))
-    .where(and(match.found(configurations.name), isNull(configurations.deletedAt), inVenue(configurations.venueId)))
+    .where(and(match.where(configurations.name), isNull(configurations.deletedAt), inVenue(configurations.venueId)))
     .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt), configurations.id)
     .limit(LIMIT);
 
@@ -344,10 +310,6 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     WHERE p.contact_id = ${outerColumn(contacts.id)} AND p.venue_id = ${outerColumn(contacts.venueId)}
       AND p.kind = 'phone' AND strpos(p.value, ${digits}) > 0
   )`;
-  // The same, found through the points' own index first.
-  const holdsPhone = digits === null ? sql`FALSE` : sql`(${outerColumn(contacts.id)} = ANY(ARRAY(
-    SELECT p.contact_id FROM contact_points p WHERE p.kind = 'phone' AND p.value LIKE ${`%${digits}%`}
-  )) AND ${contactPhone})`;
   const contactRank = sql<number>`GREATEST(${match.rank(contacts.name, contacts.email)}, CASE WHEN ${contactPhone} THEN 1 ELSE 0 END)`;
   const contactsQuery = db.select(named({
     id: contacts.id,
@@ -362,7 +324,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     .leftJoin(clientAccounts, and(
       eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
     ))
-    .where(and(or(match.found(contacts.name, contacts.email), holdsPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
+    .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
     .orderBy(desc(contactRank), contacts.name, contacts.id)
     .limit(LIMIT);
 
@@ -373,7 +335,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     primaryContactId: clientAccounts.primaryContactId,
   }))
     .from(clientAccounts)
-    .where(and(match.found(clientAccounts.name), isNull(clientAccounts.deletedAt), inVenue(clientAccounts.venueId)))
+    .where(and(match.where(clientAccounts.name), isNull(clientAccounts.deletedAt), inVenue(clientAccounts.venueId)))
     .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name, clientAccounts.id)
     .limit(LIMIT);
 
@@ -392,10 +354,6 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
       eq(contacts.id, opportunities.primaryContactId), eq(contacts.venueId, opportunities.venueId), isNull(contacts.deletedAt),
     ))
     .where(and(
-      // First what the two indexes find, then the test itself.
-      or(match.found(opportunities.title), sql`${outerColumn(opportunities.primaryContactId)} = ANY(ARRAY(
-        SELECT named.id FROM contacts named WHERE ${match.found(sql`named.name`)}
-      ))`),
       or(match.where(opportunities.title), match.where(sql`COALESCE(${contacts.name}, '')`)),
       isNull(opportunities.deletedAt),
       inVenue(opportunities.venueId),
@@ -412,11 +370,10 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     sentAt: proposals.sentAt,
   }))
     .from(proposals)
-    .where(and(match.found(proposals.title), isNull(proposals.deletedAt), inVenue(proposals.venueId)))
+    .where(and(match.where(proposals.title), isNull(proposals.deletedAt), inVenue(proposals.venueId)))
     .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt), proposals.id)
     .limit(LIMIT);
 
-  await setForSearch(db);
   return listsTogether(db, {
     users: { row: UserFound, query: usersQuery },
     guestLeads: { row: GuestLeadFound, query: leadsQuery },

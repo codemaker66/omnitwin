@@ -1,9 +1,8 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { is, SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, PgDialect, type Index } from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -22,14 +21,13 @@ import {
 
 // ---------------------------------------------------------------------------
 // The indexes for finding a person (migration *_client_search_indexes): four
-// look-ups that read a whole table for each person asked about, and eight word
-// indexes on what a person is searched by.
+// look-ups that read a whole table for each person asked about.
 //
 // The real routes are asked over tables of a few thousand rows, and each
 // statement they sent is run again under EXPLAIN ANALYZE to count the rows it
 // read: with the four look-ups less than one whole table, without any of them
-// at least that. What the search itself reads turns on how it asks, which is
-// its own suite's to hold; here its answers stay the same. No clock is read.
+// at least that. The search itself compares every name, so it still reads whole
+// tables; here its answers stay the same. No clock is read.
 // Each suite makes and drops a database of its own.
 // ---------------------------------------------------------------------------
 
@@ -38,14 +36,7 @@ const TAG_END = "_client_search_indexes";
 const FOLDER = resolve(import.meta.dirname, "../../drizzle");
 
 const LOOKUPS = ["configurations_user_idx", "enquiries_guest_email_idx", "opportunities_primary_contact_idx", "guest_leads_converted_user_idx"];
-const WORDS = [
-  "users_search_trgm_idx", "guest_leads_search_trgm_idx", "contacts_search_trgm_idx", "contact_points_value_trgm_idx",
-  "client_accounts_name_trgm_idx", "configurations_name_trgm_idx", "opportunities_title_trgm_idx", "proposals_title_trgm_idx",
-];
-const TABLES = [
-  schema.users, schema.configurations, schema.enquiries, schema.guestLeads, schema.contacts, schema.contactPoints,
-  schema.clientAccounts, schema.opportunities, schema.proposals,
-];
+const TABLES = [schema.configurations, schema.enquiries, schema.guestLeads, schema.opportunities];
 const TABLE_NAMES = TABLES.map((table) => getTableConfig(table).name);
 
 /** The migration, found by the end of its tag, never by its number. */
@@ -55,48 +46,25 @@ async function migration(): Promise<{ readonly tag: string; readonly sql: string
   return { tag: file.slice(0, -".sql".length), sql: await readFile(join(FOLDER, file), "utf8") };
 }
 
-interface ModelIndex {
-  readonly table: string;
-  readonly name: string;
-  readonly method: string;
-  /** Each column or expression as SQL, and the operator class after it. */
-  readonly parts: readonly { readonly expression: string; readonly opClass: string }[];
-  readonly where: string;
-}
-
-/** One of the migration's indexes as the Drizzle schema declares it. */
-function modelIndex(table: string, index: Index): ModelIndex {
-  const dialect = new PgDialect();
-  const written = (value: SQL): string => dialect.sqlToQuery(value).sql.replaceAll(`"${table}".`, "");
-  const { name = "", method = "btree", columns, where } = index.config;
-  return {
-    table, name, method, where: where === undefined ? "" : written(where),
-    parts: columns.map((column) => {
-      if (is(column, SQL)) {
-        const text = written(column);
-        const opClass = text.endsWith(" gin_trgm_ops") ? "gin_trgm_ops" : "";
-        return { expression: opClass === "" ? text : text.slice(0, -opClass.length - 1), opClass };
-      }
-      if (!("name" in column) || column.name === undefined) throw new Error(`${name} has a column with no name`);
-      return { expression: `"${column.name}"`, opClass: column.indexConfig?.opClass ?? "" };
-    }),
-  };
-}
-
-const MODEL: readonly ModelIndex[] = TABLES.flatMap((table) => {
-  const { name, indexes } = getTableConfig(table);
-  return indexes.filter((index) => [...LOOKUPS, ...WORDS].includes(index.config.name ?? "")).map((index) => modelIndex(name, index));
+/** The migration's indexes as the Drizzle schema declares them. */
+const MODEL = TABLES.flatMap((table) => {
+  const { name: tableName, indexes } = getTableConfig(table);
+  return indexes.filter((index) => LOOKUPS.includes(index.config.name ?? "")).map(({ config: { name = "", columns, where } }) => ({
+    table: tableName, name,
+    columns: columns.map((column) => ("name" in column ? `"${column.name ?? ""}"` : "an expression")).join(", "),
+    where: where === undefined ? "true" : new PgDialect().sqlToQuery(where).sql.replaceAll(`"${tableName}".`, ""),
+  }));
 });
 
 describe("the client search's indexes: the migration", () => {
-  it("creates the twelve indexes the Drizzle schema declares and nothing else, and can be run again", async () => {
+  it("creates the four indexes the Drizzle schema declares and nothing else, and can be run again", async () => {
     const { sql } = await migration();
     expect(extractTargetTableNames([{ sql }])).toEqual([]);
     expect(extractTargetConstraintNames([{ sql }])).toEqual([]);
-    expect([...extractTargetIndexNames([{ sql }])].sort()).toEqual([...LOOKUPS, ...WORDS].sort());
-    expect(MODEL.map((index) => index.name).sort()).toEqual([...LOOKUPS, ...WORDS].sort());
+    expect([...extractTargetIndexNames([{ sql }])].sort()).toEqual([...LOOKUPS].sort());
+    expect(MODEL.map((index) => index.name).sort()).toEqual([...LOOKUPS].sort());
     const statements = sql.replace(/--[^\n]*/gu, "");
-    expect(statements.match(/CREATE INDEX IF NOT EXISTS/gu)).toHaveLength(12);
+    expect(statements.match(/CREATE INDEX IF NOT EXISTS/gu)).toHaveLength(4);
     // Drizzle runs pending migrations in one transaction, which CONCURRENTLY cannot join.
     expect(statements).not.toMatch(/\b(DROP|ALTER|DELETE|UPDATE|INSERT|TRUNCATE|CONCURRENTLY)\b/iu);
   });
@@ -113,7 +81,7 @@ describe("the client search's indexes: the migration", () => {
 });
 
 describe.skipIf(target === undefined)("the client search's indexes: the migration's locks", () => {
-  it("holds SHARE, which lets every read go on, on its nine tables and nothing stronger on any, and waits five seconds at most for each", async () => {
+  it("holds SHARE, which lets every read go on, on its four tables and nothing stronger on any, and waits five seconds at most for each", async () => {
     const before = await openSpineDatabaseBefore("client_search_locks", TAG_END);
     const client = await before.pool.connect();
     let open = false;
@@ -146,20 +114,20 @@ describe.skipIf(target === undefined)("the client search's indexes: the migratio
       expect(sessionLimit).not.toBe("5s");
       expect(await limit()).toBe(sessionLimit);
 
-      // Stopped before it commits, it leaves nothing behind; the migrator then makes all twelve.
+      // Stopped before it commits, it leaves nothing behind; the migrator then makes all four.
       await client.query("ROLLBACK");
       open = false;
       const made = async (): Promise<number> => (await client.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1)", [[...LOOKUPS, ...WORDS]])).rows[0]?.count ?? -1;
+        "SELECT count(*)::int AS count FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1)", [LOOKUPS])).rows[0]?.count ?? -1;
       expect(await made()).toBe(0);
       await before.migrateToHead();
-      expect(await made()).toBe(12);
+      expect(await made()).toBe(4);
       await client.query("BEGIN");
       open = true;
       for (const chunk of chunks) await client.query(chunk);
       await client.query("COMMIT");
       open = false;
-      expect(await made()).toBe(12);
+      expect(await made()).toBe(4);
     } finally {
       if (open) await client.query("ROLLBACK");
       client.release();
@@ -279,27 +247,17 @@ describe.skipIf(target === undefined)("the client search's indexes: what they sa
     return { body: response.body, read };
   }
 
-  it("each are the Drizzle schema's own, and the word indexes answer what a person's words and digits are searched with", async () => {
+  it("each are the Drizzle schema's own", async () => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      // The scratch tables below are empty, so a plan is asked what it can do and not what it would rather do.
-      await client.query("SET LOCAL enable_seqscan = off");
       const definition = async (name: string): Promise<string | undefined> =>
         (await client.query<{ text: string }>("SELECT pg_get_indexdef($1::regclass) AS text", [name])).rows[0]?.text.split(" USING ")[1];
-      for (const { table, name, method, parts, where } of MODEL) {
-        // The index as the schema has it, alone on an empty copy of its table: the same columns, expressions, operator classes and rows.
+      for (const { table, name, columns, where } of MODEL) {
+        // The index as the schema has it, alone on an empty copy of its table: the same columns and rows.
         await client.query(`CREATE TEMP TABLE "copy_${name}" (LIKE "${table}")`);
-        await client.query(`CREATE INDEX "model_${name}" ON "copy_${name}" USING ${method}
-          (${parts.map((part) => `${part.expression} ${part.opClass}`).join(", ")})${where === "" ? "" : ` WHERE ${where}`}`);
+        await client.query(`CREATE INDEX "model_${name}" ON "copy_${name}" (${columns}) WHERE ${where}`);
         expect(await definition(name), name).toBe(await definition(`model_${name}`));
-        if (!WORDS.includes(name)) continue;
-        for (const { expression } of parts) {
-          for (const asked of [`${expression} ILIKE '%hender%'`, `${expression} LIKE '%1414960%'`, `'hender'::text <% ${expression}`]) {
-            const [row] = (await client.query<{ "QUERY PLAN": unknown }>(`EXPLAIN (FORMAT JSON) SELECT 1 FROM "copy_${name}" WHERE ${asked}`)).rows;
-            expect(JSON.stringify(row?.["QUERY PLAN"]), `${name}: ${asked}`).toContain(`"Index Name":"model_${name}"`);
-          }
-        }
       }
     } finally {
       await client.query("ROLLBACK");

@@ -85,12 +85,6 @@ const ADDED_RULES: Readonly<Record<string, readonly string[]>> = {
   enquiries: ["enquiries_contact_idx"],
 };
 
-/** What later migrations added to the tables it makes: the schema declares them,
- *  and the table as it made it had none of them (client_search_indexes). */
-const RULES_ADDED_SINCE: Readonly<Record<string, readonly string[]>> = {
-  contact_points: ["contact_points_value_trgm_idx"],
-};
-
 const NEW_TABLES: readonly PgTable[] = [schema.contactPoints, schema.accountMemberships, schema.contactKeptApart, schema.recordMerges];
 const EXISTING_TABLES: readonly PgTable[] = [
   schema.venues, schema.users, schema.opportunities, schema.activities, schema.proposals, schema.guestLeads,
@@ -449,10 +443,7 @@ describe.skipIf(testUrl === undefined)(`migration ${TAG} on isolated PostgreSQL`
 
   it("names every key, rule and index as the Drizzle schema does", async () => {
     for (const table of NEW_TABLES) {
-      const { name } = getTableConfig(table);
-      const since = RULES_ADDED_SINCE[name] ?? [];
-      expect(declaredRules(table)).toEqual(expect.arrayContaining([...since]));
-      expect(await storedRules(name)).toEqual(declaredRules(table).filter((rule) => !since.includes(rule)).sort());
+      expect(await storedRules(getTableConfig(table).name)).toEqual(declaredRules(table).sort());
     }
     for (const table of [schema.contacts, schema.clientAccounts, schema.enquiries]) {
       const name = getTableConfig(table).name;

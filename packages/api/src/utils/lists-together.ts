@@ -16,7 +16,9 @@ import type { Database } from "../db/client.js";
 //
 // JSON carries no types, so every row is checked against its schema: a list
 // whose columns and schema have come apart fails, and never reaches a page as
-// something it is not.
+// something it is not. That is the server's fault and not the reader's, so it
+// is an error of its own: a ZodError would be answered as a bad request (400),
+// and neither logged nor reported.
 // ---------------------------------------------------------------------------
 
 /** A select, as drizzle builds it or written out. */
@@ -53,6 +55,11 @@ export async function listsTogether<Rows extends Record<string, unknown>>(
   const answer = asked.length === 0 ? undefined : (await db.execute(
     sql`${shared.length === 0 ? sql`` : sql`WITH ${sql.join(shared, sql`, `)} `}SELECT ${sql.join(asked, sql`, `)}`,
   )).rows[0];
-  const read = all.map(([name, { row, query }]) => [name, query === null ? [] : z.array(row).parse(answer?.[name])] as const);
+  const read = all.map(([name, { row, query }]) => {
+    if (query === null) return [name, []] as const;
+    const rows = z.array(row).safeParse(answer?.[name]);
+    if (!rows.success) throw new Error(`The rows of the list "${name}" are not what its schema says`, { cause: rows.error });
+    return [name, rows.data] as const;
+  });
   return Object.fromEntries(read) as { [Name in keyof Rows]: Rows[Name][] };
 }

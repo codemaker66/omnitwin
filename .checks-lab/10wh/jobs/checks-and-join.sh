@@ -13,7 +13,7 @@ cd "$GITHUB_WORKSPACE" && git apply --whitespace=nowarn "$LAB/join.patch" && git
 timed pnpm --filter @omnitwin/types build > "$LAB/logs/types-join.log" 2>&1 || { tail -20 "$LAB/logs/types-join.log"; exit 1; }
 timed pnpm --filter @omnitwin/api typecheck || joined=1
 timed suites_db || exit 1
-timed suites $T/client-file-postgres.test.ts $T/client-search-postgres.test.ts $T/client-search-statements-postgres.test.ts $T/client-search-indexes-postgres.test.ts $T/people-book-migration-postgres.test.ts \
+timed suites $T/client-file-postgres.test.ts $T/client-search-postgres.test.ts $T/lists-together.test.ts $T/client-search-indexes-postgres.test.ts $T/people-book-migration-postgres.test.ts \
   $T/people-erasure-postgres.test.ts $T/people-merge-postgres.test.ts $T/payments-table-postgres.test.ts $T/hand-payments-postgres.test.ts $T/proposals-desk-postgres.test.ts || joined=1
 [ $joined -eq 0 ] && echo "JOIN all passed" || echo "JOIN FAILED"
 exit $((failed + joined))
