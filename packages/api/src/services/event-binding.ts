@@ -74,8 +74,10 @@ import type { MadeForKind } from "./events-made-for.js";
 // booking, a viewing) takes FOR KEY SHARE on it through the foreign key, and
 // FOR UPDATE waits on that share, then deadlocks when its holder wants the
 // same row. The enquiry is locked before any row referencing it is inserted
-// in the same transaction. updateEventCore locks the event and only reads
-// bookings, so the two never wait on each other in a cycle. A booking moved
+// in the same transaction. updateEventCore takes the event's enquiries and its
+// deal first when it carries a number to them, then the event, all FOR NO KEY
+// UPDATE, and only reads bookings, so the two never wait on each other in a
+// cycle. A booking moved
 // to another event locks both events before it writes the booking, so it
 // takes its enquiry before them (lockEnquiryOfMovedBooking), ahead of the
 // read of the enquiry's link that follows the write (followBookingToEvent).
@@ -714,7 +716,7 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  * FOR UPDATE conflicts with that: two writers adding bookings to one event at
  * once would each hold a key share and wait for the other's, a deadlock.
  * FOR NO KEY UPDATE still serialises the syncs with each other and with
- * updateEventCore's FOR UPDATE, which is all the status needs.
+ * updateEventCore, which takes the event the same way; that is all the status needs.
  *
  * A name createEventFor made carries the day the event started on then
  * ("Wedding, 14 March 2027"), so it moves with the start, under the same

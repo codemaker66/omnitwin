@@ -20,6 +20,7 @@ import {
   UpdateEventSchema,
   bookingHoldsPhase,
   defaultEventPhaseInputs,
+  eventNumbersOf,
   type BookingSpan,
   type CreateEventPhase,
   type Event,
@@ -56,9 +57,10 @@ import { authenticate } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import { updateEventCore } from "../services/event-mutations.js";
+import { readEventNumbers } from "../services/event-numbers.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
 import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
-import { sqlStateOf } from "../utils/sql-state.js";
+import { lockConflictOf, RETRY_ANSWER, sqlStateOf } from "../utils/sql-state.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 
 type EventRow = typeof events.$inferSelect;
@@ -177,6 +179,7 @@ function serializeEvent(row: EventRow): Event {
     startsAt: toIsoOrNull(row.startsAt),
     endsAt: toIsoOrNull(row.endsAt),
     guestCount: row.guestCount,
+    ...eventNumbersOf(row),
     clientName: row.clientName,
     notes: row.notes,
     createdAt: toIso(row.createdAt),
@@ -593,11 +596,33 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     if (!requireEventWriteRole(request, reply)) return;
     const parsed = UpdateEventSchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
-    const result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    let result: Awaited<ReturnType<typeof updateEventCore>>;
+    try {
+      result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    } catch (error) {
+      // A deadlock or serialisation failure rolled the whole change back: the
+      // event, and the deal, enquiries and parts of the day it had reached.
+      const pgCode = lockConflictOf(error);
+      if (pgCode === null) throw error;
+      request.log.warn({ event: "events.update.retry", eventId: params.data.id, pgCode }, "event change met a lock conflict");
+      return reply.status(409).send(RETRY_ANSWER);
+    }
     if (!result.ok) {
       return reply.status(result.status).send({ error: result.error, code: result.code, details: result.details });
     }
-    return { data: serializeEvent(result.event) };
+    return { data: serializeEvent(result.event), numbers: result.numbers };
+  });
+
+  // The event's numbers and everything beside it that holds one, for the page
+  // that changes them. For the people who may: it names the deal, the client's
+  // enquiry and the proposals.
+  server.get("/:id/numbers", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    if (!requireEventWriteRole(request, reply)) return;
+    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+    return { data: await readEventNumbers(db, eventRow) };
   });
 
   server.post("/:id/phases", { preHandler: [authenticate] }, async (request, reply) => {
