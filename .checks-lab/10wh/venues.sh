@@ -12,7 +12,7 @@ with_indexes() { createdb -T "$1" "${1}_ix" && timed sq -1 -d "${1}_ix" -f "$MIG
 two() { local db=$1; shift; TENX_TREE="$TREES/before" stack "$db" 3620 "$@" > /dev/null && stack "${db}_ix" 3621 "$@" > /dev/null; }
 down() { stack_down 3620; stack_down 3621; }
 clock() { timed node "$LAB/clocks.mjs" --variants="before:3620:$1,after:3621:${1}_ix" --what="$3" --rounds="$4" --label="$2" || failed=1; }
-crowd() { timed node "$LAB/crowd.mjs" --variants="before:3620:$1,after:3621:${1}_ix" --rounds="$3" --label="$2" || failed=1; }
+crowd() { timed node "$LAB/crowd.mjs" --variants="before:3620:$1,after:3621:${1}_ix" --rounds="$3" --label="$2" --window="$4" || failed=1; }
 # compiler <db> on|off: PostgreSQL's own compiler of dear statements, which the live provider very probably does not have, for both copies' next connections.
 compiler() { [ "$(sq -d "$1" -c "set jit = on" -c "select pg_jit_available()")" = t ] || { echo "this PostgreSQL has no compiler: nothing to compare"; return 1; }; local d; for d in "$1" "${1}_ix"; do sq -d "$d" -c "ALTER DATABASE $d SET jit = $2"; done; echo "$1: the compiler is $2"; }
 # For information: a word that is slower here is reported and fails nothing.
