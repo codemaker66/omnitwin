@@ -14,9 +14,18 @@ readings had a limit of their own; about a hundred had none.
 
 ## What changes
 
-A reading (GET) ends when nothing has come for 35 seconds: no start of an answer, or no more of one that has begun. It then fails
-as a reading without a connection does, with the words "No answer came. Try again in a moment.", and the page shows what it has
-always shown for a failed reading, in most places with its own "Try again".
+**The page finds a dead line out, and opens by itself.** Chrome and Edge test a line only when something new is asked of it more
+than ten seconds after its last byte. Ten seconds later they drop it and ask everything that was open on it again, by themselves.
+So a reading (GET) that has been silent for 11 seconds asks the API something tiny, and again every 5 seconds while the silence
+lasts. One reading asks for all that wait on the page.
+
+- It asks `GET /health/live`: no sign-in, no database, and outside the limit on requests.
+- **It asks nothing while a change without an Idempotency-Key is on its way.** The browser asks a change again with all the rest,
+  and without a key the API could make it twice. Today any press on another page does the same; this adds no new way to it.
+
+**Where that does not help, the page says so.** A reading ends when nothing has come for 35 seconds: no start of an answer, or no
+more of one that has begun. It then fails as a reading without a connection does, with the words "No answer came. Try again in a
+moment.", and the page shows what it has always shown for a failed reading, in most places with its own "Try again".
 
 - **35 seconds** is past the API's own limit: it drops a request on which it has written nothing for 30, so nothing more can come.
 - **An answer that still arrives is never cut off.** Each piece of it starts the time again, on however slow a line.
@@ -27,7 +36,7 @@ always shown for a failed reading, in most places with its own "Try again".
 - A phone that was locked in the meantime has not waited: the time starts again when the page wakes, so that an answer which came
   while it slept is shown and not thrown away.
 
-The limit is one small file of its own, `packages/web/src/api/reading-limit.ts`.
+Both are one small file, `packages/web/src/api/reading-limit.ts`.
 
 ## Measured on a line that dies
 
