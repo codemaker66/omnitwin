@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyBaseLogger, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyBaseLogger, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
@@ -14,6 +14,7 @@ import {
 import {
   CONFIGURATION_REVIEW_STATUSES,
   type ConfigurationReviewStatus,
+  type ConfigurationSheetSnapshot,
 } from "@omnitwin/types";
 import { canTransition, isVenueReviewRole, VENUE_REVIEW_ROLES } from "../state-machines/config-review.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
@@ -545,6 +546,50 @@ export async function configurationReviewRoutes(
 
   const frontendUrl = process.env["FRONTEND_URL"] ?? null;
 
+  /**
+   * Notify the venue: one email to each person who can decide the review
+   * (staff, managers and admins), idempotent per (submission, recipient)
+   * so a retried submit doesn't double-send. A
+   * layout sent again unchanged keeps its snapshot, so the submission's
+   * own time tells the second sending from the first.
+   */
+  async function announceSubmission(
+    request: FastifyRequest,
+    config: ConfigLookup,
+    submitted: Pick<ConfigurationSheetSnapshot, "id" | "version">,
+    submittedAt: Date,
+  ): Promise<void> {
+    const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
+    await noticesAfterMove(request.log, "submit", config.id, async () => {
+      const ctx = await loadReviewEmailContext(db, config, request.user);
+      // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
+      // fell through to the router's catch-all, so every "Open Review" button in
+      // every submission email led nowhere. `?view=` is the dashboard's real
+      // view vocabulary (DashboardPage reads it from the query string) and
+      // `config=` selects the submission to open.
+      const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
+      for (const recipient of ctx.reviewers) {
+        // Whoever submitted it is not told of their own submission: a venue
+        // admin or manager sending a layout in is now on this list too.
+        if (recipient.id === ctx.actor.id) continue;
+        fireEmail(
+          db,
+          request.log,
+          recipient.email,
+          `config-submitted:${submitted.id}:${String(submittedAt.getTime())}:${recipient.id}`,
+          configSubmitted({
+            eventName: config.name,
+            venueName: ctx.venueName,
+            spaceName: ctx.spaceName,
+            snapshotVersion: submitted.version,
+            submittedByName: ctx.actor.displayName,
+            reviewUrl,
+          }),
+        );
+      }
+    });
+  }
+
   // -------------------------------------------------------------------------
   // POST /:configId/review/submit — planner submits for approval
   //
@@ -652,46 +697,7 @@ export async function configurationReviewRoutes(
 
     incrementCounter("configuration_review_transition_total", { from: config.reviewStatus, to: "submitted" });
 
-    // Notify the venue: one email to each person who can decide the review
-    // (staff, managers and admins), idempotent per (submission, recipient)
-    // so a retried submit doesn't double-send. A
-    // layout sent again unchanged keeps its snapshot, so the submission's
-    // own time tells the second sending from the first.
-    const baseFeUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
-    if (body.data.notifyTeam) {
-    // Taken as they stand now: the notices below may run after the answer.
-    const submitted = snapshot;
-    const submittedTime = submittedAt;
-    await noticesAfterMove(request.log, "submit", config.id, async () => {
-      const ctx = await loadReviewEmailContext(db, config, request.user);
-      // The dashboard has never had a `/dashboard/reviews/:id` route — that URL
-      // fell through to the router's catch-all, so every "Open Review" button in
-      // every submission email led nowhere. `?view=` is the dashboard's real
-      // view vocabulary (DashboardPage reads it from the query string) and
-      // `config=` selects the submission to open.
-      const reviewUrl = `${baseFeUrl}/dashboard?view=reviews&config=${config.id}`;
-      for (const recipient of ctx.reviewers) {
-        // Whoever submitted it is not told of their own submission: a venue
-        // admin or manager sending a layout in is now on this list too.
-        if (recipient.id === ctx.actor.id) continue;
-        fireEmail(
-          db,
-          request.log,
-          recipient.email,
-          `config-submitted:${submitted.id}:${String(submittedTime.getTime())}:${recipient.id}`,
-          configSubmitted({
-            eventName: config.name,
-            venueName: ctx.venueName,
-            spaceName: ctx.spaceName,
-            snapshotVersion: submitted.version,
-            submittedByName: ctx.actor.displayName,
-            reviewUrl,
-          }),
-        );
-      }
-
-    });
-    }
+    if (body.data.notifyTeam) await announceSubmission(request, config, snapshot, submittedAt);
     return { data: { created, snapshot, reviewStatus: "submitted" as const,
       notificationPolicy: body.data.notifyTeam ? "team_requested" : "suppressed_demo" } };
   });
