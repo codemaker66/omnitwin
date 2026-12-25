@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Why did the browser case find another screen? The same comparison on the built site and on the development server, element by element and frame by frame.
 source "$(dirname "$0")/../lab.sh"
-export CI=true
+export CI=true PICTURES="$LAB/results/pictures"
 (timed chromium_in) & c=$!
 timed site_build built || exit 1; wait $c || exit 1
 node "$LAB/pub/hold.mjs" --dist="$LAB/build/built" --public="$TENX_TREE/packages/web/public" --config="$TENX_TREE/packages/web/vercel.json" --port=5700 > "$LAB/logs/hold.log" 2>&1 & h=$!

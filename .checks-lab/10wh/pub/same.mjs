@@ -1,7 +1,10 @@
 // The standing first screen and the page that takes its place, on a BUILT site: what differs, on which element, and is it ever on the screen?
 //   node same.mjs --site=http://localhost:5700 [--dev=http://localhost:5173]
 import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { TREE } from "../bench/home.mjs";
+process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = "1"; // the fonts are held back on purpose
+mkdirSync(process.env.PICTURES, { recursive: true });
 const args = Object.fromEntries(process.argv.slice(2).map((one) => { const [k, ...v] = one.replace(/^--/u, "").split("="); return [k, v.join("=")]; }));
 const { chromium } = createRequire(`${TREE}/packages/web/package.json`)("@playwright/test");
 const browser = await chromium.launch({ channel: "chromium", headless: true });
@@ -11,7 +14,7 @@ const eyes = await (await browser.newContext()).newPage();
 const differ = (a, b) => eyes.evaluate(async ([one, two]) => {
   const read = async (s) => { const p = await createImageBitmap(await (await fetch(`data:image/png;base64,${s}`)).blob()); const c = new OffscreenCanvas(p.width, p.height).getContext("2d", { willReadFrequently: true }); c.drawImage(p, 0, 0); return c.getImageData(0, 0, p.width, p.height); };
   const [p, q] = [await read(one), await read(two)]; if (p.width !== q.width || p.height !== q.height) return `another size: ${p.width}x${p.height} and ${q.width}x${q.height}`;
-  let any = 0, most = 0; for (let i = 0; i < p.data.length; i += 4) { const d = Math.max(Math.abs(p.data[i] - q.data[i]), Math.abs(p.data[i + 1] - q.data[i + 1]), Math.abs(p.data[i + 2] - q.data[i + 2])); if (d > 0) any += 1; most = Math.max(most, d); } return `${any} of ${p.width * p.height} pixels differ, most ${most}`;
+  let any = 0, most = 0, far = 0, left = p.width, right = 0, top = p.height, bottom = 0; const rows = new Map(); for (let i = 0; i < p.data.length; i += 4) { const d = Math.max(Math.abs(p.data[i] - q.data[i]), Math.abs(p.data[i + 1] - q.data[i + 1]), Math.abs(p.data[i + 2] - q.data[i + 2])); if (d > 0) any += 1; most = Math.max(most, d); if (d > 8) { far += 1; const x = (i / 4) % p.width, y = Math.floor(i / 4 / p.width); left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y); const row = Math.floor(y / 30) * 30; rows.set(row, (rows.get(row) ?? 0) + 1); } } return `${any} of ${p.width * p.height} pixels differ, most ${most}; by more than 8: ${far}${far > 0 ? `, from ${left},${top} to ${right},${bottom}; by row ${[...rows].map(([y, n]) => `${y}:${n}`).join(" ")}` : ""}`;
 }, [a.toString("base64"), b.toString("base64")]);
 /** Runs from the start of the page: the colours of every link and word, frame by frame, on whichever screen is there. */
 function film() {
@@ -45,9 +48,11 @@ for (const [width, height, scale] of [[390, 844, 3], [1440, 900, 1]]) for (const
   const clip = await page.evaluate(() => { const b = document.querySelector("#vv-front-door .rooms__hero").getBoundingClientRect(); return { x: 0, y: 0, width: innerWidth, height: Math.floor(Math.min(innerHeight, b.bottom)) }; });
   const a = await page.screenshot({ clip }), before = await drawn(page, "#vv-front-door");
   if (args.dev !== undefined) letIn(); else await tell("go?RoomsHomePage-");
-  await page.waitForFunction(() => document.querySelector("[data-testid='rooms-home']") !== null && document.querySelector("#vv-front-door") === null); await sleep(900);
+  await page.waitForFunction(() => document.querySelector("[data-testid='rooms-home']") !== null && document.querySelector("#vv-front-door") === null); const soon = await page.screenshot({ clip }); await sleep(900);
   const after = await drawn(page, "[data-testid='rooms-home']"), b = await page.screenshot({ clip }), frames = await page.evaluate(() => window.__film);
   const site = args.dev === undefined ? "BUILT" : "DEV", at = `${site} ${width}x${height}, keyboard on ${link}`;
+  const name = `${site}-${width}-${link.split(" ")[0]}`.toLowerCase(); writeFileSync(`${process.env.PICTURES}/${name}-standing.png`, a); writeFileSync(`${process.env.PICTURES}/${name}-soon.png`, soon); writeFileSync(`${process.env.PICTURES}/${name}-page.png`, b);
+  console.log(`${at} | straight away: ${await differ(a, soon)}`);
   console.log(`${at} | elements ${before.length} and ${after.length} | the picture: ${await differ(a, b)}`);
   const kinds = new Map(); before.forEach((e, i) => { for (const n of new Set([...Object.keys(e.says), ...Object.keys(after[i].says)])) if (e.says[n] !== after[i].says[n]) { const k = n.startsWith("--") ? "a name (--), draws nothing by itself" : `${n}: ${e.says[n]} -> ${after[i].says[n]}`; const w = `${e.what}${e.around ? " (around the hall)" : ""}${e.words ? " (has words)" : " (no words of its own)"}`; if (!kinds.has(k)) kinds.set(k, new Set()); kinds.get(k).add(w); } });
   for (const [k, w] of kinds) console.log(`${at} | differs | ${k.slice(0, 220)} | on ${w.size}: ${[...w].slice(0, 5).join("; ")}`);
