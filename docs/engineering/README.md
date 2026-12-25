@@ -130,7 +130,7 @@ web app's files into three parts beside every other package's own `lint` script,
 
 A pull request into the default branch that changes nothing but the task list,
 the task record files and the session logs skips every job but Test, which
-passes on that decision; a push to master is always run in full. The `changes`
+passes on that decision; a push to master never takes this path. The `changes`
 job in `.github/workflows/ci.yml` states the three conditions, and
 `.github/scripts/record-only-scope.mjs` holds the rule for which files count.
 The skip is safe only while no skipped check reads those files, and a check
@@ -193,7 +193,7 @@ API's jobs: the database gates, the API's Vitest machines, the check across them
 and the API image. One that changes only the API skips the web app's Vitest
 shards, the browser shards, the GPU scope job and the browser release gate.
 Lint, typecheck, build and the smaller packages' tests run on both, and a push
-to master is always run in full. `.github/scripts/package-scope.mjs` holds the
+to master takes neither path. `.github/scripts/package-scope.mjs` holds the
 rule, and the `changes` job states its conditions and what stands in the release
 gate's place for an API-only change (the committed-source policy run by the
 scope job, no GPU run owed, and Test requiring the gate tooling). A task's
@@ -229,6 +229,25 @@ or put together from its parts. Either edit changes `.github`, so that pull
 request runs in full. Only those files are searched, and a search cannot find a
 walk that names nothing, a path put together from parts it does not know, or
 git started under another name: review holds those.
+
+A push to master asks a question of its own: has the pull request that brought it
+already tested exactly these files? A pull request's run tests the commit GitHub
+makes by joining it with master, and says which tree that was in the name of a step of
+its `Change scope` job (`This run tests the tree ...`). When nothing else has landed in
+between, the landing is the same tree, and the run on master does nothing but the
+security audit: its summary, and the step `This run rests on run ...`, name the run that
+did the work. That run must have left nothing out (a graphics check only where neither
+the change nor anything else new on master asks for one), have passed at its first
+attempt, be less than a day old and come from a branch of this repository. A landing
+that changes the checks, the database, how the product is put live or what the machines
+install is always tested again in full, and so is the first landing after a day without
+a whole run of master; "Re-run all jobs" gives a whole run too. Whatever cannot be told
+is a no. `.github/scripts/tested-before.mjs` holds the rule and its list of paths. To
+read which run a green master rests on:
+
+```
+gh api "repos/{owner}/{repo}/actions/runs/<run>/jobs" -q '.jobs[] | select(.name=="Change scope") | .steps[].name | select(startswith("This run rests"))'
+```
 
 For local Docker verification (development-only credentials):
 
