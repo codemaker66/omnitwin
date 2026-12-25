@@ -23,8 +23,10 @@ import { providerFailure, withinLimit } from "./sign-in-provider.js";
 // for a minute later. A day after the last request nobody is: the next person
 // waits for their own answer once, and the team is read again.
 //
-// Nothing is written anywhere: what is held lives in this process's memory, for
-// five minutes at most (clerk-email.ts).
+// Nothing is written anywhere. What is held lives in this process's memory: a
+// verdict, and the id of whoever a notice or a refusal was about, for five
+// minutes (clerk-email.ts; the next look deletes them), and here the ids of the
+// team until a day after the last request.
 // ---------------------------------------------------------------------------
 
 export const LOOK_EVERY_MS = 30_000;

@@ -44,6 +44,7 @@ import {
 //    nobody open one: it takes an answer to a question about that person alone.
 //  - Whoever was refused by such an answer is let in by another such answer
 //    only, for requests and for lines: the list of the team may be behind it.
+//    Five minutes after the refusal the list counts for them again.
 // ---------------------------------------------------------------------------
 
 /** Negative verdicts recover fast — a user who just verified their email

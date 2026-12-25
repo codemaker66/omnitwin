@@ -212,6 +212,58 @@ describe("somebody asked for alone", () => {
     expect(provider.asked).toEqual(["one", "one"]);
   });
 
+  it.each([
+    ["lost twice", () => { provider.lost = 2; }, 3],
+    ["refused as one too many", () => { provider.mood = { refuses: 429 }; }, 2],
+    ["met by a fault of the provider's own, twice", () => { provider.mood = { refuses: 503 }; }, 3],
+  ] as const)("is let in by the first question's answer though a later one was %s", async (_how, goesWrong, questions) => {
+    provider.lateMs = 6 * SECOND;
+    const first = comes("user_a");
+    await theirOwnQuestion();
+    provider.lateMs = 0;
+    goesWrong();
+    await passes(PROVIDER_WAIT_MS);
+    expect(await first).toMatchObject(NOT_ASKED);
+    await passes(SECOND);
+    await settled();
+    provider.mood = { refuses: 429 }; // whoever has to ask anew now is not let in
+    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+    expect(provider.asked).toHaveLength(questions);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("is asked for anew at the next try once every question that was open has failed", async () => {
+    provider.lateMs = 6 * SECOND;
+    const first = comes("user_a");
+    await theirOwnQuestion();
+    provider.lateMs = 0;
+    provider.lost = 4;
+    await passes(PROVIDER_WAIT_MS);
+    expect(await first).toMatchObject(NOT_ASKED);
+    await passes(SECOND + ASKED_AGAIN_AFTER_MS);
+    await settled();
+    expect(vi.getTimerCount()).toBe(0);
+    const next = comes("user_a");
+    await passes(ASKED_AGAIN_AFTER_MS);
+    expect(await next).toEqual(LET_IN("user_a"));
+    expect(provider.asked).toHaveLength(5);
+  });
+
+  it("is refused at the next try once a later question is answered with \"no such person\", though the first is still open", async () => {
+    provider.mood = "silent";
+    const first = comes("user_unknown");
+    await theirOwnQuestion();
+    provider.mood = "well";
+    provider.lateMs = 300;
+    await passes(PROVIDER_WAIT_MS);
+    expect(await first).toMatchObject(NOT_ASKED);
+    await passes(provider.lateMs);
+    await settled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await comes("user_unknown")).toMatchObject({ ok: false, code: "EMAIL_REQUIRED" });
+    expect(provider.asked).toEqual(["one", "one"]);
+  });
+
   it("is in at the next try when the first question dies without a word, not once it is given up", async () => {
     provider.mood = "silent";
     const first = comes("user_a");
@@ -238,7 +290,7 @@ describe("somebody asked for alone", () => {
     expect(provider.asked).toEqual(["one"]);
   });
 
-  it("is in within five seconds of the end of ten silent minutes, in which they tried again and again", async () => {
+  it("is in with the next question once ten silent minutes are over, in which they tried again and again", async () => {
     provider.mood = "silent";
     // Ten seconds more, so that a question is open when the provider is well again.
     for (let waited = 0; waited < 10 * MINUTE + 10 * SECOND; waited += PROVIDER_WAIT_MS) {
