@@ -412,7 +412,7 @@ test.describe("named guest seating rings and local portraits", () => {
     await expect(hostSheet.locator(".gp-ring__img")).toHaveCount(12);
     for (const portrait of await hostSheet.locator(".gp-ring__img").all()) {
       await expect(portrait).toBeVisible();
-      expect(await portrait.evaluate((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)).toBe(true);
+      await expect.poll(() => portrait.evaluate((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0)).toBe(true);
     }
     await expect(hostSheet.locator(".gp-ring__seat .gp-ring__monogram")).toHaveCount(12);
     await page.emulateMedia({ media: "screen" });
