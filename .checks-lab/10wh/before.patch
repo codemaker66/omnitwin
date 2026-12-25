@@ -251,10 +251,10 @@ index 575be422799..00000000000
 -}
 diff --git a/packages/api/src/__tests__/middleware/clerk-email-team.test.ts b/packages/api/src/__tests__/middleware/clerk-email-team.test.ts
 deleted file mode 100644
-index 304d7cddf45..00000000000
+index 7cd8e08cf99..00000000000
 --- a/packages/api/src/__tests__/middleware/clerk-email-team.test.ts
 +++ /dev/null
-@@ -1,238 +0,0 @@
+@@ -1,240 +0,0 @@
 -import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 -import {
 -  clearClerkEmailCache,
@@ -287,6 +287,7 @@ index 304d7cddf45..00000000000
 -beforeEach(() => {
 -  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
 -  vi.spyOn(console, "error").mockImplementation(() => undefined);
+-  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
 -  clearClerkEmailCache();
 -  provider = standInProvider();
 -  provider.person("user_a");
@@ -297,6 +298,7 @@ index 304d7cddf45..00000000000
 -  vi.useRealTimers();
 -  vi.restoreAllMocks();
 -  vi.unstubAllGlobals();
+-  vi.unstubAllEnvs();
 -});
 -
 -/** The question asked for one person alone has gone out, and was answered unless the provider holds it. */
@@ -711,11 +713,12 @@ index 322db46bd31..00000000000
 -});
 diff --git a/packages/api/src/__tests__/middleware/sign-in-ready.test.ts b/packages/api/src/__tests__/middleware/sign-in-ready.test.ts
 deleted file mode 100644
-index 5329352997b..00000000000
+index ff12fb63752..00000000000
 --- a/packages/api/src/__tests__/middleware/sign-in-ready.test.ts
 +++ /dev/null
-@@ -1,240 +0,0 @@
+@@ -1,241 +0,0 @@
 -import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import type { Database } from "../../db/client.js";
 -import type { SignInReadyOptions } from "../../middleware/sign-in-ready.js";
 -import { standInProvider, settled, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
 -
@@ -766,7 +769,7 @@ index 5329352997b..00000000000
 -    return rows;
 -  },
 -};
--const db = { select: () => teamQuery } as unknown as SignInReadyOptions["db"];
+-const db = Object.assign({} as Database, { select: () => teamQuery });
 -
 -function start(overrides: Partial<SignInReadyOptions> = {}): () => void {
 -  const stop = startSignInReady({ db, log, secretKey: "sk_test_stand_in", ...overrides });
@@ -789,6 +792,7 @@ index 5329352997b..00000000000
 -  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
 -  vi.clearAllMocks();
 -  vi.spyOn(console, "error").mockImplementation(() => undefined);
+-  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
 -  clearSigningKeys();
 -  clearClerkEmailCache();
 -  provider = standInProvider();
@@ -935,7 +939,6 @@ index 5329352997b..00000000000
 -  });
 -
 -  it("is not started by building a server, only by asking for it, and stops with the server", async () => {
--    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
 -    vi.stubEnv("CLERK_JWT_KEY", "");
 -    vi.useRealTimers();
 -    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
