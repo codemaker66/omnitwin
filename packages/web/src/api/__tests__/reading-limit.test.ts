@@ -147,10 +147,13 @@ describe("a line that may have died", () => {
 
   it("brings its answers by itself, once the browser has given it up", async () => {
     const died = Date.now(), unanswered: (() => void)[] = [];
-    // As Chrome does it: ten seconds after such a question, everything on the line is asked again on a new one.
+    let tested = false;
+    // As Chrome does it: ten seconds after the first such question, everything on the line is asked again on a new one.
     fetchMock.mockImplementation(() => new Promise((resolve) => {
       unanswered.push(() => { resolve(new Response('{"data":"read"}')); });
-      if (Date.now() - died > 10_000) setTimeout(() => { for (const again of unanswered.splice(0)) again(); }, 10_000);
+      if (tested || Date.now() - died <= 10_000) return;
+      tested = true;
+      setTimeout(() => { for (const again of unanswered) again(); }, 10_000);
     }));
     const page = followed(api.get(PATH, Words));
     await pass(LOOK_AFTER_MS + 9_999);
