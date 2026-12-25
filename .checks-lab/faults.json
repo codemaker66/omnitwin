@@ -1,0 +1,574 @@
+{
+ "ground-the-plans-are-locked-before-their-versions": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"users\", \"configurations\", \"configuration_sheet_snapshots\" IN SHARE ROW EXCLUSIVE MODE;"
+ },
+ "ground-the-plans-are-locked-before-the-accounts": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"configuration_sheet_snapshots\", \"configurations\", \"users\" IN SHARE ROW EXCLUSIVE MODE;"
+ },
+ "ground-the-switches-are-locked-last": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;"
+ },
+ "ground-nothing-is-locked-first": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "ground-the-tables-are-locked-lightly-and-then-more-strongly": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "IN SHARE MODE;"
+ },
+ "ground-a-plan-does-not-take-its-sends": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "REFERENCES \"configurations\"(\"id\") ON DELETE CASCADE",
+  "to": "REFERENCES \"configurations\"(\"id\")"
+ },
+ "ground-a-version-takes-its-send-with-it": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "REFERENCES \"configuration_sheet_snapshots\"(\"id\")",
+  "to": "REFERENCES \"configuration_sheet_snapshots\"(\"id\") ON DELETE CASCADE"
+ },
+ "ground-a-sent-version-can-be-deleted": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"snapshot_id\" uuid NOT NULL REFERENCES \"configuration_sheet_snapshots\"(\"id\")",
+  "to": "\"snapshot_id\" uuid NOT NULL"
+ },
+ "ground-an-account-s-row-can-go-under-its-sends": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"sent_by\" uuid REFERENCES \"users\"(\"id\")",
+  "to": "\"sent_by\" uuid REFERENCES \"users\"(\"id\") ON DELETE SET NULL"
+ },
+ "ground-one-key-serves-one-plan-only": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "PRIMARY KEY (\"configuration_id\", \"send_key\")",
+  "to": "PRIMARY KEY (\"send_key\")"
+ },
+ "ground-a-key-can-be-kept-twice": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "PRIMARY KEY (\"configuration_id\", \"send_key\")",
+  "to": "PRIMARY KEY (\"configuration_id\", \"send_key\", \"revision\")"
+ },
+ "ground-the-database-makes-up-the-time": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"sent_at\" timestamp with time zone NOT NULL",
+  "to": "\"sent_at\" timestamp with time zone NOT NULL DEFAULT now()"
+ },
+ "ground-sending-stands-open-after-the-migration": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"send_route\" text NOT NULL DEFAULT 'closed'",
+  "to": "\"send_route\" text NOT NULL DEFAULT 'open'"
+ },
+ "ground-a-missing-row-reads-as-open": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "(word === \"open\" ? \"open\" : \"closed\")",
+  "to": "(word === \"closed\" ? \"closed\" : \"open\")"
+ },
+ "ground-sending-goes-by-the-word-of-saving": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "sendRoute: openOrClosed(row?.sendRoute)",
+  "to": "sendRoute: openOrClosed(row?.saveRoute)"
+ },
+ "ground-saving-goes-by-the-word-of-sending": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "saveRoute: openOrClosed(row?.saveRoute)",
+  "to": "saveRoute: openOrClosed(row?.sendRoute)"
+ },
+ "ground-turning-sending-turns-nothing": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "        ...(change.sendRoute === undefined ? {} : { sendRoute: change.sendRoute }),\n",
+  "to": ""
+ },
+ "ground-closing-saving-closes-sending": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute }),",
+  "to": "...(change.saveRoute === undefined ? {} : { saveRoute: change.saveRoute, ...(change.saveRoute === \"closed\" ? { sendRoute: \"closed\" } : {}) }),"
+ },
+ "ground-the-operator-is-shown-the-word-of-saving": {
+  "file": "packages/api/src/services/plan-switches.ts",
+  "from": "  sendRoute: planSaveSwitches.sendRoute,\n  adoption: planSaveSwitches.adoption,\n  adoptionPlanIds",
+  "to": "  sendRoute: planSaveSwitches.saveRoute,\n  adoption: planSaveSwitches.adoption,\n  adoptionPlanIds"
+ },
+ "ground-nobody-said-what-a-send-is-to-the-sweep": {
+  "file": "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts",
+  "from": "  \"plan_sends.configuration_id\": GOES,\n",
+  "to": ""
+ },
+ "ground-a-send-keeps-an-abandoned-preview": {
+  "file": "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts",
+  "from": "  \"plan_sends.configuration_id\": GOES,",
+  "to": "  \"plan_sends.configuration_id\": KEEPS,"
+ },
+ "key-asked-after-the-state": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const before = await sentPlan(tx, ask, null);\n  if (before !== null) return before.send.sentBy === user.id && before.send.revision === request.revision ? before : SEND_KEY_REUSED;\n\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;\n",
+    "to": "notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;\n  const before = await sentPlan(tx, ask, null);\n  if (before !== null) return before.send.sentBy === user.id && before.send.revision === request.revision ? before : SEND_KEY_REUSED;\n"
+   }
+  ]
+ },
+ "key-not-asked-under-the-lock": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const { plan } = opening;\n\n  const before = await sentPlan(tx, ask, null);\n",
+    "to": "  const { plan } = opening;\n"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const { request, user } = ask;\n",
+    "to": "  const { request, user } = ask;\n  const before = await sentPlan(tx, ask, null);\n"
+   }
+  ]
+ },
+ "revision-not-compared": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "  if (seen.revision !== plan.revision) return moved;\n",
+  "to": ""
+ },
+ "digest-not-compared": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "=== seen.digest ? { kind: \"stands\", document } : moved;",
+  "to": "!== \"\" ? { kind: \"stands\", document } : moved;"
+ },
+ "digest-without-notes": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "travelFromStored(document, (id) => held.notes.get(id))",
+  "to": "travelFromStored(document, () => undefined)"
+ },
+ "moved-said-for-words-removed": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "  if (seen.removals !== plan.removals) return { kind: \"words-removed\", removals: plan.removals, notesRemovedAt: plan.notesRemovedAt };\n",
+  "to": "  if (seen.removals !== plan.removals) return moved;\n"
+ },
+ "removals-asked-only-when-the-digest-differs": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "  if (seen.removals !== plan.removals) return { kind: \"words-removed\", removals: plan.removals, notesRemovedAt: plan.notesRemovedAt };\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "=== seen.digest ? { kind: \"stands\", document } : moved;",
+    "to": "=== seen.digest ? { kind: \"stands\", document } : seen.removals !== plan.removals ? { kind: \"words-removed\", removals: plan.removals, notesRemovedAt: plan.notesRemovedAt } : moved;"
+   }
+  ]
+ },
+ "old-name-put-back": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  if (request.name !== undefined) await tx.update(configurations).set({ name: request.name }).where(eq(configurations.id, plan.id));\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const seen = await standsAsSeen(tx, plan, request);\n",
+    "to": "  if (request.name !== undefined) await tx.update(configurations).set({ name: request.name }).where(eq(configurations.id, plan.id));\n  const seen = await standsAsSeen(tx, plan, request);\n"
+   }
+  ]
+ },
+ "freeze-outside-the-transaction": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "writeOrRefuse<SentPlan | SendRefusal>(db, (tx, refuse) => sendUnderTheLock(tx, refuse, ask, switches))",
+  "to": "sendUnderTheLock(db as never, () => { throw new Error(\"refused\"); }, ask, switches)"
+ },
+ "frozen-from-the-rows": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "import { getCanonicalAssetById,",
+    "to": "import { documentFromRows, getCanonicalAssetById,"
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "import { storedValue,",
+    "to": "import { readPieces, storedValue,"
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "  const travels = travelFromStored(document, () => undefined);\n",
+    "to": "  const travels = JSON.parse(JSON.stringify(documentFromRows(await readPieces(tx, plan.id), plan.id).document, (key, value) => (key === \"notes\" || key === \"noteHeld\" ? undefined : value)));\n"
+   }
+  ]
+ },
+ "draft-unchanged-not-sent": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role: facts.role }, at),\n  });\n",
+  "to": "    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role: facts.role }, at),\n  });\n  if (!created && reviewStatus === \"draft\") return SENDING_NOT_OPEN;\n"
+ },
+ "cloth-change-keeps-the-version": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "\n      && (input.plan === undefined || sameFrozenPlan(latest.payload, input.plan))",
+  "to": ""
+ },
+ "replay-sends-no-email": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (plan.reviewStatus === \"submitted\" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {",
+  "to": "if (movedFrom !== null && plan.reviewStatus === \"submitted\" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {"
+ },
+ "replay-emails-a-plan-taken-back": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (plan.reviewStatus === \"submitted\" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {",
+  "to": "if (plan.reviewStatus !== \"draft\") {"
+ },
+ "row-plan-revision-ignored": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    if (namesRevision) return reply.status(409).send(SENDING_NOT_OPEN.body);\n",
+  "to": ""
+ },
+ "pruner-forgets-sends": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "[...handoffs, ...evidence, ...sends]",
+  "to": "[...handoffs, ...evidence]"
+ },
+ "the-switch-is-asked-before-the-key": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "  const before = await sentPlan(tx, ask, null);\n",
+  "to": "  if ((await switches(tx)).sendRoute !== \"open\") return SENDING_NOT_OPEN;\n  const before = await sentPlan(tx, ask, null);\n"
+ },
+ "a-key-is-anybody-s": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "before.send.sentBy === user.id && ",
+  "to": ""
+ },
+ "a-key-is-any-version-s": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": " && before.send.revision === request.revision",
+  "to": ""
+ },
+ "the-older-tab-is-told-it-has-not-gone": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (canTransition(config.reviewStatus, \"submitted\", reviewRole(request.user, config.venueId))) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);",
+  "to": "return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);"
+ },
+ "whoever-has-the-link-sends-a-preview": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "    if (!canAccessResource(request.user, config.userId, config.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    const namesRevision",
+    "to": "    const namesRevision"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": " || !canAccessResource(user, opening.plan.ownerId, opening.plan.venue.id)) return SEND_FORBIDDEN;",
+    "to": ") return SEND_FORBIDDEN;"
+   }
+  ]
+ },
+ "the-stored-document-is-frozen-whole": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "    document: travels,\n",
+  "to": "    document: document as never,\n"
+ },
+ "a-version-is-the-same-by-the-digest-it-was-made-with": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "planContentDigest(frozen.document) === plan.contentDigest",
+  "to": "frozen.contentDigest === plan.contentDigest"
+ },
+ "a-plan-that-cannot-be-read-is-a-failure": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (!(error instanceof StoredPlanUnreadable)) throw error;",
+  "to": "throw error;"
+ },
+ "an-erasure-leaves-what-went-to-the-venue": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "  const plan = frozenPlanWithoutNames(frozen, names);\n",
+  "to": "  const plan = frozen;\n"
+ },
+ "a-name-from-before-is-sent-back": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "request: body.data, user: request.user, baseUrl",
+  "to": "request: { name: config.name, ...body.data }, user: request.user, baseUrl"
+ },
+ "who-sends-is-judged-only-once": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "openPlanFor(tx, { id: ask.planId }, { user, claimSecret: null }, { forUpdate: true })",
+    "to": "openPlanFor(tx, { id: ask.planId }, { user: { ...user, platformRole: \"admin\" }, claimSecret: null }, { forUpdate: true })"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": " || !canAccessResource(user, opening.plan.ownerId, opening.plan.venue.id)) return SEND_FORBIDDEN;",
+    "to": ") return SEND_FORBIDDEN;"
+   }
+  ]
+ },
+ "a-lock-conflict-is-a-failure": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (pgCode !== null || error instanceof SnapshotConflictError) {",
+  "to": "if (error instanceof SnapshotConflictError) {"
+ },
+ "a-send-fails-when-the-switches-cannot-be-read": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "return await goingByTheSwitches(readPlanSwitches, log, (switches) =>",
+  "to": "return await ((work: any) => work(readPlanSwitches))((switches: any) =>"
+ },
+ "closing-saving-closes-sending": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "planSendFactsOf(plan, user, await switches(tx), reviewStatus)",
+  "to": "planSendFactsOf(plan, user, await switches(tx).then((now) => (now.saveRoute === \"open\" ? now : { sendRoute: \"closed\" as const })), reviewStatus)"
+ },
+ "a-move-that-postgresql-ends-is-a-failure": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (moved.kind !== \"moved\") return refuse(SEND_RETRY);",
+  "to": "if (moved.kind !== \"moved\") throw new Error(\"the move was not made\");"
+ },
+ "a-move-that-postgresql-ends-keeps-its-version": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (moved.kind !== \"moved\") return refuse(SEND_RETRY);",
+  "to": "if (moved.kind !== \"moved\") return SEND_RETRY;"
+ },
+ "a-send-is-recorded-at-another-moment": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "created, sentBy: user.id, sentAt: at });",
+  "to": "created, sentBy: user.id, sentAt: new Date() });"
+ },
+ "a-layout-turned-document-goes-as-rows": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": " || !isRowPlanFormat(current.planFormat)) throw",
+  "to": ") throw"
+ },
+ "can-send-for-a-row-plan": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept",
+  "to": "planSendVerdict({ ...planSendFactsOf(plan, caller.user, switches, now.reviewStatus), format: 2 }).accept"
+ },
+ "can-send-while-closed": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept",
+  "to": "planSendVerdict(planSendFactsOf(plan, caller.user, { sendRoute: \"open\" }, now.reviewStatus)).accept"
+ },
+ "versions-to-a-link-reader": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-sent.ts",
+    "from": "const sentAt = reader === \"link\" ? null : sentAtOf(reviewStatus, plan.submittedAt);",
+    "to": "const sentAt = sentAtOf(reviewStatus, plan.submittedAt);"
+   },
+   {
+    "file": "packages/api/src/services/plan-sent.ts",
+    "from": "return { sentAt, savedSinceSent: plan.revision !== send.revision, sentVersion: send.version };",
+    "to": "return { ...(reader === \"link\" ? { sentAt: null, savedSinceSent: null } : { sentAt, savedSinceSent: plan.revision !== send.revision }), sentVersion: send.version };"
+   }
+  ]
+ },
+ "saved-since-from-updated-at": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "return { sentAt, savedSinceSent: plan.revision !== send.revision, sentVersion: send.version };",
+  "to": "return { sentAt, savedSinceSent: (plan as any).updatedAt.getTime() > new Date(sentAt).getTime(), sentVersion: send.version };"
+ },
+ "the-approved-version-to-a-link-reader": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "  if (reader === \"link\") return null;\n",
+  "to": ""
+ },
+ "whoever-is-signed-in-is-shown-the-button": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "mayAct: user !== null && canAccessResource(user, plan.ownerId, plan.venue.id),",
+  "to": "mayAct: user !== null,"
+ },
+ "the-button-stands-in-every-state": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept",
+  "to": "planSendVerdict(planSendFactsOf(plan, caller.user, switches, \"draft\")).accept"
+ },
+ "the-send-that-stands-is-the-latest-by-the-clock": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": ".where(and(eq(planSends.configurationId, plan.id), eq(planSends.sentAt, new Date(sentAt))))",
+  "to": ".where(eq(planSends.configurationId, plan.id)).orderBy(desc(planSends.sentAt))"
+ },
+ "what-went-is-said-after-it-was-taken-back": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "const sentAt = reader === \"link\" ? null : sentAtOf(reviewStatus, plan.submittedAt);",
+  "to": "const sentAt = reader === \"link\" ? null : (plan.submittedAt?.toISOString() ?? null);"
+ },
+ "the-approved-version-is-the-latest": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": ".where(and(eq(configurationSheetSnapshots.configurationId, plan.id), isNotNull(configurationSheetSnapshots.approvedAt)))",
+  "to": ".where(eq(configurationSheetSnapshots.configurationId, plan.id))"
+ },
+ "the-approved-version-is-read-outside-the-load": {
+  "file": "packages/api/src/services/plan-load.ts",
+  "from": "approvedVersion: await approvedVersionOf(tx, plan, reader),",
+  "to": "approvedVersion: await approvedVersionOf(db as never, plan, reader),"
+ },
+ "the-state-read-says-nothing-of-a-save-since": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "        savedSinceSent,\n",
+  "to": "        savedSinceSent: null,\n"
+ },
+ "plain-a-key-nobody-named-is-dropped-from-a-send": {
+  "file": "packages/types/src/plan-send.ts",
+  "from": "z.ZodType<PlanSendRequest> = z.strictObject(",
+  "to": "z.ZodType<PlanSendRequest> = z.object("
+ },
+ "plain-a-name-the-database-refuses-is-taken": {
+  "file": "packages/types/src/plan-send.ts",
+  "from": ".refine((name) => !name.includes(\"\\u0000\"), \"The name holds a character that cannot be stored\")",
+  "to": ""
+ },
+ "plain-a-name-is-not-trimmed": {
+  "file": "packages/types/src/plan-send.ts",
+  "from": "z.string().trim().min(1).max(200)",
+  "to": "z.string().min(1).max(200)"
+ },
+ "plain-a-send-need-not-say-its-removals": {
+  "file": "packages/types/src/plan-send.ts",
+  "from": "removals: z.number().int().nonnegative(),",
+  "to": "removals: z.number().int().nonnegative().optional() as never,"
+ },
+ "plain-an-answer-may-carry-a-payload": {
+  "file": "packages/types/src/plan-send.ts",
+  "from": "z.ZodType<PlanSendAnswer> = z.strictObject({ data: z.strictObject({",
+  "to": "z.ZodType<PlanSendAnswer> = z.strictObject({ data: z.object({"
+ },
+ "plain-a-frozen-plan-may-hold-a-note": {
+  "file": "packages/types/src/plan-snapshot.ts",
+  "from": "  document: FrozenDocumentSchema,",
+  "to": "  document: PlanDocumentV1Schema,"
+ },
+ "plain-a-frozen-plan-may-hold-a-key-nobody-named": {
+  "file": "packages/types/src/plan-snapshot.ts",
+  "from": "z.ZodType<PlanSnapshotV1> = z.strictObject(",
+  "to": "z.ZodType<PlanSnapshotV1> = z.object("
+ },
+ "plain-a-kind-of-piece-need-not-be-described": {
+  "file": "packages/types/src/plan-snapshot.ts",
+  "from": "for (const id of missing) context.addIssue({ code: \"custom\", path: [\"catalogue\", id], message: \"A kind of piece in the plan is not in its catalogue\" });",
+  "to": "void missing;"
+ },
+ "plain-a-frozen-plan-is-given-unread": {
+  "file": "packages/types/src/plan-snapshot.ts",
+  "from": "return read.success ? read.data : null;",
+  "to": "return (payload as Readonly<Record<string, unknown>>)[FROZEN_PLAN_KEY] as PlanSnapshotV1;"
+ },
+ "plain-a-plan-kept-as-rows-is-sent": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "facts.format !== 2 || facts.sendRoute !== \"open\"",
+  "to": "facts.sendRoute !== \"open\""
+ },
+ "plain-the-switch-is-not-asked": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "facts.format !== 2 || facts.sendRoute !== \"open\"",
+  "to": "facts.format !== 2"
+ },
+ "plain-a-hallkeeper-sends": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "canTransition(facts.reviewStatus, \"submitted\", facts.role)",
+  "to": "canTransition(facts.reviewStatus, \"submitted\", facts.role === \"hallkeeper\" ? \"staff\" : facts.role)"
+ },
+ "plain-a-stranger-is-told-the-state": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "  if (!facts.mayAct) return { accept: false, code: \"FORBIDDEN\" };\n",
+  "to": ""
+ },
+ "plain-a-stranger-is-told-last": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "  if (!facts.mayAct) return { accept: false, code: \"FORBIDDEN\" };\n  if (facts.format !== 2 || facts.sendRoute !== \"open\") return { accept: false, code: \"SENDING_NOT_OPEN\" };\n",
+  "to": "  if (facts.format !== 2 || facts.sendRoute !== \"open\") return { accept: false, code: \"SENDING_NOT_OPEN\" };\n  if (!facts.mayAct) return { accept: false, code: \"FORBIDDEN\" };\n"
+ },
+ "plain-another-venue-s-staff-are-its-floor": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "return canManageVenue(user, venueId) ? user.role : \"client\";",
+  "to": "return user.role;"
+ },
+ "plain-the-plans-are-locked-first": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"configurations\", \"users\", \"configuration_sheet_snapshots\" IN SHARE ROW EXCLUSIVE MODE;"
+ },
+ "plain-nothing-is-locked-first": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "LOCK TABLE \"plan_save_switches\" IN ACCESS EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"users\", \"configuration_sheet_snapshots\", \"configurations\" IN SHARE ROW EXCLUSIVE MODE;\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "plain-the-wait-for-a-lock-has-no-end": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "SET LOCAL lock_timeout = '5s';\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "plain-the-wait-for-a-lock-is-a-minute": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '60s';"
+ },
+ "plain-a-plan-is-held-by-its-sends": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "REFERENCES \"configurations\"(\"id\") ON DELETE CASCADE",
+  "to": "REFERENCES \"configurations\"(\"id\") ON DELETE RESTRICT"
+ },
+ "plain-a-version-takes-its-send-with-it": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "REFERENCES \"configuration_sheet_snapshots\"(\"id\")",
+  "to": "REFERENCES \"configuration_sheet_snapshots\"(\"id\") ON DELETE CASCADE"
+ },
+ "plain-the-migration-opens-sending": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "\"send_route\" text NOT NULL DEFAULT 'closed'",
+  "to": "\"send_route\" text NOT NULL DEFAULT 'open'"
+ },
+ "plain-the-migration-turns-the-switch": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "UPDATE \"plan_save_switches\" SET \"send_route\" = 'open';\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;"
+ },
+ "plain-the-version-has-no-index": {
+  "file": "packages/api/drizzle/0125_plan_sends.sql",
+  "from": "CREATE INDEX \"plan_sends_snapshot_id_idx\" ON \"plan_sends\" (\"snapshot_id\");\n--> statement-breakpoint\n",
+  "to": ""
+ },
+ "plain-the-command-drops-send": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "...(send === undefined ? {} : { sendRoute: send }), ",
+  "to": ""
+ },
+ "plain-the-command-takes-any-word": {
+  "file": "packages/api/src/scripts/set-plan-switches.ts",
+  "from": "  if (send !== undefined && send !== \"open\" && send !== \"closed\") throw new ReverseRefused(\"--send is open or closed\");\n",
+  "to": ""
+ },
+ "plain-sending-stays-open-when-the-switches-cannot-be-read": {
+  "file": "packages/api/src/services/plan-access.ts",
+  "from": "adoptionPlanIds: new Set<string>(), sendRoute: \"closed\" });",
+  "to": "adoptionPlanIds: new Set<string>(), sendRoute: \"open\" });"
+ },
+ "plain-the-new-suite-is-in-no-gate": {
+  "file": "packages/api/src/scripts/run-platform-postgres-tests.ts",
+  "from": "  \"src/__tests__/plan-sends-migration-postgres.test.ts\",\n",
+  "to": ""
+ },
+ "plain-the-facts-leave-out-who-asks": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "mayAct: user !== null && canAccessResource(user, plan.ownerId, plan.venue.id),",
+  "to": "mayAct: user !== null,"
+ },
+ "plain-the-facts-leave-out-the-format": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "    format: plan.planFormat,\n",
+  "to": "    format: 2,\n"
+ },
+ "plain-the-facts-leave-out-the-switch": {
+  "file": "packages/api/src/services/plan-send-verdict.ts",
+  "from": "    sendRoute: switches.sendRoute,\n",
+  "to": "    sendRoute: \"open\",\n"
+ },
+ "plain-the-older-panel-promises-a-send": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "so this page cannot ${move === \"submit\" ? \"send it\" : \"take it back\"}. Open it there.`;",
+  "to": "so this page cannot ${move === \"submit\" ? \"send it\" : \"take it back\"}. Open it there to ${move === \"submit\" ? \"send\" : \"withdraw\"} it.`;"
+ }
+}

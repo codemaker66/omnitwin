@@ -2,8 +2,8 @@ import { isPlannerEditable, type ConfigurationReviewStatus } from "@omnitwin/typ
 
 // ---------------------------------------------------------------------------
 // What a review has left on a plan's own row, as its planner may be told it
-// (T-1052). Pure: the load and the state read (services/plan-load.ts,
-// routes/plan-save-routes.ts) answer with these, so that the two cannot differ.
+// (T-1052). Pure: the load (services/plan-load.ts) and what it shares with the
+// state read (services/plan-sent.ts) go by these, so that no two answers differ.
 //
 // The row keeps one note and one time of sending for the whole of a review
 // (routes/configuration-reviews.ts), and neither says by itself what it is:
