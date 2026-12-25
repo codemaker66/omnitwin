@@ -270,7 +270,7 @@ function builtSiteRows(input, original, expected) {
 }
 
 export function requireSuccessfulJobs(env, gpuRequired = true) {
-  requireThat(env.TOOLING_JOB_RESULT === 'success' && env.CPU_JOB_RESULT === 'success'
+  requireThat(env.TOOLING_JOB_RESULT === 'success' && env.INVENTORY_JOB_RESULT === 'success' && env.CPU_JOB_RESULT === 'success'
     && env.BUILD_JOB_RESULT === 'success' && env.BUILT_SITE_JOB_RESULT === 'success'
     && env.GPU_SCOPE_JOB_RESULT === 'success', 'all required upstream browser jobs must succeed');
   requireThat(env.GPU_SCOPE_OUTPUT === String(gpuRequired), 'the GPU scope job and the independent scope decision disagree');
