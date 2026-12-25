@@ -533,15 +533,17 @@ export function FreshPage(): ReactElement {
           <p className="fr-section-lede">{FRESH_RATES_NOTE}</p>
           <div className="fr-rate-columns">
             {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
-              <dl key={season.years} ref={reveal}>
-                <dt>{season.years}</dt>
-                {season.rates.map((rate) => (
-                  <div className="fr-rate" key={rate.packageName} data-rate-row>
-                    <dd>{rate.packageName}</dd>
-                    <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="fr-rate-card" key={season.years} ref={reveal}>
+                <h3 id={`fr-rates-${season.years}`}>{season.years}</h3>
+                <dl aria-labelledby={`fr-rates-${season.years}`}>
+                  {season.rates.map((rate) => (
+                    <div className="fr-rate" key={rate.packageName} data-rate-row>
+                      <dt>{rate.packageName}</dt>
+                      <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             ))}
           </div>
           <p className="fr-scope">{TRADES_HALL_WEDDING_PRICING.scope}.</p>
