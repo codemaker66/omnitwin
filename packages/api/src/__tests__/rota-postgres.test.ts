@@ -302,6 +302,10 @@ describe.skipIf(testUrl === undefined)("the staff rota on isolated PostgreSQL", 
       const record = StaffRecordSchema.parse(made.data);
       expect(record.account).toEqual({ name: "manager user", email: "manager@example.test" });
       expect(record.email).toBeNull();
+      // The same when a person already on the rota is given that account.
+      const moved = await call("PATCH", `/venues/${VENUE}/rota/people/${record.id}`, { userId: USERS.morag, expectedRevision: record.revision });
+      expect(moved.statusCode).toBe(409);
+      expect(moved.error).toBe("That account is already linked to Morag Sinclair.");
     });
   });
 

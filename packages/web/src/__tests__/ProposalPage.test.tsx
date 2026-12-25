@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import { ProposalPage } from "../pages/ProposalPage.js";
 import { PublicProposalSchema, type PublicProposal } from "../api/proposals.js";
+import { onEachDrawing } from "../test/each-drawing.js";
 
 const {
   mockApproveProposalShare,
@@ -238,6 +239,21 @@ describe("the document", () => {
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The proposal could not be opened just now" })); });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Summer wedding — Grand Hall" })).toBeTruthy();
+  });
+
+  it("does so though Try again was pressed in the moment it was drawn", async () => {
+    mockGetProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    let pressed = false;
+    onEachDrawing(() => {
+      const again = pressed ? null : screen.queryByRole("button", { name: "Try again" });
+      if (again === null) return;
+      pressed = true;
+      again.focus();
+      again.click();
+    });
+    renderTokenPage();
+    await waitFor(() => { expect(mockGetProposalShare).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The proposal could not be opened just now" })); });
   });
 
   it("draws the layout to scale when there is one, on ivory", async () => {

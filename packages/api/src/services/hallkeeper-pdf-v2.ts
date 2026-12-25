@@ -28,7 +28,13 @@ import { spacesAsPrinted } from "./sheet-pdf/style.js";
 // the sheet can carry allergy and access notes.
 // ---------------------------------------------------------------------------
 
-export async function generateSheetPdfV2(sheet: HallkeeperSheetV2): Promise<Buffer> {
+/**
+ * `eventNotGoingAhead`: the event the sheet was opened for is cancelled or
+ * lost, and the paper says so as the screen does. The route reads it and tells
+ * the renderer beside the sheet, which does not hold it: the sheet can be a
+ * frozen, approved copy. Left out, the paper says nothing of it.
+ */
+export async function generateSheetPdfV2(sheet: HallkeeperSheetV2, options: { readonly eventNotGoingAhead?: boolean } = {}): Promise<Buffer> {
   // Business-level metric: render count + duration histogram. Labels are
   // low-cardinality (approved / draft).
   const renderStart = process.hrtime.bigint();
@@ -37,6 +43,7 @@ export async function generateSheetPdfV2(sheet: HallkeeperSheetV2): Promise<Buff
   // paper are the sheet's own (sheet-pdf/style.ts).
   const data = spacesAsPrinted(sheet);
   const approvalLabel = data.approval !== null ? "approved" : "draft";
+  const eventNotGoingAhead = options.eventNotGoingAhead ?? false;
 
   const PDFDocument = (await import("pdfkit")).default;
   const qrTarget = sheetQrTarget(data);
@@ -44,6 +51,7 @@ export async function generateSheetPdfV2(sheet: HallkeeperSheetV2): Promise<Buff
     qr: qrTarget === null ? null : await qrModules(qrTarget.url),
     caption: qrTarget?.caption ?? "",
     copyLine: sheetCopyLine(data),
+    eventNotGoingAhead,
   };
 
   return new Promise<Buffer>((resolve, reject) => {
@@ -76,9 +84,9 @@ export async function generateSheetPdfV2(sheet: HallkeeperSheetV2): Promise<Buff
       registerSheetFonts(doc);
       const flow = new Flow(doc);
       header(flow, data, marks);
-      facts(flow, data);
+      facts(flow, data, eventNotGoingAhead);
       const plannerNotesLeft = brief(flow, data);
-      setupPage(flow, data, marks.copyLine, plannerNotesLeft);
+      setupPage(flow, data, marks.copyLine, plannerNotesLeft, eventNotGoingAhead);
       signOff(flow);
       martynsLaw(flow, data);
       footers(doc, data, marks.copyLine);

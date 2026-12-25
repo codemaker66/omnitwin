@@ -4,6 +4,7 @@ import { useState, type ReactElement } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, SupplierArrivalsOfBooking, UpdateSupplierArrival } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
+import { onEachDrawing } from "../../../../test/each-drawing.js";
 import { SuppliersSection, useSupplierForms, type SupplierTaps } from "../../DayBoardSuppliers.js";
 import type { DayBoardSlot } from "../day-board-state.js";
 import { newArrivalKey, useSupplierArrivals, type AddOutcome, type ArrivalOutcome } from "../use-supplier-arrivals.js";
@@ -401,10 +402,17 @@ describe("useSupplierArrivals with the panel", () => {
     const note = within(screen.getByRole("form", { name: "Change Govan Hire" })).getByLabelText("Note");
     note.focus();
     fireEvent.change(note, { target: { value: "Two vans" } });
+    // The sentence comes in the drawing that takes the form away: what was typed never goes without a word.
+    const NOT_SAVED = "Govan Hire is no longer on the board, so the change was not saved.";
+    let wordless = false;
+    onEachDrawing(() => {
+      if (screen.queryByRole("form", { name: "Change Govan Hire" }) === null && screen.queryByText(NOT_SAVED) === null) wordless = true;
+    });
     // A colleague removes them at another desk; the board reads the day again.
     act(() => { window.dispatchEvent(new Event("online")); });
     await waitFor(() => { expect(screen.queryByRole("form", { name: "Change Govan Hire" })).toBeNull(); });
-    expect(screen.getByText("Govan Hire is no longer on the board, so the change was not saved.").getAttribute("role")).toBe("status");
+    expect(screen.getByText(NOT_SAVED).getAttribute("role")).toBe("status");
+    expect(wordless).toBe(false);
     expect(api.update).not.toHaveBeenCalled();
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add a supplier" })); });
   });
