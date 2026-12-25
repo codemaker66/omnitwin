@@ -10,6 +10,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
+import { longPass } from "../middleware/long-request.js";
 import { canManageCommercial, canWritePricing } from "../utils/query.js";
 import {
   allowPageCheck,
@@ -278,10 +279,14 @@ export async function competitorWatchRoutes(
     const params = VenueParam.safeParse(request.params);
     if (!params.success) return reply.status(400).send({ error: "Invalid venue ID", code: "VALIDATION_ERROR" });
     if (!canWritePricing(request.user, params.data.venueId)) return reply.status(403).send({ error: watchRefusal(), code: "FORBIDDEN" });
-    const run = await runPageChecks(db, {
-      venueId: params.data.venueId, now: clock(), fetcher, runBy: "person", triggeredBy: request.user.id,
+    // The checks fetch pages, so no transaction holds them: the watch is read after they have been written, in the
+    // same long pass, for by then the request's own time to wait for the database may be spent.
+    const { run, watch } = await longPass(request, async () => {
+      const checked = await runPageChecks(db, {
+        venueId: params.data.venueId, now: clock(), fetcher, runBy: "person", triggeredBy: request.user.id,
+      });
+      return { run: checked, watch: await loadCompetitorWatch(db, params.data.venueId, clock()) };
     });
-    // The checks fetch pages, so no transaction holds them: the watch is read after they have been written.
-    return sendWatch(reply, 200, await loadCompetitorWatch(db, params.data.venueId, clock()), { run });
+    return sendWatch(reply, 200, watch, { run });
   });
 }

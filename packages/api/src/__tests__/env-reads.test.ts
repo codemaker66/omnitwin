@@ -7,10 +7,11 @@ import { EnvSchema } from "../env.js";
 // A setting read straight from the environment and declared nowhere is checked
 // by nothing: mistyped, it changes what the server does and nobody is told
 // (T-1041). Every one the API reads is declared in env.ts, or is on the list
-// below with the reason it need not be.
+// below with the reason it need not be. And every one declared is read by
+// something: a setting that nothing reads is looked after for nothing (T-1050).
 //
-// It reads names written out where they are read. A name held in a constant,
-// as PEOPLE_RETENTION_STARTS_ON is in services/people-retention.ts, is not seen.
+// It reads names written out where they are read, and names held in a constant
+// in capitals, as PEOPLE_RETENTION_STARTS_ON is in services/people-retention.ts.
 // ---------------------------------------------------------------------------
 
 const SRC = resolve(import.meta.dirname, "..");
@@ -34,13 +35,26 @@ const NOT_DECLARED: ReadonlyMap<string, string> = new Map([
   ["SEED_WEEK_OF", TESTS_AND_SEEDS],
   ["ENQUIRY_FUNNEL_BROWSER_SIGNALS", SWITCH],
   ["WEB_VITALS_COLLECTION", SWITCH],
+  ["PEOPLE_RETENTION_STARTS_ON", "the first day on which people are erased after 24 months; unset, or no real date, that pass erases nobody"],
 ]);
 
-/** The names a source file reads from the environment: process.env["NAME"],
- *  process.env.NAME, or env["NAME"] where the environment was handed in. */
-function namesRead(source: string): string[] {
-  return [...source.matchAll(/\bprocess\.env\.(\w+)|\benv\["(\w+)"\]/gu)].map((found) => found[1] ?? found[2] ?? "");
+/** What each constant in capitals stands for, as in `const NAME_ENV = "NAME"`. */
+function constantsIn(source: string): readonly (readonly [string, string])[] {
+  return [...source.matchAll(/\bconst ([A-Z][A-Z0-9_]*) = "([A-Z][A-Z0-9_]*)"/gu)].map((found) => [found[1] ?? "", found[2] ?? ""] as const);
 }
+
+/** The names a source file reads from the environment: process.env["NAME"],
+ *  process.env.NAME, or env["NAME"] where the environment was handed in; and
+ *  either with a constant that holds the name. */
+function namesRead(source: string, constants: ReadonlyMap<string, string> = new Map(constantsIn(source))): string[] {
+  return [...source.matchAll(/\bprocess\.env\.(\w+)|\benv\[\s*(?:"(\w+)"|([A-Z][A-Z0-9_]*))\s*\]/gu)]
+    .map((found) => found[1] ?? found[2] ?? constants.get(found[3] ?? "") ?? found[3] ?? "");
+}
+
+/** Every source file of the running API: no tests and no scripts run by hand. */
+const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+  .filter((file) => /\.tsx?$/u.test(file) && !file.split(sep).some((folder) => folder === "__tests__" || folder === "scripts"))
+  .map((file) => ({ file, text: readFileSync(resolve(SRC, file), "utf8") }));
 
 describe("the settings the API reads", () => {
   it("every variable the API reads is one it declares", () => {
@@ -49,15 +63,20 @@ describe("the settings the API reads", () => {
       const a = process.env["ONE"] ?? process.env.TWO;
       const b = (env: NodeJS.ProcessEnv) => env["THREE"]?.trim();
       const c = [config.FOUR, other["FIVE"], env.SIX];
-    `)).toEqual(["ONE", "TWO", "THREE"]);
+      const SEVEN_ENV = "SEVEN"; const d = env[SEVEN_ENV] ?? env[EIGHT];
+    `)).toEqual(["ONE", "TWO", "THREE", "SEVEN", "EIGHT"]);
 
-    const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
-      .filter((file) => /\.tsx?$/u.test(file) && !file.split(sep).some((folder) => folder === "__tests__" || folder === "scripts"));
-    const read = files.flatMap((file) => namesRead(readFileSync(resolve(SRC, file), "utf8")).map((name) => ({ name, file })));
-    expect(read.map(({ name }) => name)).toContain("FRONTEND_URL");
+    const constants = new Map(sources.flatMap(({ text }) => constantsIn(text)));
+    const read = sources.flatMap(({ file, text }) => namesRead(text, constants).map((name) => ({ name, file })));
+    expect(read.map(({ name }) => name)).toEqual(expect.arrayContaining(["FRONTEND_URL", "PEOPLE_RETENTION_STARTS_ON"]));
 
     const undeclared = read.filter(({ name }) => !Object.hasOwn(EnvSchema.shape, name) && !NOT_DECLARED.has(name));
     expect(undeclared).toEqual([]);
+  });
+
+  it("every variable the API declares is one that something reads", () => {
+    const elsewhere = sources.filter(({ file }) => file !== "env.ts").map(({ text }) => text).join("\n");
+    expect(Object.keys(EnvSchema.shape).filter((name) => !new RegExp(`\\b${name}\\b`, "u").test(elsewhere))).toEqual([]);
   });
 
   it("the runbook names every setting that decides who gets the mail", () => {
