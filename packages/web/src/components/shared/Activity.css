@@ -14,6 +14,11 @@
   background: #f2edda;
   font: 14px/1.5 system-ui, sans-serif;
 }
+/* At "/" the front door's own first screen comes out straight after this one
+   (lib/front-door-block-plugin.ts), so nobody sees this one first. Should that
+   screen not come, this one shows after a second. */
+[data-route-boot="front-door"] .vv-activity-boot { animation: vv-activity-held 1ms 1s backwards; }
+@keyframes vv-activity-held { from { opacity: 0; } }
 html[data-route-boot="planner"],
 html[data-route-boot="planner"] body {
   background: #0c0907;

@@ -321,6 +321,24 @@ describe("public copy sweep — the built bundle", () => {
     }
   });
 
+  it("holds nothing up before the opening screen while a style sheet is on its way, in every page that the build writes", async () => {
+    // A plain script waits for the style sheets above it, and what is below it is not read meanwhile. The watch over a dead
+    // line (T-1066) looks for the opening screen, so below such a script it would do nothing just when it is needed.
+    const pages = (await distTextFiles()).filter((file) => /[\\/]dist[\\/](?:index|route-documents[\\/][^\\/]+)\.html$/u.test(file));
+    if (pages.length === 0) {
+      expect(process.env["REQUIRE_WEB_DIST"], "the Build job must sweep the bundle it built").not.toBe("1");
+      return;
+    }
+    for (const file of pages) {
+      const html = (await readFile(file, "utf8")).replace(/<!--[\s\S]*?-->/gu, "");
+      const sheet = html.indexOf('<link rel="stylesheet"');
+      const opening = html.indexOf('id="vv-bootstrap"');
+      expect(sheet, file).toBeGreaterThan(-1);
+      expect(opening, file).toBeGreaterThan(sheet);
+      expect(html.slice(sheet, opening).match(/<script(?![^>]*type="(?:module|application\/ld\+json)")[^>]*>/gu), file).toBeNull();
+    }
+  });
+
   it("ships none of the front door's retired strings in dist/", async () => {
     const files = await distTextFiles();
     if (files.length === 0) {

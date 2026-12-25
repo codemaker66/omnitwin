@@ -1,0 +1,18 @@
+/* The measured line: this page's signature. It stands beside a room that can be
+ * walked, so only a build that may draw the rooms has it, and only such a build
+ * carries these rules in index.html as well (lib/front-door-block-plugin.ts). */
+
+.rooms__measure {
+  display: block;
+  margin: 0.7rem 0 0;
+  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.79rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--stone-dim);
+}
+
+.rooms__measure--hero {
+  font-size: 0.88rem;
+  color: var(--stone);
+}

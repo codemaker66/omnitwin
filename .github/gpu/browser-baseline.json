@@ -1318,6 +1318,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. A route of the test's own would switch the browser's store off, so a small server on this machine plays the site: the first script out of index.html, and one file that it refuses once. It runs in Chromium over http, without the app. The built site over https in Chromium, Firefox and WebKit was played by hand on a hosted machine and is written up in the task's record; Safari on a Mac was not. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
+      "sourceCommit": "c9f20c3a6a561eb3dfe4549768b02ca22b294f7b",
+      "sourceFile": "packages/web/e2e/front-door-first-screen.spec.ts",
+      "sourceFileGitBlobSha256": "663640c8a5657f42ce425708573d3b5374f7a11744b7f8d11a0ae63921e1069a",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "02ce9b3a66fb2768d0c2ceec0e6daeb0922661d4c06f97bda3e64ee454c8c1c8",
+      "caseIds": [
+        "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public front door, signed out, in Chromium, at 390 by 844 and at 1440 by 900, against the development server, with the page's own file held back by the test and its web fonts kept away. It does not cover Firefox, Safari, a real phone, the built site or the time any of it takes. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [
@@ -6463,6 +6477,16 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc",
+      "file": "front-door-first-screen.spec.ts",
+      "title": "the front door's first screen stands before its page is there, and the page takes its place unseen",
+      "suitePath": [
+        "front-door-first-screen.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
