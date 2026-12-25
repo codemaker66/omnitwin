@@ -807,8 +807,8 @@ function cancelWarmSlice(handle: number): void {
  * registry refs are released as the walk moves on.
  *
  * It rests while the visitor's own view waits for its pictures: on a slow line
- * these would stand beside them. Moving on gives up the picture on its way,
- * unless it is of the view they are walking to.
+ * a neighbour's would stand beside them. Moving on gives up the picture on its
+ * way, unless it is of the view they are walking to.
  */
 function NeighborWarmer({
   neighbors,

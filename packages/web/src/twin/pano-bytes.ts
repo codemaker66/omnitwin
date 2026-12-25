@@ -49,11 +49,6 @@ export function renewPano(url: string): void {
   requests.delete(url);
 }
 
-/** Has somebody asked for this picture who has not let go of it yet? */
-export function isPanoHeld(url: string): boolean {
-  return requests.has(url);
-}
-
 /** Ask for a picture, or join the request that is already there for it. */
 export function holdPano(url: string): HeldPano {
   const known = requests.get(url);

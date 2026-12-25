@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { TwinEquirectLod } from "@omnitwin/types";
 import { twinEquirectPath } from "@omnitwin/types/twin";
-import { holdPano, isPanoHeld, type HeldPano } from "./pano-bytes.js";
+import { holdPano, type HeldPano } from "./pano-bytes.js";
 
 /** Whose the line is: their own view's, its neighbours', or free for the rest. */
 export type TwinLine = "own" | "neighbours" | "free";
@@ -10,14 +10,14 @@ export type TwinLine = "own" | "neighbours" | "free";
  * Fetches the walk's pictures in the order visitors need them, so that on a
  * slow line nothing speculative stands in front of the view they look at:
  *
- *   1. their own view: the small 512 preview, then the sharp 4096 base (about
- *      1.3 MB). "Their own" is the view they are walking to from the moment
- *      they set off, so its base is on the way during the glide;
+ *   1. their own view: the small 512 preview and right behind it the sharp
+ *      4096 base (about 1.3 MB). "Their own" is the view they are walking to
+ *      from the moment they set off, so its base is on the way during the glide;
  *   2. the neighbours' previews (about 18 kB each), so a hop never sits on black;
  *   3. the neighbours' bases, one at a time in the order given.
  *
- * All at once, as it was until December 2026, the opening view's sharp picture
- * came last but one of ten on a 9 Mbit/s line: after 10 s instead of 3.
+ * All at once, as it was until December 2026, a slow line brought the opening
+ * view's own sharp picture last.
  *
  * Moving on lets go of whatever the new view does not need. No decode happens
  * here (useEquirectTexture does that when a stage takes the picture), and the
@@ -69,12 +69,9 @@ export function useTwinPrefetch(
       // Without createImageBitmap a stage loads its view as an <img>, which
       // cannot share a request: asking here too would send it twice.
       if (typeof createImageBitmap === "function") {
-        // A base already on its way (they step to the neighbour it was fetched
-        // ahead for) is held before the last view lets go of it.
-        if (isPanoHeld(address(ownId, 4096))) hold(ownId, 4096);
-        await arrival(hold(ownId, 512));
-        if (hasLeft()) return;
-        await arrival(hold(ownId, 4096));
+        // Both at once: the preview comes while a phone is busy with its first
+        // drawing, and the base would be asked for seconds after that.
+        await Promise.all([arrival(hold(ownId, 512)), arrival(hold(ownId, 4096))]);
         if (hasLeft()) return;
       }
       setTurn({ view, line: "neighbours" });

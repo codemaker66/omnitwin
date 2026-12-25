@@ -182,9 +182,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("the pictures on the line", () => {
   it("are the visitor's own first, then the neighbours' previews, then their large ones, one after another", async () => {
     await open();
-    expect(newlyAsked()).toEqual([small(OWN)]);
+    expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
     await land(small(OWN));
-    expect(newlyAsked()).toEqual([large(OWN)]);
+    expect(newlyAsked()).toEqual([]);
     await land(large(OWN));
     expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
     await land(small(FAR), small(NEAR));
@@ -229,9 +229,8 @@ describe("the pictures on the line", () => {
     // MIDDLE's large picture is on its way when they turn to FAR.
     await stepTo(FAR);
     expect(stopped).toEqual([large(MIDDLE)]);
-    expect(newlyAsked()).toEqual([small(FAR)]);
+    expect(newlyAsked()).toEqual([small(FAR), large(FAR)]);
     await land(small(FAR));
-    expect(newlyAsked()).toEqual([large(FAR)]);
     // The glide ends with it still coming: it is the same request.
     await glideToTheEnd();
     expect(canvas.travel?.currentNode.id).toBe(FAR);
@@ -306,7 +305,6 @@ describe("the pictures on the line", () => {
     newlyAsked();
     await stepTo(OWN);
     expect(stopped).toEqual([large(OWN), large(NEAR)]);
-    await land(small(OWN));
     expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
   });
 
@@ -404,8 +402,6 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     // Back in the walk their own view comes first again.
     fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
     await settle();
-    expect(newlyAsked()).toEqual([small(OWN)]);
-    await land(small(OWN));
-    expect(newlyAsked()).toEqual([large(OWN)]);
+    expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
   });
 });

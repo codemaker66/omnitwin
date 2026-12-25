@@ -1,6 +1,6 @@
 # What both machines of the tour's measuring share. Used after lab.sh.
 WEB="$TENX_TREE/packages/web"; PICS="${RUNNER_TEMP:-/tmp}/pictures"; BASE_COMMIT=$(cat "$LAB/base.txt"); BEGAN=$(date +%s)
-declare -A PORT=([before]=5811 [after]=5821 [early]=5831 [drop]=5841 [order]=5851 [arrive]=5861 [last]=5871)
+declare -A PORT=([before]=5811 [after]=5821 [model]=5831 [inturn]=5841)
 sudo sysctl -q -w net.ipv4.tcp_rmem="4096 65536 131072"
 sed -i 's|VITE_API_URL: "https://api.localhost:5612"|VITE_API_URL: "https://api.localhost:5612", VITE_TWIN_ASSET_BASE: "https://twin.venviewer.com"|' "$LAB/bench/build-site.mjs"
 git -C "$TENX_TREE" fetch -q --depth=1 origin "$BASE_COMMIT"
