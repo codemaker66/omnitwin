@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Database } from "../../db/client.js";
 import type { SignInReadyOptions } from "../../middleware/sign-in-ready.js";
 import { standInProvider, settled, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
 
@@ -16,7 +17,7 @@ const { clearClerkEmailCache, evictClerkEmailCacheEntry, peopleHeld, resolveVeri
 const { clearSigningKeys } = await import("../../middleware/clerk-keys.js");
 const { PROVIDER_LIMIT_MS } = await import("../../middleware/sign-in-provider.js");
 const { LOOK_EVERY_MS, startSignInReady } = await import("../../middleware/sign-in-ready.js");
-const { buildServer } = await import("../../index.js");
+const { buildServer, START_OPTIONS } = await import("../../index.js");
 const { validateEnv } = await import("../../env.js");
 
 const MINUTE = 60_000;
@@ -49,7 +50,7 @@ const teamQuery: TeamQuery = {
     return rows;
   },
 };
-const db = { select: () => teamQuery } as unknown as SignInReadyOptions["db"];
+const db = Object.assign({} as Database, { select: () => teamQuery });
 
 function start(overrides: Partial<SignInReadyOptions> = {}): () => void {
   const stop = startSignInReady({ db, log, secretKey: "sk_test_stand_in", ...overrides });
@@ -58,7 +59,8 @@ function start(overrides: Partial<SignInReadyOptions> = {}): () => void {
 }
 
 const count = (kind: "keys" | "team" | "one"): number => provider.asked.filter((one) => one === kind).length;
-const somebodyComes = async (who: string): Promise<void> => { await resolveVerifiedClerkEmailWithFallback({ sub: who }, who); };
+const comes = (who: string): ReturnType<typeof resolveVerifiedClerkEmailWithFallback> => resolveVerifiedClerkEmailWithFallback({ sub: who }, who);
+const somebodyComes = async (who: string): Promise<void> => { await comes(who); };
 
 /** Moves the clock on, a look at a time, and lets each look finish. */
 async function passes(ms: number): Promise<void> {
@@ -72,6 +74,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
   clearSigningKeys();
   clearClerkEmailCache();
   provider = standInProvider();
@@ -178,6 +181,35 @@ describe("when the provider or the database does not answer", () => {
     expect(JSON.stringify([log.warn.mock.calls, log.info.mock.calls])).not.toMatch(/user_|@/u);
   });
 
+  it("lets everybody at work in, without a wait, while the provider takes six seconds for every answer", async () => {
+    start();
+    await until(() => peopleHeld().length === 2, "the team is known");
+    provider.lateMs = 6_000;
+    for (let tries = 0; tries < 45; tries += 1) {
+      expect(await comes("user_a")).toMatchObject({ ok: true });
+      await vi.advanceTimersByTimeAsync(20_000);
+      await settled();
+    }
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(count("keys")).toBe(1 + looks(15 * MINUTE));
+  });
+
+  it("asks a silent provider anew at each look, and never beside a question that is still out", async () => {
+    provider.mood = "silent";
+    start();
+    await until(() => provider.asked.length === 2, "both questions have gone out");
+    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS);
+    await settled();
+    // Given up before the next look, and said so.
+    expect(log.warn.mock.calls.map((line) => line[0] as unknown)).toEqual([{ event: "sign_in_ready.failing", keys: "TimeoutError", team: "TimeoutError" }]);
+    await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS - PROVIDER_LIMIT_MS);
+    await settled();
+    expect([count("keys"), count("team")]).toEqual([2, 2]);
+    await passes(5 * MINUTE);
+    expect([count("keys"), count("team")]).toEqual([12, 12]);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+  });
+
   it("gives a silent database five seconds, and goes on asking for the people it last named", async () => {
     start();
     await until(() => peopleHeld().length === 2, "the team is known");
@@ -217,8 +249,7 @@ describe("the timer", () => {
     expect(log.warn).not.toHaveBeenCalled();
   });
 
-  it("is not started by building a server, only by asking for it, and stops with the server", async () => {
-    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+  it("is not started by building a server, only with what the real start asks for, and stops with the server", async () => {
     vi.stubEnv("CLERK_JWT_KEY", "");
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -228,7 +259,7 @@ describe("the timer", () => {
     expect(provider.asked).toEqual([]);
     await quiet.close();
 
-    const server = await buildServer(validateEnv(), { signInReady: true });
+    const server = await buildServer(validateEnv(), START_OPTIONS);
     await until(() => count("keys") === 1, "the keys are asked for");
     await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS);
     await until(() => count("keys") === 2, "they are asked for again");
