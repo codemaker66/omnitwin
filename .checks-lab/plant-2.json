@@ -1,0 +1,26 @@
+[
+ {
+  "name": "an answer brings back somebody who is leaving, in a browser",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        setRunLoadState(shownRunIdRef.current === null ? \"idle\" : \"ready\");\n        return;\n      }\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "bash",
+   "-c",
+   "xvfb-run --auto-servernum pnpm exec playwright test e2e/look-architect.spec.ts -g \"is leaving\" --reporter=list --retries=0"
+  ]
+ },
+ {
+  "name": "whoever turns round finds the new comparison under the old address, in a browser",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        setRunLoadState(shownRunIdRef.current === null ? \"idle\" : \"ready\");\n        return;\n      }\n",
+  "new": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        shownRunIdRef.current = generatedRunId;\n        setPersisted(result);\n        setRunLoadState(\"ready\");\n        return;\n      }\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "bash",
+   "-c",
+   "xvfb-run --auto-servernum pnpm exec playwright test e2e/look-architect.spec.ts -g \"is leaving\" --reporter=list --retries=0"
+  ]
+ }
+]

@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-layout-page-in-a-browser",
+     "dir": ".",
+     "run": "cp .checks-lab/look-architect.spec.ts packages/web/e2e/look-architect.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-architect.spec.ts --reporter=list --retries=0 --repeat-each=5); c=$?; rm -f packages/web/e2e/look-architect.spec.ts; exit $c"
+    },
+    {
+     "name": "planted-mistakes-in-the-layout-page",
+     "dir": ".",
+     "run": "cp .checks-lab/look-architect.spec.ts packages/web/e2e/look-architect.spec.ts; python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json; c=$?; rm -f packages/web/e2e/look-architect.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}
