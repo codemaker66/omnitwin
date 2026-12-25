@@ -2,7 +2,7 @@ import type { ZodType } from "zod";
 import { API_URL } from "../config/env.js";
 import { askAhead, forgetAnswersAhead, takeAhead, type Answered, type AskMore } from "./answers-ahead.js";
 import { getTokenGetter } from "./auth-bridge.js";
-import { limitReading, readJson, untilStopped } from "./reading-limit.js";
+import { changeWithoutKey, limitReading, readJson, untilStopped } from "./reading-limit.js";
 
 // ---------------------------------------------------------------------------
 // Typed API error
@@ -266,12 +266,14 @@ async function read<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promis
 
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
   if (READ_METHODS.has(opts.method)) return read(opts, schema);
+  const settled = opts.idempotencyKey === undefined ? changeWithoutKey() : undefined;
   // What was read before a change, or while it was being made, is not shown
   // after it.
   forgetAnswersAhead();
   try {
     return await exchange(opts, schema);
   } finally {
+    settled?.();
     forgetAnswersAhead();
   }
 }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { forgetAnswersAhead } from "../answers-ahead.js";
 import { _resetTokenGetterForTests, setTokenGetter } from "../auth-bridge.js";
 import { api, ApiError, askPageAhead } from "../client.js";
-import { READING_LIMIT_MS } from "../reading-limit.js";
+import { LOOK_AFTER_MS, LOOK_AGAIN_MS, READING_LIMIT_MS } from "../reading-limit.js";
 
 // ---------------------------------------------------------------------------
 // A line that dies without a word leaves a reading without an answer for good.
@@ -40,6 +40,11 @@ function followed<T>(asked: Promise<T>): { readonly now: () => unknown } {
 }
 
 const pass = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+const addressOf = (asked: Parameters<typeof fetch>[0]): string => (asked instanceof Request ? asked.url : String(asked));
+/** How often one address was asked for. */
+const askedFor = (path: string): number => fetchMock.mock.calls.filter(([asked]) => addressOf(asked).endsWith(path)).length;
+/** The tiny question that makes the browser find out whether the line still lives. */
+const LOOK = "/health/live";
 const NO_ANSWER = { name: "ApiError", status: 0, code: "NETWORK_ERROR", message: "No answer came. Try again in a moment." };
 
 beforeEach(() => {
@@ -87,7 +92,7 @@ describe("a reading that nobody answers", () => {
     const page = followed(api.get(PATH, Words));
     await pass(READING_LIMIT_MS);
     expect(page.now()).toMatchObject(NO_ANSWER);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(askedFor(PATH)).toBe(0);
   });
 
   it("ends when the question was asked ahead of the page and nothing came", async () => {
@@ -96,7 +101,7 @@ describe("a reading that nobody answers", () => {
     const page = followed(api.get(PATH, Words));
     await pass(READING_LIMIT_MS);
     expect(page.now()).toMatchObject(NO_ANSWER);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(askedFor(PATH)).toBe(1);
   });
 
   it("ends when an answer that was asked for ahead stands still, and lets go of it", async () => {
@@ -114,6 +119,113 @@ describe("a reading that nobody answers", () => {
     const page = followed(api.get(PATH, Words));
     await pass(READING_LIMIT_MS);
     expect(page.now()).toMatchObject({ status: 404, message: "That did not work (error 404)." });
+  });
+});
+
+// Chrome and Edge test a line only when something new is asked of it more than ten seconds after its last byte.
+describe("a line that may have died", () => {
+  it("is looked at after eleven seconds of silence, and every five while the silence lasts", async () => {
+    fetchMock.mockImplementation(silence);
+    const page = followed(api.get(PATH, Words));
+    await pass(LOOK_AFTER_MS - 1);
+    expect(askedFor(LOOK)).toBe(0);
+    await pass(1);
+    expect(askedFor(LOOK)).toBe(1);
+    await pass(LOOK_AGAIN_MS);
+    expect(askedFor(LOOK)).toBe(2);
+    await pass(READING_LIMIT_MS);
+    // At 11, 16, 21, 26 and 31 seconds. The reading then ends, and nothing more is asked.
+    expect(askedFor(LOOK)).toBe(5);
+    expect(page.now()).toMatchObject(NO_ANSWER);
+    expect(askedFor(PATH)).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    // At exactly ten seconds the browser does not look yet.
+    expect([LOOK_AFTER_MS, LOOK_AGAIN_MS]).toEqual([11_000, 5_000]);
+    // Nobody's sign-in goes with it.
+    expect(fetchMock.mock.calls.find(([asked]) => addressOf(asked).endsWith(LOOK))?.[1]).toEqual({ cache: "no-store" });
+  });
+
+  it("brings its answers by itself, once the browser has given it up", async () => {
+    const died = Date.now(), unanswered: (() => void)[] = [];
+    // As Chrome does it: ten seconds after such a question, everything on the line is asked again on a new one.
+    fetchMock.mockImplementation(() => new Promise((resolve) => {
+      unanswered.push(() => { resolve(new Response('{"data":"read"}')); });
+      if (Date.now() - died > 10_000) setTimeout(() => { for (const again of unanswered.splice(0)) again(); }, 10_000);
+    }));
+    const page = followed(api.get(PATH, Words));
+    await pass(LOOK_AFTER_MS + 9_999);
+    expect(page.now()).toBe("waiting");
+    await pass(1);
+    expect(page.now()).toBe("read");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("is looked at once for a page that waits for several answers, for as long as one is missing", async () => {
+    const first = begun();
+    fetchMock.mockImplementation((asked, init) => (addressOf(asked).endsWith("/first") ? Promise.resolve(first.response) : silence(asked, init)));
+    followed(api.get("/first", Words));
+    await pass(1_000);
+    const others = [followed(api.get("/second", Words)), followed(api.getPublic("/third", Words))];
+    await pass(LOOK_AFTER_MS);
+    expect(askedFor(LOOK)).toBe(1);
+    first.send('{"data":"read"}');
+    first.finish();
+    await pass(LOOK_AGAIN_MS);
+    expect(askedFor(LOOK)).toBe(2);
+    await pass(READING_LIMIT_MS);
+    expect(others.map((other) => other.now())).toMatchObject([NO_ANSWER, NO_ANSWER]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("is left alone while an answer still arrives", async () => {
+    const answer = begun();
+    fetchMock.mockResolvedValue(answer.response);
+    const page = followed(api.get(PATH, Words));
+    answer.send('{"data":"');
+    for (const letter of "slow") {
+      await pass(LOOK_AFTER_MS - 1);
+      answer.send(letter);
+    }
+    answer.send('"}');
+    answer.finish();
+    await pass(0);
+    expect(page.now()).toBe("slow");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The browser asks a change again with all the rest, and the API may then make it twice.
+  it("is left alone while a change without a key of its own is on its way", async () => {
+    let saved: ((answer: Response) => void) | undefined;
+    fetchMock.mockImplementation((asked, init) => (init?.method === "POST" ? new Promise((resolve) => { saved = resolve; }) : silence(asked, init)));
+    const change = followed(api.post("/quotes", {}, false, Words));
+    followed(api.get(PATH, Words));
+    await pass(LOOK_AFTER_MS + LOOK_AGAIN_MS);
+    expect(askedFor(LOOK)).toBe(0);
+    saved?.(new Response('{"data":"made"}'));
+    await pass(LOOK_AGAIN_MS);
+    expect(change.now()).toBe("made");
+    expect(askedFor(LOOK)).toBe(1);
+    await pass(READING_LIMIT_MS);
+  });
+
+  it("is looked at beside a change that carries its key, and after one that failed", async () => {
+    fetchMock.mockImplementation((asked, init) => (init?.method === "PATCH" ? Promise.reject(new TypeError("Failed to fetch")) : silence(asked, init)));
+    const failed = followed(api.patch("/quotes/1", {}, Words));
+    followed(api.post("/quotes", {}, false, Words, { idempotencyKey: "one-press" }));
+    followed(api.get(PATH, Words));
+    await pass(LOOK_AFTER_MS);
+    expect(failed.now()).toBeInstanceOf(ApiError);
+    expect(askedFor(LOOK)).toBe(1);
+    await pass(READING_LIMIT_MS);
+  });
+
+  it("changes nothing for the page when the look itself fails", async () => {
+    fetchMock.mockImplementation((asked, init) => (addressOf(asked).endsWith(LOOK) ? Promise.reject(new TypeError("Failed to fetch")) : silence(asked, init)));
+    const page = followed(api.get(PATH, Words));
+    await pass(READING_LIMIT_MS - 1);
+    expect(page.now()).toBe("waiting");
+    await pass(1);
+    expect(page.now()).toMatchObject(NO_ANSWER);
   });
 });
 
