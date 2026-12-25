@@ -9,6 +9,7 @@ import {
 import { PUBLIC_DAY_NO_BOOKING, PUBLIC_ROOM_ASK_THE_TEAM, type PublicVenueProfile } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { zodToolSchema, type JsonSchemaDocument } from "../lib/standard-schema.js";
+import { scrubErrorMessage } from "../observability/redact.js";
 import {
   AVAILABILITY_HORIZON_DAYS,
   AVAILABILITY_MAX_SPAN_DAYS,
@@ -390,7 +391,8 @@ function headerValue(value: string | string[] | undefined): string | undefined {
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message.slice(0, 300) : "unknown error";
+  // Scrubbed before it is cut: half an address is no longer known for one.
+  return error instanceof Error ? scrubErrorMessage(error.message).slice(0, 300) : "unknown error";
 }
 
 export interface PublicMcpRouteOptions {
@@ -462,7 +464,6 @@ export async function publicMcpRoutes(server: FastifyInstance, opts: PublicMcpRo
       const budgetKey = budget.keyFor({
         sessionId: headerValue(request.headers["mcp-session-id"]),
         ip: request.ip,
-        userAgent: headerValue(request.headers["user-agent"]),
       }, now());
       const webRequest = toWebRequest(request, abort.signal, budgetKey);
 

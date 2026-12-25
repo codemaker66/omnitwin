@@ -1,0 +1,18 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "two-pages-drawn-anew",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/operational-state-visual-performance.spec.ts:1307 e2e/operational-state-visual-performance.spec.ts:1428 --update-snapshots=all --reporter=list; code=$?; for n in desktop-supplier-acknowledgement-error desktop-asset-rooms-success; do cp e2e/operational-state-visual-performance.spec.ts-snapshots/$n-chromium-linux.png \"$LAB_OUT/$n-new.png\"; git show HEAD:packages/web/e2e/operational-state-visual-performance.spec.ts-snapshots/$n-chromium-linux.png > \"$LAB_OUT/$n-stored.png\"; done; exit $code"
+    }
+   ]
+  }
+ }
+}
