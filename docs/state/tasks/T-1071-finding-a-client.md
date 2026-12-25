@@ -1,6 +1,6 @@
 # T-1071: finding a client stays quick as the records grow
 
-- Status: built on its branch. API only. One migration (`client_search_indexes`, four indexes). Nothing merged.
+- Status: built on its branch. API only. One migration (`0123_client_search_indexes`, four indexes). Nothing merged.
 - Impact: 2. Effort: two days. Dependencies: none.
 - Source: a measuring pass over every page's requests, 24 December, on made-up venues of three sizes.
 
@@ -18,7 +18,7 @@ person.
 - `services/client-search.ts`: the seven lists are one statement. What each list asks is word for word what it asked before.
 - `services/client-file.ts`: each step along the links that make one person is one statement, where it was up to five, and
   the walk ends when a step finds nobody new.
-- Migration `client_search_indexes`: four plain indexes for look-ups that read a whole table (whose address an enquiry came
+- Migration `0123_client_search_indexes`: four plain indexes for look-ups that read a whole table (whose address an enquiry came
   from, whose layouts, whose deals, which account a lead became).
 - `utils/lists-together.ts`: several lists in one statement, as JSON, each row checked against its schema. A row that is not
   what its schema says is the server's fault: 500, logged and reported.

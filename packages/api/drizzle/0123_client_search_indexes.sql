@@ -1,14 +1,13 @@
 -- Finding a person: four indexes for the client search, the lists of the
 -- Clients desk and a client's file.
 --
--- 0127 at journal idx 119, after 0121 (plan documents can be stored). A
+-- 0123 at journal idx 120, after 0122 (the night's close). A
 -- renumber changes this file's name, this line, and the journal entry's tag,
 -- idx and `when`. Its `when` must be strictly later than the entry before it:
 -- drizzle applies a migration only when its `when` is later than the last one
--- applied. The numbers 0122 to 0126 are promised to changes with an earlier
--- `when`: if this one lands before any of them, it takes the lowest free number
--- and its `when`. Otherwise the release that brings theirs stops, because the
--- journal must rise and everything in it must have been applied.
+-- applied. So 0122 lands first: were this one applied before it, the release
+-- that brings 0122 would stop, because everything in the journal must have been
+-- applied.
 --
 -- Four look-ups that read a whole table today, for each person asked about:
 --
