@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -22,6 +23,7 @@ import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_WEDDING_PRICING,
   TRADES_HALL_WITHHELD_ROOM_DIMENSIONS,
+  formatPriceGBP,
 } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
@@ -109,6 +111,19 @@ describe("rooms — photographs with the venue's own figures", () => {
   });
 });
 
+const seasonHeading = (years: string): HTMLElement => screen.getByRole("heading", { level: 3, name: years });
+
+/** The list a season's heading gives its name to. */
+function ratesNamedBy(season: HTMLElement): Element {
+  // A reference to an id with a space in it is two references, and names nothing.
+  expect(season.id).toMatch(/^\S+$/u);
+  const lists = document.querySelectorAll(`dl[aria-labelledby="${season.id}"]`);
+  expect(lists).toHaveLength(1);
+  return lists[0] as Element;
+}
+
+const wordsOf = (elements: Iterable<Element>): (string | null)[] => [...elements].map((element) => element.textContent);
+
 describe("rates — every published rate, formatted", () => {
   it("renders one row per rate across both seasons", () => {
     render(<FreshPage />);
@@ -120,6 +135,60 @@ describe("rates — every published rate, formatted", () => {
     expect(rows).toHaveLength(expected);
     expect(screen.getByText("£2,800")).toBeTruthy();
     expect(screen.getByText("£650")).toBeTruthy();
+  });
+
+  // Somebody who listens hears each term with what belongs to it. With the
+  // season as the only term, no price belonged to a package.
+  it("reads each package with its own price", () => {
+    render(<FreshPage />);
+    for (const season of TRADES_HALL_WEDDING_PRICING.seasons) {
+      const list = ratesNamedBy(seasonHeading(season.years));
+      expect(list.querySelectorAll("dt")).toHaveLength(season.rates.length);
+      expect([...list.children].map((row) => ({ terms: wordsOf(row.querySelectorAll("dt")), descriptions: wordsOf(row.querySelectorAll("dd")) })))
+        .toEqual(season.rates.map((rate) => ({ terms: [rate.packageName], descriptions: [formatPriceGBP(rate.priceGBP)] })));
+    }
+  });
+
+  it("keeps the season as a heading under the prices", () => {
+    render(<FreshPage />);
+    const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
+    expect(wordsOf(prices.getAllByRole("heading", { level: 3 })))
+      .toEqual(TRADES_HALL_WEDDING_PRICING.seasons.map((season) => season.years));
+  });
+
+  // The season became a heading and the packages became terms for whoever
+  // listens. Whoever looks sees the same card: both pages wear this sheet.
+  it("draws the season and its rows as one card, with nothing of the browser's own heading or list", () => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync("src/pages/fresh/fresh.css", "utf8");
+    document.head.append(sheet);
+    try {
+      render(<FreshPage />);
+      for (const { years } of TRADES_HALL_WEDDING_PRICING.seasons) {
+        const season = seasonHeading(years);
+        const list = ratesNamedBy(season);
+        const card = season.parentElement as HTMLElement;
+        // The card comes into sight whole: the season never stands without its prices.
+        expect(card.contains(list)).toBe(true);
+        expect(card.classList.contains("fr-will-reveal")).toBe(true);
+        expect(getComputedStyle(card)).toMatchObject({ marginTop: "4px", marginBottom: "4px", borderTopWidth: "1px", outlineOffset: "3px" });
+        expect(getComputedStyle(season)).toMatchObject({
+          marginTop: "0px", marginBottom: "4px", paddingBottom: "12px", borderBottomWidth: "1px",
+          fontSize: "27px", fontWeight: "500", lineHeight: "1.65",
+        });
+        expect(getComputedStyle(list)).toMatchObject({ marginTop: "0px", marginBottom: "0px" });
+        for (const name of list.querySelectorAll("dt")) {
+          const { marginTop, marginBottom, fontSize, fontWeight, borderBottomStyle } = getComputedStyle(name);
+          expect({ marginTop, marginBottom, fontSize, fontWeight }).toEqual({ marginTop: "0px", marginBottom: "0px", fontSize: "16px", fontWeight: "normal" });
+          expect(borderBottomStyle).not.toBe("solid");
+        }
+        // The last row, and it alone, has no rule under it.
+        const underRows = [...list.children].map((row) => getComputedStyle(row).borderBottomWidth);
+        expect(underRows.indexOf("0px")).toBe(underRows.length - 1);
+      }
+    } finally {
+      sheet.remove();
+    }
   });
 });
 

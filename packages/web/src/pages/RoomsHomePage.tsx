@@ -368,15 +368,17 @@ export function RoomsHomePage(): ReactElement {
           <p className="fr-section-lede">{HOME_RATES_NOTE}</p>
           <div className="fr-rate-columns">
             {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
-              <dl key={season.years}>
-                <dt>{season.years}</dt>
-                {season.rates.map((rate) => (
-                  <div className="fr-rate" key={rate.packageName}>
-                    <dd>{rate.packageName}</dd>
-                    <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="fr-rate-card" key={season.years}>
+                <h3 id={`rooms-rates-${season.years}`}>{season.years}</h3>
+                <dl aria-labelledby={`rooms-rates-${season.years}`}>
+                  {season.rates.map((rate) => (
+                    <div className="fr-rate" key={rate.packageName}>
+                      <dt>{rate.packageName}</dt>
+                      <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             ))}
           </div>
           <p className="fr-scope">{TRADES_HALL_WEDDING_PRICING.scope}. {HOME_RATES_PROVENANCE}</p>
