@@ -1,0 +1,186 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/floor-work-its-author.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/components/auth/ClerkExitButton.tsx src/components/auth/__tests__/sign-out-kept-work.test.tsx src/components/auth/sign-out-kept-work.tsx src/components/dashboard/DashboardLayout.tsx src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/RequestsProvider.retry.test.tsx src/components/shared/ConfirmModal.tsx src/components/shared/WaitingWorkLines.tsx src/components/shared/__tests__/WaitingWorkLines.test.tsx src/lib/__tests__/event-day-offline-queue.test.ts src/lib/__tests__/kept-ticks.test.ts src/lib/__tests__/kept-work.test.ts src/lib/__tests__/progress-sync-queue.test.ts src/lib/__tests__/progress-tick-identity.test.ts src/lib/__tests__/send-kept-work.test.ts src/lib/event-day-kept.ts src/lib/event-day-offline-queue.ts src/lib/kept-ticks.ts src/lib/kept-work.ts src/lib/progress-sync-queue.ts src/lib/send-kept-work.ts src/lib/sheet-progress.ts src/lib/taken-issues.ts src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/__tests__/HallkeeperPage.author.test.tsx src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/__tests__/HallkeeperPage.work-kept.test.tsx src/pages/hallkeeper/DayBoardKeptFacts.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/SheetKeptTicks.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.author.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx src/pages/hallkeeper/lib/use-slot-observations.ts src/test/floor-people.ts"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-floor.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-floor.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-floor.spec.ts; exit $c"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/event-day-offline.spec.ts e2e/day-board.spec.ts e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "nobodys-row-is-mine",
+          "nobody-signed-in-sends",
+          "nobodys-tick-as-a-colleagues",
+          "another-venue-reads-it",
+          "keys-of-a-colleague-carried",
+          "old-tick-sent",
+          "clearing-over-a-later-check",
+          "clocks-taken-as-one",
+          "removable-at-once",
+          "email-for-a-name",
+          "removed-without-asking",
+          "step-unreadable-is-refused",
+          "try-sends-a-colleagues",
+          "try-sends-an-old-check",
+          "try-goes-on-with-no-way-through",
+          "try-overtakes-a-refused-step"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "web",
+        "names": [
+          "sign-out-says-nothing",
+          "sign-out-counts-everybodys",
+          "sign-out-waits-for-the-device",
+          "sign-out-held-by-the-try",
+          "all-sent-leaves-the-keyboard-behind",
+          "try-button-loses-the-keyboard",
+          "sign-out-asks-late"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "fact-sent-under-anybody",
+          "colleagues-fact-counted",
+          "another-venues-fact-listed",
+          "fact-unreadable-is-refused",
+          "fact-refused-under-a-colleague",
+          "refused-fact-lost"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "only": "is sent only while the person who did it is signed in|a queued change the server refuses for good|sends what waits again by itself",
+        "names": [
+          "board-asks-nobody",
+          "refusal-under-a-colleague-ends-it",
+          "board-counts-everybodys",
+          "landed-press-drops-hers",
+          "written-over-in-silence",
+          "taken-issue-untold",
+          "taken-issue-stays",
+          "a-colleagues-waiting-press-is-drawn-as-done",
+          "a-colleagues-press-is-drawn-again-after-a-refusal",
+          "an-unread-answer-leaves-the-colleagues-issue-waiting",
+          "an-unread-answer-in-a-sync-leaves-the-colleagues-issue-waiting",
+          "what-waits-is-not-tried-again"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "sheet-lists-everybodys",
+          "sheet-asks-nobody",
+          "sheet-refusal-under-a-colleague",
+          "colleagues-tick-drawn-done",
+          "said-already-stays",
+          "tick-written-over-in-silence",
+          "sheet-asks-then-sends"
+        ]
+      }
+    }
+  }
+}

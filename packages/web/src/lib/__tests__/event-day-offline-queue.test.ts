@@ -373,9 +373,8 @@ describe("event-day offline queue", () => {
   });
 });
 
-// A queued issue or status is sent under whoever is signed in when it
-// replays, which on a shared tablet may be the next person on shift. Its row
-// keeps who queued it and when, so the record can say so.
+// A tablet is shared: a row is sent only while the person who made it is
+// signed in, so it keeps who that is, when, and the venue whose work it is.
 describe("who queued a change", () => {
   const MORAG = { authorUserId: "00000000-0000-4000-8000-0000000000a1", authorName: "Morag Hallkeeper" };
   const EUAN = { authorUserId: "00000000-0000-4000-8000-0000000000a2", authorName: "Euan Porter" };
@@ -404,6 +403,31 @@ describe("who queued a change", () => {
     expect(await q.list()).toEqual([
       expect.objectContaining({ kind: "task_status", ...EUAN, queuedAt: "2026-12-06T09:40:00.000Z" }),
     ]);
+  });
+
+  it("keeps who tapped a fact about a room, and the venue of each kind, beside what is sent", async () => {
+    const q = queue();
+    const morag = { ...MORAG, venueId: VENUE };
+    await q.enqueueObservationRecord(VENUE, DOORS_OPEN, morag);
+    await q.enqueueIssueCreate("event-1", { title: "Lift", detail: "Use the stair.", severity: "urgent" }, "issue-a", morag);
+    await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "done" }, morag);
+    const rows = await q.list();
+    expect(rows).toHaveLength(3);
+    for (const op of rows) {
+      expect(op).toMatchObject(morag);
+      // A page of before this sends the input as it stands, and its schema is strict.
+      if (op.kind !== "request_step") expect(Object.keys(op.input).filter((key) => key in morag)).toEqual([]);
+    }
+  });
+
+  it("carries none of another person's keys when their row for the task is written over", async () => {
+    const q = queue();
+    await q.enqueueTaskStatus("task-1", { status: "in_progress", idempotencyKey: "morag-1", expectedStatus: "todo" }, MORAG);
+    await q.enqueueTaskStatus("task-1", { status: "blocked", idempotencyKey: "morag-2", expectedStatus: "todo" }, MORAG);
+    const keys = async (): Promise<unknown> => (await q.list()).map((op) => (op.kind === "task_status" ? op.input.earlierPressKeys : null));
+    expect(await keys()).toEqual([["morag-1"]]);
+    await q.enqueueTaskStatus("task-1", { status: "done", idempotencyKey: "euan-1", expectedStatus: "todo" }, EUAN);
+    expect(await keys()).toEqual([undefined]);
   });
 
   it("names nobody when no author is given, as rows queued before rows carried one", async () => {

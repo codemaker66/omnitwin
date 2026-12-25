@@ -12,6 +12,7 @@ import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/reques
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { InventoryExitBoundary, useInventoryExit } from "./inventory/InventoryNavigationGuard.js";
 import { useSignOutWords } from "./proposals/sign-out-words.js";
+import { useSignOutKeptWork } from "../auth/sign-out-kept-work.js";
 import { useSignOutLayouts } from "../auth/sign-out-layouts.js";
 import { SignOutAskContext, StaffShellContext, useInStaffShell, useShellFrame, type AskBeforeSignOut, type ShellFrame, type StaffShell } from "./staff-shell.js";
 import { FindPalette } from "./find/FindPalette.js";
@@ -410,20 +411,23 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     return () => { request.current = false; };
   }, [noVenueTitle, user?.platformRole, user?.venueId]);
 
-  // Signing out asks first about an unfinished stock correction, then about
-  // proposal words not yet saved; the workspace's own ways to sign out (a
-  // refusal's "Use another account") ask the same. Staying, focus goes back
-  // to the control signed out from, or to the account button when that is in
-  // its closed menu.
+  // Signing out first says what waits on this device under this person's name,
+  // which it does not take away; then it asks about an unfinished stock
+  // correction, and about proposal words not yet saved; the workspace's own
+  // ways to sign out (a refusal's "Use another account") ask the same.
+  // Staying, focus goes back to the control signed out from, or to the
+  // account button when that is in its closed menu.
   const requestExit = useInventoryExit();
   const signOutWords = useSignOutWords(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
   const askWords = signOutWords.askFirst;
   // Then about layout changes kept on this device, which signing out removes.
   const signOutLayouts = useSignOutLayouts(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
   const askLayouts = signOutLayouts.askFirst;
+  const signOutKeptWork = useSignOutKeptWork(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
+  const askKeptWork = signOutKeptWork.askFirst;
   const askBeforeSignOut = useCallback<AskBeforeSignOut>((signOut) => {
-    requestExit(() => { askWords(() => { askLayouts(signOut); }); });
-  }, [requestExit, askWords, askLayouts]);
+    askKeptWork(() => { requestExit(() => { askWords(() => { askLayouts(signOut); }); }); });
+  }, [askKeptWork, requestExit, askWords, askLayouts]);
   const handleLocalSignOut = (): void => {
     setOpenMenu(null);
     // Whoever signs in next on this browser reads their own venue afresh.
@@ -686,6 +690,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       </div>
 
       <ToastContainer />
+      {signOutKeptWork.question}
       {signOutWords.question}
       {signOutLayouts.question}
     </>

@@ -95,6 +95,7 @@ import { RoomCard, StateIcon, roomAnchor } from "./DayBoardRooms.js";
 import { dayBoardRoomView } from "./lib/day-board-photo.js";
 import { picturedRoom } from "./lib/pictured-room.js";
 import type { RoomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
+import { KeptFacts } from "./DayBoardKeptFacts.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
 import { DayBoardDayPdf } from "./DayBoardDayPdf.js";
 import { FormLeftTheDay, formsOffTheDay, hasFormOpen, leavesAFormUnsaved, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
@@ -1466,6 +1467,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           <p>What other people recorded in the rooms is as read at {formatWallTime(correctedNowMs(observationsApi.asReadAtMs), timeZone)}; it could not be read since. The board tries again every 30 seconds.</p>
         </div>
       ) : null}
+      {/* Facts kept on this device for bookings that are not on the day shown;
+          the others are said in their own slots. */}
+      {!wall && board !== null && <KeptFacts observations={observationsApi} concerns={(bookingId) => !slotsHere.has(bookingId)} nowMs={nowMs} timeZone={timeZone} />}
       {/* Somebody may wait whom nobody knows about, so it is said for the
           office and for the wall, whatever the day holds; it needs no press. */}
       {requestsUnread ? (

@@ -21,6 +21,7 @@ import { useSlotSheet, type SlotSheetResult } from "./lib/use-slot-sheet.js";
 import type { DayBoardSlot } from "./lib/day-board-state.js";
 import type { SlotRequestsComponent } from "./lib/slot-requests-contract.js";
 import type { CrewOnPanel } from "./lib/turn-round-crew.js";
+import { KeptFacts } from "./DayBoardKeptFacts.js";
 import { StateIcon } from "./DayBoardRooms.js";
 import { ChangeoverSection } from "./DayBoardChangeover.js";
 import { SuppliersSection, type SupplierForms, type SupplierTaps } from "./DayBoardSuppliers.js";
@@ -199,12 +200,14 @@ function SlotSheetLink({ result, roomName, timeZone }: {
   );
 }
 
-/** What the hallkeeper is told after a tap: the fact and where it stands. */
-function seenStatus(kind: ObservationKind, outcome: RecordOutcome | "sending" | Error): string {
+/** What the hallkeeper is told after a tap: the fact and where it stands.
+ *  "refused" is a queued tap that was sent since and not accepted. */
+function seenStatus(kind: ObservationKind, outcome: RecordOutcome | "sending" | "refused" | Error): string {
   const what = describeObservationKind(kind);
   if (outcome === "sending") return `${what} · sending…`;
   if (outcome === "sent") return `${what} · recorded`;
   if (outcome === "queued") return `${what} · queued, sends when the connection is back`;
+  if (outcome === "refused") return `${what} · not recorded: it is named above, to copy or discard`;
   return `Couldn’t record ${what.toLowerCase()}: ${outcome.message}`;
 }
 
@@ -373,17 +376,17 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   const photo = venueSlug === null ? null : dayBoardRoomPhoto(venueSlug, room.slug);
   // One tap at a time; the words say what happened to it (S5, D10).
   const [busy, setBusy] = useState<ObservationKind | null>(null);
-  const [seenLine, setSeenLine] = useState<string | null>(null);
+  const [seen, setSeen] = useState<{ readonly kind: ObservationKind; readonly outcome: RecordOutcome | "sending" | Error } | null>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const seenRef = useRef<HTMLElement>(null);
   const settledRef = useRef(false);
   const tap = useCallback((kind: ObservationKind): void => {
     if (observations === null || busy !== null) return;
     setBusy(kind);
-    setSeenLine(seenStatus(kind, "sending"));
+    setSeen({ kind, outcome: "sending" });
     observations.record(slot.bookingId, kind)
-      .then((outcome) => { setSeenLine(seenStatus(kind, outcome)); })
-      .catch((err: unknown) => { setSeenLine(seenStatus(kind, err instanceof Error ? err : new Error("the server refused it"))); })
+      .then((outcome) => { setSeen({ kind, outcome }); })
+      .catch((err: unknown) => { setSeen({ kind, outcome: err instanceof Error ? err : new Error("the server refused it") }); })
       .finally(() => { settledRef.current = true; setBusy(null); });
   }, [observations, slot.bookingId, busy]);
   // The panel's next step for the keyboard: the next fact to record, or the
@@ -407,6 +410,11 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
   // A change waiting to be read takes the panel's one cream button.
   const changeFirst = onAcknowledge !== null && (changes?.changes.length ?? 0) > 0;
   const waitingHere = observations?.pendingByBooking.get(slot.bookingId) ?? 0;
+  // A queued tap that has left the queue since was recorded or refused: the
+  // line under the buttons says which, and no longer that it waits.
+  const seenLine = seen === null ? ""
+    : seen.outcome !== "queued" || waitingHere > 0 ? seenStatus(seen.kind, seen.outcome)
+      : seenStatus(seen.kind, observations?.refused.some((row) => row.work.input.bookingId === slot.bookingId && row.work.input.kind === seen.kind) === true ? "refused" : "sent");
   // When what others recorded was read, once it could not be read again.
   const asReadAtMs = observations?.asReadAtMs ?? null;
   // The latest fact stands as this device's own until the server lists it.
@@ -528,7 +536,8 @@ export function SlotDetail({ slot, room, venueSlug, timeZone, slotRequests: Slot
             {waitingHere === 1 ? "One tap for this room waiting to send." : `${String(waitingHere)} taps for this room waiting to send.`}
           </p>
         )}
-        <p className="dayboard-seen-status" aria-live="polite">{seenLine ?? ""}</p>
+        {observations !== null && <KeptFacts observations={observations} concerns={(bookingId) => bookingId === slot.bookingId} nowMs={nowMs} timeZone={timeZone} />}
+        <p className="dayboard-seen-status" aria-live="polite">{seenLine}</p>
       </section>
       <div className="dayboard-detail-section">
         <h3 className="dayboard-detail-heading">Setup</h3>

@@ -364,6 +364,32 @@ describe("the venue's requests when they cannot be read", () => {
 });
 
 describe("a step kept while offline", () => {
+  // A hall's Wi-Fi that asks to sign in answers any request with a page of its
+  // own, and 200: the house never had the step.
+  it.each([
+    ["a page that is not JSON", new SyntaxError("Unexpected token '<'")],
+    ["JSON that is not the API's answer", new ApiError(200, "Response validation failed", "RESPONSE_VALIDATION_ERROR")],
+  ])("keeps a step answered with %s, pressed or replayed, and sends it under the same key", async (_name, answer) => {
+    mocks.list.mockResolvedValue([chairs()]);
+    mocks.move.mockRejectedValueOnce(answer).mockRejectedValueOnce(answer).mockResolvedValue(chairs({ state: "accepted" }));
+    renderProvider();
+    await pass(0);
+    await take();
+    const [kept] = await listPendingEventDayOps();
+    expect(kept).toMatchObject({ kind: "request_step", authorUserId: hallkeeper.id });
+
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(100);
+    expect(mocks.move).toHaveBeenCalledTimes(2);
+    expect(await listPendingEventDayOps()).toHaveLength(1);
+    expect(handed().notices).toEqual([]);
+
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(100);
+    expect(await listPendingEventDayOps()).toEqual([]);
+    expect(new Set(mocks.move.mock.calls.map((call) => call[2] as string)).size).toBe(1);
+  });
+
   it("keeps the refusal of a step on a request with no booking", async () => {
     const loose = chairs({ bookingId: null });
     mocks.list.mockResolvedValue([loose]);
