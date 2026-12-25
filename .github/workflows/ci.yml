@@ -1082,8 +1082,9 @@ jobs:
       - name: Run E2E tests
         # The planner is drawn by Mesa through native ANGLE/OpenGL, which needs an X display: the
         # runner's image has Xvfb. Chromium remains headless, with the same scene detail,
-        # assertions and timing budgets. The graphics libraries are read once before the first
-        # case, so that a shard's first planner case does not spend its own time limit on them.
+        # assertions and timing budgets. The graphics libraries are read and the furnished hall is
+        # drawn once before the first case, so that a shard's first planner case does not spend its
+        # own time limit on what the machine has never drawn before.
         env:
           E2E_WEB_SERVER: built
           E2E_WARM_UP: "1"

@@ -9,7 +9,7 @@ import { runTasks } from './side-by-side.mjs';
 // spent six minutes on it with three cores idle. This cuts the web app's files into parts, puts every other
 // package's own `lint` script beside them, and keeps as many running as the machine has cores.
 //
-// Nothing is left out: the web app's folders are read from its own `lint` script, every file in them that ESLint can lint
+// Nothing is left out: what to lint of the web app is read from its own `lint` script, every file of it that ESLint can lint
 // is in exactly one part, and every package of the workspace with a `lint` script is run. The rules are the same ones.
 //
 //   node .github/scripts/lint-in-parts.mjs
@@ -27,12 +27,13 @@ const ON_THEIR_OWN = ['tools/set-down-listening/page.ts'];
 
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
 
-/** The folders a package's `lint` script hands to ESLint. The script is ESLint and nothing else: a command before it or after
- *  it would run on your own computer and not here. */
-export function foldersOf(script) {
-  const folders = /^(?:node (?:--[\w=-]+ )*\S+\/)?eslint(?:\.js)?((?: \w[\w-]*\/?)+)$/u.exec(script ?? '')?.[1].trim().split(' ');
-  requireThat(folders !== undefined, `the lint script is not "eslint <folders>": ${script}`);
-  return folders.map((folder) => folder.replace(/\/$/u, ''));
+/** What a package's `lint` script hands to ESLint: folders, and files of the package's own folder by their ending, as in
+ *  `*.config.ts`. The script is ESLint and nothing else: a command before it or after it would run on your own computer and
+ *  not here. */
+export function namedIn(script) {
+  const named = /^(?:node (?:--[\w=-]+ )*\S+\/)?eslint(?:\.js)?((?: (?:\w[\w-]*\/?|\*(?:\.\w+)+))+)$/u.exec(script ?? '')?.[1].trim().split(' ');
+  requireThat(named !== undefined, `the lint script is not "eslint <folders and *.endings>": ${script}`);
+  return named.map((name) => name.replace(/\/$/u, ''));
 }
 
 /** Cuts files, in order, into one run of neighbours for each share of their whole size, every file in exactly one. */
@@ -58,8 +59,9 @@ export function lintTasks(root) {
     .filter(({ script }) => script !== undefined);
   const cut = packages.find(({ folder }) => folder === CUT);
   requireThat(cut !== undefined, `${CUT} has no lint script`);
-  const files = foldersOf(cut.script).flatMap((folder) => readdirSync(join(root, CUT, folder), { recursive: true, encoding: 'utf8' }).map((file) => `${folder}/${file.replaceAll('\\', '/')}`))
-    .filter((file) => LINTED.test(file)).sort().map((path) => ({ path, size: statSync(join(root, CUT, path)).size }));
+  const filesOf = (name) => (name.startsWith('*') ? readdirSync(join(root, CUT)).filter((file) => file.endsWith(name.slice(1)))
+    : readdirSync(join(root, CUT, name), { recursive: true, encoding: 'utf8' }).map((file) => `${name}/${file.replaceAll('\\', '/')}`));
+  const files = namedIn(cut.script).flatMap(filesOf).filter((file) => LINTED.test(file)).sort().map((path) => ({ path, size: statSync(join(root, CUT, path)).size }));
   requireThat(files.length > 0, `${CUT} has no file to lint`);
   const eslint = join(root, CUT, 'node_modules/eslint/bin/eslint.js');
   const parts = partsOf(files, SHARES);

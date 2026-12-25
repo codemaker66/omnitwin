@@ -180,7 +180,7 @@ describe("Playwright warm-up configuration", () => {
     expect(globalSetups["warmed-preview"]).toBeNull();
   });
 
-  it("warms the graphics alone when the cases open a built app, whose pages are files already", () => {
+  it("draws the hall once before the first case when the cases open a built app, whose pages are files already", () => {
     expect(globalSetups["warmed-built"]).toBe("./e2e/support/warm-the-graphics.ts");
     expect(globalSetups["built"]).toBeNull();
   });
