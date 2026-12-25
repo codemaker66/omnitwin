@@ -2425,9 +2425,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
 
   it("reads each table at no more places than the 24-month pass's search of people names it", async () => {
     // PostgreSQL may put a side query in place of every mention of it, and then reads its tables again at
-    // each: more than a thousand places for the hundred names in this search, which a busy venue's night did
-    // not get through. A plan keeps the name the search gives a table (u, then u_1, u_2), so what is counted is
-    // places, whatever the venue holds: no time, and an index changes how a place is read, never how many.
+    // each: more than a thousand places for the hundred names in this search. A plan keeps the name the search
+    // gives a table (u, then u_1, u_2), so what is counted is places, whatever the venue holds: no time, and an
+    // index changes how a place is read, never how many.
     const sent: { readonly text: string; readonly values: unknown[] }[] = [];
     const db: Database = drizzle(f.pool, { schema, logger: { logQuery: (text, values) => { sent.push({ text, values }); } } });
     // A night so long ago that nobody is due: the search is sent, and has nobody to look up.

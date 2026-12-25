@@ -277,7 +277,10 @@ interface LapsedRow extends Record<string, unknown> {
  *     person's, as erasure's guardEventIds reads it.
  * PostgreSQL would fold a side query of the form select array(...) into every
  * place that names it, and read its set again at each: `offset 0` keeps each
- * one a single read.
+ * one a single read, once a person (its_proposals and its_events: once for
+ * each of their enquiries). A condition that picks people by joining another
+ * table may then be worked out only after these sets have been read for
+ * everybody past the cutoff: pick people by a plain condition on contacts.
  * The records merged into them are left to the step, which follows the
  * chain: it can only find more of theirs, so nobody this reads as kept or in
  * touch is someone the step would take.
