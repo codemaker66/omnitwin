@@ -25,7 +25,7 @@ function watch() {
 }
 const read = () => { const w = window.__leaf; if (!w?.first) return null; const at = new Map(performance.getEntriesByType("resource").map((e) => [e.name, e]));
   const need = [...new Set(w.first.flat())]; const end = (list) => list.every((u) => (at.get(u)?.responseEnd ?? 0) > 0) ? Math.max(...list.map((u) => at.get(u).responseEnd)) : null;
-  const bytes = (list) => list.reduce((a, e) => a + e.transferSize, 0); const pics = [...at.values()].filter((e) => /\.(png|jpe?g|webp|svg)$/u.test(e.name) && !e.name.endsWith("favicon.svg"));
+  const bytes = (list) => list.reduce((a, e) => a + e.transferSize, 0); const pics = performance.getEntriesByType("resource").filter((e) => /\.(png|jpe?g|webp|svg)$/u.test(e.name) && !e.name.endsWith("favicon.svg"));
   return { origin: performance.timeOrigin, sheet: end(w.first[0]), whole: end(need), load: performance.getEntriesByType("navigation")[0].loadEventEnd, small: w.small, swapped: w.swapped, shift: w.shift, late: w.shiftBefore === null ? null : w.shift - w.shiftBefore, blocked: w.blocked,
     fit: Number(/[\d.]+/u.exec(document.querySelector(".sheet").style.transform)?.[0] ?? 0), left: Math.round(document.querySelector(".sheet").getBoundingClientRect().left), broken: [...document.images].filter((i) => i.complete && i.naturalWidth === 0).length, firstKb: bytes(need.map((u) => at.get(u)).filter(Boolean)) / 1000, allKb: bytes(pics) / 1000, count: pics.filter((e) => e.transferSize > 0).length }; };
 async function visit(context, port, drop) {
@@ -53,6 +53,11 @@ for (let run = 0; run < Number(runs); run += 1) for (const [which, port] of run 
   for (const again of opt.drop ? [false] : [false, true]) { const row = { which, visit: again ? "again" : "first", ...(await visit(context, port, again ? undefined : opt.drop)) }; rows.push(row); console.log(device, opt.label ?? "", JSON.stringify(row)); }
   await context.close(); fs.rmSync(profile, { recursive: true, force: true });
 }
+// Every picture once and no more: 24 and the QR code in a wide window, both sets of 24 and the QR code on a phone held upright.
+const upright = D[0].viewport.width <= 500; const wrong = opt.drop ? [] : rows.filter((x) => x.visit === "first" && x.files !== (x.which === "new" && upright ? 49 : 25)); const faults = rows.filter((x) => x.which === "new" && (x.broken > 0 || (x.mistakes && !opt.page)));
 const mid = (list) => { const a = list.filter((x) => x !== null && x !== undefined).sort((x, y) => x - y); return a.length ? `${a[Math.floor(a.length / 2)]} (${a[0]} to ${a[a.length - 1]})` : "-"; };
 for (const v of ["first", "again"]) for (const which of ["old", "new"]) { const r = rows.filter((x) => x.which === which && x.visit === v); if (r.length) console.log("SUM", opt.label ?? "file", opt.drop ?? "", device, v, which, "| first sheet", mid(r.map((x) => x.sheet)), "| whole", mid(r.map((x) => x.whole)), "| large", mid(r.map((x) => x.large)), "| kB first", mid(r.map((x) => x.firstKb)), "all", mid(r.map((x) => x.allKb)), "| moved", mid(r.map((x) => x.shift)), "by the change", mid(r.map((x) => x.movedByTheChange)), "| blocked", mid(r.map((x) => x.blocked)), "| broken", mid(r.map((x) => x.broken)), "| sheet cut off on the left in", r.filter((x) => x.left < 0).length, "of", r.length); }
 fs.writeFileSync(`${LAB}/results/leaf-${opt.label ?? "file"}-${device}${opt.drop ? `-${opt.drop}` : ""}.json`, JSON.stringify(rows));
+
+for (const x of wrong) console.log("COUNT NOT as wanted", x.which, x.files); for (const x of faults) console.log("FAULT", x.which, x.broken, x.mistakes);
+console.log(wrong.length + faults.length === 0 ? "LEAF as wanted" : "LEAF NOT as wanted"); process.exit(wrong.length + faults.length === 0 ? 0 : 1);

@@ -13,7 +13,7 @@
 - `packages/web/public/trades-house-media/leaflet.html` names the copies. A window that opens up to 500 px wide, which is a phone
   held upright, starts with the small set (0.4 MB), and its script puts the large set (1.9 MB) in once all of it has arrived,
   for a closer look and for paper. Every other window has the large set from the start, a phone opened lying down as well.
-- The same script now cuts from every pixel of a source. sharp had let the JPEG decoder shrink a picture first, so a small
+- `build-image-ladders.mjs` now cuts from every pixel of a source. sharp had let the JPEG decoder shrink a picture first, so a small
   copy was not the exact resample that its record promises. Only this set has JPEG sources: the other three came out the
   same, all 72 files, and are not touched.
 - The supplied pictures are unchanged. The leaflet's words, sizes and alternative texts are as they were.
