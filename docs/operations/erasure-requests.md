@@ -64,6 +64,7 @@ bookings: only the erased person's name leaves it.
 | `decisions` | the reason given for a prepared decision about a booking (free text) | `subject_kind = 'booking'` and `subject_id` one of their bookings, or a booking of a deal another live person leads that was made from their enquiry | erased (set to null), the only change a decision allows (migration 0108): always on a booking pencilled from their enquiries; on the other bookings, when it names them |
 | `proposal_contract_versions`, `proposal_contract_signatures` | the client's name and email in the contract, the signer's name, email and browser | on their proposals | **kept**: a contract is kept with the booking's records for six years and no statement can change it (migration 0104). The route refuses (`PERSON_HAS_CONTRACT`) |
 | `proposal_deposit_requests`, `deposit_payments` | the deposit and its payment record | on their proposals or events | **kept** for six years with the booking's records; the route refuses |
+| `payments` | money the venue recorded itself: amount, way, day, a reference and a note in staff's words (a transfer often names who paid), who recorded it | on their proposals; on any other proposal at the venue, by their full name (in any case) or an address of theirs in the reference or the note | on theirs **kept** for six years with the booking's records, and the route refuses (`PERSON_HAS_CONTRACT`); on someone else's, the reference and the note are taken out whole and the money stays (the one change the table allows: migration `*_payments`) |
 | `quotes`, `follow_up_tasks` | staff-written text that may name the person | by `enquiry_id`, `proposal_id` or the deal | **by hand**: read the text |
 | `users` | email, name, phone, organisation | only if the person has an account | **by hand** (step 3's last item) |
 | `remembered_dietary_notes` | an allergy note | by the person's user id | **by hand** |
@@ -171,6 +172,7 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   ids kept when each was given on (`general_audit_log`, `record.given_on`, with no names);
 - their full name and addresses, wherever they appear as whole words in the text the venue keeps: deal titles, next
   actions and stage notes, the calls and notes kept on any of these or on an organisation they lead, Diary bookings and their events (name, client name, notes, phase notes),
+  the reference and the note of a payment recorded by hand on any other proposal at the venue (these go whole, and the money stays),
   a supplier's contact and the office's note on those bookings (the supplier's name and the door's marks stay), proposal titles and the versions sent (title and message; another person's proposal with a contract or deposit
   keeps its versions), staff comments and status notes, change feed entries and notices. The reason given for a
   decision is erased on a booking pencilled from their enquiries, and on their other bookings and the nearby deal's
@@ -196,7 +198,7 @@ It refuses, changing nothing:
   an event made from their proposal's layout). A booking on the event of a deal another live person leads is that
   person's, even when it was pencilled from their enquiry.
   A released or lost hold is not a booking;
-- `PERSON_HAS_CONTRACT`: a contract prepared or signed, or a deposit requested, on a proposal of theirs;
+- `PERSON_HAS_CONTRACT`: a contract prepared or signed, a deposit requested, or a payment recorded, on a proposal of theirs;
 - `RETRY`: someone changed one of their records at the same moment; try again.
 
 The erasure finds what is theirs with plain reads, then locks it in the house order the other writers use for the
@@ -205,7 +207,7 @@ whose text names them, sheets (as a decision's approval, a Diary transition, a p
 contract or deposit, a layout link, a phase freeze, a sheet's submission or approval, the handoff compile, a
 hallkeeper's sheet tick, the planner and the piece-note retention each take them). Their households are locked before
 all of these. A layout's stored document is
-taken after its sheets; nothing takes one without its layout. A call or a note holds what it is on while it is written.
+taken after its sheets; nothing takes one without its layout. The payments recorded by hand whose words name them come last. A call or a note holds what it is on while it is written.
 One on them, or on an enquiry that goes, is found by the erasure, or finds it gone and is refused (404). One on
 something the venue keeps is found, or is written after the erasure with the name as it was typed, as any later note
 is: read those by hand (below). A hallkeeper's update of an
@@ -214,8 +216,8 @@ waited on the erasure finds their link revoked and is refused. Every announcemen
 feed, the team's notices) is written in a transaction that first holds the proposal. One whose change committed a
 moment before the erasure took the proposal waits for the erasure, then is written with the proposal's title as it
 now reads; a client's copy is left out, because their link is revoked or what they wrote has lost their name. One
-written before the erasure takes the proposal is found by it. A client's answer on someone else's proposal that
-commits after the erasure's reads counts as made after the erasure.
+written before the erasure takes the proposal is found by it. A client's answer on someone else's proposal, or a payment
+written down on one, that commits after the erasure's reads counts as made after the erasure.
 
 A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them or
 given to someone else, between the erasure's reads and its locks makes the erasure answer `RETRY` itself (nothing is
@@ -252,7 +254,10 @@ Then erase by hand what the booking or the contract does not need (section 3).
 
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
-`quotes` and `follow_up_tasks` text; a call or a note that names them but is on none of their things (on another
+`quotes` and `follow_up_tasks` text; a payment recorded by hand on another client's proposal that names them as a bank
+prints a name, without its accents, with an initial or run together ("JOSE GARCIA", "J SMITH"): search
+`payments.reference` and `payments.note`, and take the words out whole (`words_removed_at` with both empty, the one change
+the table allows); a call or a note that names them but is on none of their things (on another
 person, or on an organisation they belong to and do not lead): search `activities.body`; a call or a note on a thing
 of theirs that the venue keeps (a deal, an event, a booking, their household, an organisation they lead) that waited
 for the erasure and was written after it, with the name as it was typed: read the calls and notes made on those in

@@ -38,6 +38,7 @@ import { dealWasWonSql } from "./commercial-pipeline.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
+import { movementsOf, recordedPayments } from "./payments/recorded-payments.js";
 import { eventsTheyPointAt } from "./people-erasure.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
@@ -1074,6 +1075,18 @@ async function gatherFile(
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
       const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const records = await recordedPayments(db, proposalIds);
+      for (const { row, direction, takenBackBy } of records) {
+        entries.push({
+          kind: "payment", id: row.id, at: row.recordedAt.toISOString(), route: `/proposals/${row.proposalId}/payments`,
+          summary: line(direction === "received" ? "Payment recorded" : "Money given back", money(row.amountMinor, row.currency), takenBackBy === null ? null : "taken back"),
+          facts: {
+            title: titleOf.get(row.proposalId), amountMinor: row.amountMinor, currency: row.currency,
+            type: direction, method: row.method ?? undefined, day: row.paidOn ?? undefined,
+            ...(takenBackBy === null ? {} : { state: "taken_back" }),
+          },
+        });
+      }
       const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
         .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
@@ -1083,7 +1096,7 @@ async function gatherFile(
           facts: {
             title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
             // Where it stands, as the deposit read says it.
-            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id), movementsOf(records, deposit.id)).state,
           },
         });
       }

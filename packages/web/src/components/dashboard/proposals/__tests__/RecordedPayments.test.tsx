@@ -1,0 +1,422 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { DepositRequestView, PaymentWritten, ProposalPayments, RecordPayment, RecordedPayment, StaffDepositView } from "@omnitwin/types";
+import { ApiError } from "../../../../api/client.js";
+import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
+import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
+import { useToastStore } from "../../../../stores/toast-store.js";
+import { DepositPanel } from "../DepositPanel.js";
+import { withPayment } from "../payment-format.js";
+import { forgetProposalMemory, proposalsWithWords } from "../proposal-memory.js";
+
+const api = vi.hoisted(() => ({ deposit: vi.fn(), payments: vi.fn(), record: vi.fn(), reverse: vi.fn() }));
+vi.mock("../../../../api/deposits.js", () => ({ getProposalDeposit: api.deposit, requestProposalDeposit: vi.fn(), cancelProposalDeposit: vi.fn() }));
+vi.mock("../../../../api/payments.js", () => ({
+  getProposalPayments: api.payments, recordProposalPayment: api.record, reverseProposalPayment: api.reverse,
+}));
+
+// ---------------------------------------------------------------------------
+// Payments the venue took itself, on the Proposals desk: three presses and no
+// typing for the usual one, what the deposit then says, what is asked once,
+// what a lost answer leaves, and a record taken back.
+// ---------------------------------------------------------------------------
+
+const ADA: AuthUser = { id: "u1", email: "ada@example.test", role: "staff", platformRole: "none", venueId: "v1", name: "Ada Fraser" };
+const PROPOSAL: DeskProposal = DeskProposalSchema.parse({
+  id: "6e7c3b2a-0b4d-4a61-8f2e-1c9d8e7f6a5b", venueId: "2f1e0d9c-8b7a-4c6d-9e5f-4a3b2c1d0e9f", opportunityId: null, enquiryId: null,
+  configurationId: null, title: "Autumn gala", status: "accepted", currentVersion: 1, shareCode: null, sentAt: "2026-10-20T10:00:00.000Z",
+  createdBy: null, createdAt: "2026-10-19T10:00:00.000Z", updatedAt: "2026-10-21T10:00:00.000Z", deletedAt: null,
+  sentVersion: 1, latestTotalMinor: 250_000, latestCurrency: "GBP",
+});
+const OTHER: DeskProposal = { ...PROPOSAL, id: "7e7c3b2a-0b4d-4a61-8f2e-1c9d8e7f6a5c", title: "Winter ball" };
+const REQUEST: DepositRequestView = {
+  id: "8c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "requested", basis: "percent", percentBasisPoints: 2_500, amountMinor: 62_500,
+  currency: "GBP", quoteTotalMinor: 250_000, proposalVersion: 1, createdAt: "2026-10-27T10:00:00.000Z", cancelledAt: null, payments: [],
+};
+const EMPTY: ProposalPayments = {
+  today: "2026-10-28", open: true, acceptedTotalMinor: 250_000, currency: "GBP", receivedMinor: 0, givenBackMinor: 0, heldMinor: 0, payments: [],
+};
+const PAID: RecordedPayment = {
+  id: "1a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", direction: "received", amountMinor: 62_500, currency: "GBP", method: "bank_transfer", paidOn: "2026-10-28",
+  depositRequestId: REQUEST.id, reference: null, note: null, wordsRemoved: false, recordedBy: "Ada Fraser", recordedAt: "2026-10-28T12:00:00.000Z", takenBack: null,
+};
+const deposit = (requests: readonly DepositRequestView[] = [REQUEST]): StaffDepositView => ({ availability: "test", requests: [...requests] });
+const listed = (...payments: readonly RecordedPayment[]): ProposalPayments => payments.reduce(withPayment, EMPTY);
+const written = (payment: RecordedPayment = PAID, cardPage: PaymentWritten["cardPage"] = "none"): PaymentWritten => ({ payment, cardPage });
+const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+const USUAL: RecordPayment = {
+  direction: "received", amountMinor: 62_500, method: "bank_transfer", paidOn: "2026-10-28", depositRequestId: REQUEST.id, reference: "", note: "",
+};
+
+const panel = () => within(screen.getByTestId("recorded-payments"));
+const openForm = async (): Promise<void> => { fireEvent.click(await screen.findByTestId("record-payment")); };
+const confirm = (): void => { fireEvent.click(screen.getByTestId("payment-confirm")); };
+const amount = (): string => screen.getByTestId<HTMLInputElement>("payment-amount").value;
+
+beforeEach(() => {
+  for (const mock of Object.values(api)) mock.mockReset();
+  api.deposit.mockResolvedValue(deposit());
+  api.payments.mockResolvedValue(EMPTY);
+  useAuthStore.getState().setUser(ADA);
+});
+afterEach(() => {
+  cleanup();
+  forgetProposalMemory();
+  useToastStore.setState({ toasts: [] });
+  useAuthStore.getState().setUser(null);
+});
+
+describe("writing down a payment the venue took", () => {
+  it("takes two presses and no typing for the deposit by bank transfer, and the deposit then reads paid", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    api.payments.mockResolvedValue(listed(PAID));
+    api.record.mockResolvedValue(written());
+    expect(screen.getByTestId("payment-confirm").textContent).toBe("Record £625.00 received");
+    confirm();
+    await waitFor(() => { expect(screen.getByTestId("payment-said").textContent).toBe("£625.00 received is on record."); });
+    expect(api.record).toHaveBeenCalledExactlyOnceWith(PROPOSAL.id, USUAL, expect.stringMatching(/^[0-9a-f-]{36}$/u) as string);
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+    expect(screen.getByTestId("deposit-state").textContent).toBe("Paid: £625.00 received by bank transfer on Wed 28 Oct 2026.");
+    expect(screen.queryByTestId("deposit-withdraw")).toBeNull();
+    expect(screen.getByTestId("payments-held").textContent).toBe("The venue holds £625.00 of the £2,500.00 accepted.");
+    expect(panel().getByText("Written down by Ada Fraser, Wed 28 Oct, 12:00.")).toBeTruthy();
+  });
+
+  it("shows the record from the press's own answer when neither can be read again", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    api.payments.mockRejectedValue(LOST);
+    api.deposit.mockRejectedValue(LOST);
+    api.record.mockResolvedValue(written());
+    confirm();
+    await waitFor(() => { expect(screen.getByTestId("deposit-state").textContent).toContain("Paid: £625.00"); });
+    expect(await panel().findByText(/The list of payments could not be read again/u)).toBeTruthy();
+  });
+
+  it("puts the keyboard in the form as it opens, and on the heading once it is on record", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    await waitFor(() => { expect(document.activeElement?.textContent).toBe("Record a payment"); });
+    api.record.mockResolvedValue(written());
+    screen.getByTestId("payment-confirm").focus();
+    confirm();
+    await waitFor(() => { expect(document.activeElement?.textContent).toBe("Payments the venue took itself"); });
+  });
+
+  it("says what it does and does not do, and what the client is shown", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    expect(panel().getByText("This writes down money the venue already has. Nothing is charged or sent, and the Diary stays as it is.")).toBeTruthy();
+    expect(panel().getByText(/link shows the amount, the way and the day\./u)).toBeTruthy();
+  });
+
+  it("sends what was typed: another amount, in cash, on another day, for something else", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    fireEvent.click(panel().getByRole("radio", { name: "Something else on this booking" }));
+    expect(amount()).toBe("");
+    fireEvent.change(screen.getByTestId("payment-amount"), { target: { value: "1,250.50" } });
+    fireEvent.click(panel().getByRole("radio", { name: "Cash" }));
+    fireEvent.change(screen.getByTestId("payment-day"), { target: { value: "2026-10-20" } });
+    fireEvent.change(screen.getByTestId("payment-reference"), { target: { value: "Receipt 12" } });
+    fireEvent.change(screen.getByTestId("payment-note"), { target: { value: "Handed in at the desk" } });
+    api.record.mockResolvedValue(written());
+    confirm();
+    await waitFor(() => { expect(api.record).toHaveBeenCalledTimes(1); });
+    expect(api.record.mock.calls[0]?.[1]).toEqual({
+      direction: "received", amountMinor: 125_050, method: "cash", paidOn: "2026-10-20", depositRequestId: null, reference: "Receipt 12", note: "Handed in at the desk",
+    });
+  });
+
+  it("stops a card number and an amount it cannot read, beside the field, with the keyboard there", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    fireEvent.change(screen.getByTestId("payment-reference"), { target: { value: "4242 4242 4242 4242" } });
+    confirm();
+    expect(screen.getByRole("alert").textContent).toBe("This looks like a card number. Never write one here: the last four digits are enough. If it is something else, put a word between the numbers.");
+    expect(document.activeElement).toBe(screen.getByTestId("payment-reference"));
+    fireEvent.change(screen.getByTestId("payment-reference"), { target: { value: "4242" } });
+    fireEvent.change(screen.getByTestId("payment-amount"), { target: { value: "42,50" } });
+    confirm();
+    expect(screen.getByRole("alert").textContent).toContain("A comma is for thousands");
+    expect(document.activeElement).toBe(screen.getByTestId("payment-amount"));
+    expect(api.record).not.toHaveBeenCalled();
+  });
+
+  it("says the API's refusal and keeps every word", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    fireEvent.change(screen.getByTestId("payment-note"), { target: { value: "Rang to say it was sent" } });
+    api.record.mockRejectedValue(new ApiError(409, "A payment by card is being settled on this deposit.", "DEPOSIT_SETTLING"));
+    confirm();
+    expect((await screen.findByTestId("payment-refused")).textContent).toBe("A payment by card is being settled on this deposit.");
+    expect(screen.getByTestId<HTMLTextAreaElement>("payment-note").value).toBe("Rang to say it was sent");
+    expect(screen.getByTestId("payment-confirm").textContent).toBe("Record £625.00 received");
+  });
+
+  it("starts afresh from a payment a colleague wrote down, unless somebody has begun to type", async () => {
+    api.payments.mockResolvedValueOnce(EMPTY).mockResolvedValue(listed({ ...PAID, amountMinor: 20_000, recordedBy: "Ben Ross" }));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    await waitFor(() => { expect(amount()).toBe("425.00"); });
+    fireEvent.change(screen.getByTestId("payment-amount"), { target: { value: "300" } });
+    await act(async () => { await Promise.resolve(); });
+    expect(amount()).toBe("300");
+  });
+});
+
+describe("a proposal opened to write its payment down", () => {
+  it("has the form open and filled in, with the keyboard in it, and says so", async () => {
+    const opened = vi.fn();
+    render(<DepositPanel proposal={PROPOSAL} recordPayment onRecordPaymentOpened={opened} />);
+    expect((await screen.findByTestId("payment-confirm")).textContent).toBe("Record £625.00 received");
+    await waitFor(() => { expect(document.activeElement?.textContent).toBe("Record a payment"); });
+    expect(opened).toHaveBeenCalled();
+    expect(proposalsWithWords(ADA.id)).toBe(0);
+  });
+
+  it("waits until the deposit is read too, as nobody can say before what the money is for", async () => {
+    let answer: (view: StaffDepositView) => void = () => undefined;
+    api.deposit.mockReturnValue(new Promise<StaffDepositView>((resolve) => { answer = resolve; }));
+    const opened = vi.fn();
+    render(<DepositPanel proposal={PROPOSAL} recordPayment onRecordPaymentOpened={opened} />);
+    await screen.findByTestId("payments-held");
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+    expect(opened).not.toHaveBeenCalled();
+    act(() => { answer(deposit()); });
+    await screen.findByTestId("payment-form");
+    await waitFor(() => { expect(opened).toHaveBeenCalled(); });
+    expect(amount()).toBe("625.00");
+  });
+
+  it("leaves the keyboard with somebody who is typing elsewhere by then", async () => {
+    let answer: (view: StaffDepositView) => void = () => undefined;
+    api.deposit.mockReturnValue(new Promise<StaffDepositView>((resolve) => { answer = resolve; }));
+    render(<><input aria-label="A reply to the client" /><DepositPanel proposal={PROPOSAL} recordPayment /></>);
+    await screen.findByTestId("payments-held");
+    const reply = screen.getByRole("textbox", { name: "A reply to the client" });
+    reply.focus();
+    act(() => { answer(deposit()); });
+    await screen.findByTestId("payment-form");
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement).toBe(reply);
+  });
+
+  it("opens nothing where no payment can be written down, or none could be read, and asks no more", async () => {
+    const closed = vi.fn();
+    api.payments.mockResolvedValue({ ...EMPTY, open: false });
+    const { unmount } = render(<DepositPanel proposal={PROPOSAL} recordPayment onRecordPaymentOpened={closed} />);
+    await waitFor(() => { expect(closed).toHaveBeenCalled(); });
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+    unmount();
+    const unread = vi.fn();
+    api.payments.mockRejectedValue(LOST);
+    render(<DepositPanel proposal={PROPOSAL} recordPayment onRecordPaymentOpened={unread} />);
+    await waitFor(() => { expect(unread).toHaveBeenCalled(); });
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+  });
+
+  it("lets the wish go where the deposit cannot be read, so the form never opens later unasked", async () => {
+    api.deposit.mockRejectedValue(LOST);
+    const opened = vi.fn();
+    render(<DepositPanel proposal={PROPOSAL} recordPayment onRecordPaymentOpened={opened} />);
+    await screen.findByText("The deposit could not be read.");
+    await waitFor(() => { expect(opened).toHaveBeenCalled(); });
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+  });
+
+  it("has the desk read its list again after each press that ended, as a refusal can come of a colleague's record", async () => {
+    const changed = vi.fn();
+    render(<DepositPanel proposal={PROPOSAL} onPaymentsChanged={changed} />);
+    await openForm();
+    api.record.mockRejectedValueOnce(new ApiError(422, "A payment cannot be dated ahead of today.", "PAID_ON_AHEAD"));
+    confirm();
+    await screen.findByTestId("payment-refused");
+    await waitFor(() => { expect(changed).toHaveBeenCalledTimes(1); });
+    api.record.mockResolvedValue(written());
+    confirm();
+    await waitFor(() => { expect(changed).toHaveBeenCalledTimes(2); });
+  });
+});
+
+describe("what is asked once before it is written down", () => {
+  const ASKED = new ApiError(409, "Please look at this once more. Nothing has been recorded yet.", "PAYMENT_CHECK", {
+    checks: [{ kind: "over_total", key: "over_total:312500", acceptedTotalMinor: 250_000, heldMinor: 312_500, currency: "GBP" }],
+  });
+
+  it("shows the question in place with the way back first, and records it on a yes", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    api.record.mockRejectedValueOnce(ASKED).mockResolvedValue(written());
+    screen.getByTestId("payment-confirm").focus();
+    confirm();
+    const question = await screen.findByTestId("payment-question");
+    await waitFor(() => { expect(document.activeElement).toBe(question); });
+    expect(question.textContent).toContain("With this the venue would hold £3,125.00, more than the £2,500.00 the client accepted.");
+    expect(within(question).getAllByRole("button").map((button) => button.textContent)).toEqual(["Look at it again", "Record it anyway"]);
+    expect(screen.queryByTestId("payment-confirm")).toBeNull();
+    fireEvent.click(within(question).getByRole("button", { name: "Record it anyway" }));
+    await waitFor(() => { expect(screen.getByTestId("payment-said").textContent).toBe("£625.00 received is on record."); });
+    expect(api.record.mock.calls.map((call) => call[1] as RecordPayment)).toEqual([USUAL, { ...USUAL, confirmed: ["over_total:312500"] }]);
+    expect(api.record.mock.calls[0]?.[2]).toBe(api.record.mock.calls[1]?.[2]);
+  });
+
+  it("goes back to the form without sending anything", async () => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    api.record.mockRejectedValue(ASKED);
+    confirm();
+    fireEvent.click(within(await screen.findByTestId("payment-question")).getByRole("button", { name: "Look at it again" }));
+    expect(screen.queryByTestId("payment-question")).toBeNull();
+    expect(amount()).toBe("625.00");
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a payment whose answer is lost", () => {
+  const lose = async (): Promise<void> => {
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    api.record.mockRejectedValueOnce(LOST);
+    confirm();
+    await screen.findByTestId("payment-unheard");
+  };
+
+  it("claims neither, holds the form as it was sent, and sends the same press again", async () => {
+    await lose();
+    expect(screen.getByTestId("payment-unheard").textContent).toBe("No answer came back, so this page cannot tell whether it is on record. Send it again: unchanged, it goes once.");
+    expect(screen.getByTestId<HTMLInputElement>("payment-amount").readOnly).toBe(true);
+    fireEvent.click(panel().getByRole("radio", { name: "Cash" }));
+    expect(panel().getByRole<HTMLInputElement>("radio", { name: "Bank transfer" }).checked).toBe(true);
+    api.record.mockResolvedValue(written());
+    fireEvent.click(screen.getByTestId("payment-again"));
+    await waitFor(() => { expect(screen.queryByTestId("payment-form")).toBeNull(); });
+    expect(api.record.mock.calls[1]).toEqual(api.record.mock.calls[0]);
+  });
+
+  it("sends exactly what went before, though the deposit it was for reads paid by now", async () => {
+    api.payments.mockResolvedValueOnce(EMPTY).mockResolvedValueOnce(EMPTY).mockResolvedValue(listed(PAID));
+    api.deposit.mockResolvedValueOnce(deposit()).mockResolvedValue(deposit([{ ...REQUEST, state: "paid" }]));
+    await lose();
+    expect(await panel().findByText("Written down by Ada Fraser, Wed 28 Oct, 12:00.")).toBeTruthy();
+    api.record.mockResolvedValue(written());
+    fireEvent.click(screen.getByTestId("payment-again"));
+    await waitFor(() => { expect(screen.queryByTestId("payment-form")).toBeNull(); });
+    expect(api.record.mock.calls[1]).toEqual(api.record.mock.calls[0]);
+  });
+
+  it("can be closed, and the list is read again to look in", async () => {
+    await lose();
+    const reads = api.payments.mock.calls.length;
+    fireEvent.click(panel().getByRole("button", { name: "Close it, and look in the list" }));
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+    await waitFor(() => { expect(api.payments.mock.calls.length).toBe(reads + 1); });
+  });
+
+  it("is still there after a look at another proposal, and counts as unsaved until it is settled", async () => {
+    await lose();
+    expect(proposalsWithWords("u1")).toBe(1);
+    cleanup();
+    render(<DepositPanel proposal={OTHER} />);
+    await screen.findByTestId("record-payment");
+    expect(screen.queryByTestId("payment-form")).toBeNull();
+    cleanup();
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect(await screen.findByTestId("payment-unheard")).toBeTruthy();
+    expect(amount()).toBe("625.00");
+    expect(proposalsWithWords("u1")).toBe(1);
+    api.record.mockResolvedValue(written());
+    fireEvent.click(screen.getByTestId("payment-again"));
+    await waitFor(() => { expect(proposalsWithWords("u1")).toBe(0); });
+  });
+
+  it("tells a booker who has moved on, by the proposal's name", async () => {
+    let fail: (error: unknown) => void = () => undefined;
+    const view = render(<DepositPanel proposal={PROPOSAL} />);
+    await openForm();
+    api.record.mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    confirm();
+    view.unmount();
+    await act(async () => { fail(LOST); await Promise.resolve(); });
+    await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+      "Autumn gala: no answer came back, so nobody can tell from here whether the payment was recorded. The form is kept on the proposal, to send again.",
+    ]); });
+  });
+});
+
+describe("a record that is wrong, and money given back", () => {
+  const TAKEN: RecordedPayment = { ...PAID, takenBack: { reason: "entered_twice", note: null, wordsRemoved: false, by: "Ada Fraser", at: "2026-10-28T13:00:00.000Z" } };
+
+  it("is taken back for a reason, stays in the list, and the deposit is due again", async () => {
+    api.payments.mockResolvedValue(listed(PAID));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    fireEvent.click(await panel().findByRole("button", { name: /^Take this record back/u }));
+    const form = screen.getByTestId("take-back-form");
+    fireEvent.click(within(form).getByTestId("payment-confirm"));
+    expect(screen.getByRole("alert").textContent).toBe("Choose why the record is taken back.");
+    expect(api.reverse).not.toHaveBeenCalled();
+    fireEvent.click(within(form).getByRole("radio", { name: "It was written down twice" }));
+    api.reverse.mockResolvedValue(written(TAKEN));
+    api.payments.mockResolvedValue(listed(TAKEN));
+    fireEvent.click(within(form).getByTestId("payment-confirm"));
+    await waitFor(() => { expect(screen.getByTestId("payment-said").textContent).toBe("The record of £625.00 received is taken back. It counts for nothing now."); });
+    expect(api.reverse).toHaveBeenCalledExactlyOnceWith(PROPOSAL.id, PAID.id, { reason: "entered_twice", note: "" }, expect.any(String) as string);
+    expect(panel().getByText("Taken back by Ada Fraser, Wed 28 Oct, 13:00. It was written down twice.")).toBeTruthy();
+    expect(screen.getByTestId("deposit-state").textContent).toBe("Waiting for the client. They have not opened the payment page.");
+    expect(panel().queryByRole("button", { name: /^Take this record back/u })).toBeNull();
+  });
+
+  it("says so when a colleague took the same record back first", async () => {
+    api.payments.mockResolvedValueOnce(listed(PAID)).mockResolvedValue(listed({ ...TAKEN, takenBack: TAKEN.takenBack === null ? null : { ...TAKEN.takenBack, by: "Ben Ross" } }));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    fireEvent.click(await panel().findByRole("button", { name: /^Take this record back/u }));
+    expect(await panel().findByText("This record is taken back now, so there is nothing more to do here.")).toBeTruthy();
+    expect(panel().getByText(/^Taken back by Ben Ross/u)).toBeTruthy();
+    fireEvent.click(panel().getByRole("button", { name: "Close" }));
+    expect(await screen.findByTestId("record-payment")).toBeTruthy();
+  });
+
+  it("writes down money given back from what is held", async () => {
+    api.payments.mockResolvedValue(listed(PAID));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("record-given-back"));
+    expect(screen.getByTestId("payment-confirm").textContent).toBe("Record £625.00 given back");
+    api.record.mockResolvedValue(written({ ...PAID, id: "2a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", direction: "given_back" }));
+    confirm();
+    await waitFor(() => { expect(api.record).toHaveBeenCalledTimes(1); });
+    expect(api.record.mock.calls[0]?.[1]).toEqual({ ...USUAL, direction: "given_back" });
+  });
+});
+
+describe("what stands when a part cannot be read", () => {
+  it("shows the deposit without the payments, and offers to read them again", async () => {
+    api.payments.mockRejectedValueOnce(LOST).mockResolvedValue(listed(PAID));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect((await screen.findByTestId("deposit-asked")).textContent).toContain("£625.00");
+    expect(await panel().findByText("The payments the venue wrote down could not be read.")).toBeTruthy();
+    expect(screen.queryByTestId("record-payment")).toBeNull();
+    fireEvent.click(panel().getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("payments-held")).toBeTruthy();
+  });
+
+  it("shows the payments without the deposit, and offers no form while nobody can say what one would be for", async () => {
+    api.deposit.mockRejectedValue(LOST);
+    api.payments.mockResolvedValue(listed(PAID));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect(await panel().findByText("£625.00 received by bank transfer on Wed 28 Oct 2026")).toBeTruthy();
+    expect(screen.queryByTestId("record-payment")).toBeNull();
+    expect(panel().getByText("One can be written down once the deposit above has been read.")).toBeTruthy();
+  });
+
+  it("offers it where deposits by card are not set up, and not where the proposal takes none", async () => {
+    api.deposit.mockResolvedValue({ availability: "off", requests: [] });
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect(await screen.findByTestId("record-payment")).toBeTruthy();
+    cleanup();
+    api.payments.mockResolvedValue({ ...EMPTY, open: false });
+    render(<DepositPanel proposal={PROPOSAL} />);
+    expect(await screen.findByTestId("payments-held")).toBeTruthy();
+    expect(screen.queryByTestId("record-payment")).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 import { PLAN_ERASED_WORD } from "@omnitwin/types/plan-texts";
 import { describe, expect, it } from "vitest";
-import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "../services/people-erasure-text.js";
+import { ERASED_TEXT, jsonTextPatterns, mentionPatterns, mentionPatternsInAnyCase, namesThem, namesToErase, withoutNames } from "../services/people-erasure-text.js";
 
 describe("taking an erased person's names out of kept text", () => {
   const morag = namesToErase(["Morag Smith", "Morag", "Smith", "morag@example.test"]);
@@ -58,6 +58,24 @@ describe("taking an erased person's names out of kept text", () => {
     expect(withoutNames("Wedding — 0141 552 2418 ext 4", namesToErase(["0141 552 2418 ext 4"]))).toBe("Wedding — Erased");
     // Too few digits to ring: a year or a table, never a caller.
     expect(namesToErase(["12", "2027", "07700"])).toEqual([]);
+  });
+
+  // T-943: a bank prints a payer's reference in capitals.
+  it("knows a text that names them in any case, by the whole name, their address or their number", () => {
+    for (const text of ["MORAG SMITH DEPOSIT", "deposit morag  smith", "From Morag Smith's mother", "MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, true]);
+    }
+    expect(namesThem("PAID FROM 07700 900123", namesToErase(["07700 900123"]))).toBe(true);
+    for (const text of [null, "", "MORAG", "Smith & Sons", "MORAG SMITHSON", "ANNA.MORAG@EXAMPLE.TEST"]) {
+      expect([text, namesThem(text, morag)]).toEqual([text, false]);
+    }
+    expect(namesThem("anything at all", [])).toBe(false);
+  });
+
+  it("looks for a name in any case without leaning on how the database lowers an accented letter", () => {
+    expect(mentionPatternsInAnyCase(["José García", "100%_x O'Neil", "jose@example.test"]))
+      .toEqual(["%Jos%%Garc%a%", "%100\\%\\_x%O'Neil%", "%jose@example.test%"]);
+    expect(namesThem("JOSÉ GARCÍA DEPOSIT", ["José García"])).toBe(true);
   });
 
   it("matches whole words only, in any script", () => {

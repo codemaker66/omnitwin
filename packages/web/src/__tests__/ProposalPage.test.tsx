@@ -26,6 +26,8 @@ vi.mock("../api/deposits.js", () => ({
   getShareDeposit: mockGetShareDeposit,
   startShareDepositCheckout: vi.fn(),
 }));
+// What the venue has on record from the client; nothing here.
+vi.mock("../api/payments.js", () => ({ getSharePayments: () => Promise.resolve(null) }));
 // And its contract; none prepared here.
 vi.mock("../api/contracts.js", () => ({
   getShareContract: () => Promise.resolve(null),

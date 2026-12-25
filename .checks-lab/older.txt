@@ -1,0 +1,10 @@
+src/components/dashboard/proposals/__tests__/deposit-format.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/dashboard/proposals/__tests__/proposal-memory.test.ts
+src/components/dashboard/__tests__/ProposalsDesk.deposits.test.tsx
+src/components/dashboard/clients/__tests__/client-file-format.test.ts
+src/pages/__tests__/DashboardPage.deposits-link.test.tsx
+src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx
+src/__tests__/ProposalPage.test.tsx

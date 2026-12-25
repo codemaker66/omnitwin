@@ -1,0 +1,697 @@
+{
+ "a-card-number-in-one-run-is-kept": {
+  "file": "packages/types/src/payments.ts",
+  "from": "if (digits.length >= (longGroups ? 15 : 13) && passesCardCheck(digits)) return true;",
+  "to": "if (digits.length > 19 && passesCardCheck(digits)) return true;"
+ },
+ "any-long-number-is-taken-for-a-card": {
+  "file": "packages/types/src/payments.ts",
+  "from": "return sum % 10 === 0;",
+  "to": "return sum >= 0;"
+ },
+ "a-card-in-groups-is-not-seen": {
+  "file": "packages/types/src/payments.ts",
+  "from": "first.length < 4) continue;",
+  "to": "first.length < 13) continue;"
+ },
+ "a-card-in-two-eights-is-not-seen": {
+  "file": "packages/types/src/payments.ts",
+  "from": "(longGroups ? 15 : 13)",
+  "to": "(longGroups ? 17 : 13)"
+ },
+ "a-sort-code-before-a-year-is-refused": {
+  "file": "packages/types/src/payments.ts",
+  "from": "      if (first.length === 6 && groups[from + 1]?.length === 8) continue;\n",
+  "to": ""
+ },
+ "a-day-behind-an-account-number-is-read-on": {
+  "file": "packages/types/src/payments.ts",
+  "from": "        if (longGroups && group.length < 4) break;\n",
+  "to": ""
+ },
+ "an-empty-reference-is-kept-as-empty-words": {
+  "file": "packages/types/src/payments.ts",
+  "from": "(text === undefined || text === \"\" ? null : text)",
+  "to": "(text === undefined ? null : text)"
+ },
+ "an-id-in-capitals-is-another-request": {
+  "file": "packages/types/src/payments.ts",
+  "from": "z.uuid().transform((id) => id.toLowerCase())",
+  "to": "z.uuid().transform((id) => id)"
+ },
+ "the-deposit-it-is-for-can-be-left-out": {
+  "file": "packages/types/src/payments.ts",
+  "from": "depositRequestId: IdSchema.nullable(),\n  /** The bank's",
+  "to": "depositRequestId: IdSchema.nullable().default(null),\n  /** The bank's"
+ },
+ "no-day-is-too-odd": {
+  "file": "packages/types/src/payments.ts",
+  "from": "z.string().refine(isCalendarDate, ",
+  "to": "z.string().refine((day) => day.length === 10, "
+ },
+ "another-reason-needs-no-words": {
+  "file": "packages/types/src/payments.ts",
+  "from": "if (reversal.reason === \"other\" && reversal.note === null) {",
+  "to": "if (reversal.reason === \"other\" && reversal.note === \"\") {"
+ },
+ "a-record-taken-back-still-counts": {
+  "file": "packages/types/src/payments.ts",
+  "from": "  for (const movement of movements) {\n    if (movement.takenBack) continue;\n    if (movement.direction",
+  "to": "  for (const movement of movements) {\n    if (movement.direction"
+ },
+ "a-record-taken-back-still-pays-the-deposit": {
+  "file": "packages/types/src/payments.ts",
+  "from": "    if (movement.takenBack) continue;\n    held +=",
+  "to": "    held +="
+ },
+ "money-given-back-is-added": {
+  "file": "packages/types/src/payments.ts",
+  "from": "heldMinor: receivedMinor - givenBackMinor };",
+  "to": "heldMinor: receivedMinor + givenBackMinor };"
+ },
+ "one-penny-short-is-paid": {
+  "file": "packages/types/src/payments.ts",
+  "from": "if (held >= amountMinor) reached = true;",
+  "to": "if (held >= amountMinor - 1) reached = true;"
+ },
+ "a-deposit-given-back-reads-as-paid": {
+  "file": "packages/types/src/payments.ts",
+  "from": "return held >= amountMinor ? \"paid\" : held > 0 ? \"partially_refunded\" : \"refunded\";",
+  "to": "return \"paid\";"
+ },
+ "an-odd-payment-at-stripe-is-hidden-by-a-record": {
+  "file": "packages/types/src/payments.ts",
+  "from": "if (byRecords === null || byStripe === \"mismatch\") return byStripe;",
+  "to": "if (byRecords === null) return byStripe;"
+ },
+ "the-way-that-holds-least-is-said": {
+  "file": "packages/types/src/payments.ts",
+  "from": "[\"paid\", \"partially_refunded\", \"processing\", \"refunded\"] as const satisfies",
+  "to": "[\"refunded\", \"processing\", \"partially_refunded\", \"paid\"] as const satisfies"
+ },
+ "the-card-page-opens-beside-a-part": {
+  "file": "packages/types/src/payments.ts",
+  "from": "return paymentTotals(movements).heldMinor > 0 || depositByRecords",
+  "to": "return depositByRecords"
+ },
+ "the-card-page-opens-again-once-it-went-back": {
+  "file": "packages/types/src/payments.ts",
+  "from": "heldMinor > 0 || depositByRecords(amountMinor, movements) !== null;",
+  "to": "heldMinor > 0;"
+ },
+ "a-question-with-nothing-in-it-is-one": {
+  "file": "packages/types/src/payments.ts",
+  "from": "z.array(PaymentCheckSchema).min(1)",
+  "to": "z.array(PaymentCheckSchema)"
+ },
+ "a-row-can-be-changed": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "  RAISE EXCEPTION 'A recorded payment is never changed: take it back with a reversal'\n    USING ERRCODE = 'restrict_violation';",
+  "to": "  RETURN NEW;"
+ },
+ "the-words-go-with-the-amount": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "    AND (to_jsonb(NEW) - words) = (to_jsonb(OLD) - words) THEN",
+  "to": "    THEN"
+ },
+ "words-it-never-had-are-marked-gone": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "  IF num_nonnulls(OLD.\"reference\", OLD.\"note\") > 0 AND NEW.\"words_removed_at\" IS NOT NULL",
+  "to": "  IF NEW.\"words_removed_at\" IS NOT NULL"
+ },
+ "a-row-can-be-deleted": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "  RAISE EXCEPTION 'A recorded payment is never removed: take it back with a reversal'\n    USING ERRCODE = 'restrict_violation';",
+  "to": "  RETURN OLD;"
+ },
+ "the-whole-table-can-be-emptied": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "  BEFORE TRUNCATE ON \"payments\"",
+  "to": "  BEFORE DELETE ON \"payments\""
+ },
+ "one-payment-is-taken-back-twice": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "  CONSTRAINT \"payments_reversed_once\" UNIQUE (\"reverses_id\"),\n",
+  "to": ""
+ },
+ "one-press-is-kept-twice": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "UNIQUE (\"venue_id\", \"idempotency_key\")",
+  "to": "UNIQUE (\"venue_id\", \"idempotency_key\", \"id\")"
+ },
+ "a-press-at-one-venue-shuts-the-key-at-another": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "UNIQUE (\"venue_id\", \"idempotency_key\")",
+  "to": "UNIQUE (\"idempotency_key\")"
+ },
+ "a-reversal-can-be-of-another-amount": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "    FOREIGN KEY (\"reverses_id\", \"venue_id\", \"proposal_id\", \"reverses_kind\", \"amount_minor\", \"currency\")\n    REFERENCES \"payments\"(\"id\", \"venue_id\", \"proposal_id\", \"kind\", \"amount_minor\", \"currency\"),",
+  "to": "    FOREIGN KEY (\"reverses_id\") REFERENCES \"payments\"(\"id\"),"
+ },
+ "a-reversal-can-be-taken-back": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "        AND \"reverses_kind\" IN ('received', 'given_back')\n",
+  "to": ""
+ },
+ "another-proposals-deposit-is-taken": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "    FOREIGN KEY (\"deposit_request_id\", \"proposal_id\", \"venue_id\")\n    REFERENCES \"proposal_deposit_requests\"(\"id\", \"proposal_id\", \"venue_id\"),",
+  "to": "    FOREIGN KEY (\"deposit_request_id\") REFERENCES \"proposal_deposit_requests\"(\"id\"),"
+ },
+ "another-venues-proposal-is-taken": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "    FOREIGN KEY (\"proposal_id\", \"venue_id\") REFERENCES \"proposals\"(\"id\", \"venue_id\"),",
+  "to": "    FOREIGN KEY (\"proposal_id\") REFERENCES \"proposals\"(\"id\"),"
+ },
+ "a-payment-can-be-dated-next-week": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "AT TIME ZONE 'UTC')::date + 1)",
+  "to": "AT TIME ZONE 'UTC')::date + 7)"
+ },
+ "no-day-ahead-for-a-venue-east-of-us": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "AT TIME ZONE 'UTC')::date + 1)",
+  "to": "AT TIME ZONE 'UTC')::date)"
+ },
+ "the-clock-of-the-transaction-is-written": {
+  "file": "packages/api/drizzle/0122_payments.sql",
+  "from": "DEFAULT clock_timestamp()",
+  "to": "DEFAULT now()"
+ },
+ "anybody-of-any-venue-can-record": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "  if (!canManageCommercial(actor, proposal.venueId)) return refuse(403, \"FORBIDDEN\", \"Insufficient permissions\");\n",
+  "to": ""
+ },
+ "anybody-of-any-venue-can-read": {
+  "file": "packages/api/src/routes/payments.ts",
+  "from": "    if (!canManageCommercial(request.user, proposal.venueId)) return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n",
+  "to": ""
+ },
+ "a-press-needs-no-key": {
+  "file": "packages/api/src/routes/payments.ts",
+  "from": "return parsed.success ? parsed.data : null;",
+  "to": "return parsed.success ? parsed.data : \"00000000-0000-4000-8000-000000000001\";"
+ },
+ "a-proposal-nobody-accepted-takes-money": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (!(await readsAsAccepted(tx, proposal))) {",
+  "to": "if (proposal.status === \"draft\") {"
+ },
+ "once-archived-nothing-can-be-recorded": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (!(await readsAsAccepted(tx, proposal))) {",
+  "to": "if (proposal.status !== \"accepted\") {"
+ },
+ "tomorrow-is-taken": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (sent.paidOn > today) return",
+  "to": "if (sent.paidOn > addRotaDays(today, 1)) return"
+ },
+ "the-day-is-the-days-in-utc": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "return { today: rotaLocalDate(Date.now(), venue.timeZone), timeZone: venue.timeZone };",
+  "to": "return { today: rotaLocalDate(Date.now(), \"UTC\"), timeZone: venue.timeZone };"
+ },
+ "a-lost-answer-is-refused-the-second-time": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "return same ? made(tx, earlier, { paymentId: earlier.id, requestId: earlier.depositRequestId }, true) : KEY_REUSED;",
+  "to": "return KEY_REUSED;"
+ },
+ "the-key-answers-for-another-amount": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "earlier.kind === sent.direction && earlier.amountMinor === sent.amountMinor",
+  "to": "earlier.kind === sent.direction"
+ },
+ "the-key-answers-for-a-colleague": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "        && earlier.recordedBy === actor.id && sameWords(earlier, sent);",
+  "to": "        && sameWords(earlier, sent);"
+ },
+ "the-key-answers-for-other-words": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "return row.wordsRemovedAt !== null || (row.reference === sent.reference && row.note === sent.note);",
+  "to": "return true;"
+ },
+ "two-colleagues-do-not-queue": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "    .where(and(eq(proposals.id, proposalId), isNull(proposals.deletedAt)))\n    .for(\"update\");",
+  "to": "    .where(and(eq(proposals.id, proposalId), isNull(proposals.deletedAt)));"
+ },
+ "the-same-money-again-is-not-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "  if (again !== undefined) {",
+  "to": "  if (again !== undefined && records.length > 99) {"
+ },
+ "the-same-money-is-asked-about-after-it-was-taken-back": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "records.filter(({ row, direction, takenBackBy }) => takenBackBy === null && direction",
+  "to": "records.filter(({ row, direction }) => direction"
+ },
+ "another-day-is-the-same-money": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": " && row.method === sent.method && row.paidOn === sent.paidOn)",
+  "to": " && row.method === sent.method)"
+ },
+ "more-than-was-accepted-is-not-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (total !== null && heldMinor > total) {",
+  "to": "if (total !== null && sent.amountMinor > total) {"
+ },
+ "a-yes-to-one-sum-is-a-yes-to-every-sum": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "key: `over_total:${String(heldMinor)}`",
+  "to": "key: `over_total`"
+ },
+ "a-long-gone-day-is-not-asked-about": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "const LONG_AGO_DAYS = 180;",
+  "to": "const LONG_AGO_DAYS = 18_000;"
+ },
+ "more-is-given-back-than-is-held": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "      if (sent.amountMinor > heldMinor) {",
+  "to": "      if (heldMinor <= 0) {"
+ },
+ "money-goes-back-from-another-place": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "const { heldMinor } = paymentTotals(movementsOf(records, sent.depositRequestId));",
+  "to": "const { heldMinor } = paymentTotals(records.map(movementOf));"
+ },
+ "taken-back-twice": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "    if (target.takenBackBy !== null) {",
+  "to": "    if (target.takenBackBy !== null && target.row.amountMinor < 0) {"
+ },
+ "taken-back-though-some-went-back": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (target.direction === \"received\" && heldMinor < target.row.amountMinor) {",
+  "to": "if (target.direction === \"received\" && heldMinor < 0) {"
+ },
+ "a-withdrawn-deposit-takes-money": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (request === undefined || request.cancelledAt !== null) {",
+  "to": "if (request === undefined) {"
+ },
+ "a-deposit-paid-by-card-is-recorded-again": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (states.some((state) => DEPOSIT_HOLDING_STATES.includes(state))) {",
+  "to": "if (states.length > 99) {"
+ },
+ "a-deposit-is-recorded-as-paid-twice": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (depositByRecords(request.amountMinor, movementsOf(records, request.id)) === \"paid\") {",
+  "to": "if (depositByRecords(request.amountMinor, movementsOf(records, request.id)) === \"refunded\") {"
+ },
+ "the-open-card-page-is-left-open": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "  if (requestId === null) return [];\n",
+  "to": "  if (requestId !== \"\") return [];\n"
+ },
+ "a-page-stripe-had-paid-is-called-closed": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "=== \"complete\" ? \"paid\" : \"closed\"",
+  "to": "=== \"complete\" ? \"closed\" : \"closed\""
+ },
+ "a-page-that-could-not-be-closed-is-not-said": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "      ends.add(\"open\");",
+  "to": "      ends.add(\"closed\");"
+ },
+ "cards-switched-off-says-there-was-no-page": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "if (gateway.status !== \"ready\") return \"open\";",
+  "to": "if (gateway.status !== \"ready\") return \"none\";"
+ },
+ "the-oldest-money-stands-first": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "(b.row.paidOn ?? \"\").localeCompare(a.row.paidOn ?? \"\")",
+  "to": "(a.row.paidOn ?? \"\").localeCompare(b.row.paidOn ?? \"\")"
+ },
+ "a-taken-back-record-is-not-marked": {
+  "file": "packages/api/src/services/payments/recorded-payments.ts",
+  "from": "takenBackBy: reversals.get(row.id) ?? null",
+  "to": "takenBackBy: null"
+ },
+ "other-money-counts-for-the-deposit": {
+  "file": "packages/api/src/services/payments/recorded-payments.ts",
+  "from": "records.filter(({ row }) => row.depositRequestId === depositRequestId).map(movementOf)",
+  "to": "records.map(movementOf)"
+ },
+ "the-client-sees-a-payment-before-accepting": {
+  "file": "packages/api/src/routes/payments.ts",
+  "from": "if (resolved?.presented !== \"accepted\") return",
+  "to": "if (resolved === null) return"
+ },
+ "the-client-is-not-told-it-was-corrected": {
+  "file": "packages/api/src/services/payments/hand-payments.ts",
+  "from": "correctedOn: record.takenBackBy === null ? null : rotaLocalDate(record.takenBackBy.recordedAt.getTime(), timeZone),",
+  "to": "correctedOn: null,"
+ },
+ "a-deposit-with-money-on-it-is-withdrawn": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "if (held.cancelledAt === null && paymentTotals(movements).heldMinor > 0) return",
+  "to": "if (held.cancelledAt === null && paymentTotals(movements).heldMinor < 0) return"
+ },
+ "another-deposit-is-asked-for-beside-held-money": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "heldMinor > 0)) return \"recorded\" as const;",
+  "to": "heldMinor < 0)) return \"recorded\" as const;"
+ },
+ "the-client-pays-by-card-what-is-recorded": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "if (recordsShutCardPage(row.amountMinor, await movementsOn(db, row))) return",
+  "to": "if (row.amountMinor < 0) return"
+ },
+ "the-race-for-the-card-page-is-lost": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "if (recordsShutCardPage(held.amountMinor, await movementsOn(tx, held))) return",
+  "to": "if (held.amountMinor < 0) return"
+ },
+ "a-proposal-with-money-on-it-is-deleted": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": ".some(({ takenBackBy }) => takenBackBy === null)) return \"paid\" as const;",
+  "to": ".some(({ row }) => row.amountMinor < 0)) return \"paid\" as const;"
+ },
+ "the-list-calls-a-withdrawn-deposit-the-one": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "views.find((view) => view.cancelledAt === null)",
+  "to": "views.find((view) => view.amountMinor > 0)"
+ },
+ "the-list-asks-for-a-deposit-nobody-owes": {
+  "file": "packages/api/src/services/desk-deposits.ts",
+  "from": "toCome: heldMinor <= 0 }",
+  "to": "toCome: true }"
+ },
+ "the-payer-in-capitals-keeps-their-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "some((words) => namesThem(words, names))",
+  "to": "some((words) => withoutNames(words ?? \"\", names) !== (words ?? \"\"))"
+ },
+ "somebody-elses-payment-keeps-the-name": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (naming.length > 0) {\n    await tx.update(payments)",
+  "to": "  if (naming.length > 99) {\n    await tx.update(payments)"
+ },
+ "an-older-press-takes-the-newer-ones-key": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "whose answer finds the form by it.\n    const now = mine();",
+  "to": "whose answer finds the form by it.\n    const now = current();"
+ },
+ "the-wish-stands-when-the-deposit-cannot-be-read": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "if (recordPayment && unread) onRecordPaymentOpened?.();",
+  "to": ""
+ },
+ "the-form-starts-empty": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "words: `The deposit of ${formatMinorAsCurrency(asked.amountMinor, asked.currency)}`, likelyMinor: due > 0 ? due : null }",
+  "to": "words: `The deposit of ${formatMinorAsCurrency(asked.amountMinor, asked.currency)}`, likelyMinor: null }"
+ },
+ "the-whole-deposit-is-offered-after-a-part": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "const due = asked.amountMinor - heldOn(asked.id, payments);",
+  "to": "const due = asked.amountMinor;"
+ },
+ "a-withdrawn-deposit-is-offered": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "request.cancelledAt === null && request.state === \"requested\");",
+  "to": "request.id !== \"\");"
+ },
+ "a-typed-amount-moves-with-the-place": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "amount: untouched ? typedPounds(place.likelyMinor) : form.amount }",
+  "to": "amount: typedPounds(place.likelyMinor) }"
+ },
+ "nought-can-be-recorded": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return minor === null || minor === 0 ? null : minor;",
+  "to": "return minor;"
+ },
+ "a-new-record-always-stands-first": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "payments.payments.findIndex((payment) => payment.paidOn <= made.paidOn)",
+  "to": "0"
+ },
+ "the-list-forgets-what-it-came-to": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "return { ...payments, ...paymentTotals(list.map(movementOf)), payments: list };",
+  "to": "return { ...payments, payments: list };"
+ },
+ "a-card-paid-in-the-meantime-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "case \"paid\": return `${kept} The client had just paid the deposit by card as well: look at both, since one of the two may have to go back.`;",
+  "to": "case \"paid\": return kept;"
+ },
+ "a-page-that-stays-open-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-format.ts",
+  "from": "case \"open\": return `${kept} The card page the client had open could not be closed. It can still take a payment until it lapses, within an hour of being opened.`;",
+  "to": "case \"open\": return kept;"
+ },
+ "two-presses-send-twice": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "if (opened === null || opened.state.kind === \"going\") return;",
+  "to": "if (opened === null) return;"
+ },
+ "a-lost-answer-goes-under-a-new-key": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "  const { key } = opened;",
+  "to": "  const key = opened.state.kind === \"unheard\" ? newOperationId() : opened.key;"
+ },
+ "a-lost-answer-is-called-a-failure": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "    if (leavesUnknown(error, askedAgain)) unheard(",
+  "to": "    if (leavesUnknown(error, askedAgain) && press < 0) unheard("
+ },
+ "nobody-waits-for-an-answer-that-never-comes": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "export const PAYMENT_ANSWER_MS = 40_000;",
+  "to": "export const PAYMENT_ANSWER_MS = 40_000_000;"
+ },
+ "an-answer-that-comes-late-is-dropped": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "void answer.then(written, (error",
+  "to": "void answer.then(() => undefined, (error"
+ },
+ "a-first-press-refused-late-undoes-the-second": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "return now !== null && \"press\" in now.state && now.state.press === press ? now : null;",
+  "to": "return now;"
+ },
+ "told-twice-when-both-presses-are-answered": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "    if (recorded.has(key)) return;\n",
+  "to": ""
+ },
+ "the-one-who-moved-on-is-not-told": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "if (watching.has(watchKey(person, proposal.id))) return;",
+  "to": "if (watching.size >= 0) return;"
+ },
+ "a-spent-key-is-used-again": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "if (reused && now !== null) rememberPaymentWork(",
+  "to": "if (reused && now === null) rememberPaymentWork("
+ },
+ "the-form-on-its-way-can-be-changed": {
+  "file": "packages/web/src/components/dashboard/proposals/payment-press.ts",
+  "from": "return state.kind === \"going\" || state.kind === \"unheard\";",
+  "to": "return state.kind === \"going\";"
+ },
+ "the-words-typed-are-overwritten-by-a-read": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": " || work.unsaved || work.state.kind",
+  "to": " || work.state.kind"
+ },
+ "the-keyboard-is-taken-from-somebody-typing": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "if (focusIsFree(null, sectionRef.current)) goes.current",
+  "to": "goes.current"
+ },
+ "the-keyboard-is-lost-once-it-is-recorded": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "goes.current = written === null ? \"stopped\" : \"heading\";",
+  "to": "goes.current = null;"
+ },
+ "a-yes-stands-where-the-press-was": {
+  "file": "packages/web/src/components/dashboard/proposals/RecordedPayments.tsx",
+  "from": "onNo={() => { onQuestion(); onChange({ ...work, state: { kind: \"writing\" } }); }} />",
+  "to": "onNo={() => { onClose(); }} />"
+ },
+ "the-client-reads-that-it-came-from-them-when-it-went-back": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "payment.direction === \"received\" ? \"received\" : \"given back to you\"",
+  "to": "\"received\""
+ },
+ "the-client-is-not-told-of-a-correction": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (payment.correctedOn === null) return null;",
+  "to": "if (payment.correctedOn !== \"\") return null;"
+ },
+ "the-clients-sum-leaves-out-what-went-back": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "documentMoney(view.receivedMinor - view.givenBackMinor, view.currency)",
+  "to": "documentMoney(view.receivedMinor, view.currency)"
+ },
+ "a-failed-read-is-silent": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "if (!missed && !asked && none) return null;",
+  "to": "if (none) return null;"
+ },
+ "a-second-try-says-nothing": {
+  "file": "packages/web/src/components/proposal/ClientPayments.tsx",
+  "from": "    setAsked(true);\n",
+  "to": ""
+ },
+ "nothing-held-is-said-of-money-the-venue-has": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "if (heldMinor <= 0) return null;",
+  "to": "if (heldMinor >= 0) return null;"
+ },
+ "the-payments-are-not-read-again-with-the-deposit": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "    void onRead?.();\n",
+  "to": ""
+ },
+ "paid-twice-is-not-pointed-out": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "${both ? \" Both are on record, so one of the two may have to go back.\" : \"\"}",
+  "to": ""
+ },
+ "a-request-with-money-on-it-can-be-withdrawn": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "  if (records !== null && heldOn(request.id, records) > 0) return false;\n",
+  "to": ""
+ },
+ "records-nobody-could-read-are-passed-over": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "return (request.state === byStripe ? null : unreadRecordWords(request.state)) ?? stripeWords();",
+  "to": "return stripeWords();"
+ },
+ "an-earlier-request-with-money-on-it-is-folded-away": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "(records !== null && heldOn(request.id, records) > 0) || ",
+  "to": ""
+ },
+ "a-part-received-reads-as-none": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "deposit.heldMinor > 0 ? `${held} of ${amount} deposit received` : ",
+  "to": ""
+ },
+ "a-deposit-that-is-settling-awaits-a-record": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "deposit.toCome && (deposit.state === \"requested\" || deposit.state === \"not_asked\")",
+  "to": "deposit.toCome"
+ },
+ "the-list-of-missing-deposits-is-the-whole-list": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "{ deposit: \"to_come\" } :",
+  "to": "{} :"
+ },
+ "words-about-a-payment-are-not-warned-of": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": " || [...paymentWork.values()].some((work) => work.unsaved)",
+  "to": ""
+ },
+ "one-persons-payment-form-stays-for-the-next": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  for (const written of [...paymentWork.keys()]) if (written.startsWith(prefix)) paymentWork.delete(written);\n",
+  "to": ""
+ },
+ "the-address-keeps-the-list-that-was-left": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "      else nextParams.delete(\"deposit\");\n",
+  "to": ""
+ },
+ "another-desk-keeps-the-list-in-its-address": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "nextParams.delete(\"proposal\"); nextParams.delete(\"deposit\");",
+  "to": "nextParams.delete(\"proposal\");"
+ },
+ "every-row-opens-the-payment-form": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "filter === \"deposit_to_come\" && awaitsRecord(row) ? row.id : null",
+  "to": "row.id"
+ },
+ "the-row-stays-as-it-was-once-paid": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "onPaymentsChanged: () => { readList(Math.max(PAGE, rows.length)); },",
+  "to": "onPaymentsChanged: () => undefined,"
+ },
+ "the-clients-file-leaves-out-that-it-was-taken-back": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "details: [state, paymentMethodWords(facts.method)",
+  "to": "details: [paymentMethodWords(facts.method)"
+ },
+ "a-deposit-written-down-is-still-due": {
+  "file": "packages/api/src/services/accepted-due.ts",
+  "from": "movementsOf(await recordedPayments(db, [proposalId]), inForce.id)",
+  "to": "movementsOf([], inForce.id)"
+ },
+ "a-proposal-with-a-payment-moves-to-another-event": {
+  "file": "packages/api/src/services/proposal-event.ts",
+  "from": "  return payment !== undefined;",
+  "to": "  return false;"
+ },
+ "a-failed-bank-payment-always-says-pay-again": {
+  "file": "packages/api/src/routes/stripe-webhook.ts",
+  "from": "\"Your own record of money for this deposit stands.\" : ",
+  "to": "\"They can pay again from their link.\" : "
+ },
+ "a-persons-payment-does-not-keep-them": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (payment !== undefined) return \"has_contract\";\n",
+  "to": ""
+ },
+ "a-paid-proposal-loses-its-names": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "[...contracted, ...deposited, ...paid]",
+  "to": "[...contracted, ...deposited]"
+ },
+ "a-payment-does-not-keep-a-person-past-the-months": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          or exists (select 1 from \"payments\" as pay where pay.\"proposal_id\" = any(props.\"own\"))\n",
+  "to": ""
+ },
+ "a-payment-does-not-keep-an-event-past-the-months": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "            and not exists (select 1 from \"payments\" as spay where spay.\"proposal_id\" = any(its_proposals.\"ids\"))\n",
+  "to": ""
+ },
+ "a-payment-does-not-keep-an-enquiry-past-the-months": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    sql`not exists (select 1 from \"payments\" as lpay where lpay.\"proposal_id\" in (${itsProposals}))`,\n",
+  "to": ""
+ },
+ "the-file-does-not-say-it-was-taken-back": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "...(takenBackBy === null ? {} : { state: \"taken_back\" }),",
+  "to": ""
+ },
+ "the-file-says-a-paid-deposit-is-due": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "movementsOf(records, deposit.id)).state",
+  "to": "movementsOf([], deposit.id)).state"
+ },
+ "an-accented-name-waits-on-the-database": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "pattern.replace(/[^ -~]+/gu, \"%\")",
+  "to": "pattern"
+ },
+ "a-name-in-capitals-is-not-hers": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "!isAddress(name)), \"iu\")?.test(text)",
+  "to": "!isAddress(name)), \"u\")?.test(text)"
+ },
+ "an-address-in-the-words-is-not-hers": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "return withoutNames(text, names) !== text || wholeWords(",
+  "to": "return wholeWords("
+ },
+ "somebody-elses-address-is-hers": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "wholeWords(names.filter((name) => !isAddress(name)), \"iu\")",
+  "to": "wholeWords(names, \"iu\")"
+ }
+}

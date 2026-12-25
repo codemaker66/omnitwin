@@ -431,6 +431,7 @@ function lapsedPeople(cutoff: Date): SQL {
                 or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(deal_events."ids")))))
               and ${liveBooking("kb")})
           or exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+          or exists (select 1 from "payments" as pay where pay."proposal_id" = any(props."own"))
           or exists (select 1 from "proposal_deposit_requests" as dr
             where dr."proposal_id" = any(props."own") or dr."event_id" = any(own_events."ids"))
         ) as "kept",
@@ -440,8 +441,8 @@ function lapsedPeople(cutoff: Date): SQL {
         -- layouts of its proposals and its own, of deals made out of it, and the
         -- events its own records point at: its link, its deals' and proposals'
         -- links, and the events made for any of them, by a live writer or by
-        -- the join of old records, as eventsMadeFor reads them), and a contract
-        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- the join of old records, as eventsMadeFor reads them), and a contract,
+        -- a deposit or a payment on its proposals or events. Its deals and proposals, and the
         -- events its deals and layouts reach, are the person's venue's only, as
         -- the step reads them (around()): a row of another venue tied to it, which
         -- the API never writes, keeps nothing here because it keeps nothing there.
@@ -515,6 +516,7 @@ function lapsedPeople(cutoff: Date): SQL {
               and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
             and not exists (select 1 from "bookings" as sb1 where sb1."event_id" = any(its_events."ids") and ${liveBooking("sb1")})
             and not exists (select 1 from "proposal_contract_versions" as scv where scv."proposal_id" = any(its_proposals."ids"))
+            and not exists (select 1 from "payments" as spay where spay."proposal_id" = any(its_proposals."ids"))
             and not exists (select 1 from "proposal_deposit_requests" as sdr
               where sdr."proposal_id" = any(its_proposals."ids") or sdr."event_id" = any(its_events."ids"))
         ) as "spare"
@@ -594,6 +596,7 @@ function loneEnquiryDue(cutoff: Date): SQL {
     )`,
     sql`not exists (select 1 from "proposal_contract_versions" as lcv where lcv."proposal_id" in (${itsProposals}))`,
     sql`not exists (select 1 from "proposal_deposit_requests" as ldr where ldr."proposal_id" in (${itsProposals}))`,
+    sql`not exists (select 1 from "payments" as lpay where lpay."proposal_id" in (${itsProposals}))`,
     sql`not exists (
       select 1 from "contacts" as holder
       where holder."venue_id" = ${venueId} and ${livePerson("holder")}
