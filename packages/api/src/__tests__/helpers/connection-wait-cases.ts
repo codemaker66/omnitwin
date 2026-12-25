@@ -455,7 +455,7 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
         .toEqual({ name: "ConnectionWaitRefusal", code: "DB_POOL_FULL" });
       const refusedAt = Date.now();
       for (const client of held.splice(0)) client.release();
-      await until(() => events.length >= 2, "the line that says callers are answered again", 120);
+      await until(() => events.length >= 2, "the line that says callers are answered again");
       expect(events.map((event) => event.kind)).toEqual(["refusing", "answering"]);
       expect(events[1]).toMatchObject({ kind: "answering", refused: 1 });
       expect(Date.now() - refusedAt).toBeGreaterThanOrEqual(LIMIT - 50);
