@@ -51,6 +51,7 @@ import {
 import type { Database } from "../db/client.js";
 import { oneAfterAnother } from "../db/one-after-another.js";
 import { canManageCommercial, canManageVenue } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // The staff rota, version 1 (T-637 slice B): reads, checks and writes.
@@ -1072,12 +1073,6 @@ export type StaffOutcome =
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "account_outside_team" }
   | { readonly kind: "account_linked"; readonly name: string | null };
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
-}
 
 /** Only an account of the venue's own team, at this venue, may be linked. */
 async function accountInTeam(conn: RotaConn, venueId: string, userId: string): Promise<boolean> {

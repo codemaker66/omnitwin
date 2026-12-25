@@ -17,6 +17,7 @@ import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 import { proposalClient } from "../services/proposal-client.js";
 import {
   contractClient,
@@ -101,12 +102,6 @@ function signable(
   document: unknown,
 ): boolean {
   return proposal.status === "accepted" && latest.proposalVersion === proposal.sentVersion && document !== null;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
 }
 
 async function liveProposal(db: Pick<Database, "select">, id: string) {
