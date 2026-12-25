@@ -1,5 +1,4 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 import { PlannerSaveServer, SAVED_IN_STUDIO_SENTENCE, SAVE_GRAND_HALL, SAVE_VENUE, signInAs, type SeedUser } from "./support/planner-save-server.js";
 
 // ---------------------------------------------------------------------------
@@ -121,10 +120,10 @@ test("work kept here on a plan that Studio has saved since: the refused save lea
     if (token !== null) useEditorStore.getState().endHistoryGesture(token);
   }, TABLE);
 
-  // From here on it is about what a person sees, so the opening's curtain has to be gone.
-  await waitForCurtainGone(page);
+  // From here on it is about what a person sees. The opening screen lies over the page for a while, and may come only
+  // after the plan is there, so each look waits until the button could be pressed.
   const leadsThere = page.getByRole("button", { name: "Open it there" }).first();
-  await expect(leadsThere).toBeVisible({ timeout: 30_000 });
+  await leadsThere.click({ trial: true, timeout: 60_000 });
   await expect(page.getByText(SAVED_IN_STUDIO_SENTENCE).first()).toBeVisible();
   await expect(page.getByText("Your changes are kept on this device.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Retry|Try again)$/u })).toHaveCount(0);
@@ -142,7 +141,7 @@ test("work kept here on a plan that Studio has saved since: the refused save lea
   await page.getByRole("link", { name: "Open the plan" }).click();
   await expect.poll(() => tableX(page), { timeout: 60_000 }).toBe(7);
   expect(placeOf(page)).toBe(`/plan/${PLAN}`);
-  await waitForCurtainGone(page);
+  await leadsThere.click({ trial: true, timeout: 60_000 });
   await expect(leadsThere).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Show the newer version" }).first()).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("button", { name: "Keep mine" })).toHaveCount(0);

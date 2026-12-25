@@ -47,6 +47,8 @@ describe("a plan at its address, saved in Studio or not", () => {
     window.history.replaceState(null, "", `/plan/${PLAN}`);
     studio = () => Promise.resolve(json({ studio: "open" }));
     store().reset();
+    // What the page has to say of another layout outlives a reset, as it does a change of layout.
+    useEditorStore.setState({ leftBehind: null });
     useAuthStore.getState().setUser(ME);
     vi.spyOn(window.location, "replace").mockImplementation((address) => { left.push(String(address)); });
     vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
@@ -176,7 +178,7 @@ describe("a plan at its address, saved in Studio or not", () => {
       expect(store().saveConflict).toMatchObject({ currentRevision: 4 });
       expect(store().saveConflict?.savedInStudio).toBeUndefined();
 
-      const newest = { id: PLAN, spaceId: ROOM, venueId: VENUE, userId: ME.id, name: "A dinner", isPublicPreview: false, revision: 5, objects: [], openIn: "studio" } as const;
+      const newest = { id: PLAN, spaceId: ROOM, venueId: VENUE, userId: ME.id, name: "A dinner", isPublicPreview: false, revision: 5, objects: [], openIn: "studio" as const };
       expect(store().adoptServerConfiguration(newest)).toEqual({ status: "held" });
       expect(store().saveConflict).toMatchObject({ currentRevision: 5, savedInStudio: true });
       // What moves it on again keeps what is known: no plan comes back from there.
@@ -244,10 +246,10 @@ describe("a plan at its address, saved in Studio or not", () => {
     await leadsOn();
   });
 
-  it.each([["was lost on the way", false], ["waits on this device", true]] as const)("another layout's work %s: the plan opens here, where they are told of it", async (_what, kept) => {
+  it.each([["waits on this device", true], ["was lost on the way", false]] as const)("another layout's work %s: the plan opens here, where they are told of it", async (_what, kept) => {
     // A table was moved there, and no save of it lands.
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    if (!kept) vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    const full = kept ? null : vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
     const table = placedObjectToEditor({
       id: "00000000-0000-4000-8000-000000000001", configurationId: ANOTHER_PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
       positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
@@ -261,6 +263,7 @@ describe("a plan at its address, saved in Studio or not", () => {
     await store().loadConfiguration(PLAN, true);
     expect(left).toEqual([]);
     expect(store()).toMatchObject({ configId: PLAN, leftBehind: { configId: ANOTHER_PLAN, kept } });
+    full?.mockRestore();
   });
 
   it("another plan was asked for meanwhile: the late answer leads nobody away from it", async () => {
