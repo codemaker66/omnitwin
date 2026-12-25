@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { captureLaunchOptions } from "./e2e/support/capture-launch.js";
 
 // ---------------------------------------------------------------------------
 // Playwright E2E configuration — OMNITWIN web package
@@ -9,15 +10,18 @@ import { defineConfig, devices } from "@playwright/test";
 //   pnpm --filter @omnitwin/web e2e:ui     (interactive mode)
 //   $env:E2E_WEB_SERVER="preview"; pnpm --filter @omnitwin/web e2e
 //     (runs against an existing production build via Vite preview)
+//   $env:E2E_WEB_SERVER="built"; pnpm --filter @omnitwin/web e2e
+//     (runs against an existing development build, as CI's shards do: e2e/vite.built.config.ts)
 // ---------------------------------------------------------------------------
 
 const WEB_SERVER_MODE = process.env["E2E_WEB_SERVER"] ?? "dev";
 const IS_PREVIEW_MODE = WEB_SERVER_MODE === "preview";
+const IS_BUILT_MODE = WEB_SERVER_MODE === "built";
 const START_SERVER = process.env["E2E_START_SERVER"] !== "false";
 const EXPLICIT_BASE_URL = process.env["E2E_BASE_URL"];
 const BROWSER_CHANNEL = process.env["E2E_BROWSER_CHANNEL"];
 const IS_CI = Boolean(process.env["CI"]);
-// Only the value 1 asks for the warm-up, and a run against the built app has nothing to warm.
+// Only the value 1 asks for the warm-up, and the visitor's own build has nothing to warm.
 const WARM_UP = process.env["E2E_WARM_UP"] === "1" && !IS_PREVIEW_MODE;
 
 function selectedDevPort(): string | undefined {
@@ -46,6 +50,11 @@ function webServerCommand(): string {
   // 127.0.0.1 on both sides because Windows resolves localhost to ::1 first
   // while vite binds v4, which times out the readiness poll against a
   // healthy server.
+  // The built app stands where the development server would: a few cases name that address.
+  if (IS_BUILT_MODE) {
+    const at = DEV_PORT === undefined ? "--port 5173" : `--host 127.0.0.1 --port ${DEV_PORT}`;
+    return `pnpm exec vite preview --config e2e/vite.built.config.ts --mode development ${at} --strictPort`;
+  }
   if (DEV_PORT === undefined) return "pnpm dev";
   return `pnpm dev --host 127.0.0.1 --port ${DEV_PORT} --strictPort`;
 }
@@ -56,7 +65,7 @@ export default defineConfig({
   // a shard's first planner case does not spend its own time waiting for a freshly started server
   // (e2e/support/warm-the-server.ts). Nothing else sets it: a local run usually meets a server that is warm already,
   // and the GPU gate's worker keeps its own run.
-  ...(WARM_UP ? { globalSetup: "./e2e/support/warm-the-server.ts" } : {}),
+  ...(WARM_UP ? { globalSetup: IS_BUILT_MODE ? "./e2e/support/warm-the-graphics.ts" : "./e2e/support/warm-the-server.ts" } : {}),
   fullyParallel: true,
   forbidOnly: IS_CI,
   retries: process.env["CI"] !== undefined ? 2 : 0,
@@ -96,6 +105,9 @@ export default defineConfig({
         // Venue-facing visual and date assertions must not depend on the CI
         // runner's host timezone. Trades Hall operates in Europe/London.
         timezoneId: "Europe/London",
+        // Against the built app the planner is drawn by the renderer the capture cases use (support/capture-launch.ts):
+        // it keeps the shaders it has built, where the browser's own software renderer builds them anew for every case.
+        ...(IS_BUILT_MODE ? { launchOptions: captureLaunchOptions } : {}),
         ...(BROWSER_CHANNEL === undefined ? {} : { channel: BROWSER_CHANNEL }),
       },
     },

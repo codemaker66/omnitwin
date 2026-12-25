@@ -87,7 +87,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's second Test (database gates) job on a fresh database: it migrates that database to the checkout's
+CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -99,18 +99,31 @@ PostgreSQL row locks, competing requests and rollback through the route handlers
 It intentionally accepts only its loopback test database and never reads
 `DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is six job definitions and twelve runs. Side by side run
-the database gates above in three shards, Vitest for the smaller packages (with the web app's
-claim guard), the web app's Vitest in two shards, and the API's Vitest with its
-PostgreSQL suites in four shards. The platform gate deals its list of files out
-itself (`test:platform-db --shard 1/3`), and each of its shards has a server of its
-own and refuses a run that misses a file. Vitest's `--shard` gives every API test file
-to exactly one shard, so no one report holds every required PostgreSQL suite:
-each shard checks the suites in its own report and writes a receipt, and a job
-then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run
-every test in exactly one shard (`.github/scripts/api-required-suites.mjs`). The
-last job, named Test, passes only when all of those did and the browser gate
-tooling job did too.
+CI's required Test check is six job definitions and eleven runs. Side by side run
+the database gates above, Vitest for the smaller packages (with the web app's
+claim guard), the web app's Vitest in four shards, and the API's Vitest with its
+PostgreSQL suites on three machines.
+
+A PostgreSQL suite accepts one address alone, and its files run one after another, so
+by itself it leaves three of a runner's four cores idle. `.github/scripts/lanes.mjs`
+runs several shards of one side by side on a machine: each lane is a network of its own
+with its own PostgreSQL at exactly that address, so no suite had to change. The database
+gates are six lanes of one job (four for the platform gate, which deals its list of
+files out itself and refuses a run that misses one), and each API machine runs four.
+Which API files a lane runs is decided by measured time
+(`packages/api/src/__tests__/helpers/shards-by-time.ts`): renew its times from a run's
+reports with `.github/scripts/api-shard-times.mjs` when the lanes grow uneven.
+
+Every API test file runs in exactly one lane, so no one report holds every required
+PostgreSQL suite: each machine joins its lanes' reports, checks the suites in them and
+writes a receipt, and a job then requires every suite named in
+`REQUIRED_POSTGRES_TEST_FILES` to have run every test on exactly one machine
+(`.github/scripts/api-required-suites.mjs`). The last job, named Test, passes only when
+all of those did and the browser gate tooling job did too.
+
+Lint and the smaller packages also use a whole machine each: `lint-in-parts.mjs` cuts the
+web app's files into three parts beside every other package's own `lint` script, and
+`side-by-side.mjs` runs commands together and prints each one's output whole.
 
 A pull request into the default branch that changes nothing but the task list,
 the task record files and the session logs skips every job but Test, which
@@ -138,7 +151,18 @@ among the alternatives of a group or a brace list, or the first letters of a
 name written as a plain string, or followed by a letter written as a dot that
 stands for any one or as an escape that spells it. Review holds those.
 
-The browser cases that need no GPU run in eight shards. The number is
+The browser cases that need no GPU run in eight shards. Each builds the app once, as a
+development build with its hooks and checks (`packages/web/e2e/vite.built.config.ts`), and
+serves the files; a case that imports one of the app's modules by its `/src/...` address
+still gets the app's own instance (`e2e/support/case-modules.ts`). The planner is drawn by
+Mesa, as the capture cases always were. To run a case the same way on your own machine:
+
+```
+pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
+E2E_WEB_SERVER=built pnpm --filter @omnitwin/web e2e e2e/<spec>.spec.ts
+```
+
+The number of shards is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
 tooling test holds the workflow's matrix to it. Playwright cuts the ordered
 cases into shards by count, so the workflow gives each shard a share of the
@@ -158,7 +182,7 @@ shard anywhere makes another job wait for a runner, and while another run is
 in flight the jobs of both wait.
 
 A pull request into the default branch that changes only the web app skips the
-API's jobs: the database gates, the API's Vitest shards, the check across them
+API's jobs: the database gates, the API's Vitest machines, the check across them
 and the API image. One that changes only the API skips the web app's Vitest
 shards, the browser shards, the GPU scope job and the browser release gate.
 Lint, typecheck, build and the smaller packages' tests run on both, and a push
