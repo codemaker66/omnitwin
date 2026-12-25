@@ -9,6 +9,7 @@ import {
 } from "../../data/room-splat-bundles.js";
 import { isRoomWalkable } from "../../data/room-walk-exposure.js";
 import { FRESH_ENQUIRY_CRAFT_PREFIX, FRESH_TOUR_ENABLED } from "../fresh/fresh-copy.js";
+import { TRADES_HALL_WEDDING_PRICING, formatPriceGBP } from "@omnitwin/types";
 
 // globals: false in vitest.config, so auto-cleanup is not installed.
 afterEach(() => {
@@ -22,6 +23,19 @@ afterEach(() => {
 function mount(): void {
   render(<MemoryRouter initialEntries={["/"]}><RoomsHomePage /></MemoryRouter>);
 }
+
+const seasonHeading = (years: string): HTMLElement => screen.getByRole("heading", { level: 3, name: years });
+
+/** The list a season's heading gives its name to. */
+function ratesNamedBy(season: HTMLElement): Element {
+  // A reference to an id with a space in it is two references, and names nothing.
+  expect(season.id).toMatch(/^\S+$/u);
+  const lists = document.querySelectorAll(`dl[aria-labelledby="${season.id}"]`);
+  expect(lists).toHaveLength(1);
+  return lists[0] as Element;
+}
+
+const wordsOf = (elements: Iterable<Element>): (string | null)[] => [...elements].map((element) => element.textContent);
 
 describe("RoomsHomePage", () => {
   // The accessibility statement (LegalPage) says "a skip link takes you
@@ -154,6 +168,27 @@ describe("RoomsHomePage", () => {
     expect(document.body.textContent).toMatch(/Wedding Breakfast and Evening Reception/u);
     expect(document.body.textContent).toMatch(/£2,900/u);
     expect(document.querySelector("section#enquire")?.contains(screen.getByTestId("enquiry-composer"))).toBe(true);
+  });
+
+  // Somebody who listens hears each term with what belongs to it. With the
+  // season as the only term, no price belonged to a package.
+  it("reads each package with its own price", () => {
+    mount();
+    for (const season of TRADES_HALL_WEDDING_PRICING.seasons) {
+      const list = ratesNamedBy(seasonHeading(season.years));
+      // The card's frame, and the season's line in it, hang on this class.
+      expect(list.parentElement?.classList.contains("fr-rate-card")).toBe(true);
+      expect(list.querySelectorAll("dt")).toHaveLength(season.rates.length);
+      expect([...list.children].map((row) => ({ terms: wordsOf(row.querySelectorAll("dt")), descriptions: wordsOf(row.querySelectorAll("dd")) })))
+        .toEqual(season.rates.map((rate) => ({ terms: [rate.packageName], descriptions: [formatPriceGBP(rate.priceGBP)] })));
+    }
+  });
+
+  it("keeps the season as a heading under the prices", () => {
+    mount();
+    const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
+    expect(wordsOf(prices.getAllByRole("heading", { level: 3 })))
+      .toEqual(TRADES_HALL_WEDDING_PRICING.seasons.map((season) => season.years));
   });
 
   it("names each figure's layout only for the phone layout, hidden from assistive technology", () => {

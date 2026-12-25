@@ -61,6 +61,7 @@ import { proposalContractRoutes, proposalShareContractRoutes } from "./routes/co
 import { depositPaymentsFrom } from "./services/payments/deposit-gateway.js";
 import { documentSaving } from "./services/plan-document-write.js";
 import { hallkeeperSheetRoutes } from "./routes/hallkeeper-sheet.js";
+import { hallkeeperDaySheetRoutes } from "./routes/hallkeeper-day-sheet.js";
 import { configurationReviewRoutes } from "./routes/configuration-reviews.js";
 import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
@@ -180,12 +181,15 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   //                       objects; 2 MiB is comfortably above that
   //                       while still stopping an attacker from
   //                       pumping 1 GiB at us.
-  //   connectionTimeout — 30s. TCP conns idle longer than this are
-  //                       reaped; prevents slow-loris keepalives
-  //                       from exhausting sockets.
-  //   requestTimeout    — 60s. PDF rendering and snapshot assembly
-  //                       are the heaviest handlers; 60s is their
-  //                       safe ceiling plus headroom.
+  //   connectionTimeout — 30s. A socket silent longer than this is
+  //                       reaped, a handler that has written
+  //                       nothing yet included; prevents slow-loris
+  //                       keepalives from exhausting sockets. A
+  //                       route whose answer takes longer extends
+  //                       its own (routes/hallkeeper-day-sheet.ts).
+  //   requestTimeout    — 60s. How long a client may take to send
+  //                       its whole request; it does not bound the
+  //                       handler.
   //   keepAliveTimeout  —  5s. Faster LB cycle, lower chance of
   //                       dropped requests mid-roll.
   //
@@ -240,7 +244,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
     credentials: true,
     // idempotency-replay: T-538 — lets browser clients see whether a keyed
     // diary mutation was deduped (replayed) rather than freshly executed.
-    exposedHeaders: ["x-content-sha256", "idempotency-replay"],
+    // content-disposition: the name a download is saved under.
+    exposedHeaders: ["x-content-sha256", "idempotency-replay", "content-disposition"],
     // The web app is cross-origin and its authenticated JSON calls all need a
     // preflight. Without Access-Control-Max-Age browsers keep one for only
     // about five seconds, so polls and saves paid an extra round trip first.
@@ -595,6 +600,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   if (depositPayments.status === "refused") server.log.error({ event: "stripe.payments_refused", reason: depositPayments.reason }, "Deposits are refused");
   await server.register(stripeWebhookRoutes, { db, payments: depositPayments, prefix: "/webhooks" });
   await server.register(hallkeeperSheetRoutes, { db, prefix: "/hallkeeper" });
+  await server.register(hallkeeperDaySheetRoutes, { db, prefix: "/hallkeeper" });
   await server.register(configurationReviewRoutes, { db, prefix: "/configurations" });
   await server.register(assetRoutes, { db, env, prefix: "/assets" });
   await server.register(publicReconstructionReleaseRoutes, {
