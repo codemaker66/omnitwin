@@ -3,6 +3,7 @@ import {
   ChangeWorkspaceEntitlementSchema,
   ONBOARDING_REVIEW_FIELDS,
   UpdateOnboardingProjectSchema,
+  VerifyWorkspaceEntitlementSchema,
   WORKSPACE_BILLING_FIELDS,
   setupFieldsChangedSinceSeen,
 } from "../onboarding.js";
@@ -41,6 +42,15 @@ describe("a client's setup, as a person saw it", () => {
     expect(takes({ evidenceNote: "Mine" })).toBe(true);
     expect(takes({ evidenceNote: "Mine", seen: { evidenceNote: null, status: "ready" } })).toBe(false);
     expect(takes({ evidenceNote: "Mine", currentStep: "Done", seen: { evidenceNote: null } })).toBe(false);
+  });
+
+  it("takes a billing record whole, never with a field left out", () => {
+    const whole = { billingProvider: "stripe", providerVerificationStatus: "provider_verified", providerCustomerRef: "cus_1", providerEntitlementRef: null, providerEvidenceRef: null, accessEnforced: true };
+    expect(VerifyWorkspaceEntitlementSchema.safeParse(whole).success).toBe(true);
+    for (const left of WORKSPACE_BILLING_FIELDS) {
+      const partial = Object.fromEntries(Object.entries(whole).filter(([field]) => field !== left));
+      expect([left, VerifyWorkspaceEntitlementSchema.safeParse(partial).success]).toEqual([left, false]);
+    }
   });
 
   it("takes a billing change of any field alone, never without what was seen of it", () => {

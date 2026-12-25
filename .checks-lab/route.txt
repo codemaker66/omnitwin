@@ -1,0 +1,4 @@
+src/__tests__/onboarding-postgres.test.ts
+src/__tests__/opportunities-postgres.test.ts
+src/__tests__/pricing-desk-postgres.test.ts
+src/__tests__/pricing-rules-restore-postgres.test.ts

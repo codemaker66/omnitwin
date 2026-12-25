@@ -1,0 +1,272 @@
+{
+ "hours-the-diary-contradicts-are-kept": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "if (span !== null && (next.startsAt?.getTime() !== span.startsAt.getTime()",
+  "to": "if (span !== null && span.startsAt.getTime() < 0 && (next.startsAt?.getTime() !== span.startsAt.getTime()"
+ },
+ "only-the-start-is-held-against-the-diary": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "span.startsAt.getTime() || next.endsAt?.getTime() !== span.endsAt.getTime())) {",
+  "to": "span.startsAt.getTime())) {"
+ },
+ "an-event-nobody-booked-keeps-its-last-hours": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "const span = eventSpanFromBookings(held);",
+  "to": "const span = eventSpanFromBookings(held.map((row) => ({ ...row, status: \"active\" })));"
+ },
+ "people-past-five-hundred-are-left-out": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)),",
+  "to": ".orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)).limit(500),"
+ },
+ "people-stand-as-the-table-has-them": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)),",
+  "to": ","
+ },
+ "the-newest-client-stands-first": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".orderBy(desc(workspaces.createdAt), desc(workspaces.id)).limit(200)).reverse();",
+  "to": ".orderBy(desc(workspaces.createdAt), desc(workspaces.id)).limit(200));"
+ },
+ "a-reference-left-out-is-cleared": {
+  "file": "packages/types/src/onboarding.ts",
+  "from": "  providerEvidenceRef: ProviderReferenceSchema.nullable(),\n  accessEnforced: z.boolean(),\n}).strict().superRefine(addProviderVerificationIssues);\nexport type VerifyWorkspaceEntitlement",
+  "to": "  providerEvidenceRef: ProviderReferenceSchema.nullable().default(null),\n  accessEnforced: z.boolean(),\n}).strict().superRefine(addProviderVerificationIssues);\nexport type VerifyWorkspaceEntitlement"
+ },
+ "a-price-is-said-without-how-it-is-charged": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "type: \"amount\", amount: \"type\",",
+  "to": "type: \"amount\","
+ },
+ "the-same-value-set-by-both-is-refused": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "return set === undefined || now !== set;",
+  "to": "return true;"
+ },
+ "a-first-date-is-said-without-the-last": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "validFrom: \"validTo\", validTo: \"validFrom\",",
+  "to": "validTo: \"validFrom\","
+ },
+ "a-field-nobody-named-is-held-against-a-change": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "if (saw === undefined) return false;",
+  "to": "if (saw === undefined) return stored[field] !== null;"
+ },
+ "what-was-seen-may-hold-anything": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "}).partial().strict();\nexport type PricingRuleSeen",
+  "to": "}).partial();\nexport type PricingRuleSeen"
+ },
+ "a-colleagues-price-is-written-over": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "if (inTheWay.length > 0) return { changedSince: inTheWay, rule: existing };",
+  "to": ""
+ },
+ "a-colleagues-other-end-is-refused": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "const inTheWay = moved.filter((field) => !ENDS.has(field) || changes[field] !== undefined);",
+  "to": "const inTheWay = moved;"
+ },
+ "an-end-they-moved-is-written-over": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "!ENDS.has(field) || changes[field] !== undefined",
+  "to": "!ENDS.has(field)"
+ },
+ "their-last-date-is-called-the-persons-mistake": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "return since.length > 0 ? { changedSince: since, rule: existing } : \"dates_out_of_order\" as const;",
+  "to": "return \"dates_out_of_order\" as const;"
+ },
+ "a-time-with-its-seconds-reads-as-another": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "{ ...seen, ...onTheClock(seen) },",
+  "to": "seen,"
+ },
+ "a-change-may-say-too-little": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "return said.join() === pricingRuleFieldsToSay(changedFields(changes)).join();",
+  "to": "return true;"
+ },
+ "a-page-from-before-is-refused": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "if (seen === undefined) return true;",
+  "to": "if (seen === undefined) return false;"
+ },
+ "a-retired-rate-is-not-called-gone": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "\"This rate is no longer on the price list, so nothing was saved.\"",
+  "to": "\"Pricing rule not found\""
+ },
+ "an-old-open-follow-up-drops-off": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "eq(followUpTasks.status, \"open\"),\n            inArray(",
+  "to": "inArray("
+ },
+ "every-done-follow-up-is-listed": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "ne(followUpTasks.status, \"open\")))\n              .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))\n              .limit(100)),",
+  "to": "ne(followUpTasks.status, \"open\")))),"
+ },
+ "the-rate-is-not-held-while-it-is-compared": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "        .limit(1)\n        .for(\"update\");\n      if (existing === undefined) return \"not_found\" as const;\n      const moved =",
+  "to": "        .limit(1);\n      if (existing === undefined) return \"not_found\" as const;\n      const moved ="
+ },
+ "the-desk-does-not-say-what-it-showed": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ",
+  "to": ""
+ },
+ "the-saved-price-waits-for-the-list": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "setRead((current) => current.status !== \"ready\" ? current : { ...current, desk: withRateAsItStands(current.desk, stands) });",
+  "to": ""
+ },
+ "a-rate-gone-from-the-list-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": " || (error instanceof ApiError && error.status === 404)) reloadAll();",
+  "to": ") reloadAll();"
+ },
+ "a-refusal-nobody-can-read-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "if (unsure || refused !== null || ",
+  "to": "if (unsure || "
+ },
+ "what-only-they-changed-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": ".map((field) => standsNow(field, rule)).filter((words) => words !== null);",
+  "to": ".map((field) => standsNow(field, rule)).filter((words) => words === \"\");"
+ },
+ "a-price-as-text-is-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "amount: Number(rule.amount), spaceId",
+  "to": "amount: Math.round(Number(rule.amount) / 100) * 100, spaceId"
+ },
+ "the-older-form-does-not-say-what-it-showed": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "{ ...change, seen: seenOf(ruleForm.rule, change) }",
+  "to": "change"
+ },
+ "the-older-form-still-stands-over-the-old-rate": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "    setRuleForm({ mode: \"edit\", rule });\n    const saved",
+  "to": "    const saved"
+ },
+ "the-older-form-keeps-the-old-name": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (ruleName === ruleFormOpened.name) setRuleName(theirs.name);",
+  "to": ""
+ },
+ "the-older-form-sends-back-what-is-theirs": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "    setRuleFormOpened(theirs);\n    setRuleForm({",
+  "to": "    setRuleForm({"
+ },
+ "the-older-form-does-not-read-the-rules-again": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "if (refused !== null || isMissing(error)) loadPricingRules(selectedVenue.id);",
+  "to": ""
+ },
+ "a-price-is-promised-beside-guest-bands": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "return !tiered || (field !== \"amount\" && field !== \"type\");",
+  "to": "return true;"
+ },
+ "a-least-number-they-changed-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "return least === \"\" ? null : `It now asks for at least ${leastWords(field, least)}.`;",
+  "to": "return null;"
+ },
+ "a-least-number-with-no-box-is-still-counted": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "if (field === \"minGuests\") return type === \"per_head\";",
+  "to": "if (field === \"minGuests\") return true;"
+ },
+ "what-is-left-out-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "const said = [...new Set(theirs), ...leftOutWords(standing, typed)];",
+  "to": "const said = [...new Set(theirs)];"
+ },
+ "a-least-number-is-shown-without-what-it-counts": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "return field === \"minGuests\" || field === \"minHours\" ? leastWords(field, value) : value;",
+  "to": "return value;"
+ },
+ "guests-are-read-as-hours": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "draft.type === \"per_hour\" ? \"minHours\" : null;",
+  "to": "draft.type === \"per_hour\" ? \"minGuests\" : null;"
+ },
+ "a-least-number-typed-is-lost-with-the-way-of-charging": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "hold(changeRecord(standing, typed, { [key]: value }), unfinished);",
+  "to": "hold(changeRecord(standing, changes, { [key]: value }), unfinished);"
+ },
+ "what-is-left-out-is-said-by-a-refusal-alone": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "{chargedSince.length > 0 && <p",
+  "to": "{chargedSince.length > 9 && <p"
+ },
+ "what-the-refusal-said-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": ".filter((line) => error?.includes(line) !== true)",
+  "to": ""
+ },
+ "the-price-typed-before-is-read-another-way-unsaid": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "standing.type !== \"tiered\" && priced ? [chargedNowWords(standing.type)] : [];",
+  "to": "standing.type !== \"tiered\" && priced ? [] : [];"
+ },
+ "the-persons-own-choice-is-called-left-out": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "  if (typed.some(({ field }) => field === \"type\")) return [];\n",
+  "to": ""
+ },
+ "a-number-left-from-another-way-is-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+  "from": "const least = draftOf(rule)[field];",
+  "to": "const least = String(rule[field] ?? \"\");"
+ },
+ "nothing-stands-beside-after-a-second-refusal": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "          amendWords(person, \"rate\", record, (words) => rateWordsRefused(words, refused, standing ?? form.initial));\n",
+  "to": ""
+ },
+ "the-least-number-a-save-takes-off-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "from": "if (original.minGuests !== \"\") lines.push(",
+  "to": "if (original.minGuests === \"-\") lines.push("
+ },
+ "coming-up-stays-on-yesterday": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "  }, [today]);",
+  "to": "  }, []);"
+ },
+ "the-lists-are-asked-for-every-minute": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "const today = venueCalendarDate(new Date(nowMs).toISOString());",
+  "to": "const today = new Date(nowMs).toISOString();"
+ },
+ "the-lists-go-when-the-new-ones-do-not-come": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "setStart((shown) => (shown.status === \"ready\" ? shown : { status: \"error\" }));",
+  "to": "setStart({ status: \"error\" });"
+ },
+ "a-draft-is-called-version-nought": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "{row.version > 0 && <span>v{row.version}</span>}",
+  "to": "<span>v{row.version}</span>"
+ },
+ "the-version-the-client-has-is-not-said": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "const sent = last === null || last === currentVersion ? \"\"",
+  "to": "const sent = last === null || last !== null ? \"\""
+ },
+ "the-same-version-is-said-twice": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "const sent = last === null || last === currentVersion ? \"\"",
+  "to": "const sent = last === null ? \"\""
+ }
+}
