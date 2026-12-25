@@ -24,12 +24,13 @@ months, it read 1,546 million rows in 166 seconds.
 
 ## How it grows
 
-The time follows the people past their 24 months times all the people. In the made-up venues some 62 in 100 are past them: there the
-search reaches 150 seconds at a venue of some 4,500 people, 2,800 of them past their 24 months, before this change, and at one of
-some 14,000, 8,700 of them past, after it. Between 4,802 and 9,602 people the new search takes six times as long, not twice.
+The rows it reads follow the people past their 24 months times all the people, and the time grows with them, at the larger sizes
+somewhat faster: from 4,802 to 9,602 people 3.9 times the rows and 6.1 times the time. In the made-up venues some 62 in 100 are past
+their 24 months: there the search reaches 150 seconds at a venue of some 4,500 people, 2,800 of them past, before this change, and at
+one of some 15,000, 9,200 of them past, after it.
 
-A night's own pace is another matter, and the same as before: from GitHub's machines it gets through some 20 to 25 people, whatever
-the search takes (about 6 seconds an erasure, by the note above `PEOPLE_PASS_BUDGET_MS`).
+A night's own pace is another matter, and the same as before: at most some 20 to 25 people a night from GitHub's machines, however
+fast the search is (about 6 seconds an erasure, by the note above `PEOPLE_PASS_BUDGET_MS`).
 
 ## To know before the search is changed again
 
@@ -46,10 +47,11 @@ read for everybody past the cutoff. Pick people by a plain condition on `contact
 ## Checked
 
 - 25 December, on GitHub's runners. Run 51733174029: `scripts/check.sh` passed; six suites that touch the pass, 96 cases, on
-  PostgreSQL 16; the case above with its planted faults. Run 51735510110: the two erasure suites and the pass's switch, 162 cases, on
-  PostgreSQL 17.
-- Run 51737324854: the search as it is sent, timed at eight sizes; and the pass itself, before and after, each on its own copy of one
-  database: ten nights and rehearsals, every row of all 245 tables compared, 0 differ.
+  PostgreSQL 16; the case above with its planted faults. That run as a whole ended red: after the planted faults its PostgreSQL 17
+  server lacked a database, so the suites there did not run. Run 51735510110 made up for it: the two erasure suites and the pass's
+  switch, 162 cases, on PostgreSQL 17. Both runs stood on the master before T-1067.
+- The same day, on GitHub's machines: the search as it is sent, timed at eight sizes; and the pass itself, before and after, each on
+  its own copy of one database: ten nights and rehearsals, every row of all 245 tables compared, 0 differ.
 - A second reader's own trials: 3,860 made-up people of odd kinds, compared in order with every side set, 0 differ; 123 planted
   mistakes, of which 120 are seen and three can decide nothing with rows the tables accept.
 - Four people built on purpose, for conditions that chance hardly ever reaches: the same answers, in the same order.
@@ -62,5 +64,6 @@ read for everybody past the cutoff. Pick people by a plain condition on `contact
 - Everybody kept for a booking stays in the search every night. Two cures for its growth: indexes for the four reads that go through a
   whole table, or a search that takes the oldest first and stops at the night's limit.
 - One corner is slower: on a database with no statistics at all, one person with several hundred enquiries, each with its own booked
-  event (400: from about 2 to about 4 seconds). With statistics it is ten times faster, like the rest.
-- The production database's own speed has not been measured.
+  event (400: from about 2 to about 4 seconds). With statistics it is three times
+  faster on a first run.
+- Not measured: the production database's own speed, and a database that has just woken and has nothing in memory.
