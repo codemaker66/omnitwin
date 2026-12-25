@@ -7,7 +7,8 @@ import {
 import type { Database } from "../db/client.js";
 import { authenticate, authorizePlatformAdmin } from "../middleware/auth.js";
 import { serverCodeOf } from "../services/jobs/failure-text.js";
-import { ManualRetryRefused, withoutEmailAddresses, type JobRegistry } from "../services/jobs/kinds.js";
+import { withoutEmailAddresses } from "../observability/redact.js";
+import { ManualRetryRefused, type JobRegistry } from "../services/jobs/kinds.js";
 import { selfTestJob } from "../services/jobs/kinds/selftest.js";
 import { abandonDeadJob, enqueueJob, JobRetryPreparationError, listStuckWork, readJobState, retryDeadJob } from "../services/jobs/store.js";
 import { installedJobWorker, pokeJobWorker } from "../services/jobs/wake.js";

@@ -1,0 +1,253 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/operational-state-visual-performance.spec.ts src/__tests__/SupplierPortalPage.test.tsx src/__tests__/pricing-dead-end.test.tsx src/api/__tests__/enquiry-limit-words.test.ts src/api/__tests__/enquiry-send-key.test.ts src/api/configurations.ts src/api/enquiry-limit-words.ts src/api/enquiry-send-key.ts src/components/auth/WorkspaceAccessGate.tsx src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/editor/GuestEnquiryModal.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx src/pages/PricingPage.tsx src/pages/SupplierPortalPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/fresh-copy.ts src/twin/__tests__/TwinEnquiryModal.test.tsx src/twin/twin-copy.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/admin-dietary-retention.test.ts src/__tests__/ai-usage.test.ts src/__tests__/db-client-local.test.ts src/__tests__/dietary-retention-postgres.test.ts src/__tests__/env-reads.test.ts src/__tests__/env.test.ts src/__tests__/event-brief-drafts-route.test.ts src/__tests__/health-readiness-postgres.test.ts src/__tests__/health.test.ts src/__tests__/helpers/connection-wait-cases.ts src/__tests__/helpers/refused-begin-cases.ts src/__tests__/long-request.test.ts src/__tests__/middleware/clerk-email.test.ts src/__tests__/migration-readiness.test.ts src/__tests__/observability-redact.test.ts src/__tests__/public-enquiry-intake-postgres.test.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/public-mcp-budget.test.ts src/__tests__/public-mcp.test.ts src/__tests__/role-vocabulary-routes.test.ts src/__tests__/run-cleanup.test.ts src/__tests__/supplier-pass-scope-postgres.test.ts src/__tests__/supplier-response-notification-postgres.test.ts src/__tests__/unreachable-reason.test.ts src/db/client.ts src/db/migration-readiness.ts src/db/unreachable-reason.ts src/env.ts src/index.ts src/middleware/clerk-email.ts src/middleware/long-request.ts src/observability/failure-name.ts src/observability/redact.ts src/routes/admin-jobs.ts src/routes/admin.ts src/routes/ai-assistant.ts src/routes/competitor-watch.ts src/routes/enquiry-summary-draft.ts src/routes/event-architect.ts src/routes/integrations.ts src/routes/proposal-message-draft.ts src/routes/public-enquiries.ts src/routes/public-mcp.ts src/routes/supplier-coordination.ts src/scripts/run-cleanup.ts src/scripts/run-plan-nightly.ts src/services/ai-usage.ts src/services/commercial-notifications.ts src/services/email.ts src/services/enquiry-send-key.ts src/services/event-rules-check.ts src/services/jobs/kinds.ts src/services/jobs/store.ts src/services/public-mcp-budget.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        },
+        {
+          "name": "planted-faults-l",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs l"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-server.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-server.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-server.spec.ts; exit $c"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "every-send-has-a-new-key",
+          "the-minutes-the-form-was-open-make-it-another",
+          "other-words-keep-the-key",
+          "a-refusal-forgets-the-send-before-it",
+          "a-refused-send-keeps-its-key",
+          "a-send-on-its-way-is-not-remembered",
+          "the-browser-keeps-the-persons-words",
+          "an-arrived-send-is-not-forgotten",
+          "the-key-is-not-sent",
+          "a-lost-reply-reads-as-refused",
+          "a-refused-reply-reads-as-lost",
+          "a-refusal-after-a-lost-reply-says-it-did-not-arrive",
+          "a-timed-out-send-reads-as-refused",
+          "a-send-is-waited-for-without-end",
+          "an-access-request-nobody-answered-reads-as-not-sent"
+        ]
+      }
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-limit-on-silence-is-never-lifted",
+          "a-lifted-limit-is-lifted-for-good",
+          "the-clean-up-is-cut-off-again",
+          "the-supplier-rehearsal-is-cut-off-again",
+          "the-pruning-is-cut-off-again",
+          "the-hold-reminders-are-cut-off-again",
+          "the-page-checks-are-cut-off-again",
+          "an-assistants-draft-is-cut-off-again",
+          "a-brief-is-cut-off-again",
+          "an-enquirys-summary-is-cut-off-again",
+          "the-first-pass-that-fails-stops-the-rest",
+          "a-half-done-clean-up-answers-as-done",
+          "a-failed-pass-is-reported-to-nobody",
+          "the-clean-up-quotes-the-drivers-own-words",
+          "an-address-stays-in-an-errors-words",
+          "a-number-stays-in-an-errors-words",
+          "an-address-in-a-url-is-missed",
+          "a-packages-version-is-taken-for-an-address",
+          "a-moment-is-taken-for-a-number",
+          "a-refused-sign-in-is-not-named",
+          "the-code-behind-the-drivers-error-is-missed",
+          "any-text-passes-for-a-code",
+          "any-failure-reads-as-never-migrated",
+          "a-wrapped-missing-table-is-not-known",
+          "a-made-up-session-buys-a-budget",
+          "one-budget-for-every-address",
+          "anybody-at-the-venue-sees-its-connections",
+          "a-setting-is-checked-that-nothing-reads",
+          "a-thrown-object-rides-along-whole",
+          "a-line-that-begins-with-at-ends-the-values",
+          "a-number-written-for-a-web-address-stays",
+          "a-number-with-a-tab-in-it-stays",
+          "the-last-group-of-a-number-stays"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-reply-sent-again-is-a-second-reply",
+          "replies-are-not-written-one-at-a-time",
+          "the-same-question-next-day-is-kept-quiet",
+          "another-question-is-taken-for-the-first",
+          "another-persons-reply-is-taken-for-the-first",
+          "a-withdrawn-pass-takes-a-reply",
+          "a-send-repeated-counts-against-the-hour",
+          "a-send-repeated-is-refused-when-the-hour-is-full",
+          "a-reply-through-a-new-link-is-taken-for-the-first",
+          "a-pass-is-withdrawn-from-its-links-first",
+          "a-reply-sent-again-tells-the-venue-again",
+          "a-venue-that-was-never-told-is-not-told"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "api",
+        "names": [
+          "every-check-takes-a-connection-of-its-own",
+          "the-first-answer-is-given-for-ever"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "api",
+        "names": [
+          "an-unreadable-record-is-a-bare-failure",
+          "the-health-answer-says-only-that-it-failed",
+          "why-the-database-did-not-answer-is-lost",
+          "every-check-reads-the-record-itself"
+        ]
+      }
+    },
+    "l": {
+      "steps": [],
+      "faults": {
+        "against": "against-l.txt",
+        "pkg": "api",
+        "names": [
+          "the-key-alone-is-taken-for-the-enquiry",
+          "other-words-under-a-known-key-are-lost",
+          "a-changed-message-is-not-noticed",
+          "a-changed-day-is-not-noticed",
+          "another-venues-enquiry-answers",
+          "a-key-that-cannot-be-read-refuses-the-guest",
+          "the-team-is-told-twice-of-one-enquiry"
+        ]
+      }
+    }
+  }
+}

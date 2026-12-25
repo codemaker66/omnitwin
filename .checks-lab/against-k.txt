@@ -1,0 +1,2 @@
+src/__tests__/health.test.ts
+src/__tests__/health-readiness-postgres.test.ts

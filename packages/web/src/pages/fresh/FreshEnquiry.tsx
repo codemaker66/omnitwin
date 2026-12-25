@@ -20,7 +20,7 @@ import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { reachedButUnread } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
+import { ENQUIRY_ANSWER_LIMIT_MS, enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import {
@@ -597,7 +597,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         roomSlug: fields.room?.slug,
         message: letter,
         ...readHiddenTrap(),
-      })
+      }, { stopAfterMs: ENQUIRY_ANSWER_LIMIT_MS })
         .then(taken)
         .catch((error: unknown) => {
           // Answered 2xx, though in a shape this page cannot read: the API

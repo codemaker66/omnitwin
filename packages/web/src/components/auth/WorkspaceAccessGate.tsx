@@ -3,9 +3,8 @@ import { matchPath, useParams } from "react-router-dom";
 import { useClerk, useUser } from "@clerk/react";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
-import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { EARLIER_MAY_HAVE_ARRIVED, enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
+import { EARLIER_MAY_HAVE_ARRIVED, ENQUIRY_ANSWER_LIMIT_MS, enquiryWasRefused, enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
 import { getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
@@ -92,12 +91,10 @@ type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unr
  *    trying again cannot help;
  *  - any other refusal: nothing was recorded, and trying again may work;
  *  - no answer, a server failure, or an answer that could not be read: the
- *    request may have been recorded, so sending again may record it twice. */
+ *    request may have been recorded, so it is sent again as it is, and goes once. */
 function failedRequestState(error: unknown): RequestState {
-  if (!(error instanceof ApiError)) return "unconfirmed";
-  if (error.status === 404 && error.code === "NOT_FOUND") return "unreachable";
-  if (error.status >= 400 && error.status < 500) return "error";
-  return "unconfirmed";
+  if (!enquiryWasRefused(error)) return "unconfirmed";
+  return error.status === 404 && error.code === "NOT_FOUND" ? "unreachable" : "error";
 }
 
 /** One venue's request form, as one sign-in left it. */
@@ -172,7 +169,7 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
         message: note.trim().length > 0
           ? `Venue access request from ${email}. ${note.trim()}`
           : `Venue access request from ${email}.`,
-      });
+      }, { stopAfterMs: ENQUIRY_ANSWER_LIMIT_MS });
       answered = "sent";
     } catch (error) {
       // Nothing is sent for another venue in its place, whatever the failure.
@@ -223,7 +220,7 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
         <p role="alert">That request did not send. {limitWords ?? "Please try again."}{unanswered && ` ${EARLIER_MAY_HAVE_ARRIVED}`}</p>
       )}
       {state === "unconfirmed" && (
-        <p role="alert">We could not confirm that this request arrived. Sending it again may record it twice.</p>
+        <p role="alert">We could not confirm that this request arrived. Send it again: unchanged, it goes once.</p>
       )}
       {state === "unreachable" && (
         <p role="alert">
