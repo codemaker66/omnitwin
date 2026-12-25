@@ -81,6 +81,7 @@ import { venueObservationRoutes } from "./routes/observations.js";
 import { supplierArrivalRoutes } from "./routes/supplier-arrivals.js";
 import { noteRoutes } from "./routes/notes.js";
 import { buildingCheckRoutes } from "./routes/building-checks.js";
+import { nightCloseRoutes } from "./routes/night-close.js";
 import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
 import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "./routes/event-day-ops.js";
@@ -122,6 +123,7 @@ import { unhandledRejectionHandler } from "./observability/unhandled-rejection.j
 import { apiLoggerOptions, type LogLineStream } from "./observability/health-redaction.js";
 import { registerDefaultSubscribers } from "./observability/subscribers.js";
 import { registerSecurityHeaders } from "./middleware/security-headers.js";
+import { registerRefusedUpgrades } from "./middleware/refused-upgrades.js";
 import { registerRequestId } from "./middleware/request-id.js";
 import { registerConnectionBudget } from "./middleware/connection-budget.js";
 import { registerErrorNormalizer } from "./middleware/error-normalizer.js";
@@ -227,6 +229,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
 
   // Request-ID first so every subsequent log line carries it.
   registerRequestId(server);
+  // A refused WebSocket request leaves no connection behind.
+  registerRefusedUpgrades(server);
   // Security headers early so they're on every response, including
   // error responses emitted by CORS preflight rejection.
   registerSecurityHeaders(server);
@@ -662,6 +666,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(noteRoutes, { db, prefix: "/venues" });
   // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
   await server.register(buildingCheckRoutes, { db, prefix: "/venues" });
+  await server.register(nightCloseRoutes, { db, env, prefix: "/venues" });
   await server.register(venueThreadRoutes, { db, prefix: "/venues" });
   await server.register(aiUsageRoutes, { db, env, prefix: "/venues" });
   await server.register(threadRoutes, { db, prefix: "/threads" });
@@ -717,6 +722,16 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
     // 1 MiB per message: a live-op frame is capped at 128 KB; ws's own default
     // is 100 MiB.
     await websocketScope.register(websocket, { options: { maxPayload: 1024 * 1024 } });
+    // At shutdown the plugin asks every client to close. One that is asleep
+    // (a laptop's lid is down) never answers, and ws waits 30 s for it: longer
+    // than SHUTDOWN_GRACE_MS, so the last writes (the web vitals batch) were
+    // cut off. Whoever has not answered in time is let go.
+    websocketScope.addHook("preClose", (done) => {
+      setTimeout(() => {
+        for (const client of websocketScope.websocketServer.clients) client.terminate();
+      }, SOCKET_CLOSE_GRACE_MS).unref();
+      done();
+    });
     await registerLayoutSocket(websocketScope, db);
     await registerDiaryLive(websocketScope, db);
   });
@@ -735,6 +750,9 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
  *  so a test can hold the web vitals batch's closing write, and the time it
  *  leaves requests in flight, inside it (web-vitals-postgres.test.ts). */
 export const SHUTDOWN_GRACE_MS = 25_000;
+
+/** How long a WebSocket client has to answer the server's goodbye. */
+const SOCKET_CLOSE_GRACE_MS = 3_000;
 
 const isDirectRun = process.argv[1]?.endsWith("index.ts") === true ||
                     process.argv[1]?.endsWith("index.js") === true;

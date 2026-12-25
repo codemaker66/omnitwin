@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getOperatingSettings } from "../../../api/operating-settings.js";
 import { VENUE_TIME_ZONE, boardRange, msToWallInput, wallInputToMs, type BoardRange } from "../../diary/lib/board-time.js";
 import { boardDate, shiftWallDate } from "./board-day-date.js";
+import { notedBoundaryHour } from "./boundary-hours.js";
 
 // ---------------------------------------------------------------------------
 // The board's day (goal 19 S8 item 14; people matrix §6 `day_boundary_hour`).
@@ -63,10 +64,10 @@ export interface DayBoundary {
 }
 
 /** The venue's day boundary hour from its operating settings, and whether it
- *  is read yet; the hour is 0 (midnight) until it arrives, and for a venue
- *  that has none. */
+ *  is read yet. Until it arrives the hour is what the press that opened the
+ *  board has just read, or 0 (midnight); it is 0 for a venue that has none. */
 export function useDayBoundary(venueId: string | null): DayBoundary {
-  const [hour, setHour] = useState(0);
+  const [hour, setHour] = useState(() => notedBoundaryHour(venueId) ?? 0);
   const [settled, setSettled] = useState<{ readonly venueId: string; readonly state: "retrying" | "known" } | null>(null);
   useEffect(() => {
     if (venueId === null) return;
@@ -94,7 +95,7 @@ export function useDayBoundary(venueId: string | null): DayBoundary {
   return { hour, state: settled !== null && settled.venueId === venueId ? settled.state : "reading" };
 }
 
-/** The venue's day boundary hour alone: 0 (midnight) until it arrives. */
+/** The venue's day boundary hour alone. */
 export function useDayBoundaryHour(venueId: string | null): number {
   return useDayBoundary(venueId).hour;
 }

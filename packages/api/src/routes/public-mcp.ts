@@ -349,7 +349,7 @@ export function mcpAllowedOriginHosts(corsOrigins: readonly string[]): string[] 
   return [...hosts];
 }
 
-function toWebRequest(request: FastifyRequest, signal: AbortSignal, budgetKey: BudgetKey): Request {
+function toWebRequest(request: FastifyRequest, body: string | undefined, signal: AbortSignal, budgetKey: BudgetKey): Request {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
     if (value === undefined || REQUEST_HEADERS_NOT_FORWARDED.has(name)) continue;
@@ -360,14 +360,29 @@ function toWebRequest(request: FastifyRequest, signal: AbortSignal, budgetKey: B
     }
   }
   headers.set(MCP_BUDGET_KEY_HEADER, encodeBudgetKey(budgetKey));
-  const carriesBody = request.method === "POST" && request.body !== undefined;
   // A fixed base: the Host header is the caller's to choose and is not used.
   return new Request(new URL(request.url, "http://mcp.invalid"), {
     method: request.method,
     headers,
     signal,
-    ...(carriesBody ? { body: JSON.stringify(request.body) } : {}),
+    ...(body === undefined ? {} : { body }),
   });
+}
+
+/**
+ * A POST's body written out again, undefined when there is none, or null when
+ * it is nested so deep that writing it overflows the stack: some thousands of
+ * brackets fit in the size limit and the JSON parser reads them, but no
+ * JSON-RPC message is like that.
+ */
+function bodyText(request: FastifyRequest): string | null | undefined {
+  if (request.method !== "POST" || request.body === undefined) return undefined;
+  try {
+    return JSON.stringify(request.body);
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
 }
 
 /** The JSON-RPC message(s) of a POST body, as far as the route needs them. */
@@ -461,11 +476,17 @@ export async function publicMcpRoutes(server: FastifyInstance, opts: PublicMcpRo
       // Every answer, refusals included, depends on the live diary or on this
       // caller's budget; intermediaries must not reuse it.
       reply.header("cache-control", "no-store");
+      const body = bodyText(request);
+      if (body === null) {
+        return reply.code(400).type("application/json").send(JSON.stringify({
+          jsonrpc: "2.0", id: null, error: { code: -32600, message: "Bad Request: the request body is nested too deep" },
+        }));
+      }
       const budgetKey = budget.keyFor({
         sessionId: headerValue(request.headers["mcp-session-id"]),
         ip: request.ip,
       }, now());
-      const webRequest = toWebRequest(request, abort.signal, budgetKey);
+      const webRequest = toWebRequest(request, body, abort.signal, budgetKey);
 
       const refusedOrigin = originValidationResponse(webRequest, allowedOriginHosts);
       if (refusedOrigin === undefined && request.method === "POST") {

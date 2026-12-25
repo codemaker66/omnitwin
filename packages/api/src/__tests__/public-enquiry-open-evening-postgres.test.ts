@@ -535,20 +535,27 @@ describe.skipIf(testUrl === undefined)("an open evening: many guests on one netw
     });
   }, 120_000);
 
-  it("gives back the counts of an enquiry the route could not keep", async () => {
+  // PostgreSQL refuses each of these itself, after the limits have taken it.
+  it.each([
+    ["with a character that cannot be stored", "198.51.100.74", "Ceilidh\u0000after dinner.", 400],
+    ["the database failed to write", "198.51.100.75", "Ceilidh after dinner.", 500],
+  ])("gives back the counts of an enquiry %s", async (_which, address, message, status) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOON);
-    const address = "198.51.100.74";
     const one = nextGuest();
-    // A character PostgreSQL cannot store, so the write fails after the limits have taken it.
+    if (status === 500) await pool.query(`ALTER TABLE enquiries ADD CONSTRAINT test_only_refused CHECK (guest_email <> '${one}') NOT VALID`);
     const unkept: number[] = [];
-    for (let n = 0; n < 3; n += 1) {
-      unkept.push((await server.inject({
-        method: "POST", url: "/public/enquiries", remoteAddress: address,
-        payload: { venueSlug: VENUE_SLUG, source: "website", email: one, eventType: "wedding", message: "Ceilidh\u0000after dinner." },
-      })).statusCode);
+    try {
+      for (let n = 0; n < 3; n += 1) {
+        unkept.push((await server.inject({
+          method: "POST", url: "/public/enquiries", remoteAddress: address,
+          payload: { venueSlug: VENUE_SLUG, source: "website", email: one, eventType: "wedding", message },
+        })).statusCode);
+      }
+    } finally {
+      if (status === 500) await pool.query("ALTER TABLE enquiries DROP CONSTRAINT test_only_refused");
     }
-    expect(unkept).toEqual([500, 500, 500]);
+    expect(unkept).toEqual([status, status, status]);
     expect(await keptFrom([one])).toBe(0);
     const statuses: number[] = [];
     for (let n = 0; n < 10; n += 1) statuses.push((await sendFromFrontDoor(address, one)).statusCode);

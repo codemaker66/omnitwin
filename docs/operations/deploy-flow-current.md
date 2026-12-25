@@ -34,7 +34,12 @@ The API's Railway settings live in `.railway/railway.ts`, Railway's new format, 
 1. A commit reaches `master`.
 2. GitHub Actions starts `CI` for that commit.
 3. The web deployment is expected to be handled by the Vercel project connected
-   to this repository, using `packages/web/vercel.json`.
+   to this repository, using `packages/web/vercel.json`. For some seconds a new
+   page can still be answered for one of its files by the build before, which
+   has not got it: that answer is never to be kept, and the page asks again
+   ([T-1083](../state/tasks/T-1083-open-after-a-release-switches-over.md)). So a
+   new header rule that has files kept for long also needs its rewrite to
+   `packages/web/api/missing-file.js` (`vercel-cache-headers.test.ts` asks for it).
 4. The API deployment is handled by Railway's GitHub integration, using
    Railway's stored settings (declared in `.railway/railway.ts`) and the root
    `Dockerfile`. Railway builds on the push, runs
