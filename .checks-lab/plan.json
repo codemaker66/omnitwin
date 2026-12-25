@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "types-of-the-web-app-and-its-settings-files",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "changed-files-linted",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/pages/RoomCapturesPage.tsx src/pages/TradesHallVisualPage.tsx src/router.tsx src/__tests__/fixtures/runtime-package.ts src/__tests__/RoomCapturesPage.test.tsx src/__tests__/TradesHallVisualPage.test.tsx src/__tests__/TradesHallVisualPage.draft.test.tsx src/__tests__/config-files-are-checked.test.ts *.config.ts"
+    },
+    {
+     "name": "changed-tests-as-usual",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run src/__tests__/RoomCapturesPage.test.tsx src/__tests__/TradesHallVisualPage.test.tsx src/__tests__/TradesHallVisualPage.draft.test.tsx src/__tests__/config-files-are-checked.test.ts src/components/auth/__tests__/AccessAcrossRouteGroups.test.tsx src/components/auth/__tests__/EventArchitectRoutes.test.tsx src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/auth/__tests__/SetupSheetRoute.test.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/grand-hall/__tests__/hall-context-front-chunk.test.tsx src/lib/guest-list/__tests__/no-names-leave.test.ts src/lib/__tests__/role-capabilities.test.ts src/twin/shell/__tests__/compose-link.test.ts src/twin/__tests__/twin-url-writes.test.tsx src/__tests__/auth-components.test.ts src/__tests__/bundle-splitting.test.ts src/__tests__/EditorPage.claim-retry.test.tsx src/__tests__/EditorPage.sign-in-claim.test.tsx src/__tests__/front-door-routes.test.tsx src/__tests__/native-splat-stack.test.ts src/__tests__/PlannerAuthBoundary.test.tsx src/__tests__/PlannerRoute.optional-start.test.tsx src/__tests__/public-claim-guard.test.ts src/__tests__/route-error-boundary.test.tsx src/__tests__/route-inventory.test.ts src/__tests__/save-send-panel.test.ts src/__tests__/splat-access.test.tsx src/__tests__/SupplierPortalPage.test.tsx src/__tests__/TradesHouseLeafletArtifact.test.ts src/__tests__/vercel-redirects.test.ts"
+    }
+   ]
+  }
+ }
+}
