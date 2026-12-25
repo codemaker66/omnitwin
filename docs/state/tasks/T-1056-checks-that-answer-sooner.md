@@ -54,6 +54,31 @@ Every figure is from hosted machines on 24 December, against the same commit's o
   with a test for each that a test can hold.
 - That run took 98.5 minutes of machine time in place of 143.5, the wait for the graphics card left out of both.
 
+## One step is slower
+
+The full run of 25 December (51803959784) needed a second try for one case: a visitor on a small phone sets down a table and presses
+Send. Send draws the plan from above before its form opens, and the case gave the two together five seconds. Measured from the press,
+both arrangements in turn on one hosted machine:
+
+| | the picture is sent | the form stands |
+| --- | --- | --- |
+| Before: development server, the browser's own renderer | 2.0 to 2.1 s | 2.9 s |
+| Now, the first such picture on a machine | 5.4 to 5.6 s | 6.6 to 8.2 s |
+| Now, once Mesa has kept those shaders | 3.9 to 4.0 s | 5.0 to 5.5 s |
+| Before, half of the cores taken by something else | 2.6 and 2.8 s | 3.0 s |
+| Now, half of the cores taken by something else | 5.9 and 8.3 s | 7.2 and 11.0 s |
+
+Every material is built anew for that picture, and Mesa takes longer over it than the browser's own renderer: 4.6 of the 5.5 seconds are
+that wait. So the second try was this change's doing and not chance.
+
+The two cases that press Send in a room they have seen (`editor-mobile-shell.spec.ts`) now wait for the picture by name, twelve seconds at
+most, and then for the form with the usual five (`e2e/support/plan-picture.ts`). A failure says which of the two did not come. No case was
+added, no title changed, and no limit of a whole case.
+
+Three desktop cases press Send too (`public-config-flow.spec.ts`) and stand as they were, with eight seconds for the form. They press
+while the room still loads. In four of six runs of one of them no picture was sent at all, in the old arrangement as in the new; the
+cases ask only for the form, so none of them had ever said so. That is the product's own matter and not this change's.
+
 ## What it does not do
 
 It does not bring the slowest tenth under five minutes. Last week's real runs, played again in a model with the job lengths of run
