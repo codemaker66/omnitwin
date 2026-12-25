@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { FoundryCanonicalActorSchema, FoundryUtcInstantSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 import {
   FOUNDRY_CLAIMED_PROVIDER_COMMAND_V0,
   FoundryClaimedProviderCommandV0Schema,
@@ -2618,9 +2619,8 @@ export function createPostgresFoundryProviderCommandExecutorStore(
           return authorizeAndRecordInvocationStart(transaction, command);
         });
       } catch (error: unknown) {
-        const code = typeof error === "object" && error !== null && "code" in error
-          ? (error as { readonly code?: unknown }).code
-          : undefined;
+        // Drizzle wraps the driver's error, so the code sits on its cause.
+        const code = sqlStateOf(error);
         if (code === "55000") {
           return {
             authorized: false,

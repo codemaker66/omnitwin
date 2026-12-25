@@ -1353,12 +1353,20 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(await enquiryEvent(enquiryId)).toBe(reached);
     });
 
-    it("a deal made from a draft enquiry, or from a request that books nothing, has an event of its own and the enquiry none; the join changes nothing", async () => {
+    it("a deal that names a draft enquiry, or a request that books nothing, has an event of its own and the enquiry none, and the press on either is refused; the join changes nothing", async () => {
       const v = await venue("deal, draft and request");
       const draft = await enquiry(v, { state: "draft" });
       const request = await enquiry(v, { eventType: VENUE_ACCESS_ENQUIRY_TYPE });
 
-      const fromDraft = made(await fromEnquiry(v, draft));
+      for (const [enquiryId, code] of [[draft, "ENQUIRY_NOT_SENT"], [request, "NOT_A_BOOKING_ENQUIRY"]] as const) {
+        const refused = await fromEnquiry(v, enquiryId);
+        expect(refused.statusCode, refused.body).toBe(422);
+        expect(refused.json<unknown>()).toMatchObject({ code });
+        expect(await dealsOf(enquiryId)).toBe(0);
+      }
+      expect(await eventCount(v.venueId)).toBe(0);
+
+      const fromDraft = made(await createDeal(v, { title: "Wedding — Fixture enquirer", sourceEnquiryId: draft }));
       const fromRequest = made(await createDeal(v, { title: "Access visit", sourceEnquiryId: request }));
       // Named by the deal, its client the enquiry's and its occasion the deal's, else the enquiry's, as the join makes one.
       expect(await eventRow(fromDraft.eventId)).toMatchObject({ name: "Wedding — Fixture enquirer", client_name: "Fixture enquirer", event_type: "wedding" });

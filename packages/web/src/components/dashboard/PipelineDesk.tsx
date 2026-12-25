@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import {
   isValidOpportunityStageTransition, opportunityFieldsChangedSinceSeen, OPPORTUNITY_ID_TAKEN, type OpportunitySeen,
 } from "@omnitwin/types";
@@ -141,7 +141,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const nowMs = useBoardClock(null);
   const [filter, setFilter] = useState<PipelineFilter>("all");
   const [list, setList] = useState<ListState>({ status: "loading" });
-  const [loadingMore, setLoadingMore] = useState(false);
+  // The rows "Show more" was pressed on, while more of them is read: another
+  // stage's rows, or these read again, are not the ones it is busy for.
+  const [loadingMore, setLoadingMore] = useState<readonly PipelineOpportunity[] | null>(null);
   const [detail, setDetail] = useState<DetailState>({ status: "idle" });
   const [saving, setSaving] = useState<DealSaving>(null);
   const [failure, setFailure] = useState<Failure>(null);
@@ -149,9 +151,6 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const [stampKey, setStampKey] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const listRequest = useLatestRequest();
-  // The list as it is shown now, read again for an answer that lands after a
-  // new deal's form was closed; nothing is read once the desk has been left.
-  const readShownRef = useRef<(() => void) | null>(null);
   // The deal that should be open, and each time it should be read again. The
   // read is an effect keyed on it, so a read cut short (a newer deal, React's
   // development double run) is simply made again, and a late answer for a
@@ -197,6 +196,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       });
   }, [filter, listRequest]);
 
+  // Reads the ledger as it is on screen now, for an answer that lands after the
+  // person has pressed another stage or closed the new deal's form; `extra`
+  // keeps room for a deal just opened. Nothing is read once the desk is left.
+  // Kept with the drawing itself: on a slow device an answer can land between
+  // the drawing and an effect after it, and would count the rows from before.
+  const readShownRef = useRef<((extra: number) => void) | null>(null);
+  const shownCount = rows.length;
+  useLayoutEffect(() => {
+    readShownRef.current = (extra) => { readList(Math.max(PAGE, shownCount + extra)); };
+    return () => { readShownRef.current = null; };
+  }, [readList, shownCount]);
+
   useEffect(() => {
     setList({ status: "loading" });
     readList();
@@ -207,22 +218,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   // sentence's counts and the ledger's groups are of the same day.
   const venueToday = venueCalendarDate(new Date(nowMs).toISOString());
   const readOnDayRef = useRef(venueToday);
-  const shownCount = rows.length;
-  useEffect(() => {
-    readShownRef.current = () => { readList(Math.max(PAGE, shownCount + 1)); };
-    return () => { readShownRef.current = null; };
-  }, [readList, shownCount]);
   useEffect(() => {
     if (readOnDayRef.current === venueToday) return;
     readOnDayRef.current = venueToday;
     readList(Math.max(PAGE, shownCount));
   }, [venueToday, readList, shownCount]);
 
+  const readingMore = loadingMore === rows;
   const loadMore = (): void => {
-    if (list.status !== "ready" || loadingMore) return;
+    if (list.status !== "ready" || readingMore) return;
     const current = list;
     const stage = filter === "all" ? undefined : filter;
-    setLoadingMore(true);
+    setLoadingMore(current.rows);
     getPipeline({ order: "due", limit: PAGE, offset: current.rows.length, ...(stage === undefined ? {} : { stage }) })
       .then((next) => {
         setList((latest) => latest.status !== "ready" || latest.rows !== current.rows ? latest : {
@@ -230,8 +237,10 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           rows: [...current.rows, ...next.opportunities.filter((row) => !current.rows.some((shown) => shown.id === row.id))],
         });
       })
-      .catch(() => { setList((latest) => latest.status === "ready" ? { status: "error", previous: latest } : latest); })
-      .finally(() => { setLoadingMore(false); });
+      .catch(() => {
+        setList((latest) => latest.status !== "ready" || latest.rows !== current.rows ? latest : { status: "error", previous: latest });
+      })
+      .finally(() => { setLoadingMore((pressed) => pressed === current.rows ? null : pressed); });
   };
 
   // ---------------------------------------------------------------------------
@@ -346,7 +355,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
   const afterChange = (id: string): void => {
     readAgain(id, true);
-    readList(Math.max(PAGE, rows.length));
+    readShownRef.current?.(0);
   };
 
   /** Reads the deal to tell what became of a change that got no answer, and shows it as it stands; null when it cannot be read either. */
@@ -734,7 +743,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
           {creating && (
             <NewDeal venueId={user?.venueId ?? null} onCancel={() => { setCreating(false); }}
-              onListChanged={() => { readShownRef.current?.(); }}
+              onListChanged={() => { readShownRef.current?.(1); }}
               onCreated={(id) => { setCreating(false); openDeal(id, true); }} />
           )}
 
@@ -759,9 +768,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
           {total !== null && total > rows.length && list.status === "ready" && (
             <div className="enq-more">
-              <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore} aria-busy={loadingMore}>
-                {loadingMore && <ActivityIndicator size={18} />}
-                {loadingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
+              <button type="button" className="enq-button" onClick={loadMore} disabled={readingMore} aria-busy={readingMore}>
+                {readingMore && <ActivityIndicator size={18} />}
+                {readingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
               </button>
             </div>
           )}

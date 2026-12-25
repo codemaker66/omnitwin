@@ -91,7 +91,9 @@ import {
 //
 // A reading that fails, or that nobody answers for 25 seconds, keeps the list
 // last read and says when that was asked for; until one lands, the provider
-// asks again every 30 seconds.
+// asks again every 30 seconds. That is the same question once more, so the
+// answer to any of them is taken: where each takes longer than 30 seconds, a
+// list still lands.
 // ---------------------------------------------------------------------------
 
 const CLOCK_TICK_MS = 30_000;
@@ -178,6 +180,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
 
   // Monotonic: a slow answer to an old question never lands on a newer one.
   const sequenceRef = useRef(0);
+  // The first question that still counts: a list asked for before something
+  // changed, or for somebody else, is not taken. And the newest that landed.
+  const countsFromRef = useRef(1);
+  const landedSequenceRef = useRef(0);
   // The read still travelling, by its sequence, and how many have landed: an
   // answer to a press looks at both to know which of the two is newer.
   const readingRef = useRef<number | null>(null);
@@ -210,10 +216,13 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
 
   // Resolves once the answer, or the failure, has landed, so a slot's
   // "Try again" shows work for exactly as long as there is work.
-  const refresh = useCallback((): Promise<void> => {
+  // Asked `again` while no answer has come, it leaves the questions before it
+  // standing. Once one has, it is a new question, and its failure is said.
+  const read = useCallback((again: boolean): Promise<void> => {
     if (venueId === null || !isStaff) return Promise.resolve();
     sequenceRef.current += 1;
     const sequence = sequenceRef.current;
+    if (!again || landedSequenceRef.current >= countsFromRef.current) countsFromRef.current = sequence;
     readingRef.current = sequence;
     const askedAtMs = Date.now();
     // The list last read stands, from when it was asked for. It stays "error"
@@ -233,9 +242,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     }
     return listVenueRequests(venueId, { status: "open" })
       .then((snapshot) => {
-        if (sequence !== sequenceRef.current) return;
+        if (readingRef.current === sequence) readingRef.current = null;
+        if (sequence < countsFromRef.current || sequence < landedSequenceRef.current) return;
         stopCounting();
-        readingRef.current = null;
+        landedSequenceRef.current = sequence;
         landedRef.current += 1;
         unreadRef.current = false;
         landedAskedAtRef.current = askedAtMs;
@@ -254,11 +264,14 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         chimeMemory.current = rememberForChime(snapshot);
       })
       .catch(() => {
-        if (sequence !== sequenceRef.current) return;
-        readingRef.current = null;
+        if (readingRef.current === sequence) readingRef.current = null;
+        // Set aside, or what it asked has been answered since.
+        if (sequence < countsFromRef.current || landedSequenceRef.current >= countsFromRef.current) return;
         failed();
       });
   }, [venueId, isStaff, userId, userRole, stopCounting]);
+  const refresh = useCallback((): Promise<void> => read(false), [read]);
+  const readAgain = useCallback((): Promise<void> => read(true), [read]);
 
   // No question's 25 seconds outlive the venue it was about, or the board,
   // and neither does the time a list was read. It stands above the first
@@ -276,7 +289,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   useEffect(() => {
     if (!enabled) {
       // A read asked for the last person or venue is nobody's now.
-      sequenceRef.current += 1;
+      countsFromRef.current = sequenceRef.current + 1;
       readingRef.current = null;
       unreadRef.current = false;
       setRequests([]);
@@ -292,9 +305,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // lands: a live word or a reconnect may be a long time coming.
   useEffect(() => {
     if (!enabled || status !== "error") return;
-    const timer = window.setInterval(() => { void refresh(); }, REQUESTS_RETRY_MS);
+    const timer = window.setInterval(() => { void readAgain(); }, REQUESTS_RETRY_MS);
     return () => { window.clearInterval(timer); };
-  }, [enabled, status, refresh]);
+  }, [enabled, status, readAgain]);
 
   // The queue is the truth about what waits: this venue's steps, by request,
   // in the order they were pressed.
@@ -642,12 +655,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const value = useMemo<SlotRequestsApi>(
     () => enabled
       ? {
-        status, asReadAtMs, nowMs, requests, requestsFor, retry: refresh, ask, move, busyId, askingKeys, failure, handlers,
+        status, asReadAtMs, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyId, askingKeys, failure, handlers,
         waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
-      enabled, status, asReadAtMs, nowMs, requests, requestsFor, refresh, ask, move, busyId, askingKeys, failure, handlers,
+      enabled, status, asReadAtMs, nowMs, requests, requestsFor, readAgain, ask, move, busyId, askingKeys, failure, handlers,
       waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );
