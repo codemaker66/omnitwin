@@ -8,7 +8,7 @@ import {
   type ProposalLayoutSnapshot,
   type ProposalNextLayoutChange,
 } from "@omnitwin/types";
-import { configurations, enquiries, opportunities, spaces, type proposals } from "../db/schema.js";
+import { configurations, enquiries, events, opportunities, spaces, type proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { resolveProposalLayoutSnapshot, roomSizeWithheldAt } from "./proposal-layout-snapshot.js";
 
@@ -20,16 +20,27 @@ import { resolveProposalLayoutSnapshot, roomSizeWithheldAt } from "./proposal-la
 // what the save takes.
 // ---------------------------------------------------------------------------
 
-type TakenFrom = Pick<typeof proposals.$inferSelect, "venueId" | "opportunityId" | "enquiryId" | "configurationId">;
+type TakenFrom = Pick<typeof proposals.$inferSelect, "venueId" | "opportunityId" | "enquiryId" | "configurationId" | "eventId">;
 
 /**
  * The event the proposal is for, told to its client: the date, how many are
  * coming, the occasion and the room. The room is the layout's, else the one
  * the guest chose on their enquiry; the rest is the deal's, else the
- * enquiry's. Everything is read at the proposal's own venue only.
+ * enquiry's. How many the client guarantees is kept on the event alone, and is
+ * read there. Everything is read at the proposal's own venue only.
  */
 export async function clientFacts(db: Database, proposal: TakenFrom): Promise<ProposalFacts> {
   return (await clientEvent(db, proposal)).facts;
+}
+
+/**
+ * The facts of a version saved before versions kept theirs, read as they are
+ * now. The number guaranteed is left out: such a version was priced without
+ * one, and what a client was sent says nothing new because it was given since.
+ */
+export async function factsOfAnOlderVersion(db: Database, proposal: TakenFrom): Promise<ProposalFacts> {
+  const { eventDate, guestCount, occasion, roomName, roomSlug } = await clientFacts(db, proposal);
+  return { eventDate, guestCount, occasion, roomName, roomSlug };
 }
 
 /**
@@ -43,6 +54,7 @@ export async function clientEvent(db: Database, proposal: TakenFrom): Promise<{ 
     guestCount: opportunities.guestCount,
     eventType: opportunities.eventType,
     sourceEnquiryId: opportunities.sourceEnquiryId,
+    eventId: opportunities.eventId,
   }).from(opportunities)
     .where(and(eq(opportunities.id, proposal.opportunityId), eq(opportunities.venueId, proposal.venueId), isNull(opportunities.deletedAt)))
     .limit(1);
@@ -53,6 +65,7 @@ export async function clientEvent(db: Database, proposal: TakenFrom): Promise<{ 
     eventType: enquiries.eventType,
     spaceId: enquiries.spaceId,
     roomChosen: enquiries.roomChosen,
+    eventId: enquiries.eventId,
   }).from(enquiries)
     .where(and(eq(enquiries.id, enquiryId), eq(enquiries.venueId, proposal.venueId)))
     .limit(1);
@@ -73,10 +86,18 @@ export async function clientEvent(db: Database, proposal: TakenFrom): Promise<{ 
     .where(and(eq(spaces.id, enquiry.spaceId), eq(spaces.venueId, proposal.venueId), isNull(spaces.deletedAt)))
     .limit(1);
   const room = layoutRoom ?? enquiryRoom ?? null;
+  // A proposal that has not taken its event yet is for its deal's, else its enquiry's.
+  const eventId = proposal.eventId ?? deal?.eventId ?? enquiry?.eventId ?? null;
+  const [event] = eventId === null ? [] : await db.select({ guaranteed: events.headcountGuaranteed })
+    .from(events)
+    .where(and(eq(events.id, eventId), eq(events.venueId, proposal.venueId), isNull(events.deletedAt)))
+    .limit(1);
+  const guaranteed = event?.guaranteed ?? 0;
   return {
     facts: {
       eventDate: deal?.preferredDate ?? enquiry?.preferredDate ?? null,
       guestCount: deal?.guestCount ?? enquiry?.estimatedGuests ?? null,
+      ...(guaranteed > 0 ? { guestsGuaranteed: guaranteed } : {}),
       occasion: deal?.eventType ?? enquiry?.eventType ?? null,
       roomName: room?.name ?? null,
       roomSlug: room?.slug ?? null,

@@ -17,6 +17,18 @@ written only through `/venues/:venueId/pricing`; every write is recorded in
 `general_audit_log` in its own transaction (`services/pricing-rule-audit.ts`),
 with `followedAdvice` in the metadata when a suggestion was followed.
 
+A change to a rate is held to what the person saw of it. `PATCH .../pricing/:id`
+takes `seen`: the fields it changes and what each is read with, as the list
+showed them (`pricingRuleFieldsToSay` in `packages/types/src/pricing.ts`: a price
+with how it is charged, one end of a time or of a period with the other). A field
+that is by then neither what was seen nor what is being set is a colleague's: the
+answer is 409 `PRICING_RULE_CHANGED_SINCE_SEEN` with those fields and the rate as
+it stands, and nothing is written. A colleague's other end of a time or of a
+period stays theirs, unless the two no longer go together. The form keeps what was
+typed with the saved value beside it, and says what only the colleague changed; a
+second press saves over what has by then been seen. A change without `seen`, from
+a page opened before this, is written as it always was.
+
 Reading a price is never public (Blake, 17 October 2026: suggestions are advice,
 never automatic and never exposed; a visitor is asked to enquire for a quote).
 `GET /venues/:venueId/pricing`, `GET .../pricing/:id`, `POST .../pricing/estimate`

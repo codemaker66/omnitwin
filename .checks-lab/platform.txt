@@ -1,0 +1,9 @@
+src/__tests__/booking-event-bind-postgres.test.ts
+src/__tests__/event-mutations-postgres.test.ts
+src/__tests__/notices-after-a-move-postgres.test.ts
+src/__tests__/proposal-next-version-postgres.test.ts
+src/__tests__/event-spine-proposal-writers-postgres.test.ts
+src/__tests__/proposal-conversation-postgres.test.ts
+src/__tests__/proposal-links-postgres.test.ts
+src/__tests__/quote-permissions-postgres.test.ts
+src/__tests__/proposal-permissions-postgres.test.ts

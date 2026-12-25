@@ -1,0 +1,4 @@
+src/components/proposal/__tests__/proposal-document-format.test.ts
+src/components/dashboard/proposals/__tests__/price-list-format.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/dashboard/proposals/__tests__/template-format.test.ts

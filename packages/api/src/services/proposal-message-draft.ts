@@ -22,7 +22,7 @@ import { clientEvent } from "./proposal-taken.js";
  *  answer what they asked, without sending a long thread. */
 export const MAX_CLIENT_NOTES_LENGTH = 2000;
 
-type DraftFrom = Pick<typeof proposals.$inferSelect, "id" | "venueId" | "opportunityId" | "enquiryId" | "configurationId">;
+type DraftFrom = Pick<typeof proposals.$inferSelect, "id" | "venueId" | "opportunityId" | "enquiryId" | "configurationId" | "eventId">;
 
 export interface MessageDraftContext {
   readonly context: Record<string, CanonicalJsonValue>;

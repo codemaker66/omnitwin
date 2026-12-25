@@ -86,7 +86,7 @@ describe.skipIf(testUrl === undefined)("proposal message drafts on isolated Post
   const adapter = new RecordingAdapter();
   const fixtureSchema = `proposal_message_draft_${randomUUID().replaceAll("-", "")}`;
   const looseTables: PgTable[] = [schema.venues, schema.users, schema.spaces, schema.proposals, schema.enquiries,
-    schema.opportunities, schema.configurations, schema.contacts, schema.proposalComments, schema.proposalVersions, schema.proposalStatusHistory];
+    schema.opportunities, schema.configurations, schema.contacts, schema.proposalComments, schema.proposalVersions, schema.proposalStatusHistory, schema.events];
 
   async function ask(who: Person | null, id = PROPOSAL, payload?: Record<string, unknown>): Promise<{
     statusCode: number; code?: string; draft?: AIDraft; drewOn?: ProposalMessageDraft["drewOn"];
@@ -283,6 +283,17 @@ describe.skipIf(testUrl === undefined)("proposal message drafts on isolated Post
       });
       // No email, id or price reaches the prompt either.
       expect(told?.prompt).not.toMatch(/@|[0-9a-f]{8}-[0-9a-f]{4}-|£/u);
+    });
+
+    it("tells it the number expected, and nothing of the one the client guarantees", async () => {
+      const event = randomUUID();
+      await pool.query("INSERT INTO events (id, venue_id, name, guest_count, headcount_guaranteed) VALUES ($1, $2, 'Crawford wedding', 160, 110)", [event, VENUE]);
+      const deal = await dealWithContact(await enquiry(), "Elaine Crawford-Bell");
+      await pool.query("UPDATE opportunities SET event_id = $2 WHERE id = $1", [deal, event]);
+      await proposal({ opportunityId: deal });
+      expect((await ask(STAFF)).statusCode).toBe(200);
+      expect(adapter.calls[0]?.context).toMatchObject({ guestCount: 160 });
+      expect(JSON.stringify(adapter.calls[0])).not.toMatch(/110|guarante/iu);
     });
 
     it("tells it that it writes to the client from the venue's events team, from the facts given alone", async () => {

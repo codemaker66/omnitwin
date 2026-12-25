@@ -194,6 +194,8 @@ describe("starting from a template", () => {
     const many = applyTemplate(buffet, [...RULES, BUFFET_RULE], EVENT, EMPTY_DRAFT, "replace", nameOfRoom);
     expect(many.draft.lines[0]).toMatchObject({ description: "Buffet", quantity: "1", pounds: "1500" });
     expect(many.said).toEqual(["Buffet is £1,500, the price for the most guests (up to 100), and the event has 120 guests."]);
+    expect(applyTemplate(buffet, [...RULES, BUFFET_RULE], { ...EVENT, guaranteed: true }, EMPTY_DRAFT, "replace", nameOfRoom).said)
+      .toEqual(["Buffet is £1,500, the price for the most guests (up to 100), and 120 guests are guaranteed."]);
     expect(applyTemplate(buffet, [...RULES, BUFFET_RULE], { ...EVENT, guestCount: 80 }, EMPTY_DRAFT, "replace", nameOfRoom).said).toEqual([]);
 
     const fromJanuary = [rule({ ...BUFFET_RULE, validFrom: "2027-01-01" })];

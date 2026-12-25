@@ -93,6 +93,21 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     expect(again.body.data?.id).toBe(version?.id);
   });
 
+  it("names the number guaranteed as the accepted version kept it, and stays signed as it was", async () => {
+    const f = await seedAcceptedProposal(pool, { guestsGuaranteed: 150 });
+    const version = (await prepare(f)).body.data;
+    expect(version?.document.event).toMatchObject({ guestCount: 180, guestsGuaranteed: 150 });
+    if (version === undefined) throw new Error("no contract was prepared");
+    expect((await sign(f, version)).status).toBe(201);
+    // Read again, the document still agrees with the hash that was signed.
+    const shown = (await read(f)).body.data?.contract;
+    expect(shown).toMatchObject({ documentHash: version.documentHash, signature: { signerName: "Ada Client" } });
+    expect(contractDocumentDigest(shown?.document as StaffContractVersion["document"])).toBe(version.documentHash);
+    // And one without the number, as every contract so far is, gains no word.
+    const before = await seedAcceptedProposal(pool);
+    expect((await prepare(before)).body.data?.document.event).not.toHaveProperty("guestsGuaranteed");
+  });
+
   it("is signed by the typed name and the ticked statement, and the record keeps what makes it evidence", async () => {
     const f = await seedAcceptedProposal(pool);
     const version = (await prepare(f)).body.data as StaffContractVersion;

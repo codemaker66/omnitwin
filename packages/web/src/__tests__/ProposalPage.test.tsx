@@ -161,6 +161,25 @@ describe("the document", () => {
     await waitFor(() => { expect(document.title).toBe("Summer wedding — Grand Hall — Trades Hall Glasgow — version 1"); });
   });
 
+  it("says how many are guaranteed beside those expected, and which of the two the price is for", async () => {
+    const perHead = (quantity: number): NonNullable<PublicProposal["quote"]> => ({
+      ...QUOTE, subtotalMinor: quantity * 6_500, totalMinor: quantity * 6_500,
+      lineItems: [{ description: "Dinner", quantity, unitAmountMinor: 6_500, lineTotalMinor: quantity * 6_500 }],
+    });
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({
+      facts: { eventDate: "2027-06-05", guestCount: 160, guestsGuaranteed: 140, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" },
+      quote: perHead(140),
+    }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("160 expected, 140 guaranteed")).toBeTruthy();
+    expect(screen.getByTestId("priced-for").textContent).toBe("Priced for the 140 guests guaranteed; 160 expected.");
+    cleanup();
+    mockGetPublicProposal.mockResolvedValue(fixtureProposal({ quote: perHead(160) }));
+    renderPage();
+    expect(within(await screen.findByTestId("proposal-facts")).getByText("160")).toBeTruthy();
+    expect(screen.queryByTestId("priced-for")).toBeNull();
+  });
+
   it("leaves out what is not known, and an occasion that only says 'other'", async () => {
     mockGetPublicProposal.mockResolvedValue(fixtureProposal({
       facts: { eventDate: null, guestCount: null, occasion: "other", roomName: "Saloon", roomSlug: "saloon" },

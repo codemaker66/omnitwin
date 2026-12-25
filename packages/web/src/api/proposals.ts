@@ -54,6 +54,8 @@ export const PublicProposalSchema = z.object({
   facts: z.object({
     eventDate: z.string().nullable(),
     guestCount: z.number().int().nullable(),
+    /** How many the client guarantees, once their event says so. */
+    guestsGuaranteed: z.number().int().positive().optional(),
     occasion: z.string().nullable(),
     roomName: z.string().nullable(),
     roomSlug: z.string().nullable(),
@@ -151,6 +153,8 @@ export const StaffProposalSchema = z.object({
   title: z.string(),
   status: z.string(),
   currentVersion: z.number().int(),
+  /** The version last sent to the client; absent from an API before it said. */
+  sentVersion: z.number().int().positive().nullable().optional(),
   shareCode: z.string().nullable(),
   sentAt: z.string().nullable(),
   createdBy: z.string().nullable(),
@@ -256,6 +260,8 @@ export const DeskProposalSchema = StaffProposalSchema.extend({
   clientName: z.string().nullable().default(null),
   eventDate: z.string().nullable().default(null),
   guestCount: z.number().int().nullable().default(null),
+  /** How many the client guarantees, once their event says so. */
+  guestsGuaranteed: z.number().int().positive().nullable().optional(),
   eventType: z.string().nullable().default(null),
   latestTotalMinor: z.number().int().nullable().default(null),
   latestCurrency: z.string().nullable().default(null),
