@@ -28,8 +28,9 @@ import {
 // The real routes are asked over tables of a few thousand rows, and each
 // statement they sent is run again under EXPLAIN ANALYZE to count the rows it
 // read: with the four look-ups less than one whole table, without any of them
-// at least that. The word indexes are asked for by the operators they answer.
-// No clock is read. Each suite makes and drops a database of its own.
+// at least that. What the search itself reads turns on how it asks, which is
+// its own suite's to hold; here its answers stay the same. No clock is read.
+// Each suite makes and drops a database of its own.
 // ---------------------------------------------------------------------------
 
 const target = platformTarget();
@@ -153,7 +154,11 @@ describe.skipIf(target === undefined)("the client search's indexes: the migratio
       expect(await made()).toBe(0);
       await before.migrateToHead();
       expect(await made()).toBe(12);
+      await client.query("BEGIN");
+      open = true;
       for (const chunk of chunks) await client.query(chunk);
+      await client.query("COMMIT");
+      open = false;
       expect(await made()).toBe(12);
     } finally {
       if (open) await client.query("ROLLBACK");
@@ -274,35 +279,25 @@ describe.skipIf(target === undefined)("the client search's indexes: what they sa
     return { body: response.body, read };
   }
 
-  it("each are the Drizzle schema's own: the same columns, expressions, operator classes and rows", async () => {
+  it("each are the Drizzle schema's own, and the word indexes answer what a person's words and digits are searched with", async () => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      // The scratch tables below are empty, so a plan is asked what it can do and not what it would rather do.
+      await client.query("SET LOCAL enable_seqscan = off");
       const definition = async (name: string): Promise<string | undefined> =>
         (await client.query<{ text: string }>("SELECT pg_get_indexdef($1::regclass) AS text", [name])).rows[0]?.text.split(" USING ")[1];
       for (const { table, name, method, parts, where } of MODEL) {
-        await client.query(`CREATE TEMP TABLE "model_${name}" (LIKE "${table}")`);
-        await client.query(`CREATE INDEX "of_model_${name}" ON "model_${name}" USING ${method}
+        // The index as the schema has it, alone on an empty copy of its table: the same columns, expressions, operator classes and rows.
+        await client.query(`CREATE TEMP TABLE "copy_${name}" (LIKE "${table}")`);
+        await client.query(`CREATE INDEX "model_${name}" ON "copy_${name}" USING ${method}
           (${parts.map((part) => `${part.expression} ${part.opClass}`).join(", ")})${where === "" ? "" : ` WHERE ${where}`}`);
-        expect(await definition(name), name).toBe(await definition(`of_model_${name}`));
-      }
-    } finally {
-      await client.query("ROLLBACK");
-      client.release();
-    }
-  });
-
-  it("answer what a person's words and digits are searched with, on each column they hold", async () => {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      // The tables here are small, so the plan is asked what it can do and not what it would rather do.
-      await client.query("SET LOCAL enable_seqscan = off");
-      for (const { table, name, parts } of MODEL.filter((index) => WORDS.includes(index.name))) {
+        expect(await definition(name), name).toBe(await definition(`model_${name}`));
+        if (!WORDS.includes(name)) continue;
         for (const { expression } of parts) {
           for (const asked of [`${expression} ILIKE '%hender%'`, `${expression} LIKE '%1414960%'`, `'hender'::text <% ${expression}`]) {
-            const [row] = (await client.query<{ "QUERY PLAN": unknown }>(`EXPLAIN (FORMAT JSON) SELECT 1 FROM "${table}" WHERE ${asked}`)).rows;
-            expect(JSON.stringify(row?.["QUERY PLAN"]), asked).toContain(`"Index Name":"${name}"`);
+            const [row] = (await client.query<{ "QUERY PLAN": unknown }>(`EXPLAIN (FORMAT JSON) SELECT 1 FROM "copy_${name}" WHERE ${asked}`)).rows;
+            expect(JSON.stringify(row?.["QUERY PLAN"]), `${name}: ${asked}`).toContain(`"Index Name":"model_${name}"`);
           }
         }
       }
@@ -317,7 +312,7 @@ describe.skipIf(target === undefined)("the client search's indexes: what they sa
     const pages: readonly { readonly url: string; readonly as: typeof staff | { id: string; role: string; venueId: null }; readonly lookUp: readonly string[] }[] = [
       { url: "/clients/recent", as: staff, lookUp: ["enquiries"] },
       { url: "/clients/upcoming", as: staff, lookUp: ["enquiries"] },
-      { url: "/clients/search?q=Henderson", as: staff, lookUp: ["enquiries"] },
+      { url: "/clients/search?q=Henderson", as: staff, lookUp: [] },
       { url: `/clients/leads/${person.lead}/profile`, as: staff, lookUp: ["enquiries"] },
       { url: `/clients/${person.user}/profile`, as: staff, lookUp: ["configurations"] },
       { url: "/configurations", as: { id: person.user, role: "client", venueId: null }, lookUp: ["configurations"] },
@@ -329,14 +324,14 @@ describe.skipIf(target === undefined)("the client search's indexes: what they sa
       const { body, read } = await ask(url, as);
       expect(body, url).toContain("Henderson");
       answers.set(url, body);
-      for (const table of lookUp) expect(read[table] ?? 0, `${url} reads ${table}: ${JSON.stringify(read)}`).toBeLessThan(OTHERS / 3);
+      for (const table of lookUp) expect.soft(read[table] ?? 0, `${url} reads ${table}: ${JSON.stringify(read)}`).toBeLessThan(OTHERS / 3);
     }
     // The same pages without the four look-ups, in this suite's own database: the same answers, each table read whole.
     for (const name of LOOKUPS) await pool.query(`DROP INDEX "${name}"`);
     for (const { url, as, lookUp } of pages) {
       const { body, read } = await ask(url, as);
-      expect(body, url).toBe(answers.get(url));
-      for (const table of lookUp) expect(read[table] ?? 0, `${url} without the look-ups, ${table}: ${JSON.stringify(read)}`).toBeGreaterThanOrEqual(OTHERS);
+      expect.soft(body, url).toBe(answers.get(url));
+      for (const table of lookUp) expect.soft(read[table] ?? 0, `${url} without the look-ups, ${table}: ${JSON.stringify(read)}`).toBeGreaterThanOrEqual(OTHERS);
     }
   }, 120_000);
 });

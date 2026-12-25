@@ -39,15 +39,15 @@
 -- Locks. The deploy applies every pending migration in ONE transaction
 -- (drizzle-orm's migrator), so each lock is held until that whole batch
 -- commits: SHARE on the nine tables, taken here together before anything is
--- built. Reads go on; a write to one of them waits until the commit. All
--- twelve took about 1.2 seconds on made-up data of fifty thousand enquiries,
--- and a fifth of a second at five thousand. They are taken together because
--- the API's writes do not all take these tables in one order, and a lock taken
--- between two builds would leave more time to meet one half-way. A request
--- already part-way through them can still hold one the statement waits for and
--- then ask for one it has taken; PostgreSQL ends that by stopping one of the
--- two. If it stops the release, nothing has changed: run it again. Do not
--- release while an erasure or a step of the 24-month pass is running.
+-- built. Reads go on; a write to one of them waits until the commit. The whole
+-- file took about a second on made-up data of sixty thousand enquiries, and a
+-- tenth of a second at six thousand. They are taken together because the API's
+-- writes do not all take these tables in one order, and a lock taken between
+-- two builds would leave more time to meet one half-way. A request already
+-- part-way through them can still hold one the statement waits for and then
+-- ask for one it has taken; PostgreSQL ends that by stopping one of the two.
+-- If it stops the release, nothing has changed: run it again. Do not release
+-- while an erasure or a step of the 24-month pass is running.
 --
 -- The five seconds below are for each lock, not for each statement. A lock it
 -- cannot have in that time fails the deploy, leaving the database as it was,
