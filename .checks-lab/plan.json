@@ -1,0 +1,244 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/__tests__/venue-settings-form.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/rota/PublishControl.tsx src/components/dashboard/rota/RotaView.tsx src/components/dashboard/rota/__tests__/RotaView.test.tsx src/components/dashboard/rota/__tests__/rota-publish.test.ts src/components/dashboard/rota/rota-publish.ts src/components/dashboard/rota/rota-unsaved.ts src/components/dashboard/venue-settings-form.ts src/components/requests/RequestsProvider.tsx src/components/requests/SlotRequests.tsx src/components/requests/__tests__/SlotRequests.test.tsx src/components/requests/__tests__/slot-asks.test.ts src/components/requests/requests-context.ts src/components/requests/slot-asks.ts src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSuppliers.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardSuppliers.test.tsx src/pages/hallkeeper/lib/__tests__/supplier-draft.test.ts src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx src/pages/hallkeeper/lib/supplier-draft.ts src/pages/hallkeeper/lib/use-supplier-arrivals.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-forms.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-forms.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-forms.spec.ts; exit $c"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        }
+      ],
+      "faults": {
+        "against": "against.txt",
+        "pkg": "web",
+        "names": [
+          "a-lost-publish-is-said-to-have-done-nothing",
+          "a-refusal-forgets-the-press-before-it",
+          "drafts-still-there-are-called-published",
+          "people-without-an-account-are-called-told",
+          "an-unanswered-press-is-not-settled-by-the-week-read",
+          "the-week-is-not-read-again-after-a-press",
+          "another-weeks-outcome-does-not-name-its-week",
+          "a-publish-left-behind-says-nothing",
+          "people-to-tell-by-hand-go-with-the-notice",
+          "several-gone-from-the-week-are-called-changed"
+        ]
+      }
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "web",
+        "names": [
+          "what-is-typed-is-not-kept",
+          "a-read-older-than-the-save-is-shown",
+          "a-second-save-goes-out",
+          "a-failure-after-leaving-goes-by-itself",
+          "words-let-go-at-sign-out-are-still-promised",
+          "a-lost-save-is-not-remembered",
+          "ones-own-save-is-called-a-colleagues",
+          "a-save-that-never-arrived-is-not-said",
+          "sign-out-does-not-name-the-venues-details"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "web",
+        "names": [
+          "a-hundred-is-read-as-one",
+          "sign-out-counts-one-request-as-many",
+          "a-request-put-away-is-gone",
+          "a-retry-goes-under-a-new-key",
+          "a-refusal-settles-the-try-before-it",
+          "a-change-made-on-the-way-is-dropped",
+          "a-change-goes-under-the-old-key",
+          "a-reload-does-not-ask-about-a-lost-send",
+          "a-failure-behind-a-closed-form-is-not-said",
+          "a-request-is-said-to-be-kept-when-it-is-gone",
+          "a-request-made-without-its-change-is-a-failure",
+          "what-a-made-request-does-not-have-is-not-said",
+          "a-refused-request-gone-is-still-promised",
+          "a-lost-request-gone-is-still-promised",
+          "it-is-said-to-whoever-is-signed-in",
+          "the-button-does-not-go-on-with-it",
+          "a-second-press-sends-again"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "names": [
+          "the-keyboard-is-handed-on-a-drawing-late",
+          "the-form-closes-a-drawing-after-its-words",
+          "sign-out-counts-one-supplier-as-many",
+          "a-refused-change-throws-the-words-away",
+          "a-change-from-an-older-copy-throws-the-words-away",
+          "what-is-typed-during-an-add-is-dropped",
+          "what-is-typed-during-a-change-is-dropped",
+          "a-supplier-just-added-is-taken-for-gone",
+          "a-supplier-added-here-is-never-taken-for-gone",
+          "one-supplier-has-two-forms",
+          "a-form-opens-over-a-written-one",
+          "a-form-opens-over-one-being-saved",
+          "the-keyboard-does-not-come-to-the-form-to-finish",
+          "finish-this-first-stays-with-nothing-typed",
+          "still-being-saved-stays-after-the-answer",
+          "nothing-left-to-save-is-not-shown",
+          "nothing-left-to-save-outlives-what-it-is-about",
+          "nothing-left-to-save-stays-over-the-next-form",
+          "a-refused-change-may-have-been-saved",
+          "a-refusal-from-an-older-copy-is-forgotten",
+          "the-second-save-does-not-know-of-the-first",
+          "saved-without-the-latest-is-called-a-colleagues",
+          "the-form-goes-on-from-the-old-copy",
+          "a-form-meets-a-read-nobody-asked-for",
+          "a-save-goes-over-words-nobody-has-read",
+          "the-question-takes-the-keyboard-while-typing",
+          "the-refusal-stays-beside-a-form-that-took-it-in",
+          "the-keyboard-is-lost-after-the-last-choice",
+          "a-second-save-of-a-supplier-goes-out",
+          "an-untouched-form-is-kept-with-the-board-gone",
+          "a-late-answer-closes-another-form",
+          "what-changed-there-is-undone",
+          "ones-own-lost-save-is-asked-about",
+          "an-open-question-is-forgotten",
+          "a-lost-answer-is-called-a-refusal",
+          "an-answer-cut-short-is-called-a-refusal",
+          "the-browsers-own-words-are-shown",
+          "a-form-cancelled-is-still-promised",
+          "a-form-off-the-board-is-still-promised",
+          "a-refusal-forgets-the-save-before-it",
+          "a-refusal-that-looked-doubts-the-save-before-it",
+          "a-removal-speaks-of-a-form",
+          "a-failure-after-the-board-is-left-is-not-said",
+          "the-board-now-open-is-not-read-again"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "a-failed-step-on-the-next-request-goes-unsaid",
+          "the-page-lets-go-before-the-hours",
+          "the-page-does-not-look-again-when-they-are-read",
+          "the-keyboard-waits-for-a-notice-that-does-not-come"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "hours-unread-lets-a-change-go",
+          "a-failed-first-read-counts",
+          "any-failed-read-waits-for-ever",
+          "a-form-being-saved-is-let-go",
+          "a-notice-is-promised-while-saving",
+          "a-change-with-no-answer-was-not-saved",
+          "an-add-with-no-answer-was-not-added",
+          "the-panel-says-not-saved-after-no-answer",
+          "not-saved-yet-stays-after-the-press"
+        ]
+      }
+    }
+  }
+}
