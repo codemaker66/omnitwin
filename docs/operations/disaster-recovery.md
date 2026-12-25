@@ -138,7 +138,9 @@ measurement at the next drill.
 
 ### Clerk outage
 
-- **Signal:** sign-in fails while the API is healthy.
+- **Signal:** sign-in fails while the API is healthy. Requests are refused with 503 `SIGN_IN_UNAVAILABLE`, and the log
+  says `sign_in_ready.failing` once, and `sign_in_ready.well` when Clerk answers again. People at work are let in for up
+  to five minutes on what is held.
 - **Recover:** wait for Clerk. Guests can still plan and send enquiries; staff can read nothing that needs sign-in.
 - **RTO:** Clerk's. **RPO:** nothing is lost, because accounts are linked to our own user rows.
 

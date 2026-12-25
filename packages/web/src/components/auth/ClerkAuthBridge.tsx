@@ -48,9 +48,12 @@ export function ClerkAuthBridge(): null {
       }).catch((error: unknown) => {
         if (cancelled) return;
         const pending = error instanceof ApiError && error.code === "INVITATION_REQUIRED";
+        // The API could not ask the sign-in service who this is: signing in again would mend nothing.
+        const unasked = error instanceof ApiError && error.code === "SIGN_IN_UNAVAILABLE";
         useAuthStore.getState().failAccessCheck(
           pending ? "Your account is ready. Venue access is waiting for an invitation."
-            : "We could not confirm your venue access. Try again, or sign in again if your session has expired.",
+            : unasked ? "The sign-in service is not answering, so we could not check your venue access. Try again in a moment."
+              : "We could not confirm your venue access. Try again, or sign in again if your session has expired.",
           pending,
         );
       });
