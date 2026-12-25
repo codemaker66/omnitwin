@@ -67,12 +67,12 @@ function tickName(actor: RequestActor): string {
 export const BUILDING_CHECKS_REORDERED = "building_checks.reordered";
 
 /** The venue's clock: its time zone, and the hour its board's day rolls (midnight without settings, as the board). */
-interface VenueClock {
+export interface VenueClock {
   readonly timeZone: string;
   readonly dayBoundaryHour: number;
 }
 
-async function venueClock(db: Pick<Database, "select">, venueId: string): Promise<VenueClock | null> {
+export async function venueClock(db: Pick<Database, "select">, venueId: string): Promise<VenueClock | null> {
   const [venue] = await db.select({ timezone: venues.timezone, dayBoundaryHour: venueSettings.dayBoundaryHour })
     .from(venues)
     .leftJoin(venueSettings, eq(venueSettings.venueId, venues.id))
