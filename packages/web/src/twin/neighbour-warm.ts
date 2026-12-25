@@ -97,14 +97,14 @@ export const NEIGHBOUR_WARM_TIMEOUT_MS = 1000;
 /**
  * How long a disposed queue keeps its textures before releasing them.
  *
- * The queue is disposed when the walk moves — exactly when the node just
- * walked to needs the base the queue prepared for it. A hop holds its
+ * The queue is disposed when the visitor sets off, and the node they walk to
+ * needs the base the queue prepared for it when they arrive. A hop holds its
  * arriving node at the preview unless that base is already on the GPU, and
  * takes the base at the settle; releasing at once let the registry dispose a
  * base still mid-upload, and the settle fetched it again (traced on the PR GPU
  * gate, 8 October: one extra base per room hop, over the hop's byte budget).
- * Three seconds covers a hop and its settle with margin; the cost is at most
- * one arrival's budget (~101 MB) of extra residency for that long.
+ * Three seconds covers a hop and its settle, on a slow computer only just; the
+ * cost is at most one arrival's budget (~101 MB) of extra residency for that long.
  */
 export const NEIGHBOUR_WARM_RELEASE_GRACE_MS = 3000;
 
