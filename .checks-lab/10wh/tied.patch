@@ -1,0 +1,67 @@
+diff --git a/packages/api/src/services/client-search.ts b/packages/api/src/services/client-search.ts
+index f0195af..dbf81f2 100644
+--- a/packages/api/src/services/client-search.ts
++++ b/packages/api/src/services/client-search.ts
+@@ -239,7 +239,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+   })
+     .from(users)
+     .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), venueUsers))
+-    .orderBy(desc(userRank), users.email)
++    .orderBy(desc(userRank), users.email, users.id)
+     .limit(LIMIT);
+ 
+   // A lead is found only by the venue its name and phone were given to (see
+@@ -266,7 +266,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+   })
+     .from(guestLeads)
+     .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), venueLeads))
+-    .orderBy(desc(leadRank), guestLeads.email)
++    .orderBy(desc(leadRank), guestLeads.email, guestLeads.id)
+     .limit(LIMIT);
+ 
+   const configurationsQuery = db.select({
+@@ -284,7 +284,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+     .from(configurations)
+     .leftJoin(spaces, eq(spaces.id, configurations.spaceId))
+     .where(and(match.where(configurations.name), isNull(configurations.deletedAt), inVenue(configurations.venueId)))
+-    .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt))
++    .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt), configurations.id)
+     .limit(LIMIT);
+ 
+   // One after another: the route reads them in one transaction, on one
+@@ -320,7 +320,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+       eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+     ))
+     .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
+-    .orderBy(desc(contactRank), contacts.name)
++    .orderBy(desc(contactRank), contacts.name, contacts.id)
+     .limit(LIMIT);
+ 
+   const accountsQuery = db.select({
+@@ -331,7 +331,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+   })
+     .from(clientAccounts)
+     .where(and(match.where(clientAccounts.name), isNull(clientAccounts.deletedAt), inVenue(clientAccounts.venueId)))
+-    .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name)
++    .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name, clientAccounts.id)
+     .limit(LIMIT);
+ 
+   // A deal is found by its title, or by the name of its client.
+@@ -353,7 +353,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+       isNull(opportunities.deletedAt),
+       inVenue(opportunities.venueId),
+     ))
+-    .orderBy(desc(match.rank(opportunities.title, sql`COALESCE(${contacts.name}, '')`)), desc(opportunities.updatedAt))
++    .orderBy(desc(match.rank(opportunities.title, sql`COALESCE(${contacts.name}, '')`)), desc(opportunities.updatedAt), opportunities.id)
+     .limit(LIMIT);
+ 
+   const proposalsQuery = db.select({
+@@ -366,7 +366,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+   })
+     .from(proposals)
+     .where(and(match.where(proposals.title), isNull(proposals.deletedAt), inVenue(proposals.venueId)))
+-    .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt))
++    .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt), proposals.id)
+     .limit(LIMIT);
+ 
+   const foundContacts = await contactsQuery;

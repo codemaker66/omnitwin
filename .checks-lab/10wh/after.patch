@@ -1,0 +1,514 @@
+diff --git a/packages/api/src/services/client-file.ts b/packages/api/src/services/client-file.ts
+index c620d6a..5820eec 100644
+--- a/packages/api/src/services/client-file.ts
++++ b/packages/api/src/services/client-file.ts
+@@ -33,7 +33,7 @@ import {
+ import type { JwtUser } from "../middleware/auth.js";
+ import { outerColumn } from "../utils/outer-column.js";
+ import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
+-import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
++import { leadGivenToVenue, listsTogether, named, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
+ import { dealWasWonSql } from "./commercial-pipeline.js";
+ import { storedDocument } from "./contracts.js";
+ import { paymentView, requestView } from "./deposits.js";
+@@ -149,15 +149,30 @@ export async function linkPeople(
+   const sourcedBy = new Map<string, string[]>();
+   /** Whether an address is shared, as read once per walk. */
+   const sharedAddress = new Map<string, boolean>();
++  /** The user each lead became, and whether that user is the venue's too. */
++  const became = new Map<string, { readonly userId: string; readonly theirs: boolean }>();
+   let complete = true;
+ 
+-  /** The venue's live people among these ids, with the enquiry each came from. */
+-  const addContacts = async (ids: readonly string[]): Promise<void> => {
++  type PersonRow = { readonly id: string; readonly sourceEnquiryId: string | null };
++  type LeadRow = { readonly id: string; readonly email: string; readonly userId: string | null; readonly theirs: boolean };
++  type CountedRow = { readonly by: "held" | "filed"; readonly address: string | null; readonly people: number; readonly accounts: number };
++  /** The venue's live people among these ids, and those who came from these enquiries. */
++  const peopleQuery = (ids: readonly string[], sources: readonly string[]) => {
+     const unique = [...new Set(ids.filter((id) => !contactIds.has(id)))];
+-    if (unique.length === 0) return;
+-    const rows = await db.select({ id: contacts.id, sourceEnquiryId: contacts.sourceEnquiryId }).from(contacts)
+-      .where(and(inArray(contacts.id, unique), eq(contacts.venueId, venueId), liveContact()));
++    const reach: SQL[] = [];
++    if (unique.length > 0) reach.push(inArray(contacts.id, unique));
++    if (sources.length > 0) reach.push(inArray(contacts.sourceEnquiryId, [...sources]));
++    return reach.length === 0 ? null : db.select(named({ id: contacts.id, sourceEnquiryId: contacts.sourceEnquiryId })).from(contacts)
++      .where(and(or(...reach), eq(contacts.venueId, venueId), liveContact()));
++  };
++  /** The leads given to the venue among those asked for, each with the user it became and whether that user is the venue's too. */
++  const leadsQuery = (which: SQL | undefined) => db.select(named({
++    id: guestLeads.id, email: guestLeads.email, userId: guestLeads.convertedToUserId,
++    theirs: sql`(${guestLeads.convertedToUserId} IS NOT NULL AND ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)})`,
++  })).from(guestLeads).where(and(which, leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));
++  const addContacts = (rows: readonly PersonRow[]): void => {
+     for (const row of rows) {
++      if (contactIds.has(row.id)) continue;
+       contactIds.add(row.id);
+       if (row.sourceEnquiryId === null) continue;
+       sourcedBy.set(row.sourceEnquiryId, [...(sourcedBy.get(row.sourceEnquiryId) ?? []), row.id]);
+@@ -167,47 +182,47 @@ export async function linkPeople(
+       }
+     }
+   };
+-  /** Reads which of these addresses are shared, and answers the ones that are one person's. */
+-  const unsharedOf = async (emails: Iterable<string>): Promise<Set<string>> => {
+-    const asked = [...new Set(emails)];
+-    const unknown = asked.filter((email) => !sharedAddress.has(email));
+-    if (unknown.length > 0) {
+-      for (const email of unknown) sharedAddress.set(email, false);
+-      const keyOf = new Map(unknown.flatMap((email) => {
+-        const key = normaliseEmail(email);
+-        return key === null ? [] : [[email, key] as const];
+-      }));
+-      const keys = [...new Set(keyOf.values())];
+-      const held = keys.length === 0 ? [] : await db.select({
+-        key: contactPoints.value,
+-        holders: sql<number>`count(DISTINCT ${contactPoints.contactId})::int`,
+-      }).from(contactPoints)
+-        .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
+-        .where(and(eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), inArray(contactPoints.value, keys), liveContact()))
+-        .groupBy(contactPoints.value);
+-      const heldByTwo = new Set(held.filter((row) => row.holders > 1).map((row) => row.key));
+-      const filed = await db.select({
+-        email: enquiries.guestEmail,
+-        people: sql<number>`count(DISTINCT ${contacts.id})::int`,
+-        accounts: sql<number>`count(DISTINCT ${enquiries.userId})::int`,
+-      }).from(enquiries)
+-        .leftJoin(contacts, and(eq(contacts.id, enquiries.contactId), eq(contacts.venueId, enquiries.venueId), liveContact()))
+-        .where(and(eq(enquiries.venueId, venueId), inArray(enquiries.guestEmail, unknown)))
+-        .groupBy(enquiries.guestEmail);
+-      for (const row of filed) {
+-        if (row.email !== null && (row.people > 1 || row.accounts > 1)) sharedAddress.set(row.email, true);
+-      }
+-      for (const [email, key] of keyOf) if (heldByTwo.has(key)) sharedAddress.set(email, true);
++  /** The addresses among these not asked about yet, and the read that says who holds and who filed each. */
++  const unasked = (emails: Iterable<string>): string[] => [...new Set(emails)].filter((email) => !sharedAddress.has(email));
++  const countsQuery = (unknown: readonly string[]) => {
++    if (unknown.length === 0) return null;
++    const keys = [...new Set(unknown.flatMap((email) => normaliseEmail(email) ?? []))];
++    const filedBy = db.select(named({
++      by: sql`'filed'`, address: sql`${enquiries.guestEmail}::text`,
++      people: sql`count(DISTINCT ${contacts.id})::int`, accounts: sql`count(DISTINCT ${enquiries.userId})::int`,
++    })).from(enquiries)
++      .leftJoin(contacts, and(eq(contacts.id, enquiries.contactId), eq(contacts.venueId, enquiries.venueId), liveContact()))
++      .where(and(eq(enquiries.venueId, venueId), inArray(enquiries.guestEmail, [...unknown])))
++      .groupBy(enquiries.guestEmail);
++    if (keys.length === 0) return filedBy;
++    return db.select(named({
++      by: sql`'held'`, address: sql`${contactPoints.value}::text`,
++      people: sql`count(DISTINCT ${contactPoints.contactId})::int`, accounts: sql`0`,
++    })).from(contactPoints)
++      .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
++      .where(and(eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), inArray(contactPoints.value, keys), liveContact()))
++      .groupBy(contactPoints.value)
++      .unionAll(filedBy);
++  };
++  const learnShared = (unknown: readonly string[], counted: readonly CountedRow[]): void => {
++    const heldByTwo = new Set(counted.flatMap((row) => (row.by === "held" && row.people > 1 && row.address !== null ? [row.address] : [])));
++    const filedByTwo = new Set(counted.flatMap((row) => (row.by === "filed" && (row.people > 1 || row.accounts > 1) && row.address !== null ? [row.address] : [])));
++    for (const email of unknown) {
++      const key = normaliseEmail(email);
++      sharedAddress.set(email, filedByTwo.has(email) || (key !== null && heldByTwo.has(key)));
+     }
+-    return new Set(asked.filter((email) => sharedAddress.get(email) === false));
+   };
+-  /** The venue's users among these ids; a user of another venue only is not linked. */
+-  const venueUsers = async (ids: readonly string[]): Promise<Set<string>> => {
+-    const unique = [...new Set(ids.filter((id) => !userIds.has(id)))];
+-    if (unique.length === 0) return new Set();
+-    const rows = await db.select({ id: users.id }).from(users)
+-      .where(and(inArray(users.id, unique), userAtVenue(outerColumn(users.id), venueId)));
+-    return new Set(rows.map((row) => row.id));
++  const isUnshared = (email: string): boolean => sharedAddress.get(email) === false;
++  /** People, address counts and leads, in one statement. */
++  const readTogether = async (people: ReturnType<typeof peopleQuery>, unknown: readonly string[], which: SQL | null) => {
++    const rows = await listsTogether(db, { people, counted: countsQuery(unknown), leads: which === null ? null : leadsQuery(which) });
++    learnShared(unknown, rows["counted"] as readonly CountedRow[]);
++    const leadRows = rows["leads"] as readonly LeadRow[];
++    for (const row of leadRows) if (row.userId !== null) became.set(row.id, { userId: row.userId, theirs: row.theirs });
++    // A lead reached through its account may have an address not asked about yet.
++    const more = unasked(leadRows.map((row) => row.email));
++    if (more.length > 0) learnShared(more, (await listsTogether(db, { counted: countsQuery(more) }))["counted"] as readonly CountedRow[]);
++    return { people: rows["people"] as readonly PersonRow[], leads: leadRows };
+   };
+ 
+   const seedLeadIds: string[] = [];
+@@ -217,19 +232,17 @@ export async function linkPeople(
+     if (seed.kind === "user") userIds.add(seed.id);
+     if (seed.kind === "lead") seedLeadIds.push(seed.id);
+   }
+-  if (seedLeadIds.length > 0) {
+-    const rows = await db.select({ id: guestLeads.id, email: guestLeads.email }).from(guestLeads)
+-      .where(and(inArray(guestLeads.id, seedLeadIds), leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));
+-    for (const row of rows) leads.set(row.id, row.email);
+-  }
+-  await addContacts(seedContactIds);
++  const sown = await readTogether(peopleQuery(seedContactIds, []), [], seedLeadIds.length === 0 ? null : inArray(guestLeads.id, seedLeadIds));
++  for (const row of sown.leads) leads.set(row.id, row.email);
++  addContacts(sown.people);
+ 
+   for (let round = 0; ; round += 1) {
+     const before = contactIds.size + userIds.size + leads.size + enquiryIds.size;
++    const followedBefore = contactIds.size + userIds.size + leads.size;
+ 
+     // Enquiries that name a person, a user or a lead already reached (by an
+     // address that is one person's), or that a person reached came from.
+-    const leadEmails = await unsharedOf(leads.values());
++    const leadEmails = new Set([...leads.values()].filter(isUnshared));
+     const sharedEmails = [...new Set(leads.values())].filter((email) => !leadEmails.has(email));
+     const reach: SQL[] = [];
+     if (userIds.size > 0) reach.push(inArray(enquiries.userId, [...userIds]));
+@@ -280,46 +293,43 @@ export async function linkPeople(
+       for (const contactId of sourcedBy.get(row.id) ?? []) edges.push([at, nodeOf("contact", contactId), "person-source"]);
+     }
+ 
+-    await addContacts(linkedContacts.map((link) => link.contactId));
++    // The people those enquiries are filed under, then the people who came
++    // from them (contacts.source_enquiry_id), in one read.
++    const linkedIds = new Set(linkedContacts.map((link) => link.contactId));
++    // With them, in the same statement: whose each new address is, and the
++    // leads of those addresses that were given to this venue, or that became
++    // a user reached.
++    const leadReach: SQL[] = [];
++    if (newGuestEmails.size > 0) leadReach.push(inArray(guestLeads.email, [...newGuestEmails]));
++    if (userIds.size > 0) leadReach.push(inArray(guestLeads.convertedToUserId, [...userIds]));
++    const next = await readTogether(
++      peopleQuery([...linkedIds], found.map((row) => row.id)), unasked(newGuestEmails), leadReach.length === 0 ? null : or(...leadReach) ?? null,
++    );
++    const reached = next.people;
++    addContacts(reached.filter((row) => linkedIds.has(row.id)));
+     for (const link of linkedContacts) {
+       // A person merged, erased or deleted is not the venue's live record: no edge.
+       if (contactIds.has(link.contactId)) {
+         edges.push([nodeOf("enquiry", link.enquiryId), nodeOf("contact", link.contactId), "enquiry-person"]);
+       }
+     }
+-    // The people who came from those enquiries (contacts.source_enquiry_id).
+-    if (found.length > 0) {
+-      const sourced = await db.select({ id: contacts.id }).from(contacts)
+-        .where(and(inArray(contacts.sourceEnquiryId, found.map((row) => row.id)), eq(contacts.venueId, venueId), liveContact()));
+-      await addContacts(sourced.map((row) => row.id));
+-    }
++    addContacts(reached);
+ 
+-    // The leads of those guest emails that were given to this venue, and the
+-    // leads that became a user reached; never a lead whose address is shared.
+-    const guestEmails = await unsharedOf(newGuestEmails);
+-    const leadReach: SQL[] = [];
+-    if (guestEmails.size > 0) leadReach.push(inArray(guestLeads.email, [...guestEmails]));
+-    if (userIds.size > 0) leadReach.push(inArray(guestLeads.convertedToUserId, [...userIds]));
+-    const foundLeads = leadReach.length === 0 ? [] : await db.select({ id: guestLeads.id, email: guestLeads.email }).from(guestLeads)
+-      .where(and(or(...leadReach), leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));
+-    const foundEmails = await unsharedOf(foundLeads.map((lead) => lead.email));
+-    for (const lead of foundLeads) if (foundEmails.has(lead.email)) leads.set(lead.id, lead.email);
++    // Never a lead whose address is shared.
++    for (const lead of next.leads) if (isUnshared(lead.email)) leads.set(lead.id, lead.email);
+ 
+     // The user each lead became, when that user is the venue's too and the
+     // lead's address is one person's.
+-    const followed = await unsharedOf(leads.values());
+-    const conversions = await leadRows(db, [...leads].flatMap(([id, email]) => (followed.has(email) ? [id] : [])));
+-    const admitted = await venueUsers(conversions.flatMap((lead) => (lead.convertedToUserId === null ? [] : [lead.convertedToUserId])));
+-    for (const lead of conversions) {
+-      if (lead.convertedToUserId === null) continue;
+-      if (!userIds.has(lead.convertedToUserId) && !admitted.has(lead.convertedToUserId)) continue;
+-      userIds.add(lead.convertedToUserId);
+-      edges.push([nodeOf("lead", lead.id), nodeOf("user", lead.convertedToUserId), "lead-user"]);
++    for (const [id, email] of leads) {
++      const account = isUnshared(email) ? became.get(id) : undefined;
++      if (account === undefined || (!userIds.has(account.userId) && !account.theirs)) continue;
++      userIds.add(account.userId);
++      edges.push([nodeOf("lead", id), nodeOf("user", account.userId), "lead-user"]);
+     }
+     for (const row of found) {
+       if (row.guestEmail === null) continue;
+       const nobodys = row.userId === null && !contactIds.has(row.contactId ?? "") && !sourcedBy.has(row.id);
+-      if (!followed.has(row.guestEmail) && !nobodys) continue;
++      if (!isUnshared(row.guestEmail) && !nobodys) continue;
+       for (const [leadId, email] of leads) {
+         if (email === row.guestEmail) edges.push([nodeOf("enquiry", row.id), nodeOf("lead", leadId), "enquiry-lead"]);
+       }
+@@ -330,17 +340,14 @@ export async function linkPeople(
+       complete = false;
+       break;
+     }
++    // Nobody new was reached since this round's enquiries were read, so the
++    // next round would ask for the same enquiries and find none.
++    if (contactIds.size + userIds.size + leads.size === followedBefore) break;
+   }
+ 
+   return { contacts: contactIds, users: userIds, leads, enquiries: enquiryIds, edges, complete };
+ }
+ 
+-async function leadRows(db: PeopleConn, ids: readonly string[]): Promise<{ id: string; convertedToUserId: string | null }[]> {
+-  if (ids.length === 0) return [];
+-  return db.select({ id: guestLeads.id, convertedToUserId: guestLeads.convertedToUserId }).from(guestLeads)
+-    .where(inArray(guestLeads.id, [...ids]));
+-}
+-
+ /**
+  * The people the links make: each a set of nodes joined by stored links,
+  * strongest link first (LINK_PRECEDENCE). Two People Book people are never
+diff --git a/packages/api/src/services/client-search.ts b/packages/api/src/services/client-search.ts
+index f0195af..56a0429 100644
+--- a/packages/api/src/services/client-search.ts
++++ b/packages/api/src/services/client-search.ts
+@@ -80,7 +80,7 @@ export function matcher(query: string): Matcher {
+   const lowered = query.toLowerCase();
+   const fuzzy = query.length >= FUZZY_MIN_LENGTH;
+   const one = (column: AnyPgColumn | SQL): SQL => fuzzy
+-    ? sql`(${column} ILIKE ${pattern} OR word_similarity(${lowered}, lower(${column})) >= ${WORD_SIMILARITY_THRESHOLD})`
++    ? sql`(${column} ILIKE ${pattern} OR ${lowered}::text <% ${column})`
+     : sql`${column} ILIKE ${pattern}`;
+   const score = (column: AnyPgColumn | SQL): SQL =>
+     sql`COALESCE(CASE WHEN ${column} ILIKE ${pattern} THEN 1 ELSE word_similarity(${lowered}, lower(${column})) END, 0)`;
+@@ -173,7 +173,12 @@ export function nationalPhoneDigits(column: AnyPgColumn | SQL): SQL {
+ /** Whether a stored phone holds the digits asked for; never for a query that
+  *  is not a phone number (phoneDigits). */
+ function phoneHolds(digits: string | null, column: AnyPgColumn | SQL): SQL {
+-  return digits === null ? sql`FALSE` : sql`(strpos(${nationalPhoneDigits(column)}, ${digits}) > 0)`;
++  if (digits === null) return sql`FALSE`;
++  // The national form is the typed digits, or a 0 before what follows the
++  // country code: so the typed digits hold these ones without a leading 0.
++  // guest_leads and users have a trigram index on this expression.
++  const typed = sql`regexp_replace(${column}, '[^0-9]', '', 'g')`;
++  return sql`(${typed} LIKE ${`%${digits.replace(/^0/u, "")}%`} AND strpos(${nationalPhoneDigits(column)}, ${digits}) > 0)`;
+ }
+ 
+ export interface ClientSearchResults {
+@@ -207,6 +212,28 @@ export interface ClientSearchResults {
+   }[];
+ }
+ 
++/** A list's fields under their own names, for a row read as JSON. */
++export function named<T extends Record<string, AnyPgColumn | SQL>>(fields: T): { [K in keyof T]: SQL.Aliased<unknown> } {
++  return Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, sql`${field}`.as(name)])) as { [K in keyof T]: SQL.Aliased<unknown> };
++}
++
++/** Several lists read in one statement, each with its own order: asked one by
++ *  one, each would cost a journey to the database on the one connection. */
++export async function listsTogether(db: PeopleConn, queries: Readonly<Record<string, { getSQL: () => SQL } | null>>): Promise<Readonly<Record<string, readonly unknown[]>>> {
++  const asked = Object.entries(queries).flatMap(([name, query]) => (query === null ? [] : [[name, query] as const]));
++  const empty = Object.fromEntries(Object.keys(queries).map((name) => [name, []]));
++  if (asked.length === 0) return empty;
++  const columns = asked.map(([name, query]) =>
++    sql`(SELECT COALESCE(json_agg(row_to_json(l)), '[]'::json) FROM (${query.getSQL()}) l) AS ${sql.identifier(name)}`);
++  const answer = await db.execute(sql`SELECT ${sql.join(columns, sql`, `)}`);
++  return { ...empty, ...(answer.rows[0] as Record<string, readonly unknown[]> | undefined) };
++}
++
++/** An instant as JSON carries it, read as the driver reads a timestamp: to the millisecond. */
++function instantOf(value: unknown): Date {
++  return new Date(String(value));
++}
++
+ export async function searchClients(db: PeopleConn, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
+   const match = matcher(query);
+   // A query that is a phone number also finds whoever holds it.
+@@ -222,7 +249,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+   )`;
+   const userPhone = phoneHolds(digits, users.phone);
+   const userRank = sql<number>`GREATEST(${match.rank(userName, users.organizationName, users.email)}, CASE WHEN ${userPhone} THEN 1 ELSE 0 END)`;
+-  const usersQuery = db.select({
++  const usersQuery = db.select(named({
+     id: users.id,
+     displayName: users.displayName,
+     organizationName: users.organizationName,
+@@ -236,10 +263,10 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+       ? sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)})`
+       : sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)} AND e.venue_id = ${venueId})`,
+     rank: userRank,
+-  })
++  }))
+     .from(users)
+     .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), venueUsers))
+-    .orderBy(desc(userRank), users.email)
++    .orderBy(desc(userRank), users.email, users.id)
+     .limit(LIMIT);
+ 
+   // A lead is found only by the venue its name and phone were given to (see
+@@ -248,7 +275,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+   const venueLeads = venueId === null ? undefined : leadGivenToVenue(OUTER_GUEST_LEAD, venueId);
+   const leadPhone = phoneHolds(digits, guestLeads.phone);
+   const leadRank = sql<number>`GREATEST(${match.rank(guestLeads.name, guestLeads.email)}, CASE WHEN ${leadPhone} THEN 1 ELSE 0 END)`;
+-  const leadsQuery = db.select({
++  const leadsQuery = db.select(named({
+     id: guestLeads.id,
+     email: guestLeads.email,
+     phone: guestLeads.phone,
+@@ -263,13 +290,13 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+       : sql<string | null>`(CASE WHEN ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)}
+           THEN ${outerColumn(guestLeads.convertedToUserId)} END)`,
+     rank: leadRank,
+-  })
++  }))
+     .from(guestLeads)
+     .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), venueLeads))
+-    .orderBy(desc(leadRank), guestLeads.email)
++    .orderBy(desc(leadRank), guestLeads.email, guestLeads.id)
+     .limit(LIMIT);
+ 
+-  const configurationsQuery = db.select({
++  const configurationsQuery = db.select(named({
+     id: configurations.id,
+     name: configurations.name,
+     spaceName: spaces.name,
+@@ -280,102 +307,98 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
+     opens: scope.reader.opensEveryLayout
+       ? sql<boolean>`TRUE`
+       : sql<boolean>`(${configurations.isPublicPreview} OR ${configurations.userId} IS NOT DISTINCT FROM ${scope.reader.id}::uuid)`,
+-  })
++  }))
+     .from(configurations)
+     .leftJoin(spaces, eq(spaces.id, configurations.spaceId))
+     .where(and(match.where(configurations.name), isNull(configurations.deletedAt), inVenue(configurations.venueId)))
+-    .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt))
++    .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt), configurations.id)
+     .limit(LIMIT);
+ 
+-  // One after another: the route reads them in one transaction, on one
+-  // connection, which runs one statement at a time.
+-  const foundUsers = await usersQuery;
+-  const foundLeads = await leadsQuery;
+-  const foundConfigurations = await configurationsQuery;
+-  if (!scope.commercial) {
+-    return {
+-      users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
+-      contacts: [], accounts: [], deals: [], proposals: [],
+-    };
+-  }
+-
+   // A person holds a phone as a point of theirs, stored normalised (0098).
+   const contactPhone = digits === null ? sql`FALSE` : sql`EXISTS (
+     SELECT 1 FROM contact_points p
+     WHERE p.contact_id = ${outerColumn(contacts.id)} AND p.venue_id = ${outerColumn(contacts.venueId)}
+       AND p.kind = 'phone' AND strpos(p.value, ${digits}) > 0
+   )`;
++  const holdsPhone = digits === null ? sql`FALSE` : sql`(${contacts.id} = ANY(ARRAY(
++    SELECT p.contact_id FROM contact_points p WHERE p.kind = 'phone' AND p.value LIKE ${`%${digits}%`}
++  )) AND ${contactPhone})`;
+   const contactRank = sql<number>`GREATEST(${match.rank(contacts.name, contacts.email)}, CASE WHEN ${contactPhone} THEN 1 ELSE 0 END)`;
+-  const contactsQuery = db.select({
++  const contactsQuery = db.select(named({
+     id: contacts.id,
+     name: contacts.name,
+     email: contacts.email,
+     phone: contacts.phone,
+     accountName: clientAccounts.name,
+     rank: contactRank,
+-  })
++  }))
+     .from(contacts)
+     // The organisation at the person's own venue: its key checks the id alone.
+     .leftJoin(clientAccounts, and(
+       eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+     ))
+-    .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
+-    .orderBy(desc(contactRank), contacts.name)
++    .where(and(or(match.where(contacts.name, contacts.email), holdsPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
++    .orderBy(desc(contactRank), contacts.name, contacts.id)
+     .limit(LIMIT);
+ 
+-  const accountsQuery = db.select({
++  const accountsQuery = db.select(named({
+     id: clientAccounts.id,
+     name: clientAccounts.name,
+     accountType: clientAccounts.accountType,
+     primaryContactId: clientAccounts.primaryContactId,
+-  })
++  }))
+     .from(clientAccounts)
+     .where(and(match.where(clientAccounts.name), isNull(clientAccounts.deletedAt), inVenue(clientAccounts.venueId)))
+-    .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name)
++    .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name, clientAccounts.id)
+     .limit(LIMIT);
+ 
+   // A deal is found by its title, or by the name of its client.
+-  const dealsQuery = db.select({
++  const dealsQuery = db.select(named({
+     id: opportunities.id,
+     title: opportunities.title,
+     stage: opportunities.stage,
+     preferredDate: opportunities.preferredDate,
+     guestCount: opportunities.guestCount,
+     contactName: contacts.name,
+-  })
++  }))
+     .from(opportunities)
+     // The client at the deal's own venue: its key checks the id alone.
+     .leftJoin(contacts, and(
+       eq(contacts.id, opportunities.primaryContactId), eq(contacts.venueId, opportunities.venueId), isNull(contacts.deletedAt),
+     ))
+     .where(and(
++      or(match.where(opportunities.title), sql`${opportunities.primaryContactId} = ANY(ARRAY(
++        SELECT named.id FROM contacts named WHERE named.deleted_at IS NULL ${venueId === null ? sql`` : sql`AND named.venue_id = ${venueId}`} AND ${match.where(sql`named.name`)}
++      ))`),
+       or(match.where(opportunities.title), match.where(sql`COALESCE(${contacts.name}, '')`)),
+       isNull(opportunities.deletedAt),
+       inVenue(opportunities.venueId),
+     ))
+-    .orderBy(desc(match.rank(opportunities.title, sql`COALESCE(${contacts.name}, '')`)), desc(opportunities.updatedAt))
++    .orderBy(desc(match.rank(opportunities.title, sql`COALESCE(${contacts.name}, '')`)), desc(opportunities.updatedAt), opportunities.id)
+     .limit(LIMIT);
+ 
+-  const proposalsQuery = db.select({
++  const proposalsQuery = db.select(named({
+     id: proposals.id,
+     title: proposals.title,
+     status: proposals.status,
+     currentVersion: proposals.currentVersion,
+     opportunityId: proposals.opportunityId,
+     sentAt: proposals.sentAt,
+-  })
++  }))
+     .from(proposals)
+     .where(and(match.where(proposals.title), isNull(proposals.deletedAt), inVenue(proposals.venueId)))
+-    .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt))
++    .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt), proposals.id)
+     .limit(LIMIT);
+ 
+-  const foundContacts = await contactsQuery;
+-  const foundAccounts = await accountsQuery;
+-  const foundDeals = await dealsQuery;
+-  const foundProposals = await proposalsQuery;
++  const found = await listsTogether(db, {
++    users: usersQuery, guestLeads: leadsQuery, configurations: configurationsQuery,
++    contacts: scope.commercial ? contactsQuery : null, accounts: scope.commercial ? accountsQuery : null,
++    deals: scope.commercial ? dealsQuery : null, proposals: scope.commercial ? proposalsQuery : null,
++  }) as unknown as ClientSearchResults;
+   return {
+-    users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
+-    contacts: foundContacts, accounts: foundAccounts, deals: foundDeals, proposals: foundProposals,
++    ...found,
++    configurations: found.configurations.map((row) => ({ ...row, createdAt: instantOf(row.createdAt) })),
++    proposals: found.proposals.map((row) => ({ ...row, sentAt: row.sentAt === null ? null : instantOf(row.sentAt) })),
+   };
+ }
+ 
+diff --git a/packages/api/src/services/people-search.ts b/packages/api/src/services/people-search.ts
+index cdb3d47..788b388 100644
+--- a/packages/api/src/services/people-search.ts
++++ b/packages/api/src/services/people-search.ts
+@@ -67,6 +67,12 @@ export async function searchPeople(
+   const emailHit = pointOf("email", match.where(sql`p.value`));
+   const emailExact = pointOf("email", sql`p.value ILIKE ${pattern}`);
+   const phoneHit = digits === null ? sql`FALSE` : pointOf("phone", sql`strpos(p.value, ${digits}) > 0`);
++  // The people one of whose points matches, from the points' own index.
++  const holdersOf = (kind: "email" | "phone", test: SQL): SQL => sql`contacts.id = ANY(ARRAY(
++    SELECT p.contact_id FROM contact_points p WHERE p.kind = ${kind} ${scopeVenueId === null ? sql`` : sql`AND p.venue_id = ${scopeVenueId}`} AND ${test}
++  ))`;
++  const holdsEmail = sql`(${holdersOf("email", match.where(sql`p.value`))} AND ${emailHit})`;
++  const holdsPhone = digits === null ? sql`FALSE` : sql`(${holdersOf("phone", sql`p.value LIKE ${`%${digits}%`}`)} AND ${phoneHit})`;
+ 
+   const people = db.execute(sql`
+     SELECT contacts.id, contacts.name, contacts.email, contacts.phone,
+@@ -82,7 +88,7 @@ export async function searchPeople(
+         ELSE 'email'
+       END AS matched
+     FROM contacts
+-    WHERE ${venueOf("contacts")} AND ${liveContact()} AND (${nameHit} OR ${emailHit} OR ${phoneHit})
++    WHERE ${venueOf("contacts")} AND ${liveContact()} AND (${nameHit} OR ${holdsEmail} OR ${holdsPhone})
+     ORDER BY GREATEST(
+       CASE WHEN ${nameHit} THEN ${match.rank(nameCol)} ELSE 0 END,
+       CASE WHEN ${emailHit} OR ${phoneHit} THEN 1 ELSE 0 END
