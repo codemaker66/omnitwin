@@ -213,10 +213,10 @@ is one constant (`VENUE_DAY_START_MINUTE`) if Blake prefers midnight.
 - **Per-session budget** on top of it (`services/public-mcp-budget.ts`): a
   recognised session may make **60 requests** and read **366 dates** of
   availability an hour; a caller with no recognised session (2026-era clients
-  have no handshake) is budgeted by address and user agent at **240 requests
-  and 732 dates** an hour, because several conversations can share one
-  assistant's address. Only session ids this process issued count, so a made-up
-  id buys nothing. A spent request budget answers HTTP 429 with `Retry-After`
+  have no handshake) is budgeted by address at **240 requests and 732 dates**
+  an hour, because several conversations can share one assistant's address.
+  Only session ids this process issued count, so a made-up id buys nothing, and
+  nor does another user agent: the caller writes that itself (T-1050). A spent request budget answers HTTP 429 with `Retry-After`
   and a JSON-RPC error; a spent date budget answers the tool call with an error.
   Both name the venue team's enquiry page, telephone and email and when asking
   here works again. A refused question spends nothing. State is in memory per

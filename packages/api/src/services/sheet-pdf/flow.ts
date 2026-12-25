@@ -31,9 +31,19 @@ export function paragraphUnits(doc: Doc, style: TextStyle, text: string, x: numb
 
 export class Flow {
   y: number;
+  /** The buffered page the flow started on, so a sheet drawn after other pages counts its own. */
+  readonly firstPage: number;
 
   constructor(readonly doc: Doc, readonly top: number = PAGE.margin, readonly bottom: number = PAGE.contentBottom) {
     this.y = top;
+    const range = doc.bufferedPageRange();
+    this.firstPage = range.start + range.count - 1;
+  }
+
+  /** How many pages the flow has reached, counting the one it started on. */
+  get pages(): number {
+    const range = this.doc.bufferedPageRange();
+    return range.start + range.count - this.firstPage;
   }
 
   /** Room left on this page. */
@@ -67,6 +77,17 @@ export class Flow {
    * any lane reached, below its lowest line there.
    */
   lanes(lanes: readonly (readonly Unit[])[], rule?: (top: number, bottom: number) => void): void {
+    const units = this.lanesByUnit(lanes, rule);
+    while (units.next().done !== true) { /* the next unit */ }
+  }
+
+  /**
+   * The same columns drawn a unit at a time, handing back after each, so a
+   * long document can let the server answer others in between. Nothing else
+   * may draw on the document until it has run to its end. `overleaf` gives a
+   * lane the heading that opens every further page it runs on to.
+   */
+  *lanesByUnit(lanes: readonly (readonly Unit[])[], rule?: (top: number, bottom: number) => void, overleaf: readonly (Unit | undefined)[] = []): Generator<undefined, void> {
     const { doc } = this;
     const opening = Math.max(0, ...lanes.map((units) => (units[0] === undefined ? 0 : units[0].need ?? units[0].height)));
     this.ensure(opening);
@@ -77,8 +98,9 @@ export class Flow {
     let last = first;
     /** reach[lane][page - first]: the lowest y each lane reached on each page. */
     const reach: number[][] = [];
-    for (const units of lanes) {
+    for (const [lane, units] of lanes.entries()) {
       const mine: number[] = [];
+      const heading = overleaf[lane];
       reach.push(mine);
       let page = first;
       let y = start;
@@ -88,11 +110,12 @@ export class Flow {
           page += 1;
           y = this.top;
           if (page > last) { doc.addPage(PAGE_OPTIONS); last = page; } else doc.switchToPage(page);
-        }
-        if (y > topOf(page)) y += unit.before ?? 0;
+          if (heading !== undefined) { heading.draw(y); y += heading.height; }
+        } else if (y > topOf(page)) y += unit.before ?? 0;
         unit.draw(y);
         y += unit.height;
         mine[page - first] = Math.max(mine[page - first] ?? 0, y);
+        yield undefined;
       }
     }
     for (let page = first; page <= last; page++) {

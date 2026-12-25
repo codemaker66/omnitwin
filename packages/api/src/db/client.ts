@@ -15,6 +15,7 @@ import {
   type ConnectionWaitEvent,
   type LimitedPool,
 } from "./connection-wait.js";
+import { errorLogSerializer } from "../observability/redact.js";
 import * as schema from "./schema.js";
 
 // ---------------------------------------------------------------------------
@@ -36,10 +37,11 @@ export interface DatabaseConnection {
   readonly close: () => Promise<void>;
   /**
    * A health check of the pool (T-889): `SELECT 1`, then `read`, on one connection, within HEALTH_PROBE_MS whatever
-   * the pool is doing (HEALTH_STATEMENT_FLOOR_MS more when the connection came only at the end). Asked while the
-   * pool has a connection free, each check takes one, as any request does; asked while every connection is in use,
-   * the checks share one place in the pool's queue, and while a refused check's place is still there they are
-   * answered at once with what that check found, so asking them however often never adds more than one waiter.
+   * the pool is doing (HEALTH_STATEMENT_FLOOR_MS more when the connection came only at the end). Anybody may ask it,
+   * as often as they like, so a check asked while another is under way is given that one's answer: the checks of one
+   * path never hold more than one connection between them. While every connection is in use that one check has one
+   * place in the pool's queue, and while a refused check's place is still there the next are answered at once with
+   * what it found, so asking them however often never adds more than one waiter.
    */
   readonly prober: <T>(read: (session: ProbeSession) => Promise<T>) => () => Promise<ProbeOutcome<T>>;
 }
@@ -66,12 +68,13 @@ export interface ProbeSession {
 
 /**
  * ok; every connection in use and none came free (pool-full); no connection made, or SELECT 1 failed or did not
- * answer, in time (unreachable); SELECT 1 answered and `read` threw (read-failed, the caller's to report).
+ * answer, in time (unreachable, with the driver's error when it gave one); SELECT 1 answered and `read` threw
+ * (read-failed, the caller's to report).
  */
 export type ProbeOutcome<T> =
   | { readonly status: "ok"; readonly value: T }
   | { readonly status: "pool-full" }
-  | { readonly status: "unreachable" }
+  | { readonly status: "unreachable"; readonly error?: unknown }
   | { readonly status: "read-failed"; readonly error: unknown };
 
 /** A URL is local when it targets the developer's own machine. */
@@ -141,10 +144,12 @@ export function createDbConnection(databaseUrl: string, options: DatabaseConnect
   // An idle pooled client can error at any time (dropped socket, server
   // restart). Without a listener that is an unhandled 'error' event — it
   // kills the whole process (observed live in Slice 4). Log and let the
-  // pool replace the client; in-flight queries fail individually.
+  // pool replace the client; in-flight queries fail individually. The
+  // serializer takes anything: the Neon driver may hand over an event with no
+  // message, and a throw here would itself be uncaught.
   pool.on("error", (error) => {
     // eslint-disable-next-line no-console -- no request logger exists at pool scope; this replaces a process crash
-    console.error("[db] idle client error:", error.message);
+    console.error("[db] idle client error:", errorLogSerializer(error).message);
   });
   // A client lent out needs a listener of its own. The pool takes the one
   // above off a client while it is lent out (from connect() until release(),
@@ -229,25 +234,27 @@ function healthProber<T>(pool: PgPool, limited: LimitedPool, read: (session: Pro
   // not answer.
   let refusedAs: ProbeOutcome<T> | null = null;
   return () => {
-    if (!saturated(pool)) return probeOnce(limited, read, () => undefined);
     if (shared !== null) return shared;
+    const waits = saturated(pool);
     // Nothing has changed since the last check was refused, and its place is still taken: its answer, at once.
-    if (queued && refusedAs !== null) return Promise.resolve(refusedAs);
-    queued = true;
-    refusedAs = null;
-    const wait = probeOnce(limited, read, () => { queued = false; });
-    shared = wait;
-    void wait.then((outcome) => {
-      if (outcome.status === "pool-full" || outcome.status === "unreachable") refusedAs = outcome;
-      if (shared === wait) shared = null;
+    if (waits && queued && refusedAs !== null) return Promise.resolve(refusedAs);
+    if (waits) {
+      queued = true;
+      refusedAs = null;
+    }
+    const check = probeOnce(limited, read, () => { if (waits) queued = false; });
+    shared = check;
+    void check.then((outcome) => {
+      if (waits && (outcome.status === "pool-full" || outcome.status === "unreachable")) refusedAs = outcome;
+      if (shared === check) shared = null;
     });
-    return wait;
+    return check;
   };
 }
 
 type ProbeStep<T> =
   | { readonly kind: "answered"; readonly value: T }
-  | { readonly kind: "unreachable" }
+  | { readonly kind: "unreachable"; readonly error: unknown }
   | { readonly kind: "read-failed"; readonly error: unknown };
 
 async function probeOnce<T>(limited: LimitedPool, read: (session: ProbeSession) => Promise<T>, left: () => void): Promise<ProbeOutcome<T>> {
@@ -256,7 +263,10 @@ async function probeOnce<T>(limited: LimitedPool, read: (session: ProbeSession) 
   try {
     lent = await limited.connectWithin(HEALTH_PROBE_MS, left);
   } catch (error) {
-    return { status: connectionWaitRefusalIn(error)?.code === "DB_POOL_FULL" ? "pool-full" : "unreachable" };
+    const refusal = connectionWaitRefusalIn(error);
+    if (refusal?.code === "DB_POOL_FULL") return { status: "pool-full" };
+    // Our own refusal at the limit says only that nothing answered in time; the driver's error says why.
+    return refusal === null ? { status: "unreachable", error } : { status: "unreachable" };
   }
   const client = lent;
   const session: ProbeSession = {
@@ -272,7 +282,7 @@ async function probeOnce<T>(limited: LimitedPool, read: (session: ProbeSession) 
       (value): ProbeStep<T> => ({ kind: "answered", value }),
       (error: unknown): ProbeStep<T> => ({ kind: "read-failed", error }),
     ),
-    (): ProbeStep<T> => ({ kind: "unreachable" }),
+    (error: unknown): ProbeStep<T> => ({ kind: "unreachable", error }),
   );
   let cancel: () => void = () => undefined;
   const late = new Promise<"late">((resolve) => {
@@ -290,7 +300,7 @@ async function probeOnce<T>(limited: LimitedPool, read: (session: ProbeSession) 
     return { status: "ok", value: step.value };
   }
   client.release(true);
-  return step.kind === "unreachable" ? { status: "unreachable" } : { status: "read-failed", error: step.error };
+  return { status: step.kind, error: step.error };
 }
 
 /** Existing callers can keep the database-only interface. New owners close it. */

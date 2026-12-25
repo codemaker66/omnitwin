@@ -94,12 +94,12 @@ summary:focus-visible,
    only :focus-within, so the last stop in the field would show no ring. The
    Twin draws a ring of its own. */
 input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]):where(:not(.vv-twin *)):focus-within {
-  /* THE focus ring. There is one, and this is it: a 3px copper outline with a
-     2px offset and a soft copper halo. Copper is the only register hue that
-     clears 4:1 on BOTH the ivory ground and every graphite viewport ground,
-     which is why one ring can serve the whole app. A component that needs a
-     tighter ring changes --vv-focus-ring-offset on itself; it does not
-     declare a different colour. */
+  /* THE focus ring. There is one, and this is it: a 2px copper outline at a
+     2px offset. styles/house-tokens.css holds its tokens and what was
+     measured: copper clears the 3:1 a ring needs on the ivory ground and on
+     every graphite one, which is why one ring can serve the whole app. A
+     component that needs a tighter ring changes --vv-focus-ring-offset on
+     itself; it does not declare a different colour. */
   outline: var(--vv-focus-ring);
   outline-offset: var(--vv-focus-ring-offset);
   box-shadow: var(--vv-focus-halo);

@@ -14,6 +14,7 @@ import {
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { aiUsageLedger, aiUsageReservations, venues } from "../db/schema.js";
+import { scrubErrorMessage } from "../observability/redact.js";
 
 // ---------------------------------------------------------------------------
 // AI usage: metering, pricing and each venue's monthly allowance (T-656).
@@ -520,7 +521,7 @@ function logFields(entry: AIUsageEntry): Record<string, unknown> {
 export type AIUsageLog = Pick<FastifyBaseLogger, "info" | "warn" | "error">;
 
 function failureReason(error: unknown): string {
-  return error instanceof Error ? error.message : "unknown failure";
+  return error instanceof Error ? scrubErrorMessage(error.message) : "unknown failure";
 }
 
 /** A reservation left by a process that died lapses after this long. */

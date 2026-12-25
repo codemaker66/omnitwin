@@ -18,6 +18,7 @@ import { useEventConversation } from "../../hooks/use-event-conversation.js";
 import { useEventRequests } from "../../hooks/use-event-requests.js";
 import { correctedNowMs } from "../../lib/clock-offset.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
+import { wholeNumber } from "../../lib/whole-number.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
@@ -239,12 +240,12 @@ function newAsk(): AskDraft {
 
 /** What the form asks for, as the house would keep it. */
 function askedFor(draft: AskDraft): Pick<VenueRequest, "bookingId" | "kind" | "urgency" | "quantity" | "detail"> {
-  const quantity = Number.parseInt(draft.quantity, 10);
+  const quantity = wholeNumber(draft.quantity);
   return {
     bookingId: draft.bookingId,
     kind: draft.kind,
     urgency: draft.urgency,
-    quantity: COUNTABLE.includes(draft.kind) && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
+    quantity: COUNTABLE.includes(draft.kind) && quantity !== null && quantity > 0 ? quantity : null,
     detail: draft.detail.trim() === "" ? null : draft.detail.trim(),
   };
 }
