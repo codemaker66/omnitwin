@@ -12,6 +12,7 @@
 - The front door fades in once, as a visit begins, and no longer on every return to it.
 - A page that is not there after half a second says "Opening the page…" at the foot of the window. Nothing was said before.
 - The about and legal pages open at their top and without the site loading again, and the way back from them is immediate.
+- Back leads to the place on the page where the person was. An enquiry that was begun is still in the form then, for ten minutes, and one that was sent is still said to be sent. A page opened by a link begins empty.
 - No waiting line flashes on a page that is already there.
 
 ## What was in the way
@@ -28,9 +29,9 @@ How each is done now, and the rules that keep it safe, are in [Moving between pa
 
 ## Three rules, and the test that holds each
 
-- **An answer asked for ahead of a page does not outlive a sign-out, or a change of person, venue or role.** Each is held to the sign-in it was given to (`answers-ahead.test.ts`: "is never handed to someone else who has signed in since"), and all are let go the moment the person, their venue or their role changes (`staff-questions-ahead.test.tsx`: "lets go of what was asked for a person when …", four cases). They are handed over once and within a second of coming, and let go at the next press, at any change made here and at whatever the Diary's live line tells (`answers-ahead.test.ts`, `diary-command-channel.test.ts`, `useDiaryLive.test.tsx`). `clerk-session-hint.ts` keeps nothing: it only reads whether Clerk's own cookie is there.
+- **An answer asked for ahead of a page does not outlive a sign-out, or a change of person, venue or role.** Each is held to the sign-in it was given to (`answers-ahead.test.ts`: "is never handed to someone else who has signed in since"), and all are let go the moment the person, their venue or their role changes (`staff-questions-ahead.test.tsx`: "lets go of what was asked for a person when …", four cases). They are handed over once and within four seconds of coming, and let go at the next press, at any change made here and at whatever the Diary's live line tells (`answers-ahead.test.ts`, `diary-command-channel.test.ts`, `useDiaryLive.test.tsx`). `clerk-session-hint.ts` keeps nothing: it only reads whether Clerk's own cookie is there.
 - **Nothing is asked ahead with Data Saver on or on a slow line.** Slow is what the browser measures as 3G or worse; Safari and Firefox do not say, and count as ordinary. Nothing then comes before the click, which opens the page (`route-ahead.test.tsx`: "asks for nothing before the click when …" and "asks for nothing when …", two cases each).
-- **Clerk is asked for ahead only by a browser that has been to sign-in before.** To anybody else, asking tells another company the address of a visitor who may never sign in; the privacy page says that Clerk has to do with people who do. So their scripts come as "Log in" goes down (`GuardedPagePreload.test.tsx`).
+- **Clerk is asked for ahead only by a browser that has been to sign-in before.** To anybody else, asking tells another company the address of a visitor who may never sign in; the privacy page says that Clerk has to do with people who do. So their scripts come as "Log in" is pressed with a mouse, and at the click for a finger, whose landing may be the start of a scroll (`GuardedPagePreload.test.tsx`, `route-ahead.test.tsx`).
 
 ## Measurements
 

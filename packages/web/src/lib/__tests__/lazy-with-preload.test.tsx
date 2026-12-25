@@ -1,6 +1,7 @@
 import { Component, Suspense, type ReactElement, type ReactNode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isChunkLoadError } from "../../route-error-boundary.js";
 import { lazyWithPreload } from "../lazy-with-preload.js";
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: Error) => void } {
@@ -28,7 +29,26 @@ function show(node: ReactElement): void {
   render(<Boundary><Suspense fallback={<p>Opening…</p>}>{node}</Suspense></Boundary>);
 }
 
-afterEach(cleanup);
+/** A stylesheet as Vite asks for it with a page's code. The test says what becomes of it. */
+function stylesheet(): HTMLLinkElement {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.setAttribute("crossorigin", "");
+  document.head.append(link);
+  return link;
+}
+const inTheDocument = (): readonly HTMLLinkElement[] => [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')];
+const aMoment = (): Promise<void> => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+async function becomes(link: HTMLLinkElement | undefined, what: "load" | "error"): Promise<void> {
+  if (link === undefined) throw new Error("No such stylesheet in the document");
+  link.dispatchEvent(new Event(what));
+  await aMoment();
+}
+
+afterEach(() => {
+  cleanup();
+  for (const link of inTheDocument()) link.remove();
+});
 
 describe("lazyWithPreload", () => {
   it("starts the import on preload and renders from that same import", async () => {
@@ -133,8 +153,6 @@ describe("lazyWithPreload", () => {
 });
 
 describe("preloadAhead", () => {
-  const settle = async (): Promise<void> => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
-
   it("shares one import with whatever asks next, and asks only once", async () => {
     const load = vi.fn(() => Promise.resolve({ default: Page }));
     const LazyPage = lazyWithPreload(load);
@@ -152,34 +170,105 @@ describe("preloadAhead", () => {
       .mockResolvedValueOnce({ default: Page });
     const LazyPage = lazyWithPreload(load);
     await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
-    await settle();
+    await aMoment();
     show(<LazyPage />);
     expect(await screen.findByRole("heading", { name: "Loaded page" })).toBeTruthy();
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  // Vite asks for a stylesheet once in the life of a page: a second import
-  // would skip it and open the page bare.
-  it("hands a stylesheet's failure to the page, which would otherwise open without its styling", async () => {
-    const failure = new Error("Unable to preload CSS for /assets/Page.css");
-    const load = vi.fn<() => Promise<{ default: () => ReactElement }>>()
-      .mockRejectedValueOnce(failure)
-      .mockResolvedValueOnce({ default: Page });
-    const LazyPage = lazyWithPreload(load);
+  it("never rejects, even when the loader throws synchronously", async () => {
+    const LazyPage = lazyWithPreload<() => ReactElement>(() => { throw new Error("no loader"); });
+    await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
+  });
+});
+
+// Vite asks for a stylesheet once in the life of the document. The next page
+// that shares it is told neither that it failed nor that it is still on its
+// way, and opened bare.
+describe("a page's stylesheets", () => {
+  /** A page whose code brings a stylesheet with it the first time, as Vite's preload does. */
+  function pageWithStylesheet(): ReturnType<typeof lazyWithPreload<() => ReactElement>> {
+    let asked = false;
+    return lazyWithPreload(async () => {
+      if (!asked) {
+        asked = true;
+        const link = stylesheet();
+        await new Promise<void>((resolve, reject) => {
+          link.addEventListener("load", () => { resolve(); });
+          link.addEventListener("error", () => { reject(new Error("Unable to preload CSS for /assets/shared.css")); });
+        });
+      }
+      return { default: Page };
+    });
+  }
+  const opening = (): boolean => screen.queryByText("Opening…") !== null;
+
+  it.each([
+    ["the page it failed for", true],
+    ["another page that shares it", false],
+  ])("asks again for one that failed while it loaded ahead, and opens %s with it", async (_whose, itself) => {
+    const Ahead = pageWithStylesheet();
+    const early = Ahead.preloadAhead();
+    const [first] = inTheDocument();
+    await becomes(first, "error");
+    await early;
+    const Opened = itself ? Ahead : lazyWithPreload(() => Promise.resolve({ default: Page }));
+    show(<Opened />);
+    await aMoment();
+    expect(opening(), "it waits for the stylesheet").toBe(true);
+    const again = inTheDocument();
+    expect(again).toHaveLength(1);
+    expect(again[0]).not.toBe(first);
+    await becomes(again[0], "load");
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+  });
+
+  it("hands a second failure to the route's boundary, which loads the page whole", async () => {
+    const early = pageWithStylesheet();
+    void early.preloadAhead();
+    await becomes(inTheDocument()[0], "error");
+    const Opened = lazyWithPreload(() => Promise.resolve({ default: Page }));
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      await LazyPage.preloadAhead();
-      await settle();
-      show(<LazyPage />);
-      expect((await screen.findByRole("alert")).textContent).toBe(failure.message);
-      expect(load).toHaveBeenCalledTimes(1);
+      show(<Opened />);
+      await aMoment();
+      await becomes(inTheDocument()[0], "error");
+      expect(isChunkLoadError(new Error(screen.getByRole("alert").textContent ?? ""))).toBe(true);
     } finally {
       consoleError.mockRestore();
     }
   });
 
-  it("never rejects, even when the loader throws synchronously", async () => {
-    const LazyPage = lazyWithPreload<() => ReactElement>(() => { throw new Error("no loader"); });
-    await expect(LazyPage.preloadAhead()).resolves.toBeUndefined();
+  it("waits for one that another page asked for and that is still on its way, also while it loads ahead", async () => {
+    void pageWithStylesheet().preloadAhead();
+    const Opened = lazyWithPreload(() => Promise.resolve({ default: Page }));
+    const early = vi.fn();
+    void Opened.preloadAhead().then(early);
+    show(<Opened />);
+    await aMoment();
+    expect(opening()).toBe(true);
+    expect(early).not.toHaveBeenCalled();
+    await becomes(inTheDocument()[0], "load");
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+    expect(early).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a page that is ready at once, whatever is on its way for another, and never waits for a typeface", async () => {
+    // The typefaces' links carry no crossorigin (router.tsx): a page is read in the reserve face until they come.
+    stylesheet().removeAttribute("crossorigin");
+    const Ready = lazyWithPreload(() => Promise.resolve({ default: Page }));
+    await Ready.preloadAhead();
+    void pageWithStylesheet().preloadAhead();
+    show(<Ready />);
+    expect(screen.getByRole("heading", { name: "Loaded page" })).toBeTruthy();
+  });
+
+  it("asks nothing again of those that index.html brought", async () => {
+    const own = stylesheet();
+    vi.resetModules();
+    const { pageStylesInPlace, watchPageStyles } = await import("../page-styles.js");
+    watchPageStyles();
+    await expect(pageStylesInPlace()).resolves.toBeUndefined();
+    expect(inTheDocument()).toEqual([own]);
   });
 });

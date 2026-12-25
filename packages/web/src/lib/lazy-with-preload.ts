@@ -1,5 +1,6 @@
 import { lazy, type LazyExoticComponent } from "react";
-import { isStylesheetLoadError, loadAhead } from "../route-error-boundary.js";
+import { loadAhead } from "../route-error-boundary.js";
+import { pageStylesInPlace, watchPageStyles } from "./page-styles.js";
 
 // ---------------------------------------------------------------------------
 // lazyWithPreload — React.lazy whose chunk can be requested before it renders
@@ -13,6 +14,8 @@ import { isStylesheetLoadError, loadAhead } from "../route-error-boundary.js";
 // A failed early request is forgotten rather than cached: the render-time
 // import then makes its own attempt and reports its own error through the
 // usual Suspense/error-boundary path, exactly as a plain lazy() page would.
+// A page is here once its code is and the stylesheets are, also those that it
+// shares with another page, which Vite does not wait for (lib/page-styles.ts).
 //
 // preloadAhead() is the same request made before anyone has opened the page:
 // someone has reached for its link, or the page they are on has finished
@@ -57,35 +60,30 @@ function alreadyHere<M>(module: M): Promise<M> {
 export function lazyWithPreload<T extends LazyComponentType>(
   load: () => Promise<{ default: T }>,
 ): PreloadableLazyComponent<T> {
+  watchPageStyles();
   let pending: Promise<{ default: T }> | null = null;
   let here: { default: T } | null = null;
-  function request(ahead: boolean): Promise<{ default: T }> {
+  async function wholePage(): Promise<{ default: T }> {
+    const module = await load();
+    await pageStylesInPlace();
+    return module;
+  }
+  function request(): Promise<{ default: T }> {
     if (pending !== null) return pending;
-    const attempt = load();
+    const attempt = wholePage();
     pending = attempt;
-    attempt.then((module) => { here = module; }, (error: unknown) => {
-      // A stylesheet that would not load ahead is the one failure kept. Vite
-      // asks for a stylesheet once, so a second import would open the page
-      // without its styling; kept, the failure reaches the route's boundary if
-      // the page is opened, and that asks for the new build.
-      if (ahead && isStylesheetLoadError(error)) return;
-      if (pending === attempt) pending = null;
-    });
+    attempt.then((module) => { here = module; }, () => { pending = null; });
     return attempt;
   }
-  const loadOnce = (): Promise<{ default: T }> => (here === null ? request(false) : alreadyHere(here));
+  const loadOnce = (): Promise<{ default: T }> => (here === null ? request() : alreadyHere(here));
   return Object.assign(lazy(loadOnce), {
     preload: (): void => {
-      try {
-        loadOnce().catch(() => undefined);
-      } catch {
-        // A loader that throws synchronously is retried and reported by render.
-      }
+      loadOnce().catch(() => undefined);
     },
     preloadAhead: async (): Promise<void> => {
       if (pending !== null) return;
       try {
-        await loadAhead(() => request(true));
+        await loadAhead(request);
       } catch {
         // Asked for again, and reported, if the page is opened.
       }

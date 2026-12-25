@@ -1269,6 +1269,8 @@ function LegalBlockView({ block }: { readonly block: LegalBlock }): ReactElement
                 <a href={item.href} target="_blank" rel="noreferrer noopener">
                   {item.text}
                 </a>
+              ) : item.href.startsWith("/") ? (
+                <Link to={item.href}>{item.text}</Link>
               ) : (
                 <a href={item.href}>{item.text}</a>
               )}

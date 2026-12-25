@@ -308,12 +308,25 @@ describe("Vite's preload failure", () => {
       target.dispatchEvent(preloadError(gone));
       return Promise.reject(gone);
     })).rejects.toBe(gone);
+    await settled();
     expect(origin).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
 
-    // The same failure of a page that has been opened still does.
-    target.dispatchEvent(preloadError(gone));
+    // The failure of a page that has been opened still does.
+    target.dispatchEvent(preloadError(new Error(message)));
     await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+  });
+
+  // The device goes from one network to another while a page loads ahead: its file neither comes nor fails.
+  it("still reloads for a page that was opened and will not load while another's early load hangs", async () => {
+    const target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    let letGo: () => void = () => undefined;
+    const hanging = loadAhead(() => new Promise<void>((resolve) => { letGo = resolve; }));
+    target.dispatchEvent(preloadError(new TypeError("Importing a module script failed.")));
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+    letGo();
+    await hanging;
   });
 });
 

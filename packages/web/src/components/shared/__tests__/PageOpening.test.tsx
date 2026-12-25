@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { lazy, Suspense, type ComponentType, type ReactElement } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PAGE_LATE_MS, PageOpening } from "../PageOpening.js";
+import { LINE_TRIED_AFTER_MS, PAGE_LATE_MS, PAGE_SLOW_MS, PageOpening } from "../PageOpening.js";
 
 type PageModule = { readonly default: ComponentType };
 
@@ -34,8 +34,9 @@ function open(next: ReactElement): ReturnType<typeof createMemoryRouter> {
 }
 const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+const server = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 200 })));
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal("fetch", server); });
+afterEach(() => { cleanup(); server.mockClear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("PageOpening", () => {
   it("says that a page is on its way once it is late, over the page in use, and goes when it comes", async () => {
@@ -76,6 +77,45 @@ describe("PageOpening", () => {
     await pass(PAGE_LATE_MS * 2);
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("heading", { name: "Rooms" })).toBeTruthy();
+  });
+
+  // The device goes from one network to another while a page's file is under way: it neither comes nor fails.
+  it("tries the line and then offers to load the page whole when its code neither comes nor fails", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => undefined);
+    const next = heldPage("About");
+    const router = open(next.page);
+    await act(async () => { await router.navigate("/fresh"); });
+    await pass(LINE_TRIED_AFTER_MS[0] - 1);
+    expect(server).not.toHaveBeenCalled();
+    await pass(1);
+    expect(server).toHaveBeenCalledTimes(1);
+    expect(server).toHaveBeenLastCalledWith(window.location.pathname, { method: "HEAD", cache: "no-store" });
+    await pass(PAGE_SLOW_MS - LINE_TRIED_AFTER_MS[0] - 1);
+    expect(server).toHaveBeenCalledTimes(LINE_TRIED_AFTER_MS.length);
+    expect(screen.getByRole("status").textContent).toBe("Opening the page…");
+    expect(screen.queryByRole("button")).toBeNull();
+    await pass(1);
+    expect(screen.getByRole("status").textContent).toBe("This is taking longer than usual.");
+    expect(reload).not.toHaveBeenCalled();
+    act(() => { screen.getByRole("button", { name: "Try again" }).click(); });
+    // Firefox gives up a dead line only for a load past its own store.
+    expect(reload).toHaveBeenCalledExactlyOnceWith(true);
+    // It may still come, and then the offer goes.
+    await next.arrive();
+    expect(screen.getByRole("heading", { name: "About" })).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("asks nothing for a page that has come, nor for one the person has turned back from", async () => {
+    const next = heldPage("About");
+    const router = open(next.page);
+    await act(async () => { await router.navigate("/fresh"); });
+    await next.arrive();
+    await pass(PAGE_SLOW_MS);
+    await act(async () => { await router.navigate(-1); });
+    await pass(PAGE_SLOW_MS);
+    expect(server).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("leaves the planner to its own arrival", async () => {

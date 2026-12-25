@@ -151,6 +151,20 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     expect(questions()).toBe(4);
   });
 
+  it("asks nothing for the desk that is on the screen already", async () => {
+    window.history.replaceState(null, "", "/dashboard?view=enquiries&enquiry=1");
+    try {
+      askStaffPageAhead(new URL("/dashboard", window.location.href));
+      askStaffPageAhead(new URL("/dashboard?view=enquiries", window.location.href));
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      expect(asked()).toEqual([]);
+      askStaffPageAhead(new URL("/dashboard?view=proposals", window.location.href));
+      await vi.waitFor(() => { expect(asked()).toHaveLength(1); });
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("asks nothing for an address that names a day, a filter or a record, for any other page, or for someone with no venue", async () => {
     for (const address of ["/diary?date=2026-12-24", "/hallkeeper/today?register=wall", "/dashboard?view=enquiries&enquiry=1", "/dashboard?view=team", "/plan", "/"]) {
       askStaffPageAhead(new URL(address, window.location.href));

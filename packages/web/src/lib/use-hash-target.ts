@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { returnedToItsPlace } from "./new-page.js";
 
 // ---------------------------------------------------------------------------
 // use-hash-target — make `#enquire` actually reach the composer (T-616).
@@ -11,7 +12,8 @@ import { useEffect } from "react";
 // no sign of the form they had asked for. That is the defect plan 18 records
 // as "a link to /fresh#enquire ... with no hash-scroll handling".
 //
-// So the page takes the second look the browser will not.
+// So the page takes the second look the browser will not. Not on the way back:
+// whoever returns to the page returns to where they were on it (new-page.tsx).
 //
 // Motion: this scroll is one the visitor explicitly asked for by following a
 // link, so under prefers-reduced-motion it jumps rather than glides — it does
@@ -72,7 +74,7 @@ export function installShortGlides(page: Document = document): () => void {
 export function useHashTarget(deps: readonly unknown[] = []): void {
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (id === "") return;
+    if (id === "" || returnedToItsPlace()) return;
     // One frame: the target may belong to the commit that scheduled this.
     const frame = requestAnimationFrame(() => {
       scrollToTarget(id);

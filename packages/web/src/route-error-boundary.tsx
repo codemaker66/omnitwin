@@ -38,9 +38,9 @@ import { captureBoundaryError } from "./observability/sentry.js";
 //
 // Vite's own preload failure (`vite:preloadError`) takes the same one reload,
 // asked for the same way, except a script's failure while optional code loads
-// (loadOptional): a measurement that will not load costs only itself; and any
-// failure while a page nobody has opened loads ahead (loadAhead): the page in
-// use must not reload because a pointer rested on a link. It never
+// (loadOptional): a measurement that will not load costs only itself; and the
+// failure of a page asked for before anyone has opened it (loadAhead): the page
+// in use must not reload because a pointer rested on a link. It never
 // prevents the default: whether a reload would be served is known only once
 // the server has answered, so the import fails on into whoever asked for it.
 // For a page that is the route boundary, which waits on the same answer.
@@ -72,8 +72,8 @@ function isScriptLoadError(error: unknown): boolean {
   return error instanceof Error && SCRIPT_LOAD_FAILURE.test(error.message);
 }
 
-/** True for Vite's error when a page's stylesheet will not load. */
-export function isStylesheetLoadError(error: unknown): boolean {
+/** True for the error when a page's stylesheet will not load: Vite's, and that of lib/page-styles.ts. */
+function isStylesheetLoadError(error: unknown): boolean {
   return error instanceof Error && STYLESHEET_PRELOAD_FAILURE.test(error.message);
 }
 
@@ -203,34 +203,45 @@ export async function loadOptional<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
-/** How many loads of pages nobody has opened yet are under way. */
+/** How many loads of pages nobody has opened yet are under way, and what those that failed failed with. */
 let aheadLoads = 0;
+const failedAhead = new WeakSet();
 
 /**
  * Loads a page's code before anyone has opened the page (lazy-with-preload.ts).
- * While it loads, no chunk that fails, script or stylesheet, takes the reload
- * here: whoever is reading or typing on the present page keeps it. If the page
- * is opened after all, its own failure reaches the route boundary, which takes
- * that same one reload.
+ * Its failure takes no reload: whoever is reading or typing on the present page
+ * keeps it. If the page is opened after all, its own failure reaches the route
+ * boundary, which takes that same one reload.
  */
 export async function loadAhead<T>(load: () => Promise<T>): Promise<T> {
   aheadLoads += 1;
   try {
     return await load();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) failedAhead.add(error);
+    throw error;
   } finally {
     aheadLoads -= 1;
   }
 }
 
 /** Vite's preload failure: the same one reload, once the server has answered,
- *  except a script's failure while optional code loads (loadOptional) and any
- *  failure while a page nobody has opened loads ahead (loadAhead). */
+ *  except a script's failure while optional code loads (loadOptional) and the
+ *  failure of a page that was loading ahead (loadAhead). */
 export function installStaleChunkReload(target: Window = window): void {
-  target.addEventListener("vite:preloadError", (event) => {
-    if (aheadLoads > 0 && isChunkLoadError(event.payload)) return;
-    if (optionalLoads > 0 && isScriptLoadError(event.payload)) return;
-    if (!browserSaysOnline() || !staleChunkReloadFree(Date.now())) return;
-    void reloadIfServed();
+  target.addEventListener("vite:preloadError", ({ payload }) => {
+    if (optionalLoads > 0 && isScriptLoadError(payload)) return;
+    const reload = (): void => {
+      if (!browserSaysOnline() || !staleChunkReloadFree(Date.now())) return;
+      void reloadIfServed();
+    };
+    if (aheadLoads === 0) {
+      reload();
+      return;
+    }
+    // Vite tells before it throws, so whose failure it is shows a moment later. Counting alone would not do: one
+    // load ahead that hangs on a dead line would keep every other failure from its reload for as long.
+    setTimeout(() => { if (!failedAhead.has(payload)) reload(); });
   });
   // The other browsers go on loading until the next page is there, and need no listener.
   if (/Firefox\//u.test(navigator.userAgent)) target.addEventListener("beforeunload", noteLeaving);

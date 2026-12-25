@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Window as HappyWindow } from "happy-dom";
 import { requestClerkScripts } from "../clerk-scripts.js";
 
@@ -17,6 +17,7 @@ const scripts = (): HTMLScriptElement[] => [...document.head.querySelectorAll<HT
 const connections = (): HTMLLinkElement[] => [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="preconnect"]')];
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   for (const tag of [...scripts(), ...connections()]) tag.remove();
 });
 
@@ -48,15 +49,25 @@ describe("requestClerkScripts", () => {
   });
 
   // Clerk's own tags have no marker: a staff page's, say, before signing out
-  // brings the person to the sign-in page. A second copy would replace the
-  // Clerk in use with one that knows nobody.
-  it("never asks again for a script Clerk has already brought itself", () => {
+  // brings the person to the sign-in page.
+  it("never asks again for a script that Clerk is bringing itself", () => {
     const own = document.createElement("script");
     own.src = "https://clerk.example.test/npm/@clerk/clerk-js@6/dist/clerk.browser.js";
     own.setAttribute("data-clerk-publishable-key", KEY);
     document.head.append(own);
     requestClerkScripts(KEY);
     expect(scripts().map((script) => script.src.split("/").at(-1))).toEqual(["clerk.browser.js", "ui.browser.js"]);
+  });
+
+  // Its loader takes a tag away as soon as the script has run (@clerk/shared, loadScript).
+  it("nor for one that has run here, of which only what it left on the window is still to be seen", () => {
+    vi.stubGlobal("Clerk", {});
+    requestClerkScripts(KEY);
+    expect(scripts().map((script) => script.src.split("/").at(-1))).toEqual(["ui.browser.js"]);
+    scripts()[0]?.remove();
+    vi.stubGlobal("__internal_ClerkUICtor", () => undefined);
+    requestClerkScripts(KEY);
+    expect(scripts()).toEqual([]);
   });
 
   // Asked for ahead on a train, say: the page opened later must be able to ask again.
