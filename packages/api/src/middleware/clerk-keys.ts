@@ -1,7 +1,7 @@
-import { verifyToken } from "@clerk/backend";
+import { createClerkClient, verifyToken, type VerifyTokenOptions } from "@clerk/backend";
 import { decodeJwt, verifyJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
-import { PROVIDER_ANSWER_HELD_MS, SignInProviderUnreachable, withinLimit } from "./sign-in-provider.js";
+import { askProvider, PROVIDER_ANSWER_HELD_MS, SignInProviderUnreachable } from "./sign-in-provider.js";
 
 // ---------------------------------------------------------------------------
 // The sign-in provider's signing keys, read before anybody needs them.
@@ -14,13 +14,10 @@ import { PROVIDER_ANSWER_HELD_MS, SignInProviderUnreachable, withinLimit } from 
 // The token itself is judged by the library, as before.
 // ---------------------------------------------------------------------------
 
-/** The provider's documented address for them, which the library's own check asks too. */
-const KEYS_ADDRESS = "https://api.clerk.com/v1/jwks";
-
-const KeySetSchema = z.object({
-  keys: z.array(z.looseObject({ kid: z.string().min(1), kty: z.string().min(1) })).min(1),
-});
-type SigningKey = z.infer<typeof KeySetSchema>["keys"][number];
+const KeySetSchema = z.object({ keys: z.array(z.unknown()) });
+/** What a key must have to be found and used. The rest is the library's to judge. */
+const SigningKeySchema = z.looseObject({ kid: z.string().min(1), kty: z.string().min(1) });
+type SigningKey = z.infer<typeof SigningKeySchema>;
 
 interface HeldKeys {
   readonly byName: ReadonlyMap<string, SigningKey>;
@@ -30,20 +27,36 @@ interface HeldKeys {
 let held: HeldKeys | null = null;
 let reading: Promise<HeldKeys> | null = null;
 
+/** The keys of an answer by their names. One without a name is passed over, as
+ *  no token can name it. Throws when there is none to be read. */
+function namedKeys(answer: unknown): ReadonlyMap<string, SigningKey> {
+  // The library hands an answer on unread unless it is marked as JSON in exactly its words.
+  const { keys } = KeySetSchema.parse(typeof answer === "string" ? JSON.parse(answer) as unknown : answer);
+  const byName = new Map<string, SigningKey>();
+  for (const one of keys) {
+    const key = SigningKeySchema.safeParse(one);
+    if (key.success) byName.set(key.data.kid, key.data);
+  }
+  if (byName.size === 0) throw new Error("The sign-in provider's answer holds no signing key");
+  return byName;
+}
+
 async function readKeySet(secretKey: string): Promise<HeldKeys> {
   const askedAt = Date.now();
-  const answer = await withinLimit(async (signal) => {
-    const response = await fetch(KEYS_ADDRESS, { headers: { Authorization: `Bearer ${secretKey}` }, signal });
-    if (!response.ok) throw Object.assign(new Error("The sign-in provider refused its keys"), { status: response.status });
-    return response.json() as Promise<unknown>;
-  });
-  const { keys } = KeySetSchema.parse(answer);
-  held = { byName: new Map(keys.map((key) => [key.kid, key])), askedAt };
+  let answer: unknown;
+  try {
+    answer = await askProvider(() => createClerkClient({ secretKey }).jwks.getJwks());
+  } catch (error) {
+    throw new SignInProviderUnreachable(error);
+  }
+  held = { byName: namedKeys(answer), askedAt };
   return held;
 }
 
 /** Reads the keys now, or waits for the reading that is already on its way.
- *  One that fails leaves what is held as it was, no longer good than before. */
+ *  One that fails leaves what is held as it was, no longer good than before:
+ *  with SignInProviderUnreachable when the provider could not be asked, with
+ *  another error when its answer could not be read. */
 export function readSigningKeys(secretKey: string): Promise<HeldKeys> {
   reading ??= readKeySet(secretKey).finally(() => { reading = null; });
   return reading;
@@ -56,12 +69,13 @@ async function signingKey(name: string, secretKey: string): Promise<SigningKey |
     if (known !== undefined) return known;
   }
   // None held, held too long, or a name not heard of yet: a key can be new.
-  try {
-    return (await readSigningKeys(secretKey)).byName.get(name);
-  } catch (error) {
-    throw new SignInProviderUnreachable(error);
-  }
+  return (await readSigningKeys(secretKey)).byName.get(name);
 }
+
+/** Whatever the library's verifyToken takes, except for where and how often the
+ *  keys are read, which is settled here. */
+export type SessionTokenOptions = VerifyTokenOptions
+  & { readonly apiUrl?: never; readonly apiVersion?: never; readonly skipJwksCache?: never };
 
 type SessionClaims = Awaited<ReturnType<typeof verifyToken>>;
 
@@ -70,12 +84,10 @@ type SessionClaims = Awaited<ReturnType<typeof verifyToken>>;
  * token that stands, and a rejection for any other. Rejects with
  * SignInProviderUnreachable where the token could not be judged at all.
  */
-export async function verifySessionToken(
-  token: string,
-  options: { readonly secretKey: string; readonly jwtKey?: string },
-): Promise<SessionClaims> {
+export async function verifySessionToken(token: string, options: SessionTokenOptions): Promise<SessionClaims> {
+  const { secretKey, jwtKey } = options;
   // With a key given in the settings (CLERK_JWT_KEY) nobody is asked.
-  if (options.jwtKey !== undefined) return verifyToken(token, options);
+  if (jwtKey !== undefined || secretKey === undefined) return verifyToken(token, options);
   let name: unknown;
   try {
     name = decodeJwt(token).header.kid;
@@ -83,9 +95,17 @@ export async function verifySessionToken(
     // Words that are no token: the library refuses them before it asks for a key.
     return verifyToken(token, options);
   }
-  const key = typeof name === "string" && name !== "" ? await signingKey(name, options.secretKey) : undefined;
+  let key: SigningKey | undefined;
+  try {
+    if (typeof name === "string" && name !== "") key = await signingKey(name, secretKey);
+  } catch (error) {
+    if (error instanceof SignInProviderUnreachable) throw error;
+    // The provider answered with something that cannot be read here. The
+    // library's check then reads the keys for itself, and is just as strict.
+    return verifyToken(token, options);
+  }
   if (key === undefined) throw new Error("The token names no signing key of the provider's");
-  return verifyJwt(token, { key });
+  return verifyJwt(token, { ...options, key });
 }
 
 /** For tests: hold no keys between cases. */

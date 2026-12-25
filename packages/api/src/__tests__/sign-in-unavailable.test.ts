@@ -55,7 +55,7 @@ afterEach(async () => {
 
 describe("a request whose sender cannot be checked", () => {
   it("is refused with 503 and the cause when the provider refuses its keys", async () => {
-    provider.mood = { refuses: 500 };
+    provider.mood = { refuses: 429 };
     for (const path of ["/signed-in", "/anybody"]) {
       const answer = await asks(path);
       expect(answer.statusCode).toBe(503);
@@ -93,9 +93,9 @@ describe("a request whose sender cannot be checked", () => {
 
   it("names nobody in the log", async () => {
     await asks("/signed-in", provider.token("user_unknown"));
-    provider.mood = { refuses: 500 };
+    provider.mood = { refuses: 429 };
     await asks("/signed-in");
     const lines = vi.mocked(console.error).mock.calls.map((line) => line.join(" "));
-    expect(lines).toEqual(["[clerk-email] Backend-API fallback unavailable: status 500"]);
+    expect(lines).toEqual(["[clerk-email] Backend-API fallback unavailable: status 429"]);
   });
 });

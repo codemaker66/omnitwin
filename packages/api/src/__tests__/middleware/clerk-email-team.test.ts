@@ -7,7 +7,7 @@ import {
   resolveVerifiedClerkEmailWithFallback,
   type EmailVerdict,
 } from "../../middleware/clerk-email.js";
-import { PROVIDER_ANSWER_HELD_MS, PROVIDER_LIMIT_MS } from "../../middleware/sign-in-provider.js";
+import { ASKED_AGAIN_AFTER_MS, PROVIDER_ANSWER_HELD_MS, PROVIDER_LIMIT_MS } from "../../middleware/sign-in-provider.js";
 import { standInProvider, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
 
 // ---------------------------------------------------------------------------
@@ -30,6 +30,7 @@ const passes = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
   clearClerkEmailCache();
   provider = standInProvider();
   provider.person("user_a");
@@ -40,6 +41,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 /** The question asked for one person alone has gone out, and was answered unless the provider holds it. */
@@ -93,7 +95,7 @@ describe("the team's verified details", () => {
     await passes(4 * SECOND);
     letAnswer();
     await asking;
-    provider.mood = { refuses: 500 };
+    provider.mood = { refuses: 429 };
     // At work all the while, so that only the age of the verdict decides.
     for (let second = 4; second < 300; second += 4) {
       expect(await comes("user_a")).toEqual(LET_IN("user_a"));
@@ -123,6 +125,22 @@ describe("the team's verified details", () => {
     await until(() => provider.asked.includes("team"), "the team is asked for");
     await passes(PROVIDER_LIMIT_MS);
     expect(await asking).toBe("given up");
+  });
+});
+
+describe("somebody asked for alone", () => {
+  it("is in when the first answer was lost and the second was not", async () => {
+    provider.lost = 1;
+    const coming = comes("user_a");
+    await until(() => provider.asked.length === 1, "they are asked for");
+    await passes(ASKED_AGAIN_AFTER_MS);
+    expect(await coming).toEqual(LET_IN("user_a"));
+    expect(provider.asked).toEqual(["one", "one"]);
+  });
+
+  it("is asked for once when the provider knows nobody of that name", async () => {
+    expect(await comes("user_unknown")).toMatchObject({ ok: false, code: "EMAIL_REQUIRED" });
+    expect(provider.asked).toEqual(["one"]);
   });
 });
 
@@ -186,7 +204,7 @@ describe("somebody who comes back after five minutes of silence", () => {
     await atWork();
     await passes(10 * MINUTE);
     await refreshTeamVerdicts(["user_a"]);
-    provider.mood = { refuses: 503 };
+    provider.mood = { refuses: 429 };
     await passes(MINUTE);
     for (let attempt = 0; attempt < 3; attempt += 1) expect(await comes("user_a")).toMatchObject(NOT_ASKED);
     provider.mood = "well";
