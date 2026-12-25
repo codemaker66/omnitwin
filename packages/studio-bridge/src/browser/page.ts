@@ -1,0 +1,65 @@
+import type { PagePort } from "../ports/index.js";
+import { addressOf } from "./addresses.js";
+
+type PageEvent = Parameters<PagePort["on"]>[0];
+
+/** A window, as far as this adapter uses it. */
+export interface PageWindow {
+  readonly document: { readonly visibilityState: DocumentVisibilityState } & EventTarget;
+  readonly navigator: { readonly onLine: boolean; readonly storage?: { persist?(): Promise<boolean> } };
+  readonly location: { readonly href: string; assign(address: string): void; reload(): void };
+  addEventListener(type: string, listener: (event: Event) => void): void;
+  removeEventListener(type: string, listener: (event: Event) => void): void;
+}
+
+/** How a page is left. Studio's opening can hand its own, which says on the line that the page is being left. */
+export type Leave = (go: () => void) => void;
+
+/** The browser's own question before a page with unkept work goes. Its words are the browser's. */
+function question(event: Event): void {
+  event.preventDefault();
+  // Browsers from before 2024 ask only for this.
+  Object.assign(event, { returnValue: true });
+}
+
+export function browserPage(page: PageWindow, leave: Leave = (go) => { go(); }): PagePort {
+  let asks = false;
+  const visible = (): boolean => page.document.visibilityState === "visible";
+  /** Where each event is heard, and whether what was heard is it. */
+  const heardAt: Readonly<Record<PageEvent, readonly (readonly [EventTarget | PageWindow, string, (event: Event) => boolean])[]>> = {
+    visible: [[page.document, "visibilitychange", visible]],
+    // A page that is going need not say that it is hidden first.
+    hidden: [[page.document, "visibilitychange", () => !visible()], [page, "pagehide", visible]],
+    online: [[page, "online", () => true]],
+    offline: [[page, "offline", () => true]],
+    restored: [[page, "pageshow", (event) => "persisted" in event && event.persisted === true]],
+  };
+  return {
+    visible,
+    online: () => page.navigator.onLine,
+    on: (event, listener) => {
+      const stops = heardAt[event].map(([where, type, isIt]) => {
+        const heard = (what: Event): void => { if (isIt(what)) listener(); };
+        where.addEventListener(type, heard);
+        return () => { where.removeEventListener(type, heard); };
+      });
+      return () => { for (const stop of stops) stop(); };
+    },
+    askBeforeLeaving: (ask) => {
+      // Listened for only while it is needed: a page that listens is not kept ready for the person's way back.
+      if (ask === asks) return;
+      asks = ask;
+      if (ask) page.addEventListener("beforeunload", question);
+      else page.removeEventListener("beforeunload", question);
+    },
+    askToKeepStorage: () => {
+      // The browser may ask the person, or decide by itself. Either answer changes nothing here.
+      void page.navigator.storage?.persist?.().catch(() => false);
+    },
+    reload: () => { leave(() => { page.location.reload(); }); },
+    go: (to) => {
+      const address = addressOf(to, page.location.href);
+      leave(() => { page.location.assign(address); });
+    },
+  };
+}

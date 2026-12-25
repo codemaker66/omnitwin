@@ -13,7 +13,7 @@ import { setPlanSwitches } from "../services/plan-switches.js";
 import { verifyPlanProjections } from "../services/plan-verify.js";
 import { race, watchedDatabase, type AtStatement, type StatementRef, type WatchedDatabase } from "./helpers/plan-race.js";
 import { PLAN_ASKERS, disposablePlatformDatabase } from "./helpers/plan-readers.js";
-import { everythingStoredOf, newPlan, savingBench, type Answered, type SavingBench } from "./helpers/plan-saving.js";
+import { everythingStoredOf, newPlan, newPlanFor, savingBench, type Answered, type SavingBench } from "./helpers/plan-saving.js";
 
 // ---------------------------------------------------------------------------
 // Making a plan that is kept as one document while something else happens to
@@ -140,8 +140,8 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
 
   it.each(MAKERS)("the same request twice from %s: one plan, and both are told of it", async (maker) => bench.whileOpen(async () => {
     const { places, waited } = await everyPlace(async (at, oneFirst) => {
-      const request = newPlan();
       const headers = headersOf(maker);
+      const request = newPlanFor(headers);
       const [ahead, behind] = oneFirst ? [mine, theirs] : [theirs, mine];
       const [first, second] = oneFirst ? [making, makingToo] : [makingToo, making];
       const fell = await race(bench.pool, ahead, behind, at, () => bench.make(request, headers, { on: first }), () => bench.make(request, headers, { on: second }));
@@ -163,7 +163,7 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
   it("two people under one id: one has the plan, whole, and the other is told that the id is taken", async () => bench.whileOpen(async () => {
     const { waited } = await everyPlace(async (at, oneFirst) => {
       const request = newPlan();
-      const [first, second] = oneFirst ? [account("the owner"), browser()] : [browser(), account("the owner")];
+      const [first, second] = oneFirst ? [account("the owner"), account("somebody signed in")] : [account("somebody signed in"), account("the owner")];
       const fell = await race(bench.pool, mine, theirs, at, () => bench.make(request, first, { on: making }), () => bench.make(request, second, { on: makingToo }));
       const where = `stopped at ${String(at)}`;
       if (fell.second === null) return fell;
@@ -174,11 +174,33 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
     expect(waited).toBe(true);
   }));
 
+  it("one browser's request with nobody signed in, and again as somebody signs in there: one plan, whole, and nobody has it who may not", async () => bench.whileOpen(async () => {
+    const ends = new Set<string>();
+    const { waited } = await everyPlace(async (at, signedInFirst) => {
+      const secret = `CANARYSECRET-${randomUUID()}`;
+      const request = newPlanFor(browser(secret));
+      const alone = () => bench.make(request, browser(secret), { on: making });
+      const since = () => bench.make(request, { ...account("somebody signed in"), ...browser(secret) }, { on: makingToo });
+      const fell = signedInFirst ? await race(bench.pool, theirs, mine, at, since, alone) : await race(bench.pool, mine, theirs, at, alone, since);
+      if (fell.second === null) return fell;
+      const [ofNobody, ofThem] = signedInFirst ? [fell.second, fell.first] : [fell.first, fell.second];
+      const where = `stopped at ${String(at)}`;
+      const now = (await held(request.id)).plan;
+      // Whichever made it, the one who signed in can have it. Under the account it is no longer the bare secret's.
+      expect(word(ofThem), where).toBe("done");
+      expect(word(ofNobody), where).toBe(now?.is_public_preview === true ? "done" : "PLAN_ID_TAKEN");
+      expect(await stands(request, now?.is_public_preview === true ? browser(secret) : {}, where)).toBe("the plan");
+      ends.add(now?.is_public_preview === true ? "a preview" : "the account's");
+      return fell;
+    });
+    expect([[...ends].sort(), waited]).toEqual([["a preview", "the account's"], true]);
+  }));
+
   it("a claim while the plan is being made finds it whole or not at all", async () => bench.whileOpen(async () => {
     const ends = new Set<string>();
     await everyPlace(async (at, makingFirst) => {
-      const request = newPlan();
       const secret = `CANARYSECRET-${randomUUID()}`;
+      const request = newPlanFor(browser(secret));
       const make = () => bench.make(request, browser(secret), { on: making });
       const claim = () => claiming.inject({ method: "POST", url: `/configurations/${request.id}/claim`, headers: account("somebody signed in"), payload: { claimSecret: secret } });
       const fell = makingFirst ? await race(bench.pool, mine, theirs, at, make, claim) : await race(bench.pool, theirs, mine, at, claim, make);
@@ -200,8 +222,8 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
     for (const signedIn of [false, true]) {
       const ends = new Set<string>();
       await everyPlace(async (at, againFirst) => {
-        const request = newPlan();
         const secret = `CANARYSECRET-${randomUUID()}`;
+        const request = newPlanFor(browser(secret));
         expect(word(await bench.make(request, browser(secret)))).toBe("done");
         const who = account("somebody signed in");
         const again = () => bench.make(request, { ...browser(secret), ...(signedIn ? who : {}) }, { on: making });
@@ -219,8 +241,8 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
   it("the same request again while the sweep takes the plan is answered with a plan, and what stands is whole", async () => bench.whileOpen(async () => {
     const left = new Set<string>();
     await everyPlace(async (at, againFirst) => {
-      const request = newPlan();
       const headers = browser();
+      const request = newPlanFor(headers);
       expect(word(await bench.make(request, headers))).toBe("done");
       await bench.pool.query("UPDATE configurations SET updated_at = $2 WHERE id = $1", [request.id, new Date(Date.now() - 73 * 3_600_000)]);
       const again = () => bench.make(request, headers, { on: making });
@@ -245,8 +267,8 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
     const close = async () => (await setPlanSwitches(theirs.db, { saveRoute: "closed" }, "TEST ONLY race")).saveRoute;
     const reopen = () => setPlanSwitches(bench.db as never, { saveRoute: "open" }, "TEST ONLY race");
     const raceAt = async (at: StatementRef, makingFirst: boolean) => {
-      const request = newPlan();
       const headers = headersOf(maker);
+      const request = newPlanFor(headers);
       const make = () => bench.make(request, headers, { on: making });
       const fell = makingFirst ? await race(bench.pool, mine, theirs, at, make, close) : await race(bench.pool, theirs, mine, at, close, make);
       await reopen();
@@ -274,8 +296,8 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
   async function atEveryStatement(maker: (typeof MAKERS)[number], what: (at: number, seen: (text: string) => void) => AtStatement, standsAfter: (text: string) => "nothing" | "the plan"): Promise<number> {
     for (let at = 1; ; at += 1) {
       bench.nextMinute();
-      const request = newPlan();
       const headers = headersOf(maker);
+      const request = newPlanFor(headers);
       let met = "";
       mine.follow(what(at, (text) => { met = text; }));
       const answer = await bench.make(request, headers, { on: making });
@@ -330,8 +352,8 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
   }
 
   it("a making that PostgreSQL ends to undo a deadlock is to be sent again, and is then made", async () => bench.whileOpen(async () => {
-    const request = newPlan();
     const headers = browser();
+    const request = newPlanFor(headers);
     await meetingAtTheTable("configuration_layout_revisions", request.id, "RAISE EXCEPTION 'TEST ONLY deadlock' USING ERRCODE = '40P01'", async () => {
       const answer = await bench.make(request, headers, { on: making });
       expect([answer.statusCode, word(answer)]).toEqual([409, "RETRY"]);
@@ -343,9 +365,9 @@ describe.skipIf(target === undefined)("a new plan and what happens at the same m
 
   it.each((Object.keys(TABLES) as (keyof typeof TABLES)[]).flatMap((table) => [["refuses", table], ["passes over with no error", table]] as const))(
     "a write the database %s in %s makes no plan, and the same request then makes it", async (does, table) => bench.whileOpen(async () => {
-      const request = newPlan();
       const secret = `CANARYSECRET-${randomUUID()}`;
       const headers = browser(secret);
+      const request = newPlanFor(headers);
       await meetingAtTheTable(table, request.id, does === "refuses" ? "RAISE EXCEPTION 'TEST ONLY refused'" : "RETURN NULL", async () => {
         const from = said.length;
         const answer = await bench.make(request, headers, { on: making });
