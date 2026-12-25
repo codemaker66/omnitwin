@@ -18,6 +18,7 @@ import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
+import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.js";
 import { AIAccessPolicy } from "../services/ai-access.js";
 import {
   AIAssistantDisabledError,
@@ -276,7 +277,9 @@ export async function eventArchitectRoutes(
     if (room === null) return reply.status(404).send({ error: "Event Architect resource not found", code: "NOT_FOUND" });
 
     // The person who asked going away (Stop, or leaving the page) stops the
-    // provider request too.
+    // provider request too; the server's own limit on a silent socket would
+    // have looked the same, 60 seconds before the provider's.
+    allowSilence(request, AI_ANSWER_TIMEOUT_MS);
     const abandoned = new AbortController();
     const onClose = (): void => { if (!reply.raw.writableEnded) abandoned.abort(); };
     reply.raw.once("close", onClose);

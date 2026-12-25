@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import type { AddressInfo } from "node:net";
+import { Writable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   Client,
@@ -500,11 +501,12 @@ describe("per-session budget, on top of the per-IP limit", () => {
     expect((await availability(mcp, "2026-10-02", "2026-10-06")).isError).not.toBe(true);
   });
 
-  it("budgets a caller with no recognised session by address and agent, whatever ids it makes up", async () => {
+  it("budgets a caller with no recognised session by address alone, whatever ids and agents it makes up", async () => {
     const url = await serve({ requests: 50, dates: 100, windowMs: HOUR }, { requests: 3, dates: 100, windowMs: HOUR });
     const forged = (index: number): Record<string, string> => ({
       "mcp-session-id": `0000000${String(index)}-0000-4000-8000-000000000000`,
       "x-venviewer-mcp-budget": `session:escape-${String(index)}`,
+      "user-agent": `agent-${String(index)}/1.0`,
     });
     for (let index = 0; index < 3; index += 1) {
       const response = await post(url, forged(index), { jsonrpc: "2.0", id: index, method: "tools/list" });
@@ -531,6 +533,32 @@ describe("per-session budget, on top of the per-IP limit", () => {
     expect((await post(url, {}, { jsonrpc: "2.0", id: 2, method: "tools/list" })).status).toBe(429);
     // The address is spent; the session still has room.
     expect((await mcp.listTools()).tools).toHaveLength(3);
+  });
+});
+
+describe("a public venue read that fails", () => {
+  it("is logged without the address and the number its words quote, however long they are", async () => {
+    const lines: string[] = [];
+    const stream = new Writable({ write(chunk: Buffer, _encoding, callback): void { lines.push(chunk.toString("utf8")); callback(); } });
+    const server = Fastify({ logger: { level: "error", stream } });
+    // The address stands across the 300th character, where the line is cut off.
+    const words = "a ".repeat(140);
+    await server.register(publicMcpRoutes, {
+      store: { ...store, loadVenue: () => Promise.reject(new Error(`${words}jane.guest@example.test, 0141 552 2418`)) },
+      corsOrigins: [], now: () => NOW,
+    });
+    await server.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = server.server.address() as AddressInfo;
+    const mcp = await connect(new URL(`http://127.0.0.1:${String(port)}/mcp`), "modern", []);
+    try {
+      expect((await mcp.callTool({ name: "get_venue", arguments: {} })).isError).toBe(true);
+    } finally {
+      await mcp.close();
+      await server.close();
+    }
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+      expect.objectContaining({ event: "mcp.read_failed", message: `${words}[email address], [ph` }),
+    ]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { BuildingChecksDaySchema, CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema, VenueRequestSchema } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
@@ -17,7 +17,8 @@ import { unreadableText } from "./support/readability.js";
 // the day, a phone reads the rooms one to a row with their photographs and
 // opens a slot under its own room, and reduced motion keeps every word and
 // loses every breath. A request with no booking opens on the panel and gives
-// the keyboard back, and the printed day holds every room. The calendar is
+// the keyboard back, and the printed day holds every room. The day's sheets are
+// saved under their own name on one press. The calendar is
 // intercepted before transport with the clock fixed at 13:00 on the day.
 // ---------------------------------------------------------------------------
 
@@ -496,6 +497,54 @@ test.describe("Day Board", () => {
       await expect(opening.getByRole("checkbox").first()).toBeChecked();
     }
     expect(lost).toEqual([]);
+  });
+
+  test("saves the day's sheets under their own name on one press, and says so when they do not arrive or may not be had", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openBoard(page);
+    let answer: (route: Route) => unknown = (route) => route.abort("connectionreset");
+    let asked = 0;
+    await page.route(`${API}/hallkeeper/venues/${VENUE}/days/2026-10-03/sheet?**`, (route) => { asked += 1; void answer(route); });
+    const button = page.getByRole("button", { name: "Today’s sheets" });
+    const cancel = page.getByRole("button", { name: "Cancel" });
+    await button.scrollIntoViewIfNeeded();
+    expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+    // The connection drops: the page says so beside the button, and it can be pressed again.
+    await button.click();
+    await expect(page.getByRole("alert").filter({ hasText: "did not arrive. Check the connection" })).toBeVisible();
+
+    // Enter pressed twice and answered late: one request, one file, and the keyboard goes to Cancel and back.
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const from = new URL(page.url()).origin;
+    answer = async (route) => {
+      await held;
+      await route.fulfill({ body: "%PDF-1.7 the day", headers: {
+        "content-type": "application/pdf", "content-disposition": 'attachment; filename="the-day-Trades-Hall-Glasgow-2026-10-03.pdf"',
+        "access-control-allow-origin": from, "access-control-allow-credentials": "true", "access-control-expose-headers": "content-disposition",
+      } });
+    };
+    await button.focus();
+    const before = await button.boundingBox();
+    await page.keyboard.press("Enter");
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Preparing the day’s sheets…")).toBeVisible();
+    // It stays where it was pressed while the wait stands under it.
+    expect(await button.boundingBox()).toEqual(before);
+    const saved = page.waitForEvent("download");
+    release();
+    expect((await saved).suggestedFilename()).toBe("the-day-Trades-Hall-Glasgow-2026-10-03.pdf");
+    await expect(page.getByRole("status").filter({ hasText: "The day’s sheets are downloading." })).toBeVisible();
+    await expect(button).toBeFocused();
+    expect(asked).toBe(2);
+
+    // Another venue's staff are told in plain words, and nothing is saved.
+    answer = (route) => route.fulfill({ status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" }, headers: { "access-control-allow-origin": from, "access-control-allow-credentials": "true" } });
+    await button.click();
+    await expect(page.getByRole("alert").filter({ hasText: "This account cannot print this venue’s sheets." })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
   test("keeps every word and loses every breath under reduced motion", async ({ page }) => {

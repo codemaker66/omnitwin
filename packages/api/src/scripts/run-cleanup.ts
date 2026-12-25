@@ -56,7 +56,7 @@ import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retent
 import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
 import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
-import { sqlStateOf } from "../utils/sql-state.js";
+import { describeFailure } from "../observability/failure-name.js";
 
 export interface ScheduledCleanupResult {
   readonly deletedConfigs: number;
@@ -83,27 +83,6 @@ export interface ScheduledCleanupResult {
   readonly supplierContactsCleared: number;
   readonly engagementEventsRemoved: number;
   readonly webVitalSamplesRemoved: number;
-}
-
-/** The SQLSTATE a failure carries: its own (the retention errors keep it on
- *  `sqlState`), the driver's, or its cause's. */
-function stateOf(failure: unknown): string | null {
-  if (typeof failure === "object" && failure !== null && "sqlState" in failure && typeof failure.sqlState === "string") {
-    return failure.sqlState;
-  }
-  return sqlStateOf(failure);
-}
-
-/** What a failure may say in this public log: each error's name and SQLSTATE,
- *  never its message (a database error's message carries the query's
- *  parameters: the notes, names and addresses a pass was removing). */
-export function describeFailure(failure: unknown): string {
-  const failures: readonly unknown[] = failure instanceof AggregateError ? (failure.errors as unknown[]) : [failure];
-  return failures.map((one) => {
-    const name = one instanceof Error ? one.name : typeof one;
-    const state = stateOf(one);
-    return state === null ? name : `${name} (SQLSTATE ${state})`;
-  }).join("; ");
 }
 
 /**

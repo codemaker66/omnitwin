@@ -31,7 +31,7 @@ function RoomPlanViewer({ room, compact }: RoomPlanReferenceProps): ReactElement
           <Download size={16} aria-hidden="true" /> Download original
         </a>
       </div>
-      <ReferenceImage key={src} room={room} src={src} original={view === "original"} />
+      <ReferenceImage key={src} room={room} src={src} copySrc={view === "cleaned" ? room.cleanedCopySrc : null} original={view === "original"} />
       <div className="hk-room-reference-caption">
         <p>{view === "cleaned" ? "Cleaned reference" : "Supplied reference"} · Source dimensions are annotations, not a scale.</p>
         {room.sourceNote !== undefined && <p>{room.sourceNote}</p>}
@@ -43,12 +43,15 @@ function RoomPlanViewer({ room, compact }: RoomPlanReferenceProps): ReactElement
   );
 }
 
-function ReferenceImage({ room, src, original }: {
+function ReferenceImage({ room, src, copySrc, original }: {
   readonly room: HallkeeperRoomPlan;
   readonly src: string;
+  readonly copySrc: string | null;
   readonly original: boolean;
 }): ReactElement {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  // The light copy first. If it will not load, the drawing itself is asked for before the page says that it could not.
+  const [shownSrc, setShownSrc] = useState(copySrc ?? src);
   const crop = original ? room.originalCrop : undefined;
   const cropStyle: CSSProperties | undefined = crop === undefined ? undefined : {
     width: `${String(crop.sourceWidth / crop.width * 100)}%`,
@@ -56,8 +59,8 @@ function ReferenceImage({ room, src, original }: {
     top: `${String(-crop.y / crop.height * 100)}%`,
   };
   const plan = <img className={crop === undefined ? "hk-room-reference-image" : "hk-room-reference-cropped-image"}
-    src={src} alt={`${room.name} ${original ? "original" : "cleaned"} reference plan${crop === undefined ? "" : ", left-hand room detail"}`}
-    style={cropStyle} onLoad={() => { setStatus("ready"); }} onError={() => { setStatus("error"); }} />;
+    src={shownSrc} alt={`${room.name} ${original ? "original" : "cleaned"} reference plan${crop === undefined ? "" : ", left-hand room detail"}`}
+    style={cropStyle} onLoad={() => { setStatus("ready"); }} onError={() => { if (shownSrc === src) setStatus("error"); else setShownSrc(src); }} />;
   return (
     <div className="hk-room-reference-paper" data-source-view={original ? "original" : "cleaned"}>
       {status === "loading" && <ActivityStatus className="hk-room-reference-loading">Loading room reference…</ActivityStatus>}
