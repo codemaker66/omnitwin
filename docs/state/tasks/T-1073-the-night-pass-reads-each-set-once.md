@@ -1,7 +1,8 @@
 # T-1073: the 24-month pass reads each set of somebody's records once
 
-- Status: built on its branch. API only: one statement of one service file, two notes in it and one case. No migration. Nothing merged.
-- Impact: 2. Effort: half a day. Dependencies: T-1068 and T-943, which open the same file and land first.
+- Status: built on its branch, which stands on T-1068 (#820). API only: one statement of one service file, two notes in it and one
+  case. No migration. Nothing merged.
+- Impact: 2. Effort: half a day. Dependencies: T-943, which opens the same two files and lands first.
 - Source: a measuring, on 24 December 2026, of the jobs that nobody sees.
 
 ## What was slow
@@ -41,17 +42,22 @@ read for everybody past the cutoff. Pick people by a plain condition on `contact
 
 - `packages/api/src/__tests__/people-erasure-postgres.test.ts`, "reads each table at no more places than the 24-month pass's search
   of people names it". It counts places in PostgreSQL's plan, not time: what a venue holds and which indexes there are change how a
-  place is read, never how many there are. It is red on the search as it was, on PostgreSQL 16 and 17, and without any one of the nine
-  (2 to 30 names read too often), and green with six more indexes.
+  place is read, never how many there are. It is red on the search as it was and without any one of the nine (2 to 30 names read too
+  often), on PostgreSQL 16. An earlier run of the same day, before T-1068 landed: on PostgreSQL 17 too it is red on the search as it
+  was and green on this one, and six more indexes, tried on 16, change neither.
 
 ## Checked
 
-- 25 December, on GitHub's runners. Run 51733174029: `scripts/check.sh` passed; six suites that touch the pass, 96 cases, on
-  PostgreSQL 16; the case above with its planted faults. That run as a whole ended red: after the planted faults its PostgreSQL 17
-  server lacked a database, so the suites there did not run. Run 51735510110 made up for it: the two erasure suites and the pass's
-  switch, 162 cases, on PostgreSQL 17. Both runs stood on the master before T-1067.
-- The same day, on GitHub's machines: the search as it is sent, timed at eight sizes; and the pass itself, before and after, each on
-  its own copy of one database: ten nights and rehearsals, every row of all 245 tables compared, 0 differ.
+- 25 December, on GitHub's machines, one run, green as a whole (51816888967): `scripts/check.sh`; 204 cases in seven suites that touch
+  the pass, both suites of the erasure among them, on PostgreSQL 16; the case above against its planted faults; and both suites of the
+  erasure again with T-943 (c0e7573404c) laid under this change, 162 cases. T-943 meets T-1068 in two files: that was settled by
+  hand for the trial only.
+- In the same run the old search and the new one were asked about the same people: 1,819 at a busy venue (half of it, which is what
+  the old search got through in the time it was given) and 10,738 in 26 fillings made by chance. They gave the same answer for every
+  one of them, with the same lists behind it.
+- The same day, before T-1068 landed: the search as it is sent, timed at eight sizes; and the pass itself, before and after, each on its
+  own copy of one database: ten nights and rehearsals, every row of all 245 tables compared, 0 differ. Once more with T-1068 and T-943
+  in the code, one night: 139 people and 175 enquiries erased by both, 0 rows differ.
 - A second reader's own trials: 3,860 made-up people of odd kinds, compared in order with every side set, 0 differ; 123 planted
   mistakes, of which 120 are seen and three can decide nothing with rows the tables accept.
 - Four people built on purpose, for conditions that chance hardly ever reaches: the same answers, in the same order.
@@ -64,6 +70,5 @@ read for everybody past the cutoff. Pick people by a plain condition on `contact
 - Everybody kept for a booking stays in the search every night. Two cures for its growth: indexes for the four reads that go through a
   whole table, or a search that takes the oldest first and stops at the night's limit.
 - One corner is slower: on a database with no statistics at all, one person with several hundred enquiries, each with its own booked
-  event (400: from about 2 to about 4 seconds). With statistics it is three times
-  faster on a first run.
+  event (400: from about 2 to about 4 seconds). With statistics it is three times faster on a first run.
 - Not measured: the production database's own speed, and a database that has just woken and has nothing in memory.
