@@ -1,19 +1,19 @@
 import { chromium, type Browser } from "@playwright/test";
 import { captureLaunchOptions } from "./capture-launch.js";
 
-const THIS_MACHINE = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const THIS_MACHINE = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** An empty page on the server's origin, answered here and never by the server. */
 const EMPTY_PAGE = "/e2e-warm-up-empty-page";
 /** The app's own module that says where its API is; the development server serves it. */
 const WHERE_THE_API_IS = "/src/config/env.ts";
 /** Where nothing listens. The browser is told to reach every address but the server's own through a proxy here. */
-const NOWHERE = "http://127.0.0.1:1";
+export const NOWHERE = "http://127.0.0.1:1";
 const WARM_UP = "The browser shards' warm-up (E2E_WARM_UP)";
 
-const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
+export const toTheLog = (line: string): void => { process.stdout.write(`${line}\n`); };
 
 /** On GitHub's runners, a warning that shows on the run's own page as well as in the job's log. */
-const warnOnTheRun = (title: string, message: string): void => {
+export const warnOnTheRun = (title: string, message: string): void => {
   if (process.env["GITHUB_ACTIONS"] !== "true") return;
   const escaped = message.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
   process.stdout.write(`::warning title=${title}::${escaped}\n`);
@@ -79,8 +79,20 @@ async function warmTheCaptureGraphics(): Promise<{ readonly ms: number; readonly
   return { ms: Date.now() - started, renderer };
 }
 
+/** Warms them and says how it went. It never fails: the first capture case would then wait for them itself. */
+export async function sayTheGraphicsAreWarm(): Promise<string> {
+  try {
+    const { ms, renderer } = await warmTheCaptureGraphics();
+    return `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`;
+  } catch (error) {
+    const line = `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`;
+    warnOnTheRun("Graphics warm-up", line);
+    return line;
+  }
+}
+
 /** The part of Playwright's resolved configuration this reads. */
-interface WithBaseUrl {
+export interface WithBaseUrl {
   readonly projects: readonly { readonly use: { readonly baseURL?: string | undefined } }[];
 }
 
@@ -232,14 +244,7 @@ export default async function warmTheServer(config: WithBaseUrl, report: (line: 
   });
   let warmed: { readonly api: URL; readonly quiet: boolean };
   // Its browser is closed on every path before this settles, so none is left running while the cases do.
-  const graphics = warmTheCaptureGraphics().then(
-    ({ ms, renderer }) => `The capture browser's graphics: warmed in ${(ms / 1000).toFixed(1)} s, drawn by ${renderer}.`,
-    (error: unknown) => {
-      const line = `The capture browser's graphics could not be warmed (${(error instanceof Error ? error.message.split("\n")[0] ?? "" : String(error)).replace(/\.$/u, "")}); the first capture case will wait for them itself.`;
-      warnOnTheRun("Graphics warm-up", line);
-      return line;
-    },
-  );
+  const graphics = sayTheGraphicsAreWarm();
   const warming = warm();
   // Should the limit come first, the browser is closed under the rest of it: that later failure is not news.
   void warming.catch(() => undefined);
