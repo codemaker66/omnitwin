@@ -4,6 +4,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -23,7 +24,6 @@ import {
   Boxes,
   BriefcaseBusiness,
   ChartNoAxesCombined,
-  CheckCircle2,
   CircleDollarSign,
   ClipboardList,
   Cuboid,
@@ -40,8 +40,6 @@ import {
   Waypoints,
   type LucideIcon,
 } from "lucide-react";
-import { GrandHallRoom } from "../components/GrandHallRoom.js";
-import type { AdaptiveResolutionOptions } from "../components/AdaptiveResolution.js";
 import { RoomMesh } from "../components/editor/RoomMesh.js";
 import {
   computeCameraTarget,
@@ -51,7 +49,7 @@ import {
 import type { NativeSplatErrorEvent, NativeSplatLoadEvent } from "../components/scene/NativeSplatLayer.js";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
 import { GENERATED_VENUE_SLUG } from "../data/generated/trades-hall-splat-bundles.js";
-import { roomGeometries } from "../data/room-geometries.js";
+import { roomGeometries, type RoomGeometry } from "../data/room-geometries.js";
 import {
   TRADES_HALL_GUEST_FLOW_REPLAY_INPUT,
   TRADES_HALL_VISUAL_DEMO_STATE,
@@ -77,6 +75,7 @@ import {
   runGuestFlowReplayInBrowser,
   type GuestFlowReplayRunMode,
 } from "../lib/guest-flow-replay-worker.js";
+import { ApiError } from "../api/client.js";
 import { getLatestRuntimePackage } from "../api/runtime-packages.js";
 import { getEventPhaseGraph } from "../api/events.js";
 import { getLatestGuestFlowReplay } from "../api/guest-flow-replay.js";
@@ -86,6 +85,7 @@ import {
   FloatingWidgetFrame,
   type FloatingWidgetPlacement,
 } from "../components/shared/FloatingWidgetFrame.js";
+import { useAuthStore } from "../stores/auth-store.js";
 import type { AgentTrajectory, EventPhaseGraph, EvidenceTargetType, GuestFlowPoint, GuestFlowReplayArtifact, RuntimePackage, TruthModeSummary } from "@omnitwin/types";
 import "./TradesHallVisualPage.css";
 
@@ -99,6 +99,17 @@ type LoadStatus = "empty" | "invalid" | "loading" | "loaded" | "error";
 type PhaseGraphLoadStatus = "fixture" | "loading" | "loaded" | "error";
 type TruthSummaryStatus = "loading" | "loaded" | "fallback";
 type ReplayStatus = "fixture" | "loading" | "api" | GuestFlowReplayRunMode | "error";
+/** How the read of the room's registered package went. "unasked": the address names no room to ask about. */
+type PackageRead = "unasked" | "asking" | "answered" | "refused" | "failed";
+
+/** What stands in the package's place while there is none to name. */
+const NO_PACKAGE_WORDS: Readonly<Record<PackageRead, string>> = {
+  unasked: "not read",
+  asking: "not read yet",
+  answered: "none",
+  refused: "not read",
+  failed: "not read",
+};
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
@@ -137,6 +148,20 @@ const EMPTY_STATE: VisualState = {
   message: "No real asset loaded yet",
   splatCount: null,
 };
+
+/** Without a capture on the page: whether a package was looked for, and read. */
+function stateWithoutCapture(read: PackageRead): VisualState {
+  switch (read) {
+    case "refused":
+      return { ...EMPTY_STATE, message: "The registered package was not read: only a signed-in Venviewer administrator can load it." };
+    case "failed":
+      return { ...EMPTY_STATE, message: "The registered package could not be read. Reload to try again." };
+    case "unasked":
+    case "asking":
+    case "answered":
+      return EMPTY_STATE;
+  }
+}
 
 const LAYER_MODES: readonly { readonly value: VisualLayerMode; readonly label: string; readonly icon: LucideIcon }[] = [
   { value: "mesh", label: "Mesh", icon: Cuboid },
@@ -198,7 +223,13 @@ export const VISUAL_CANVAS_PERFORMANCE = {
   min: 0.25,
   debounce: 180,
 } as const;
-const GRAND_HALL_ROOM_GEOMETRY = roomGeometries["Grand Hall"];
+/** At this width and below the evidence panel's column goes, and the top bar says what is on the canvas in a line of its own. */
+const EVIDENCE_LINE_MAX_VIEWPORT_WIDTH = 1120;
+
+/** The recorded outline of this very room, and of no other. */
+function recordedOutline(roomLabel: string): RoomGeometry | null {
+  return roomGeometries[roomLabel] ?? null;
+}
 
 export interface VisualCanvasGlOptions {
   readonly antialias: boolean;
@@ -231,25 +262,12 @@ export function visualCanvasGlForViewportWidth(viewportWidth: number): VisualCan
   };
 }
 
-export function visualAdaptiveResolutionForViewportWidth(viewportWidth: number): AdaptiveResolutionOptions {
-  const [minDpr, maxDpr] = visualCanvasDprForViewportWidth(viewportWidth);
-  return {
-    enabled: false,
-    minDpr,
-    maxDpr,
-  };
-}
-
 export function shouldUseSmoothVisualControls(viewportWidth: number): boolean {
   return viewportWidth > LEAN_VISUAL_SCENE_MAX_VIEWPORT_WIDTH;
 }
 
 export function visualMouseButtonsForViewportWidth(viewportWidth: number): VisualMouseButtons | undefined {
   return shouldUseSmoothVisualControls(viewportWidth) ? undefined : LEAN_VISUAL_MOUSE_BUTTONS;
-}
-
-export function shouldUseLeanVisualMesh(viewportWidth: number): boolean {
-  return viewportWidth <= LEAN_VISUAL_SCENE_MAX_VIEWPORT_WIDTH;
 }
 
 function readVisualViewportWidth(): number {
@@ -543,16 +561,17 @@ function VenueCommandTopBar({
   phase,
   visualState,
   runtimeTarget,
+  evidenceLine,
 }: {
   readonly phase: VisualEventPhase;
   readonly visualState: VisualState;
   readonly runtimeTarget: RuntimeRoomTarget;
+  /** Whether what is on the canvas is said in a line of its own, where its cell does not fit. */
+  readonly evidenceLine: boolean;
 }): ReactElement {
-  const runtimeLabel = visualState.status === "loaded" ||
-    visualState.status === "loading" ||
-    visualState.status === "invalid"
-    ? visualState.message
-    : "No real asset loaded yet";
+  const runtimeWords = visualState.status === "loading"
+    ? <ActivityStatus>{visualState.message}</ActivityStatus>
+    : visualState.message;
 
   return (
     <header className="visual-topbar">
@@ -583,22 +602,22 @@ function VenueCommandTopBar({
           Planning evidence / human review required
         </span>
       </div>
-      <div className="visual-topbar-cell">
-        <CheckCircle2 size={17} aria-hidden="true" color="#78d292" />
-        <div>
-          <p className="visual-field-label">Save status</p>
-          <p className="visual-field-value">Internal draft saved</p>
-        </div>
-      </div>
-      <div className="visual-runtime-cell">
-        <p className="visual-field-label">Runtime asset</p>
-        <p className="visual-field-value visual-runtime-status">
-          {visualState.status === "loading" ? <ActivityStatus>{runtimeLabel}</ActivityStatus> : runtimeLabel}
+      {evidenceLine ? (
+        <p className="visual-evidence-line">
+          <strong>{runtimeTarget.roomLabel}</strong>
+          <span style={{ color: statusTone(visualState.status) }}>{runtimeWords}</span>
         </p>
-      </div>
-      <div className="visual-top-icon" aria-hidden="true">
-        <Layers3 size={23} />
-      </div>
+      ) : (
+        <>
+          <div className="visual-runtime-cell">
+            <p className="visual-field-label">Runtime asset</p>
+            <p className="visual-field-value visual-runtime-status" title={visualState.message}>{runtimeWords}</p>
+          </div>
+          <div className="visual-top-icon" aria-hidden="true">
+            <Layers3 size={23} />
+          </div>
+        </>
+      )}
     </header>
   );
 }
@@ -636,28 +655,40 @@ function VenueCommandRail({
 
 function CanvasLayerControls({
   mode,
+  captureStands,
   onModeChange,
 }: {
   readonly mode: VisualLayerMode;
+  /** A capture is never drawn together with the outline, so while one stands there is nothing to switch to. */
+  readonly captureStands: boolean;
   readonly onModeChange: (mode: VisualLayerMode) => void;
 }): ReactElement {
+  const noteId = useId();
   return (
-    <div className="visual-layer-controls" aria-label="Canvas layer controls">
-      {LAYER_MODES.map((item) => {
-        const Icon = item.icon;
-        return (
-          <button
-            key={item.value}
-            type="button"
-            className={mode === item.value ? "is-active" : undefined}
-            onClick={() => { onModeChange(item.value); }}
-            aria-pressed={mode === item.value}
-          >
-            <Icon size={14} aria-hidden="true" /> {item.label}
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div className="visual-layer-controls" role="group" aria-label="Canvas layer controls">
+        {LAYER_MODES.map((item) => {
+          const Icon = item.icon;
+          const unavailable = captureStands && item.value !== "splat";
+          return (
+            <button
+              key={item.value}
+              type="button"
+              className={mode === item.value ? "is-active" : undefined}
+              onClick={() => { if (!unavailable) onModeChange(item.value); }}
+              aria-pressed={mode === item.value}
+              aria-disabled={unavailable ? true : undefined}
+              aria-describedby={unavailable ? noteId : undefined}
+            >
+              <Icon size={14} aria-hidden="true" /> {item.label}
+            </button>
+          );
+        })}
+      </div>
+      {captureStands && (
+        <p className="visual-layer-note" id={noteId}>The capture is drawn without the outline.</p>
+      )}
+    </>
   );
 }
 
@@ -1175,14 +1206,14 @@ function VisualCameraControls({
 
 function RuntimeAssetPackagePanel({
   runtimeTarget,
-  packageId,
+  packageWords,
   activeAssetUrl,
   opacity,
   visualState,
   onOpacityChange,
 }: {
   readonly runtimeTarget: RuntimeRoomTarget;
-  readonly packageId: string | null;
+  readonly packageWords: string;
   readonly activeAssetUrl: string | null;
   readonly opacity: number;
   readonly visualState: VisualState;
@@ -1197,7 +1228,7 @@ function RuntimeAssetPackagePanel({
       </div>
       <div className="visual-runtime-details">
         <span>Package</span>
-        <strong>{packageId ?? "none"}</strong>
+        <strong>{packageWords}</strong>
       </div>
       <p className="visual-url-copy">Current URL: {activeAssetUrl ?? "none"}</p>
       <p className="visual-url-copy">
@@ -1233,7 +1264,7 @@ function TruthModePanel({
   truthSummaryStatus,
   visualState,
   runtimeTarget,
-  packageId,
+  packageWords,
   activeAssetUrl,
   opacity,
   onOpacityChange,
@@ -1247,13 +1278,14 @@ function TruthModePanel({
   readonly truthSummaryStatus: TruthSummaryStatus;
   readonly visualState: VisualState;
   readonly runtimeTarget: RuntimeRoomTarget;
-  readonly packageId: string | null;
+  readonly packageWords: string;
   readonly activeAssetUrl: string | null;
   readonly opacity: number;
   readonly onOpacityChange: (value: number) => void;
   readonly onSelectTruthTarget: (targetId: TruthModeTargetOption["id"]) => void;
 }): ReactElement {
   const selectedTruthTarget = truthTargets.find((target) => target.id === selectedTruthTargetId) ?? truthTargets[0];
+  const signInKnown = useAuthStore((state) => !state.isLoading);
   return (
     <aside className="visual-panel" aria-label="Truth Mode and visual evidence panel">
       <div className="visual-panel-inner">
@@ -1333,7 +1365,7 @@ function TruthModePanel({
             </div>
             <span className={`visual-state-chip ${truthSummary.staleState}`}>{truthSummary.staleState}</span>
           </div>
-          {selectedTruthTarget !== undefined && (
+          {selectedTruthTarget !== undefined && signInKnown && (
             <div className="visual-ai-draft-panel">
               {/* A draft, and an answer still on its way, belong to the target, mode
                   and phase they were asked about: another of these is a new panel.
@@ -1404,7 +1436,7 @@ function TruthModePanel({
           </div>
           <RuntimeAssetPackagePanel
             runtimeTarget={runtimeTarget}
-            packageId={packageId}
+            packageWords={packageWords}
             activeAssetUrl={activeAssetUrl}
             opacity={opacity}
             visualState={visualState}
@@ -1437,8 +1469,10 @@ function EventPhaseGraph({
 
   return (
     <section className="visual-phase-graph" aria-label="Event Phase Graph">
-      <h2>Event Phase Graph</h2>
-      <p className="visual-phase-source">{loadStatus === "loading" ? <ActivityStatus>{statusCopy}</ActivityStatus> : statusCopy}</p>
+      <div className="visual-phase-heading">
+        <h2>Event Phase Graph</h2>
+        <p className="visual-phase-source">{loadStatus === "loading" ? <ActivityStatus>{statusCopy}</ActivityStatus> : statusCopy}</p>
+      </div>
       <div className="visual-phase-track">
         {phases.map((phase, index) => (
           <button
@@ -1501,7 +1535,13 @@ function VisualInsightCards({
   );
 }
 
+/** One person's answers, and a draft made for them, are never shown to the next who signs in here. */
 export function TradesHallVisualPage(): ReactElement {
+  const personId = useAuthStore((state) => state.user?.id ?? "");
+  return <VisualLab key={personId} />;
+}
+
+function VisualLab(): ReactElement {
   const [searchParams] = useSearchParams();
   const viewportWidth = useVisualViewportWidth();
   const eventId = searchParams.get("eventId");
@@ -1514,6 +1554,10 @@ export function TradesHallVisualPage(): ReactElement {
   const [activeOverlay, setActiveOverlay] = useState<VisualOverlayKey>("guestFlow");
   const [overlays, setOverlays] = useState<OverlayState>(INITIAL_OVERLAYS);
   const [publishedPackage, setPublishedPackage] = useState<RuntimePackage | null>(null);
+  const [packageRead, setPackageRead] = useState<PackageRead>("asking");
+  // Asked before the page knows who is signed in, a read goes out without that
+  // person's sign-in and is refused.
+  const signInKnown = useAuthStore((state) => !state.isLoading);
   const [phaseGraph, setPhaseGraph] = useState<EventPhaseGraph | null>(null);
   const [phaseGraphStatus, setPhaseGraphStatus] = useState<PhaseGraphLoadStatus>("fixture");
   const [truthSummary, setTruthSummary] = useState<TruthModeSummary | null>(null);
@@ -1553,7 +1597,7 @@ export function TradesHallVisualPage(): ReactElement {
   ), [splatReadiness, splatRevision]);
   const visualState = useMemo<VisualState>(() => {
     if (runtimeTarget.error !== null) return { status: "invalid", message: runtimeTarget.error, splatCount: null };
-    if (assetDecision.source === "none" || activeSplatUrls.length === 0) return EMPTY_STATE;
+    if (assetDecision.source === "none" || activeSplatUrls.length === 0) return stateWithoutCapture(packageRead);
     if (splatReadiness.failure !== null) return {
       status: "error", message: splatReadiness.failure.message, splatCount: null,
     };
@@ -1565,11 +1609,13 @@ export function TradesHallVisualPage(): ReactElement {
         : `Loading runtime asset chunks (${loadedCount.toLocaleString("en-GB")}/${activeSplatUrls.length.toLocaleString("en-GB")})`,
       splatCount: activeSplatUrls.reduce((sum, url) => sum + (splatReadiness.loads.get(url)?.splatCount ?? 0), 0),
     };
-  }, [activeSplatUrls, assetDecision.evidenceLabel, assetDecision.source, runtimeTarget.error, splatReadiness, splatRevision]);
+  }, [activeSplatUrls, assetDecision.evidenceLabel, assetDecision.source, packageRead, runtimeTarget.error, splatReadiness, splatRevision]);
   // Whether a captured layer is mounted at all. This drives rendering and
   // camera only — it is deliberately NOT a statement about registration or
-  // review, which the evidence label carries separately.
-  const hasCapturedLayer = assetDecision.source !== "none" && activeSplatUrls.length > 0;
+  // review, which the evidence label carries separately. One that could not be
+  // drawn is not on the page: the outline, its camera and its cues stand again.
+  const hasCapturedLayer = assetDecision.source !== "none" && activeSplatUrls.length > 0 && splatReadiness.failure === null;
+  const shownLayer: VisualLayerMode = hasCapturedLayer ? "splat" : layerMode;
   const baseRuntimeAssetViewTransform = useMemo(
     () => runtimeAssetViewTransformForRoom(runtimeTarget.room, assetDecision.source),
     [assetDecision.source, runtimeTarget.room],
@@ -1619,9 +1665,6 @@ export function TradesHallVisualPage(): ReactElement {
   );
   const displayedTruthSummary = truthSummary ?? fallbackTruthSummary;
   const meshVisible = !hasCapturedLayer && (layerMode === "hybrid" || layerMode === "mesh");
-  const splatVisible = activeSplatUrls.length > 0 && (
-    hasCapturedLayer || layerMode === "hybrid" || layerMode === "splat"
-  );
   const visualCameraPosition = hasCapturedLayer ? runtimeAssetCameraView.position : VISUAL_CAMERA_POSITION;
   const visualCameraTarget = hasCapturedLayer ? runtimeAssetCameraView.target : VISUAL_CAMERA_TARGET;
   const visualCameraDistanceLimits = hasCapturedLayer
@@ -1647,16 +1690,21 @@ export function TradesHallVisualPage(): ReactElement {
   const visualMouseButtons = hasCapturedLayer
     ? visualMouseButtonsForViewportWidth(viewportWidth)
     : LEAN_VISUAL_MOUSE_BUTTONS;
-  const visualFallbackRoomGeometry = roomGeometries[runtimeTarget.roomLabel] ?? GRAND_HALL_ROOM_GEOMETRY;
+  const visualFallbackRoomGeometry = recordedOutline(runtimeTarget.roomLabel);
   const visualFallbackRoomVariant = runtimeTarget.room === "grand-hall" ? "grand-hall" : "generic";
+
+  // A stored replay belongs to an event and its phase. The simulation made here
+  // reads neither, so it runs once and stands for every phase without a stored one.
+  const scopedEventId = uuidOrNull(eventId);
+  const scopedPhaseId = uuidOrNull(selectedPhaseId);
+  const localReplayRef = useRef<ReturnType<typeof runGuestFlowReplayInBrowser> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setReplayStatus("loading");
+    if (!signInKnown) return;
 
     const loadReplay = async (): Promise<void> => {
-      const scopedEventId = uuidOrNull(eventId);
-      const scopedPhaseId = uuidOrNull(selectedPhaseId);
       const scopedConfigurationId = TRADES_HALL_GUEST_FLOW_REPLAY_INPUT.layout.configurationId;
 
       if (scopedEventId !== null || scopedPhaseId !== null || scopedConfigurationId !== null) {
@@ -1677,11 +1725,13 @@ export function TradesHallVisualPage(): ReactElement {
       }
 
       try {
-        const result = await runGuestFlowReplayInBrowser(TRADES_HALL_GUEST_FLOW_REPLAY_INPUT);
+        localReplayRef.current ??= runGuestFlowReplayInBrowser(TRADES_HALL_GUEST_FLOW_REPLAY_INPUT);
+        const result = await localReplayRef.current;
         if (cancelled) return;
         setGuestFlowReplay(result.artifact);
         setReplayStatus(result.mode);
       } catch {
+        localReplayRef.current = null;
         if (cancelled) return;
         setGuestFlowReplay(TRADES_HALL_VISUAL_DEMO_STATE.guestFlowReplay);
         setReplayStatus("error");
@@ -1690,7 +1740,7 @@ export function TradesHallVisualPage(): ReactElement {
 
     void loadReplay();
     return () => { cancelled = true; };
-  }, [eventId, selectedPhaseId]);
+  }, [scopedEventId, scopedPhaseId, signInKnown]);
 
   useEffect(() => {
     if (!replayRunning) return;
@@ -1709,6 +1759,7 @@ export function TradesHallVisualPage(): ReactElement {
     }
 
     setPhaseGraphStatus("loading");
+    if (!signInKnown) return;
     void getEventPhaseGraph(eventId)
       .then((graph) => {
         if (cancelled) return;
@@ -1722,7 +1773,7 @@ export function TradesHallVisualPage(): ReactElement {
       });
 
     return () => { cancelled = true; };
-  }, [eventId]);
+  }, [eventId, signInKnown]);
 
   useEffect(() => {
     if (eventPhases.some((phase) => phase.id === selectedPhaseId)) return;
@@ -1734,6 +1785,7 @@ export function TradesHallVisualPage(): ReactElement {
     let cancelled = false;
     setTruthSummary(null);
     setTruthSummaryStatus("loading");
+    if (!signInKnown) return;
     void getTruthModeSummary({
       targetType: selectedTruthTarget.targetType,
       targetId: selectedTruthTarget.targetId,
@@ -1750,21 +1802,32 @@ export function TradesHallVisualPage(): ReactElement {
       });
 
     return () => { cancelled = true; };
-  }, [selectedTruthTarget.targetId, selectedTruthTarget.targetType]);
+  }, [selectedTruthTarget.targetId, selectedTruthTarget.targetType, signInKnown]);
 
   // Fetch the latest usable runtime package for the selected room. A failure
-  // or empty API result leaves publishedPackage null and keeps fallback.
+  // or empty API result leaves publishedPackage null and keeps fallback, and
+  // the page says which of the two it was.
   useEffect(() => {
     let cancelled = false;
+    setPublishedPackage(null);
     if (runtimeTarget.error !== null) {
-      setPublishedPackage(null);
-      return () => { cancelled = true; };
+      setPackageRead("unasked");
+      return;
     }
+    setPackageRead("asking");
+    if (!signInKnown) return;
     void getLatestRuntimePackage({ venue: runtimeTarget.venue, room: runtimeTarget.room })
-      .then((pkg) => { if (!cancelled) setPublishedPackage(pkg); })
-      .catch(() => { if (!cancelled) setPublishedPackage(null); });
+      .then((pkg) => {
+        if (cancelled) return;
+        setPublishedPackage(pkg);
+        setPackageRead("answered");
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setPackageRead(error instanceof ApiError && (error.status === 401 || error.status === 403) ? "refused" : "failed");
+      });
     return () => { cancelled = true; };
-  }, [runtimeTarget.error, runtimeTarget.room, runtimeTarget.venue]);
+  }, [runtimeTarget.error, runtimeTarget.room, runtimeTarget.venue, signInKnown]);
 
   // A newly selected capture starts with the room visible at full opacity.
   // Its status above remains pending until decoded geometry actually draws.
@@ -1775,7 +1838,6 @@ export function TradesHallVisualPage(): ReactElement {
       setOverlays(RUNTIME_ASSET_DEFAULT_OVERLAYS);
       setOpacity(1);
       setSelectedTruthTargetId("runtimeAsset");
-      setLayerMode("splat");
     }
   }, [activeSplatUrlKey, activeSplatUrls.length, assetDecision.source]);
 
@@ -1808,7 +1870,12 @@ export function TradesHallVisualPage(): ReactElement {
 
   return (
     <main className="visual-shell">
-      <VenueCommandTopBar phase={selectedPhase} visualState={visualState} runtimeTarget={runtimeTarget} />
+      <VenueCommandTopBar
+        phase={selectedPhase}
+        visualState={visualState}
+        runtimeTarget={runtimeTarget}
+        evidenceLine={viewportWidth <= EVIDENCE_LINE_MAX_VIEWPORT_WIDTH}
+      />
       <VenueCommandRail activeMode={activeMode} onModeChange={setActiveMode} />
       <section className="visual-stage" aria-label="Trades Hall visual command canvas">
         <div className="visual-canvas-frame">
@@ -1834,24 +1901,19 @@ export function TradesHallVisualPage(): ReactElement {
             <color attach="background" args={["#111415"]} />
             <ambientLight intensity={0.75} />
             <directionalLight position={[6, 9, 6]} intensity={0.65} />
-            {meshVisible && (
-              visualFallbackRoomGeometry !== undefined ? (
-                <RoomMesh
-                  geometry={visualFallbackRoomGeometry}
-                  variant={visualFallbackRoomVariant}
-                  detail="lean"
-                />
-              ) : (
-                <GrandHallRoom />
-              )
+            {meshVisible && visualFallbackRoomGeometry !== null && (
+              <RoomMesh
+                geometry={visualFallbackRoomGeometry}
+                variant={visualFallbackRoomVariant}
+                detail="lean"
+              />
             )}
-            {activeSplatUrls.length > 0 ? (
+            {hasCapturedLayer ? (
               <Suspense fallback={null}>
                 {activeSplatUrls.map((splatUrl, index) => (
                   <LazyNativeSplatLayer
                     key={splatUrl}
                     url={splatUrl}
-                    visible={splatVisible}
                     // A first picture is reported only from full opacity, so the
                     // reviewer's choice takes hold once this layer has been drawn.
                     opacity={splatReadiness.drawn.has(splatUrl) ? opacity : 1}
@@ -1871,23 +1933,29 @@ export function TradesHallVisualPage(): ReactElement {
         <FloatingWidgetFrame
           id="visual-layer-controls"
           title="Visual layer"
-          compactLabel={layerMode}
+          compactLabel={shownLayer}
           defaultPlacement={layerControlsPlacement}
           defaultMinimized={isNarrowVisualViewport}
           storageScope={visualWidgetStorageScope}
           zIndex={9}
           autoCompact={visualCameraInteractionActive}
         >
-          <CanvasLayerControls mode={layerMode} onModeChange={setLayerMode} />
+          <CanvasLayerControls mode={shownLayer} captureStands={hasCapturedLayer} onModeChange={setLayerMode} />
         </FloatingWidgetFrame>
-        <VenueCanvasOverlays
-          overlays={overlays}
-          replay={guestFlowReplay}
-          replayProgress={replayProgress}
-          planningCuesVisible={!hasCapturedLayer}
-          isNarrowViewport={isNarrowVisualViewport}
-          cameraInteractionActive={visualCameraInteractionActive}
-        />
+        {hasCapturedLayer || visualFallbackRoomGeometry !== null ? (
+          <VenueCanvasOverlays
+            overlays={overlays}
+            replay={guestFlowReplay}
+            replayProgress={replayProgress}
+            planningCuesVisible={!hasCapturedLayer}
+            isNarrowViewport={isNarrowVisualViewport}
+            cameraInteractionActive={visualCameraInteractionActive}
+          />
+        ) : (
+          <p className="visual-stage-notice">
+            No outline is recorded for the {runtimeTarget.roomLabel}. Neither the room nor its planning overlays are drawn.
+          </p>
+        )}
         <FloatingWidgetFrame
           id="visual-overlay-legend"
           title="Overlay controls"
@@ -1935,7 +2003,7 @@ export function TradesHallVisualPage(): ReactElement {
         truthSummaryStatus={truthSummaryStatus}
         visualState={visualState}
         runtimeTarget={runtimeTarget}
-        packageId={publishedPackage?.id ?? null}
+        packageWords={publishedPackage?.id ?? NO_PACKAGE_WORDS[packageRead]}
         activeAssetUrl={assetDecision.splatUrl}
         opacity={opacity}
         onOpacityChange={setOpacity}

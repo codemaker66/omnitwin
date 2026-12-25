@@ -1,0 +1,117 @@
+{
+ "reads-go-out-before-sign-in-is-known-package": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "    setPackageRead(\"asking\");\n    if (!signInKnown) return;\n",
+  "to": "    setPackageRead(\"asking\");\n"
+ },
+ "reads-go-out-before-sign-in-is-known-phases": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "    setPhaseGraphStatus(\"loading\");\n    if (!signInKnown) return;\n",
+  "to": "    setPhaseGraphStatus(\"loading\");\n"
+ },
+ "reads-go-out-before-sign-in-is-known-evidence": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "    setTruthSummaryStatus(\"loading\");\n    if (!signInKnown) return;\n",
+  "to": "    setTruthSummaryStatus(\"loading\");\n"
+ },
+ "reads-go-out-before-sign-in-is-known-replay": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "    setReplayStatus(\"loading\");\n    if (!signInKnown) return;\n",
+  "to": "    setReplayStatus(\"loading\");\n"
+ },
+ "the-draft-panel-asks-before-sign-in-is-known": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "selectedTruthTarget !== undefined && signInKnown && (",
+  "to": "selectedTruthTarget !== undefined && ("
+ },
+ "one-person-keeps-the-page-of-another": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "<VisualLab key={personId} />",
+  "to": "<VisualLab />"
+ },
+ "a-refusal-reads-as-no-package": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "(error.status === 401 || error.status === 403) ? \"refused\" : \"failed\"",
+  "to": "error.status === 999 ? \"refused\" : \"answered\""
+ },
+ "a-missing-right-reads-as-a-failure": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "(error.status === 401 || error.status === 403)",
+  "to": "error.status === 401"
+ },
+ "the-grand-hall-stands-in-for-another-room": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "return roomGeometries[roomLabel] ?? null;",
+  "to": "return roomGeometries[roomLabel] ?? roomGeometries[\"Grand Hall\"] ?? null;"
+ },
+ "a-capture-that-failed-still-counts-as-drawn": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": " && splatReadiness.failure === null;\n  const shownLayer",
+  "to": ";\n  const shownLayer"
+ },
+ "mesh-can-be-pressed-over-a-capture": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "if (!unavailable) onModeChange(item.value);",
+  "to": "onModeChange(item.value);"
+ },
+ "the-buttons-show-the-mode-chosen-not-the-one-drawn": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "hasCapturedLayer ? \"splat\" : layerMode;",
+  "to": "layerMode;"
+ },
+ "the-buttons-stay-open-beside-a-capture": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "const unavailable = captureStands && item.value !== \"splat\";",
+  "to": "const unavailable = false;"
+ },
+ "the-line-is-left-out-on-a-narrow-screen": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "const EVIDENCE_LINE_MAX_VIEWPORT_WIDTH = 1120;",
+  "to": "const EVIDENCE_LINE_MAX_VIEWPORT_WIDTH = 760;"
+ },
+ "the-simulation-runs-for-every-phase": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "from": "localReplayRef.current ??= runGuestFlowReplayInBrowser(",
+  "to": "localReplayRef.current = runGuestFlowReplayInBrowser("
+ },
+ "no-frames-pass": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "if (summary.count < summary.fewestFrames) {",
+  "to": "if (summary.count < 0) {"
+ },
+ "a-third-of-the-frames-is-enough": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "sampleMs / budget.targetMs / 2",
+  "to": "sampleMs / budget.targetMs / 3"
+ },
+ "the-wait-for-the-first-frame-is-thrown-away": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "resolve({ intervalsMs, inputs });",
+  "to": "resolve({ intervalsMs: intervalsMs.slice(1), inputs });"
+ },
+ "a-long-stall-in-use-passes": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "if (summary.maxMs > budget.longestMs) {",
+  "to": "if (summary.maxMs > budget.longestMs * 2) {"
+ },
+ "nobody-used-the-page-and-it-passes": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "if (summary.inputs === 0) faults",
+  "to": "if (summary.inputs < 0) faults"
+ },
+ "a-page-that-stops-drawing-never-answers": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "setTimeout(end, forMs + 5_000)",
+  "to": "setTimeout(() => undefined, forMs + 5_000)"
+ },
+ "inputs-are-counted-for-ever": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "window.removeEventListener(kind, countInput, { capture: true });",
+  "to": "void kind;"
+ },
+ "three-slow-frames-in-a-row-pass": {
+  "file": "packages/web/src/test/frame-sample.ts",
+  "from": "summary.sustainedOverPassBudget > budget.sustained)",
+  "to": "summary.sustainedOverPassBudget > budget.sustained + 1)"
+ }
+}

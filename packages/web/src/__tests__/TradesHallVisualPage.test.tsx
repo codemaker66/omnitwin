@@ -7,6 +7,8 @@ import {
   runtimeAssetViewTransformForRoom,
 } from "../lib/runtime-package-resolution.js";
 import { roomSplatBundle, roomSplatServedTileCount } from "../data/room-splat-bundles.js";
+import { ApiError } from "../api/client.js";
+import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import type { EventPhaseGraph, EvidenceTargetType, RuntimePackage, TruthModeSummary } from "@omnitwin/types";
 import type { NativeSplatLayerProps } from "../components/scene/NativeSplatLayer.js";
 import { onEachDrawing } from "../test/each-drawing.js";
@@ -44,6 +46,16 @@ const { getTruthModeSummaryMock } = vi.hoisted(() => ({
 const { getLatestGuestFlowReplayMock } = vi.hoisted(() => ({
   getLatestGuestFlowReplayMock: vi.fn(),
 }));
+
+const { runReplayMock } = vi.hoisted(() => ({
+  runReplayMock: vi.fn(),
+}));
+
+vi.mock("../lib/guest-flow-replay-worker.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../lib/guest-flow-replay-worker.js")>();
+  runReplayMock.mockImplementation(original.runGuestFlowReplayInBrowser);
+  return { ...original, runGuestFlowReplayInBrowser: runReplayMock };
+});
 
 const { orbitControlsMock } = vi.hoisted(() => ({
   orbitControlsMock: vi.fn<(props: OrbitControlsMockProps) => void>(),
@@ -143,10 +155,6 @@ vi.mock("@react-three/drei", async () => {
   };
 });
 
-vi.mock("../components/GrandHallRoom.js", () => ({
-  GrandHallRoom: () => <div data-testid="grand-hall-room" />,
-}));
-
 vi.mock("../components/editor/RoomMesh.js", () => ({
   RoomMesh: ({ detail, variant }: { readonly detail?: string; readonly variant?: string }) => (
     <div data-testid="visual-room-mesh" data-detail={detail ?? ""} data-variant={variant ?? ""} />
@@ -184,15 +192,16 @@ vi.mock("../components/ai/AIDraftPanel.js", () => ({
 
 import {
   TradesHallVisualPage,
-  shouldUseLeanVisualMesh,
   shouldUseSmoothVisualControls,
-  visualAdaptiveResolutionForViewportWidth,
   visualCanvasDprForViewportWidth,
   visualCanvasGlForViewportWidth,
   visualMouseButtonsForViewportWidth,
 } from "../pages/TradesHallVisualPage.js";
 
 beforeEach(() => {
+  // Nobody signed in, and known to be so: the page asks nothing before that.
+  useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false });
+  runReplayMock.mockClear();
   nativeLayers.clear();
   threeStates.length = 0;
   Object.defineProperty(window, "innerWidth", {
@@ -380,23 +389,6 @@ describe("TradesHallVisualPage", () => {
     expect(shouldUseSmoothVisualControls(1440)).toBe(true);
     expect(visualMouseButtonsForViewportWidth(768)).toEqual({ LEFT: -1, MIDDLE: -1, RIGHT: -1 });
     expect(visualMouseButtonsForViewportWidth(1440)).toBeUndefined();
-    expect(shouldUseLeanVisualMesh(768)).toBe(true);
-    expect(shouldUseLeanVisualMesh(1440)).toBe(false);
-    expect(visualAdaptiveResolutionForViewportWidth(390)).toEqual({
-      enabled: false,
-      minDpr: 1,
-      maxDpr: 1,
-    });
-    expect(visualAdaptiveResolutionForViewportWidth(768)).toEqual({
-      enabled: false,
-      minDpr: 0.75,
-      maxDpr: 0.75,
-    });
-    expect(visualAdaptiveResolutionForViewportWidth(1440)).toEqual({
-      enabled: false,
-      minDpr: 1,
-      maxDpr: 1,
-    });
   });
 
   it("demand-renders the runtime canvas with capped DPR and high-performance GPU preference", () => {
@@ -444,7 +436,6 @@ describe("TradesHallVisualPage", () => {
     expect(screen.getAllByText("No real asset loaded yet").length).toBeGreaterThan(0);
     expect(screen.getByTestId("visual-room-mesh").getAttribute("data-detail")).toBe("lean");
     expect(screen.getByTestId("visual-room-mesh").getAttribute("data-variant")).toBe("grand-hall");
-    expect(screen.queryByTestId("grand-hall-room")).toBeNull();
     expect(screen.queryByTestId("native-splat-layer")).toBeNull();
   });
 
@@ -598,7 +589,8 @@ describe("TradesHallVisualPage", () => {
       source.onLoad?.({ url: source.url, splatCount: 1234, localBounds: null });
       source.onRendered?.(source.url);
     });
-    expect(screen.getByText("Native upload failed")).toBeDefined();
+    // Beside the capture, and in the top bar, which used to say "No real asset loaded yet".
+    expect(screen.getAllByText("Native upload failed")).toHaveLength(2);
     expect(screen.queryByText(/\(1,234 splats\)/u)).toBeNull();
   });
 
@@ -668,7 +660,6 @@ describe("TradesHallVisualPage", () => {
       );
     });
     expect(screen.queryByTestId("visual-room-mesh")).toBeNull();
-    expect(screen.queryByTestId("grand-hall-room")).toBeNull();
     // A REGISTERED package carries its own alignment, so it must NOT be framed
     // by the staged capture's derived camera — that camera belongs to a
     // different XGRIDS walk. The generic overview camera is correct here.
@@ -886,12 +877,181 @@ describe("TradesHallVisualPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Splat/i }));
     expect(screen.getByRole("button", { name: /Splat/i }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByTestId("visual-room-mesh")).toBeNull();
-    expect(screen.queryByTestId("grand-hall-room")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /Mesh/i }));
     expect(screen.getByRole("button", { name: /Mesh/i }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("visual-room-mesh").getAttribute("data-detail")).toBe("lean");
-    expect(screen.queryByTestId("grand-hall-room")).toBeNull();
+  });
+
+  // Mesh and Hybrid lit up and changed nothing while a capture was drawn.
+  describe("the layer buttons beside a capture", () => {
+    const room = "robert-adam-room";
+    async function openWithCapture(): Promise<NativeSplatLayerProps> {
+      getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage(room));
+      mount(`/dev/trades-hall-visual?venue=trades-hall&room=${room}`);
+      await screen.findByTestId("native-splat-layer");
+      const source = [...nativeLayers.values()][0];
+      if (source === undefined) throw new Error("Expected a runtime source");
+      return source;
+    }
+    const layerButton = (name: string): HTMLElement => screen.getByRole("button", { name });
+
+    it("offers no outline while the capture is drawn, and says why", async () => {
+      await openWithCapture();
+      for (const name of ["Mesh", "Hybrid"]) {
+        const button = layerButton(name);
+        expect(button.getAttribute("aria-disabled")).toBe("true");
+        const why = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+        expect(why?.textContent).toBe("The capture is drawn without the outline.");
+        fireEvent.click(button);
+        expect(button.getAttribute("aria-pressed")).toBe("false");
+      }
+      expect(layerButton("Splat").getAttribute("aria-pressed")).toBe("true");
+      expect(layerButton("Splat").getAttribute("aria-disabled")).toBeNull();
+      expect(screen.queryByTestId("visual-room-mesh")).toBeNull();
+    });
+
+    it("gives the outline and its buttons back when the capture cannot be drawn", async () => {
+      const source = await openWithCapture();
+      act(() => { source.onError?.({ url: source.url, error: new Error("Native upload failed") }); });
+      expect(screen.queryByTestId("native-splat-layer")).toBeNull();
+      expect(screen.getByTestId("visual-room-mesh")).toBeTruthy();
+      expect(screen.queryByText("The capture is drawn without the outline.")).toBeNull();
+      expect(screen.getAllByText("Native upload failed").length).toBeGreaterThan(0);
+      fireEvent.click(layerButton("Splat"));
+      expect(screen.queryByTestId("visual-room-mesh")).toBeNull();
+      fireEvent.click(layerButton("Mesh"));
+      expect(screen.getByTestId("visual-room-mesh")).toBeTruthy();
+    });
+  });
+
+  // The Grand Hall's outline and overlays stood in for these four rooms.
+  it.each([
+    ["north-gallery", "North Gallery"],
+    ["south-gallery", "South Gallery"],
+    ["lady-convenors-room", "Lady Convenor's Room"],
+    ["deacon-conveners-room", "Deacon Convener's Room"],
+  ])("draws no other room's outline for %s, and says that it has none", async (room, label) => {
+    mount(`/dev/trades-hall-visual?venue=trades-hall&room=${room}`);
+    await settle();
+    expect(screen.queryByTestId("visual-room-mesh")).toBeNull();
+    expect(document.querySelector(".visual-flow-line")).toBeNull();
+    expect(screen.queryAllByRole("button", { name: "Minimize Route clearance" })).toHaveLength(0);
+    expect(screen.getByText(`No outline is recorded for the ${label}. Neither the room nor its planning overlays are drawn.`)).toBeTruthy();
+  });
+
+  it("draws the capture of a room without an outline, and takes the notice away", async () => {
+    getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage("north-gallery"));
+    mount("/dev/trades-hall-visual?venue=trades-hall&room=north-gallery");
+    expect(screen.getByText(/No outline is recorded for the North Gallery/u)).toBeTruthy();
+    await screen.findByTestId("native-splat-layer");
+    expect(screen.queryByText(/No outline is recorded/u)).toBeNull();
+  });
+
+  it("claims no draft was saved", () => {
+    mount();
+    expect(screen.queryByText(/save status|draft saved/iu)).toBeNull();
+  });
+
+  // The registered package is an administrator's read, and the page asked for
+  // it before anybody's sign-in had reached it.
+  describe("whose sign-in the page's reads go out with", () => {
+    const person = (id: string): AuthUser => ({ id, email: `${id}@venue.test`, role: "admin", platformRole: "admin", venueId: null, name: id });
+    const eventId = "00000000-0000-4000-8000-000000000001";
+    const reads = [getLatestRuntimePackageMock, getEventPhaseGraphMock, getTruthModeSummaryMock, getLatestGuestFlowReplayMock];
+    const packageRow = (): string | undefined => screen.getByText("Package", { selector: "span" }).parentElement?.querySelector("strong")?.textContent;
+
+    it("asks nothing before it knows who is signed in, then asks once", async () => {
+      useAuthStore.setState({ user: null, isLoading: true });
+      mount(`/dev/trades-hall-visual?eventId=${eventId}`);
+      await settle();
+      for (const read of reads) expect(read).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("AI Truth Mode draft")).toBeNull();
+      expect(packageRow()).toBe("not read yet");
+
+      act(() => { useAuthStore.setState({ user: person("ada"), isAuthenticated: true, isLoading: false }); });
+      await waitFor(() => { for (const read of reads) expect(read).toHaveBeenCalled(); });
+      await settle();
+      expect(getLatestRuntimePackageMock).toHaveBeenCalledTimes(1);
+      expect(getEventPhaseGraphMock).toHaveBeenCalledTimes(1);
+      expect(getTruthModeSummaryMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("AI Truth Mode draft")).toBeTruthy();
+      expect(packageRow()).toBe("none");
+    });
+
+    it("lets go of one person's package and asks again for the next", async () => {
+      useAuthStore.setState({ user: person("ada"), isAuthenticated: true });
+      getLatestRuntimePackageMock.mockResolvedValueOnce(makeRuntimePackage("robert-adam-room"));
+      mount("/dev/trades-hall-visual?venue=trades-hall&room=robert-adam-room");
+      await screen.findByTestId("native-splat-layer");
+      getLatestRuntimePackageMock.mockRejectedValueOnce(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+      act(() => { useAuthStore.setState({ user: person("bea") }); });
+      expect(screen.queryByTestId("native-splat-layer")).toBeNull();
+      await settle();
+      expect(getLatestRuntimePackageMock).toHaveBeenCalledTimes(2);
+      expect(packageRow()).toBe("not read");
+    });
+
+    it.each([
+      [401, "The registered package was not read: only a signed-in Venviewer administrator can load it."],
+      [403, "The registered package was not read: only a signed-in Venviewer administrator can load it."],
+      [500, "The registered package could not be read. Reload to try again."],
+    ])("says that a package was not read when the answer is %i, not that there is none", async (status, words) => {
+      getLatestRuntimePackageMock.mockRejectedValue(new ApiError(status, "Refused", "REFUSED"));
+      mount();
+      await waitFor(() => { expect(screen.getAllByText(words).length).toBeGreaterThan(0); });
+      expect(screen.queryByText("No real asset loaded yet")).toBeNull();
+      expect(packageRow()).toBe("not read");
+      expect(screen.getByTestId("visual-room-mesh")).toBeTruthy();
+    });
+
+    it("keeps a staged capture's own words when the package was refused", async () => {
+      getLatestRuntimePackageMock.mockRejectedValue(new ApiError(401, "Refused", "UNAUTHORIZED"));
+      mount("/dev/trades-hall-visual?venue=trades-hall&room=reception-room&staged=1");
+      await waitFor(() => { expect(packageRow()).toBe("not read"); });
+      expect(screen.queryByText(/The registered package/u)).toBeNull();
+      expect(screen.getAllByText(/Loading runtime asset/u).length).toBeGreaterThan(0);
+    });
+  });
+
+  // Below 1121 px the top bar has no cell for it and the evidence panel is
+  // far down the page, so nothing in view said what the canvas shows.
+  it.each([1120, 390])("says what is on the canvas in a line of its own at %i px", async (width) => {
+    window.innerWidth = width;
+    getLatestRuntimePackageMock.mockResolvedValue(makeRuntimePackage("robert-adam-room"));
+    mount("/dev/trades-hall-visual?venue=trades-hall&room=robert-adam-room");
+    const line = document.querySelector(".visual-evidence-line");
+    expect(line?.textContent).toBe("Robert Adam RoomNo real asset loaded yet");
+    await screen.findByTestId("native-splat-layer");
+    const source = [...nativeLayers.values()][0];
+    if (source === undefined) throw new Error("Expected a runtime source");
+    expect(line?.textContent).toBe("Robert Adam RoomLoading runtime asset chunks (0/1)");
+    act(() => {
+      source.onLoad?.({ url: source.url, splatCount: 1234, localBounds: null });
+      source.onRendered?.(source.url);
+    });
+    expect(line?.textContent).toMatch(/^Robert Adam Room.*\(1,234 splats\)/u);
+  });
+
+  it("needs no such line where the top bar has the cell", () => {
+    mount();
+    expect(document.querySelector(".visual-evidence-line")).toBeNull();
+    expect(document.querySelector(".visual-runtime-status")?.textContent).toBe("No real asset loaded yet");
+  });
+
+  it("runs the guest simulation once, however many phases are looked at", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Expand Overlay controls" }));
+    await waitFor(() => {
+      expect(screen.getAllByText(/Deterministic fallback replay|Worker replay generated/i).length).toBeGreaterThan(0);
+    });
+    for (const name of [/Bar queue/i, /Dinner/i, /Bar queue/i]) {
+      const [card] = screen.getAllByRole("button", { name });
+      if (card === undefined) throw new Error("Expected a phase card");
+      fireEvent.click(card);
+      await settle();
+    }
+    expect(runReplayMock).toHaveBeenCalledTimes(1);
   });
 
   it("lets operators minimize floating controls and callouts", () => {

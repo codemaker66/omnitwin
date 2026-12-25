@@ -151,6 +151,8 @@ export const StaffProposalSchema = z.object({
   title: z.string(),
   status: z.string(),
   currentVersion: z.number().int(),
+  /** The version last sent to the client; absent from an API before it said. */
+  sentVersion: z.number().int().positive().nullable().optional(),
   shareCode: z.string().nullable(),
   sentAt: z.string().nullable(),
   createdBy: z.string().nullable(),

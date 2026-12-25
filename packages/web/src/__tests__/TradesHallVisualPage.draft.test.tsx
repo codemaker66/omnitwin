@@ -52,10 +52,6 @@ vi.mock("@react-three/drei", async () => {
   };
 });
 
-vi.mock("../components/GrandHallRoom.js", () => ({
-  GrandHallRoom: () => <div data-testid="grand-hall-room" />,
-}));
-
 vi.mock("../components/editor/RoomMesh.js", () => ({
   RoomMesh: () => <div data-testid="visual-room-mesh" />,
 }));
@@ -82,8 +78,10 @@ vi.mock("../api/ai-assistant.js", () => ({
 }));
 
 import { TradesHallVisualPage } from "../pages/TradesHallVisualPage.js";
+import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 
 beforeEach(() => {
+  useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false });
   getAIAssistantStatusMock.mockResolvedValue(configuredStatus());
   createAIDraftMock.mockResolvedValue(draft());
   getLatestRuntimePackageMock.mockResolvedValue(null);
@@ -237,6 +235,18 @@ describe("TradesHallVisualPage: a draft belongs to what it was written about", (
     expect(isPressed("Runtime asset")).toBe(true);
     expect(screen.queryByDisplayValue(draft().body)).toBeNull();
     expect(await screen.findByRole("button", { name: "Draft explanation" })).toBeTruthy();
+  });
+
+  it("takes one person's draft down when somebody else is signed in", async () => {
+    const person = (id: string): AuthUser => ({ id, email: `${id}@venue.test`, role: "admin", platformRole: "admin", venueId: null, name: id });
+    useAuthStore.setState({ user: person("ada"), isAuthenticated: true });
+    mount();
+    await askForDraft();
+    expect(await screen.findByDisplayValue(draft().body)).toBeTruthy();
+    act(() => { useAuthStore.setState({ user: person("bea") }); });
+    expect(screen.queryByDisplayValue(draft().body)).toBeNull();
+    expect(await screen.findByRole("button", { name: "Draft explanation" })).toBeTruthy();
+    expect(getAIAssistantStatusMock).toHaveBeenCalledTimes(2);
   });
 
   // The table is the same table in every phase and mode, so only the phase and

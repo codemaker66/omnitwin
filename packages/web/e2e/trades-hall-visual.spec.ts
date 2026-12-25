@@ -179,6 +179,18 @@ test.describe("Trades Hall internal visual layer route", () => {
       await expect(page.getByText(/Black Label/i)).toHaveCount(0);
       await expect(page.getByText(/production ready/i)).toHaveCount(0);
       await expect(page.getByText(/photoreal/i)).toHaveCount(0);
+
+      // On a phone the overlay controls and the evidence panel were not to be had at all.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.locator(".visual-evidence-line")).toContainText("Grand Hall");
+      await expect(page.locator(".visual-evidence-line")).toContainText("No real asset loaded yet");
+      await page.getByRole("button", { name: "Expand Overlay controls" }).click();
+      const play = page.getByRole("button", { name: "Play", exact: true });
+      await play.scrollIntoViewIfNeeded();
+      await expect(play).toBeInViewport();
+      const evidence = page.getByRole("heading", { name: "Truth Mode", exact: true });
+      await evidence.scrollIntoViewIfNeeded();
+      await expect(evidence).toBeInViewport();
     });
 
     test("rejects manual splatUrl overrides in production builds", async ({ page }) => {
