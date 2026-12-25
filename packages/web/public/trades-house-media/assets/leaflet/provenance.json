@@ -1,7 +1,7 @@
 {
   "schemaVersion": "venviewer.image-ladder.v1",
   "generator": "packages/web/scripts/build-image-ladders.mjs",
-  "purpose": "Printable leaflet, two copies of each picture. The small one is what a phone draws first: the A4 sheet stands there at about 0.3 of its size, so one pixel for each CSS pixel of the picture's box fills a 3x screen. The large one is for computers, a closer look and paper: 300 dots an inch at the printed size, or the whole source where that has fewer.",
+  "purpose": "Printable leaflet, two copies of each picture. The small one is what a phone draws first: the A4 sheet stands there at about 0.3 of its size, so about one pixel for each CSS pixel of the picture's box fills a 3x screen (the cover has 0.88). The large one is for computers, a closer look and paper: 300 dots an inch at the printed size, or the whole source where that has fewer.",
   "transformation": {
     "tool": "sharp 0.35.5 (libvips 8.18.7, libwebp 1.6.0)",
     "resize": "Lanczos3 with premultiplied alpha; aspect ratio kept; no crop; source-width copies are not resampled",
@@ -573,9 +573,9 @@
           "path": "/trades-house-media/assets/leaflet/aerial-city-340.webp",
           "width": 340,
           "height": 191,
-          "bytes": 16578,
-          "sha256": "ee66e0db47bee0d65bd0e8092db65453d5967c1d307b8949320ee82b31680a63",
-          "psnrDb": 36.89,
+          "bytes": 16370,
+          "sha256": "f3b6d431e32e9625f329f7a577739df04f49624fa68afb2aa151fd24afdac108",
+          "psnrDb": 37.21,
           "maxChannelError": 40
         },
         {
@@ -599,13 +599,13 @@
       },
       "variants": [
         {
-          "path": "/trades-house-media/assets/leaflet/staircase-342.webp",
-          "width": 342,
-          "height": 228,
-          "bytes": 29852,
-          "sha256": "45e3f43b566cb16a4b0d97b6ae495b9b8f7a98aa6233ec71ccf4486796b04492",
-          "psnrDb": 34.49,
-          "maxChannelError": 48
+          "path": "/trades-house-media/assets/leaflet/staircase-340.webp",
+          "width": 340,
+          "height": 227,
+          "bytes": 29568,
+          "sha256": "15a74ae5896f77bd2ef62e87681744c3d75dd5281c779fb9d5c457b45c1c6464",
+          "psnrDb": 34.93,
+          "maxChannelError": 51
         },
         {
           "path": "/trades-house-media/assets/leaflet/staircase-960.webp",
@@ -631,19 +631,19 @@
           "path": "/trades-house-media/assets/leaflet/grand-hall-340.webp",
           "width": 340,
           "height": 227,
-          "bytes": 32100,
-          "sha256": "d05e6d8bd5ea34a8cf71750aec7db8a3c6817f6472b20f944a5c156ff46ca913",
-          "psnrDb": 34.3,
-          "maxChannelError": 50
+          "bytes": 31888,
+          "sha256": "6acc50d3897f67f19a8996553aac4c729de04d4e734cb0f115b62884ed80ff47",
+          "psnrDb": 34.66,
+          "maxChannelError": 43
         },
         {
           "path": "/trades-house-media/assets/leaflet/grand-hall-960.webp",
           "width": 960,
           "height": 640,
-          "bytes": 226146,
-          "sha256": "05d4e31fc4d09e684bc339819b9c898dddda36fe9f15761d142c4c659433fdbb",
-          "psnrDb": 36.97,
-          "maxChannelError": 37
+          "bytes": 226106,
+          "sha256": "97f6c68a4bdbc43f1ef6ca4f5d03813830886b137d43d14e75bcf58231cdc9fa",
+          "psnrDb": 36.98,
+          "maxChannelError": 36
         }
       ]
     },
@@ -660,10 +660,10 @@
           "path": "/trades-house-media/assets/leaflet/saloon-160.webp",
           "width": 160,
           "height": 107,
-          "bytes": 7034,
-          "sha256": "34615413993667315daaeef6f38137b297551547b813d6847edae1fcec3163f9",
-          "psnrDb": 35.61,
-          "maxChannelError": 35
+          "bytes": 7040,
+          "sha256": "3432264cb1204803949168e52f97774a58e798686ecf717bf1371792f3367183",
+          "psnrDb": 35.67,
+          "maxChannelError": 33
         },
         {
           "path": "/trades-house-media/assets/leaflet/saloon-480.webp",
@@ -689,19 +689,19 @@
           "path": "/trades-house-media/assets/leaflet/ceremony-stained-glass-160.webp",
           "width": 160,
           "height": 107,
-          "bytes": 6324,
-          "sha256": "5e762d0f0dfc2a52d91efa2e2f82794beb96ef3815d7e77c97d967741e87baa9",
-          "psnrDb": 35.93,
-          "maxChannelError": 38
+          "bytes": 6538,
+          "sha256": "b455e6ebf012fc335012000aa50eb9f72a3bbef9ebb0b276f026a9895f081d53",
+          "psnrDb": 35.69,
+          "maxChannelError": 36
         },
         {
           "path": "/trades-house-media/assets/leaflet/ceremony-stained-glass-480.webp",
           "width": 480,
           "height": 320,
-          "bytes": 45990,
-          "sha256": "943d62e0e8183d7ac65895e743283465309b8bdf0f4638cfed5a191ec9763976",
-          "psnrDb": 35.93,
-          "maxChannelError": 45
+          "bytes": 46690,
+          "sha256": "a1b0e0afc871056c97052d5e7e9e64a26af3402ef1dc9fdcce0472eb4b1c87d5",
+          "psnrDb": 36.5,
+          "maxChannelError": 38
         }
       ]
     }

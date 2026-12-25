@@ -29,7 +29,7 @@
   --tartan:url(assets/leaflet/tartan-360.webp);
   --engraving:url(assets/leaflet/engraving-340.webp);
   --city:url(assets/leaflet/aerial-city-340.webp);
-  --staircase:url(assets/leaflet/staircase-342.webp);
+  --staircase:url(assets/leaflet/staircase-340.webp);
   --grand-hall:url(assets/leaflet/grand-hall-340.webp);
   --saloon:url(assets/leaflet/saloon-160.webp);
   --ceremony:url(assets/leaflet/ceremony-stained-glass-160.webp);
@@ -442,28 +442,40 @@ x-dc,helmet{display:contents;}
 
   // A phone draws the sheets at about 0.3 of their size and starts with small pictures. People zoom in to read,
   // and may print, so the large pictures are fetched once the page is there, and put in only when all have
-  // arrived. Until then the small ones stay, on paper too. A size or print rule in the style would show a gap
-  // for as long as each new background took to come.
+  // arrived. Until then the small ones stay, on paper too. The choice is made once: were it left to the window's
+  // size, a phone opened lying down and then stood up would go back to the small crests.
   const root = document.documentElement;
-  const held = []; // keeps the early ones in memory until the last has come
-  const fetchPicture = (url) => {
-    const picture = new Image();
-    held.push(picture);
-    picture.src = url;
-    return picture.decode();
-  };
+  const sources = document.querySelectorAll('picture source');
   const useLargePictures = async () => {
     const [largeRule] = document.getElementById('pictures').textContent.split('}');
     const backgrounds = [...largeRule.matchAll(/url\(([^)]+)\)/g)].map((match) => match[1]);
     const crests = [...document.querySelectorAll('picture img')].map((img) => img.getAttribute('src'));
-    await Promise.all([...backgrounds, ...crests].map(fetchPicture));
-    document.querySelectorAll('picture source').forEach((source) => source.remove());
+    const large = [...backgrounds, ...crests].map((url) => Object.assign(new Image(), { src: url }));
+    await Promise.all(large.map((picture) => picture.decode()));
+    sources.forEach((source) => source.remove());
     root.classList.remove('small-pictures');
+    large.length = 0; // until now this list kept them in memory
   };
-  const start = () => {
-    useLargePictures().catch(() => window.addEventListener('online', start, { once: true }));
+  // A picture that fails is asked for again after 5, 10, 20 and 40 seconds, then every minute for an hour. Not while
+  // the page is hidden or being printed: then the next turn looks again.
+  let printing = false;
+  window.addEventListener('beforeprint', () => { printing = true; });
+  window.addEventListener('afterprint', () => { printing = false; });
+  let pause = 5000;
+  let waited = 0;
+  const start = () => { useLargePictures().catch(startLater); };
+  const startLater = () => {
+    if (waited >= 3600000) return;
+    setTimeout(() => { (document.hidden || printing ? startLater : start)(); }, pause);
+    waited += pause;
+    pause = Math.min(pause * 2, 60000);
   };
-  if (root.classList.contains('small-pictures')) window.addEventListener('load', start, { once: true });
+  if (root.classList.contains('small-pictures')) {
+    sources.forEach((source) => { source.media = 'all'; });
+    window.addEventListener('load', start, { once: true });
+  } else {
+    sources.forEach((source) => source.remove());
+  }
 })();
 </script>
 </body>
