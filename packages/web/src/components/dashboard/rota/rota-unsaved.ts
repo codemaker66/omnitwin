@@ -16,6 +16,7 @@ import {
 } from "@omnitwin/types";
 import { changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
 import { draftFromShift, draftInstants, shiftDate, type FunctionLine, type ShiftDraft } from "./rota-format.js";
+import type { PublishTry } from "./rota-publish.js";
 import type { PanelMessage } from "./ShiftEditor.js";
 
 // ---------------------------------------------------------------------------
@@ -227,7 +228,9 @@ export function settleShift(record: string, words: ShiftWords, week: RotaWeek): 
 export type RotaEnd =
   | { readonly form: "shift"; readonly record: string; readonly message: PanelMessage; readonly saved: RotaShift | null }
   /** Somebody's record, or leave, which the week lists once it is read again. */
-  | { readonly form: "staff"; readonly saved: StaffRecord | null };
+  | { readonly form: "staff"; readonly saved: StaffRecord | null }
+  /** A press of Publish; what it asked for while nobody can tell whether it went through. */
+  | { readonly form: "publish"; readonly unheard: PublishTry | null };
 
 /** The same for the staff drawer. */
 export interface StaffEnd {
