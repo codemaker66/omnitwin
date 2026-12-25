@@ -10,12 +10,23 @@ const { keepGoingWhenTranslated } = await import("../translated-page.js");
 
 const own: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(Node.prototype);
 
+/** Every guard watches the page for as long as the page lives. One left over from an earlier case would do the work of the one that is tried. */
+const watching: MutationObserver[] = [];
+vi.stubGlobal("MutationObserver", class extends MutationObserver {
+  constructor(tell: MutationCallback) {
+    super(tell);
+    watching.push(this);
+  }
+});
+
 /**
  * What a browser's translation does: each text is taken out, and a <font> with other words is put where it stood, or beside it first.
- * A browser does so without the page's own insertBefore and removeChild. happy-dom's replaceWith goes through them, and would pass
- * for a change of React's, so they are as they were while it translates.
+ * It comes once the page's own scripts have ended, never straight after React has drawn. A browser does it without the page's own
+ * insertBefore and removeChild. happy-dom's replaceWith goes through them, and would pass for a change of React's, so they are as
+ * they were while it translates.
  */
 async function translate(root: Node, beside = false): Promise<void> {
+  await seen();
   const swap = (parent: Node): void => {
     for (const child of [...parent.childNodes]) {
       if (!(child instanceof Text)) { swap(child); continue; }
@@ -50,9 +61,11 @@ function Rooms({ order }: { readonly order: readonly string[] }): ReactNode {
   return <p data-testid="rooms">{order.map((room) => <Fragment key={room}>{room}</Fragment>)}</p>;
 }
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   Object.defineProperties(Node.prototype, own);
+  await seen();
+  for (const guard of watching.splice(0)) guard.disconnect();
   resetFailureReportsForTests();
   sentry.captureWarning.mockClear();
 });
