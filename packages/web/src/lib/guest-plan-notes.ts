@@ -180,15 +180,19 @@ export const NOTE_HELD_CODE = "NOTE_HELD";
  */
 export const HELD_PIECE_OMITTED_CODE = "HELD_PIECE_OMITTED";
 
+/** The API's code for a save of a plan that was last saved in Trades Hall Studio (409): it is changed there from then on. */
+export const PLAN_FORMAT_NEWER_CODE = "PLAN_FORMAT_NEWER";
+
 /**
- * Whether a save was refused for a held note, by either code. Every save
- * surface then says the refusal in the API's own words, as they arrive, and
- * offers no Retry: the same save meets the same refusal. Only NOTE_HELD is
+ * Whether a save was refused for a held note, by either code, or because the
+ * plan is Studio's now. Every save surface then says the refusal in the API's
+ * own words, as they arrive, and offers no Retry: the same save meets the
+ * same refusal. Only NOTE_HELD is
  * ever sent again without a recorded note (editor-store
  * saveLeavingOutOfDateNotes); a save refused for a left-out piece is not.
  */
 export function refusedOverHeldNote(code: string | null): boolean {
-  return code === NOTE_HELD_CODE || code === HELD_PIECE_OMITTED_CODE;
+  return code === NOTE_HELD_CODE || code === HELD_PIECE_OMITTED_CODE || code === PLAN_FORMAT_NEWER_CODE;
 }
 
 /**
