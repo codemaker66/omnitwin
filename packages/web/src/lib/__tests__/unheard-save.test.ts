@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../../api/client.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import { editorToBatch, placedObjectToEditor, type EditorObject } from "../../stores/editor-store.js";
+import { leavesUnknown, settlesNothing } from "../may-have-landed.js";
 import { holdsDocument } from "../saved-layout-content.js";
 import {
   UnheardSaves,
@@ -57,6 +58,14 @@ describe("a failure that may follow a stored save", () => {
   it("is never a refusal, which is answered before anything is stored", () => {
     expect(saveMayHaveLanded(new ApiError(409, "Changed", "REVISION_CONFLICT"))).toBe(false);
     expect(saveMayHaveLanded(new ApiError(422, "Off the floor", "PLACEMENT_OUT_OF_BOUNDS"))).toBe(false);
+  });
+
+  it("is not the 503 of a sender who could not be checked, which says nothing of the change sent before it", () => {
+    const unchecked = new ApiError(503, "The sign-in service is slow or not answering", "SIGN_IN_UNAVAILABLE");
+    expect(saveMayHaveLanded(unchecked)).toBe(false);
+    expect(saveMayHaveLanded(new ApiError(503, "Every connection is in use", "DB_POOL_FULL"))).toBe(true);
+    expect(settlesNothing(unchecked)).toBe(true);
+    expect([leavesUnknown(unchecked, false), leavesUnknown(unchecked, true)]).toEqual([false, true]);
   });
 });
 
