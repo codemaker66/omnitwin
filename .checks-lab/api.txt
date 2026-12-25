@@ -1,0 +1,9 @@
+src/__tests__/enquiry-name-writers-guard.test.ts
+src/__tests__/events-made-for-guard.test.ts
+src/__tests__/outer-column-guard.test.ts
+src/__tests__/platform-postgres-shards.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/pricing-rules-read-guard.test.ts
+src/__tests__/rate-limit-identity.test.ts
+src/__tests__/enquiry-limits.test.ts
+src/__tests__/pool-work-after-a-commit.test.ts
