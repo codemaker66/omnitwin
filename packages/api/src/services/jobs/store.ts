@@ -3,9 +3,10 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { z, ZodError } from "zod";
 import type { Database } from "../../db/client.js";
 import { generalAuditLog, jobs } from "../../db/schema.js";
+import { withoutEmailAddresses } from "../../observability/redact.js";
 import { handlerFailureText, serverCodeOf } from "./failure-text.js";
 import {
-  jobErrorText, ManualRetryRefused, withoutEmailAddresses,
+  jobErrorText, ManualRetryRefused,
   type JobExecutor, type JobKind, type JobRegistry, type JobTransaction, type ManualRetryAsk,
 } from "./kinds.js";
 

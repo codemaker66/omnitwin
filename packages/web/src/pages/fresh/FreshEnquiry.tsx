@@ -21,7 +21,7 @@ import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { reachedButUnread } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
+import { ENQUIRY_ANSWER_LIMIT_MS, enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import { VisitContext } from "../../lib/visit.js";
@@ -701,7 +701,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         roomSlug: fields.room?.slug,
         message: letter,
         ...readHiddenTrap(),
-      }).then(
+      }, { stopAfterMs: ENQUIRY_ANSWER_LIMIT_MS }).then(
         () => null,
         // Answered 2xx, though in a shape this page cannot read: the API has
         // stored the enquiry, so it is sent, and never asked for again. Not
