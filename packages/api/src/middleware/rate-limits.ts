@@ -1,10 +1,8 @@
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyInstance, RouteOptions } from "fastify";
 import { authenticate } from "./auth.js";
-import { createRateLimitIdentity, isNewPassKey } from "./rate-limit-identity.js";
+import { createRateLimitIdentity, networkAddressKey } from "./rate-limit-identity.js";
 
-/** A minute, for one user or one network address. */
-const REQUESTS_A_MINUTE = 100;
 /** A minute, for all tokens from one address that this server has not accepted
  *  yet. After a restart every page of an office reads again at once, and until
  *  its first answer is back each of those reads carries such a token. */
@@ -34,11 +32,11 @@ function readsWithPass(route: RouteOptions): boolean {
  * `authenticate` preHandler runs, so it cannot read `request.user`.
  * A bearer token that authenticate() has already accepted is keyed by
  * its user (one budget across IPs; colleagues behind one office IP no
- * longer share a bucket). Anonymous requests stay per IP, and so does every
- * other token, but on a read that checks it first a token not accepted yet
- * draws from a wider budget of the same IP until some have been refused. All
- * are limited before any token verification work, and a route with a limit of
- * its own keeps it whole. See middleware/rate-limit-identity.ts.
+ * longer share a bucket). New, forged, expired or rejected tokens and
+ * anonymous requests stay per IP and are limited before any token
+ * verification work. On a read that checks its token first, a token not
+ * accepted yet draws on a wider budget of the same IP, until some have been
+ * refused. See middleware/rate-limit-identity.ts.
  *
  * Registered by buildServer (index.ts) before any route, and by the tests
  * that need the whole app's limiter on a route of their own.
@@ -59,9 +57,9 @@ export async function registerRateLimits(server: FastifyInstance): Promise<void>
     done();
   });
   await server.register(rateLimit, {
-    max: (_request, key) => (isNewPassKey(key) ? NEW_PASS_READS_A_MINUTE : REQUESTS_A_MINUTE),
+    max: 100,
     timeWindow: "1 minute",
-    keyGenerator: (request) => rateLimitIdentity.keyFor(request, request.routeOptions.config.readsWithPass === true),
+    keyGenerator: rateLimitIdentity.keyFor,
     // Never rate-limit the health / readiness / liveness probes —
     // they're how orchestrators (Railway, K8s) decide whether the
     // instance is alive and ready. Rate-limiting them risks
@@ -80,18 +78,13 @@ export async function registerRateLimits(server: FastifyInstance): Promise<void>
     },
     // The plugin throws this object; without `statusCode` the error
     // normaliser answered every limited request as a 500 (and reported
-    // it as a server error). `details` is the part of it that reaches the
-    // caller: a page on another origin cannot read the Retry-After header.
-    errorResponseBuilder: (_request, context) => {
-      const retryAfterSeconds = Math.ceil(context.ttl / 1000);
-      return {
-        statusCode: context.statusCode,
-        error: "Too many requests — please slow down.",
-        code: "RATE_LIMITED",
-        details: { retryAfterSeconds },
-        retryAfterSeconds,
-      };
-    },
+    // it as a server error). The body stays `{ error, code }`.
+    errorResponseBuilder: (_request, context) => ({
+      statusCode: context.statusCode,
+      error: "Too many requests — please slow down.",
+      code: "RATE_LIMITED",
+      retryAfterSeconds: Math.ceil(context.ttl / 1000),
+    }),
   });
   // The plugin attaches itself to each route as it is added, and Fastify's
   // not-found handler is not a route, so a path matching no route went
@@ -100,5 +93,13 @@ export async function registerRateLimits(server: FastifyInstance): Promise<void>
   const limitUnmatched = server.rateLimit();
   server.addHook("onRequest", async function limitUnmatchedPaths(request, reply) {
     if (request.is404) await limitUnmatched.call(this, request, reply);
+  });
+  // Runs before the limiter of the route itself, and a request is only ever
+  // counted once: one that is counted here is not counted there.
+  const limitNewPasses = server.rateLimit({ max: NEW_PASS_READS_A_MINUTE, keyGenerator: networkAddressKey });
+  server.addHook("onRequest", async function limitReadsWithNewPasses(request, reply) {
+    if (request.routeOptions.config.readsWithPass === true && rateLimitIdentity.bringsNewPass(request)) {
+      await limitNewPasses.call(this, request, reply);
+    }
   });
 }

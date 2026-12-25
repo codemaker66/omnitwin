@@ -1,26 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { z } from "zod";
 import { ApiError } from "../api/client.js";
 
-/** The longest the server's limit of requests a minute can last. */
-const LONGEST_WAIT_SECONDS = 60;
-/** Pages refused together are told the same moment; they do not all ask in it. */
+/** The server counts requests over a minute. How much of it is left it says in
+ *  a header that a page on another origin cannot read. */
+const LIMIT_WINDOW_MS = 60_000;
+/** Pages refused together do not all ask again in the same moment. */
 const SPREAD_MS = 3_000;
 
-const WaitSchema = z.object({ retryAfterSeconds: z.number().int().positive().max(LONGEST_WAIT_SECONDS) });
-
-/** How long until the server answers a read it refused for coming too often:
- *  what it said, or its whole minute where it said nothing. Null for any other
- *  failure, which waiting is not known to mend. */
-export function mayAskAgainInMs(error: unknown): number | null {
-  if (!(error instanceof ApiError) || error.status !== 429) return null;
-  const told = WaitSchema.safeParse(error.details);
-  return (told.success ? told.data.retryAfterSeconds : LONGEST_WAIT_SECONDS) * 1_000;
+/** The server refused the read for coming too often: waiting mends it, which is
+ *  not known of any other failure. */
+export function wasTooOften(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 429;
 }
 
 export interface AskAgain {
   /** The read failed: if it was refused for coming too often, `ask` runs once
-   *  when the server allows it. Not after that second try fails too: the page
+   *  a minute later. Not after that second try fails too: the page
    *  says that it could not read, and has its own way to try again. `of` names
    *  what was read, where that changes: something else has a try of its own. */
   readonly failed: (error: unknown, of?: string) => void;
@@ -45,14 +40,13 @@ export function useAskAgain(ask: () => void): AskAgain {
     callOff();
   }, [callOff]);
   const failed = useCallback((error: unknown, of = ""): void => {
-    const waitMs = mayAskAgainInMs(error);
-    if (waitMs === null || askedForRef.current === of) return;
+    if (!wasTooOften(error) || askedForRef.current === of) return;
     callOff();
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       askedForRef.current = of;
       askRef.current();
-    }, waitMs + Math.random() * SPREAD_MS);
+    }, LIMIT_WINDOW_MS + Math.random() * SPREAD_MS);
   }, [callOff]);
   useEffect(() => callOff, [callOff]);
   return useMemo(() => ({ failed, landed, callOff }), [failed, landed, callOff]);

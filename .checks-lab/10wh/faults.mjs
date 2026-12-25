@@ -8,7 +8,8 @@ const faults = {
   "api-refusals-not-counted": [[L, "rateLimitIdentity.refused(request);", "void 0;"]],
   "api-refusals-counted-after-the-answer": [[L, `server.addHook("onSend", (request, reply, payload, done) => {`, `server.addHook("onResponse", (request, reply, done) => {`], [L, "    done(null, payload);\n", "    done();\n"]],
   "api-bad-minutes-counted": [[L, "(reply.statusCode === 401 || reply.statusCode === 403)", "reply.statusCode >= 400"]],
-  "api-one-budget-for-each-token": [[I, "return `${NEW_PASS}${request.ip}`;", "return `${NEW_PASS}${request.ip}:${key}`;"]],
+  "api-one-budget-for-each-token": [[L, "keyGenerator: networkAddressKey }", "keyGenerator: (request) => `${networkAddressKey(request)}:${String(request.headers.authorization)}` }"]],
+  "api-only-a-hundred-new-tokens": [[L, "max: NEW_PASS_READS_A_MINUTE", "max: 100"]],
   "api-writes-too": [[L, `every((method) => method === "GET" || method === "HEAD")`, `every(() => true)`]],
   "api-open-routes-too": [[L, "[route.preHandler].flat()[0] === authenticate", "authenticate !== undefined"]],
   "api-routes-with-a-limit-too": [[L, "route.config?.rateLimit === undefined && ", ""]],
@@ -23,9 +24,10 @@ const faults = {
   "web-waits-though-looked-at": [[W, `if (hidden) document.addEventListener("visibilitychange", onShown);`, ""]],
   "web-no-spread": [[W, "nextBackoffMs(attempt) + spread", "nextBackoffMs(attempt)"]],
   "web-comes-back-after-it-is-called-off": [[W, "    window.clearTimeout(timer);\n", ""]],
-  "web-never-asks-again": [[A, "if (waitMs === null || askedForRef.current === of) return;", "if (waitMs !== undefined) return;"]],
+  "web-never-asks-again": [[A, "if (!wasTooOften(error) || askedForRef.current === of) return;", "if (error !== undefined) return;"]],
+  "web-asks-before-the-minute-is-over": [[A, "LIMIT_WINDOW_MS = 60_000", "LIMIT_WINDOW_MS = 20_000"]],
   "web-asks-for-ever": [[A, "      askedForRef.current = of;\n", ""]],
-  "web-asks-after-any-failure": [[A, "if (!(error instanceof ApiError) || error.status !== 429) return null;", "if (!(error instanceof ApiError)) return LONGEST_WAIT_SECONDS * 1_000;"]],
+  "web-asks-after-any-failure": [[A, "error instanceof ApiError && error.status === 429", "error instanceof ApiError"]],
 };
 const name = process.argv[2];
 if (name === "names") { console.log(Object.keys(faults).filter((one) => one.startsWith(process.argv[3])).join(" ")); process.exit(0); }

@@ -1,6 +1,6 @@
 import { connect } from "node:net";
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import Fastify, { type FastifyInstance, type FastifyRequest, type LightMyRequestResponse } from "fastify";
 import { createRateLimitIdentity, REFUSED_PASSES_ALLOWED } from "../middleware/rate-limit-identity.js";
 import { NEW_PASS_READS_A_MINUTE, registerRateLimits } from "../middleware/rate-limits.js";
 import { authenticate, type JwtUser } from "../middleware/auth.js";
@@ -39,45 +39,45 @@ describe("createRateLimitIdentity", () => {
   it("keys requests by IP until authenticate() has accepted their exact token", () => {
     const identity = createRateLimitIdentity();
     const request = { ip: "203.0.113.1", headers: { authorization: bearer("u1") } };
-    expect(identity.keyFor({ ip: "203.0.113.1", headers: {} }, false)).toBe("ip:203.0.113.1");
-    expect(identity.keyFor(request, false)).toBe("ip:203.0.113.1");
+    expect(identity.keyFor({ ip: "203.0.113.1", headers: {} })).toBe("ip:203.0.113.1");
+    expect(identity.keyFor(request)).toBe("ip:203.0.113.1");
     identity.learn({ headers: request.headers });
-    expect(identity.keyFor(request, false)).toBe("ip:203.0.113.1");
+    expect(identity.keyFor(request)).toBe("ip:203.0.113.1");
     identity.learn({ headers: request.headers, user: user("u1") });
-    expect(identity.keyFor(request, false)).toBe("user:u1");
-    expect(identity.keyFor({ ...request, ip: "198.51.100.9" }, false)).toBe("user:u1");
-    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } }, false)).toBe("ip:203.0.113.1");
-    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } }, false)).toBe("ip:203.0.113.1");
+    expect(identity.keyFor(request)).toBe("user:u1");
+    expect(identity.keyFor({ ...request, ip: "198.51.100.9" })).toBe("user:u1");
+    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } })).toBe("ip:203.0.113.1");
+    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } })).toBe("ip:203.0.113.1");
   });
 
-  it("keys a read that checks its token first by one bucket per address until the token is accepted", () => {
+  it("tells a token not accepted yet from a known one and from none", () => {
     const identity = createRateLimitIdentity();
     const ip = "203.0.113.2";
     const from = (id: string): { ip: string; headers: { authorization: string } } => ({ ip, headers: { authorization: bearer(id) } });
-    expect(identity.keyFor(from("u1"), true)).toBe(`new-pass:${ip}`);
-    expect(identity.keyFor(from("u2"), true)).toBe(`new-pass:${ip}`);
-    expect(identity.keyFor({ ip, headers: {} }, true)).toBe(`ip:${ip}`);
+    expect(identity.bringsNewPass(from("u1"))).toBe(true);
+    expect(identity.bringsNewPass({ ip, headers: {} })).toBe(false);
     identity.learn({ headers: from("u1").headers, user: user("u1") });
-    expect(identity.keyFor(from("u1"), true)).toBe("user:u1");
+    expect(identity.bringsNewPass(from("u1"))).toBe(false);
+    expect(identity.bringsNewPass(from("u2"))).toBe(true);
   });
 
-  it("puts an address back on its own bucket for ten minutes once some of its new tokens were refused", () => {
+  it("puts an address back on its ordinary bucket for ten minutes once some of its new tokens were refused", () => {
     let nowMs = Date.parse("2026-12-25T09:00:00.000Z");
     const identity = createRateLimitIdentity(() => nowMs);
-    const send = (index: number, ip = "203.0.113.3"): string => {
+    const refusedNow = (index: number, ip = "203.0.113.3"): boolean => {
       const request = { ip, headers: { authorization: `Bearer made-up-${String(index)}` } };
-      const key = identity.keyFor(request, true);
+      const onNewPass = identity.bringsNewPass(request);
       identity.refused(request);
-      return key;
+      return onNewPass;
     };
-    for (let index = 0; index < REFUSED_PASSES_ALLOWED; index += 1) expect(send(index)).toBe("new-pass:203.0.113.3");
-    expect(send(REFUSED_PASSES_ALLOWED)).toBe("ip:203.0.113.3");
-    // Nobody else's address is touched, and a refusal on the address's own bucket adds no time.
-    expect(send(0, "203.0.113.4")).toBe("new-pass:203.0.113.4");
+    for (let index = 0; index < REFUSED_PASSES_ALLOWED; index += 1) expect(refusedNow(index)).toBe(true);
+    expect(refusedNow(REFUSED_PASSES_ALLOWED)).toBe(false);
+    // Nobody else's address is touched, and a refusal on the ordinary bucket adds no time.
+    expect(refusedNow(0, "203.0.113.4")).toBe(true);
     nowMs += 10 * 60_000 - 1;
-    expect(send(900)).toBe("ip:203.0.113.3");
+    expect(refusedNow(900)).toBe(false);
     nowMs += 1;
-    expect(send(901)).toBe("new-pass:203.0.113.3");
+    expect(refusedNow(901)).toBe(true);
   });
 
   it("forgets a token when its exp passes and never remembers one longer than ten minutes", () => {
@@ -89,7 +89,7 @@ describe("createRateLimitIdentity", () => {
     for (const [authorization, id] of [[shortLived, "short"], [longLived, "long"], [expired, "old"]] as const) {
       identity.learn({ headers: { authorization }, user: user(id) });
     }
-    const key = (authorization: string): string => identity.keyFor({ ip: "192.0.2.1", headers: { authorization } }, false);
+    const key = (authorization: string): string => identity.keyFor({ ip: "192.0.2.1", headers: { authorization } });
     expect([key(shortLived), key(longLived), key(expired)]).toEqual(["user:short", "user:long", "ip:192.0.2.1"]);
     nowMs += 60_000;
     expect(key(shortLived)).toBe("ip:192.0.2.1");
@@ -101,7 +101,7 @@ describe("createRateLimitIdentity", () => {
   it("bounds remembered tokens, dropping the oldest first", () => {
     const identity = createRateLimitIdentity();
     const key = (index: number): string =>
-      identity.keyFor({ ip: "192.0.2.2", headers: { authorization: `Bearer token-${String(index)}` } }, false);
+      identity.keyFor({ ip: "192.0.2.2", headers: { authorization: `Bearer token-${String(index)}` } });
     for (let index = 0; index <= 10_000; index += 1) {
       identity.learn({ headers: { authorization: `Bearer token-${String(index)}` }, user: user(`u${String(index)}`) });
     }
@@ -170,40 +170,56 @@ describe("API rate limiting by verified identity", () => {
     expect((await me(office)).headers["x-ratelimit-remaining"]).toBe(String(GLOBAL_MAX - 1));
   });
 
-  it("gives a token never accepted nothing on a write, an open read, an unknown path or a route with a limit of its own", async () => {
-    // Two requests each, one with a made-up token and one with none: both draw on the one budget the route always had.
-    const routes = [
-      ["POST", "/bookings", GLOBAL_MAX],
-      ["GET", "/venues", GLOBAL_MAX],
-      ["GET", "/no-such-path", GLOBAL_MAX],
-      ["POST", "/public/enquiries", 100],
-      ["POST", "/public/web-vitals", 60],
-      ["GET", "/public/sheet-check", 30],
-      ["POST", "/public/quiz-runs", 300],
-      ["GET", "/public/plan-views/not-a-link", 120],
-      ["POST", "/public/configurations/not-a-plan/view-tokens", 10],
-      ["POST", "/public/configurations/not-a-plan/thumbnail", 20],
-      ["GET", "/configurations/not-a-plan", 180],
-    ] as const;
-    for (const [index, [method, url, max]] of routes.entries()) {
-      const ip = `192.0.2.${String(100 + index)}`;
-      const send = (authorization?: string): Promise<LightMyRequestResponse> => server.inject({
-        method, url, headers: { "x-forwarded-for": ip, ...(authorization === undefined ? {} : { authorization }) },
-        ...(method === "POST" ? { payload: {} } : {}),
+  // Every route that sets a limit of its own, then four that share the address's ordinary one.
+  it.each([
+    ["POST", "/configurations/not-a-plan/actions", 100],
+    ["GET", "/assets/runtime-profiles/none/members/0/none", 24],
+    ["GET", "/configurations/not-a-plan", 180],
+    ["POST", "/configurations/not-a-plan/objects/batch", 120],
+    ["POST", "/decisions/booking-time-moves", 30],
+    ["POST", "/event-architect/brief-drafts", 12],
+    ["POST", "/plans", 60],
+    ["PUT", "/plans/not-a-plan/document", 60],
+    ["GET", "/plans/ABC234", 30],
+    ["GET", "/layouts/resolve", 30],
+    ["POST", "/proposal-share/none/contract/sign", 20],
+    ["POST", "/proposal-share/none/deposit/checkout", 20],
+    ["POST", "/proposal-share/none/engagement", 30],
+    ["POST", "/proposal-share/none/comment", 60],
+    ["POST", "/proposal-share/none/approve", 30],
+    ["POST", "/public/configurations", 60],
+    ["POST", "/public/configurations/not-a-plan/objects/batch", 60],
+    ["POST", "/public/configurations/not-a-plan/thumbnail", 20],
+    ["GET", "/public/configurations/not-a-plan/plan.pdf", 30],
+    ["POST", "/public/configurations/not-a-plan/view-tokens", 10],
+    ["GET", "/public/configurations/not-a-plan/view-tokens", 120],
+    ["POST", "/public/configurations/not-a-plan/view-tokens/none/revoke", 30],
+    ["GET", "/public/plan-views/not-a-link", 120],
+    ["GET", "/public/plan-views/not-a-link/plan.pdf", 30],
+    ["POST", "/public/enquiries", 100],
+    ["POST", "/public/web-vitals", 60],
+    ["POST", "/public/quiz-runs", 300],
+    ["GET", "/public/sheet-check", 30],
+    ["POST", "/mcp", 120],
+    ["POST", "/supplier-share/none/acknowledge", 20],
+    ["POST", "/venues/not-a-venue/team/invitations", 30],
+    ["POST", "/webhooks/stripe", 600],
+    ["POST", "/bookings", GLOBAL_MAX],
+    ["GET", "/venues", GLOBAL_MAX],
+    ["GET", "/plans/11111111-1111-4111-8111-111111111111", GLOBAL_MAX],
+    ["GET", "/no-such-path", GLOBAL_MAX],
+  ] as const)("gives a token never accepted nothing on %s %s, which allows %i", async (method, url, max) => {
+    const allowance = async (authorization?: string): Promise<unknown[]> => {
+      const { headers } = await server.inject({
+        method, url, headers: { "x-forwarded-for": `198.18.0.${String(max % 250)}`, ...(authorization === undefined ? {} : { authorization }) },
+        ...(method === "GET" ? {} : { payload: {} }),
       });
-      const [withToken, without] = [await send("Bearer made-up"), await send()];
-      expect([withToken.headers["x-ratelimit-limit"], withToken.headers["x-ratelimit-remaining"]], `${method} ${url}`).toEqual([String(max), String(max - 1)]);
-      expect([without.headers["x-ratelimit-limit"], without.headers["x-ratelimit-remaining"]], `${method} ${url}`).toEqual([String(max), String(max - 2)]);
-    }
-  });
-
-  it("holds everything a forger can send at once to one budget, and the next to the address's own", async () => {
-    const attacker = "192.0.2.90";
-    const burst = (count: number, name: string): Promise<LightMyRequestResponse[]> =>
-      Promise.all(Array.from({ length: count }, (_, index) => me(attacker, `Bearer ${name}-${String(index)}`)));
-    const sent = [...await burst(NEW_PASS_READS_A_MINUTE + 50, "burst"), ...await burst(GLOBAL_MAX + 25, "after")];
-    expect(sent.filter((answer) => answer.statusCode !== 429).length).toBeLessThanOrEqual(NEW_PASS_READS_A_MINUTE + GLOBAL_MAX);
-    expect((await me(attacker, "Bearer one-more")).statusCode).toBe(429);
+      return [headers["x-ratelimit-limit"], Number(headers["x-ratelimit-remaining"])];
+    };
+    // One with a made-up token, then one with none: both draw on the one budget the route always had.
+    const [limit, left] = await allowance("Bearer made-up");
+    expect(limit).toBe(String(max));
+    expect(await allowance()).toEqual([String(max), Number(left) - 1]);
   });
 
   it("keeps one budget for a user whose requests arrive from many IPs", async () => {
@@ -248,10 +264,8 @@ describe("API rate limiting by verified identity", () => {
     await statuses(GLOBAL_MAX, () => me("192.0.2.65"));
     const limited = await me("192.0.2.65");
     expect(limited.statusCode).toBe(429);
-    // The wait is in the body too: a page on another origin cannot read the header.
-    const retryAfterSeconds = Number(limited.headers["retry-after"]);
-    expect(retryAfterSeconds).toBeGreaterThan(0);
-    expect(limited.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds } });
+    expect(limited.json()).toEqual({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" });
+    expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
     expect(limited.headers["x-ratelimit-remaining"]).toBe("0");
   });
 
@@ -276,24 +290,19 @@ describe("API rate limiting by verified identity", () => {
   });
 });
 
-describe("a minute in which nobody can judge a token", () => {
-  it.each([500, 503])("leaves an office its new tokens however many are answered %i", async (status) => {
-    const server = Fastify({ trustProxy: true });
-    await registerRateLimits(server);
-    let away = true;
-    server.addHook("preHandler", async (_request, reply) => {
-      if (away) await reply.status(status).send({ error: "Sign-in cannot be checked just now.", code: "SIGN_IN_UNAVAILABLE" });
-    });
-    server.get("/read", { preHandler: [authenticate] }, () => ({ data: "read" }));
-    const read = (id: string): Promise<LightMyRequestResponse> => server.inject({
-      method: "GET", url: "/read", headers: { "x-forwarded-for": "203.0.113.30", authorization: bearer(id) },
+describe("a minute in which a token cannot be judged", () => {
+  it("leaves an office its new tokens, however many are answered so", async () => {
+    // This server has no key to judge a token by: one that could be real is answered 500, not refused.
+    const server = await buildServer();
+    const read = (authorization: string): Promise<LightMyRequestResponse> => server.inject({
+      method: "GET", url: "/auth/me", headers: { "x-forwarded-for": "203.0.113.30", authorization },
     });
     try {
+      const exp = Math.floor(Date.now() / 1000) + 60;
       const unjudged: number[] = [];
-      for (let index = 0; index < GLOBAL_MAX + 20; index += 1) unjudged.push((await read(`away-${String(index)}`)).statusCode);
-      expect(unjudged).toEqual(Array(GLOBAL_MAX + 20).fill(status));
-      away = false;
-      const back = await read("back");
+      for (let index = 0; index < GLOBAL_MAX + 20; index += 1) unjudged.push((await read(`Bearer ${jwtExpiringAt(exp, `away-${String(index)}`)}`)).statusCode);
+      expect(unjudged).toEqual(Array(GLOBAL_MAX + 20).fill(500));
+      const back = await read(bearer("back"));
       expect(back.statusCode).toBe(200);
       expect(back.headers["x-ratelimit-limit"]).toBe(String(NEW_PASS_READS_A_MINUTE));
     } finally {
@@ -302,28 +311,71 @@ describe("a minute in which nobody can judge a token", () => {
   });
 });
 
-describe("a forger who hangs up before the answer", () => {
-  it("is counted all the same", async () => {
+describe("made-up tokens from one address", () => {
+  /** A server with one read, whose token is judged only once `door` lets it through. */
+  async function guarded(door: (request: FastifyRequest) => Promise<void>): Promise<{ server: FastifyInstance; read: (token: string) => Promise<LightMyRequestResponse> }> {
     const server = Fastify({ trustProxy: true });
     await registerRateLimits(server);
-    let refused = 0;
-    server.addHook("onSend", (_request, _reply, payload, done) => { refused += 1; done(null, payload); });
+    server.addHook("preHandler", door);
     server.get("/read", { preHandler: [authenticate] }, () => ({ data: "read" }));
+    return { server, read: (token) => server.inject({ method: "GET", url: "/read", headers: { "x-forwarded-for": "192.0.2.90", authorization: `Bearer ${token}` } }) };
+  }
+
+  it("has at most one budget of them judged, and the ordinary one after it, however they are sent", async () => {
+    let arrived = (): void => undefined;
+    let open = (): void => undefined;
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    const { server, read } = await guarded(async () => { arrived(); await opened; });
+    try {
+      // All of them are under way before the first one is judged: no refusal has been counted yet.
+      const sent: Promise<LightMyRequestResponse>[] = [];
+      for (let index = 0; index < NEW_PASS_READS_A_MINUTE + 50; index += 1) {
+        const atTheDoor = new Promise<void>((resolve) => { arrived = resolve; });
+        const answer = read(`burst-${String(index)}`);
+        sent.push(answer);
+        await Promise.race([atTheDoor, answer]);
+      }
+      open();
+      const burst = (await Promise.all(sent)).map((answer) => answer.statusCode);
+      expect(burst).toEqual([...Array<number>(NEW_PASS_READS_A_MINUTE).fill(401), ...Array<number>(50).fill(429)]);
+      const after: number[] = [];
+      for (let index = 0; index < GLOBAL_MAX + 50; index += 1) after.push((await read(`after-${String(index)}`)).statusCode);
+      expect(after).toEqual([...Array<number>(GLOBAL_MAX).fill(401), ...Array<number>(50).fill(429)]);
+    } finally {
+      open();
+      await server.close();
+    }
+  });
+
+  it("counts the ones whose sender has hung up before the answer", async () => {
+    let sendersLeave = true;
+    const { server, read } = await guarded(async (request) => {
+      const { socket } = request.raw;
+      if (sendersLeave && !socket.destroyed) await new Promise((resolve) => { socket.once("close", resolve); });
+    });
+    let answered = 0;
+    let allAnswered = (): void => undefined;
+    const all = new Promise<void>((resolve) => { allAnswered = resolve; });
+    server.addHook("onSend", (_request, _reply, payload, done) => {
+      answered += 1;
+      if (answered === REFUSED_PASSES_ALLOWED) allAnswered();
+      done(null, payload);
+    });
     try {
       await server.listen({ port: 0, host: "127.0.0.1" });
       const address = server.server.address();
       if (address === null || typeof address === "string") throw new Error("no port");
-      for (let index = 0; index < REFUSED_PASSES_ALLOWED; index += 1) {
+      await Promise.all(Array.from({ length: REFUSED_PASSES_ALLOWED }, async (_, index) => {
         const line = connect(address.port, "127.0.0.1");
         await new Promise<void>((resolve, reject) => {
           line.once("error", reject);
-          line.write(`GET /read HTTP/1.1\r\nHost: api\r\nX-Forwarded-For: 192.0.2.95\r\nAuthorization: Bearer gone-${String(index)}\r\n\r\n`, () => { resolve(); });
+          line.write(`GET /read HTTP/1.1\r\nHost: api\r\nX-Forwarded-For: 192.0.2.90\r\nAuthorization: Bearer gone-${String(index)}\r\n\r\n`, () => { resolve(); });
         });
         line.destroy();
-      }
-      await vi.waitFor(() => { expect(refused).toBe(REFUSED_PASSES_ALLOWED); });
-      const next = await server.inject({ method: "GET", url: "/read", headers: { "x-forwarded-for": "192.0.2.95", authorization: "Bearer still-here" } });
-      expect(next.headers["x-ratelimit-limit"]).toBe(String(GLOBAL_MAX));
+      }));
+      await all;
+      sendersLeave = false;
+      expect((await read("still-here")).headers["x-ratelimit-limit"]).toBe(String(GLOBAL_MAX));
     } finally {
       await server.close();
     }

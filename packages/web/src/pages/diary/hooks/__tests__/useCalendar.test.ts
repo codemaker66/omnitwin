@@ -187,7 +187,7 @@ describe("useCalendar refetchAndWait", () => {
 // reads can be refused for coming too often. Nothing read such a range again
 // until somebody pressed Try again.
 describe("useCalendar after a read refused for coming too often", () => {
-  const refused = (): ApiError => new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", { retryAfterSeconds: 20 });
+  const refused = (): ApiError => new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED");
   /** Runs the clock on, and lets what was answered reach the board. */
   const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   beforeEach(() => {
@@ -196,7 +196,7 @@ describe("useCalendar after a read refused for coming too often", () => {
   });
   afterEach(() => { vi.useRealTimers(); });
 
-  it("reads the range again by itself when the server allows it, and says until then that it could not", async () => {
+  it("reads the range again by itself when the server's minute is over, and says until then that it could not", async () => {
     getCalendar.mockResolvedValueOnce(response("venue-a")).mockRejectedValueOnce(refused()).mockResolvedValueOnce(response("venue-a"));
     const { result } = renderHook(() => useCalendar("venue-a", first));
     await pass(0);
@@ -204,7 +204,7 @@ describe("useCalendar after a read refused for coming too often", () => {
     await pass(0);
     expect(result.current.refreshFailedAtMs).not.toBeNull();
     expect(result.current.status).toBe("ready");
-    await pass(19_999);
+    await pass(59_999);
     expect(getCalendar).toHaveBeenCalledTimes(2);
     await pass(1);
     expect(getCalendar).toHaveBeenCalledTimes(3);
@@ -219,7 +219,7 @@ describe("useCalendar after a read refused for coming too often", () => {
     const { result } = renderHook(() => useCalendar("venue-a", first));
     await pass(0);
     act(() => { result.current.refetch(); });
-    await pass(20_000);
+    await pass(60_000);
     expect(getCalendar).toHaveBeenCalledTimes(3);
     await pass(300_000);
     expect(getCalendar).toHaveBeenCalledTimes(3);
@@ -262,7 +262,7 @@ describe("useCalendar after a read refused for coming too often", () => {
     act(() => { result.current.refetch(); });
     await pass(5_000);
     act(() => { result.current.refetch(); });
-    await pass(60_000);
+    await pass(120_000);
     expect(getCalendar).toHaveBeenCalledTimes(3);
     act(() => { result.current.refetch(); });
     await pass(5_000);

@@ -774,11 +774,11 @@ describe("unread notifications on the visible nav", () => {
   it("reads a refused count once more by itself, and never for somebody who has signed out", async () => {
     vi.useFakeTimers();
     const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-    const refused = new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", { retryAfterSeconds: 20 });
+    const refused = new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED");
     try {
       mocks.unreadCount.mockRejectedValueOnce(refused).mockResolvedValueOnce(3).mockRejectedValue(refused);
       renderShell();
-      await pass(19_000);
+      await pass(59_000);
       expect(mocks.unreadCount).toHaveBeenCalledTimes(1);
       await pass(5_000);
       expect(mocks.unreadCount).toHaveBeenCalledTimes(2);

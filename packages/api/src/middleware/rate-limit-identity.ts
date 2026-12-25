@@ -18,27 +18,29 @@ import type { JwtUser } from "./auth.js";
 // and keys later requests carrying that exact token by the verified user id:
 //
 //   - a known token draws from `user:<id>`, whichever IP it arrives from;
-//   - one not accepted yet, on a read that checks it before anything else,
-//     draws from `new-pass:<address>`. A restart forgets every token, and an
-//     office's pages all come back at that moment: on the address's own budget
-//     ten computers used it up, and pages were left on old data;
-//   - anything else — no token, a write, a route that never checks a token or
-//     has a limit of its own — draws from `ip:<address>`, so unverified
-//     requests stay limited before any token verification runs.
+//   - anything else — no token, a new token, a forged or expired one, or one
+//     that failed authentication — draws from `ip:<address>`, as before, so
+//     unverified requests stay limited before any token verification runs.
 //
-// The new-pass budget is one per address, never per token, or a forger would
-// mint his own. After REFUSED_PASSES_ALLOWED refused tokens the address is back
-// on its own budget for ten minutes. A write stays there from the first: its
-// body, up to 2 MB, is read before its token is checked.
+// A token's first request is therefore charged to its IP; every later request
+// with it is charged to the user. Tokens are held only as SHA-256 digests,
+// for no longer than their own `exp` claim or ten minutes, and at most
+// 10,000 at once (oldest dropped first).
 //
-// Tokens are held only as SHA-256 digests, for no longer than their own `exp`
-// claim or ten minutes, and at most 10,000 at once (oldest dropped first).
+// A restart forgets every token, and an office's pages all come back at that
+// moment: on their address's bucket ten computers used it up, and pages were
+// left on old data. So a read that checks its token before anything else is
+// charged, while that token is new, to a wider bucket of the same address.
+// One per address, never per token, or a forger would mint his own; and after
+// REFUSED_PASSES_ALLOWED refused tokens the address is back on `ip:<address>`
+// for ten minutes. A write stays there from the first: its body, up to 2 MB,
+// is read before its token is checked.
 // ---------------------------------------------------------------------------
 
 const MAX_REMEMBERED_TOKENS = 10_000;
 const MAX_REMEMBER_MS = 10 * 60_000;
 const MAX_REMEMBERED_ADDRESSES = 10_000;
-/** Refused tokens an address may send before its new ones draw on its own budget again. */
+/** Refused tokens an address may send before its new ones draw on its ordinary bucket again. */
 export const REFUSED_PASSES_ALLOWED = 10;
 
 interface RememberedToken {
@@ -56,11 +58,14 @@ type KeyedRequest = Pick<FastifyRequest, "headers" | "ip">;
 type AnsweredRequest = Pick<FastifyRequest, "headers"> & { readonly user?: JwtUser };
 
 export interface RateLimitIdentity {
-  /** keyGenerator for @fastify/rate-limit (runs at onRequest). `readsWithPass`:
-   *  the route is a read that checks the token before anything else. */
-  readonly keyFor: (request: KeyedRequest, readsWithPass: boolean) => string;
-  /** A token was refused. Called before the answer is sent: one whose sender
-   *  has hung up has no "response sent" to wait for. */
+  /** keyGenerator for @fastify/rate-limit (runs at onRequest). */
+  readonly keyFor: (request: KeyedRequest) => string;
+  /** Whether a read that checks its token first is charged to its address's
+   *  bucket for new tokens: it carries one not accepted yet, and the address
+   *  has not had too many refused. */
+  readonly bringsNewPass: (request: KeyedRequest) => boolean;
+  /** A request's token was refused. Called before the answer is sent: one whose
+   *  sender has hung up has no "response sent" to wait for. */
   readonly refused: (request: KeyedRequest) => void;
   /** onResponse hook body: remember a token that authenticate() accepted. */
   readonly learn: (request: AnsweredRequest) => void;
@@ -69,13 +74,6 @@ export interface RateLimitIdentity {
 /** The bucket of the network address a request came from, whoever is signed in. */
 export function networkAddressKey(request: Pick<FastifyRequest, "ip">): string {
   return `ip:${request.ip}`;
-}
-
-/** The bucket of the tokens from an address that this server has not accepted yet. */
-const NEW_PASS = "new-pass:";
-
-export function isNewPassKey(key: string): boolean {
-  return key.startsWith(NEW_PASS);
 }
 
 /** Same header parsing as authenticate(). */
@@ -108,8 +106,17 @@ function rememberUntil(token: string, nowMs: number): number {
 export function createRateLimitIdentity(now: () => number = Date.now): RateLimitIdentity {
   const verified = new Map<string, RememberedToken>();
   const refusedFrom = new Map<string, RefusedPasses>();
-  /** The requests charged to a new-pass bucket: only their refusals count. */
+  /** The requests charged to a bucket for new tokens: only their refusals count. */
   const onNewPass = new WeakSet<KeyedRequest>();
+
+  function userOf(token: string): string | null {
+    const key = digest(token);
+    const remembered = verified.get(key);
+    if (remembered === undefined) return null;
+    if (remembered.expiresAtMs > now()) return remembered.userId;
+    verified.delete(key);
+    return null;
+  }
 
   function refusedPasses(address: string): RefusedPasses | null {
     const held = refusedFrom.get(address);
@@ -120,18 +127,18 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
   }
 
   return {
-    keyFor(request, readsWithPass) {
+    keyFor(request) {
       const token = bearerToken(request);
-      if (token === null) return networkAddressKey(request);
-      const key = digest(token);
-      const remembered = verified.get(key);
-      if (remembered !== undefined) {
-        if (remembered.expiresAtMs > now()) return `user:${remembered.userId}`;
-        verified.delete(key);
-      }
-      if (!readsWithPass || (refusedPasses(request.ip)?.count ?? 0) >= REFUSED_PASSES_ALLOWED) return networkAddressKey(request);
+      const userId = token === null ? null : userOf(token);
+      return userId === null ? networkAddressKey(request) : `user:${userId}`;
+    },
+
+    bringsNewPass(request) {
+      const token = bearerToken(request);
+      if (token === null || userOf(token) !== null) return false;
+      if ((refusedPasses(request.ip)?.count ?? 0) >= REFUSED_PASSES_ALLOWED) return false;
       onNewPass.add(request);
-      return `${NEW_PASS}${request.ip}`;
+      return true;
     },
 
     refused(request) {

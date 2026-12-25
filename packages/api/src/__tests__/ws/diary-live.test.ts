@@ -498,7 +498,7 @@ describe("registerDiaryLive — source contract", () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     expect(source).toContain("resolveWsUser");
     expect(source).toContain('"/ws/diary"');
-    expect(source).toContain("{ websocket: true }");
+    expect(source).toContain("{ websocket: true, config: { rateLimit: LIVE_LINES_LIMIT } }");
     // Read roles: staff/admin/hallkeeper (hallkeeper is read-facing but sees the diary).
     expect(source).toMatch(/hallkeeper/);
     // Presence is advisory, never a correctness mechanism.
