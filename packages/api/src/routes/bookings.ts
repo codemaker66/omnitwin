@@ -33,11 +33,13 @@ import {
 import {
   ackToHttpReply,
   executeDiaryCommand,
+  executeRecorded,
   realDiaryCommandDeps,
 } from "../services/diary-commands.js";
 import { announcePromotionNotices, loadPromotionDraft } from "../services/hold-promotion.js";
-import { BOOKING_TITLE_LENGTH, bindBookingToEvent, syncEventStatus } from "../services/event-binding.js";
-import { ensureEnquiryEvent, enquiryEventNaming, enquiryTitleName } from "../services/enquiry-event.js";
+import { BOOKING_TITLE_LENGTH } from "../services/event-binding.js";
+import { ensureEnquiryEvent, enquiryTitleName } from "../services/enquiry-event.js";
+import { ENQUIRY_NOT_FOUND, holdFromEnquiryCore } from "../services/enquiry-hold.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
 import { canReadDiary } from "../utils/query.js";
 
@@ -155,7 +157,7 @@ async function runKeyedCommand(
     request.user,
     actorVenueId,
     command,
-    realDiaryCommandDeps(db),
+    realDiaryCommandDeps(db, request.log),
   );
   if (execution.changed !== null) {
     // Fresh commit → broadcast, exactly like the keyless adapters (the
@@ -286,6 +288,7 @@ export async function bookingRoutes(
     const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);
     if (!result.ok) return sendDeny(reply, result);
     publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);
+    announcePromotionNotices(request.log, result.promotionNotices);
     return { data: serializeBooking(result.booking) };
   });
 
@@ -318,144 +321,49 @@ export async function bookingRoutes(
     };
   });
 
-  // Enquiry→hold conversion (T-496; Canon §12 P0 "enquiry→hold"). Always a
-  // hold, always hygienic — the schema requires the quartet. The enquiry's
-  // own lifecycle is deliberately untouched: the commitment axis and the
-  // enquiry axis stay independent (Canon §1); provenance lives on
-  // bookings.enquiry_id. Since the bind (migration 0090) the hold is born
-  // with its event: the enquiry's event when it already has one, otherwise a
-  // new one (services/event-binding.ts). REST-only for now: the tray
-  // conversion is not a board-latency surface, so it is deliberately NOT a
-  // ws command kind (architecture doc §13).
+  // Enquiry→hold conversion (T-496; Canon §12 P0 "enquiry→hold"), written by
+  // services/enquiry-hold.ts. REST-only for now: the tray conversion is not a
+  // board-latency surface, so it is deliberately NOT a ws command kind
+  // (architecture doc §13). It carries an Idempotency-Key like the commands,
+  // on the same record, so a hold whose answer was lost is asked for again
+  // without a second one being made (T-1031).
   server.post("/from-enquiry", { preHandler: [authenticate] }, async (request, reply) => {
     const parsed = ConvertEnquirySchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
     const input = parsed.data;
 
-    const [enquiry] = await db
-      .select()
-      .from(enquiries)
-      .where(eq(enquiries.id, input.enquiryId))
-      .limit(1);
-    if (enquiry === undefined) {
-      return reply.status(404).send({ error: "Enquiry not found", code: "ENQUIRY_NOT_FOUND" });
-    }
-    if (!canWriteBookings(request.user, enquiry.venueId)) {
-      return reply.status(403).send({ error: "Forbidden", code: "FORBIDDEN" });
+    const key = readIdempotencyKey(request);
+    if (key.kind === "invalid") return invalidIdempotencyKey(reply);
+    if (key.kind === "key") {
+      // Recorded at the enquiry's own venue: a platform admin may have none.
+      const [asked] = await db
+        .select({ venueId: enquiries.venueId })
+        .from(enquiries)
+        .where(eq(enquiries.id, input.enquiryId))
+        .limit(1);
+      if (asked === undefined) return sendDeny(reply, ENQUIRY_NOT_FOUND);
+      if (!canWriteBookings(request.user, asked.venueId)) {
+        return reply.status(403).send({ error: "Forbidden", code: "FORBIDDEN" });
+      }
+      const execution = await executeRecorded(
+        db,
+        request.user,
+        asked.venueId,
+        { commandId: key.commandId, kind: "enquiry.convert" },
+        (tx) => holdFromEnquiryCore(tx, request.user, input),
+        realDiaryCommandDeps(db, request.log),
+      );
+      if (execution.changed !== null) {
+        publishDiaryChanged(request, execution.changed.venueId, execution.changed.kind, execution.changed.bookingId);
+      }
+      const http = ackToHttpReply("enquiry.convert", execution.ack);
+      return reply.status(http.status).header("idempotency-replay", String(http.replay)).send(http.body);
     }
 
-    // An enquiry whose guest named no room is only filed under one (roadmap
-    // N6), so its hold takes the room someone chose, never the filing room.
-    if (input.spaceId === undefined && !enquiry.roomChosen) {
-      return reply.status(400).send({
-        error: "Choose a room for this hold. The guest did not choose one.",
-        code: "ROOM_NOT_CHOSEN",
-      });
-    }
-    const spaceId = input.spaceId ?? enquiry.spaceId;
-    const [space] = await db
-      .select({ id: spaces.id, venueId: spaces.venueId })
-      .from(spaces)
-      .where(and(eq(spaces.id, spaceId), isNull(spaces.deletedAt)))
-      .limit(1);
-    if (space === undefined || space.venueId !== enquiry.venueId) {
-      return reply.status(400).send({
-        error: "The space does not belong to this venue",
-        code: "SPACE_VENUE_MISMATCH",
-      });
-    }
-    if (!(await ownerWorksAtVenue(db, input.ownerUserId, enquiry.venueId))) {
-      return reply.status(OWNER_VENUE_MISMATCH.status).send({ error: OWNER_VENUE_MISMATCH.error, code: OWNER_VENUE_MISMATCH.code });
-    }
-
-    // The hold's default title, "<who> — <occasion>" cut to a booking title's
-    // length, and the client name for the event, which the Diary card and the
-    // handoff pack carry: none when the enquiry's name is an email address
-    // (N7, A4), since a guest who gave no name is filed under their email and
-    // a name can hold another address. One statement of it, shared with the
-    // event an enquiry gets when it is first worked (enquiryEventNaming).
-    const naming = enquiryEventNaming(enquiry);
-    const clientName = naming.clientName;
-    const title = input.title ?? naming.title;
-    // A new event takes the hold's title unless it holds an email address,
-    // which eventNameFor counts as no title (the bind itself drops only an
-    // address cut at 200 characters, titleWithoutEnquiryEmail): the event is
-    // then named by its occasion and day.
-    const eventType = input.eventType ?? enquiry.eventType;
-    const startsAt = new Date(input.startsAt);
-    const endsAt = new Date(input.endsAt);
-
-    try {
-      // The bind: the hold joins the event this enquiry's other holds already
-      // have (a second room for the same wedding), or makes the enquiry's
-      // first event, in the hold's own transaction. The enquiry row is locked
-      // while it does, so two holds pencilled at once still share one event.
-      const created = await db.transaction(async (tx): Promise<BookingRow | "room_deleted" | null> => {
-        // The room as it stands now, held until this commits, so a room
-        // being deleted never takes the hold (admin-venues-3).
-        if (!(await lockLiveRoom(tx, enquiry.venueId, spaceId))) return "room_deleted";
-        const bound = await bindBookingToEvent(tx, {
-          venueId: enquiry.venueId,
-          title,
-          eventType,
-          startsAt,
-          endsAt,
-          createdBy: request.user.id,
-          clientName,
-        }, { join: "enquiry", enquiryId: enquiry.id });
-        // The enquiry was read at this venue above; a mismatch here means it
-        // changed meanwhile, and nothing is written.
-        if (!bound.ok) return null;
-        const [row]: (BookingRow | undefined)[] = await tx
-          .insert(bookings)
-          .values({
-            venueId: enquiry.venueId,
-            spaceId,
-            eventId: bound.eventId,
-            kind: "hold",
-            status: "active",
-            title,
-            eventType,
-            startsAt,
-            endsAt,
-            rank: input.rank ?? null,
-            jointFlag: input.jointFlag ?? false,
-            decisionAt: new Date(input.decisionAt),
-            ownerUserId: input.ownerUserId,
-            nextAction: input.nextAction,
-            nextActionDueAt: new Date(input.nextActionDueAt),
-            seriesId: null,
-            notes: input.notes ?? null,
-            createdBy: request.user.id,
-            enquiryId: enquiry.id,
-          })
-          .returning();
-        // Thrown so the rollback takes a newly made event with it.
-        if (row === undefined) throw new Error("The enquiry's hold insert returned no row");
-        await syncEventStatus(tx, bound.eventId);
-        return row;
-      });
-      if (created === "room_deleted") {
-        return await reply.status(400).send({ error: "The space does not belong to this venue", code: "SPACE_VENUE_MISMATCH" });
-      }
-      if (created === null) {
-        return await reply.status(409).send({
-          error: "This enquiry changed while the hold was being made. Open it again and hold the date.",
-          code: "ENQUIRY_CHANGED",
-        });
-      }
-      publishDiaryChanged(request, created.venueId, "enquiry.converted", created.id);
-      return await reply.status(201).send({ data: serializeBooking(created) });
-    } catch (error) {
-      const code = pgErrorCode(error);
-      if (code === PG_CHECK_VIOLATION) {
-        return reply.status(400).send({
-          error: "Booking violates a database integrity rule",
-          code: "BOOKING_INTEGRITY_VIOLATION",
-        });
-      }
-      throw error;
-    }
+    const result = await holdFromEnquiryCore(db, request.user, input);
+    if (!result.ok) return sendDeny(reply, result);
+    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);
+    return reply.status(result.status).send({ data: serializeBooking(result.booking) });
   });
 
   // A viewing booked for an enquiry (migration 0100): a show-round of a room,
@@ -482,6 +390,7 @@ export async function bookingRoutes(
         roomChosen: enquiries.roomChosen,
         name: enquiries.name,
         email: enquiries.email,
+        guestPhone: enquiries.guestPhone,
         state: enquiries.state,
         eventType: enquiries.eventType,
       })

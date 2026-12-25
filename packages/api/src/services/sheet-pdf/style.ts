@@ -65,6 +65,8 @@ export const TYPE = {
   /** The event's name heading the setup's own page: smaller than page 1's title. */
   runningTitle: { face: "Newsreader-Regular", size: 18, color: INK.primary },
   lede: { face: "Inter-Regular", size: 9.5, color: INK.secondary },
+  /** Under the lede: the event is no longer going ahead. */
+  ledeAlert: { face: "Inter-SemiBold", size: 9.5, color: INK.alert },
   status: { face: "Inter-Medium", size: 7.8, color: INK.secondary, lineGap: 1 },
   statusAlert: { face: "Inter-Medium", size: 7.8, color: INK.alert, lineGap: 1 },
   numeral: { face: "Newsreader-DisplayLight", size: 30, color: INK.primary, tnum: true },

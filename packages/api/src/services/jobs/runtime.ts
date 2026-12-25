@@ -91,8 +91,8 @@ export async function startJobs(deps: { readonly db: Database; readonly env: Env
     if (installedJobWorker() === worker) installJobWorker(null);
   };
   let stopped: Promise<void> | null = null;
-  // Never rejects: the server begins it in preClose without waiting, and the
-  // API has no handler for a stray rejection, which would end the process.
+  // Never rejects: the server begins it in preClose without waiting, so nobody
+  // would hear of it but the log.
   const stop = (graceMs: number): Promise<void> => {
     stopped ??= Promise.resolve()
       .then(() => worker.stop(graceMs))

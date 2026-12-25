@@ -97,7 +97,17 @@ describe("view-only plan page", () => {
     for (const link of screen.getAllByRole("link")) {
       expect(link.getAttribute("href") ?? "").not.toMatch(/\/plan\/|\/editor|\/configurations\//u);
     }
-    // The way on is the venue's events team, never a dead end.
+    // The way on is the venue's events team, never a dead end: their form,
+    // told which room, and never the plan's id or its link's token.
+    const ask = screen.getByRole("link", { name: "Ask about a date" }).getAttribute("href") ?? "";
+    expect(ask).toBe("/?room=grand-hall#enquire");
+    expect(ask).not.toContain(TOKEN);
+  });
+
+  it("sends a plan of another venue's room to the form without naming a room", async () => {
+    mocks.fetch.mockResolvedValue({ ...VIEW, venueName: "Merchants House", roomName: "Grand Hall" });
+    open();
+    await screen.findByTestId("plan-view-ready");
     expect(screen.getByRole("link", { name: "Ask about a date" }).getAttribute("href")).toBe("/#enquire");
   });
 

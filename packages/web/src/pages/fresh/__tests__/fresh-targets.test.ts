@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 //
 // The browser audit measures the rendered page; this suite pins the rules the
 // targets were fixed with, so a later edit fails in the unit run. The first
-// test also reads every classed <a> and <button> in the page's own source (the
+// test also reads every classed link and button in the page's own source (the
 // page, the dossier and the enquiry composer it carries), so a new target
 // without a 44 px rule fails here instead of shipping small.
 // ---------------------------------------------------------------------------
@@ -55,10 +55,10 @@ const TARGET_RULES: Readonly<Record<string, string>> = {
   "fr-enq-copy": ".fr-enq-copy",
 };
 
-/** The first class of every <a> and <button> that carries a className. */
+/** The first class of every link and button that carries a className. */
 function classedTargets(source: string): string[] {
   const found: string[] = [];
-  for (const match of source.matchAll(/<(?:a|button)\b[^>]*?className="([^"]+)"/gu)) {
+  for (const match of source.matchAll(/<(?:a|Link|button)\b[^>]*?className="([^"]+)"/gu)) {
     const first = (match[1] ?? "").split(/\s+/u)[0];
     if (first !== undefined && first !== "") found.push(first);
   }
@@ -113,5 +113,34 @@ describe("/fresh's targets are 44 px", () => {
     // Its bottom edge (top + 44 px) must clear the viewport's top edge.
     expect(top + 44 + Number(hidden)).toBeLessThan(0);
     expect(rule(FRESH, ".fr-skip:focus-visible")).toContain("transform: none");
+  });
+});
+
+/** Every rule whose selector holds ":hover", at any depth: a rule inside a
+ *  media query is read without the query. Comments are taken out first. */
+function hoverRules(sheet: string): { selector: string; declarations: string }[] {
+  return [...sheet.replace(/\/\*[\s\S]*?\*\//gu, "").matchAll(/([^{}]+)\{([^{}]*)\}/gu)]
+    .map((match) => ({ selector: (match[1] ?? "").trim(), declarations: match[2] ?? "" }))
+    .filter(({ selector }) => selector.includes(":hover"));
+}
+
+// The house rule (.claude/conventions/product-experience.md, "How things
+// move"): hover is a quiet change of colour, never a swell, a lift or a
+// brightening (T-1036).
+describe("what the mouse rests on stays as it is", () => {
+  it("no picture or card changes its brightness, size or place under the mouse", () => {
+    const rules = hoverRules(FRESH);
+    // A rule under the mouse may set a colour or draw an underline. `none`
+    // passes too: the page's own buttons say `transform: none; filter: none`,
+    // which is how they stay still.
+    const quiet = ["color", "background", "border-color", "text-decoration", "text-decoration-color", "text-underline-offset"];
+    const changing = rules.flatMap(({ selector, declarations }) => [...declarations.matchAll(/([\w-]+)\s*:\s*([^;]+)/gu)]
+      .filter(([, property = "", value = ""]) => !quiet.includes(property) && value.trim() !== "none")
+      .map(([, property = ""]) => `${selector}: ${property}`));
+    expect(changing).toEqual([]);
+    // The room's card still answers, in its words, and its photograph is not
+    // left waiting to change.
+    expect(rules.map(({ selector }) => selector)).toContain(".fr-room:hover .fr-room-open");
+    expect(rule(FRESH, ".fr-room img")).not.toContain("transition");
   });
 });

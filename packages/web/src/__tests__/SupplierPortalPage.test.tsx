@@ -130,6 +130,10 @@ afterEach(() => {
   cleanup();
 });
 
+/** Said of a reply with no answer: it may have arrived, and the same one again is one reply. */
+const NO_ANSWER = "No answer came back, so the venue may or may not have your reply. Check your signal and send it again, "
+  + "or ring Kerry Mackay on 0141 496 0100. Sent again unchanged, it reaches them once.";
+
 describe("SupplierPortalPage", () => {
   it("opens with the name, day and room, then when to arrive, where to go, their part and who to ring", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
@@ -255,6 +259,23 @@ describe("SupplierPortalPage", () => {
       .toBe("Sent. Trades Hall Glasgow's team has your question. If it is urgent, ring Kerry Mackay on 0141 496 0100.");
   });
 
+  it("holds the question while it is on its way, so nothing typed meanwhile goes with it when it closes", async () => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack());
+    let refuse: (error: Error) => void = () => undefined;
+    mockAcknowledgeSupplierShare.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    renderSupplierPortal();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask a question" }));
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Your question");
+    fireEvent.change(box, { target: { value: "Which door do we load through?" } });
+    expect(box.readOnly).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Send my question" }));
+    await waitFor(() => { expect(box.readOnly).toBe(true); });
+    // Not sent: the words are there, and can be changed again.
+    await act(async () => { refuse(new ApiError(0, "Network error", "NETWORK_ERROR")); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.getByLabelText<HTMLTextAreaElement>("Your question").readOnly).toBe(false); });
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Your question").value).toBe("Which door do we load through?");
+  });
+
   it("asks for a name before any reply, because the venue reads it with the reply", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack({ contactName: null, passDetails: details({ addressedTo: null }) }));
     renderSupplierPortal();
@@ -266,15 +287,30 @@ describe("SupplierPortalPage", () => {
     expect(screen.getByText("The venue sees this name with your reply, as given by whoever holds this link.")).toBeTruthy();
   });
 
-  it("says the reply did not reach the venue and names who to ring instead", async () => {
+  it("says that nobody can tell whether a reply arrived when no answer came, and names who to ring", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
     mockAcknowledgeSupplierShare.mockRejectedValue(new Error("offline"));
     renderSupplierPortal();
 
     fireEvent.click(await screen.findByRole("button", { name: "I've read it" }));
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("Your reply did not reach the venue. Check your signal and try again, or ring Kerry Mackay on 0141 496 0100.");
+    expect((await screen.findByRole("alert")).textContent).toBe(NO_ANSWER);
     expect(screen.getByRole("button", { name: "I've read it" })).toHaveProperty("disabled", false);
+
+    // Sent again and turned away unread (too many replies from this network): that says nothing of the first.
+    mockAcknowledgeSupplierShare.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    fireEvent.click(screen.getByRole("button", { name: "I've read it" }));
+    await waitFor(() => { expect(mockAcknowledgeSupplierShare).toHaveBeenCalledTimes(2); });
+    expect((await screen.findByRole("alert")).textContent).toBe(NO_ANSWER);
+  });
+
+  it("says that a reply the venue's page refused did not reach the venue", async () => {
+    mockGetSupplierShare.mockResolvedValue(fixturePack());
+    mockAcknowledgeSupplierShare.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderSupplierPortal();
+
+    fireEvent.click(await screen.findByRole("button", { name: "I've read it" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Your reply did not reach the venue. Please try again, or ring Kerry Mackay on 0141 496 0100.");
   });
 
   it("says the link was closed, not the signal, when a reply meets a withdrawn or replaced link, and stops showing that brief", async () => {
@@ -308,14 +344,13 @@ describe("SupplierPortalPage", () => {
     expect(screen.getByText("Which door do we load through?")).toBeTruthy();
   });
 
-  it("still blames the signal, and keeps the brief, when the venue answers a reply with a server failure", async () => {
+  it("claims neither, and keeps the brief, when the venue answers a reply with a server failure", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack());
     mockAcknowledgeSupplierShare.mockRejectedValue(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
     renderSupplierPortal();
 
     fireEvent.click(await screen.findByRole("button", { name: "I've read it" }));
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("Your reply did not reach the venue. Check your signal and try again, or ring Kerry Mackay on 0141 496 0100.");
+    expect((await screen.findByRole("alert")).textContent).toBe(NO_ANSWER);
     expect(screen.getByRole("heading", { level: 1, name: "Bloom & Co" })).toBeTruthy();
   });
 

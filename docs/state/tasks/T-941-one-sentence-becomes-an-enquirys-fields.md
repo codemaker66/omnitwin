@@ -104,14 +104,16 @@ faults, one decision undone at a time, were all caught; the API's and the types'
 
 ## Open
 
-- The read-back screen and "Log it" are later changes; this one has no screen.
+- "Log it" and a caller with only a phone number are T-1024. The read-back screen is a later change; this one has none.
 - Hallkeepers take calls too but are not admitted: the route follows the enquiry funnel's own rule for who answers a
   venue's guests (`isVenueCommercialMember`). Admitting them is a decision for the form's change.
-- Month-only dates ("sometime in June 2027"), spelt-out email addresses ("sarah at gmail dot com"), a name typed
-  without a cue or in lower case, and a start time are not read; they come back as not understood.
+- Month-only dates ("sometime in June 2027"), spelt-out email addresses ("sarah at gmail dot com"), a name in lower
+  case, or one typed with no cue anywhere but at the start of the note, and a start time are not read; they come back as not
+  understood.
 - Two rooms, two numbers or two dates in one sentence keep the first and say the other in the guess's reason.
-- Found by an independent reading on 22 December and left for a later change: "31 June" reads 31 as the guest count;
-  "120pax" and "120ish" are not read; a date written 2027-03-14 is not read; a guest count and an email address have no
-  upper limit of their own; "Mr Smith's daughter" keeps the 's; Hogmanay and other named days are not read, also
-  beside a weekday ("on Thursday, Hogmanay"); and "before", "after", "by" or "any date except" 14 June reads 14 June, though
-  it is a bound and not the day. The last two must be right before any screen reads this.
+- What an independent reading found on 22 December is closed by T-1024: "31 June" gives no guest count and no day; "120pax",
+  "120ish" and 2027-03-14 are read; a guest count and an email address have a limit; "Mr Smith's daughter" gives no name;
+  Hogmanay and other named days are read, also beside a weekday; "before", "after", "by" or "any date except" 14 June gives
+  no day. The reading says why no day was read (`dayNotRead`).
+- Easter and the days counted from it are not read, nor are Mother's Day and other days that move; they come back as not
+  understood. "24/7" is read as 24 July.

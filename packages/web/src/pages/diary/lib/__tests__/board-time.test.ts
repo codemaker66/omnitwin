@@ -7,11 +7,14 @@ import {
   formatWallDay,
   formatWallTime,
   hourTicks,
+  msToWallInput,
   msToX,
   rangeTitle,
+  readWallInput,
   shiftRange,
   snapMs,
   wallInputToMs,
+  wallInstant,
   widthPx,
 } from "../board-time.js";
 
@@ -252,6 +255,41 @@ describe("datetime-local wall inputs (the drawer)", () => {
     expect(gap).not.toBeNull();
     expect(msToWallInput(gap ?? 0)).toMatch(/^2026-03-29T0[02]:30$/);
   });
+});
+
+describe("readWallInput — a typed time that does not happen is said, never moved", () => {
+  // London goes forward at 01:00 on Sunday 28 March 2027 (to 02:00), New York
+  // at 02:00 on 14 March 2027 (to 03:00), Lord Howe by half an hour at 02:00
+  // on 3 October 2027 (to 02:30).
+  it.each([
+    ["Europe/London", "2027-03-28T01:00"],
+    ["Europe/London", "2027-03-28T01:30"],
+    ["Europe/London", "2027-03-28T01:59"],
+    ["America/New_York", "2027-03-14T02:00"],
+    ["America/New_York", "2027-03-14T02:59"],
+    ["Australia/Lord_Howe", "2027-10-03T02:15"],
+  ])("%s skips %s", (zone, input) => {
+    expect(readWallInput(input, zone)).toEqual({ kind: "skipped" });
+    expect(wallInstant(input, zone)).toBeNull();
+  });
+
+  it.each([
+    ["Europe/London", "2027-03-28T00:59", "2027-03-28T00:59:00.000Z"],
+    ["Europe/London", "2027-03-28T02:00", "2027-03-28T01:00:00.000Z"],
+    ["America/New_York", "2027-03-14T01:59", "2027-03-14T06:59:00.000Z"],
+    ["America/New_York", "2027-03-14T03:00", "2027-03-14T07:00:00.000Z"],
+    ["Australia/Lord_Howe", "2027-10-03T02:30", "2027-10-02T15:30:00.000Z"],
+    // The hour that happens twice in autumn is a time that happens.
+    ["Europe/London", "2027-10-31T01:30", "2027-10-31T01:30:00.000Z"],
+  ])("%s has %s", (zone, input, instant) => {
+    expect(readWallInput(input, zone)).toEqual({ kind: "instant", ms: Date.parse(instant) });
+    expect(msToWallInput(Date.parse(instant), zone)).toBe(input);
+  });
+
+  it.each(["", "soon", "2027-02-31T18:00", "2027-13-01T18:00", "2027-03-28T25:00", "2027-03-28T18:75", "0002-06-05T18:00", "0202-06-05T18:00"])(
+    "%j is no date and time", (input) => {
+      expect(readWallInput(input)).toEqual({ kind: "unreadable" });
+    });
 });
 
 describe("formatInlineDay (T-619)", () => {

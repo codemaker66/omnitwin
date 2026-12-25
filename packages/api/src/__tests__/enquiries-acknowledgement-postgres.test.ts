@@ -14,7 +14,9 @@ import {
   isDefaultEmailFrom,
   resolveEmailFrom,
   resolveEmailReplyTo,
+  sendEmailAsync,
 } from "../services/email.js";
+import { nothingLeftRunning } from "./helpers/nothing-left-running.js";
 
 // ---------------------------------------------------------------------------
 // The organiser's acknowledgement, and the notification that fires with it.
@@ -141,6 +143,31 @@ describe("the venue's acknowledgement copy", () => {
     expect(html).toContain("Saloon");
   });
 
+  /** The reply to a guest who gave these of the four facts, and nothing else. */
+  async function replyTo(given: { readonly roomName?: string; readonly eventType?: string; readonly eventDate?: string; readonly guestCount?: number }): Promise<string> {
+    const { html } = await enquiryAcknowledgement({
+      venueName: "Trades Hall Glasgow", organiserName: null, replyToEmail: null,
+      roomName: null, eventType: null, eventDate: null, guestCount: null, ...given,
+    });
+    return readableText(html);
+  }
+
+  // An address alone is enough to ask with: there is then nothing to list.
+  it("lists nothing back to a guest who gave only an address", async () => {
+    const text = await replyTo({});
+    expect(text).not.toContain("Here is what you told us");
+    expect(text).not.toContain("If anything above is wrong");
+    expect(text).toContain("If you would like to add to it, simply reply to this message.");
+  });
+
+  it.each([
+    { roomName: "Saloon" }, { eventType: "Wedding" }, { eventDate: "2027-05-14" }, { guestCount: 80 },
+  ])("lists back the one thing a guest gave: %o", async (given) => {
+    const text = await replyTo(given);
+    expect(text).toContain("Here is what you told us:");
+    expect(text).toContain("If anything above is wrong, or you would like to add to it, simply reply to this message.");
+  });
+
   // "Here is what you told us" must be what they told us: a guest who named
   // no room is never told they asked for the room the enquiry is filed under.
   it("names no room to a guest who chose none", async () => {
@@ -222,6 +249,9 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
     schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
     schema.eventLinkReviews,
+    // An edit of an enquiry's name looks for the events made for the enquiry (services/people-erasure.ts):
+    // on the events themselves, and in the join's record of those it made. None of these cases writes to it.
+    schema.eventLinkJoins,
   ];
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
 
@@ -253,15 +283,21 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     await server.ready();
   }, 120_000);
 
-  // An email of the case before may still be reading whose it is, enquiries first and then venues
-  // (services/email-venue.ts). The tables are taken in that order here too: the other way round each
-  // could hold what the other waits for, and PostgreSQL would end one of them.
+  // An email reads whose it is, enquiries first and then venues (services/email-venue.ts). The tables are
+  // taken in that order here too: the other way round each could hold what the other waits for, and
+  // PostgreSQL would end one of them.
   async function emptyTables(): Promise<void> {
     await pool.query(
       `TRUNCATE enquiries, venues, spaces, configurations, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
         bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
         proposal_contract_versions, event_link_reviews`,
     );
+  }
+
+  /** Between two cases: what the first set off has finished, and then its rows go. */
+  async function clearTheCaseBefore(): Promise<void> {
+    await nothingLeftRunning();
+    await emptyTables();
   }
 
   /** How many of this suite's own connections wait for a lock. */
@@ -274,7 +310,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
   }
 
   beforeEach(async () => {
-    await emptyTables();
+    await clearTheCaseBefore();
     // The venue's clock, as the real column's default gives it (a new event is made on it).
     await pool.query(
       "INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'Trades Hall Glasgow', $2, '85 Glassford Street', 'Europe/London')",
@@ -291,6 +327,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = savedTwinSlugs;
     if (server !== undefined) await server.close();
     if (pool !== undefined) {
+      await nothingLeftRunning();
       // Only the random schema created by this invocation is removed.
       await pool.query(`DROP SCHEMA IF EXISTS "${fixtureSchema}" CASCADE`);
       await pool.end();
@@ -462,9 +499,9 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(row.body).toBe(`${requester} asked for access to Trades Hall Glasgow's Venviewer workspace. Open Enquiries to read the request.`);
     }
 
-    // sendEmailAsync queues on setImmediate; give a queued send ample time to
-    // land before asserting that none was queued at all.
-    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    // Every email the request set off has been recorded, so none here means
+    // none was queued at all.
+    await nothingLeftRunning();
     const sent = await pool.query<{ count: string }>(
       "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1 OR recipient = $2",
       [`enquiry-acknowledged:${enquiryId}`, requester],
@@ -501,7 +538,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(row.body).toBe(`${prospect} asked about Venviewer for their own venue, from the pricing page. Open Enquiries to read it.`);
     }
 
-    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    await nothingLeftRunning();
     const sent = await pool.query<{ count: string }>(
       "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1 OR recipient = $2",
       [`enquiry-acknowledged:${enquiryId}`, prospect],
@@ -563,7 +600,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
 
       const history = await pool.query("SELECT 1 FROM enquiry_status_history WHERE enquiry_id = $1", [enquiryId]);
       expect(history.rowCount).toBe(1);
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const sent = await pool.query<{ count: string }>("SELECT count(*) AS count FROM email_sends");
       expect(sent.rows[0]?.count).toBe("0");
     });
@@ -584,7 +621,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         { from_status: "submitted", to_status: "archived", changed_by: staff.id },
         { from_status: "archived", to_status: "submitted", changed_by: staff.id },
       ]);
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const sent = await pool.query<{ count: string }>("SELECT count(*) AS count FROM email_sends");
       expect(sent.rows[0]?.count).toBe("0");
     });
@@ -646,6 +683,46 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(sales.json<{ data: { total: number } }>().data.total).toBe(3150);
     });
 
+    // The desk tells the team that only they see a note. The enquiry's own
+    // account reads the moves themselves, and the two notes it already has:
+    // the one emailed to it when it was declined, and any it wrote.
+    it("shows the enquiry's own account every move and none of the team's notes", async () => {
+      const enquirer = { id: randomUUID(), email: ORGANISER, role: "client", venueId: null };
+      async function move(enquiryId: string, actor: Record<string, string | null>, status: string, note: string): Promise<void> {
+        const res = await server.inject({
+          method: "POST", url: `/enquiries/${enquiryId}/transition`,
+          headers: { authorization: `Bearer ${JSON.stringify(actor)}` }, payload: { status, note },
+        });
+        expect(res.statusCode, res.body).toBe(200);
+      }
+      async function notesFor(enquiryId: string, reader: Record<string, string | null>): Promise<(string | null)[][]> {
+        const res = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}/history`, headers: { authorization: `Bearer ${JSON.stringify(reader)}` } });
+        expect(res.statusCode, res.body).toBe(200);
+        return res.json<{ data: { toStatus: string; note: string | null }[] }>().data.map((entry) => [entry.toStatus, entry.note]);
+      }
+      const theTeam = [
+        staff, { ...staff, id: randomUUID(), role: "sales" }, { ...staff, id: randomUUID(), role: "hallkeeper" },
+        { ...staff, id: randomUUID(), venueId: null, platformRole: "admin" },
+      ];
+
+      const declined = await submitEnquiry();
+      await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [enquirer.id, declined]);
+      await move(declined, staff, "under_review", "Third time they have asked. Budget is tight.");
+      await move(declined, staff, "rejected", "The hall is taken that day.");
+      expect(await notesFor(declined, enquirer)).toEqual([["submitted", null], ["under_review", null], ["rejected", "The hall is taken that day."]]);
+      for (const reader of theTeam) {
+        expect(await notesFor(declined, reader), JSON.stringify(reader)).toEqual([
+          ["submitted", "Guest submission"], ["under_review", "Third time they have asked. Budget is tight."], ["rejected", "The hall is taken that day."],
+        ]);
+      }
+
+      const withdrawn = await submitEnquiry();
+      await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [enquirer.id, withdrawn]);
+      await move(withdrawn, staff, "under_review", "Ring before Friday.");
+      await move(withdrawn, enquirer, "withdrawn", "We found another date.");
+      expect(await notesFor(withdrawn, enquirer)).toEqual([["submitted", null], ["under_review", null], ["withdrawn", "We found another date."]]);
+    });
+
     // No screen saves a currency other than pounds, so a rate held in another
     // one can only have been written straight into the table. The quote the
     // desk shows for the enquiry stays a pound figure: for the enquiry's 120
@@ -689,7 +766,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         // Their own move stands: they may withdraw what they sent.
         expect(await transition(enquiryId, "withdrawn", owner)).toMatchObject({ statusCode: 200, state: "withdrawn" });
       }
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const decisions = await pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM email_sends WHERE idempotency_key LIKE 'enquiry-approved:%' OR idempotency_key LIKE 'enquiry-rejected:%'",
       );
@@ -715,7 +792,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         blocker.release();
       }
       expect(await storedState(enquiryId)).toBe("rejected");
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const approvals = await pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1", [`enquiry-approved:${enquiryId}`],
       );
@@ -738,7 +815,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(await transition(enquiryId, "approved", venueAdmin, "under_review"))
         .toMatchObject({ statusCode: 409, code: "ENQUIRY_STATUS_CHANGED" });
       expect(await storedState(enquiryId)).toBe("rejected");
-      await new Promise((resolve) => { setTimeout(resolve, 600); });
+      await nothingLeftRunning();
       const approvals = await pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM email_sends WHERE idempotency_key = $1", [`enquiry-approved:${enquiryId}`],
       );
@@ -759,6 +836,184 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     });
   });
 
+  // Somebody signed in writes an enquiry as a draft and may change it until it
+  // is sent; from then on the venue's office works from it. An edit that was
+  // still on its way when the enquiry was sent changed it all the same, and
+  // nobody was told.
+  describe("an enquiry its owner is still writing", () => {
+    const owner = { id: randomUUID(), email: ORGANISER, role: "client", venueId: null };
+    const platformAdmin = { id: randomUUID(), email: "support@example.test", role: "admin", venueId: null, platformRole: "admin" };
+
+    type Changes = Record<string, string | number | null>;
+    interface Answer { statusCode: number; body: unknown }
+    interface StoredEnquiry {
+      name: string;
+      preferred_date: string | null;
+      estimated_guests: number | null;
+      message: string | null;
+      state: string;
+    }
+    /** What draftOf() writes, as the table holds it. */
+    const AS_WRITTEN: StoredEnquiry = {
+      name: "Elaine Fraser", preferred_date: "2026-10-02", estimated_guests: 120, message: null, state: "draft",
+    };
+
+    const SENT_MEANWHILE = "UPDATE enquiries SET state = 'submitted' WHERE id = $1";
+    const SENT_AND_WITHDRAWN = "UPDATE enquiries SET state = 'withdrawn' WHERE id = $1";
+    const CHANGED_SINCE_IT_WAS_READ = {
+      statusCode: 409,
+      body: {
+        error: "The enquiry changed after this screen read it, so nothing was done. Reload it to see where it stands.",
+        code: "ENQUIRY_STATUS_CHANGED",
+      },
+    };
+
+    async function draftOf(person: { readonly id: string }): Promise<string> {
+      const enquiryId = await submitEnquiry();
+      await pool.query("UPDATE enquiries SET user_id = $1, state = 'draft' WHERE id = $2", [person.id, enquiryId]);
+      return enquiryId;
+    }
+
+    async function edit(enquiryId: string, changes: Changes, actor: Record<string, string | null>): Promise<Answer> {
+      const res = await server.inject({
+        method: "PATCH",
+        url: `/enquiries/${enquiryId}`,
+        headers: { authorization: `Bearer ${JSON.stringify(actor)}` },
+        payload: changes,
+      });
+      return { statusCode: res.statusCode, body: res.json<unknown>() };
+    }
+
+    async function stored(enquiryId: string): Promise<StoredEnquiry | undefined> {
+      const rows = await pool.query<StoredEnquiry>(
+        "SELECT name, preferred_date::text AS preferred_date, estimated_guests, message, state FROM enquiries WHERE id = $1",
+        [enquiryId],
+      );
+      return rows.rows[0];
+    }
+
+    /**
+     * An edit that has read the enquiry and waits to write it, because another
+     * connection holds the row. That one makes its own change (`meanwhile`,
+     * given the enquiry's id; null for none) and commits, and only then can
+     * the edit go on.
+     */
+    async function editWhileHeld(
+      enquiryId: string,
+      changes: Changes,
+      actor: Record<string, string | null>,
+      meanwhile: string | null,
+    ): Promise<Answer> {
+      const holder = await pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query("SELECT id FROM enquiries WHERE id = $1 FOR UPDATE", [enquiryId]);
+        const editing = edit(enquiryId, changes, actor);
+        await expect.poll(waitingForALock, { timeout: 5000 }).toBe(1);
+        if (meanwhile !== null) await holder.query(meanwhile, [enquiryId]);
+        await holder.query("COMMIT");
+        return await editing;
+      } finally {
+        await holder.query("ROLLBACK");
+        holder.release();
+      }
+    }
+
+    // The second edit gives a name, so it waits at the lock taken for the name
+    // and not at the write: each has to see the enquiry as it was sent.
+    it.each<{ edit: Changes }>([
+      { edit: { estimatedGuests: 900 } },
+      { edit: { name: "Somebody Else", preferredDate: "2027-05-01" } },
+    ])("does not change an enquiry that was sent while the edit was on its way: $edit", async ({ edit: changes }) => {
+      const enquiryId = await draftOf(owner);
+      const answer = await editWhileHeld(enquiryId, changes, owner, SENT_MEANWHILE);
+      expect(answer).toEqual(CHANGED_SINCE_IT_WAS_READ);
+      expect(await stored(enquiryId)).toEqual({ ...AS_WRITTEN, state: "submitted" });
+    });
+
+    it("does not change one that was sent and then withdrawn while the edit was on its way", async () => {
+      const enquiryId = await draftOf(owner);
+      const answer = await editWhileHeld(enquiryId, { estimatedGuests: 900 }, owner, SENT_AND_WITHDRAWN);
+      expect(answer).toEqual(CHANGED_SINCE_IT_WAS_READ);
+      expect(await stored(enquiryId)).toEqual({ ...AS_WRITTEN, state: "withdrawn" });
+    });
+
+    // Somebody of the venue's team who wrote the draft is held to it as a customer is.
+    it("holds an owner from the venue's team to their draft as well", async () => {
+      const colleague = { ...owner, role: "staff", venueId: VENUE };
+      const enquiryId = await draftOf(colleague);
+      const answer = await editWhileHeld(enquiryId, { estimatedGuests: 900 }, colleague, SENT_MEANWHILE);
+      expect(answer).toEqual(CHANGED_SINCE_IT_WAS_READ);
+      expect(await stored(enquiryId)).toEqual({ ...AS_WRITTEN, state: "submitted" });
+    });
+
+    // A closed account leaves its enquiries behind, with nobody as their owner.
+    it("does not change an enquiry that stopped being theirs meanwhile", async () => {
+      const enquiryId = await draftOf(owner);
+      const answer = await editWhileHeld(enquiryId, { estimatedGuests: 900 }, owner,
+        "UPDATE enquiries SET user_id = NULL WHERE id = $1");
+      expect(answer).toEqual(CHANGED_SINCE_IT_WAS_READ);
+      expect(await stored(enquiryId)).toEqual(AS_WRITTEN);
+    });
+
+    it("says the enquiry is not there when it was deleted meanwhile", async () => {
+      const answers: Answer[] = [];
+      for (const actor of [owner, platformAdmin]) {
+        const enquiryId = await draftOf(owner);
+        answers.push(await editWhileHeld(enquiryId, { estimatedGuests: 900 }, actor, "DELETE FROM enquiries WHERE id = $1"));
+      }
+      const notThere = { statusCode: 404, body: { error: "Enquiry not found", code: "NOT_FOUND" } };
+      expect(answers).toEqual([notThere, notThere]);
+    });
+
+    it("writes an edit that had to wait, when the enquiry is still a draft", async () => {
+      const enquiryId = await draftOf(owner);
+      const answer = await editWhileHeld(enquiryId, { estimatedGuests: 130, message: "Ten more." }, owner, null);
+      expect(answer).toMatchObject({
+        statusCode: 200, body: { data: { id: enquiryId, estimatedGuests: 130, message: "Ten more.", state: "draft" } },
+      });
+      // What the venue keeps for itself is not in a customer's answer.
+      for (const kept of ["idempotencyKey", "eventId", "loggedByUserId"]) expect(answer.body, kept).not.toHaveProperty(`data.${kept}`);
+      expect(await stored(enquiryId)).toEqual({ ...AS_WRITTEN, estimated_guests: 130, message: "Ten more." });
+    });
+
+    it("lets a platform administrator correct one that was sent meanwhile", async () => {
+      const enquiryId = await draftOf(owner);
+      const answer = await editWhileHeld(enquiryId, { estimatedGuests: 130 }, platformAdmin, SENT_MEANWHILE);
+      expect(answer).toMatchObject({
+        statusCode: 200, body: { data: { id: enquiryId, estimatedGuests: 130, state: "submitted" } },
+      });
+      expect(await stored(enquiryId)).toEqual({ ...AS_WRITTEN, estimated_guests: 130, state: "submitted" });
+    });
+
+    it("answers as before when the enquiry was already sent, and to anybody else", async () => {
+      const sent = await draftOf(owner);
+      await pool.query(SENT_MEANWHILE, [sent]);
+      expect(await edit(sent, { estimatedGuests: 900 }, owner))
+        .toEqual({ statusCode: 403, body: { error: "Can only edit draft enquiries", code: "FORBIDDEN" } });
+      expect(await stored(sent)).toEqual({ ...AS_WRITTEN, state: "submitted" });
+
+      const draft = await draftOf(owner);
+      const anotherClient = { ...owner, id: randomUUID(), email: "another@example.test" };
+      const staff = { id: randomUUID(), email: "events@example.test", role: "staff", venueId: VENUE };
+      for (const actor of [anotherClient, staff]) {
+        expect(await edit(draft, { estimatedGuests: 900 }, actor), actor.role)
+          .toEqual({ statusCode: 403, body: { error: "Insufficient permissions", code: "FORBIDDEN" } });
+        expect(await stored(draft), actor.role).toEqual(AS_WRITTEN);
+      }
+    });
+
+    it("keeps a draft's own day and guests when an edit gives impossible ones", async () => {
+      const enquiryId = await draftOf(owner);
+      const impossibleOnes: readonly Changes[] = [{ preferredDate: "2026-02-30" }, { estimatedGuests: 10_001 }];
+      for (const impossible of impossibleOnes) {
+        const answer = await edit(enquiryId, { ...impossible, message: "Sent beside it." }, owner);
+        expect(answer, JSON.stringify(impossible)).toMatchObject({ statusCode: 400, body: { code: "VALIDATION_ERROR" } });
+        expect(await stored(enquiryId), JSON.stringify(impossible)).toEqual(AS_WRITTEN);
+      }
+    });
+  });
+
   it("empties its tables between two cases while an email of the first still reads whose it is", async () => {
     const enquiryId = await submitEnquiry();
     await waitForEmail(`enquiry-acknowledged:${enquiryId}`);
@@ -776,6 +1031,26 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       email.release();
     }
     expect((await pool.query("SELECT id FROM enquiries")).rows).toEqual([]);
+  });
+
+  it("waits for an email of one case before the next, so it never lands among the next one's", async () => {
+    // Kept back as when every connection is taken: this email waits for the only one of a pool of its own.
+    const narrow = new Pool({ connectionString: testUrl, application_name: fixtureSchema, max: 1, options: `-c search_path=${fixtureSchema}` });
+    const taken = await narrow.connect();
+    let clearing: Promise<void>;
+    try {
+      sendEmailAsync({ to: ORGANISER, subject: "Late", html: "<p>Late</p>" },
+        { db: drizzle(narrow, { schema }), idempotencyKey: `enquiry-acknowledged:${randomUUID()}` });
+      clearing = clearTheCaseBefore();
+      // Time enough to empty the tables, were it not waiting. The email is let go after that and not before.
+      await Promise.race([clearing, pool.query("SELECT pg_sleep(0.3)")]);
+    } finally {
+      taken.release();
+    }
+    await clearing;
+    await nothingLeftRunning();
+    await narrow.end();
+    expect((await pool.query("SELECT recipient FROM email_sends")).rows).toEqual([]);
   });
 
   it("does not acknowledge the same enquiry twice", async () => {

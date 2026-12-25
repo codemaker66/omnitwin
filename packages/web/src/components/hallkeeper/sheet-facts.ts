@@ -1,5 +1,5 @@
 import {
-  NO_BOOKING, NO_TIME_TO_SET, PLANNER_TIME_NO_BOOKING, readyByWords, sheetClock, sheetTimes, venueZoneLabel,
+  NO_BOOKING, NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PLANNER_TIME_NO_BOOKING, readyByWords, sheetClock, sheetTimes, venueZoneLabel,
   type HallkeeperSheetV2, type PhaseDeadline, type Timing,
 } from "@omnitwin/types";
 
@@ -42,11 +42,13 @@ export function venueDay(ms: number, timeZone: string): string {
  *  after guests come in is the planner's and is said, never hidden; so is a
  *  window that leaves no time to set the room. With no booking, a planner's
  *  time is given as theirs, as on the PDF, the phone card and the Day Board;
- *  without one either, the line says no booking holds the room yet. */
-export function formatSheetTimes(sheet: { readonly timing: Timing | null; readonly instructions: HallkeeperSheetV2["instructions"] }, timeZone: string): string {
+ *  without one either, the line says no booking holds the room yet, or, for
+ *  a sheet opened for an event cancelled or lost (`eventNotGoingAhead`), that
+ *  it is no longer going ahead, as the screen's card does. */
+export function formatSheetTimes(sheet: { readonly timing: Timing | null; readonly instructions: HallkeeperSheetV2["instructions"] }, timeZone: string, eventNotGoingAhead = false): string {
   const times = sheetTimes(sheet);
   const time = (iso: string): string => sheetClock(iso, times.guestsIn, timeZone);
-  if (sheet.timing === null) return times.readyBy === null ? NO_BOOKING : `Ready by ${time(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`;
+  if (sheet.timing === null) return times.readyBy === null ? (eventNotGoingAhead ? NO_LONGER_GOING_AHEAD : NO_BOOKING) : `Ready by ${time(times.readyBy)} · ${PLANNER_TIME_NO_BOOKING}`;
   const day = new Date(sheet.timing.eventStart).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone });
   const setup = times.setupFrom === null ? "Setup from: not set, as no changeover time is recorded for this room" : `Setup from ${time(times.setupFrom)}`;
   const after = (times.readyBeforeGuestsMinutes ?? 0) < 0 ? `, ${readyByWords(times) ?? ""}` : "";
@@ -70,7 +72,8 @@ export function nextPhaseDeadline(deadlines: readonly PhaseDeadline[], nowMs: nu
 }
 
 /** A deadline's time on the venue's clock, with its day when that is not
- *  `day` (the event's day, or today's when the sheet has no event date). */
+ *  `day` (the event's day, or today's when the sheet has no event date); used
+ *  too for when the sheet last read the shared checks, against today. */
 export function deadlineWhen(iso: string, timeZone: string, day: string): string {
   const ms = Date.parse(iso);
   const time = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
@@ -83,10 +86,18 @@ export function deadlineWhen(iso: string, timeZone: string, day: string): string
 // printed sheet and this screen say the same thing.
 export { accessNeeds, allergyFacts, type AllergyFacts } from "@omnitwin/types";
 
+/** The number in what a person typed: from its first digit, or the plus before
+ *  it, with the bracket just before that, up to the first letter, slash, comma,
+ *  semicolon or hash. A name in front, an extension and a second number are not
+ *  part of it. */
+const TYPED_NUMBER = /\(?(?:\+[^\p{L}\d/,;#]*)?\d[^\p{L}/,;#]*/u;
+
 /** A phone number as a `tel:` target: digits and a leading plus only. The
- *  British "(0)" is the trunk digit a caller from abroad leaves out, so it
- *  never reaches the number dialled. */
+ *  British "(0)" is the trunk digit a caller from abroad leaves out: it never
+ *  reaches a number dialled with its country code (+ or 00), and a number
+ *  typed without one is dialled with it. */
 export function telHref(phone: string): string {
-  const trimmed = phone.trim().replace(/\(0\)/gu, "");
-  return `tel:${trimmed.startsWith("+") ? "+" : ""}${trimmed.replace(/\D/gu, "")}`;
+  const typed = TYPED_NUMBER.exec(phone)?.[0] ?? "";
+  const number = /^\(?(?:\+|00)/u.test(typed) ? typed.replace(/\(0\)/gu, "") : typed;
+  return `tel:${/^\(?\+/u.test(number) ? "+" : ""}${number.replace(/\D/gu, "")}`;
 }

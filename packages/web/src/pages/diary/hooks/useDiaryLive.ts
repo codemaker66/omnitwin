@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { API_URL } from "../../../config/env.js";
+import { forgetAnswersAhead } from "../../../api/answers-ahead.js";
 import { getAuthToken } from "../../../api/client.js";
 import { observeServerNow } from "../../../lib/clock-offset.js";
 import {
@@ -47,6 +48,11 @@ const CLIENT_PING_MS = 15_000;
 
 export interface DiaryLive {
   readonly connected: boolean;
+  /** The line was up and has gone since: it is being made again. False until
+   *  it has been up once, when it is still being made for the first time. */
+  readonly dropped: boolean;
+  /** Who else is here, as last said over the line; nobody while it is down,
+   *  since nothing says who has come or gone. */
   readonly presence: readonly LivePresenceUser[];
 }
 
@@ -71,6 +77,7 @@ export function useDiaryLive(
   options: DiaryLiveOptions = {},
 ): DiaryLive {
   const [connected, setConnected] = useState(false);
+  const [dropped, setDropped] = useState(false);
   const [presence, setPresence] = useState<readonly LivePresenceUser[]>([]);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
@@ -127,6 +134,8 @@ export function useDiaryLive(
     const scheduleReconnect = (): void => {
       if (disposed) return;
       setConnected(false);
+      if (hadConnection) setDropped(true);
+      setPresence([]);
       const delay = nextBackoffMs(attempt);
       attempt += 1;
       reconnectTimer = window.setTimeout(() => {
@@ -165,6 +174,9 @@ export function useDiaryLive(
         // D9: every hello and every frame carries the server's clock.
         const clock = (message as { readonly serverNowMs?: number }).serverNowMs;
         if (clock !== undefined) observeServerNow(clock);
+        // The page takes its next read as everything up to now: one that was
+        // asked for before this moment must not stand in for it.
+        if (message.type === "hello" || message.type === "diary.event") forgetAnswersAhead();
         if (message.type === "hello") {
           const why: DiaryLiveRefresh = hadConnection ? "rejoined" : "joined";
           hadConnection = true;
@@ -203,7 +215,9 @@ export function useDiaryLive(
           // too, because the socket is up and the page says its read failed.
           // A socket that has since dropped never says Live.
           const markLive = (): void => {
-            if (!disposed && socket === ws) setConnected(true);
+            if (disposed || socket !== ws) return;
+            setConnected(true);
+            setDropped(false);
           };
           const refreshed = onEventRef.current(why);
           if (refreshed instanceof Promise) void refreshed.then(markLive, markLive);
@@ -266,10 +280,11 @@ export function useDiaryLive(
       socket?.close();
       socket = null;
       setConnected(false);
+      setDropped(false);
       setPresence([]);
     };
     // The screen's kind is told in the auth frame, so a change reconnects.
   }, [enabled, device]);
 
-  return { connected, presence };
+  return { connected, dropped, presence };
 }

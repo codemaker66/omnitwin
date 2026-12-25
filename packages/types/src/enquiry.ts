@@ -36,6 +36,11 @@ export const ENQUIRY_STATUSES = [
 
 export const EnquiryStatusSchema = z.enum(ENQUIRY_STATUSES);
 
+/** The stages a date may be held for: every stage still going, never one
+ *  declined, withdrawn or closed, nor a draft nobody has sent. The Diary
+ *  offers a hold for these, and the API holds a date for no other. */
+export const HOLDABLE_ENQUIRY_STATES: readonly string[] = ["submitted", "under_review", "approved"];
+
 export type EnquiryStatus = z.infer<typeof EnquiryStatusSchema>;
 
 // ---------------------------------------------------------------------------
@@ -99,7 +104,9 @@ export const EnquirySchema = z.object({
   configurationId: ConfigurationIdSchema.nullable(),
   userId: UserIdSchema.nullable(),
   name: z.string().trim().min(1).max(200),
-  email: z.string().trim().check(z.email()).max(255),
+  /** Null for a caller who gave only a phone number (migration 0120); a
+   *  guest's own form always gives one (GuestEnquirySchema). */
+  email: z.string().trim().check(z.email()).max(255).nullable(),
   eventType: z.string().trim().max(100).nullable(),
   preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   estimatedGuests: z.number().int().nonnegative().max(MAX_GUEST_COUNT).nullable(),

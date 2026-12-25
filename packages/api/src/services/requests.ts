@@ -35,6 +35,7 @@ import type { Database } from "../db/client.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { captureBackgroundError } from "../observability/sentry.js";
 import { clipName } from "../utils/clip-name.js";
+import { outerColumn } from "../utils/outer-column.js";
 import { canHandleRequests, canManageVenue } from "../utils/query.js";
 import { clientHoldsEventLink, createRequestThread, postSystemMessage } from "./conversations.js";
 import { sendEmail, type EmailPayload, type SendOptions } from "./email.js";
@@ -899,7 +900,7 @@ export async function listRequestsForVenue(
       // it after: a page filled with requests this reader may not see would
       // come back short, and look like the last.
       isPlatformAdmin(actor) ? undefined : sql`${requests.audienceRoles} @> ${JSON.stringify([actor.role])}::jsonb`,
-      query.olderThan === undefined ? undefined : sql`(${requests.createdAt}, ${requests.id}) < (
+      query.olderThan === undefined ? undefined : sql`(${outerColumn(requests.createdAt)}, ${outerColumn(requests.id)}) < (
         select last_read.created_at, last_read.id from requests as last_read where last_read.id = ${query.olderThan})`,
     ))
     .orderBy(desc(requests.createdAt), desc(requests.id))
@@ -1128,7 +1129,7 @@ export async function dutyAdminsFor(
  *  has nobody is never marked as emailed, and no pass wakes the database for
  *  it: its email goes once the venue has an administrator or a manager. */
 export function venueHasSomebodyToTell(): SQL {
-  return sql`exists (select 1 from users as told where told.venue_id = ${requests.venueId} and told.role in ('admin', 'manager'))`;
+  return sql`exists (select 1 from users as told where told.venue_id = ${outerColumn(requests.venueId)} and told.role in ('admin', 'manager'))`;
 }
 
 function quietHoursOf(settings: { readonly quietHoursStart: string; readonly quietHoursEnd: string } | null): { start: string; end: string } | null {
@@ -1162,7 +1163,8 @@ async function sendEscalationEmails(
   deps: EscalationPassDeps,
   send: (payload: EmailPayload, options: SendOptions) => Promise<boolean>,
 ): Promise<number> {
-  const dayBoardUrl = `${deps.appUrl ?? process.env["APP_URL"] ?? "https://venviewer.com"}${DAY_BOARD_PATH}`;
+  const frontendUrl = (process.env["FRONTEND_URL"] ?? "http://localhost:5173").replace(/\/+$/u, "");
+  const dayBoardUrl = `${frontendUrl}${DAY_BOARD_PATH}`;
   let emailedAdmins = 0;
   for (const admin of target.admins) {
     const { subject, html } = await requestEscalation({
@@ -1194,7 +1196,6 @@ export interface EscalationPassDeps {
   readonly logger?: FastifyBaseLogger;
   /** Injected for tests; defaults to the house email service. */
   readonly send?: (payload: EmailPayload, options: SendOptions) => Promise<boolean>;
-  readonly appUrl?: string;
   /** Requests held back until their own retry deadline, each with the due
    *  instant (epoch ms) its claim failed at: a request the escalation pass
    *  keeps failing on is not tried at every wake (#495's review, LN1), and a

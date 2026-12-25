@@ -70,6 +70,7 @@ import {
   assertEventMissionPhaseTransition,
   assertEventMissionTaskTransition,
 } from "../state-machines/event-mission.js";
+import { mayBeGiven } from "./venue-stands.js";
 
 const ACTIVE_PRESENCE_WINDOW_MS = 30_000;
 
@@ -94,6 +95,8 @@ export class EventMissionSourceNotFoundError extends Error {}
 export class EventMissionAlreadyLiveError extends Error {}
 export class EventMissionClosedError extends Error {}
 export class EventMissionReferenceMismatchError extends Error {}
+/** The person an incident would go to is not there, or works at another venue. */
+export class EventMissionAssigneeError extends Error {}
 export class EventMissionAcknowledgementNotRequiredError extends Error {}
 export class EventMissionAlreadyAcknowledgedError extends Error {}
 
@@ -730,6 +733,11 @@ export async function updateEventMissionIncident(
     }
     if (parsed.status !== undefined && parsed.status !== current.status) {
       assertEventMissionIncidentTransition(current.status, parsed.status);
+    }
+    // One already given keeps its person, so a change that repeats them is not refused.
+    if (typeof parsed.assignedTo === "string" && parsed.assignedTo !== current.assignedTo
+      && !(await mayBeGiven(tx, parsed.assignedTo, { venueId: mission.venueId, by: actor.userId }))) {
+      throw new EventMissionAssigneeError();
     }
     const nextStatus = parsed.status ?? current.status;
     const now = new Date();

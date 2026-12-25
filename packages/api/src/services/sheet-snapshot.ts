@@ -19,6 +19,7 @@ import {
   spaces,
 } from "../db/schema.js";
 import { withDetailsToRead } from "../lib/stored-event-details.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 import { extractEventSheet, type ExtractionInput } from "./event-sheet-extractor.js";
 import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { assembleSheetDataV2 } from "./hallkeeper-sheet-v2-data.js";
@@ -75,11 +76,10 @@ export class SnapshotAlreadyApprovedError extends Error {
 }
 
 /**
- * Raised when two concurrent submits both try to insert the same next
- * version for a configuration. The `UNIQUE(configuration_id, version)`
- * constraint in migration 0013 rejects the loser; we catch the
- * Postgres 23505 and surface this typed error so the route returns 409
- * instead of a 500 that leaks the constraint name.
+ * Another submission reached this layout first, so this one keeps nothing.
+ * The review routes raise it when the layout moved on between their check and
+ * their hold of its row; createSnapshot raises it when the version it wrote
+ * is one another caller has just written. The routes answer it 409.
  */
 export class SnapshotConflictError extends Error {
   public readonly code = "SNAPSHOT_CONFLICT";
@@ -87,22 +87,6 @@ export class SnapshotConflictError extends Error {
     super(`Snapshot version conflict for configuration: ${configId}`);
     this.name = "SnapshotConflictError";
   }
-}
-
-const PG_UNIQUE_VIOLATION = "23505";
-
-/**
- * Duck-type check for a Postgres unique-constraint violation. Exported
- * so unit tests can pin the 23505 contract without a real DB — the
- * neondatabase/serverless driver is the nominal producer, but any
- * `pg`-style adapter that sets `err.code` on constraint violations
- * hits the same branch.
- */
-export function isUniqueViolation(err: unknown): boolean {
-  return typeof err === "object"
-    && err !== null
-    && "code" in err
-    && (err as { code: unknown }).code === PG_UNIQUE_VIOLATION;
 }
 
 // ---------------------------------------------------------------------------
@@ -260,10 +244,11 @@ export async function loadExtractionInputs(
 // write a history row + send a "submitted" email (it should NOT for a
 // no-op re-submit from a draft).
 //
-// Race-condition window: between the latest-read and the insert, a
-// concurrent submit could land. The UNIQUE(configuration_id, version)
-// constraint will then reject the second insert. Currently we surface
-// that as a 500; a retry loop is a Phase 2 polish item.
+// Two callers can both read version N as the latest and both write N+1. The
+// submit route, the only one in the product, holds the layout's row before it
+// calls, so its submissions come one after another and never meet here. For a
+// caller that does not, UNIQUE(configuration_id, version) refuses the second
+// write, and it is answered SnapshotConflictError.
 // ---------------------------------------------------------------------------
 
 export interface CreateSnapshotInput {
@@ -327,13 +312,8 @@ export async function createSnapshot(
       createdBy: input.createdBy,
     }).returning();
   } catch (err) {
-    // Concurrent-submit race: two requests both read `latest.version = N`
-    // and both try to insert `N+1`. The UNIQUE(configuration_id, version)
-    // constraint rejects the loser. Map to a typed 409 so the route
-    // doesn't return a 500 exposing the constraint name / internals.
-    if (isUniqueViolation(err)) {
-      throw new SnapshotConflictError(input.configId);
-    }
+    // The version is the only thing this insert can repeat: the row's id is new.
+    if (isUniqueViolation(err)) throw new SnapshotConflictError(input.configId);
     throw err;
   }
 
@@ -371,21 +351,6 @@ export async function getLatestApprovedSnapshot(
       isNotNull(configurationSheetSnapshots.approvedAt),
     ))
     .orderBy(desc(configurationSheetSnapshots.version))
-    .limit(1);
-  return row === undefined ? null : hydrateSnapshotRow(row);
-}
-
-export async function getSnapshotByVersion(
-  db: Database,
-  configId: string,
-  version: number,
-): Promise<ConfigurationSheetSnapshot | null> {
-  const [row] = await db.select()
-    .from(configurationSheetSnapshots)
-    .where(and(
-      eq(configurationSheetSnapshots.configurationId, configId),
-      eq(configurationSheetSnapshots.version, version),
-    ))
     .limit(1);
   return row === undefined ? null : hydrateSnapshotRow(row);
 }

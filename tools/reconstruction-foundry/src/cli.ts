@@ -11,6 +11,7 @@ import {
   verifyRemoteCandidateRelease,
   type CandidateObjectStore,
 } from "@omnitwin/reconstruction-foundry";
+import { withoutLeadingSeparators } from "./cli-arguments.js";
 import { assembleAttestation, prepareSigningRequest } from "./signing.js";
 import {
   openLocalFoundryAppInBrowser,
@@ -159,7 +160,10 @@ function parseLocalAppArgs(args: readonly string[]): FoundryCliCommand {
 }
 
 export function parseFoundryCliArgs(args: readonly string[]): FoundryCliCommand {
-  const [command, ...optionArgs] = args;
+  // The `foundry` script puts the separator before the command. The `local-app`
+  // script already ends with its command, so there the separator comes after it.
+  const [command, ...afterCommand] = withoutLeadingSeparators(args);
+  const optionArgs = withoutLeadingSeparators(afterCommand);
   if (command === undefined || command === "help" || command === "--help" || command === "-h") {
     if (optionArgs.length > 0) throw new Error("The help command does not accept options.");
     return { kind: "help" };

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import { askAhead, forgetAnswersAhead, takeAhead } from "../../../../api/answers-ahead.js";
 import { _resetTokenGetterForTests, setTokenGetter } from "../../../../api/auth-bridge.js";
 import { nextBackoffMs } from "../../lib/live-protocol.js";
 import { useDiaryLive, type DiaryLiveRefresh } from "../useDiaryLive.js";
@@ -49,6 +50,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   _resetTokenGetterForTests();
+  forgetAnswersAhead();
 });
 
 describe("useDiaryLive over a long shift", () => {
@@ -221,5 +223,64 @@ describe("useDiaryLive and what was committed before it subscribed", () => {
     expect(onEvent).toHaveBeenCalledTimes(1);
     expect(onEvent).toHaveBeenCalledWith("joined");
     expect(result.current.connected).toBe(true);
+  });
+});
+
+// The page takes its read after a hello, and after a colleague's change, as
+// everything up to that moment. An answer asked for as the page's link was
+// pressed is older than that.
+describe("useDiaryLive and an answer asked for before the page opened", () => {
+  const CALENDAR = "/calendar?venueId=venue-a";
+  const askTheCalendarAhead = (): void => {
+    askAhead([CALENDAR], () => Promise.resolve({ askedWith: "t1", response: new Response("the day as it was") }));
+  };
+
+  it("lets it go at the hello and at every change told, before the page reads again", async () => {
+    setTokenGetter(() => Promise.resolve("t1"));
+    const given: Promise<Response | null>[] = [];
+    renderHook(() => useDiaryLive(true, () => { given.push(takeAhead(CALENDAR, "t1")); }));
+    const socket = FakeSocket.instances[0];
+    if (socket === undefined) throw new Error("no socket opened");
+    act(() => { socket.open(); });
+    await flush();
+    askTheCalendarAhead();
+    act(() => { socket.receive(HELLO); });
+    askTheCalendarAhead();
+    act(() => { socket.receive({ type: "diary.event", kind: "booking.updated", bookingId: "b", actorUserId: null, at: "2026-10-24T18:05:00.000Z" }); });
+    expect(given).toHaveLength(2);
+    expect(await Promise.all(given)).toEqual([null, null]);
+  });
+});
+
+describe("useDiaryLive says whether it is being made or being made again, and who is here", () => {
+  const MORAG = { userId: "00000000-0000-4000-8000-00000000000a", name: "Morag", role: "staff", devices: ["desk"] };
+
+  it("is not dropped before it has been up, is dropped once it has gone, and knows of nobody while it is down", async () => {
+    setTokenGetter(() => Promise.resolve("t1"));
+    const { result } = renderHook(() => useDiaryLive(true, () => undefined));
+    const first = FakeSocket.instances[0];
+    if (first === undefined) throw new Error("no socket opened");
+    // The first try fails: it is still being made for the first time.
+    act(() => { first.drop(); });
+    expect(result.current).toMatchObject({ connected: false, dropped: false, presence: [] });
+    act(() => { vi.advanceTimersByTime(nextBackoffMs(0) + 1); });
+    const second = FakeSocket.instances[1];
+    if (second === undefined) throw new Error("no second try");
+    act(() => { second.open(); });
+    await flush();
+    act(() => { second.receive({ ...HELLO, presence: [MORAG] }); });
+    await flush();
+    expect(result.current.connected).toBe(true);
+    expect(result.current.presence.map((person) => person.name)).toEqual(["Morag"]);
+    act(() => { second.drop(); });
+    expect(result.current).toEqual({ connected: false, dropped: true, presence: [] });
+    act(() => { vi.advanceTimersByTime(nextBackoffMs(1) + nextBackoffMs(0) + 1); });
+    const third = FakeSocket.instances[2];
+    if (third === undefined) throw new Error("no third try");
+    act(() => { third.open(); });
+    await flush();
+    act(() => { third.receive(HELLO); });
+    await flush();
+    expect(result.current).toMatchObject({ connected: true, dropped: false });
   });
 });

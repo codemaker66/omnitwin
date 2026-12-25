@@ -6,7 +6,7 @@ import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityStatus } from "../shared/Activity.js";
-import { deskGreeting, eventDateParts, eventLead, venueYear } from "./enquiries/enquiry-desk-format.js";
+import { deskGreeting, eventDateParts, eventLead, venueCalendarDate, venueYear } from "./enquiries/enquiry-desk-format.js";
 import { ClientPanel } from "./clients/ClientPanel.js";
 import {
   enquiryStateWords, groupResults, groupStartingPoints, initials, PEOPLE_MAY_REPEAT, peopleMayRepeat, rowLabel, sameClient, standsFor,
@@ -118,14 +118,17 @@ export function ClientsDesk(props: ClientsDeskProps): ReactElement {
     return () => { current = false; };
   }, [query, attempt]);
 
-  // Before anything is typed: whose events come next, and who was last in touch.
+  // Before anything is typed: whose events come next, and who was last in
+  // touch. Asked again when the venue's day turns, for "Coming up" goes by it;
+  // what is on screen stands until the new lists come, and if they do not.
+  const today = venueCalendarDate(new Date(nowMs).toISOString());
   useEffect(() => {
     let current = true;
     Promise.all([clientsApi.getUpcomingClients(), clientsApi.getRecentEnquiries()])
       .then(([upcoming, recent]) => { if (current) setStart({ status: "ready", upcoming, recent }); })
-      .catch(() => { if (current) setStart({ status: "error" }); });
+      .catch(() => { if (current) setStart((shown) => (shown.status === "ready" ? shown : { status: "error" })); });
     return () => { current = false; };
-  }, []);
+  }, [today]);
 
   // "/" finds the search from anywhere on the desk, as in the mail and
   // calendar tools a booker already uses.
@@ -403,7 +406,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
   ) : row.kind === "account" ? (
     <span className="cl-tile" aria-hidden="true"><Building2 size={20} strokeWidth={1.5} /></span>
   ) : row.kind === "proposal" ? (
-    <span className="cl-tile cl-tile--proposal" aria-hidden="true"><FileText size={18} strokeWidth={1.5} /><span>v{row.version}</span></span>
+    <span className="cl-tile cl-tile--proposal" aria-hidden="true"><FileText size={18} strokeWidth={1.5} />{row.version > 0 && <span>v{row.version}</span>}</span>
   ) : row.kind === "layout" ? (
     <span className="cl-tile" aria-hidden="true"><LayoutGrid size={20} strokeWidth={1.5} /></span>
   ) : (
@@ -418,11 +421,11 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
       </span>
       <span className="enq-row__side" aria-hidden="true">
         {row.kind === "enquiry" && <span className="enq-chip cl-chip">{enquiryStateWords(row.state)}</span>}
-        {row.kind === "layout" && <ArrowUpRight size={16} />}
+        {row.kind === "layout" && row.opens && <ArrowUpRight size={16} />}
       </span>
     </>
   );
-  if (row.kind === "layout") {
+  if (row.kind === "layout" && row.opens) {
     return (
       <a className="enq-row cl-row" href={`/plan/${row.id}`} target="_blank" rel="noreferrer" data-row-key={row.key}
         aria-label={rowLabel(row)}>
@@ -430,7 +433,7 @@ function ClientRow({ row, year, nowMs, open, onActivate }: {
       </a>
     );
   }
-  if (row.kind === "account" && row.ref === null) {
+  if ((row.kind === "account" && row.ref === null) || row.kind === "layout") {
     return <div className="enq-row cl-row cl-row--still" aria-label={rowLabel(row)} role="group">{body}</div>;
   }
   return (

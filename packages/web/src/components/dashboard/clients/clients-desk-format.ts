@@ -94,7 +94,9 @@ export type ResultRow =
   | { readonly key: string; readonly kind: "account"; readonly title: string; readonly detail: string; readonly ref: ClientRef | null }
   | { readonly key: string; readonly kind: "deal"; readonly title: string; readonly detail: string; readonly id: string; readonly date: string | null }
   | { readonly key: string; readonly kind: "proposal"; readonly title: string; readonly detail: string; readonly id: string; readonly version: number }
-  | { readonly key: string; readonly kind: "layout"; readonly title: string; readonly detail: string; readonly id: string }
+  | { readonly key: string; readonly kind: "layout"; readonly title: string; readonly detail: string; readonly id: string;
+      /** Whether the planner opens it for this person. */
+      readonly opens: boolean }
   | { readonly key: string; readonly kind: "enquiry"; readonly title: string; readonly detail: string; readonly enquiryId: string;
       readonly ref: ClientRef | null; readonly date: string | null; readonly state: string };
 
@@ -195,10 +197,15 @@ function proposalRow(proposal: ProposalSearchResult): ResultRow {
   };
 }
 
+/** Said of a layout found by somebody the planner would refuse, so that they
+ *  know who can show it to them. */
+export const LAYOUT_OPENED_BY = "a manager or hallkeeper can open it";
+
 function layoutRow(layout: ConfigSearchResult): ResultRow {
+  const opens = layout.opens !== false;
   return {
-    key: `layout:${layout.id}`, kind: "layout", title: layout.name, id: layout.id,
-    detail: [layout.spaceName, layout.userName].filter((part): part is string => part !== null).join(" · "),
+    key: `layout:${layout.id}`, kind: "layout", title: layout.name, id: layout.id, opens,
+    detail: [layout.spaceName, layout.userName, opens ? null : LAYOUT_OPENED_BY].filter((part): part is string => part !== null).join(" · "),
   };
 }
 
@@ -232,7 +239,10 @@ function enquiryRow(enquiry: RecentEnquiry): ResultRow {
   return {
     key: `enquiry:${enquiry.id}`, kind: "enquiry", title: name, enquiryId: enquiry.id, ref, date: enquiry.preferredDate,
     state: enquiry.state,
-    detail: [occasionLabel(enquiry.eventType), enquiry.guestEmail ?? enquiry.email].filter((part): part is string => part !== null).join(" · "),
+    // Where they are answered: their address, or the number of a caller who
+    // gave none, unless the row is already titled by it.
+    detail: [occasionLabel(enquiry.eventType), enquiry.guestEmail ?? enquiry.email ?? (enquiry.guestPhone === name ? null : enquiry.guestPhone)]
+      .filter((part): part is string => part !== null).join(" · "),
   };
 }
 
@@ -249,7 +259,7 @@ export function groupStartingPoints(upcoming: readonly RecentEnquiry[], recent: 
 export function rowLabel(row: ResultRow): string {
   const kind: Readonly<Record<ResultRow["kind"], string>> = {
     person: "client", user: "client", lead: "guest", contact: "contact", account: "organisation", deal: "deal", proposal: "proposal",
-    layout: "layout, opens in a new tab", enquiry: "enquiry",
+    layout: "opens" in row && !row.opens ? "layout" : "layout, opens in a new tab", enquiry: "enquiry",
   };
   const date = "date" in row ? eventDateLong(row.date) : null;
   return [row.title, kind[row.kind], date, row.detail === "" ? null : row.detail]

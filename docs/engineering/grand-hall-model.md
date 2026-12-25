@@ -410,8 +410,8 @@ the clock. Presentation only: nothing is saved, and nothing is kept between visi
   extinction); a dome round the camera with the sun's disc and glow, stars, the moon lit from the
   sun's direction and the city's glow. The hall's mood follows the same sun from the scan's
   daylight through golden hour and dusk to night (`hallMoodForSun`, `mixMoodSpec`). `HallSky`
-  carries the shown time on a spring, so a chosen hour arrives as the sun sweeping across the
-  sky; a jump of more than 36 hours arrives at once.
+  carries the shown time on a spring, so an hour chosen within the venue day that is shown arrives
+  as the sun sweeping across the sky; a moment on another venue day arrives at once.
 - **Light and shadow** (`hall-sun.ts`, `HallSunLight.tsx`): one shadow-casting directional light,
   the sun by day and the moon by night. The moon in the room is a faint wash (Blake, 22 October
   2026): `MOON_INTENSITY` 0.24 and `MOON_ROOM_RADIANCE` 0.11, a tenth of what they were, about +0.03

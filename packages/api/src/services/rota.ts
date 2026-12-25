@@ -6,6 +6,7 @@ import {
   checkRotaWorkingTime,
   rotaClock,
   rotaDayMonth,
+  rotaExtentCovers,
   rotaInstant,
   rotaLocalDate,
   rotaLongDay,
@@ -29,6 +30,7 @@ import {
   type RotaPerson,
   type RotaShift,
   type RotaWarningCode,
+  type RotaWarningExtent,
   type RotaWeek,
   type StaffRecord,
   type StaffUnavailability,
@@ -49,6 +51,7 @@ import {
 import type { Database } from "../db/client.js";
 import { oneAfterAnother } from "../db/one-after-another.js";
 import { canManageCommercial, canManageVenue } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // The staff rota, version 1 (T-637 slice B): reads, checks and writes.
@@ -677,7 +680,19 @@ export async function updateRotaShift(
   // and the shift never meets the publish block again, so they need their
   // right-to-work check first. (A draft is only refused when it is published.)
   const newcomerId = before.status !== "draft" && next.staffMemberId !== before.staffMemberId ? next.staffMemberId : null;
-  const refusal = newcomerId === null || refs.person === null ? null : rotaRightToWorkRefusal(refs.person);
+  // So does someone whose published shift moves to a day before the check on
+  // their record. A shift already begun is a record being put right.
+  const day = (instant: Date): string => rotaLocalDate(instant.getTime(), timeZone);
+  const nextDay = next.startsAt.getTime() > Date.now() ? day(next.startsAt) : null;
+  const movedBefore = before.status !== "draft" && newcomerId === null && nextDay !== null && nextDay < day(before.startsAt)
+    ? next.staffMemberId : null;
+  const checkRefusal = (person: StaffRow): RotaFinding | null => {
+    if (newcomerId !== null) return rotaRightToWorkRefusal(person, nextDay);
+    const checked = person.rightToWorkCheckedOn;
+    return checked === null || checked > day(before.startsAt) ? null : rotaRightToWorkRefusal(person, nextDay);
+  };
+  const checkedId = newcomerId ?? movedBefore;
+  const refusal = checkedId === null || refs.person === null ? null : checkRefusal(refs.person);
   if (refusal !== null) return { kind: "blocked", finding: refusal };
 
   const material = MATERIAL_FIELDS.some((field) => {
@@ -694,14 +709,14 @@ export async function updateRotaShift(
   // "stale", as if someone else had changed the shift.
   return db.transaction(async (conn): Promise<ChangeShiftOutcome> => {
   const updated = await conn.transaction(async (tx): Promise<ShiftRow | RotaFinding | null> => {
-    if (newcomerId !== null) {
+    if (checkedId !== null) {
       // Read again under a share lock: a check cleared since the read above
       // is seen here, and none can be cleared until this commits.
       const [person] = await tx.select().from(staffMembers)
-        .where(and(eq(staffMembers.id, newcomerId), eq(staffMembers.venueId, venueId)))
+        .where(and(eq(staffMembers.id, checkedId), eq(staffMembers.venueId, venueId)))
         .for("share");
       if (person === undefined) return null;
-      const lateRefusal = rotaRightToWorkRefusal(person);
+      const lateRefusal = checkRefusal(person);
       if (lateRefusal !== null) return lateRefusal;
     }
     const [row] = await tx.update(rotaShifts).set({
@@ -867,9 +882,15 @@ export type KeepWarningOutcome =
   | { readonly kind: "kept"; readonly shift: RotaShift }
   | { readonly kind: "not_found" }
   | { readonly kind: "stale"; readonly shift: RotaShift }
+  | { readonly kind: "changed"; readonly shift: RotaShift }
   | { readonly kind: "gone"; readonly shift: RotaShift };
 
-/** Keep a warning as it is, with the reason why. Blocks are never kept. */
+/**
+ * Keep a warning as it is, with the reason why. Blocks are never kept. The
+ * reason is kept with the warning as it stands, so it covers no more than
+ * that; and one that has grown since the person read it (another shift has
+ * moved) is shown again before anything is kept.
+ */
 export async function keepRotaWarning(
   db: Database,
   input: {
@@ -879,20 +900,27 @@ export async function keepRotaWarning(
     readonly code: RotaWarningCode;
     readonly reason: string;
     readonly expectedRevision: number;
+    /** The warning as the person read it; undefined from a page that does not say. */
+    readonly extent: RotaWarningExtent | undefined;
     readonly actor: Actor;
   },
 ): Promise<KeepWarningOutcome> {
-  const { venueId, timeZone, shiftId, code, reason, expectedRevision, actor } = input;
+  const { venueId, timeZone, shiftId, code, reason, expectedRevision, extent, actor } = input;
   const current = await loadShift(db, venueId, shiftId);
   if (current === null || current.shift.status === "cancelled") return { kind: "not_found" };
   const view = await shiftForManager(db, venueId, timeZone, current);
   if (current.shift.revision !== expectedRevision) return { kind: "stale", shift: view };
-  if (!view.issues.some((issue) => issue.code === code && issue.severity === "warning")) return { kind: "gone", shift: view };
+  const standing = view.issues.find((issue) => issue.code === code && issue.severity === "warning");
+  if (standing === undefined) return { kind: "gone", shift: view };
+  if (!rotaExtentCovers(extent, standing.extent)) return { kind: "changed", shift: view };
 
   const now = new Date();
   const kept = [
     ...keptWarnings(current.shift).filter((entry) => entry.code !== code),
-    { code, reason, byUserId: actor.id, byName: actor.name, at: now.toISOString() },
+    {
+      code, ...(standing.extent === undefined ? {} : { extent: standing.extent }),
+      reason, byUserId: actor.id, byName: actor.name, at: now.toISOString(),
+    },
   ];
   return db.transaction(async (tx): Promise<KeepWarningOutcome> => {
   // The answer is read on the write's own connection before it commits. Read
@@ -1045,12 +1073,6 @@ export type StaffOutcome =
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "account_outside_team" }
   | { readonly kind: "account_linked"; readonly name: string | null };
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
-}
 
 /** Only an account of the venue's own team, at this venue, may be linked. */
 async function accountInTeam(conn: RotaConn, venueId: string, userId: string): Promise<boolean> {

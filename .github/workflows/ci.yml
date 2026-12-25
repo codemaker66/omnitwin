@@ -5,7 +5,8 @@
 # request into either:
 #
 #   audit      - pnpm audit at moderate severity and above
-#   lint       — ESLint v9 across all packages, zero errors required
+#   lint       — ESLint v9 across all packages, zero errors required, on every
+#                core of one machine
 #   typecheck  — `tsc --noEmit` across all packages, zero errors required
 #   build      — production builds across all packages; it names the web app's
 #                dist by a digest of its files and passes it to built-site
@@ -21,21 +22,21 @@
 #   test       — four parts that run side by side, a check across the API
 #                shards once they have finished, and one job named Test that
 #                passes only when all of them did:
-#                  database gates — required migrated PostgreSQL regressions, in
-#                                   two shards, the second of which also runs
-#                                   the event access regressions and the API
+#                  database gates — required migrated PostgreSQL regressions, the
+#                                   event access regressions and the API
 #                                   integration suite on a migrated and seeded
-#                                   database
+#                                   database, side by side on one machine
 #                  packages       — Vitest for every package but the API and the
 #                                   web app
-#                  web            — the web app's Vitest, in two shards
+#                  web            — the web app's Vitest, in four shards
 #                  API            — the API's Vitest with its PostgreSQL suites,
-#                                   in four shards
+#                                   on three machines of four lanes each
 #                  API required suites — every required PostgreSQL suite ran
-#                                   every test, in exactly one of those shards
+#                                   every test, on exactly one of those machines
 #   e2e        — eight CPU shards sized by measured running time, with the
 #                exact GPU file excluded before sharding; they start once the
-#                gate tooling has passed. They leave out the built-site cases
+#                gate tooling has passed, and open the app built once in each,
+#                not the development server. They leave out the built-site cases
 #   built-site — the page-load case on the Build job's dist, served by Vite's
 #                preview, once the dist is shown to be the one Build made; its
 #                receipt carries the digest of the dist it served, after the run
@@ -75,6 +76,19 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+# A download of the code that has gone silent is given up after three minutes
+# (less than 1 KB a second for that long), and the checkout action then tries
+# it again, up to three times in all. Left alone, git waits for good: on
+# 25 December 2026 five machines stood still like that, for 8 to 42 minutes,
+# until something else ended the job. Not sooner than three minutes:
+# of the 20,421 checkouts of the three weeks before, eight took longer than
+# that, and every one ended well. A job without a limit of its own may run for
+# six hours, so each has one. .github/scripts/silent-downloads.test.mjs holds
+# both.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
 
 jobs:
   changes:
@@ -121,13 +135,14 @@ jobs:
     # request (into the default branch, .github untouched, so that the rule
     # that runs is again the base's reviewed copy): whether every change lies
     # in the web app, or every change lies in the API
-    # (.github/scripts/package-scope.mjs). The two packages share only
-    # @omnitwin/types and do not import each other. What a job of one side
-    # does read in the other (each package's manifest, which pnpm reads in
-    # every job, and a few files that tests read across the line) is named in
-    # that script and takes neither path, and a tooling test searches both
-    # packages and the Dockerfile for any further line that could be such a
-    # read.
+    # (.github/scripts/package-scope.mjs). A task's own record beside the
+    # change is passed over: no job skipped below reads one. The two packages
+    # share only @omnitwin/types and do not import each other. What a job of
+    # one side does read in the other (each package's manifest, which pnpm
+    # reads in every job, and a few files that tests read across the line) is
+    # named in that script and takes neither path, and a tooling test searches
+    # both packages and the Dockerfile for any further line that could be such
+    # a read.
     #
     #   Web only: the API's jobs are skipped (the database gates, the API's
     #   Vitest shards, the check across them and the API image). They test the
@@ -258,6 +273,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -286,6 +302,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -305,17 +322,16 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint (ESLint)
-        run: pnpm -r lint
-
-      # The set-down listening page has no package of its own, so pnpm -r skips it.
-      - name: Lint the set-down listening page
-        run: pnpm exec eslint tools/set-down-listening/page.ts
+        # Every package's own lint, and the pages that have no package, on all of the machine's cores:
+        # the web app's files are cut into parts, because ESLint works through its files on one core.
+        run: node .github/scripts/lint-in-parts.mjs
 
   typecheck:
     name: Typecheck
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -352,6 +368,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       dist_sha256: ${{ steps.dist.outputs.sha256 }}
     steps:
@@ -465,7 +482,7 @@ jobs:
   # uses a route service of its own, and the package and web runs use neither. They ran one
   # after another in a single 41-minute job. Every step is the one that job
   # ran, with the same command, except these:
-  #   - the platform database gate is two jobs, each a shard of its list of
+  #   - the platform database gate is three jobs, each a shard of its list of
   #     files (--shard);
   #   - the package run leaves out the web app (--filter "!@omnitwin/web"),
   #     which runs in two jobs of its own, each a shard of its Vitest (--shard);
@@ -473,51 +490,17 @@ jobs:
   #   - the check that the required PostgreSQL suites ran is made in each API
   #     shard for the suites in that shard, and then once across the shards.
   test-db-gates:
-    name: Test (database gates ${{ matrix.shard }}/2)
+    name: Test (database gates)
     needs: changes
     # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the gates run cannot read it. No step
     # uses a secret.
     permissions:
       contents: read
-    # The platform gate's files were near the limit of one run (T-807). Each
-    # job has a server of its own, not a database on one server: every file
-    # accepts one address alone, and a migration makes roles for the whole
-    # server. The gate deals its list out itself (platformFilesInShard) and
-    # refuses a run that misses a file of its shard, so the two together have
-    # run them all. The second also runs the two smaller gates.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    services:
-      platform-postgres:
-        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
-        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
-        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
-        # Docker Hub's postgres:16 (T-920).
-        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: venviewer_platform_test
-        ports:
-          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
-          - 127.0.0.1:55477:5432
-        # --init puts a small first process in front of PostgreSQL. Without it PostgreSQL is the
-        # container's first process and is handed every process whose parent has gone, such as a
-        # health probe that outlived its time limit. When one of those ends with a code other than 0
-        # or 1, PostgreSQL takes it for a crash of its own, ends every session and recovers, in the
-        # middle of the tests (T-989).
-        options: >-
-          --init
-          --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 20
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -548,76 +531,43 @@ jobs:
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
 
-      - name: Required platform PostgreSQL migrations and regressions, shard ${{ matrix.shard }} of 2
-        timeout-minutes: 10
+      - name: Required PostgreSQL gates (platform, event access and API integration), side by side
+        # Six lanes on one machine, each a network of its own with a PostgreSQL that no other lane
+        # can see (.github/scripts/lanes.mjs says how and why): every file accepts one address
+        # alone, and a migration makes roles for the whole server. The platform gate deals its list
+        # out to four of them itself (platformFilesInShard) and refuses a run that misses a file of
+        # its shard, so the four together have run them all. The event access gate and the API
+        # integration gate have a lane each. Every gate rejects a missing or unsafe target and
+        # refuses a failed, skipped or partial run; the step passes only when all six do.
+        timeout-minutes: 15
         env:
-          # The runner rejects missing/unsafe targets and skipped tests. This
-          # service is disposable; DATABASE_URL and env files are not used.
+          # Disposable databases, one for each gate; DATABASE_URL and env files are not used. No
+          # outside-service key is set here, and the integration suite empties each one before the
+          # app loads.
           VENVIEWER_PLATFORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
-        run: pnpm --filter @omnitwin/api run test:platform-db --shard ${{ matrix.shard }}/2
+          VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test
+          VENVIEWER_INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test
+          # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
+          # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
+          # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
+          # Docker Hub's postgres:16 (T-920).
+          POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        run: >-
+          node .github/scripts/lanes.mjs --lanes 4 --job 1/1
+          --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55477 --minutes 12 --logs "$RUNNER_TEMP/lanes"
+          --beside "pnpm --filter @omnitwin/api run test:event-access-db"
+          --beside "pnpm --filter @omnitwin/api run test:integration-db"
+          -- pnpm --filter @omnitwin/api run test:platform-db --shard {shard}
 
-      - name: Upload platform PostgreSQL receipts
+      - name: Upload the gates' receipts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: platform-postgres-results-${{ github.run_id }}-shard-${{ matrix.shard }}
-          path: packages/api/.test-results/platform-db/
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Create dedicated event access test database
-        if: matrix.shard == 2
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_event_access_test"
-
-      - name: Required event access PostgreSQL migrations and regressions
-        if: matrix.shard == 2
-        timeout-minutes: 10
-        env:
-          # Separate database; never reuse the platform or production fixture.
-          # The gate rejects missing/unsafe targets and skipped SQL tests.
-          VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test
-        run: pnpm --filter @omnitwin/api test:event-access-db
-
-      - name: Upload event access PostgreSQL receipts
-        if: always() && matrix.shard == 2
-        uses: actions/upload-artifact@v4
-        with:
-          name: event-access-postgres-results-${{ github.run_id }}
-          path: packages/api/.test-results/event-access-db/
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Create dedicated API integration suite test database
-        if: matrix.shard == 2
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_integration_test"
-
-      - name: Required API integration suite (migrated, seeded disposable database)
-        if: matrix.shard == 2
-        timeout-minutes: 10
-        env:
-          # The suite's own database (T-794); never the platform fixture,
-          # DATABASE_URL or an env file. The gate migrates and seeds it, then
-          # refuses a failed, skipped or partial run. No outside-service key is
-          # set here, and the suite empties each one before the app loads.
-          VENVIEWER_INTEGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test
-        run: pnpm --filter @omnitwin/api test:integration-db
-
-      - name: Upload API integration suite receipts
-        if: always() && matrix.shard == 2
-        uses: actions/upload-artifact@v4
-        with:
-          name: integration-postgres-results-${{ github.run_id }}
-          path: packages/api/.test-results/integration-db/
+          name: database-gate-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            packages/api/.test-results/platform-db/
+            packages/api/.test-results/event-access-db/
+            packages/api/.test-results/integration-db/
           if-no-files-found: warn
           retention-days: 7
 
@@ -626,6 +576,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the tests run cannot read it. No step
     # uses a secret.
@@ -683,26 +634,33 @@ jobs:
         run: python3 -m pip install numpy scipy Pillow pye57
 
       - name: Test (Vitest, every package but the API and the web app)
-        # The same execution policy as `pnpm test` locally: serial workspaces
-        # avoid contention between heavy suites, while --no-bail ensures a
-        # failed package does not hide later failures. The web app and the API
-        # run in jobs of their own.
-        run: pnpm -r --workspace-concurrency=1 --no-bail --filter "!@omnitwin/api" --filter "!@omnitwin/web" run test
+        # The packages' suites run one file at a time, so on their own they leave three of the
+        # machine's cores idle. One package takes as long as all the others together: it runs as two
+        # shards, beside the rest two at a time. Each command runs to its end whatever the others did
+        # (--no-bail within the rest), so one failure never hides another. The web app and the API run
+        # in jobs of their own.
+        run: >-
+          node .github/scripts/side-by-side.mjs
+          "pnpm --filter @omnitwin/reconstruction-foundry run test --shard=1/2"
+          "pnpm --filter @omnitwin/reconstruction-foundry run test --shard=2/2"
+          "pnpm -r --no-sort --workspace-concurrency=2 --no-bail --filter !@omnitwin/api --filter !@omnitwin/web --filter !@omnitwin/reconstruction-foundry run test"
 
   test-web:
-    name: Test (web ${{ matrix.shard }}/2)
+    name: Test (web ${{ matrix.shard }}/4)
     needs: changes
     # A web-side job: skipped for an API-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # The web app's suite is three quarters of the non-API test time. Vitest
     # splits its test files between the shards; together they run every file
     # once. The package's `test` script runs whole in each shard, so its few
-    # seconds of review-page checks before Vitest run twice.
+    # seconds of review-page checks before Vitest run four times. The suite keeps
+    # all of a machine's cores busy, so only more machines make it shorter.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the tests run cannot read it. No step
     # uses a secret.
@@ -738,28 +696,30 @@ jobs:
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
 
-      - name: Test (Vitest, the web app, shard ${{ matrix.shard }} of 2)
-        run: pnpm --filter @omnitwin/web run test --shard=${{ matrix.shard }}/2
+      - name: Test (Vitest, the web app, shard ${{ matrix.shard }} of 4)
+        run: pnpm --filter @omnitwin/web run test --shard=${{ matrix.shard }}/4
 
   test-api:
-    name: Test (API ${{ matrix.shard }}/4)
+    name: Test (API ${{ matrix.shard }}/3)
     needs: changes
     # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
     # Vitest runs the API's test files one after another (the package's
     # vitest.config.ts), and most of a run is the start of each file, not its
-    # tests: one job spent 16 minutes on 458 files that test for four and a
-    # half. Vitest's own --shard gives each of four jobs a quarter of the
-    # files, and every file to exactly one of them. Each job has its own
-    # PostgreSQL service and makes every database, so every suite finds every
-    # database it needs, whichever shard it falls in. A database that several
-    # suites share holds only what the shard's earlier files left in it.
+    # tests. So each of the three jobs runs four lanes side by side, every lane
+    # with a PostgreSQL of its own (.github/scripts/lanes.mjs), and Vitest's
+    # --shard gives each of the twelve lanes its share of the files: every file to
+    # exactly one of them, dealt out by measured time
+    # (packages/api/src/__tests__/helpers/shards-by-time.ts). Every lane has
+    # every database, so every suite finds the one it needs, whichever lane it
+    # falls in. A database that several suites share holds only what the lane's
+    # earlier files left in it.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    # A shard takes about five minutes. One that hangs would otherwise hold its
+        shard: [1, 2, 3]
+    # A job takes about four minutes. One that hangs would otherwise hold its
     # runner for six hours.
     timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
@@ -767,31 +727,6 @@ jobs:
     # uses a secret.
     permissions:
       contents: read
-    services:
-      route-postgres:
-        # postgres:16 by its digest on Google's public mirror of Docker Hub: the same bytes as
-        # Docker Hub's postgres:16, pulled without the hosted runners' own Docker Hub login, which
-        # was rejected from 16 Dec 2026 (actions/runner-images#15549). Refresh the digest with
-        # Docker Hub's postgres:16 (T-920).
-        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: venviewer_route_atomicity_test
-        ports:
-          # Loopback only, so an outbound socket on the runner holding this port cannot block the bind (T-921).
-          - 127.0.0.1:55476:5432
-        # --init puts a small first process in front of PostgreSQL. Without it PostgreSQL is the
-        # container's first process and is handed every process whose parent has gone, such as a
-        # health probe that outlived its time limit. When one of those ends with a code other than 0
-        # or 1, PostgreSQL takes it for a crash of its own, ends every session and recovers, in the
-        # middle of the tests (T-989).
-        options: >-
-          --init
-          --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 20
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -822,103 +757,19 @@ jobs:
         # lives in src/ but runtime consumers need the compiled bundle.
         run: pnpm --filter @omnitwin/types build
 
-      - name: Create dedicated saved-plan review test database
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_internal_demo_review_test"
-
-      - name: Create dedicated setup-sheet timing, floor request, forward book, supplier record and enquiry funnel test databases
-        # hallkeeper-timing-postgres, requests-postgres,
-        # protected-premises-postgres, forward-book-postgres,
-        # supplier-records-kept-postgres, enquiry-funnel-postgres and
-        # enquiry-funnel-migration-postgres, hallkeeper-progress-postgres,
-        # venue-team-postgres, reference-loadouts-private-postgres and the L5
-        # payments suites skip without their URLs; each migrates its own
-        # database and names it in its guard. The 0100 migration test empties
-        # its database first, so it is never shared.
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_timing_test"
-          --command="CREATE DATABASE venviewer_lane9_test"
-          --command="CREATE DATABASE venviewer_sheet_access_test"
-          --command="CREATE DATABASE venviewer_forward_book_test"
-          --command="CREATE DATABASE venviewer_supplier_records_test"
-          --command="CREATE DATABASE venviewer_enquiry_funnel_test"
-          --command="CREATE DATABASE venviewer_enquiry_funnel_migration_test"
-          --command="CREATE DATABASE venviewer_progress_test"
-          --command="CREATE DATABASE venviewer_venue_team_test"
-          --command="CREATE DATABASE venviewer_reference_loadouts_test"
-          --command="CREATE DATABASE venviewer_payments_test"
-
-      - name: Create dedicated pricing guard test database
-        # pricing-public-read-postgres builds the whole API on its own
-        # migrated database and skips without its URL.
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_pricing_guard_test"
-
-      - name: Create dedicated web vitals test database
-        # web-vitals-postgres builds the whole API on its own migrated
-        # database and skips without its URL.
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_web_vitals_test"
-
-      - name: Create dedicated database client test database
-        # db-client-ended-session-postgres ends its own sessions on an empty
-        # database (no migration, no table) and skips without its URL.
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_db_client_test"
-
-      - name: Create dedicated test databases for the suites that once skipped
-        # These suites skipped on every run until their databases were made
-        # here (audit api-schema-db-2, 11 November 2026). Each names its
-        # database in its guard and prepares it itself: it migrates it, or
-        # builds a schema (or, for the canonical seed, a database) of its own.
-        env:
-          PGPASSWORD: postgres
-        run: >-
-          psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres
-          --no-psqlrc --set=ON_ERROR_STOP=1
-          --command="CREATE DATABASE venviewer_readiness_test"
-          --command="CREATE DATABASE omnitwin_timeline_0060_ci"
-          --command="CREATE DATABASE venviewer_onboarding_test"
-          --command="CREATE DATABASE venviewer_inventory_ci"
-          --command="CREATE DATABASE venviewer_visitor_plan_test"
-          --command="CREATE DATABASE venviewer_ops_phase_test"
-          --command="CREATE DATABASE venviewer_push_test"
-          --command="CREATE DATABASE venviewer_turini_test"
-          --command="CREATE DATABASE venviewer_pricing_windows_test"
-          --command="CREATE DATABASE venviewer_operating_settings_test"
-          --command="CREATE DATABASE venviewer_reconcile_test"
-          --command="CREATE DATABASE venviewer_s6_test"
-          --command="CREATE DATABASE venviewer_jobs_test"
-
-      - name: Test (Vitest, API with its PostgreSQL suites, shard ${{ matrix.shard }} of 4)
+      - name: Test (Vitest, API with its PostgreSQL suites, job ${{ matrix.shard }} of 3)
+        # Each address below names a database that a suite prepares itself: it
+        # migrates it, or builds a schema (or, for the canonical seed, a
+        # database) of its own, and it names the database in its guard. Every
+        # lane makes each of them, empty, before its first test. A suite whose
+        # address is not here skips itself, which the next step refuses for the
+        # suites it knows.
+        #
         # The explicit reporters keep the default output and annotations and
-        # add the JSON report the next step reads. The step runs even when a
-        # step above failed (a database that could not be made, say), so that
-        # attempt still shows what every other suite did; the job fails all the
-        # same.
-        if: ${{ !cancelled() }}
+        # add the JSON report the next step reads: one from each lane, joined
+        # into report.json.
         env:
-          # Ephemeral local fixture only; never load or override DATABASE_URL.
+          # Disposable local databases only; never load or override DATABASE_URL.
           VENVIEWER_ROUTE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
           VENVIEWER_INTERNAL_DEMO_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_internal_demo_review_test
           VENVIEWER_TIMING_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_timing_test
@@ -951,23 +802,27 @@ jobs:
           VENVIEWER_S6_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_s6_test
           # T-702: the job list (helpers/jobs-db.ts).
           VENVIEWER_JOBS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_jobs_test
+          # The same pinned image as the database gates' (above).
+          POSTGRES_IMAGE: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         run: >-
-          pnpm --filter @omnitwin/api run test
-          --shard=${{ matrix.shard }}/4
+          node .github/scripts/lanes.mjs --lanes 4 --job ${{ matrix.shard }}/3
+          --image "$POSTGRES_IMAGE" --databases-from VENVIEWER_ --port 55476 --minutes 15 --logs "$RUNNER_TEMP/lanes"
+          --merge-reports packages/api/.test-results/api-vitest/report-{lane}.json
+          -- pnpm --filter @omnitwin/api run test --shard={shard}
           --reporter=default --reporter=github-actions --reporter=json
-          --outputFile=.test-results/api-vitest/report.json
+          --outputFile=.test-results/api-vitest/report-{lane}.json
 
-      - name: Required PostgreSQL suites in this shard ran
+      - name: Required PostgreSQL suites in this job ran
         # A database suite skips itself when its variable is unset, which left
         # `pnpm test` green. This fails when a suite named in
-        # REQUIRED_POSTGRES_TEST_FILES is in this shard's report and skipped a
+        # REQUIRED_POSTGRES_TEST_FILES is in this job's report and skipped a
         # test, and it writes a receipt of the suites that ran in full. A suite
-        # that is not in this report is another shard's: the next job requires
-        # every one of them of the four shards together.
+        # that is not in this report is another job's: the next job requires
+        # every one of them of the three jobs together.
         if: ${{ !cancelled() }}
         run: >-
           pnpm --filter @omnitwin/api exec tsx src/scripts/check-required-postgres-suites.ts
-          --shard ${{ matrix.shard }}/4
+          --shard ${{ matrix.shard }}/3
           --receipt .test-results/api-vitest/required-suites.json
           .test-results/api-vitest/report.json
 
@@ -977,7 +832,7 @@ jobs:
         with:
           name: api-vitest-report-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
           path: packages/api/.test-results/api-vitest/
-          # A shard that succeeds has written its receipt, so it always leaves
+          # A job that succeeds has written its receipt, so it always leaves
           # an artifact for its own attempt.
           if-no-files-found: error
           retention-days: 7
@@ -986,14 +841,14 @@ jobs:
     name: Test (API required suites)
     # Reads the receipt of each API shard and passes only when every suite
     # named in REQUIRED_POSTGRES_TEST_FILES ran every test in exactly one of
-    # them (.github/scripts/api-required-suites.mjs). It runs only when all four
-    # shards succeeded. When one did not, this job is skipped, and Test fails
+    # them (.github/scripts/api-required-suites.mjs). It runs only when all
+    # three shards succeeded. When one did not, this job is skipped, and Test fails
     # on the shard and on this job alike.
     needs: [changes, test-api]
     # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       actions: read
       contents: read
@@ -1027,8 +882,8 @@ jobs:
         # check fails the step through the pipe.
         shell: bash
         run: |
-          node .github/scripts/api-required-suites.mjs --artifacts-root api-shard-artifacts --shards 4 | tee api-required-suites.txt
-          grep -Eq '^All [1-9][0-9]* required PostgreSQL suites ran every test, each in exactly one of 4 shards \(' api-required-suites.txt
+          node .github/scripts/api-required-suites.mjs --artifacts-root api-shard-artifacts --shards 3 | tee api-required-suites.txt
+          grep -Eq '^All [1-9][0-9]* required PostgreSQL suites ran every test, each in exactly one of 3 shards \(' api-required-suites.txt
 
   test:
     name: Test
@@ -1150,7 +1005,7 @@ jobs:
       # run both read them. The shares only move the cuts between shards: the
       # browser release gate requires every CPU case from the eight shards,
       # each once, whatever the shares are.
-      PWTEST_SHARD_WEIGHTS: "117:20:37:67:31:49:97:27"
+      PWTEST_SHARD_WEIGHTS: "118:30:44:86:61:96:10:23"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -1193,43 +1048,24 @@ jobs:
           path: ${{ env.E2E_CAPTURE_CACHE_DIR }}
           key: ${{ steps.capture-fixtures.outputs.cache-primary-key }}
 
-      - name: Build @omnitwin/types (required by the Vite dev server Playwright boots)
+      - name: Build @omnitwin/types (read by the web app)
         run: pnpm --filter @omnitwin/types build
 
-      - name: Install Playwright browsers
-        # --with-deps installs OS-level Chromium system dependencies on Ubuntu
-        # (libgtk, libnss, etc.) in addition to the browser binary itself.
-        # Only Chromium is installed because playwright.config.ts defines a
-        # single "chromium" project — skipping Firefox/WebKit saves ~300 MB.
+      - name: Build the app the cases open, and install Playwright's Chromium
+        # The app is its development build, hooks and checks included, made into files once
+        # (packages/web/e2e/vite.built.config.ts). Served by the development server, a page of the
+        # staff desk is several hundred requests to one process, and every case makes them again.
         #
-        # The system packages come from the runner's Ubuntu apt mirror. When
-        # that mirror is unreachable (11 Nov 2026: "Temporary failure resolving
-        # 'azure.archive.ubuntu.com'" for over an hour), --with-deps fails
-        # before a single test runs. Then this installs the browser alone, from
-        # Playwright's own download host, and relies on the system libraries
-        # the Ubuntu runner image already carries (it ships Google Chrome). If
-        # a library were missing, the browser would fail to start and every
-        # test would fail, so the fallback cannot turn into a pass.
-        #
-        # One capped try, not retries: the step normally takes 20-35 s, but
-        # against an unreachable mirror apt spends about 10 minutes per try
-        # waiting out each fetch, and two tries pushed shards past the job's
-        # 30-minute limit. 180 s is about five times the normal time.
-        #
-        # The apt-get that --with-deps starts runs as root under sudo, so
-        # timeout cannot always stop it, and left running it keeps installing
-        # fonts while the tests start (seen in run 43062420466). It is stopped
-        # before the apt-free install.
-        run: |
-          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
-          echo "::warning::playwright install --with-deps failed or ran past 180 s; the Ubuntu apt mirror may be unreachable"
-          sudo pkill -TERM -x apt-get || true
-          sudo pkill -TERM -x dpkg || true
-          for _ in $(seq 1 15); do pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break; sleep 1; done
-          sudo pkill -KILL -x apt-get || true
-          sudo pkill -KILL -x dpkg || true
-          echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
-          pnpm --filter @omnitwin/web exec playwright install chromium
+        # Chromium without Playwright's --with-deps: on this image that adds nine fonts and no
+        # library, and in one run in ten the Ubuntu mirror they come from held a shard up for two to
+        # three minutes. All 100 shards that ran without them in December 2026, after that wait,
+        # passed. Were a library ever missing, the browser would not start and every case would
+        # fail, so this cannot turn into a pass. record-baselines.yml installs it the same way, so
+        # that a picture is recorded with the fonts it is compared with.
+        run: >-
+          node .github/scripts/side-by-side.mjs
+          "pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"
+          "pnpm --filter @omnitwin/web exec playwright install chromium"
 
       - name: List the cases that other jobs run
         # Playwright reads one list of cases to leave out, so the GPU worker's file and the cases the
@@ -1244,13 +1080,13 @@ jobs:
           pnpm --filter @omnitwin/web exec playwright test --list --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=${{ matrix.shard }}/8 --update-snapshots=none --reporter=json > packages/web/playwright-report/inventory.json
 
       - name: Run E2E tests
-        # Native ANGLE/OpenGL capture tests need an X display. Playwright's
-        # installed Ubuntu dependencies already include Xvfb; Chromium remains
-        # headless, with the same scene detail, assertions and timing budgets.
-        # The planner's page is loaded once before the first case, so that a
-        # shard's first planner case does not spend its own time limit on a
-        # freshly started server.
+        # The planner is drawn by Mesa through native ANGLE/OpenGL, which needs an X display: the
+        # runner's image has Xvfb. Chromium remains headless, with the same scene detail,
+        # assertions and timing budgets. The graphics libraries are read and the furnished hall is
+        # drawn once before the first case, so that a shard's first planner case does not spend its
+        # own time limit on what the machine has never drawn before.
         env:
+          E2E_WEB_SERVER: built
           E2E_WARM_UP: "1"
         run: xvfb-run --auto-servernum pnpm --filter @omnitwin/web e2e --test-list-invert="$RUNNER_TEMP/not-cpu-tests.txt" --shard=${{ matrix.shard }}/8 --update-snapshots=none
 
@@ -1328,19 +1164,9 @@ jobs:
             exit 1
           fi
 
-      - name: Install Playwright browsers
-        # As the CPU shards install them, with the same capped fallback and for the same reasons.
-        run: |
-          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
-          echo "::warning::playwright install --with-deps failed or ran past 180 s; the Ubuntu apt mirror may be unreachable"
-          sudo pkill -TERM -x apt-get || true
-          sudo pkill -TERM -x dpkg || true
-          for _ in $(seq 1 15); do pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break; sleep 1; done
-          sudo pkill -KILL -x apt-get || true
-          sudo pkill -KILL -x dpkg || true
-          echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
-          pnpm --filter @omnitwin/web exec playwright install chromium
-
+      - name: Install Playwright's Chromium
+        # Without --with-deps, as the CPU shards install it and for the same reasons.
+        run: pnpm --filter @omnitwin/web exec playwright install chromium
 
       - name: Record the scheduled browser inventory
         run: |
@@ -1375,7 +1201,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
     steps:
@@ -1471,15 +1297,18 @@ jobs:
     # tests (T0, T1, T4) run on made-up inputs and need no scan data; the
     # three cases that need the twin's manifest skip themselves. On a hosted
     # runner that is half a minute of tests after a minute of installs, which
-    # only a change to either folder needs to pay. One file outside them
-    # counts as theirs: the web reader's record checks (survey-record.ts),
-    # whose tolerances the publish step holds a copy of. T0 compares the two,
-    # so a change to that file runs these tests as well; without that, a drift
-    # that began in the reader would show only when someone next touched the
-    # tools. Only those four tolerances are compared: the publish step's other
-    # copies of the reader's rules (the schema version, the patterns for a
-    # file's name, a slug and a hash, the length of a relief's id) are tied by
-    # no test, and relief-container.ts is not in the list below. Like the GPU scope
+    # only a change to either folder needs to pay. Six files outside them
+    # count as theirs, because T0 reads them: the web reader's record checks
+    # (survey-record.ts), whose tolerances the publish step holds a copy of,
+    # and the five Grand Hall modules that prove-grand-hall.py compares with
+    # the hall's settings. Without them on the list, a drift that begins in the
+    # web app shows only when someone next touches the tools: one of 13
+    # December 2026 stayed hidden for eleven days (T-1053). A tooling test
+    # holds the list to the files the proof reads. Of the record checks only
+    # those four tolerances are compared: the publish step's other copies of
+    # the reader's rules (the schema version, the patterns for a file's name, a
+    # slug and a hash, the length of a relief's id) are tied by no test, and
+    # relief-container.ts is not in the list below. Like the GPU scope
     # job, the comparison reads two snapshots, never history: on a pull request
     # the merge commit's first parent (exactly this change), on a push the
     # previous head. Any doubt (no base, a base that cannot be fetched, a
@@ -1492,7 +1321,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Did the survey tools, or the reader they copy, change?
+      - name: Did the survey tools, or a web file their tests read, change?
         id: scope
         env:
           EVENT_BEFORE: ${{ github.event.before }}
@@ -1508,11 +1337,16 @@ jobs:
             && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ] \
             && git fetch --no-tags --depth=1 origin "$BASE_SHA" \
             && git diff --quiet "$BASE_SHA" HEAD -- tools/surveyed-rooms tools/grand-hall-survey \
-              packages/web/src/components/surveyed-room/survey-record.ts; then
+              packages/web/src/components/surveyed-room/survey-record.ts \
+              packages/web/src/components/grand-hall/hall-atlas.ts \
+              packages/web/src/components/grand-hall/hall-floor.ts \
+              packages/web/src/components/grand-hall/hall-site.ts \
+              packages/web/src/components/grand-hall/hall-spec.ts \
+              packages/web/src/components/grand-hall/hall-survey-files.ts; then
             RUN=false
-            echo "The survey tools and the web reader they copy are as they were at $BASE_SHA: their tests are not run."
+            echo "The survey tools and the web files their tests read are as they were at $BASE_SHA: their tests are not run."
           else
-            echo "The survey tools or the web reader changed, or no base could be compared: their tests run."
+            echo "The survey tools or a web file their tests read changed, or no base could be compared: their tests run."
           fi
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
 

@@ -43,6 +43,14 @@ const dropZoneStyle: React.CSSProperties = {
 
 let rowsGiven = 0;
 
+/** "holiday.heic", "holiday.heic and plan.pdf", "holiday.heic, plan.pdf and 3 others". */
+function named(files: readonly File[]): string {
+  const names = files.slice(0, 2).map((file) => file.name);
+  const others = files.length - names.length;
+  if (others === 0) return names.join(" and ");
+  return `${names.join(", ")} and ${others === 1 ? "1 other" : `${String(others)} others`}`;
+}
+
 export function FileUploader({ context, contextId, onUploaded }: FileUploaderProps): React.ReactElement {
   const [uploads, setUploads] = useState<readonly UploadRow[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -83,20 +91,19 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
   const handleFiles = (files: FileList | null): void => {
     if (files === null) return;
     const person = viewerId;
-    const validFiles = Array.from(files).filter((f) => {
-      if (!ACCEPTED_TYPES.includes(f.type)) return false;
-      if (f.size > MAX_FILE_SIZE) {
-        addToast(`${f.name} exceeds 10 MB limit`, "error", { person });
-        return false;
-      }
-      return true;
-    });
-    if (validFiles.length === 0) {
-      addToast("Only JPEG, PNG, and WebP images under 10 MB are accepted", "error");
+    const given = Array.from(files);
+    if (given.length === 0) {
+      // Something was dropped that is no file, such as a picture out of a web page.
+      addToast("Nothing was added: that was not a file. Use JPEG, PNG or WebP photographs of up to 10 MB each.", "error", { person });
       return;
     }
+    const otherKinds = given.filter((file) => !ACCEPTED_TYPES.includes(file.type));
+    const photographs = given.filter((file) => ACCEPTED_TYPES.includes(file.type));
+    const tooLarge = photographs.filter((file) => file.size > MAX_FILE_SIZE);
+    if (otherKinds.length > 0) addToast(`Skipped ${named(otherKinds)}: use JPEG, PNG or WebP photographs.`, "error", { person });
+    if (tooLarge.length > 0) addToast(tooLarge.length === 1 ? `${named(tooLarge)} exceeds 10 MB limit` : `${named(tooLarge)} exceed the 10 MB limit`, "error", { person });
 
-    for (const file of validFiles) {
+    for (const file of photographs.filter((photograph) => photograph.size <= MAX_FILE_SIZE)) {
       rowsGiven += 1;
       const row: UploadRow = { key: rowsGiven, file, person, progress: 0, status: "uploading", fileId: null, error: null };
       setUploads((prev) => [...prev, row]);
@@ -148,7 +155,8 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
                 {u.file.name}
               </span>
               {u.status === "uploading" && (
-                <ActivityStatus progress={u.progress}>Uploading {String(Math.round(u.progress))}%</ActivityStatus>
+                // A screen reader reads the whole status again whenever its text changes, so the figure is for the eye alone.
+                <ActivityStatus progress={u.progress}>Uploading <span aria-hidden="true">{String(Math.round(u.progress))}%</span></ActivityStatus>
               )}
               {u.status === "adding" && <ActivityStatus>Uploaded. Adding it…</ActivityStatus>}
               {u.status === "done" && <span style={{ color: "#22c55e" }}>Done</span>}

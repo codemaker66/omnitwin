@@ -25,7 +25,7 @@ const ENVELOPE: PlanEnvelopeV1 = {
     floorPlanOutline: [{ x: -10.57, y: -5.295 }, { x: 10.57, y: -5.295 }, { x: 10.57, y: 5.295 }, { x: -10.57, y: 5.295 }],
   },
   access: { as: "maker", mode: "view", viewReason: "saving-not-open", withheld: [], can: { claim: false, send: null, withdraw: false } },
-  review: { status: "draft", note: null, sentVersion: null, approvedVersion: null },
+  review: { status: "draft", note: null, sentAt: null, savedSinceSent: null, sentVersion: null, approvedVersion: null },
   basis: "live",
   limits: { pieces: 1000, bodyBytes: 1_048_576, schemas: ["plan-document.v1"] },
   document,
@@ -65,6 +65,21 @@ describe("the answer to opening a plan", () => {
       const read = readPlanLoadResponse(JSON.parse(JSON.stringify({ data: sent })));
       expect(read).toEqual({ kind: "whole", envelope: sent });
       if (read.kind === "whole") expect(read.envelope.document.room.tableSets).toStrictEqual(tableSets);
+    }
+  });
+
+  it("says when the plan went and whether it was saved since, or neither, and is refused without a word on either", () => {
+    const { review } = ENVELOPE;
+    for (const more of [{ sentAt: "2026-12-19T09:30:00.123Z", savedSinceSent: false }, { sentAt: "2026-12-19T09:30:00.000Z", savedSinceSent: true }, { sentAt: "2026-12-19T09:30:00.000Z" }]) {
+      const sent: PlanEnvelopeV1 = { ...ENVELOPE, review: { ...review, status: "submitted", ...more } };
+      expect(readPlanLoadResponse(JSON.parse(JSON.stringify({ data: sent })))).toEqual({ kind: "whole", envelope: sent });
+    }
+    // An answer from before the two, one that says them otherwise, and a time that is none.
+    const wrong = [{ sentAt: undefined }, { savedSinceSent: undefined }, { sentAt: "19 December 2026" }, { sentAt: "" }, { sentAt: 1_797_000_000 }, { savedSinceSent: "no" }, { savedSinceSent: 0 }];
+    for (const one of wrong) {
+      const data = { ...ENVELOPE, review: { ...review, ...one } };
+      expect(PlanEnvelopeV1Schema.safeParse(data).success, JSON.stringify(one)).toBe(false);
+      expect(() => readPlanLoadResponse(JSON.parse(JSON.stringify({ data }))), JSON.stringify(one)).toThrow();
     }
   });
 

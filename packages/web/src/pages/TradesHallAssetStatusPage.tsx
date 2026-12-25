@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Boxes, ExternalLink, ShieldQuestion } from "lucide-react";
+import { AlertTriangle, ArrowRight, Boxes, ShieldQuestion } from "lucide-react";
 import type { RoomAssetStatus } from "@omnitwin/types";
 import { getAdminAssetRooms } from "../api/asset-status.js";
 import { containsUnsafePublicClaim } from "../lib/safe-public-copy.js";
+import { gaussianSplatsAvailable } from "../lib/splat-access.js";
 import "./TradesHallAssetStatusPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
@@ -23,6 +24,13 @@ function roomTone(room: RoomAssetStatus): "loadable" | "pending" | "processing" 
   if (room.runtimeStatus === "internal_ready" || room.runtimeStatus === "published") return "loadable";
   if (room.captureStatus === "splat_exists_outside_repo_needs_registration") return "pending";
   return "processing";
+}
+
+/** What is recorded about a room: its runtime package's status, else its registered scan, else the catalogue's first word, which never changes. */
+function recordedStatus(room: RoomAssetStatus): string {
+  if (room.runtimeStatus !== null) return statusLabel(room.runtimeStatus);
+  if (room.splatExists) return room.splatStatus;
+  return statusLabel(room.defaultStatus);
 }
 
 function hasUnsafeClaim(rooms: readonly RoomAssetStatus[]): boolean {
@@ -48,6 +56,8 @@ function hasUnsafeClaim(rooms: readonly RoomAssetStatus[]): boolean {
 function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactElement {
   const url = roomUrl(room.roomSlug);
   const tone = roomTone(room);
+  // The router holds the room view shut wherever splats may not be shown.
+  const roomViewShutHere = !gaussianSplatsAvailable();
   return (
     <article className={`asset-status-room ${tone}`}>
       <div className="asset-status-room-heading">
@@ -56,7 +66,7 @@ function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactEleme
           <h2>{room.displayName}</h2>
           <p>{room.roomSlug} / {room.roomGroup}</p>
         </div>
-        <span className="asset-status-pill">{room.defaultStatus.replace(/_/gu, " ")}</span>
+        <span className="asset-status-pill">{recordedStatus(room)}</span>
       </div>
 
       <dl className="asset-status-grid">
@@ -198,12 +208,13 @@ function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactEleme
 
       <div className="asset-status-action">
         <p>{room.nextAction}</p>
-        {room.internalVisualEnabled ? (
+        {room.internalVisualEnabled && !roomViewShutHere ? (
           <Link to={url} aria-label={`Open room view for ${room.displayName}`}>
-            Open room view <ExternalLink size={15} aria-hidden="true" />
+            Open room view <ArrowRight size={15} aria-hidden="true" />
           </Link>
         ) : (
-          <span>Internal visual disabled</span>
+          // The API's next action can be to open the view: where it is shut, that is what is said.
+          <span>{room.internalVisualEnabled ? "Room view not open on this site" : "Internal visual disabled"}</span>
         )}
       </div>
     </article>
@@ -215,6 +226,19 @@ export function TradesHallAssetStatusPage(): ReactElement {
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  /** What arrived: the room list, or the section that says there are no records. Only one is ever on the page. */
+  const arrivedRef = useRef<HTMLElement>(null);
+  /** The answer awaited is the one to a press of "Retry asset registry", not to opening the page. */
+  const answersPress = useRef(false);
+
+  const retry = useCallback(() => {
+    // The button leaves the page while it reads: the keyboard goes to the
+    // page's heading first, never to nothing.
+    headingRef.current?.focus();
+    answersPress.current = true;
+    setReloadToken((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -237,6 +261,18 @@ export function TradesHallAssetStatusPage(): ReactElement {
     return () => { cancelled = true; };
   }, [reloadToken]);
 
+  // With the drawing itself, not after it: a press that came in between would
+  // have its mark taken by the answer before it.
+  useLayoutEffect(() => {
+    if (loadState === "loading" || !answersPress.current) return;
+    answersPress.current = false;
+    // A failure is an alert and is read out by itself. Someone who has moved on
+    // meanwhile stays where they are. The page does not move: the list starts
+    // under the heading and is taller than a screen, and the browser would show
+    // its middle.
+    if (loadState === "loaded" && document.activeElement === headingRef.current) arrivedRef.current?.focus({ preventScroll: true });
+  }, [loadState]);
+
   const unsafeClaimDetected = useMemo(() => hasUnsafeClaim(rooms), [rooms]);
 
   return (
@@ -245,7 +281,7 @@ export function TradesHallAssetStatusPage(): ReactElement {
       <header className="asset-status-hero">
         <div>
           <p className="asset-status-eyebrow">Internal asset registry</p>
-          <h1>Trades Hall runtime rooms</h1>
+          <h1 ref={headingRef} tabIndex={-1}>Trades Hall runtime rooms</h1>
           <p>
             Missing packages are planning context only.
           </p>
@@ -273,20 +309,20 @@ export function TradesHallAssetStatusPage(): ReactElement {
         <section className="asset-status-panel error" role="alert">
           <strong>Asset status unavailable.</strong>
           <span>{error}</span>
-          <button type="button" onClick={() => { setReloadToken((value) => value + 1); }}>
+          <button type="button" onClick={retry}>
             Retry asset registry
           </button>
         </section>
       )}
 
       {loadState === "loaded" && rooms.length === 0 && (
-        <section className="asset-status-panel">
+        <section ref={arrivedRef} tabIndex={-1} className="asset-status-panel">
           No room status records returned for Trades Hall.
         </section>
       )}
 
       {loadState === "loaded" && rooms.length > 0 && (
-        <section className="asset-status-list" aria-label="Trades Hall room asset statuses">
+        <section ref={arrivedRef} tabIndex={-1} className="asset-status-list" aria-label="Trades Hall room asset statuses">
           {rooms.map((room) => (
             <RoomStatusRow key={room.roomSlug} room={room} />
           ))}

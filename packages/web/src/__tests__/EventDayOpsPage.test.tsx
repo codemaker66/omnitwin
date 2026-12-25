@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { flushSync } from "react-dom";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import {
   CreateEventDayIssueInputSchema,
@@ -139,6 +140,11 @@ const PACK_ID = "00000000-0000-4000-8000-000000003003";
 // Two people on shift with one tablet.
 const FIRST_PERSON = { id: "00000000-0000-4000-8000-0000000000b1", email: "first@hall.test", name: "First Hallkeeper" };
 const SECOND_PERSON = { id: "00000000-0000-4000-8000-0000000000b2", email: "second@hall.test", name: "Second Hallkeeper" };
+/** The first person, signed in here unless a case says otherwise, as a queued
+ *  row names them: only their rows are sent (lib/kept-work.ts). */
+const FIRST = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+/** The same with the venue, as the page itself writes it. */
+const FIRST_HERE = { ...FIRST, venueId: "00000000-0000-4000-8000-000000003004" };
 
 function signInAs(person: Pick<AuthUser, "id" | "email" | "name">): void {
   useAuthStore.setState({
@@ -176,13 +182,13 @@ function boardFixture(): EventDayOpsBoard {
       id: EVENT_ID,
       venueId: "00000000-0000-4000-8000-000000003004",
       createdBy: "00000000-0000-4000-8000-000000003005",
-      name: "Blake event day",
+      name: "Morgan event day",
       eventType: "wedding",
       status: "ready_for_ops",
       startsAt: NOW,
       endsAt: null,
       guestCount: 120,
-      clientName: "Blake",
+      clientName: "Morgan",
       notes: null,
       createdAt: NOW,
       updatedAt: NOW,
@@ -304,7 +310,7 @@ function boardFixture(): EventDayOpsBoard {
 function calendarBooking(id: string, startsAt: string): Record<string, unknown> {
   return {
     entryType: "booking", id, spaceId: "00000000-0000-4000-8000-000000003061",
-    kind: "ink", status: "active", state: "ink", title: "Blake event day", eventType: "wedding",
+    kind: "ink", status: "active", state: "ink", title: "Morgan event day", eventType: "wedding",
     startsAt, endsAt: "2026-06-12T20:00:00.000Z",
     rank: null, jointFlag: false, decisionAt: null, ownerUserId: null,
     nextAction: null, nextActionDueAt: null, eventId: EVENT_ID, seriesId: null,
@@ -375,6 +381,7 @@ function heroLine(): string {
 }
 
 beforeEach(() => {
+  signInAs(FIRST_PERSON);
   mockGetEventDayOpsBoard.mockReset();
   mockUpdateOpsTaskStatus.mockReset();
   mockCreateEventDayIssue.mockReset();
@@ -419,8 +426,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  signOut();
   vi.restoreAllMocks();
 });
+
+/** The client's own words for a change that was taken and whose answer could not be read. */
+const UNREAD = "It reached us, but the answer could not be read.";
 
 describe("EventDayOpsPage", () => {
   it("keeps task activity visible until an offline write is persisted, then settles", async () => {
@@ -473,7 +484,7 @@ describe("EventDayOpsPage", () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     renderPage();
 
-    expect(await screen.findByText("Blake event day")).toBeTruthy();
+    expect(await screen.findByText("Morgan event day")).toBeTruthy();
     expect(screen.getByText("Phase timeline")).toBeTruthy();
     expect(screen.getByText("Setup progress")).toBeTruthy();
     expect(screen.getByText("Task checklist")).toBeTruthy();
@@ -508,7 +519,7 @@ describe("EventDayOpsPage", () => {
     expect(screen.queryByText("No changes awaiting acknowledgement.")).toBeNull();
 
     await act(async () => { resolveFeed([requiredChangeFixture()]); await feedRead; });
-    expect(screen.getByRole("heading", { level: 1, name: "Blake event day" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Morgan event day" })).toBeTruthy();
     expect(await screen.findByText("Guest count changed")).toBeTruthy();
     expect(screen.queryByText("Loading event-day board")).toBeNull();
   });
@@ -523,14 +534,14 @@ describe("EventDayOpsPage", () => {
     // An event holds 0 until someone gives a count: 0 is not a count of guests.
     mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), event: { ...boardFixture().event, guestCount: 0 } });
     renderPage();
-    const heading = await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+    const heading = await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
     const line = heading.nextElementSibling?.textContent ?? "";
     expect(line).toMatch(/\d{2}:\d{2}/u);
     expect(line).not.toMatch(/guests|\u00b7\s*$/u);
     cleanup();
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     renderPage();
-    await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
     expect(heroLine()).toMatch(/\d{2}:\d{2}.* \u00b7 120 guests$/u);
   });
 
@@ -542,7 +553,7 @@ describe("EventDayOpsPage", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Event-day board unavailable" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Blake event day" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Morgan event day" })).toBeTruthy();
     expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(2);
     expect(mockGetChangesAwaitingAcknowledgement).toHaveBeenCalledTimes(2);
   });
@@ -556,7 +567,7 @@ describe("EventDayOpsPage", () => {
       mockGetChangesAwaitingAcknowledgement.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
       renderPage();
 
-      expect(await screen.findByRole("heading", { level: 1, name: "Blake event day" })).toBeTruthy();
+      expect(await screen.findByRole("heading", { level: 1, name: "Morgan event day" })).toBeTruthy();
       expect(screen.queryByText("Event-day board unavailable")).toBeNull();
       expect(await screen.findByText("Couldn't read the changes, so what waits for acknowledgement is not known yet. Trying every 10 seconds since 14:05.")).toBeTruthy();
       expect(screen.queryByText("No changes awaiting acknowledgement.")).toBeNull();
@@ -713,7 +724,10 @@ describe("EventDayOpsPage", () => {
     expect(mockGetChangesAwaitingAcknowledgement).toHaveBeenLastCalledWith(OTHER_EVENT);
   });
 
-  function renderNavigable(): { readonly navigateTo: { current: ((path: string) => void) | null } } {
+  /** The router draws a navigation as a transition, as the app's does, unless
+   *  `useTransitions` is false: then flushSync draws it, and starts the next
+   *  board's reading, before it returns. */
+  function renderNavigable(useTransitions?: false): { readonly navigateTo: { current: ((path: string) => void) | null } } {
     const navigateTo: { current: ((path: string) => void) | null } = { current: null };
     function Navigator(): null {
       const navigate = useNavigate();
@@ -721,7 +735,7 @@ describe("EventDayOpsPage", () => {
       return null;
     }
     render(
-      <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]}>
+      <MemoryRouter initialEntries={[`/ops/events/${EVENT_ID}`]} useTransitions={useTransitions}>
         <Navigator />
         <Routes>
           <Route path="/ops/events/:eventId" element={<EventDayOpsPage />} />
@@ -774,6 +788,60 @@ describe("EventDayOpsPage", () => {
     expect(screen.queryByText("Guest count changed")).toBeNull();
   });
 
+  it.each([
+    ["the account may not", new ApiError(403, "Insufficient permissions", "FORBIDDEN"),
+      "Task not updated: your account cannot change this event's tasks. Ask a colleague who can."],
+    ["something on the way there refuses it", new ApiError(403, "That did not work (error 403).", "UNKNOWN"),
+      "Task not updated: the server did not accept it. Choose it once more to try again."],
+    ["the task is gone", new ApiError(404, "Task not found", "NOT_FOUND"),
+      "Task not updated: it is no longer on this event's list. Ask whoever manages this event's plan."],
+    ["something on the way there finds nothing", new ApiError(404, "That did not work (error 404).", "UNKNOWN"),
+      "Task not updated: the server did not accept it. Choose it once more to try again."],
+    ["the session has ended", new ApiError(401, "Unauthorized", "UNAUTHORIZED"),
+      "Task not updated: your session has ended. Sign in again, then choose it once more."],
+    ["it was taken and the answer cannot be read",
+      new ApiError(200, "It reached us, but the answer could not be read.", "RESPONSE_VALIDATION_ERROR", undefined, undefined, "PATCH /ops-tasks/1/status"),
+      "It reached us, but the answer could not be read."],
+  ])("says what stands and what to do when %s", async (_what, failure, words) => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    mockUpdateOpsTaskStatus.mockRejectedValue(failure);
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    expect(await screen.findByText(words)).toBeTruthy();
+  });
+
+  it("never says on one event's board what became of a press on another's, whenever the answer comes", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003093";
+    // Both boards hold a task of the same id: only the event it was pressed on tells the two apart.
+    const otherBoard: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day" } };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? otherBoard : boardFixture()));
+    const saidAnywhere = (): string[] => screen.getAllByRole("status").filter((one) => one.classList.contains("event-day-said")).map((one) => one.textContent ?? "").filter((text) => text !== "");
+    const refused = new ApiError(422, "No", "VALIDATION_ERROR");
+    mockUpdateOpsTaskStatus.mockRejectedValueOnce(refused);
+    const { navigateTo } = renderNavigable();
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await screen.findByText("Task not updated: the server did not accept it. Choose it once more to try again.");
+
+    // What was already said stays with the event it was said of.
+    act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
+    await screen.findByRole("button", { name: "Start" });
+    await waitFor(() => { expect(saidAnywhere()).toEqual([]); });
+
+    // An answer that comes once the other event is open is not said there either.
+    act(() => { navigateTo.current?.(`/ops/events/${EVENT_ID}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: boardFixture().event.name })).toBeTruthy();
+    let refuse: () => void = () => { throw new Error("The press was never sent"); };
+    mockUpdateOpsTaskStatus.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => { reject(refused); }; }));
+    const calls = mockUpdateOpsTaskStatus.mock.calls.length;
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => { expect(mockUpdateOpsTaskStatus.mock.calls.length).toBe(calls + 1); });
+    act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
+    await act(async () => { refuse(); await new Promise((resolve) => { setTimeout(resolve, 40); }); });
+    expect(saidAnywhere()).toEqual([]);
+  });
+
   it("keeps the last event's late answers off the next event's page even before its own board lands", async () => {
     const OTHER_EVENT = "00000000-0000-4000-8000-000000003094";
     const otherBoard: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day" } };
@@ -794,7 +862,7 @@ describe("EventDayOpsPage", () => {
     // The last event's refresh lands while the next event's board is still out.
     await act(async () => { lateBoard?.(boardFixture()); await Promise.resolve(); });
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    expect(screen.queryByRole("heading", { level: 1, name: "Blake event day" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: "Morgan event day" })).toBeNull();
     await act(async () => { otherLands?.(otherBoard); await Promise.resolve(); });
     expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
     cleanup();
@@ -894,6 +962,8 @@ describe("EventDayOpsPage", () => {
   it("says the failure aloud once, on the venue's own clock, waiting for the venue to be read", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      // Nobody is signed in, so the board alone asks for its venue, once.
+      signOut();
       // A venue in New York: 13:05Z is 09:05 on its walls. The venue answers late.
       let venueLands: ((venue: Awaited<ReturnType<typeof getVenue>>) => void) | undefined;
       vi.mocked(getVenue).mockImplementationOnce(() => new Promise((resolve) => { venueLands = resolve; }));
@@ -943,7 +1013,7 @@ describe("EventDayOpsPage", () => {
   });
 
   it("keeps the board a later read drew when an older read of it lands after", async () => {
-    const renamed: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, name: "Blake event day, as amended" } };
+    const renamed: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, name: "Morgan event day, as amended" } };
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockGetChangesAwaitingAcknowledgement.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
     renderPage();
@@ -956,10 +1026,80 @@ describe("EventDayOpsPage", () => {
     // A sync sets out after it and draws the board as amended.
     mockGetEventDayOpsBoard.mockResolvedValueOnce(renamed);
     fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Blake event day, as amended" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Morgan event day, as amended" })).toBeTruthy();
     await act(async () => { landOld?.(boardFixture()); await Promise.resolve(); });
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Blake event day, as amended");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Morgan event day, as amended");
+  });
+
+  it("keeps a task done when a reading that set out before the press lands after it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const minutesOn = (minutes: number): string => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+      const first = (status: OpsTask["status"], updatedAt: string, title = "Set 12 x Round Table"): OpsTask => ({ ...task(status), updatedAt, title });
+      const second = (status: OpsTask["status"], updatedAt: string): OpsTask => ({
+        ...task(status), id: "00000000-0000-4000-8000-000000003088", title: "Dress the top table",
+        sourceRef: "furniture|Centre|Top Table|1", sortOrder: 1, updatedAt,
+      });
+      // A reading as the server gives it: the tasks as they stood when it was taken, and its own count of them.
+      const reading = (...opsTasks: OpsTask[]): EventDayOpsBoard => {
+        const board = boardFixture();
+        if (board.handoffPack === null) throw new Error("The board has a handoff");
+        const count = (...statuses: OpsTask["status"][]): number => opsTasks.filter((one) => statuses.includes(one.status)).length;
+        return {
+          ...board,
+          handoffPack: { ...board.handoffPack, opsTasks },
+          setupProgress: {
+            totalTasks: opsTasks.length,
+            doneTasks: count("done"),
+            blockedTasks: count("blocked"),
+            activeTasks: count("todo", "in_progress"),
+            percent: Math.round((count("done") / opsTasks.length) * 100),
+          },
+        };
+      };
+      const row = (title: string): HTMLElement => {
+        const article = screen.getByText(title).closest("article");
+        if (article === null) throw new Error(`No row for ${title}`);
+        return article;
+      };
+      const statusOf = (title: string): string => row(title).querySelector("span")?.textContent ?? "";
+      const tenSecondsPass = async (): Promise<void> => {
+        await act(async () => { vi.advanceTimersByTime(10_000); await Promise.resolve(); });
+      };
+      let landHeld: ((board: EventDayOpsBoard) => void) | undefined;
+      mockGetEventDayOpsBoard
+        .mockResolvedValueOnce(reading(first("todo", NOW), second("todo", NOW)))
+        .mockImplementationOnce(() => new Promise<EventDayOpsBoard>((resolve) => { landHeld = resolve; }));
+      renderPage();
+      await screen.findByText("Dress the top table");
+      await tenSecondsPass();
+      expect(landHeld).toBeDefined();
+
+      mockUpdateOpsTaskStatus.mockResolvedValue(first("done", minutesOn(1)));
+      fireEvent.click(within(row("Set 12 x Round Table")).getByRole("button", { name: "Done" }));
+      await screen.findByText("Task status updated.");
+      expect(statusOf("Set 12 x Round Table")).toBe("Done");
+      // The press joined the reading already out: none newer is coming to put it right.
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(2);
+
+      // Taken before Done was written, and after a colleague started the other task and two tables were added to this one.
+      await act(async () => { landHeld?.(reading(first("todo", NOW, "Set 14 x Round Table"), second("in_progress", minutesOn(0.5)))); await Promise.resolve(); });
+      await waitFor(() => { expect(statusOf("Dress the top table")).toBe("In progress"); });
+      expect(statusOf("Set 14 x Round Table")).toBe("Done");
+      expect(screen.getByText("1 of 2 tasks done.")).toBeTruthy();
+      expect(screen.getByText("50% done")).toBeTruthy();
+
+      // A newer write is drawn as read: a colleague has blocked the task since.
+      mockGetEventDayOpsBoard.mockResolvedValue(reading(first("blocked", minutesOn(3)), second("in_progress", minutesOn(0.5))));
+      await tenSecondsPass();
+      await waitFor(() => { expect(statusOf("Set 12 x Round Table")).toBe("Blocked"); });
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("0 of 2 tasks done.")).toBeTruthy();
+      expect(screen.getByText("1 blocked")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves the focus on a Try again that stays, when a read that found the changes and a newer one that did not answer together", async () => {
@@ -995,9 +1135,9 @@ describe("EventDayOpsPage", () => {
   // page replays only its own, and never sends a request step as an issue.
   it("leaves the Day Board's request steps and facts in the queue for that screen", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-    mockCreateEventDayIssue.mockResolvedValue(undefined);
+    mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
     const issue = {
-      kind: "issue_create" as const, queueKey: "issue:issue-a", eventId: "event-1", queuedAt: "2026-10-29T18:39:00.000Z",
+      kind: "issue_create" as const, queueKey: "issue:issue-a", eventId: "event-1", queuedAt: "2026-10-29T18:39:00.000Z", ...FIRST,
       input: { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const },
     };
     mockListPendingEventDayOps.mockResolvedValue([
@@ -1019,7 +1159,7 @@ describe("EventDayOpsPage", () => {
       issue,
     ]);
     renderPage();
-    await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
     act(() => { window.dispatchEvent(new Event("online")); });
 
     // The issue is last in the queue: once it is acked, every op before it was met.
@@ -1028,6 +1168,43 @@ describe("EventDayOpsPage", () => {
     expect(mockCreateEventDayIssue).toHaveBeenCalledWith("event-1", issue.input);
     expect(mockAckEventDayOp).toHaveBeenCalledTimes(1);
     expect(mockUpdateOpsTaskStatus).not.toHaveBeenCalled();
+  });
+
+  // The server took it (a 2xx), so nothing on the page may say that it was not logged.
+  describe("an issue that was taken and whose answer could not be read", () => {
+    const unread = (): ApiError => new ApiError(200, UNREAD, "RESPONSE_VALIDATION_ERROR", undefined, undefined, "POST /events/1/issues");
+
+    it("is not called unlogged when it was just sent, and the board is read again", async () => {
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockRejectedValue(unread());
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      const reads = mockGetEventDayOpsBoard.mock.calls.length;
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      expect(await screen.findByText(UNREAD)).toBeTruthy();
+      await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads + 1); });
+      expect(document.body.textContent).not.toContain("could not be logged");
+      // It is no draft any more: left there, it would be sent once more.
+      expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe("");
+      expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+    });
+
+    it("leaves the device, and is not listed as refused, when it had waited there", async () => {
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockRejectedValue(unread());
+      mockListPendingEventDayOps.mockResolvedValue([{
+        kind: "issue_create", queueKey: "issue:issue-u", eventId: EVENT_ID, queuedAt: "2026-10-29T18:39:00.000Z", ...FIRST,
+        input: { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" },
+      }]);
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await waitFor(() => { expect(mockAckEventDayOp).toHaveBeenCalledWith("issue:issue-u"); });
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      expect(document.body.textContent).not.toContain("Lift unavailable");
+    });
   });
 
   it("keeps the board a later read drew when the first load fails late", async () => {
@@ -1043,10 +1220,10 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(failFirst).toBeDefined(); });
     // The connection returns: the queue flushes and reads the board, which lands.
     act(() => { window.dispatchEvent(new Event("online")); });
-    expect(await screen.findByRole("heading", { level: 1, name: "Blake event day" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Morgan event day" })).toBeTruthy();
     await act(async () => { failFirst?.(new ApiError(0, "Network error", "NETWORK_ERROR")); await Promise.resolve(); });
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Blake event day");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Morgan event day");
   });
 
   it("hands a focus resting on Try again to the heading when a poll reads the changes", async () => {
@@ -1110,6 +1287,22 @@ describe("EventDayOpsPage", () => {
     });
     expect(await screen.findByText("Change acknowledged.")).toBeTruthy();
   });
+
+  for (const [what, error, said, reads] of [
+    ["got no answer", new ApiError(0, "Network error", "NETWORK_ERROR"), "No answer came, so that change may or may not be acknowledged. It leaves this list once it is.", 2],
+    ["was refused", new ApiError(403, "Forbidden", "FORBIDDEN"), "Change acknowledgement could not be saved.", 1],
+  ] as const) {
+    it(`says what is known of an acknowledgement that ${what}`, async () => {
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockGetChangesAwaitingAcknowledgement.mockResolvedValue([requiredChangeFixture()]);
+      mockAcknowledgeEventPlanChange.mockRejectedValue(error);
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: /Acknowledge change/i }));
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads); });
+      expect(screen.getByRole("button", { name: /Acknowledge change/i })).toBeTruthy();
+    });
+  }
 
   // Release audit, contract-n-1. The board used to read the newest 25 changes
   // of every kind and pick out the ones needing acknowledgement. On a busy
@@ -1192,7 +1385,7 @@ describe("EventDayOpsPage", () => {
     mockListEventChangeAcknowledgements.mockReturnValue(new Promise<[]>((resolve) => { settle = resolve; }));
     renderPage();
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Blake event day" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Morgan event day" })).toBeTruthy();
     expect(screen.getByText("Checking what the room has acknowledged…")).toBeTruthy();
     expect(screen.queryByText("Guest count changed")).toBeNull();
 
@@ -1291,7 +1484,7 @@ describe("EventDayOpsPage", () => {
       fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
       fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
 
-      const author = { authorUserId: person.id, authorName: "Morag Hallkeeper" };
+      const author = { authorUserId: person.id, authorName: "Morag Hallkeeper", venueId: person.venueId };
       await waitFor(() => {
         // A status's row also keeps when it was pressed.
         expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(
@@ -1353,18 +1546,17 @@ describe("EventDayOpsPage", () => {
       expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(
         TASK_ID,
         expect.objectContaining({ status: "done" }),
-        // Nobody is signed in here, so the row names nobody.
-        null,
+        FIRST_HERE,
         // When it was pressed.
         expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
       );
     });
   });
 
-  // An ended session (401) on a change pressed now is not queued: the page
-  // says at once that it was not saved, and nothing waits to be sent later
-  // under whoever signs in next. A replay meeting a 401 keeps its row; a
-  // live press is judged by the stricter rule.
+  // An ended session (401) on a status pressed now is not queued: the page
+  // says at once that it was not saved, and why, and the status is one press
+  // away again. A replay meeting a 401 keeps its row. An issue is words
+  // somebody typed, and is kept (below).
   it("takes back a task status the server answers 401 when pressed, and queues nothing", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
@@ -1375,12 +1567,12 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(screen.queryByText("Saving event-day changes…")).toBeNull(); });
 
     expect(mockEnqueueEventDayTaskStatus).not.toHaveBeenCalled();
-    expect(screen.getByText("Task update was rejected by the server.")).toBeTruthy();
+    expect(screen.getByText("Task not updated: your session has ended. Sign in again, then choose it once more.")).toBeTruthy();
     expect(document.querySelector(".event-day-task span")?.textContent).toBe("To do");
     expect(screen.getByText("Synced")).toBeTruthy();
   });
 
-  it("keeps an issue the server answers 401 when logged out of the queue, and keeps what was typed", async () => {
+  it("keeps an issue the server answers 401 on the device, and says that a sign-in sends it", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
     renderPage();
@@ -1393,11 +1585,11 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(submit.getAttribute("aria-busy")).toBe("false"); });
 
     expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), FIRST_HERE);
+    expect(screen.getByText("Issue saved on this device. Sign in again to send it.")).toBeTruthy();
     expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
-    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Supplier late");
-    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "Ten minutes behind the planning window.");
-    expect(screen.getByText("Synced")).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
   });
 
   // Who queued a change is read when it is pressed, not when its failure
@@ -1420,7 +1612,7 @@ describe("EventDayOpsPage", () => {
       expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(
         EVENT_ID,
         expect.objectContaining({ title: "Supplier late" }),
-        { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name },
+        FIRST_HERE,
       );
     } finally {
       signOut();
@@ -1461,7 +1653,7 @@ describe("EventDayOpsPage", () => {
       await waitFor(() => { expect(screen.getByRole("button", { name: "Sync pending event-day changes" }).getAttribute("aria-busy")).toBe("false"); });
     }
 
-    type Fate = "lands" | "fails" | "refused" | "lost";
+    type Fate = "lands" | "fails" | "refused" | "lost" | "unread";
 
     /** The API, as services/event-day-ops.ts answers a status (#418): a key
      *  already recorded changes nothing and answers the task as it stands; a
@@ -1471,8 +1663,8 @@ describe("EventDayOpsPage", () => {
      *  A); a status the task already holds changes nothing; anything else is
      *  written and moves the task's updatedAt on. A key meets its fate the
      *  first time it is sent: it lands, fails before it reaches the server, is
-     *  refused (403), or is lost (written, and its answer never comes back). A
-     *  key sent again (a replay) lands, unless the replays are given fates of
+     *  refused (403), is lost (written, and its answer never comes back), or
+     *  unread (written, and its answer cannot be read). A key sent again (a replay) lands, unless the replays are given fates of
      *  their own (replayFates, in the order they are sent). A request is
      *  decided when it is sent, except a replay held back (lateReplay),
      *  decided when it is answered. Another device writes as it presses.
@@ -1547,6 +1739,9 @@ describe("EventDayOpsPage", () => {
           } else if (fate === "lost") {
             decide(input);
             answer = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); };
+          } else if (fate === "unread") {
+            decide(input);
+            answer = () => { reject(new ApiError(200, UNREAD, "RESPONSE_VALIDATION_ERROR", undefined, undefined, "PATCH /ops-tasks/1/status")); };
           } else if (replay ? options.lateReplay === true : options.lateFirst === true) {
             answer = () => { give(decide(input)); };
           } else {
@@ -1588,6 +1783,11 @@ describe("EventDayOpsPage", () => {
       for (let round = 0; round < 3; round += 1) {
         await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
       }
+    }
+
+    /** From here on no reading of the board comes back: what is drawn is the page's own. */
+    function noMoreReadings(): void {
+      mockGetEventDayOpsBoard.mockImplementation(() => new Promise<never>(() => undefined));
     }
 
     /** Lets answers through, then lets the page act on them. */
@@ -1713,18 +1913,879 @@ describe("EventDayOpsPage", () => {
 
       await replayQueue();
       expect(statusesSent()).toEqual(["in_progress", "done", "done"]);
-      // #418: the presses went as pressed; the replay goes against what the
-      // task held once Start had landed, not against To do.
+      // #418: both presses went against To do, which the task held when they
+      // were made (T-1041); the replay goes against what it held once Start
+      // had landed.
       expect(mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => (input as UpdateOpsTaskStatusInput).expectedStatus))
-        .toEqual([undefined, undefined, "in_progress"]);
+        .toEqual(["todo", "todo", "in_progress"]);
+      expect(await queue.list()).toEqual([]);
+    });
+
+    // T-1041: two quick presses travel as two requests, and a hall's Wi-Fi can
+    // deliver the second one first. A press sent at once says what came before
+    // it, as a replay does, so the server refuses the one that arrives late.
+    it("ends on Done when Done reaches the server before Start does", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      expect(server.waiting()).toBe(2);
+      expect(await queue.list()).toEqual([]);
+
+      await answer(() => { server.answerPress("done"); });
+      await answer(() => { server.answerPress("in_progress"); });
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      expect(statusesSent()).toEqual(["in_progress", "done"]);
+      expect(await queue.list()).toEqual([]);
+      // Start is over, and nothing is said of it: Done speaks for the task.
+      expect(screen.queryByText("Saving event-day changes…")).toBeNull();
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      expect(screen.queryByText(/^Task not updated/u)).toBeNull();
+      expect(document.body.textContent).not.toContain("was not applied");
+    });
+
+    it("sends each of two quick presses once when they arrive in order", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      await answer(() => { server.answerPress("in_progress"); });
+      await answer(() => { server.answerPress("done"); });
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      const [start, done] = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(start).toEqual({ status: "in_progress", idempotencyKey: start?.idempotencyKey, expectedStatus: "todo" });
+      // Written over Start because it names Start's key, not because the task still held To do.
+      expect(done).toEqual({ status: "done", idempotencyKey: done?.idempotencyKey, expectedStatus: "todo", earlierPressKeys: [start?.idempotencyKey] });
+      expect(server.requests()).toBe(2);
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("keeps Done on the board while it is on its way, whatever Start's answer and the readings after it hold", async () => {
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      // Start's answer alone, and then the readings after it.
+      const readsBoard = mockGetEventDayOpsBoard.getMockImplementation();
+      if (readsBoard === undefined) throw new Error("The board has no reading.");
+      let letReadingThrough: (() => void) | undefined;
+      mockGetEventDayOpsBoard.mockImplementationOnce((id: string) => new Promise((resolve) => { letReadingThrough = () => { resolve(readsBoard(id)); }; }));
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(server.status()).toBe("in_progress");
+      expect(shownStatus()).toBe("Done");
+      if (letReadingThrough === undefined) throw new Error("Start's answer asked for no reading.");
+      await answer(letReadingThrough);
+      expect(shownStatus()).toBe("Done");
+      // Nothing under the task reads as Done's answer: that one has yet to come.
+      expect(screen.queryByText("Task status updated.")).toBeNull();
+      expect(screen.getByText("Saving event-day changes…")).toBeTruthy();
+      await syncOn();
+      expect(shownStatus()).toBe("Done");
+
+      await answer(() => { server.answerPress("done"); });
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      // Answered, it holds the board no longer: a colleague's change is drawn as it is read.
+      server.writeAs("blocked");
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+    });
+
+    it("draws a colleague's later change over a press on its way, and keeps it when that press is refused", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: () => "refused" });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      // A reading of the task as it was when it was pressed leaves the press standing.
+      await syncOn();
+      expect(shownStatus()).toBe("In progress");
+      server.writeAs("blocked");
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+
+      // No reading after the refusal: what is drawn is the page's own.
+      noMoreReadings();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("Blocked");
+      expect(screen.getByText("Task not updated: your account cannot change this event's tasks. Ask a colleague who can.")).toBeTruthy();
+    });
+
+    it("goes back to what the server holds, not to Start, when Start and Done are both refused", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: () => "refused" });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      noMoreReadings();
+      // Done is still on its way: it stands, and nothing reads as its answer.
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("Done");
+      expect(screen.queryByText(/^Task not updated/u)).toBeNull();
+
+      await answer(() => { server.answerPress("done"); });
+      expect(shownStatus()).toBe("To do");
+      expect(screen.getByText("Task not updated: your account cannot change this event's tasks. Ask a colleague who can.")).toBeTruthy();
+    });
+
+    it("draws Start again, which waits to be sent, when Done, pressed after it, is refused", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "done" ? "refused" : "fails") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      noMoreReadings();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("Done");
+      await answer(() => { server.answerPress("done"); });
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("leaves Done standing when a colleague's own Done was read before this one was refused", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: () => "refused" });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      server.writeAs("done");
+      await syncOn();
+      noMoreReadings();
+      await answer(() => { server.answerPress("done"); });
+      expect(shownStatus()).toBe("Done");
+      expect(screen.getByText("It is Done already: it was changed elsewhere first.")).toBeTruthy();
+    });
+
+    it("draws, and names, the latest change it has read when a press is refused for an earlier one", async () => {
+      const at = (status: OpsTask["status"], second: number): OpsTask => ({ ...task(status), updatedAt: new Date(Date.parse(NOW) + second * 1000).toISOString() });
+      const refusals: ((moved: OpsTask) => void)[] = [];
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus.mockImplementation(() => new Promise<never>((_resolve, reject) => {
+        refusals.push((moved) => { reject(new ApiError(409, "This task moved on before this status arrived.", "TASK_STATUS_CONFLICT", { task: moved })); });
+      }));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(() => { refusals[0]?.(at("blocked", 1)); });
+      await answer(() => { refusals[1]?.(at("blocked", 2)); });
+      expect(refusals).toHaveLength(3);
+      // A colleague's Done is read while the third refusal, for a Block before it, is on its way.
+      const board = boardFixture();
+      mockGetEventDayOpsBoard.mockResolvedValue(board.handoffPack === null ? board
+        : { ...board, handoffPack: { ...board.handoffPack, opsTasks: [at("done", 9)] } });
+      await syncOn();
+      expect(shownStatus()).toBe("Done");
+      noMoreReadings();
+      await answer(() => { refusals[2]?.(at("blocked", 3)); });
+      expect(shownStatus()).toBe("Done");
+      expect(screen.getByText("Task not updated: it was changed elsewhere first, and is now Done. If In progress is still right, choose it once more.")).toBeTruthy();
+    });
+
+    it("keeps Done on the board while it waits here, when the answer to a Start pressed by mistake comes", async () => {
+      await realQueue();
+      const server = fakeServer({ lateFirst: true, lateReplay: true });
+      server.writeAs("done");
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      expect(shownStatus()).toBe("Done");
+      await pressOn("Start");
+      await pressOn("Done");
+      noMoreReadings();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(server.status()).toBe("in_progress");
+      expect(shownStatus()).toBe("Done");
+      await answer(server.answerAll);
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("draws a colleague's Start over this page's Done on its way, though this page once pressed Start too", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "done" ? "refused" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(() => { server.answerPress("in_progress"); });
+      server.writeAs("blocked");
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+      await pressOn("Done");
+      server.writeAs("in_progress");
+      await syncOn();
+      expect(shownStatus()).toBe("In progress");
+      noMoreReadings();
+      await answer(() => { server.answerPress("done"); });
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("draws the change a press was refused for once it is read, while that press is sent again", async () => {
+      const server = fakeServer({ lateFirst: true, lateReplay: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      server.writeAs("blocked");
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(statusesSent()).toEqual(["in_progress", "in_progress"]);
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+      // Sent against what it was refused for, it is written over it, as before.
+      await answer(server.answerAll);
+      expect(server.status()).toBe("in_progress");
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("leaves a press standing that was taken and whose answer could not be read, and reads the board", async () => {
+      const server = fakeServer({ fateOf: () => "unread" });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      const reads = mockGetEventDayOpsBoard.mock.calls.length;
+      let read: (() => void) | undefined;
+      const readsBoard = mockGetEventDayOpsBoard.getMockImplementation();
+      if (readsBoard === undefined) throw new Error("The board has no reading.");
+      mockGetEventDayOpsBoard.mockImplementationOnce((id: string) => new Promise((resolve) => { read = () => { resolve(readsBoard(id)); }; }));
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("In progress");
+      expect(screen.getByText(UNREAD)).toBeTruthy();
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads + 1);
+      // The board stands as it was read from here on: a colleague's change is drawn.
+      server.writeAs("blocked");
+      if (read === undefined) throw new Error("No reading was asked for.");
+      await answer(read);
+      expect(shownStatus()).toBe("Blocked");
+    });
+
+    it("counts a press that was taken and not read among those a later one is written over", async () => {
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "unread" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      noMoreReadings();
+      await pressOn("Start");
+      await answer(server.answerAll);
+      await pressOn("Done");
+      await answer(server.answerAll);
+      expect(server.status()).toBe("done");
+      expect(statusesSent()).toEqual(["in_progress", "done"]);
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("draws a colleague's Start, read over this page's Start and Done, once the answers tell whose it was", async () => {
+      const server = fakeServer();
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      // Both are written, neither is answered, and a colleague presses Start after them.
+      server.writeAs("in_progress");
+      await syncOn();
+      noMoreReadings();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("In progress");
+      await answer(() => { server.answerPress("done"); });
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("keeps Done on the board while it is on its way when the answer to a Start sent again comes", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "fails" : "lands"), lateFirst: true, lateReplay: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+      noMoreReadings();
+      await syncOn();
+      await pressOn("Done");
+      expect(statusesSent()).toEqual(["in_progress", "in_progress", "done"]);
+      await answer(server.answerReplay);
+      expect(server.status()).toBe("in_progress");
+      expect(shownStatus()).toBe("Done");
+      await answer(server.answerAll);
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("draws a colleague's Start over this page's Done on its way, though this page's own Start was refused", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "in_progress" ? "refused" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("To do");
+      await pressOn("Done");
+      server.writeAs("in_progress");
+      await syncOn();
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("draws what the server holds once another tab has sent the press that waited here", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      server.writeAs("done");
+      const [page, other] = renderPages();
+      await waitFor(() => { expect(shownStatus(page)).toBe("Done"); });
+      await pressOn("Start", page);
+      await pressOn("Done", page);
+      expect(await queuedStatuses(queue)).toEqual(["done"]);
+      // The other tab sends it while the task is still Done, so the server writes nothing; then Start lands.
+      await syncOn(other);
+      await answer(() => { server.answerPress("done"); });
+      expect(await queue.list()).toEqual([]);
+      expect(shownStatus(page)).toBe("Done");
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(server.status()).toBe("in_progress");
+      expect(shownStatus(page)).toBe("In progress");
+    });
+
+    it("sends a press that waited here though the one before it was answered before the device had kept it", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      const keep = mockEnqueueEventDayTaskStatus.getMockImplementation();
+      if (keep === undefined) throw new Error("There is no queue.");
+      let deviceAnswers: (() => void) | undefined;
+      mockEnqueueEventDayTaskStatus.mockImplementationOnce(async (...pressed: unknown[]) => {
+        await new Promise<void>((resolve) => { deviceAnswers = resolve; });
+        await keep(...pressed);
+      });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await pressOn("Start");
+      await pressOn("Done");
+      await answer(() => { server.answerPress("done"); });
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(server.status()).toBe("in_progress");
+      if (deviceAnswers === undefined) throw new Error("The press was not queued.");
+      await answer(deviceAnswers);
+      await answer(server.answerAll);
+      expect(server.status()).toBe("done");
+      expect(await queue.list()).toEqual([]);
+      expect(shownStatus()).toBe("Done");
+      expect(screen.queryByText(/^Task saved on this device/u)).toBeNull();
+    });
+
+    it("counts a press sent again as saved when its answer could not be read", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ fateOf: () => "fails", replayFates: ["unread"] });
+      signInAs(FIRST_PERSON);
+      try {
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Start");
+        await answer(server.answerAll);
+        noMoreReadings();
+        await syncOn();
+        await answer(server.answerAll);
+        expect(server.status()).toBe("in_progress");
+        expect(await queue.list()).toEqual([]);
+        expect(shownStatus()).toBe("In progress");
+        expect(document.body.textContent).not.toContain("set to In progress");
+      } finally {
+        signOut();
+      }
+    });
+
+    it("says why a press was refused, not that somebody changed the task, when nobody did", async () => {
+      const server = fakeServer({ fateOf: (status) => (status === "done" ? "fails" : "refused") });
+      server.writeAs("in_progress");
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("Done");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      expect(screen.getByText("Task not updated: your account cannot change this event's tasks. Ask a colleague who can.")).toBeTruthy();
+      expect(document.body.textContent).not.toContain("changed elsewhere");
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("draws a colleague's Start over this page's Done on its way, though a Start here had failed before theirs", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "in_progress" ? "fails" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      server.writeAs("blocked");
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+      await pressOn("Done");
+      server.writeAs("in_progress");
+      await syncOn();
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("draws a colleague's change that an earlier press was refused for, once the later one has landed", async () => {
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      await answer(() => { server.answerPress("done"); });
+      server.writeAs("blocked");
+      noMoreReadings();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("Blocked");
+      expect(screen.queryByText(/^Task not updated/u)).toBeNull();
+    });
+
+    it("keeps a press that was taken and not read when a reading from before it comes in", async () => {
+      const server = fakeServer({ fateOf: () => "unread" });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      const before = await (mockGetEventDayOpsBoard.getMockImplementation()?.(EVENT_ID) as Promise<EventDayOpsBoard>);
+      let read: (() => void) | undefined;
+      noMoreReadings();
+      mockGetEventDayOpsBoard.mockImplementationOnce(() => new Promise((resolve) => { read = () => { resolve(before); }; }));
+      await syncOn();
+      await pressOn("Start");
+      await answer(server.answerAll);
+      if (read === undefined) throw new Error("No reading was asked for.");
+      await answer(read);
+      expect(shownStatus()).toBe("In progress");
+      expect(screen.getByText(UNREAD)).toBeTruthy();
+    });
+
+    it("goes by the reading after a press that was taken and not read, though a colleague chose what was pressed here before it", async () => {
+      const server = fakeServer({ fateOf: () => "unread" });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Block");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("Blocked");
+      const readsBoard = mockGetEventDayOpsBoard.getMockImplementation();
+      if (readsBoard === undefined) throw new Error("The board has no reading.");
+      let read: (() => void) | undefined;
+      mockGetEventDayOpsBoard.mockImplementationOnce((id: string) => new Promise((resolve) => { read = () => { resolve(readsBoard(id)); }; }));
+      await pressOn("Start");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("In progress");
+      // Read, it looks like this page's own Block: only the reading's age tells that Start is past.
+      server.writeAs("blocked");
+      if (read === undefined) throw new Error("No reading was asked for.");
+      await answer(read);
+      expect(shownStatus()).toBe("Blocked");
+    });
+
+    it("goes back to a press that was taken and not read when the one after it is refused", async () => {
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "unread" : "refused") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      noMoreReadings();
+      await pressOn("Start");
+      await answer(server.answerAll);
+      await pressOn("Done");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("In progress");
+      expect(server.status()).toBe("in_progress");
+      // The server has it: it is not sent again.
+      expect(mockEnqueueEventDayTaskStatus).not.toHaveBeenCalled();
+    });
+
+    it("asks for a reading of its own after a press that was taken and not read, though one is out already", async () => {
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "unread" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      const readsBoard = mockGetEventDayOpsBoard.getMockImplementation();
+      if (readsBoard === undefined) throw new Error("The board has no reading.");
+      let read: (() => void) | undefined;
+      mockGetEventDayOpsBoard.mockImplementationOnce((id: string) => {
+        const before = readsBoard(id) as Promise<EventDayOpsBoard>;
+        return new Promise<EventDayOpsBoard>((resolve) => { read = () => { void before.then(resolve); }; });
+      });
+      await pressOn("Block");
+      await answer(server.answerAll);
+      const reads = mockGetEventDayOpsBoard.mock.calls.length;
+      await pressOn("Start");
+      await answer(server.answerAll);
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads);
+      server.writeAs("done");
+      if (read === undefined) throw new Error("No reading was asked for.");
+      await answer(read);
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads + 1);
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("says nothing of an earlier press that was taken and not read while a later one is on its way", async () => {
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "unread" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(screen.queryByText(UNREAD)).toBeNull();
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("does not draw a press that waits to be sent over a colleague's later change when the one after it is refused", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "fails" : "refused") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      server.writeAs("blocked");
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      mockListPendingEventDayOps.mockResolvedValueOnce([]);
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+      noMoreReadings();
+      await pressOn("Done");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("Blocked");
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+    });
+
+    it("does not draw an earlier press again when the device cannot keep it", async () => {
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "in_progress" ? "fails" : "refused") });
+      mockEnqueueEventDayTaskStatus.mockRejectedValue(new Error("storage unavailable"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      noMoreReadings();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(shownStatus()).toBe("Done");
+      await answer(() => { server.answerPress("done"); });
+      expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledTimes(1);
+      expect(shownStatus()).toBe("To do");
+    });
+
+    it("keeps Done on the board over a press sent again before it, though a colleague had once written over that one", async () => {
+      await realQueue();
+      const server = fakeServer({
+        fateOf: (status, occurrence) => (status === "in_progress" ? "fails" : occurrence === 0 ? "refused" : "lands"),
+        lateFirst: true,
+      });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      server.writeAs("blocked");
+      mockListPendingEventDayOps.mockResolvedValueOnce([]);
+      await syncOn();
+      expect(shownStatus()).toBe("Blocked");
+      await pressOn("Done");
+      await answer(server.answerAll);
+      server.writeAs("todo");
+      // Start goes again, and is written before its answer is in.
+      await syncOn();
+      expect(server.status()).toBe("in_progress");
+      await pressOn("Done");
+      // A reading holds Start's own write before its answer is in.
+      const reads = mockGetEventDayOpsBoard.mock.calls.length;
+      mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supplier late" } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      await settle();
+      expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads + 1);
+      expect(shownStatus()).toBe("Done");
+      await answer(server.answerReplay);
+      expect(shownStatus()).toBe("Done");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("leaves a status open to press when it is refused over the same status that waits to be sent", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ fateOf: (_status, occurrence) => (occurrence === 0 ? "fails" : "refused"), replayFates: ["fails"] });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await answer(server.answerAll);
+      await syncOn();
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("To do");
+      await pressOn("Done");
+      await answer(server.answerAll);
+      expect(await queuedStatuses(queue)).toEqual(["done"]);
+      expect(shownStatus()).toBe("To do");
+    });
+
+    it("draws a press as pressed again while it is sent again", async () => {
+      await realQueue();
+      const server = fakeServer({ fateOf: () => "fails", replayFates: ["fails", "lands"], lateReplay: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      await syncOn();
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("To do");
+      noMoreReadings();
+      await syncOn();
+      expect(server.waiting()).toBe(1);
+      expect(server.status()).toBe("todo");
+      expect(shownStatus()).toBe("In progress");
+    });
+
+    it("leaves Done on the board while it waits to be sent when the Start before it is refused", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "done" ? "fails" : "refused") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      noMoreReadings();
+      await answer(() => { server.answerPress("done"); });
+      const said = "Task saved on this device and will sync when the connection returns.";
+      expect(screen.getByText(said)).toBeTruthy();
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(await queuedStatuses(queue)).toEqual(["done"]);
+      expect(shownStatus()).toBe("Done");
+      expect(screen.getByText(said)).toBeTruthy();
+    });
+
+    it("does not bring back a press it said was not saved when a later one is refused", async () => {
+      const server = fakeServer({ fateOf: (status) => (status === "in_progress" ? "fails" : "refused") });
+      mockEnqueueEventDayTaskStatus.mockRejectedValue(new Error("storage unavailable"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await answer(server.answerAll);
+      expect(screen.getByText("Task could not be saved on this device. Please try again.")).toBeTruthy();
+      expect(shownStatus()).toBe("To do");
+      await pressOn("Done");
+      await answer(server.answerAll);
+      expect(shownStatus()).toBe("To do");
+      expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledTimes(1);
+      // Its answer may only have been lost, so a press after it still names it.
+      const [start, done] = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(done?.earlierPressKeys).toEqual([start?.idempotencyKey]);
+    });
+
+    it("draws the press still on its way when a later one could not be saved on this device", async () => {
+      const server = fakeServer({ lateFirst: true });
+      mockEnqueueEventDayTaskStatus.mockRejectedValue(new Error("storage unavailable"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await pressOn("Start");
+      await pressOn("Done");
+      expect(screen.getByText("Task could not be saved on this device. Please try again.")).toBeTruthy();
+      expect(shownStatus()).toBe("In progress");
+      await syncOn();
+      expect(shownStatus()).toBe("In progress");
+      // Nothing stands over Start any more, so its answer is said.
+      await answer(server.answerAll);
+      await answer(server.answerAll);
+      expect(server.status()).toBe("in_progress");
+      expect(shownStatus()).toBe("In progress");
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+    });
+
+    it("puts a queued press back as it is refused for good, though no reading comes", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ fateOf: () => "fails", replayFates: ["refused"] });
+      signInAs(FIRST_PERSON);
+      try {
+        renderPage();
+        await screen.findByText("Set 12 x Round Table");
+        await pressOn("Start");
+        await answer(server.answerAll);
+        expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+        expect(shownStatus()).toBe("In progress");
+        noMoreReadings();
+        await syncOn();
+        await answer(server.answerAll);
+        expect(await queue.list()).toEqual([]);
+        expect(shownStatus()).toBe("To do");
+      } finally {
+        signOut();
+      }
+    });
+
+    it("keeps a press on the board that waits for one before it to be answered", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await pressOn("Start");
+      // The server may come to hold Done already, so this one waits here.
+      await pressOn("Done");
+      expect(await queuedStatuses(queue)).toEqual(["done"]);
+      await syncOn();
+      expect(server.status()).toBe("todo");
+      expect(shownStatus()).toBe("Done");
+    });
+
+    it("writes a press over a colleague's change this page had not read, as before", async () => {
+      const queue = await realQueue();
+      const server = fakeServer();
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      server.writeAs("blocked");
+      await pressOn("Start");
+      // The second send goes out only once the first has been answered.
+      await answer(server.answerAll);
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(1);
+      expect(mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => (input as UpdateOpsTaskStatusInput).expectedStatus)).toEqual(["todo", "blocked"]);
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      expect(shownStatus()).toBe("In progress");
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("puts Start back when Done, pressed after it, is refused", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true, fateOf: (status) => (status === "done" ? "refused" : "lands") });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+      await pressOn("Done");
+      server.writeAs("blocked");
+      // Start meets the colleague's Block while Done has the last word: it is over, and says nothing.
+      await answer(() => { server.answerPress("in_progress"); });
+      expect(statusesSent()).toEqual(["in_progress", "done"]);
+      expect(screen.queryByText(/^Task not updated/u)).toBeNull();
+      expect(await queue.list()).toEqual([]);
+      // Done is refused: Start has the last word again, and waits to be sent.
+      await answer(() => { server.answerPress("done"); });
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+
+      await syncOn();
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(2);
+      expect(await queue.list()).toEqual([]);
+      await waitFor(() => { expect(shownStatus()).toBe("In progress"); });
+    });
+
+    it("saves a take-back when the press it takes back met a colleague's change this page had not read", async () => {
+      const queue = await realQueue();
+      const server = fakeServer();
+      server.writeAs("in_progress");
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      expect(shownStatus()).toBe("In progress");
+      server.writeAs("blocked");
+      await pressOn("Done");
+      // Start is what the task may still hold, so it waits for Done's answer, which is a refusal.
+      await pressOn("Start");
+      expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
+      await answer(server.answerAll);
+      await answer(server.answerAll);
+
+      // The last press stands, as it does when it is sent at once, and nothing is said to be lost.
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(2);
+      expect(shownStatus()).toBe("In progress");
+      expect(document.body.textContent).not.toContain("was not applied");
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("ends on the last press when it goes back to what the task held as a slow one was made", async () => {
+      const queue = await realQueue();
+      const server = fakeServer({ lateFirst: true });
+      server.writeAs("in_progress");
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Done");
+      await pressOn("Block");
+      await answer(() => { server.answerPress("blocked"); });
+      expect(server.status()).toBe("blocked");
+      // Written now, Start would put the task back to the very status Done goes
+      // against, and Done, still on its way, would then be written over it.
+      await pressOn("Start");
+      await answer(() => { server.answerPress("in_progress"); });
+      await answer(() => { server.answerPress("done"); });
+      await answer(server.answerAll);
+
+      expect(server.status()).toBe("in_progress");
+      expect(server.keys()).toBe(3);
+      expect(shownStatus()).toBe("In progress");
+      expect(document.body.textContent).not.toContain("was not applied");
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("stops sending a press after three conflicts", async () => {
+      const queue = await realQueue();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      // Every time it arrives, another device has just blocked the task again.
+      let writes = 0;
+      mockUpdateOpsTaskStatus.mockImplementation(() => {
+        writes += 1;
+        return Promise.reject(new ApiError(409, "This task moved on before this status arrived.", "TASK_STATUS_CONFLICT", {
+          task: { ...task("blocked"), updatedAt: new Date(Date.parse(NOW) + writes * 1000).toISOString() },
+        }));
+      });
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+
+      expect(await screen.findByText("Task not updated: it was changed elsewhere first, and is now Blocked. If In progress is still right, choose it once more.")).toBeTruthy();
+      const sent = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(sent.map((input) => input.expectedStatus)).toEqual(["todo", "blocked", "blocked"]);
+      expect(new Set(sent.map((input) => input.idempotencyKey)).size).toBe(1);
+      // The board shows the task as the refusal gave it, not as it was before the press.
+      expect(shownStatus()).toBe("Blocked");
+      expect(await queue.list()).toEqual([]);
+      expect(screen.queryByText("Saving event-day changes…")).toBeNull();
+      // The next press goes against what the refusals said, not what the page first read.
+      await pressOn("Done");
+      expect((mockUpdateOpsTaskStatus.mock.calls[3]?.[1] as UpdateOpsTaskStatusInput).expectedStatus).toBe("blocked");
+    });
+
+    it("sends a press as it used to while the API does not know the fields", async () => {
+      const queue = await realQueue();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus
+        // The API before #418: its body schema is strict, and names the keys it does not know.
+        .mockRejectedValueOnce(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
+          { code: "unrecognized_keys", keys: ["expectedStatus"], path: [], message: "Unrecognized key: \"expectedStatus\"" },
+        ]))
+        .mockResolvedValueOnce(task("in_progress"));
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      await pressOn("Start");
+
+      expect(await screen.findByText("Task status updated.")).toBeTruthy();
+      const [first, asBefore] = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(first?.expectedStatus).toBe("todo");
+      expect(asBefore).toEqual({ status: "in_progress", idempotencyKey: first?.idempotencyKey });
+      expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(2);
+      expect(await queue.list()).toEqual([]);
+    });
+
+    it("goes on sending after more than twenty presses of one task", async () => {
+      const queue = await realQueue();
+      const server = fakeServer();
+      renderPage();
+      await screen.findByText("Set 12 x Round Table");
+      for (let press = 0; press < 22; press += 1) {
+        await pressOn(press % 2 === 0 ? "Start" : "Done");
+        await answer(server.answerAll);
+      }
+
+      expect(server.requests()).toBe(22);
+      expect(server.status()).toBe("done");
+      expect(shownStatus()).toBe("Done");
+      expect(screen.getByText("Task status updated.")).toBeTruthy();
+      // The newest twenty: the latest press is the likeliest to be the task's last write.
+      const sent = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => input as UpdateOpsTaskStatusInput);
+      expect(sent.at(-1)?.earlierPressKeys).toEqual(sent.slice(1, 21).map((input) => input.idempotencyKey));
       expect(await queue.list()).toEqual([]);
     });
 
     // DT2 (review of d9d5eeb4): the wait in replayQueuedTaskStatus. Start is
     // still on its way when Done fails and is queued, and the connection
-    // returns before Start is answered. Sent now, Done's replay could reach
-    // the server first and be written, and Start, applied as pressed, would
-    // then end the task In progress. It waits, and goes against what Start wrote.
+    // returns before Start is answered. What Done's replay goes against depends
+    // on where Start ends, so it waits, and goes against what Start wrote.
     it("holds a queued press back while an earlier press of the page is still on its way, then replays it against that press's write", async () => {
       const queue = await realQueue();
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
@@ -1853,7 +2914,7 @@ describe("EventDayOpsPage", () => {
         vi.setSystemTime(new Date("2026-06-12T09:30:00.000Z"));
         signInAs(SECOND_PERSON);
         fireEvent.click(screen.getByRole("button", { name: "Done" }));
-        await screen.findByText("Task update was rejected by the server.");
+        await screen.findByText("Task not updated: your account cannot change this event's tasks. Ask a colleague who can.");
         // Start goes back in the queue, as the one with the last word.
         await waitFor(() => { expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledTimes(2); });
 
@@ -1959,7 +3020,9 @@ describe("EventDayOpsPage", () => {
     // is answered, after any later press that landed meanwhile. A further
     // set adds another device's Block ("w") while a lost Start's replay is on
     // its way, and another presses Start again (an undo) while Done's replay
-    // is on its way. At the end the connection is back for good. In every order the
+    // is on its way. The last set (T-1041) decides the first sends too only
+    // when they are answered, so that a later press can reach the server
+    // before an earlier one. At the end the connection is back for good. In every order the
     // server must end on the latest status pressed, here or on that other
     // device, that it did not refuse, with nothing sent again under a new
     // key and nothing left in the queue. (Round four: the
@@ -1979,6 +3042,9 @@ describe("EventDayOpsPage", () => {
         /** The server decides the replay when it is answered, not when it is
          *  sent: after a later press that may have landed meanwhile. */
         readonly lateReplay: boolean;
+        /** The server decides a first send that lands when it is answered too:
+         *  presses reach it in the order they are answered, not pressed. */
+        readonly lateFirst?: boolean;
         /** The buttons pressed, in turn (Start, Done, Block when not given). */
         readonly presses?: readonly Press[];
       }
@@ -2043,11 +3109,23 @@ describe("EventDayOpsPage", () => {
       const UNDO_WHILE_REPLAYING: readonly Order[] = product([FATES, FATES, FATES]).map((fates): Order => ({
         fates, presses: UNDO_PRESSES, schedule: ["p0", "a0", "p1", "a1", "d", "p2", "a2", "r"], lateReplay: true,
       }));
+      // T-1041: the requests of quick presses arrive in the order they are
+      // answered. Every pair of fates on every two-press schedule, and every
+      // triple on the schedule answered newest first.
+      const FIRST_SENDS_LATE: readonly Order[] = [
+        ...product([FATES, FATES]).flatMap((fates) => schedules(2).map((schedule): Order => ({
+          fates, schedule, lateReplay: true, lateFirst: true,
+        }))),
+        ...product([FATES, FATES, FATES]).map((fates): Order => ({
+          fates, schedule: ["p0", "p1", "p2", "a2", "a1", "a0", "d", "r"], lateReplay: true, lateFirst: true,
+        })),
+      ];
       const ORDERS: readonly Order[] = [
         ...IN_SEND_ORDER.map((order): Order => ({ ...order, lateReplay: false })),
         ...IN_SEND_ORDER.map((order): Order => ({ ...order, lateReplay: true })),
         ...OTHER_WRITER,
         ...UNDO_WHILE_REPLAYING,
+        ...FIRST_SENDS_LATE,
       ];
 
       // Ruling D (#411's treatment): every pull request runs a smaller table,
@@ -2055,7 +3133,7 @@ describe("EventDayOpsPage", () => {
       // and every fate of each press on every schedule and in both replay
       // modes; the named orders (a reload, another device, two pages, orders
       // 1 and 4) are cases of their own below. VENVIEWER_FULL_SWEEPS=1 runs
-      // all 752. No CI job sets it: whoever changes the replay rule (this
+      // all 1008. No CI job sets it: whoever changes the rule (this
       // page's press, queue and replay functions, the queue's task row, or
       // the service's updateOpsTaskStatusIfStillHeld) runs the full table
       // once, by hand, before asking for review, and quotes its count.
@@ -2087,6 +3165,9 @@ describe("EventDayOpsPage", () => {
         // The undo while a replay is on its way: Done failing and queued, so
         // its replay is the one on its way, with every fate of either Start.
         ...UNDO_WHILE_REPLAYING.filter((order) => order.fates[1] === "fails"),
+        // First sends decided when answered: those whose first press lands,
+        // which are the ones it can be written late in, over a later press.
+        ...FIRST_SENDS_LATE.filter((order) => order.fates[0] === "lands"),
       ];
       const TABLE = FULL_SWEEPS ? ORDERS : PER_PULL_REQUEST;
       let judged = 0;
@@ -2103,7 +3184,7 @@ describe("EventDayOpsPage", () => {
           return event.startsWith("p") ? label : `${label} answered`;
         };
         const fates = order.fates.map((fate, index) => `${presses[index]?.label ?? "?"} ${fate}`).join(", ");
-        return `${fates}: ${order.schedule.map(words).join(", ")}${order.lateReplay ? " (replay decided when answered)" : ""}`;
+        return `${fates}: ${order.schedule.map(words).join(", ")}${order.lateReplay ? " (replay decided when answered)" : ""}${order.lateFirst === true ? " (first sends decided when answered)" : ""}`;
       }
 
       /** The status the server must end on: the latest press it did not
@@ -2139,6 +3220,7 @@ describe("EventDayOpsPage", () => {
         const server = fakeServer({
           fateOf: (status, occurrence) => order.fates[pressOfFirstSend(order, status, occurrence)] ?? "lands",
           lateReplay: order.lateReplay,
+          lateFirst: order.lateFirst,
         });
         renderPage();
         await screen.findByText("Set 12 x Round Table");
@@ -2169,20 +3251,22 @@ describe("EventDayOpsPage", () => {
         return { server, queue };
       }
 
-      it("runs every fate combination, every schedule and both replay modes, another device's write behind a lost Start's replay, and an undo while a replay is on its way (all 752 orders with VENVIEWER_FULL_SWEEPS=1)", () => {
+      it("runs every fate combination, every schedule and both replay modes, another device's write behind a lost Start's replay, an undo while a replay is on its way, and first sends that arrive as they are answered (all 1008 orders with VENVIEWER_FULL_SWEEPS=1)", () => {
         expect(schedules(2)).toHaveLength(12);
-        expect(ORDERS).toHaveLength(2 * (16 * 12 + 64 * 2) + 4 * 12 + 64);
-        expect(TABLE).toHaveLength(FULL_SWEEPS ? 752 : 12 * 4 + 64 + 15 + 16);
-        const ownOnly = TABLE.filter((order) => !order.schedule.includes("w") && order.presses === undefined);
+        expect(ORDERS).toHaveLength(2 * (16 * 12 + 64 * 2) + 4 * 12 + 64 + (16 * 12 + 64));
+        expect(TABLE).toHaveLength(FULL_SWEEPS ? 1008 : 12 * 4 + 64 + 15 + 16 + (4 * 12 + 16));
+        const decidedAsSent = (order: Order): boolean => order.lateFirst !== true;
+        const ownOnly = TABLE.filter((order) => decidedAsSent(order) && !order.schedule.includes("w") && order.presses === undefined);
         const otherWriter = TABLE.filter((order) => order.schedule.includes("w"));
         const undo = TABLE.filter((order) => order.presses === UNDO_PRESSES);
+        const firstSendsLate = TABLE.filter((order) => !decidedAsSent(order));
         const seen = (orders: readonly Order[], pick: (order: Order) => string): ReadonlySet<string> => new Set(orders.map(pick));
         expect(seen(ownOnly, (order) => order.fates.join())).toEqual(new Set(IN_SEND_ORDER.map((order) => order.fates.join())));
         // Pairwise: each press's every fate on every schedule, and in both replay modes.
         const pairs = (orders: readonly Order[], pick: (order: Order) => string): ReadonlySet<string> => new Set(orders.flatMap(
           (order) => order.fates.map((fate, at) => `${String(order.fates.length)} presses, press ${String(at)} ${fate}: ${pick(order)}`),
         ));
-        const everyOwnOrder = ORDERS.filter((order) => !order.schedule.includes("w") && order.presses === undefined);
+        const everyOwnOrder = ORDERS.filter((order) => decidedAsSent(order) && !order.schedule.includes("w") && order.presses === undefined);
         expect(pairs(ownOnly, (order) => order.schedule.join())).toEqual(pairs(everyOwnOrder, (order) => order.schedule.join()));
         expect(pairs(ownOnly, (order) => String(order.lateReplay))).toEqual(pairs(everyOwnOrder, (order) => String(order.lateReplay)));
         // Another device's write: Start's answer lost and its replay decided
@@ -2197,6 +3281,13 @@ describe("EventDayOpsPage", () => {
         expect(seen(undo, (order) => order.fates[0] ?? "")).toEqual(new Set(FATES));
         expect(seen(undo, (order) => order.fates[2] ?? "")).toEqual(new Set(FATES));
         expect(seen(undo, (order) => order.fates[1] ?? "")).toEqual(new Set(FULL_SWEEPS ? FATES : ["fails"]));
+        // First sends decided when answered: every order of the later presses'
+        // fates and the schedule, with the first press landing (every fate of
+        // it in the full table).
+        const later = (order: Order): string => `${order.fates.slice(1).join()}: ${order.schedule.join()}`;
+        expect(firstSendsLate.every((order) => order.lateReplay)).toBe(true);
+        expect(seen(firstSendsLate, later)).toEqual(new Set(FIRST_SENDS_LATE.map(later)));
+        expect(seen(firstSendsLate, (order) => order.fates[0] ?? "")).toEqual(new Set(FULL_SWEEPS ? FATES : ["lands"]));
       });
 
       const ends = async (order: Order): Promise<void> => {
@@ -2517,8 +3608,8 @@ describe("EventDayOpsPage", () => {
         expect(server.status()).toBe("blocked");
         expect(await queue.list()).toEqual([]);
         await waitFor(() => { expect(shownStatus()).toBe("Blocked"); });
-        // No new words: the notice is the one the press left.
-        expect(screen.getByText("Task saved on this device and will sync when the connection returns.")).toBeTruthy();
+        // The server has answered for it: it no longer waits for the connection.
+        expect(screen.queryByText("Task saved on this device and will sync when the connection returns.")).toBeNull();
       });
 
       // A page that has not read a write made elsewhere: the press made on
@@ -2831,7 +3922,7 @@ describe("EventDayOpsPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
       await waitFor(async () => { expect(await queuedStatuses(queue)).toEqual(["in_progress"]); });
-      expect(screen.queryByText("Task update was rejected by the server.")).toBeNull();
+      expect(screen.queryByText(/^Task not updated/u)).toBeNull();
       await replayQueue();
 
       const sent = mockUpdateOpsTaskStatus.mock.calls.map(([, input]) => (input as UpdateOpsTaskStatusInput).idempotencyKey);
@@ -2842,7 +3933,7 @@ describe("EventDayOpsPage", () => {
 
     it("replays a row queued before replays carried a status, without one", async () => {
       const queue = await realQueue();
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-an-older-page" });
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-an-older-page" }, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
       renderPage();
@@ -2872,7 +3963,7 @@ describe("EventDayOpsPage", () => {
         const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
         const handle = withBackend<QueuedEventDayOp>(memoryBackend());
         const queue = actual.createEventDayQueue(handle);
-        mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
+        mockEnqueueEventDayTaskStatus.mockImplementation((...pressed: Parameters<typeof queue.enqueueTaskStatus>) => queue.enqueueTaskStatus(...pressed));
         mockListPendingEventDayOps.mockImplementation(queue.list);
         mockAckEventDayOp.mockImplementation(queue.ack);
         mockAckEventDayOpIf.mockImplementation(queue.ackIf);
@@ -2907,7 +3998,7 @@ describe("EventDayOpsPage", () => {
         expect(statusesSent()).toEqual(["done"]);
         expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
         // The other tab's press takes the task's one row.
-        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "pressed-in-the-other-tab" });
+        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "pressed-in-the-other-tab" }, FIRST);
 
         // Done is answered, which sends what waited: the other tab's row.
         await refuseWaiting(refusal);
@@ -3001,7 +4092,7 @@ describe("EventDayOpsPage", () => {
       it("tries a held press its own schema refuses once, and starts no other sync", async () => {
         const { queue, otherTab } = await twoTabsOverOneStore();
         const tooLong = "k".repeat(161);
-        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: tooLong });
+        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: tooLong }, FIRST);
         // Each request is parsed as the client parses it before sending. A
         // request past the fortieth means the board is spinning; it is never
         // answered, so the test ends rather than spin with it.
@@ -3049,7 +4140,7 @@ describe("EventDayOpsPage", () => {
       it("finishes a sync under way after the board is left: every queued issue is sent once and nothing stays queued", async () => {
         const queue = await realQueue();
         for (const title of ["First", "Second", "Third"]) {
-          await queue.enqueueIssueCreate(EVENT_ID, { title, detail: "Logged with no signal.", severity: "attention" });
+          await queue.enqueueIssueCreate(EVENT_ID, { title, detail: "Logged with no signal.", severity: "attention" }, undefined, FIRST);
         }
         const landing: ((issue: EventDayIssue) => void)[] = [];
         mockCreateEventDayIssue.mockImplementation(() => new Promise<EventDayIssue>((resolve) => { landing.push(resolve); }));
@@ -3122,7 +4213,7 @@ describe("EventDayOpsPage", () => {
           // sync passes the take-back, still held behind Done, and waits on
           // the issue.
           vi.setSystemTime(new Date("2026-06-12T09:01:00.000Z"));
-          await queue.enqueueIssueCreate(EVENT_ID, { title: "Logged after", detail: "Queued behind the take-back.", severity: "attention" });
+          await queue.enqueueIssueCreate(EVENT_ID, { title: "Logged after", detail: "Queued behind the take-back.", severity: "attention" }, undefined, FIRST);
           act(() => { window.dispatchEvent(new Event("online")); });
           await settle();
           expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
@@ -3328,14 +4419,14 @@ describe("EventDayOpsPage", () => {
 
     it("keeps a queued issue and task status the server answers 401, and sends both at the next sync the server takes", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" });
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" }, FIRST);
       const expired = new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED");
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(expired);
       mockUpdateOpsTaskStatus.mockRejectedValue(expired);
       renderPage();
-      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
       expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
 
       await comeBackOnline();
@@ -3364,11 +4455,11 @@ describe("EventDayOpsPage", () => {
 
     it("asks nobody to sign in when a sync fails for want of a connection", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
       renderPage();
-      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
 
       await comeBackOnline();
       expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
@@ -3380,11 +4471,11 @@ describe("EventDayOpsPage", () => {
     // out: the board keeps one in place, empty, and gives it the sentence.
     it("keeps the sign-in line's status region in place, empty, and gives it the sentence when a sync is refused", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
       renderPage();
-      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
       const region = document.querySelector(".event-day-sync [role='status']");
       expect(region).not.toBeNull();
       expect(region?.textContent).toBe("");
@@ -3405,11 +4496,11 @@ describe("EventDayOpsPage", () => {
 
     it("stops asking for a sign-in once a later sync gets any other answer, while the change still waits", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
       renderPage();
-      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
 
       await comeBackOnline();
       expect(await screen.findByText(SIGN_IN_AGAIN)).toBeTruthy();
@@ -3424,10 +4515,10 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("1 pending sync")).toBeTruthy();
     });
 
-    // Who a kept change is sent as, through the page's real requests: under
-    // whoever is signed in when it is sent, carrying only what was queued to
-    // be sent. Who queued it stays on the device.
-    it("sends a kept change under whoever signs in next, with nothing but what was queued to be sent", async () => {
+    // Who a kept change is sent as, through the page's real requests: the
+    // person who made it, and only while they are signed in, carrying only
+    // what was queued to be sent. Who queued it stays on the device.
+    it("sends a kept change only as the person who made it, once they are back, with nothing but what was queued to be sent", async () => {
       const queue = await deviceQueue();
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
@@ -3463,7 +4554,7 @@ describe("EventDayOpsPage", () => {
         fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
         await screen.findByText("Issue saved on this device and will sync when the connection returns.");
         const stored = await queue.list();
-        const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+        const author = FIRST_HERE;
         const storedTask = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "task_status" }> => op.kind === "task_status");
         const storedIssue = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "issue_create" }> => op.kind === "issue_create");
         expect(storedTask).toEqual(expect.objectContaining(author));
@@ -3480,7 +4571,7 @@ describe("EventDayOpsPage", () => {
         expect(sent.filter((request) => request.method !== "GET").map((request) => request.authorization)).toEqual([null, null]);
         expect(await queue.list()).toEqual(stored);
 
-        // Someone else signs in and opens the board; their sync sends both.
+        // Someone else signs in and opens the board; their sync sends neither.
         token = "second-person-token";
         signInAs(SECOND_PERSON);
         cleanup();
@@ -3488,9 +4579,16 @@ describe("EventDayOpsPage", () => {
         renderPage();
         await screen.findByText("Set 12 x Round Table");
         await comeBackOnline();
+        expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
+        expect(await queue.list()).toEqual(stored);
+
+        // The first person signs in again, and both go as theirs.
+        token = "first-person-token";
+        signInAs(FIRST_PERSON);
+        await comeBackOnline();
         expect(sent.filter((request) => request.method !== "GET")).toEqual([
-          { method: "PATCH", path: `/ops-tasks/${TASK_ID}/status`, authorization: "Bearer second-person-token", body: storedTask?.input },
-          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer second-person-token", body: { ...storedIssue?.input, id: storedIssue?.issueId } },
+          { method: "PATCH", path: `/ops-tasks/${TASK_ID}/status`, authorization: "Bearer first-person-token", body: storedTask?.input },
+          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer first-person-token", body: { ...storedIssue?.input, id: storedIssue?.issueId } },
         ]);
         expect(await queue.list()).toEqual([]);
       } finally {
@@ -3612,7 +4710,7 @@ describe("EventDayOpsPage", () => {
       // Queued by a page that took the browser's own refusal of these words
       // for no signal, and kept since for a page that can send them.
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, staffWordsIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, staffWordsIssue, undefined, FIRST);
       const sent = await standInApi((request) => answer(201, { data: loggedIssue(request.body) }));
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       try {
@@ -3635,13 +4733,13 @@ describe("EventDayOpsPage", () => {
       const { queue, handle } = await deviceQueueWithStore();
       const fromNewerPage = { ...queuedIssue, handedOverAt: NOW };
       await handle.put("issue:from-a-newer-page", {
-        kind: "issue_create", queueKey: "issue:from-a-newer-page", eventId: EVENT_ID, queuedAt: NOW, input: fromNewerPage,
+        kind: "issue_create", queueKey: "issue:from-a-newer-page", eventId: EVENT_ID, queuedAt: NOW, input: fromNewerPage, ...FIRST,
       });
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       renderPage();
-      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
 
       await comeBackOnline();
       expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
@@ -3651,63 +4749,49 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("1 pending sync")).toBeTruthy();
     });
 
-    // A tablet goes round the team. What one person queued is sent under the
-    // next person on purpose; a refusal of that person (403: not of this
-    // event's venue team, or not on the floor) says nothing of the change, so
-    // the row waits for someone who may send it.
-    it("keeps a queued issue and task status the server refuses for the next person signed in, and sends both once someone it takes is", async () => {
+    // A tablet goes round the team. What one person queued waits for them: the
+    // next person's sync sends none of it, and counts none of it as theirs.
+    it("sends nothing of the last person's under the next one, says whose it is, and sends both once they are back", async () => {
       const queue = await deviceQueue();
-      const lastPerson = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, lastPerson);
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }, lastPerson);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }, FIRST);
       signInAs(SECOND_PERSON);
-      try {
-        const forbidden = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        mockCreateEventDayIssue.mockRejectedValue(forbidden);
-        mockUpdateOpsTaskStatus.mockRejectedValue(forbidden);
-        renderPage();
-        await screen.findByText("Issue report");
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
+      mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
+      renderPage();
+      await screen.findByText("Issue report");
 
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
-        expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
-        expect(screen.getByText("2 pending sync")).toBeTruthy();
-        // Not a session that ended: nobody is asked to sign in again.
-        expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).not.toHaveBeenCalled();
+      expect(mockUpdateOpsTaskStatus).not.toHaveBeenCalled();
+      expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+      expect(screen.getAllByText(/It is sent when First Hallkeeper signs in here\./u)).toHaveLength(2);
 
-        mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
-        mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue).toHaveBeenLastCalledWith(EVENT_ID, queuedIssue);
-        expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(TASK_ID, expect.objectContaining({ idempotencyKey: "queued-by-the-last-person" }));
-        expect(await queue.list()).toEqual([]);
-      } finally {
-        signOut();
-      }
+      signInAs(FIRST_PERSON);
+      expect(await screen.findByText("2 pending sync")).toBeTruthy();
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue.mock.calls).toEqual([[EVENT_ID, queuedIssue]]);
+      expect(mockUpdateOpsTaskStatus.mock.calls).toEqual([[TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }]]);
+      expect(await queue.list()).toEqual([]);
     });
 
-    // A row with no author was queued before rows carried one: it cannot be
-    // shown to be the refused person's own, so it is kept for the next. While
-    // a sign-in is still being checked the page knows nobody yet, though its
-    // requests already go as that person.
-    it.each(["the person signed in", "someone whose sign-in is still being checked"])("keeps a queued task status with no author that the server refuses for %s", async (who) => {
+    // A row with no author was queued before rows carried one: nobody can say
+    // whose it is, so it is sent only on a press. While a sign-in is still
+    // being checked the page knows nobody yet, and sends nothing at all.
+    it.each(["the person signed in", "someone whose sign-in is still being checked"])("never sends a queued task status with no author by itself for %s", async (who) => {
       const queue = await deviceQueue();
       await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-authors" });
-      if (who === "the person signed in") signInAs(SECOND_PERSON);
-      try {
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
-        renderPage();
-        await screen.findByText("Issue report");
+      if (who !== "the person signed in") signOut();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
+      renderPage();
+      await screen.findByText("Issue report");
 
-        await comeBackOnline();
-        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
-        expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
-      } finally {
-        signOut();
-      }
+      await comeBackOnline();
+      expect(mockUpdateOpsTaskStatus).not.toHaveBeenCalled();
+      expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
     });
 
     it.each([
@@ -3737,43 +4821,8 @@ describe("EventDayOpsPage", () => {
       }
     });
 
-    // The other way round: a row goes under the next person, and the very
-    // person who made it signs in while it is on its way. The refusal is of
-    // whoever it went under, not of them, so the row waits. Each kind alone:
-    // once the first row's author is signed in, the next row would go under
-    // them.
-    it.each([
-      ["issue", "issue_create"],
-      ["task status", "task_status"],
-    ])("keeps a queued %s the server refuses for the person it went under when the one who made it signs in on its way", async (_kind, kind) => {
-      const queue = await deviceQueue();
-      const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
-      if (kind === "issue_create") await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, author);
-      else await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-first-person" }, author);
-      signInAs(SECOND_PERSON);
-      try {
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        const refuse = (): Promise<never> => {
-          signInAs(FIRST_PERSON);
-          return Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
-        };
-        mockCreateEventDayIssue.mockImplementation(refuse);
-        mockUpdateOpsTaskStatus.mockImplementation(refuse);
-        renderPage();
-        await screen.findByText("Issue report");
-
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue.mock.calls.length + mockUpdateOpsTaskStatus.mock.calls.length).toBe(1);
-        expect((await queue.list()).map((op) => op.kind)).toEqual([kind]);
-        expect(screen.getByText("1 pending sync")).toBeTruthy();
-      } finally {
-        signOut();
-      }
-    });
-
     // The refusal of the very person who made a change is the server's answer
-    // to the change: kept, it would be sent again under the next person, who
-    // never made it.
+    // to the change: kept, it would be sent and refused at every sync.
     it("lets go of a queued issue and task status the server refuses for the very person who made them", async () => {
       const queue = await deviceQueue();
       const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
@@ -4000,7 +5049,7 @@ describe("EventDayOpsPage", () => {
     describe("an API from before staff's own words and an issue's own id", () => {
       it("keeps a queued issue in staff's own words that it refuses, and sends it once the API takes them", async () => {
         const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" });
+        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" }, undefined, FIRST);
         let apiIsNew = false;
         const sent = await standInApi((request) => (apiIsNew ? answer(201, { data: loggedIssue(request.body) }) : olderApi(request.body)));
         mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
@@ -4030,7 +5079,7 @@ describe("EventDayOpsPage", () => {
         // The first step's API knows the id but still refuses the words: the
         // second step rolled back alone, or its web live before its API.
         const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003061" });
+        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003061" }, undefined, FIRST);
         const FirstStepInput = CreateEventDayIssueInputSchema.extend({ detail: EventDaySafeTextSchema }).strict();
         const sent = await standInApi((request) => {
           const parsed = FirstStepInput.safeParse(request.body);
@@ -4059,7 +5108,7 @@ describe("EventDayOpsPage", () => {
         ["an escalation note the public-wording rule refuses", { code: "custom", path: ["escalationNote"], message: "Unsafe public/client claim phrase \"certified safe\" is not allowed." }],
       ])("lets go of a queued issue the API refuses for good: %s", async (_why, refusal) => {
         const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+        await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
         mockCreateEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [refusal]));
         mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
         renderPage();
@@ -4076,7 +5125,7 @@ describe("EventDayOpsPage", () => {
       it("keeps a queued task status whose note in staff's own words the API refuses, and sends it once the API takes it", async () => {
         const queue = await deviceQueue();
         const note = "Drapes not fire approved yet; waiting on the supplier.";
-        await queue.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-a-note", note });
+        await queue.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-a-note", note }, FIRST);
         mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
           { code: "custom", path: ["note"], message: "Unsafe public/client claim phrase \"fire approved\" is not allowed." },
         ]));
@@ -4124,13 +5173,13 @@ describe("EventDayOpsPage", () => {
       const { queue, handle } = await deviceQueueWithStore();
       const fromNewerPage = { status: "done" as const, idempotencyKey: "pressed-on-a-newer-page", handedOverAt: NOW };
       await handle.put(`task:${TASK_ID}`, {
-        kind: "task_status", queueKey: `task:${TASK_ID}`, opsTaskId: TASK_ID, input: fromNewerPage, queuedAt: NOW,
+        kind: "task_status", queueKey: `task:${TASK_ID}`, opsTaskId: TASK_ID, input: fromNewerPage, queuedAt: NOW, ...FIRST,
       });
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockUpdateOpsTaskStatus.mockImplementation(actual.updateOpsTaskStatus);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       renderPage();
-      await screen.findByRole("heading", { level: 1, name: "Blake event day" });
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
 
       await comeBackOnline();
       expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
@@ -4145,7 +5194,7 @@ describe("EventDayOpsPage", () => {
   it("claims task and issue authority so Mission Control hides its own controls", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     renderPage();
-    await screen.findByText("Blake event day");
+    await screen.findByText("Morgan event day");
     expect(missionProps.current?.["ownsExecutionControls"]).toBe(false);
     // The board's own task actions stay available regardless of mission state.
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
@@ -4167,6 +5216,21 @@ describe("EventDayOpsPage", () => {
     // Every mutation pulls fresh server truth rather than trusting the patch.
     await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(2); });
   });
+
+  for (const [what, error, said, reads] of [
+    ["got no answer", new ApiError(0, "Network error", "NETWORK_ERROR"), "No answer came, so that change may or may not have saved. The issue shows how it stands at the board's next reading.", 2],
+    ["was refused", new ApiError(403, "Forbidden", "FORBIDDEN"), "That issue change could not be saved. Try again.", 1],
+  ] as const) {
+    it(`says what is known of an issue change that ${what}`, async () => {
+      mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [openIssueFixture()] });
+      mockUpdateEventDayIssue.mockRejectedValue(error);
+      renderPage();
+      await screen.findByText("Chair delivery short");
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads); });
+    });
+  }
 
   // An issue change does not ask for staff's own words as written, so its
   // answer holds each refused phrase together for any page (no-break spaces),
@@ -4216,6 +5280,27 @@ describe("EventDayOpsPage", () => {
     expect(screen.queryByText("Door wedge lost")).toBeNull();
   });
 
+  // A report kept on the device is an open issue that only this device knows:
+  // beside "Issue saved on this device" the page used to say "No open issues".
+  it("never says no issue is open while this event's report waits on the device, and counts no other event's", async () => {
+    const held = (eventId: string, queueKey: string) => ({
+      kind: "issue_create" as const, queueKey, eventId, queuedAt: NOW, ...FIRST,
+      input: { title: "Fire door propped open", detail: "North stair.", severity: "urgent" as const },
+    });
+    mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    mockListPendingEventDayOps.mockResolvedValue([held(EVENT_ID, "issue:here"), held("another-event", "issue:elsewhere")]);
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    expect(await screen.findByText("1 on this device, waiting to sync.")).toBeTruthy();
+    expect(screen.queryByText("No open issues.")).toBeNull();
+    expect(screen.queryByText("No open issues on this event.")).toBeNull();
+    cleanup();
+
+    mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [openIssueFixture()] });
+    renderPage();
+    expect(await screen.findByText("1 open issue. 1 more on this device, waiting to sync.")).toBeTruthy();
+  });
+
   it("says no issue is open once every one is resolved", async () => {
     const resolved = { ...openIssueFixture(), status: "resolved" as const, resolvedAt: NOW };
     mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [resolved] });
@@ -4223,6 +5308,146 @@ describe("EventDayOpsPage", () => {
 
     await screen.findByText("Chair delivery short");
     expect(screen.getByText("No open issues.")).toBeTruthy();
+    expect(screen.getByText("No open issues on this event.")).toBeTruthy();
+  });
+
+  // T-1041: a press joins the reading already out, and that one can hold the
+  // issue as it stood before the press, or not at all.
+  describe("an issue the server has answered for, and a reading that set out before that", () => {
+    const COLLEAGUES: EventDayIssue = { ...openIssueFixture(), id: "00000000-0000-4000-8000-000000003061", title: "Stage lights flicker" };
+    const minutesOn = (minutes: number): string => new Date(Date.parse(NOW) + minutes * 60_000).toISOString();
+    const reading = (...issues: EventDayIssue[]): EventDayOpsBoard => ({ ...boardFixture(), issues });
+    const titles = (list: Element | null | undefined): (string | null)[] => Array.from(list?.querySelectorAll("h3") ?? [], (title) => title.textContent);
+    const openTitles = (): (string | null)[] => titles(document.querySelector(".event-day-issue-list:not(.is-resolved)"));
+    const resolvedTitles = (): (string | null)[] => titles(document.querySelector(".event-day-issue-list.is-resolved"));
+    const tenSecondsPass = async (): Promise<void> => {
+      await act(async () => { vi.advanceTimersByTime(10_000); await Promise.resolve(); });
+    };
+    /** The board opens on this reading, and the next one, ten seconds on, is held until it is let land. */
+    async function openWithAReadingOut(first: EventDayOpsBoard): Promise<{ readonly land: (board: EventDayOpsBoard) => Promise<void> }> {
+      let landHeld: ((board: EventDayOpsBoard) => void) | undefined;
+      mockGetEventDayOpsBoard
+        .mockResolvedValueOnce(first)
+        .mockImplementationOnce(() => new Promise<EventDayOpsBoard>((resolve) => { landHeld = resolve; }));
+      renderPage();
+      await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+      await tenSecondsPass();
+      expect(landHeld).toBeDefined();
+      return { land: async (board) => { await act(async () => { landHeld?.(board); await Promise.resolve(); }); } };
+    }
+    function logIssue(title: string): void {
+      fireEvent.change(screen.getByLabelText("Title"), { target: { value: title } });
+      fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "North stair, beside the cloakroom." } });
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    }
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("keeps an issue just logged on the board, and goes by the first reading that set out after it", async () => {
+      const logged: EventDayIssue = { ...openIssueFixture(), title: "Fire door propped open", createdAt: minutesOn(1), updatedAt: minutesOn(1) };
+      const { land } = await openWithAReadingOut(reading());
+      mockCreateEventDayIssue.mockResolvedValue(logged);
+      logIssue(logged.title);
+      await screen.findByText("Issue logged. Staff and hallkeepers are notified.");
+      expect(openTitles()).toEqual(["Fire door propped open"]);
+
+      await land(reading(COLLEAGUES));
+      await waitFor(() => { expect(openTitles()).toEqual(["Fire door propped open", "Stage lights flicker"]); });
+      expect(screen.getByText("2 open issues.")).toBeTruthy();
+
+      // One that set out since holds it no more: it is gone from the board too.
+      mockGetEventDayOpsBoard.mockResolvedValue(reading(COLLEAGUES));
+      await tenSecondsPass();
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker"]); });
+    });
+
+    it.each([
+      ["Resolve", "resolved", ["Chair delivery short"]],
+      ["Close", "closed", []],
+    ] as const)("keeps an issue off the open ones after %s", async (press, status, resolved) => {
+      const issue = openIssueFixture();
+      const { land } = await openWithAReadingOut(reading(issue, COLLEAGUES));
+      mockUpdateEventDayIssue.mockResolvedValue({ ...issue, status, updatedAt: minutesOn(1), resolvedAt: minutesOn(1) });
+      const row = screen.getByText("Chair delivery short").closest("li");
+      if (row === null) throw new Error("No row for the issue");
+      fireEvent.click(within(row).getByRole("button", { name: press }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker"]); });
+
+      // Read before the press, but after a colleague took the other issue and its words were added to.
+      await land(reading({ ...issue, detail: "Nine chairs missing." }, { ...COLLEAGUES, title: "Stage lights flicker again", updatedAt: minutesOn(0.5) }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker again"]); });
+      expect(resolvedTitles()).toEqual(resolved);
+    });
+
+    it("draws a colleague's later change of the same issue as read", async () => {
+      const issue = openIssueFixture();
+      const { land } = await openWithAReadingOut(reading(issue));
+      mockUpdateEventDayIssue.mockResolvedValue({ ...issue, status: "resolved", updatedAt: minutesOn(1), resolvedAt: minutesOn(1) });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+      await waitFor(() => { expect(resolvedTitles()).toEqual(["Chair delivery short"]); });
+
+      await land(reading({ ...issue, status: "in_progress", updatedAt: minutesOn(2) }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Chair delivery short"]); });
+      expect(resolvedTitles()).toEqual([]);
+    });
+
+    it("keeps an issue closed when the older answer to a double tap that logged it comes last", async () => {
+      const logged: EventDayIssue = { ...openIssueFixture(), title: "Fire door propped open", updatedAt: minutesOn(1) };
+      const { land } = await openWithAReadingOut(reading());
+      let answerSecond: ((issue: EventDayIssue) => void) | undefined;
+      mockCreateEventDayIssue
+        .mockResolvedValueOnce(logged)
+        .mockImplementationOnce(() => new Promise<EventDayIssue>((resolve) => { answerSecond = resolve; }));
+      logIssue(logged.title);
+      fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+      await waitFor(() => { expect(openTitles()).toEqual(["Fire door propped open"]); });
+      await waitFor(() => { expect(answerSecond).toBeDefined(); });
+      mockUpdateEventDayIssue.mockResolvedValue({ ...logged, status: "closed", updatedAt: minutesOn(2), resolvedAt: minutesOn(2) });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await screen.findByText("Issue closed.");
+      expect(openTitles()).toEqual([]);
+
+      await act(async () => { answerSecond?.(logged); await Promise.resolve(); });
+      await land(reading(COLLEAGUES));
+      await waitFor(() => { expect(openTitles()).toEqual(["Stage lights flicker"]); });
+    });
+
+    it("shows a report that waited on the device as soon as the server has it, though the sync joins an earlier reading", async () => {
+      const sent: EventDayIssue = { ...openIssueFixture(), title: "Lift unavailable", updatedAt: minutesOn(1) };
+      const { land } = await openWithAReadingOut(reading());
+      let waiting: unknown[] = [{
+        kind: "issue_create", queueKey: "issue:waited", eventId: EVENT_ID, queuedAt: NOW, ...FIRST,
+        input: { title: sent.title, detail: sent.detail, severity: "attention" },
+      }];
+      mockListPendingEventDayOps.mockImplementation(() => Promise.resolve(waiting));
+      mockAckEventDayOp.mockImplementation(() => { waiting = []; return Promise.resolve(); });
+      mockCreateEventDayIssue.mockResolvedValue(sent);
+      act(() => { window.dispatchEvent(new Event("online")); });
+      await waitFor(() => { expect(openTitles()).toEqual(["Lift unavailable"]); });
+      await land(reading(COLLEAGUES));
+      await waitFor(() => { expect(openTitles()).toEqual(["Lift unavailable", "Stage lights flicker"]); });
+    });
+  });
+
+  it("puts an issue whose answer comes after another event was opened on neither the wrong board nor its count", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003090";
+    const other: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day" } };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? other : boardFixture()));
+    let answer: ((issue: EventDayIssue) => void) | undefined;
+    mockCreateEventDayIssue.mockReturnValue(new Promise<EventDayIssue>((resolve) => { answer = resolve; }));
+    const { navigateTo } = renderNavigable();
+    await screen.findByText("Morgan event day");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Chair delivery short" } });
+    fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Eight chairs missing from the delivery." } });
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(answer).toBeDefined(); });
+    act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
+    // Every later reading of either board is still out.
+    mockGetEventDayOpsBoard.mockReturnValue(new Promise<never>(() => undefined));
+    await act(async () => { answer?.(openIssueFixture()); await Promise.resolve(); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(document.querySelectorAll(".event-day-issue-list h3")).toHaveLength(0);
     expect(screen.getByText("No open issues on this event.")).toBeTruthy();
   });
 
@@ -4274,7 +5499,7 @@ describe("EventDayOpsPage", () => {
       entries: [{
         entryType: "booking", id: "00000000-0000-4000-8000-000000003060",
         spaceId: "00000000-0000-4000-8000-000000003061", kind: "ink", status: "active", state: "ink",
-        title: "Blake event day", eventType: "wedding",
+        title: "Morgan event day", eventType: "wedding",
         startsAt: "2026-06-12T07:00:00.000Z", endsAt: "2026-06-12T20:00:00.000Z",
         rank: null, jointFlag: false, decisionAt: null, ownerUserId: null,
         nextAction: null, nextActionDueAt: null, eventId: EVENT_ID, seriesId: null,
@@ -4285,9 +5510,127 @@ describe("EventDayOpsPage", () => {
       } },
     });
     renderPage();
-    await screen.findByText("Blake event day");
+    await screen.findByText("Morgan event day");
     await waitFor(() => { expect(heroLine()).toContain("08:00"); });
     expect(heroLine()).not.toContain("10:00");
+  });
+
+  /** The Diary as it answers this board's reading, with these bookings in it. */
+  function diaryWith(...entries: readonly Record<string, unknown>[]): Record<string, unknown> {
+    return {
+      venueId: "00000000-0000-4000-8000-000000003004",
+      range: { from: NOW, to: NOW },
+      rooms: [],
+      entries,
+      conflicts: { conflicts: [], checks: {
+        inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" },
+        turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+      } },
+    };
+  }
+
+  it("shows an event with no date on record as not dated, whatever event was open before it", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003090";
+    const undated: EventDayOpsBoard = { ...boardFixture(), event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day", startsAt: null } };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? undated : boardFixture()));
+    mockGetCalendar.mockResolvedValue(diaryWith(calendarBooking("00000000-0000-4000-8000-000000003072", "2026-06-12T07:00:00.000Z")));
+    const { navigateTo } = renderNavigable();
+    await screen.findByText("Morgan event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+
+    act(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Other event day" })).toBeTruthy();
+    // No hour stands in for one: neither a clock with no figures nor what was planned.
+    expect(heroLine()).toMatch(/^Date not set(?: · [^·\d]+)? · 120 guests$/u);
+    expect(document.querySelector(".event-day-kicker")?.textContent).toBe("Date not set");
+  });
+
+  it("shows an event's own planned hour, and says so, until the Diary has answered for it", async () => {
+    const OTHER_EVENT = "00000000-0000-4000-8000-000000003089";
+    const later: EventDayOpsBoard = {
+      ...boardFixture(),
+      event: { ...boardFixture().event, id: OTHER_EVENT, name: "Other event day", startsAt: "2026-06-14T09:00:00.000Z" },
+    };
+    mockGetEventDayOpsBoard.mockImplementation((id: string) => Promise.resolve(id === OTHER_EVENT ? later : boardFixture()));
+    // Each event's reading asks from 36 hours before its own start.
+    let answerForLater: ((diary: Record<string, unknown>) => void) | undefined;
+    mockGetCalendar.mockImplementation((_venueId: string, from: string) => (from === "2026-06-12T21:00:00.000Z"
+      ? new Promise<Record<string, unknown>>((resolve) => { answerForLater = resolve; })
+      : Promise.resolve(diaryWith(calendarBooking("00000000-0000-4000-8000-000000003073", "2026-06-12T07:00:00.000Z")))));
+    const { navigateTo } = renderNavigable(false);
+    await screen.findByText("Morgan event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+
+    // Its board comes before the page has drawn that it is loading, so the one
+    // board is drawn straight after the other: only the event the hour was
+    // found for tells the page that it is not this board's.
+    await act(async () => {
+      flushSync(() => { navigateTo.current?.(`/ops/events/${OTHER_EVENT}`); });
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+    });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Other event day");
+    await waitFor(() => { expect(answerForLater).toBeDefined(); });
+    expect(heroLine()).toContain("10:00");
+    expect(heroLine()).toContain("(planned)");
+    expect(heroLine()).not.toContain("08:00");
+
+    await act(async () => {
+      answerForLater?.(diaryWith({ ...calendarBooking("00000000-0000-4000-8000-000000003074", "2026-06-14T11:00:00.000Z"), eventId: OTHER_EVENT }));
+      await Promise.resolve();
+    });
+    await waitFor(() => { expect(heroLine()).toContain("12:00"); });
+    expect(heroLine()).not.toContain("(planned)");
+  });
+
+  it("takes the booked hour away when the event's date is taken off", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    mockGetCalendar.mockResolvedValue(diaryWith(calendarBooking("00000000-0000-4000-8000-000000003075", "2026-06-12T07:00:00.000Z")));
+    renderPage();
+    await screen.findByText("Morgan event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+
+    const readAgain = (startsAt: string | null): void => {
+      mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), event: { ...boardFixture().event, startsAt } });
+      fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    };
+    readAgain(null);
+    await waitFor(() => { expect(heroLine()).toContain("Date not set"); });
+    expect(heroLine()).not.toContain("08:00");
+
+    // Dated again, it is looked up again; a date that cannot be read is none.
+    readAgain(NOW);
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+    readAgain("no date");
+    await waitFor(() => { expect(heroLine()).toContain("Date not set"); });
+    expect(heroLine()).not.toContain("08:00");
+  });
+
+  it("goes back to the planned hour when a later look in the Diary finds no booking, or fails", async () => {
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    const booked = diaryWith(calendarBooking("00000000-0000-4000-8000-000000003076", "2026-06-12T07:00:00.000Z"));
+    mockGetCalendar.mockResolvedValue(booked);
+    renderPage();
+    await screen.findByText("Morgan event day");
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+    expect(heroLine()).not.toContain("(planned)");
+
+    // Each new planned start is looked up again.
+    const planFor = (startsAt: string): void => {
+      mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), event: { ...boardFixture().event, startsAt } });
+      fireEvent.click(screen.getByRole("button", { name: "Sync pending event-day changes" }));
+    };
+    mockGetCalendar.mockResolvedValue(diaryWith());
+    planFor("2026-06-12T10:00:00.000Z");
+    await waitFor(() => { expect(heroLine()).toContain("11:00"); });
+    expect(heroLine()).toContain("(planned)");
+
+    mockGetCalendar.mockResolvedValue(booked);
+    planFor(NOW);
+    await waitFor(() => { expect(heroLine()).toContain("08:00"); });
+    mockGetCalendar.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+    planFor("2026-06-12T10:00:00.000Z");
+    await waitFor(() => { expect(heroLine()).toContain("11:00"); });
+    expect(heroLine()).toContain("(planned)");
   });
 
   it("names the event's day against the venue's calendar, and its zone in words", async () => {
@@ -4298,7 +5641,7 @@ describe("EventDayOpsPage", () => {
       vi.setSystemTime(new Date("2026-06-11T11:00:00.000Z"));
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       renderPage();
-      await screen.findByText("Blake event day");
+      await screen.findByText("Morgan event day");
       expect(screen.getByText("Tomorrow's event")).toBeTruthy();
       expect(screen.queryByText("Today's event")).toBeNull();
       expect(heroLine()).toContain(" · UK time · ");
@@ -4312,7 +5655,7 @@ describe("EventDayOpsPage", () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockGetCalendar.mockRejectedValue(new Error("offline"));
     renderPage();
-    await screen.findByText("Blake event day");
+    await screen.findByText("Morgan event day");
     await waitFor(() => { expect(screen.getByText(/\(planned\)/u)).toBeTruthy(); });
   });
 
@@ -4336,7 +5679,7 @@ describe("EventDayOpsPage", () => {
       } },
     });
     renderPage();
-    await screen.findByText("Blake event day");
+    await screen.findByText("Morgan event day");
     // 07:00Z = 08:00 Europe/London — the ink booking, not the 06:00 prospect.
     await waitFor(() => { expect(heroLine()).toContain("08:00"); });
     expect(heroLine()).not.toContain("06:00");
@@ -4352,7 +5695,7 @@ describe("EventDayOpsPage", () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText("Blake event day");
+    await screen.findByText("Morgan event day");
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/fire approved|certified safe|legally compliant|approved for occupancy/iu);
   });

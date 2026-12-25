@@ -253,6 +253,31 @@ describe("TeamView: inviting someone", () => {
     expect(screen.getByRole("button", { name: "Send invitation" }).getAttribute("aria-busy")).toBe("false");
   });
 
+  it("keeps the next colleague's address and role when the one before has been sent", async () => {
+    const pending = deferred<InviteVenueTeamMemberResult>();
+    mocks.inviteVenueTeamMember.mockReturnValueOnce(pending.promise);
+    render(<TeamView />);
+    await fillInvite("new@tradeshall.test", "Events staff");
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    fireEvent.change(emailField(), { target: { value: "next@trades" } });
+    fireEvent.click(radio("Sales"));
+    await act(async () => { pending.resolve({ invitation: NEWCOMER, emailDelivery: "sent" }); await pending.promise; });
+    expect(emailField().value).toBe("next@trades");
+    expect(radio("Sales").checked).toBe(true);
+  });
+
+  it("carries no role over when only the next address has been typed", async () => {
+    const pending = deferred<InviteVenueTeamMemberResult>();
+    mocks.inviteVenueTeamMember.mockReturnValueOnce(pending.promise);
+    render(<TeamView />);
+    await fillInvite("new@tradeshall.test", "Events staff");
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    fireEvent.change(emailField(), { target: { value: "next@trades" } });
+    await act(async () => { pending.resolve({ invitation: NEWCOMER, emailDelivery: "sent" }); await pending.promise; });
+    expect(emailField().value).toBe("next@trades");
+    expect(radio("Events staff").checked).toBe(false);
+  });
+
   it("asks for the address and then the role before sending anything", async () => {
     render(<TeamView />);
     await screen.findByLabelText("Email address");
@@ -268,6 +293,10 @@ describe("TeamView: inviting someone", () => {
     fireEvent.change(emailField(), { target: { value: "not an address" } });
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     expect(screen.getByText("Enter a whole email address, such as name@example.com.")).toBeTruthy();
+
+    fireEvent.change(emailField(), { target: { value: `${"a".repeat(240)}@tradeshall.test` } });
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    expect(screen.getByText("This address is longer than the 255 characters that can be kept.")).toBeTruthy();
 
     fireEvent.change(emailField(), { target: { value: "new@tradeshall.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
@@ -300,6 +329,15 @@ describe("TeamView: inviting someone", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("The invitation could not be confirmed. It may have been recorded, so check the list below before sending again.");
+    await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
+  });
+
+  it("does not say nothing was recorded when the answer broke off", async () => {
+    mocks.inviteVenueTeamMember.mockRejectedValue(new SyntaxError("Unexpected end of JSON input"));
+    render(<TeamView />);
+    await fillInvite("new@tradeshall.test", "Hallkeeper");
+    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The invitation could not be confirmed. It may have been recorded, so check the list below before sending again.");
     await waitFor(() => { expect(mocks.getVenueTeam).toHaveBeenCalledTimes(2); });
   });
 

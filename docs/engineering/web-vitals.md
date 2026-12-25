@@ -462,7 +462,7 @@ flow:
 1. the home page shows the hall;
 2. "Ask about a date" brings the form;
 3. choose the occasion;
-4. clear the suggested guest count and type one;
+4. type a guest count, in a field that opens empty;
 5. pick a date;
 6. type a name;
 7. type an email;

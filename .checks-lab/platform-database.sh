@@ -18,7 +18,7 @@ sql() {
     --no-psqlrc --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 --command="$1"
 }
 if ! sql "SELECT 1" > /dev/null 2>&1; then
-  docker run --detach --name lab-platform-postgres \
+  docker run --init --detach --name lab-platform-postgres \
     --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres --env POSTGRES_DB=venviewer_platform_test \
     --publish 127.0.0.1:55477:5432 "$IMAGE" > /dev/null \
     || { echo "the second PostgreSQL could not be started"; exit 5; }

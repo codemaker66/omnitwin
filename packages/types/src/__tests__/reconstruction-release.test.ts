@@ -22,6 +22,7 @@ import {
   ReconstructionReleaseListSchema,
   ReconstructionReleaseManifestSchema,
   ReconstructionReleasePromoteInputSchema,
+  ReconstructionReleasePublicationInputSchema,
   ReconstructionReleasePublicationSchema,
   ReconstructionReleasePublicActiveDescriptorSchema,
   ReconstructionReleaseRegistrationInputSchema,
@@ -652,6 +653,90 @@ describe("Reconstruction Release Foundry contracts", () => {
       expectedRevision: 2,
       expectedActiveReleaseId: registered.id,
     }).success).toBe(false);
+  });
+
+  it("reads an id typed in capitals as the same id", () => {
+    const releaseId = "abcdef00-0000-4000-8000-00000000000a";
+    const activeReleaseId = "abcdef00-0000-4000-8000-00000000000b";
+    const reviewId = "abcdef00-0000-4000-8000-00000000000c";
+    const attestationId = "abcdef00-0000-4000-8000-00000000000d";
+    const publicationId = "abcdef00-0000-4000-8000-00000000000e";
+    const registered = registration();
+
+    const review = { ...publicReviewInput(registered), releaseId };
+    expect(ReconstructionReleaseReviewInputSchema.parse(review)).toEqual(review);
+    expect(ReconstructionReleaseReviewInputSchema.parse({
+      ...review,
+      releaseId: releaseId.toUpperCase(),
+    })).toEqual(review);
+
+    const submitted = {
+      reviewId,
+      envelope: {
+        payloadType: RECONSTRUCTION_DSSE_PAYLOAD_TYPE,
+        payload: "e30=",
+        signatures: [{
+          keyid: "venviewer-runtime-2026-q3",
+          sig: Buffer.alloc(64, 1).toString("base64"),
+        }],
+      },
+      idempotencyKey: "verify-attestation:release-1",
+    };
+    expect(ReconstructionReleaseAttestationVerificationInputSchema.parse(submitted)).toEqual(submitted);
+    expect(ReconstructionReleaseAttestationVerificationInputSchema.parse({
+      ...submitted,
+      reviewId: reviewId.toUpperCase(),
+    })).toEqual(submitted);
+
+    const publish = {
+      releaseId,
+      releaseDigest: registered.manifest.releaseDigest,
+      qaReportDigest: registered.qaReport.reportDigest,
+      reviewId,
+      reviewDigest: SHA_A,
+      attestationId,
+      attestationEnvelopeSha256: SHA_B,
+      idempotencyKey: "publish:trades-hall:release-1",
+      note: "Copy the approved candidate to immutable public delivery storage.",
+    };
+    expect(ReconstructionReleasePublicationInputSchema.parse(publish)).toEqual(publish);
+    expect(ReconstructionReleasePublicationInputSchema.parse({
+      ...publish,
+      releaseId: releaseId.toUpperCase(),
+      reviewId: reviewId.toUpperCase(),
+      attestationId: attestationId.toUpperCase(),
+    })).toEqual(publish);
+
+    const transition = {
+      targetReleaseId: releaseId,
+      targetReleaseDigest: registered.manifest.releaseDigest,
+      targetPublicationId: publicationId,
+      expectedRevision: 2,
+      expectedActiveReleaseId: activeReleaseId,
+      idempotencyKey: "transition:release-1",
+      reason: "Move the exact reviewed publication onto the production pointer.",
+    };
+    const inCapitals = {
+      ...transition,
+      targetReleaseId: releaseId.toUpperCase(),
+      targetPublicationId: publicationId.toUpperCase(),
+      expectedActiveReleaseId: activeReleaseId.toUpperCase(),
+    };
+    for (const schema of [
+      ReconstructionReleasePromoteInputSchema,
+      ReconstructionReleaseRollbackInputSchema,
+    ]) {
+      expect(schema.parse(transition)).toEqual(transition);
+      expect(schema.parse(inCapitals)).toEqual(transition);
+    }
+
+    const toItself = ReconstructionReleaseRollbackInputSchema.safeParse({
+      ...transition,
+      expectedActiveReleaseId: releaseId.toUpperCase(),
+    });
+    expect(toItself.error?.issues.map((issue) => issue.message)).toEqual([
+      "Rollback target must differ from the currently active release.",
+    ]);
   });
 
   it("requires channel events to describe exactly one CAS revision", () => {

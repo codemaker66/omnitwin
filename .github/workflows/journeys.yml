@@ -49,6 +49,11 @@ concurrency:
 permissions:
   contents: read
 
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   journeys:
     name: Journeys
@@ -67,7 +72,9 @@ jobs:
         ports:
           # Loopback only (T-921). The stack accepts this one address and no other.
           - 127.0.0.1:55477:5432
+        # --init: a small first process in front of PostgreSQL, for the reason .github/scripts/lanes.mjs gives (T-989).
         options: >-
+          --init
           --health-cmd "pg_isready -U postgres -d venviewer_journeys_test"
           --health-interval 2s
           --health-timeout 3s
@@ -105,16 +112,8 @@ jobs:
         run: pnpm --filter @omnitwin/types build
 
       - name: Install Playwright's Chromium
-        run: |
-          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
-          echo "::warning::playwright install --with-deps failed or ran past 180 s; the Ubuntu apt mirror may be unreachable"
-          sudo pkill -TERM -x apt-get || true
-          sudo pkill -TERM -x dpkg || true
-          for _ in $(seq 1 15); do pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break; sleep 1; done
-          sudo pkill -KILL -x apt-get || true
-          sudo pkill -KILL -x dpkg || true
-          echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
-          pnpm --filter @omnitwin/web exec playwright install chromium
+        # Without --with-deps, as ci.yml's browser shards install it; the reasons are there.
+        run: pnpm --filter @omnitwin/web exec playwright install chromium
 
       - name: The instrument's own checks, with faults planted (no stack)
         timeout-minutes: 5

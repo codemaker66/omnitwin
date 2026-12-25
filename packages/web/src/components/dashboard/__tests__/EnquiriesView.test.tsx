@@ -704,6 +704,61 @@ describe("EnquiriesView decisions", () => {
     expect(document.querySelector(".enq-panel .enq-chip--stamped")?.textContent).toBe("Approved");
   });
 
+  // T-1024: a caller who rang and gave only a number. The desk used to have an
+  // address for everybody, and says what each decision emails; here it emails
+  // nothing, so it says who has to be rung and never that an email goes.
+  it("says a caller with no email has to be rung, for either decision, and offers no address to write to", async () => {
+    const rang: Enquiry = {
+      ...enquiry(5, "under_review"), userId: null, source: "phone", name: "Sarah Jones", guestName: "Sarah Jones", guestPhone: "07700 900123",
+      email: null, guestEmail: null, eventType: "wedding", estimatedGuests: 80, preferredDate: "2027-06-14",
+      message: "Sarah Jones, 07700 900123, wedding for 80 on 14 June",
+    };
+    mocks.listEnquiryPage.mockResolvedValue(page([rang], {}));
+    mocks.transitionEnquiry.mockResolvedValue({ ...rang, state: "approved" });
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Sarah Jones,/u }));
+
+    expect(document.querySelector('.enq-panel a[href^="mailto:"]')).toBeNull();
+    expect(document.querySelector(".enq-panel")?.textContent).not.toContain("null");
+    expect(screen.getByRole("link", { name: "07700 900123" }).getAttribute("href")).toBe("tel:07700900123");
+    expect(screen.getByText("No email address given")).toBeDefined();
+    // They rang; nobody sent anything, and the words are a colleague's.
+    expect(screen.queryByText("Sent without a Venviewer account")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Note of the call" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Their message" })).toBeNull();
+    expect(screen.getByText("They gave no email address, so neither decision sends them anything. Ring them to say which it is.")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
+    const decline = screen.getByRole("group", { name: "Decline Sarah Jones’s enquiry?" });
+    expect(within(decline).getByText("No email is sent: they gave no address. Ring 07700 900123 to say the venue cannot take this request.")).toBeDefined();
+    expect(within(decline).getByRole("textbox", { name: "Note for the timeline (optional)" })).toBeDefined();
+    expect(within(decline).getByRole("button", { name: "Decline" })).toBeDefined();
+    expect(within(decline).queryByRole("button", { name: "Decline and email" })).toBeNull();
+    fireEvent.click(within(decline).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    const approve = screen.getByRole("group", { name: "Approve Sarah Jones’s enquiry?" });
+    // The room's name comes with the venue's own read.
+    expect(await within(approve).findByText("No email is sent: they gave no address. Ring 07700 900123 to say you would like to take the enquiry "
+      + "for the Grand Hall on Monday 14 June 2027 further. It does not book or hold a date.")).toBeDefined();
+    fireEvent.click(within(approve).getByRole("button", { name: "Approve" }));
+    await waitFor(() => {
+      expect(mocks.transitionEnquiry).toHaveBeenCalledWith("enquiry-5", "approved", undefined, "under_review");
+    });
+    expect(await screen.findByText("Approved.")).toBeDefined();
+  });
+
+  it("writes to a caller who did leave an address, whose words are still a colleague's note", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...reviewing(), userId: null, source: "phone", message: "Rang about a launch." }], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
+    expect(screen.getByRole("link", { name: "priya@lumen.example" }).getAttribute("href")).toBe("mailto:priya@lumen.example");
+    expect(screen.queryByText("No email address given")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Note of the call" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
+    expect(screen.getByRole("button", { name: "Decline and email" })).toBeDefined();
+  });
+
   // Release audit dash-commercial-2: a planner reads their own enquiries on
   // this desk and was offered the venue's moves, which PATCH /enquiries/:id/
   // status refuses; the desk then said the enquiry "had already moved on".
@@ -726,7 +781,7 @@ describe("EnquiriesView decisions", () => {
         render(<EnquiriesView />);
         fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
         expect(offered(), `${role} at ${venueId}, submitted`).toEqual([]);
-        expect(screen.queryByText("Only your team sees this stage. Nothing is sent to the client.")).toBeNull();
+        expect(screen.queryByText(/sees this stage|review has started/u)).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: /^Client 5,/u }));
         expect(offered(), `${role} at ${venueId}, under review`).toEqual([]);
         fireEvent.click(screen.getByRole("button", { name: /^uninvited@example\.test,/u }));
@@ -742,6 +797,22 @@ describe("EnquiriesView decisions", () => {
     } finally {
       actAs("staff", "venue-1", "none");
     }
+  });
+
+  // An enquiry sent from an account shows its stage there (never the team's
+  // note), so "only your team sees this stage" was untrue of it.
+  it.each([
+    ["a guest with no account", null, "Only your team sees this stage. Nothing is sent to the client.",
+      "Only your team sees this stage and the note. Nothing is sent to the client."],
+    ["an account", "user-1", "The account that sent this enquiry sees that its review has started. Nothing is emailed to the client.",
+      "Only your team sees the note. The account that sent this enquiry sees that its review has started. Nothing is emailed to the client."],
+  ] as const)("says who learns that a review has started, for an enquiry from %s", async (_from, userId, hint, consequence) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3), userId }], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    expect(screen.getByText(hint)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Start review with a note" }));
+    expect(within(screen.getByRole("group", { name: "Start reviewing Client 3’s enquiry?" })).getByText(consequence)).toBeDefined();
   });
 
   // A read landing while the confirmation is open (a colleague declined it)
@@ -1207,6 +1278,14 @@ describe("EnquiriesView requests", () => {
     };
   }
 
+  /** Who reads the desk. A value set here stays for the next case, so a case
+   *  that changes it puts the usual reader back in a `finally`. */
+  function readAs(role: string, venueId: string, platformRole: string): void {
+    mocks.workRole.mockReturnValue(role);
+    mocks.workVenueId.mockReturnValue(venueId);
+    mocks.workPlatformRole.mockReturnValue(platformRole);
+  }
+
   it("names an access request, offers no booking decision, and marks it done and reopens it without an email", async () => {
     const request = accessRequest();
     mocks.listEnquiryPage.mockResolvedValue(page([request], {}));
@@ -1221,7 +1300,8 @@ describe("EnquiriesView requests", () => {
     fireEvent.click(listed);
     expect(screen.getByText(/^Access request · received /u)).toBeDefined();
     expect(screen.getByText("Asks to join this venue’s workspace on Venviewer.")).toBeDefined();
-    expect(screen.getByText(/^Venviewer administrators send workspace invitations, from Clients & access\./u)).toBeDefined();
+    expect(screen.getByText("The venue’s administrators invite people to its team, from Team. Nothing is emailed from here.")).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
     for (const name of ["Start review", "Approve…", "Decline…", "Create opportunity"]) {
       expect(screen.queryByRole("button", { name }), name).toBeNull();
     }
@@ -1251,6 +1331,61 @@ describe("EnquiriesView requests", () => {
     expect(await screen.findByText("Reopened.")).toBeDefined();
     expect(await screen.findByText("Reopened")).toBeDefined();
     expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
+  });
+
+  it("takes a venue administrator to Team, where they invite the person themselves", async () => {
+    const request = accessRequest();
+    mocks.listEnquiryPage.mockResolvedValue(page([request], {}));
+    mocks.transitionEnquiry.mockResolvedValue({ ...request, state: "archived" });
+    readAs("admin", "venue-1", "none");
+    try {
+      render(<MemoryRouter><EnquiriesView /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
+      expect(screen.getByText("If they work for this venue, invite them from Team with their email address. Nothing is emailed from here."))
+        .toBeDefined();
+      const team = screen.getByRole("link", { name: "Open Team" });
+      expect(team.getAttribute("href")).toBe("/dashboard?view=team");
+      expect(team.outerHTML).not.toContain("@");
+      expect(Array.from(team.parentElement?.children ?? [], (entry) => entry.textContent))
+        .toEqual(["Mark done", "Mark done with a note", "Open Team"]);
+
+      // Marking the request done files it, and invites nobody.
+      fireEvent.click(screen.getByRole("button", { name: "Mark done" }));
+      expect(await screen.findByRole("button", { name: "Reopen" })).toBeDefined();
+      expect(mocks.transitionEnquiry.mock.calls).toEqual([["enquiry-9", "archived", undefined, "submitted"]]);
+      expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
+    } finally {
+      readAs("staff", "venue-1", "none");
+    }
+  });
+
+  it("tells a Venviewer administrator of another venue about Clients & access, and offers no Team there", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([accessRequest()], {}));
+    readAs("staff", "venue-2", "admin");
+    try {
+      render(<MemoryRouter><EnquiriesView /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
+      expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
+      expect(screen.getByText("Venviewer administrators send workspace invitations, from Clients & access. Nothing is emailed from here."))
+        .toBeDefined();
+      expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
+    } finally {
+      readAs("staff", "venue-1", "none");
+    }
+  });
+
+  it("offers no way to Team on an enquiry about Venviewer itself", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...accessRequest(), eventType: "venue-enquiry", message: "We let three rooms." }], {}));
+    readAs("admin", "venue-1", "none");
+    try {
+      render(<MemoryRouter><EnquiriesView /></MemoryRouter>);
+      fireEvent.click(await screen.findByRole("button", { name: /^uninvited@example\.test,/u }));
+      expect(screen.getByRole("button", { name: "Mark done" })).toBeDefined();
+      expect(screen.getByText("It asks about Venviewer itself, not a date here. Nothing is emailed from here.")).toBeDefined();
+      expect(screen.queryByRole("link", { name: "Open Team" })).toBeNull();
+    } finally {
+      readAs("staff", "venue-1", "none");
+    }
   });
 
   it("asks once before filing a request with a note, and says nothing is emailed", async () => {

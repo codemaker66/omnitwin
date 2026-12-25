@@ -341,8 +341,9 @@ describe("a save whose answer was lost", () => {
     await waitFor(() => { expect(screen.getByRole("button", { name: "Read it again" }).getAttribute("aria-disabled")).toBe("false"); });
     expect(alerts()).toEqual([STALE, CANNOT_TELL]);
     fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
-    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared"); });
-    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    // The form goes a moment after the version is drawn, so the wait is for that.
+    await waitFor(() => { expect(screen.queryByTestId("contract-terms")).toBeNull(); });
+    expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared");
     expect(alerts()).toEqual([]);
   });
 
@@ -421,12 +422,13 @@ describe("a save whose answer was lost", () => {
     await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
     fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%, due in 14 days." } });
     fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
-    await waitFor(() => { expect(screen.queryByTestId("out-of-date")).toBeNull(); });
+    // The version is named beside the words written on, so it is not taken for a colleague's. It is said a moment after
+    // the reading is drawn, so the wait is for that.
+    expect((await screen.findByTestId("contract-landed")).textContent).toContain("the terms you sent are on record as version 2.");
+    expect(screen.queryByTestId("out-of-date")).toBeNull();
     const terms = screen.getByTestId("contract-terms");
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%, due in 14 days.");
     expect(alerts().join(" ")).not.toContain("no new version has these terms");
-    // The version is named beside the words written on, so it is not taken for a colleague's.
-    expect(screen.getByTestId("contract-landed").textContent).toContain("the terms you sent are on record as version 2.");
   });
 
   it("is still looked for after a second press: refused for a colleague's newer version, the one it made is named", async () => {

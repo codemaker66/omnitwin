@@ -1,6 +1,8 @@
 """Index and extract camera frames from an XGRIDS XBAG (.xbin) capture.
 
 Read-only on the source: the capture is memory-mapped and never written.
+An output that is a capture is refused before any file is opened, and an index
+is replaced only by one that holds at least one record.
 
     python xbag_extract.py index   <capture.xbin> <keyframes.csv>
     python xbag_extract.py extract <capture.xbin> <payload_offset> <out.h264> [--png out.png]
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import csv
 import mmap
+import os
 import sys
 from pathlib import Path
 
@@ -34,15 +37,40 @@ INDEX_COLUMNS = (
 )
 
 
+def is_capture(output: str, capture: str) -> bool:
+    """Whether writing to ``output`` would write to a capture: by its name, or because it is ``capture`` itself."""
+    if output.lower().endswith(".xbin"):
+        return True
+    return os.path.exists(output) and os.path.exists(capture) and os.path.samefile(output, capture)
+
+
+def index_part_path(index_path: str | Path) -> str:
+    """Where an index is written until it is whole."""
+    return f"{os.fspath(index_path)}.part"
+
+
 def write_index(buf: bytes | memoryview | mmap.mmap, index_path: str | Path) -> int:
-    """Write one CSV row per frame record found in ``buf``; returns the row count."""
+    """Write one CSV row per frame record found in ``buf``; returns the row count.
+
+    The rows go to ``<index_path>.part``, which takes the place of
+    ``index_path`` only when there is at least one. Otherwise, and when anything
+    goes wrong, ``index_path`` stays exactly as it was.
+    """
+    part_path = index_part_path(index_path)
     count = 0
-    with open(index_path, "w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(INDEX_COLUMNS)
-        for record in scan_keyframes(buf):
-            writer.writerow([getattr(record, column) for column in INDEX_COLUMNS])
-            count += 1
+    handle = open(part_path, "w", newline="", encoding="utf-8")
+    try:
+        with handle:
+            writer = csv.writer(handle)
+            writer.writerow(INDEX_COLUMNS)
+            for record in scan_keyframes(buf):
+                writer.writerow([getattr(record, column) for column in INDEX_COLUMNS])
+                count += 1
+        if count > 0:
+            os.replace(part_path, index_path)
+    finally:
+        # Nothing is left to remove once it has taken the target's place.
+        Path(part_path).unlink(missing_ok=True)
     return count
 
 
@@ -89,11 +117,25 @@ def main(argv: list[str] | None = None) -> int:
     extract.add_argument("--png", help="also decode to this PNG (needs the optional av package)")
     args = parser.parse_args(argv)
 
+    if args.command == "index":
+        outputs = [args.index_csv, index_part_path(args.index_csv)]
+    else:
+        outputs = [args.out_h264] + ([args.png] if args.png else [])
+    for output in outputs:
+        if is_capture(output, args.capture):
+            parser.error(
+                f"{output} is a capture, and captures are never written to. Nothing was read or written. "
+                "The capture comes first, then the file to write."
+            )
+
     with open(args.capture, "rb") as handle:
         buf = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
         try:
             if args.command == "index":
                 count = write_index(buf, args.index_csv)
+                if count == 0:
+                    print(f"no keyframe records found in {args.capture}: {args.index_csv} was not written", file=sys.stderr)
+                    return 1
                 print(f"{count} keyframe records -> {args.index_csv}")
                 return 0
             written = extract_access_unit(buf, args.payload_offset, args.out_h264)

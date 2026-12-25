@@ -27,6 +27,7 @@ import {
   EventMissionActivePhaseConflictError,
   EventMissionAlreadyAcknowledgedError,
   EventMissionAlreadyLiveError,
+  EventMissionAssigneeError,
   EventMissionClosedError,
   EventMissionInvalidTransitionError,
   EventMissionNotFoundError,
@@ -47,7 +48,9 @@ import {
   updateEventMissionIncident,
   type EventMissionActor,
 } from "../services/event-mission-control.js";
+import { ASSIGNEE_ELSEWHERE } from "../services/venue-stands.js";
 import { canAccessInternalEvent, canManageVenue } from "../utils/query.js";
+import { sqlStateOf } from "../utils/sql-state.js";
 
 const EventParamSchema = z.object({ eventId: z.uuid() }).strict();
 const MissionParamSchema = z.object({ missionId: z.uuid() }).strict();
@@ -156,11 +159,6 @@ async function requireMissionWrite(
   return scope.mission;
 }
 
-function postgresUniqueViolation(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("code" in error)) return false;
-  return (error as { readonly code?: unknown }).code === "23505";
-}
-
 function missionError(reply: FastifyReply, error: unknown): FastifyReply | null {
   if (
     error instanceof EventMissionNotFoundError ||
@@ -169,6 +167,7 @@ function missionError(reply: FastifyReply, error: unknown): FastifyReply | null 
   ) {
     return reply.status(404).send({ error: "Mission resource not found", code: "NOT_FOUND" });
   }
+  if (error instanceof EventMissionAssigneeError) return reply.status(400).send(ASSIGNEE_ELSEWHERE);
   if (error instanceof EventMissionRevisionConflictError) {
     return reply.status(409).send({
       error: "Mission state changed in another session",
@@ -181,7 +180,7 @@ function missionError(reply: FastifyReply, error: unknown): FastifyReply | null 
     error instanceof EventMissionClosedError ||
     error instanceof EventMissionActivePhaseConflictError ||
     error instanceof EventMissionAlreadyAcknowledgedError ||
-    postgresUniqueViolation(error)
+    sqlStateOf(error) === "23505"
   ) {
     return reply.status(409).send({ error: "Mission command conflicts with current state", code: "MISSION_CONFLICT" });
   }
@@ -198,13 +197,17 @@ function missionError(reply: FastifyReply, error: unknown): FastifyReply | null 
   return null;
 }
 
-async function runMissionCommand<T>(reply: FastifyReply, command: () => Promise<T>): Promise<T | FastifyReply> {
+/**
+ * Runs a command, or sends its refusal and gives null. Never the reply itself:
+ * a reply is thenable, so an async function that returns one gives its caller
+ * undefined once it is sent, and the handler went on and threw.
+ */
+async function runMissionCommand<T>(reply: FastifyReply, command: () => Promise<T>): Promise<T | null> {
   try {
     return await command();
   } catch (error) {
-    const response = missionError(reply, error);
-    if (response !== null) return response;
-    throw error;
+    if (missionError(reply, error) === null) throw error;
+    return null;
   }
 }
 
@@ -220,7 +223,7 @@ export async function eventMissionEventRoutes(server: FastifyInstance, opts: { d
     const result = await runMissionCommand(reply, () => startEventMission(
       db, params.data.eventId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return reply.status(201).send({ data: EventMissionBoardSchema.parse(result) });
   });
 
@@ -246,7 +249,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => transitionEventMission(
       db, params.data.missionId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return { data: EventMissionEventSchema.parse(result) };
   });
 
@@ -279,7 +282,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => heartbeatEventMissionPresence(
       db, params.data.missionId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return { data: EventMissionPresenceSchema.parse(result) };
   });
 
@@ -300,7 +303,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => transitionEventMissionPhase(
       db, params.data.missionId, params.data.missionPhaseId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return { data: EventMissionEventSchema.parse(result) };
   });
 
@@ -313,7 +316,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => transitionEventMissionTask(
       db, params.data.missionId, params.data.missionTaskId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return { data: EventMissionEventSchema.parse(result) };
   });
 
@@ -326,7 +329,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => createEventMissionIncident(
       db, params.data.missionId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return reply.status(201).send({ data: EventMissionEventSchema.parse(result) });
   });
 
@@ -339,7 +342,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => updateEventMissionIncident(
       db, params.data.missionId, params.data.incidentId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return { data: EventMissionEventSchema.parse(result) };
   });
 
@@ -352,7 +355,7 @@ export async function eventMissionRoutes(server: FastifyInstance, opts: { db: Da
     const result = await runMissionCommand(reply, () => acknowledgeEventMissionEvent(
       db, params.data.missionId, body.data, actorForRequest(request),
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return reply.status(201).send({ data: EventMissionEventSchema.parse(result) });
   });
 }

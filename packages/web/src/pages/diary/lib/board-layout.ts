@@ -1,18 +1,22 @@
 import {
   resolveTurnaroundGuideline,
 } from "../../../lib/turnaround-guidelines.js";
-import type {
-  CalendarTurnaroundRule, CalendarBookingEntry, CalendarEntry, CalendarPhaseEntry } from "@omnitwin/types";
+import {
+  measuredChangeovers, roomOccupancies,
+  type CalendarBookingEntry, type CalendarEntry, type CalendarPhaseEntry, type CalendarTurnaroundRule,
+  type RoomBookingSpan, type RoomOccupancy, type RoomPhaseSpan, type RoomSpan,
+} from "@omnitwin/types";
+import { VENUE_TIME_ZONE } from "./board-time.js";
 
 // ---------------------------------------------------------------------------
 // Board lane layout (T-493; Canon §8/§18). Pure functions:
 //
 // - layoutLane: greedy first-fit interval packing of one room's entries into
 //   sub-rows (overlapping holds stack; touching edges share a row — half-open
-//   semantics, same as the conflict engine). Phases whose event has a booking
-//   in the lane become footprint SEGMENTS inside that booking's block
-//   (concept A: SETUP/LIVE/TEARDOWN rendered in-block); phases without one
-//   stand alone as slim strips and take part in packing.
+//   semantics, same as the conflict engine). A phase on the day of a booking of
+//   its own event becomes a footprint SEGMENT inside that booking's block
+//   (concept A: SETUP/LIVE/TEARDOWN rendered in-block); any other phase
+//   stands alone as a slim strip, where it is, and takes part in packing.
 // - filterBoardEntries: exited bookings hide by default — a VIEW choice; the
 //   read model stays complete truth.
 // - needsAction: the holding tray's selection — live pencils with overdue
@@ -46,6 +50,11 @@ export interface LaneLayout {
   readonly subRowCount: number;
   readonly blocks: readonly PositionedBlock[];
   readonly orphanPhases: readonly PositionedPhase[];
+  /** Who has the room for certain: the confirmed bookings and every timed
+   *  phase, as the server's changeover check sees them. */
+  readonly confirmed: readonly RoomOccupancy[];
+  /** Everyone who takes the room: those, provisional bookings and closures. */
+  readonly taken: readonly RoomOccupancy[];
 }
 
 interface Packable {
@@ -75,34 +84,106 @@ function pack(items: readonly Packable[]): Map<string, number> {
   return assignment;
 }
 
-export function layoutLane(entries: readonly CalendarEntry[], spaceId: string): LaneLayout {
+/**
+ * Whether a booking takes the room for a changeover and the booked share.
+ * Interest only never blocks and exits are history. A viewing is a show-round
+ * (migration 0100), not a set-up: the server's turnaround check measures only
+ * confirmed occupancies, and a viewing between two confirmed functions must
+ * not split their gap into two unchecked ones and hide a short changeover. It
+ * never makes a date look busy either, so it is not booked time.
+ */
+function takesRoom(entry: CalendarBookingEntry): boolean {
+  return entry.status === "active" && entry.kind !== "prospect" && entry.kind !== "viewing";
+}
+
+function bookingSpan(entry: CalendarBookingEntry): RoomBookingSpan {
+  return {
+    id: entry.id, eventId: entry.eventId, title: entry.title, eventType: entry.eventType,
+    startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt),
+  };
+}
+
+function phaseSpan(entry: CalendarPhaseEntry): RoomPhaseSpan {
+  return {
+    id: entry.id, eventId: entry.eventId, eventName: entry.eventName, eventType: entry.eventType ?? null,
+    startMs: Date.parse(entry.startsAt), endMs: Date.parse(entry.endsAt),
+  };
+}
+
+/** How close a phase is to a booking: the time they share, or, when they
+ *  share none, the time between them, below nothing. */
+function closeness(phase: RoomSpan, booking: RoomSpan): number {
+  return Math.min(phase.endMs, booking.endMs) - Math.max(phase.startMs, booking.startMs);
+}
+
+/** The board's own order, so that one reading is drawn one way. */
+function byStart(a: CalendarEntry, b: CalendarEntry): number {
+  if (a.startsAt !== b.startsAt) return Date.parse(a.startsAt) - Date.parse(b.startsAt);
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+export function layoutLane(
+  entries: readonly CalendarEntry[],
+  spaceId: string,
+  timeZone: string = VENUE_TIME_ZONE,
+): LaneLayout {
   const bookings: CalendarBookingEntry[] = [];
   const phases: CalendarPhaseEntry[] = [];
-  for (const entry of entries) {
+  for (const entry of [...entries].sort(byStart)) {
     if (entry.spaceId !== spaceId) continue;
     if (entry.entryType === "booking") bookings.push(entry);
     else phases.push(entry);
   }
 
-  const laneEventIds = new Set(
-    bookings.map((booking) => booking.eventId).filter((id): id is string => id !== null),
-  );
+  const phaseSpans = phases.map(phaseSpan);
+  const takers = bookings.filter(takesRoom);
+  const inks = takers.filter((entry) => entry.kind === "ink");
+  const confirmed = roomOccupancies(inks.map(bookingSpan), phaseSpans, timeZone);
+  // Two options for one evening are not in each other's way, so only what is
+  // confirmed, or a phase with no booking of its own here, comes between a
+  // provisional booking and its set-up.
+  const inkEvents = new Set(inks.map((entry) => entry.eventId));
+  const eventsHere = new Set(bookings.map((entry) => entry.eventId));
+  const certain: readonly RoomSpan[] = [
+    ...inks.map(bookingSpan),
+    ...phaseSpans.filter((phase) => inkEvents.has(phase.eventId) || !eventsHere.has(phase.eventId)),
+  ];
+  const others = takers.filter((entry) => entry.kind !== "ink");
+  const otherEvents = new Set(others.map((entry) => entry.eventId));
+  const taken = [
+    ...confirmed,
+    ...roomOccupancies(
+      others.map(bookingSpan),
+      phaseSpans.filter((phase) => otherEvents.has(phase.eventId) && !inkEvents.has(phase.eventId)),
+      timeZone, certain,
+    ),
+  ];
+
+  // A phase is drawn in the booking of its event it belongs to: the one it
+  // shares most time with, else the nearest, on its own day. A two-day event's
+  // Friday set-up is not Monday's.
+  const liveEvents = new Set(bookings.filter((entry) => entry.status === "active" && entry.kind !== "viewing").map((entry) => entry.eventId));
+  const hosts = new Map(bookings
+    .filter((entry) => entry.eventId !== null && entry.kind !== "viewing" && (entry.status === "active" || !liveEvents.has(entry.eventId)))
+    .map((entry) => [entry.id, bookingSpan(entry)]));
+  const phaseById = new Map(phaseSpans.map((phase) => [phase.id, phase]));
   const attached = new Map<string, FootprintSegment[]>();
-  const orphans: CalendarPhaseEntry[] = [];
-  for (const phase of phases) {
-    if (laneEventIds.has(phase.eventId)) {
-      const segments = attached.get(phase.eventId) ?? [];
-      segments.push({
-        id: phase.id,
-        name: phase.name,
-        startMs: Date.parse(phase.startsAt),
-        endMs: Date.parse(phase.endsAt),
-      });
-      attached.set(phase.eventId, segments);
-    } else {
-      orphans.push(phase);
+  const orphanIds = new Set(phaseById.keys());
+  for (const group of roomOccupancies([...hosts.values()], phaseSpans, timeZone, certain)) {
+    const near = group.members.flatMap((id) => { const host = hosts.get(id); return host === undefined ? [] : [host]; });
+    for (const id of group.members) {
+      const phase = phaseById.get(id);
+      if (phase === undefined) continue;
+      // Of two as near, the later: a phase between them sets it up.
+      const host = near.reduce<RoomBookingSpan | null>(
+        (best, candidate) => best === null || closeness(phase, candidate) >= closeness(phase, best) ? candidate : best, null);
+      if (host === null) continue;
+      const name = phases.find((entry) => entry.id === id)?.name ?? "";
+      attached.set(host.id, [...(attached.get(host.id) ?? []), { id, name, startMs: phase.startMs, endMs: phase.endMs }]);
+      orphanIds.delete(id);
     }
   }
+  const orphans = phases.filter((phase) => orphanIds.has(phase.id));
   for (const segments of attached.values()) {
     segments.sort((a, b) => (a.startMs !== b.startMs ? a.startMs - b.startMs : a.id < b.id ? -1 : 1));
   }
@@ -127,7 +208,7 @@ export function layoutLane(entries: readonly CalendarEntry[], spaceId: string): 
       startMs: Date.parse(booking.startsAt),
       endMs: Date.parse(booking.endsAt),
       subRow: rows.get(booking.id) ?? 0,
-      segments: booking.eventId === null ? [] : (attached.get(booking.eventId) ?? []),
+      segments: attached.get(booking.id) ?? [],
     }))
     .sort((a, b) => (a.startMs !== b.startMs ? a.startMs - b.startMs : a.entry.id < b.entry.id ? -1 : 1));
 
@@ -146,16 +227,20 @@ export function layoutLane(entries: readonly CalendarEntry[], spaceId: string): 
     subRowCount: rows.size === 0 ? 1 : maxRow + 1,
     blocks,
     orphanPhases,
+    confirmed,
+    taken,
   };
 }
 
 
 // ---------------------------------------------------------------------------
-// Changeover gaps (C1) — the dimensioned spans between neighbouring
-// occupancies on a lane, drawn like an architect's dimension line. A gap is
-// TIGHT only where the server engine would measure it (ink into ink, the
-// guideline resolved for the INCOMING side's eventType) and the gap falls
-// short of the guideline. Guidance, never a ruling.
+// Changeover gaps (C1) — the dimensioned spans between occupancies on a lane,
+// drawn like an architect's dimension line, over time the room is free; one
+// too short is drawn even where a provisional booking stands across the whole
+// of it. A gap is CHECKED only where the server's engine measures it, by the
+// same rule (measuredChangeovers), and TIGHT where it falls short of the
+// guideline resolved for the INCOMING side's event type. Guidance, never a
+// ruling.
 // ---------------------------------------------------------------------------
 
 /** A function either side of a gap, as the changeover sheet names it. */
@@ -165,90 +250,144 @@ export interface GapNeighbour {
   readonly eventType: string | null;
 }
 
+/** Why the Diary checks no changeover time in a gap: one side is not
+ *  confirmed, is a closure, or both are one event's own days. */
+export type UncheckedGap = "provisional" | "closure" | "same_event";
+
 export interface LaneGap {
   readonly id: string;
+  /** From when the function before it ends to when the one after starts. */
   readonly startMs: number;
   readonly endMs: number;
   readonly minutes: number;
-  /** Set only when both neighbours are ink and a guideline resolves. */
+  /** Where the lane draws it: the same span, or the widest part of it that
+   *  no provisional booking stands in, where there is one. */
+  readonly drawnFromMs: number;
+  readonly drawnToMs: number;
+  /** Set only when the gap is checked and a guideline resolves. */
   readonly guidelineMinutes: number | null;
   readonly guidelineName: string | null;
   readonly tight: boolean;
-  /** Both neighbours confirmed: the only gaps the Diary checks against a
-   *  changeover time, as the server engine does. */
-  readonly checked: boolean;
+  /** Null for a gap the server's check measures too. */
+  readonly unchecked: UncheckedGap | null;
   /** The function that ends, and the one that follows; the incoming side's
    *  event type chooses the rule. */
   readonly before: GapNeighbour;
   readonly after: GapNeighbour;
 }
 
-function gapNeighbour(block: PositionedBlock): GapNeighbour {
-  return { id: block.entry.id, title: block.entry.title, eventType: block.entry.eventType };
+function neighbour(occupancy: RoomOccupancy): GapNeighbour {
+  return { id: occupancy.id, title: occupancy.title, eventType: occupancy.eventType };
 }
 
-/** A block's occupancy extent: booking window stretched over its attached
- *  phase segments (the same merge the engine and the ribbon use). */
-function blockExtent(block: PositionedBlock): { startMs: number; endMs: number } {
-  let startMs = block.startMs;
-  let endMs = block.endMs;
-  for (const segment of block.segments) {
-    if (segment.startMs < startMs) startMs = segment.startMs;
-    if (segment.endMs > endMs) endMs = segment.endMs;
+function gapBetween(before: RoomOccupancy, after: RoomOccupancy): Omit<LaneGap, "unchecked"> {
+  const startMs = before.endMs;
+  const endMs = after.startMs;
+  return {
+    id: `${before.id}:${after.id}`,
+    startMs, endMs, drawnFromMs: startMs, drawnToMs: endMs,
+    minutes: Math.round((endMs - startMs) / 60_000),
+    guidelineMinutes: null, guidelineName: null, tight: false,
+    before: neighbour(before), after: neighbour(after),
+  };
+}
+
+/** The changeovers the server's check measures in this room, by its rule. */
+function checkedGaps(lane: LaneLayout, rules: readonly CalendarTurnaroundRule[] | undefined): readonly LaneGap[] {
+  return measuredChangeovers(lane.confirmed).map(({ before, after }) => {
+    const gap = gapBetween(before, after);
+    const guideline = resolveTurnaroundGuideline(rules, lane.spaceId, after.eventType);
+    return {
+      ...gap, unchecked: null,
+      guidelineMinutes: guideline?.minutes ?? null,
+      guidelineName: guideline?.name ?? null,
+      tight: guideline !== null && gap.minutes < guideline.minutes,
+    };
+  });
+}
+
+interface FreeTime {
+  readonly fromMs: number;
+  readonly toMs: number;
+}
+
+/** The time nobody has the room, between the first to come and the last to go. */
+function freeTimes(taken: readonly RoomOccupancy[]): readonly FreeTime[] {
+  const free: FreeTime[] = [];
+  let leftMs: number | null = null;
+  for (const { startMs, endMs } of [...taken].sort((a, b) => a.startMs - b.startMs)) {
+    if (leftMs !== null && startMs > leftMs) free.push({ fromMs: leftMs, toMs: startMs });
+    leftMs = leftMs === null ? endMs : Math.max(leftMs, endMs);
   }
-  return { startMs, endMs };
+  return free;
 }
 
-/**
- * Whether a block takes the room for a changeover and the booked share.
- * Interest only never blocks and exits are history. A viewing is a show-round
- * (migration 0100), not a set-up: the server's turnaround check measures only
- * confirmed occupancies, and a viewing between two confirmed functions must
- * not split their gap into two unchecked ones and hide a short changeover. It
- * never makes a date look busy either, so it is not booked time.
- */
-function occupiesRoom(block: PositionedBlock): boolean {
-  const { entry } = block;
-  return entry.status === "active" && entry.kind !== "prospect" && entry.kind !== "viewing";
+/** What a gap falls short of its guideline by; nothing for one that does not. */
+function shortBy(gap: LaneGap): number {
+  return gap.guidelineMinutes === null ? 0 : Math.max(0, gap.guidelineMinutes - gap.minutes);
 }
 
 export function laneGaps(
-  blocks: readonly PositionedBlock[],
+  lane: LaneLayout,
   rules: readonly CalendarTurnaroundRule[] | undefined,
-  spaceId: string,
 ): readonly LaneGap[] {
-  const occupants = blocks
-    .filter(occupiesRoom)
-    .map((block) => ({ block, extent: blockExtent(block) }))
-    .sort((a, b) => a.extent.startMs - b.extent.startMs || (a.block.entry.id < b.block.entry.id ? -1 : 1));
-
-  const result: LaneGap[] = [];
-  for (let index = 0; index + 1 < occupants.length; index += 1) {
-    const previous = occupants[index];
-    const next = occupants[index + 1];
-    if (previous === undefined || next === undefined) continue;
-    const startMs = previous.extent.endMs;
-    const endMs = next.extent.startMs;
-    if (endMs <= startMs) continue; // overlap — the conflict checks' domain
-    const inkPair = previous.block.entry.kind === "ink" && next.block.entry.kind === "ink";
-    const guideline = inkPair
-      ? resolveTurnaroundGuideline(rules, spaceId, next.block.entry.eventType)
-      : null;
-    const minutes = Math.round((endMs - startMs) / 60_000);
-    result.push({
-      id: `${previous.block.entry.id}:${next.block.entry.id}`,
-      startMs,
-      endMs,
-      minutes,
-      guidelineMinutes: guideline?.minutes ?? null,
-      guidelineName: guideline?.name ?? null,
-      tight: guideline !== null && minutes < guideline.minutes,
-      checked: inkPair,
-      before: gapNeighbour(previous.block),
-      after: gapNeighbour(next.block),
+  const free = freeTimes(lane.taken);
+  const checked = checkedGaps(lane, rules);
+  const drawn = new Map<FreeTime, LaneGap>();
+  const nowhereFree: LaneGap[] = [];
+  // A provisional booking standing between two confirmed functions splits the
+  // time between them. A changeover too short even with it gone is said once,
+  // in the widest part that is free, never hidden by the split; and over its
+  // own time when a provisional booking stands across the whole of it.
+  for (const gap of [...checked].filter((candidate) => candidate.tight).sort((a, b) => shortBy(b) - shortBy(a) || (a.id < b.id ? -1 : 1))) {
+    const within = free.filter((time) => time.fromMs >= gap.startMs && time.toMs <= gap.endMs);
+    if (within.length === 0 && gap.endMs > gap.startMs) nowhereFree.push(gap);
+    const widest = within
+      .filter((time) => !drawn.has(time))
+      .reduce<FreeTime | null>((best, time) => best === null || time.toMs - time.fromMs > best.toMs - best.fromMs ? time : best, null);
+    if (widest !== null) drawn.set(widest, { ...gap, drawnFromMs: widest.fromMs, drawnToMs: widest.toMs });
+  }
+  for (const time of free) {
+    if (drawn.has(time)) continue;
+    const measured = checked
+      .filter((gap) => gap.startMs === time.fromMs && gap.endMs === time.toMs)
+      .reduce<LaneGap | null>((most, gap) => most === null || (gap.guidelineMinutes ?? 0) > (most.guidelineMinutes ?? 0) ? gap : most, null);
+    if (measured !== null) {
+      drawn.set(time, measured);
+      continue;
+    }
+    // Whoever left last and began last, and of those who come in then, whoever stays longest.
+    const before = lane.taken.filter((occupancy) => occupancy.endMs === time.fromMs)
+      .reduce<RoomOccupancy | null>((best, one) => best === null || one.startMs > best.startMs || (one.startMs === best.startMs && one.id > best.id) ? one : best, null);
+    const after = lane.taken.filter((occupancy) => occupancy.startMs === time.toMs)
+      .reduce<RoomOccupancy | null>((best, one) => best === null || one.endMs > best.endMs || (one.endMs === best.endMs && one.id < best.id) ? one : best, null);
+    if (before === null || after === null) continue;
+    const closures = new Set(lane.blocks.filter((block) => block.entry.kind === "internal_block").map((block) => block.entry.id));
+    drawn.set(time, {
+      ...gapBetween(before, after),
+      unchecked: closures.has(before.id) || closures.has(after.id) ? "closure"
+        : before.eventId !== null && before.eventId === after.eventId ? "same_event" : "provisional",
     });
   }
-  return result;
+  return [...free.flatMap((time) => { const gap = drawn.get(time); return gap === undefined ? [] : [gap]; }), ...nowhereFree]
+    .sort((a, b) => a.drawnFromMs - b.drawnFromMs);
+}
+
+/** Whether two readings of one gap say the same. */
+export function sameGap(a: LaneGap, b: LaneGap): boolean {
+  return a.id === b.id && a.startMs === b.startMs && a.endMs === b.endMs && a.tight === b.tight && a.unchecked === b.unchecked
+    && a.guidelineMinutes === b.guidelineMinutes
+    && a.before.title === b.before.title && a.after.title === b.after.title && a.after.eventType === b.after.eventType;
+}
+
+/** The gap between the same two functions as the board now has it, drawn or
+ *  only measured; null once they no longer follow one another. */
+export function gapAsItStands(
+  lane: LaneLayout,
+  rules: readonly CalendarTurnaroundRule[] | undefined,
+  id: string,
+): LaneGap | null {
+  return laneGaps(lane, rules).find((gap) => gap.id === id) ?? checkedGaps(lane, rules).find((gap) => gap.id === id) ?? null;
 }
 
 
@@ -258,30 +397,28 @@ export function laneGaps(
 export type GapFit =
   | { readonly kind: "enough" }
   | { readonly kind: "short"; readonly byMinutes: number }
-  | { readonly kind: "unchecked" }
+  | { readonly kind: "unchecked"; readonly because: UncheckedGap }
   | { readonly kind: "none" };
 
 export function gapFit(
-  gap: Pick<LaneGap, "minutes" | "checked">,
+  gap: Pick<LaneGap, "minutes" | "unchecked">,
   rule: { readonly minutes: number } | null,
 ): GapFit {
   if (rule === null) return { kind: "none" };
-  if (!gap.checked) return { kind: "unchecked" };
+  if (gap.unchecked !== null) return { kind: "unchecked", because: gap.unchecked };
   return gap.minutes >= rule.minutes
     ? { kind: "enough" }
     : { kind: "short", byMinutes: rule.minutes - gap.minutes };
 }
 
-/** Booked share of a range on one lane: the union of the occupancy extents
- *  that take the room (occupiesRoom) clipped to the range, over the range's
- *  length. Pure arithmetic from the diary — never advice. */
+/** Booked share of a range on one lane: the time somebody takes the room
+ *  (LaneLayout.taken) clipped to the range, over the range's length. Pure
+ *  arithmetic from the diary — never advice. */
 export function laneUtilisation(
-  blocks: readonly PositionedBlock[],
+  lane: Pick<LaneLayout, "taken">,
   range: { readonly fromMs: number; readonly toMs: number },
 ): number {
-  const spans = blocks
-    .filter(occupiesRoom)
-    .map((block) => blockExtent(block))
+  const spans = lane.taken
     .map((extent) => ({
       startMs: Math.max(extent.startMs, range.fromMs),
       endMs: Math.min(extent.endMs, range.toMs),

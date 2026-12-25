@@ -2469,25 +2469,17 @@ export async function adminAssetRoutes(
       let creation;
       try {
         creation = await createRuntimePackageRevision(runtimePackageRevisionStore, parsed.data, {
-          beforeInsert: async () => {
-            const [
-              primaryVisualAsset,
-              semanticMeshAsset,
-              collisionAsset,
-              pointCloudAsset,
-              runtimeVisualAssetComposition,
-            ] = await Promise.all([
-              findAssetVersion(db, input.primaryVisualAssetVersionId),
-              findAssetVersion(db, input.semanticMeshAssetVersionId),
-              findAssetVersion(db, input.collisionAssetVersionId),
-              findAssetVersion(db, input.pointCloudAssetVersionId),
-              findRuntimeVisualAssetComposition(db, {
-                venueSlug: input.venueSlug,
-                roomSlug: input.roomSlug,
-                primaryVisualAssetVersionId: input.primaryVisualAssetVersionId ?? null,
-                manifestJson: input.manifestJson,
-              }),
-            ]);
+          beforeInsert: async (connection) => {
+            const primaryVisualAsset = await findAssetVersion(connection, input.primaryVisualAssetVersionId);
+            const semanticMeshAsset = await findAssetVersion(connection, input.semanticMeshAssetVersionId);
+            const collisionAsset = await findAssetVersion(connection, input.collisionAssetVersionId);
+            const pointCloudAsset = await findAssetVersion(connection, input.pointCloudAssetVersionId);
+            const runtimeVisualAssetComposition = await findRuntimeVisualAssetComposition(connection, {
+              venueSlug: input.venueSlug,
+              roomSlug: input.roomSlug,
+              primaryVisualAssetVersionId: input.primaryVisualAssetVersionId ?? null,
+              manifestJson: input.manifestJson,
+            });
             if (runtimeVisualAssetComposition === null) {
               throw new RuntimePackageRevisionAdmissionError(
                 400,

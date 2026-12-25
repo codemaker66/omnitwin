@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, UpdateSupplierArrival } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, reachedButUnread, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded, settlesNothing } from "../../../lib/may-have-landed.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
 import {
   createSupplierArrival,
   listBookingSupplierArrivals,
@@ -28,8 +31,11 @@ import {
 // so it is still there to read once the arrival has gone. So is a change form
 // the panel had open on an arrival a read no longer holds (noteUnsaved), and
 // a refusal kept against an arrival the panel no longer draws, naming the
-// supplier (sayAgainstBooking). A look-back also reads the hours before the
-// day, for whoever is still marked in from then.
+// supplier (sayAgainstBooking). When nobody would see it there (the board left
+// for another page, another day or another booking), it is said over the page
+// as well, to the person whose change it was, until they put it away. A
+// look-back also reads the hours before the day, for whoever is still marked
+// in from then.
 //
 // The open booking's arrivals are read as well, by its id, whatever day each
 // is due, so its panel can name one due on a day the booking does not cover.
@@ -44,8 +50,24 @@ import {
 export const SUPPLIER_ARRIVALS_INTERVAL_MS = 60_000;
 
 /** What became of a change: made; refused, as someone changed it first; the
- *  arrival is no longer on the board (said against its booking); or not made. */
-export type ArrivalOutcome = "saved" | "stale" | "gone" | "failed";
+ *  arrival is no longer on the board (said against its booking); no clear
+ *  answer, so it may have been made; or not made. */
+export type ArrivalOutcome = "saved" | "stale" | "gone" | "unsure" | "failed";
+
+/** What became of the last Save of a form that is let go: none was made, one
+ *  whose answer never came, or one that was saved before more was typed. */
+export type SaveBefore = "none" | "unanswered" | "saved";
+
+/** The form a Save comes from, for what is said of it when it is not saved. */
+export interface TypedIn {
+  /** Whether that form, with what is typed in it, is still kept. */
+  readonly kept: () => boolean;
+  /** An earlier Save of it had no answer, so that one may have gone in. */
+  readonly earlierUnanswered: boolean;
+}
+
+/** The supplier a change is of, as far as saying so needs. */
+export type ChangedArrival = Pick<SupplierArrival, "id" | "bookingId" | "supplierName">;
 
 /** What became of an add, and the supplier as the server keeps them once made:
  *  for a Save sent again after a lost answer, the first one made. */
@@ -94,22 +116,32 @@ export interface SupplierArrivalsApi {
   readonly step: (arrival: SupplierArrival, step: SupplierArrivalStep) => Promise<ArrivalOutcome>;
   readonly undo: (arrival: SupplierArrival, step: SupplierArrivalStep) => Promise<ArrivalOutcome>;
   /** An add, with the key that names it: the same key on a second Save never adds twice. */
-  readonly add: (body: CreateSupplierArrival, idempotencyKey: string) => Promise<AddOutcome>;
+  readonly add: (body: CreateSupplierArrival, idempotencyKey: string, form: TypedIn) => Promise<AddOutcome>;
   /** A change, from the revision the form was opened on. */
-  readonly change: (arrival: SupplierArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">) => Promise<ArrivalOutcome>;
+  readonly change: (arrival: ChangedArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">, form: TypedIn) => Promise<ArrivalOutcome>;
   readonly remove: (arrival: SupplierArrival) => Promise<ArrivalOutcome>;
   /** Each arrival with a refusal kept against it, and its booking. */
   readonly failedAbout: ReadonlyMap<string, string>;
   /** The panel no longer draws an arrival with a refusal: said beside its booking instead. */
   readonly sayAgainstBooking: (arrivalId: string) => void;
   /** A change form was open on a supplier the day's read no longer holds:
-   *  that it was not saved is said against their booking, for this day. */
-  readonly noteUnsaved: (bookingId: string, supplierName: string) => void;
+   *  that it was not saved is said against their booking, for this day; or,
+   *  when a Save of it had no answer, that nobody can tell. */
+  readonly noteUnsaved: (bookingId: string, supplierName: string, before: SaveBefore) => void;
+  /** The form has taken in what an arrival's refusal was about. */
+  readonly forgetRefusal: (arrivalId: string) => void;
 }
+
+/** The boards on the page, to read again: a change made from a board since
+ *  left is one that the board now open did not see made. */
+const boardsOpen = new Set<() => void>();
 
 const NONE: readonly SupplierArrival[] = [];
 const NO_FAILURES: ReadonlyMap<string, string> = new Map();
 const NO_ANSWERS: ReadonlyMap<string, SupplierArrival> = new Map();
+/** Of a Save the API took, whose form is still kept: saved again, an add is
+ *  answered with the one already made, and a change with what stands now. */
+const UNREAD_SAVE = "It reached us, but the answer could not be read. Save again to see where it stands: it goes in only once.";
 
 /** A refusal as its booking's line would say it: whose booking, and words naming the supplier. */
 interface RefusalAbout {
@@ -118,10 +150,25 @@ interface RefusalAbout {
 }
 const NO_ABOUT: ReadonlyMap<string, RefusalAbout> = new Map();
 
-/** Why it failed, in the board's words, without a closing full stop the sentence adds back. */
+/** Refused as made from an older copy than the one that stands. */
+function isStale(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "STALE_ARRIVAL";
+}
+
+/** Refused because the booking itself is not on the Day Board any more. */
+const BOOKING_OFF_THE_BOARD: ReadonlySet<string> = new Set(["BOOKING_NOT_ACTIVE", "BOOKING_NOT_FOUND", "BOOKING_INTEREST_ONLY"]);
+function isOffTheBoard(error: unknown): boolean {
+  return error instanceof ApiError && BOOKING_OFF_THE_BOARD.has(error.code);
+}
+
+/** Why it failed, in the board's words, without a closing full stop the sentence adds back.
+ *  What changed it first may be one's own earlier Save, whose answer never
+ *  came: no colleague is named. */
 function reason(error: unknown): string {
-  if (error instanceof ApiError && error.code === "STALE_ARRIVAL") return "someone else changed it meanwhile, so it now shows as it stands";
-  const words = error instanceof Error ? error.message.trim().replace(/[.\s]+$/u, "") : "";
+  if (isStale(error)) return "it has changed since the board last read it, so it now shows as it stands";
+  // What a browser says of an answer cut short is no help to anybody.
+  if (!(error instanceof ApiError)) return "no clear answer came back";
+  const words = error.message.trim().replace(/[.\s]+$/u, "");
   return words.length > 0 ? words : "the server refused it";
 }
 
@@ -131,7 +178,7 @@ function isGone(error: unknown): boolean {
 }
 
 /** What a change is about: said against its booking if the arrival has gone. */
-function aboutOf(arrival: SupplierArrival): { readonly bookingId: string; readonly name: string } {
+function aboutOf(arrival: ChangedArrival): { readonly bookingId: string; readonly name: string } {
   return { bookingId: arrival.bookingId, name: arrival.supplierName };
 }
 
@@ -172,6 +219,17 @@ export function useSupplierArrivals(
   const refresh = useCallback(() => { setAttempt((count) => count + 1); }, []);
   /** Counts the changes that have landed, so a read that set out before one is not painted. */
   const landed = useRef(0);
+  /** What this board shows, for an answer that comes later: null once it is left. */
+  const showing = useRef<{ readonly key: string; readonly bookingId: string | null | undefined } | null>(null);
+  const openBooking = options.bookingId;
+  useLayoutEffect(() => {
+    showing.current = { key, bookingId: openBooking };
+    return () => { showing.current = null; };
+  }, [key, openBooking]);
+  useEffect(() => {
+    boardsOpen.add(refresh);
+    return () => { boardsOpen.delete(refresh); };
+  }, [refresh]);
 
   useEffect(() => {
     if (venueId === null || key === "") return;
@@ -275,15 +333,26 @@ export function useSupplierArrivals(
     id: string,
     verb: string,
     action: () => Promise<SupplierArrival | null>,
-    about: { readonly bookingId: string; readonly name: string } | null,
-    /** A removal's arrival, gone once done; or a door tap, whose answer is kept for the day. */
-    after: { readonly goneId?: string; readonly keepAnswer?: boolean } = {},
+    /** Whom it is about. An add's supplier is not on the board yet, so its line is its form's. */
+    about: { readonly bookingId: string; readonly name: string; readonly isNew?: boolean },
+    /** A removal's arrival, gone once done; or a door tap, whose answer is kept
+     *  for the day; or a form, which keeps what was typed when it is not saved. */
+    after: { readonly goneId?: string; readonly keepAnswer?: boolean; readonly typed?: TypedIn } = {},
   ): Promise<ArrivalOutcome> => {
     if (venueId === null) return "failed";
     const forKey = key;
-    const note = (at: string, words: string | null, aboutWords?: RefusalAbout): void => { noteFor(forKey, at, words, aboutWords); };
+    const person = useAuthStore.getState().user?.id;
+    /** Kept beside what it is about; and said over the page, naming the
+     *  supplier, when that is not in front of the person any more. */
+    const say = (at: string, words: string, named: string, kept = ""): void => {
+      const now = showing.current;
+      const dayShown = now !== null && now.key === forKey;
+      if (dayShown) noteFor(forKey, at, words, at === id && about.isNew !== true ? { bookingId: about.bookingId, words: named } : undefined);
+      if (dayShown && (now.bookingId === undefined || now.bookingId === about.bookingId)) return;
+      if (person !== undefined) useToastStore.getState().addToast(`${named}${kept}`, "error", { stay: true, person });
+    };
     setBusy((current) => new Set([...current, id]));
-    note(id, null);
+    noteFor(forKey, id, null);
     try {
       const now = await action();
       landed.current += 1;
@@ -295,38 +364,69 @@ export function useSupplierArrivals(
     } catch (error) {
       refresh();
       // Gone from the board meanwhile: said against its booking, which stays.
-      if (about !== null && isGone(error)) {
-        note(newArrivalKey(about.bookingId), `Couldn’t ${verb}: ${about.name} is no longer on the board.`);
+      if (about.isNew !== true && isGone(error)) {
+        const gone = `Couldn’t ${verb}: ${about.name} is no longer on the board.`;
+        say(newArrivalKey(about.bookingId), gone, gone);
         return "gone";
       }
-      note(id, `Couldn’t ${verb}: ${reason(error)}.`,
-        about === null ? undefined : { bookingId: about.bookingId, words: `Couldn’t ${verb} for ${about.name}: ${reason(error)}.` });
+      const { typed } = after;
+      // Said only while it is so: the form may have been cancelled meanwhile,
+      // or let go at Sign Out, or the booking be off the board itself.
+      const kept = typed !== undefined && typed.kept() && !isOffTheBoard(error) ? " Anything you typed is kept on the booking, on the Day Board." : "";
+      const why = typed !== undefined && isStale(error) ? "it has changed since you opened it" : reason(error);
+      // Only a refusal is said not to have been done. Where no clear answer
+      // came it may have gone through: the client's words say so where they
+      // are its own, and the board read again shows how it stands.
+      if (saysItMayHaveGoneThrough(error)) {
+        // A form kept with its key and the copy it was opened on finds out by
+        // being saved again; a reload would lose what is typed in it.
+        const words = kept !== "" && reachedButUnread(error) ? UNREAD_SAVE : error.message;
+        say(id, words, `For ${about.name}: ${words}`, kept);
+        return "unsure";
+      }
+      const unsure = saveMayHaveLanded(error);
+      const failed = unsure ? "That may not have gone through" : `Couldn’t ${verb}`;
+      const added = unsure ? `${about.name} may not have been added` : `Couldn’t add ${about.name}`;
+      // Turned away before the supplier was looked at, a Save says nothing of
+      // the one before it, whose answer never came.
+      const earlier = typed?.earlierUnanswered === true && (settlesNothing(error) || (error instanceof ApiError && error.status === 400))
+        ? " This try was not saved; the one before it may have been." : "";
+      say(id, `${failed}: ${why}.${earlier}`, `${about.isNew === true ? added : `${failed} for ${about.name}`}: ${why}.${earlier}`, kept);
+      if (unsure) return "unsure";
       return error instanceof ApiError && error.status === 409 ? "stale" : "failed";
     } finally {
       setBusy((current) => new Set([...current].filter((item) => item !== id)));
+      if (showing.current === null) for (const readAgain of [...boardsOpen]) readAgain();
     }
   }, [venueId, key, settle, refresh, noteFor]);
 
-  const noteUnsaved = useCallback((bookingId: string, supplierName: string): void => {
-    noteFor(key, newArrivalKey(bookingId), `${supplierName} is no longer on the board, so the change was not saved.`);
+  const noteUnsaved = useCallback((bookingId: string, supplierName: string, before: SaveBefore): void => {
+    const gone = `${supplierName} is no longer on the board`;
+    noteFor(key, newArrivalKey(bookingId), before === "saved"
+      ? `${gone}. The change was saved, but not what was typed after it.`
+      : before === "unanswered"
+      ? `${gone}. No answer came to say that the change was saved, so nobody can tell from here whether it was. Look for them on the booking’s other days before you make it again.`
+      : `${gone}, so the change was not saved.`);
   }, [key, noteFor]);
+
+  const forgetRefusal = useCallback((arrivalId: string): void => { noteFor(key, arrivalId, null); }, [key, noteFor]);
 
   const place = venueId ?? "";
   const step = useCallback((arrival: SupplierArrival, which: SupplierArrivalStep) =>
     run(arrival.id, "mark that", () => recordSupplierArrivalStep(place, arrival.id, which), aboutOf(arrival), { keepAnswer: true }), [run, place]);
   const undo = useCallback((arrival: SupplierArrival, which: SupplierArrivalStep) =>
     run(arrival.id, "take that back", () => undoSupplierArrivalStep(place, arrival.id, which), aboutOf(arrival), { keepAnswer: true }), [run, place]);
-  const add = useCallback(async (body: CreateSupplierArrival, idempotencyKey: string): Promise<AddOutcome> => {
+  const add = useCallback(async (body: CreateSupplierArrival, idempotencyKey: string, form: TypedIn): Promise<AddOutcome> => {
     // What the server answers with, which a Save sent again finds is the first add.
     const made: { arrival: SupplierArrival | null } = { arrival: null };
     const outcome = await run(newArrivalKey(body.bookingId), "add that", async () => {
       made.arrival = await createSupplierArrival(place, body, idempotencyKey);
       return made.arrival;
-    }, null);
+    }, { bookingId: body.bookingId, name: body.supplierName, isNew: true }, { typed: form });
     return { outcome, arrival: made.arrival };
   }, [run, place]);
-  const change = useCallback((arrival: SupplierArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">) =>
-    run(arrival.id, "save that", () => updateSupplierArrival(place, arrival.id, { ...body, expectedRevision: openedRevision }), aboutOf(arrival)), [run, place]);
+  const change = useCallback((arrival: ChangedArrival, openedRevision: number, body: Omit<UpdateSupplierArrival, "expectedRevision">, form: TypedIn) =>
+    run(arrival.id, "save that", () => updateSupplierArrival(place, arrival.id, { ...body, expectedRevision: openedRevision }), aboutOf(arrival), { typed: form }), [run, place]);
   const remove = useCallback((arrival: SupplierArrival) =>
     run(arrival.id, "remove that", async () => { await removeSupplierArrival(place, arrival); return null; }, aboutOf(arrival), { goneId: arrival.id }), [run, place]);
 
@@ -367,5 +467,6 @@ export function useSupplierArrivals(
     change,
     remove,
     noteUnsaved,
+    forgetRefusal,
   };
 }

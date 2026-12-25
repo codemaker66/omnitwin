@@ -8,9 +8,9 @@ import { venueCalendarDate, venueDate, venueSince } from "./enquiries/enquiry-de
 // typed is lost: what was saved stands beside it.
 // ---------------------------------------------------------------------------
 
-/** What was changed: a deal on the Pipeline desk, a venue in the set, a
- *  client's setup review or billing record. */
-export type ChangedRecord = "deal" | "venue" | "setup review" | "billing record";
+/** What was changed: a deal on the Pipeline desk, a venue in the set or a rate
+ *  on the Pricing desk, a client's setup review or billing record. */
+export type ChangedRecord = "deal" | "venue" | "rate" | "setup review" | "billing record";
 
 /** "at 15:32" when the change was on the venue's today, else
  *  "on Tue 22 Sep at 15:32"; empty when the moment cannot be read. */
@@ -21,9 +21,9 @@ export function changedWhen(iso: string, nowMs: number, zone?: string): string {
   return sameDay ? `at ${since}` : `on ${since.replace(", ", " at ")}`;
 }
 
-function changedElsewhere(record: ChangedRecord, iso: string, nowMs: number, zone: string | undefined): string {
+function changedElsewhere(record: ChangedRecord, iso: string, nowMs: number, zone: string | undefined, start = "This"): string {
   const when = changedWhen(iso, nowMs, zone);
-  return `This ${record} was changed elsewhere${when === "" ? "" : ` ${when}`}`;
+  return `${start} ${record} was changed elsewhere${when === "" ? "" : ` ${when}`}`;
 }
 
 /** A save refused with the person's words still in the form, the saved
@@ -32,10 +32,28 @@ export function notSavedWords(record: ChangedRecord, iso: string, nowMs: number,
   return `${changedElsewhere(record, iso, nowMs, zone)}, so nothing was saved. The saved version is shown beside yours.`;
 }
 
+/** The same where what changed is not a field the person typed in, but what
+ *  their words are read with: `now` says how that stands. */
+export function notSavedNowWords(record: ChangedRecord, iso: string, nowMs: number, now: string, zone?: string): string {
+  return `${changedElsewhere(record, iso, nowMs, zone)}, so nothing was saved. ${now}`;
+}
+
 /** A press with nothing typed (a figure taken from a quote) refused: the
  *  record now shows what stands. */
 export function notChangedWords(record: ChangedRecord, iso: string, nowMs: number, zone?: string): string {
   return `${changedElsewhere(record, iso, nowMs, zone)}, so nothing was changed. It now stands as shown above.`;
+}
+
+/** A deal's save that got no answer, with a colleague's newer value found in
+ *  its place. Theirs may have come after it, so nothing is said of whether it
+ *  was saved: only what stands now. */
+export function noAnswerChangedWords(iso: string, nowMs: number, typed: boolean, zone?: string): string {
+  return `${changedElsewhere("deal", iso, nowMs, zone, "No answer came, and this")}. ${typed ? "The saved version is shown beside yours." : "It now stands as shown above."}`;
+}
+
+/** The same of a move, with the deal found at a third stage. */
+export function noAnswerMovedWords(move: string, stage: string): string {
+  return `No answer came about ${move}. The deal is now at ${stage}.`;
 }
 
 /** A move of a deal (a step on, or closing it) refused because a colleague
@@ -109,6 +127,12 @@ export function moveWords(to: string, given: readonly string[]): string {
  *  in a notice that stays, naming the deal and what they were doing. */
 export function notDoneAwayWords(title: string, doing: string): string {
   return `${title}: ${doing} did not save. Open the deal to see how it stands.`;
+}
+
+/** The same when no answer came and nobody can tell here whether it was saved:
+ *  the deal could not be read either, or has been changed again since. */
+export function noAnswerAwayWords(title: string, doing: string): string {
+  return `${title}: no answer came about ${doing.replace(/,$/u, "")}. Open the deal to see whether it saved.`;
 }
 
 /** Under a field the person changed, what a colleague saved there. */

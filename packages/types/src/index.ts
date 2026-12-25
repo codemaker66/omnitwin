@@ -30,6 +30,10 @@ export {
   CreateSpaceSchema,
   polygonBoundingBox,
   polygonAreaM2,
+  floorPlanOutlineFault,
+  floorPlanOutlineFaultWords,
+  type FloorPlanOutlineFault,
+  MAX_OUTLINE_CORNERS,
   MAX_DIMENSION_METRES,
   type SpaceId,
   type SpaceDimensions,
@@ -1119,6 +1123,7 @@ export {
   EnquiryIdSchema,
   ENQUIRY_STATUSES,
   EnquiryStatusSchema,
+  HOLDABLE_ENQUIRY_STATES,
   VALID_ENQUIRY_TRANSITIONS,
   isValidEnquiryTransition,
   EnquirySchema,
@@ -1161,6 +1166,11 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  PRICING_RULE_CHANGED_SINCE_SEEN,
+  PRICING_RULE_SEEN_FIELDS,
+  PricingRuleSeenSchema,
+  pricingRuleFieldsChangedSinceSeen,
+  pricingRuleFieldsToSay,
   SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
@@ -1173,6 +1183,8 @@ export {
   type Tier,
   type PricingRule,
   type CreatePricingRule,
+  type PricingRuleSeen,
+  type PricingRuleSeenField,
   type PriceEstimateRequest,
   type PriceEstimateResponse,
   type LineItem,
@@ -1224,6 +1236,11 @@ export {
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
   ProposalVersionPayloadSchema,
+  ProposalVersionContentSchema,
+  findClaimInQuoteOrIncluded,
+  MAX_QUOTE_NAME_LENGTH,
+  MAX_PROPOSAL_TITLE_LENGTH,
+  MAX_QUOTE_LINE_DESCRIPTION_LENGTH,
   proposalVersionPayloadDigest,
   PROPOSAL_NEXT_LAYOUT_CHANGES,
   ProposalNextLayoutChangeSchema,
@@ -1339,6 +1356,7 @@ export {
   OpportunitySeenFieldSchema,
   OpportunitySeenSchema,
   OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OPPORTUNITY_ID_TAKEN,
   OpportunityChangedSinceSeenSchema,
   opportunityFieldsChangedSinceSeen,
   CreateActivitySchema,
@@ -1562,6 +1580,8 @@ export * from "./changeover.js";
 export * from "./supplier-arrivals.js";
 // Opening and lock-up: the building's own checks, ticked each day (T-693).
 export * from "./building-checks.js";
+// The night's close: what was used, damaged and noted, handed on once for the whole night (T-1065).
+export * from "./night-close.js";
 
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
@@ -2686,6 +2706,9 @@ export * from "./room-layout-timeline.js";
 // T-637 slice B: the staff rota and its working-time checks.
 export * from "./staff-rota.js";
 export * from "./staff-rota-checks.js";
+// Who holds a room, and the changeovers between them: the server's check and
+// the Diary's timeline measure by the same rule.
+export * from "./room-occupancy.js";
 
 // A look over a value's depth, keys and numbers before a schema reads it.
 export * from "./json-shape.js";
@@ -2730,6 +2753,8 @@ export * from "./people.js";
 // The Pricing desk (17 Oct 2026): who sets a price, which rate stands on a
 // date beside a rate for particular dates, and the suggestions' contract.
 export * from "./pricing-desk.js";
+// Whole pennies out of a price times a percentage, one way everywhere.
+export * from "./whole-minor.js";
 // Fix-first item 11 (16 Oct 2026 brief): a visitor's plan seen through a
 // view-only link (migration configuration_view_tokens).
 export * from "./plan-view.js";

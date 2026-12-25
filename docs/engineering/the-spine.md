@@ -648,7 +648,9 @@ join has no name to copy back.
   An event the join made is then named `Event`, as the join names one; an event a
   live writer made takes the house's own name for an event with no title, its
   occasion and the venue's day of its start (or the occasion alone), as
-  `eventNameFor` makes it.
+  `eventNameFor` makes it. An occasion typed in free that holds an email address
+  counts as none there and wherever a made name is shown. The rota, the stock pages
+  and the client's own file show the name as it is stored.
 - An edit of an enquiry's name (`PATCH /enquiries/:id`) carries the copies with it,
   in the edit's one transaction (`writeEnquiryEdit` takes only a transaction, and
   reads the name from the changes it writes): the enquiry row is locked `FOR NO KEY
@@ -831,7 +833,8 @@ the status and the dates").
   that take two of these rows the other way round. PostgreSQL ends such a meeting by
   rolling one side back whole, so nothing is written wrongly; they are with their
   owners. A decision (`decideDecision`, `services/decisions.ts`) is
-  taken `FOR UPDATE`, then the one booking it moves `FOR UPDATE`, then
+  taken `FOR UPDATE`, then the options and the live holds of the rooms its booking
+  leaves and joins ([the Diary](diary.md)), then that booking `FOR UPDATE`, then
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
   enquiry, a deal or a proposal.
@@ -908,9 +911,15 @@ the status and the dates").
 
 ## What a later migration must keep
 
-The join and the undo are functions in the database, frozen as the spine's migration
-wrote them, and the nightly run keeps calling the join. A later migration must keep
-these four points, or replace the function in the same file:
+The join and the undo are functions in the database, and the nightly run keeps calling
+the join. The undo is as the spine's migration wrote it. The join is that text with one
+change, made by the `*_phone_enquiries` migration: a caller who gave no name is listed
+under their number, and in the three places where the join reads an enquiry's name, for
+an event's name or its client, a name that is only that number is read as none
+(`enquiry_named_by_its_number`). That migration changes the function's stored text in
+place, and stops if it does not find exactly those three. Read the join from the
+database (`pg_get_functiondef`), not from the spine's file. A later migration must keep
+these five points, or replace the function in the same file:
 
 - **No new `NOT NULL` column without a default on `events` or `event_phases`** while
   the join is still called: its inserts name their columns and are frozen.
@@ -925,6 +934,8 @@ these four points, or replace the function in the same file:
   are written into it, not read from the definition in `@omnitwin/types`, and
   `event-spine-invariant-postgres.test.ts` fails, reading the function from the
   database, until they agree again.
+- **A replacement of the join written out in full** starts from the text in the
+  database, so that a caller's number never becomes an event's name again.
 
 ## Repairs by hand
 
@@ -1045,7 +1056,11 @@ WHERE venue_id = :venue_id AND made_for_id = ANY (:record_ids);
 `:record_ids` are the ids of the person's enquiries, deals and proposals, read before
 the erasure, which deletes the enquiries.
 
-**Taking out the join as well** is the order below.
+**Taking out the join as well** is the order below. Since other migrations have been
+applied on top of the spine's, only steps 1 and 2 are open: step 3 would take a row
+out of the middle of the ledger, so the gate would refuse every release after it, and
+the way back is the new commit described above. Steps 3 to 6 are kept for a database
+on which the spine's is the newest migration.
 
 1. **Stop the joins.** Disable the Event rules workflow (Actions → Event rules →
    Disable workflow; it stops nothing else), or remove `--join` from it. Otherwise
@@ -1122,7 +1137,6 @@ the erasure, which deletes the enquiries.
    ALTER TABLE events ADD CONSTRAINT events_client_account_id_fkey
      FOREIGN KEY (client_account_id) REFERENCES client_accounts(id) ON DELETE SET NULL;
    ALTER TABLE events DROP CONSTRAINT IF EXISTS events_client_account_venue_fk;
-   ALTER TABLE opportunities DROP CONSTRAINT IF EXISTS opportunities_id_venue_unique;
    COMMIT;
    ```
 
@@ -1131,9 +1145,10 @@ the erasure, which deletes the enquiries.
    argument finds no such function and skips; a suite runs this block as written), the
    two tables, the three triggers before their function,
    the indexes before the keys and the keys before the columns, then the
-   single-column client-account key back in place before the venue-pinned one goes,
-   and last the deal's `(id, venue_id)` key, which nothing else references. A
-   deposit request's `event_id` belongs to the deposits migration and stays; the
+   single-column client-account key back in place before the venue-pinned one goes.
+   The deal's `(id, venue_id)` key stays: a call or a note kept on a deal is held to
+   the deal's venue by it (`*_activity_notes_anywhere`), and the spine's migration
+   makes it only where it is missing. A deposit request's `event_id` belongs to the deposits migration and stays; the
    undo has already emptied what the join wrote there. A later release may then
    apply the migration afresh.
 6. The last resort, as for every migration, is the backup branch taken before the
@@ -1144,9 +1159,10 @@ the erasure, which deletes the enquiries.
 - `packages/types/src/__tests__/event-spine.test.ts`: the definition, rule by rule.
 - `packages/api/src/__tests__/event-spine-links-schema-postgres.test.ts`: the
   venue-pinned keys, a link moved never emptied, one open deal per event.
-- `packages/api/src/__tests__/event-spine-links-migration-postgres.test.ts`, run by
-  hand and in no gate (`POSTGRES_TEST_FILES_RUN_BY_HAND`, whose guard fails once a later
-  migration redefines the join, until the suite is back in the gate): the
+- `packages/api/src/__tests__/event-spine-links-migration-postgres.test.ts`, in the
+  platform database gate again since the `*_phone_enquiries` migration changed the join
+  (`POSTGRES_TEST_FILES_RUN_BY_HAND` holds the suites no gate runs; its guard fails while
+  one of them tests a function that a later migration has changed): the
   migration run by the real migrator over rows written before it, the join's paths
   and kinds of doubt, a replay that changes nothing, and the undo; rings of enquiries
   that wait on each other's deals, in the orders of age that Order and age names, and

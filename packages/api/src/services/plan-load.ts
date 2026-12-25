@@ -27,6 +27,7 @@ import {
   openPlanFor,
   planAccessOf,
   planClass,
+  planSavedAt,
   readPieces,
   storedValue,
   type PlanAccessNow,
@@ -37,6 +38,7 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
+import { sentAtOf, venueNoteOf } from "./plan-review-facts.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -64,10 +66,13 @@ export type PlanLoad =
   | { readonly kind: "opened"; readonly envelope: PlanEnvelopeV1; readonly unfit: readonly UnfitValue[] }
   | Exclude<PlanOpening, { readonly kind: "open" }>;
 
-/** What a plan's record holds: a row plan's rows, or a document plan's document with what each of its rows holds as its note. */
+/** A document plan's document as it is stored, and what each of the plan's rows holds as its note, whatever it is: every row is named. */
+export interface HeldDocument { readonly document: unknown; readonly notes: ReadonlyMap<string, unknown> }
+
+/** What a plan's record holds: a row plan's rows, or a document plan's document. */
 type HeldPlan =
   | { readonly format: 1; readonly rows: readonly PlanRow[] }
-  | { readonly format: 2; readonly document: unknown; readonly notes: ReadonlyMap<string, unknown> };
+  | ({ readonly format: 2 } & HeldDocument);
 
 /** What one snapshot of the database holds of a plan, for the caller it was opened for. */
 interface PlanRead {
@@ -92,26 +97,38 @@ function planInLog(plan: PlanRecord): string {
   return plan.isPublicPreview ? `A public preview at venue ${plan.venue.id}` : `Plan ${plan.id}`;
 }
 
-async function readHeld(tx: Transaction, plan: PlanRecord): Promise<HeldPlan> {
-  if (plan.planFormat === 1) return { format: 1, rows: await readPieces(tx, plan.id) };
+/**
+ * A document plan whose stored document is not there or cannot be read. The load leaves it as the server's failure; a
+ * save, which would otherwise be sent for ever, answers it as a plan that cannot be saved. The message names where the
+ * document cannot be read and by which rule, never what stands there.
+ */
+export class StoredPlanUnreadable extends Error {}
+
+/** A document plan's record, read in the caller's transaction: the one way the load and the save read it. */
+export async function readHeldDocument(tx: Transaction, plan: PlanRecord): Promise<HeldDocument> {
   const [stored] = await tx.select({ document: planDocuments.document })
     .from(planDocuments)
     .where(eq(planDocuments.configurationId, plan.id))
     .limit(1);
   // The database does not hold the two together. An empty plan, or the rows, would pass for the plan and be saved over it.
-  if (stored === undefined) throw new Error(`${planInLog(plan)} is kept as a document and has none stored`);
+  if (stored === undefined) throw new StoredPlanUnreadable(`${planInLog(plan)} is kept as a document and has none stored`);
   const notes = await tx.select({ id: placedObjects.id, note: sql<unknown>`${placedObjects.metadata} -> 'notes'` })
     .from(placedObjects)
     .where(eq(placedObjects.configurationId, plan.id));
-  return { format: 2, document: stored.document, notes: new Map(notes.map(({ id, note }) => [id, note])) };
+  return { document: stored.document, notes: new Map(notes.map(({ id, note }) => [id, note])) };
+}
+
+async function readHeld(tx: Transaction, plan: PlanRecord): Promise<HeldPlan> {
+  if (plan.planFormat === 1) return { format: 1, rows: await readPieces(tx, plan.id) };
+  return { format: 2, ...await readHeldDocument(tx, plan) };
 }
 
 /** A stored document as its schema reads it, or the server's failure: where it cannot be read and by which rule, never what stands there. */
-function storedDocument(plan: PlanRecord, document: unknown): StoredPlanDocumentV1 {
+export function storedDocument(plan: PlanRecord, document: unknown): StoredPlanDocumentV1 {
   const read = StoredPlanDocumentV1Schema.safeParse(document);
   if (read.success) return read.data;
   const where = read.error.issues.slice(0, 5).map(({ path, code }) => `${path.map(String).join(".")} (${code})`);
-  throw new Error(`${planInLog(plan)} has a stored document that cannot be read, at ${where.join(", ")}`);
+  throw new StoredPlanUnreadable(`${planInLog(plan)} has a stored document that cannot be read, at ${where.join(", ")}`);
 }
 
 /** The document a reader who is shown notes is given, with what it does not carry as stored. */
@@ -155,7 +172,7 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
         removals: plan.removals,
         revision: plan.revision,
         guestCount: plan.guestCount,
-        savedAt: plan.updatedAt.toISOString(),
+        savedAt: planSavedAt(plan),
       },
       venue: plan.venue,
       space: {
@@ -180,7 +197,10 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
       },
       review: {
         status: reviewStatus,
-        note: byLink ? null : plan.reviewNote,
+        note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
+        sentAt: byLink ? null : sentAtOf(reviewStatus, plan.submittedAt),
+        // No send records which version went yet.
+        savedSinceSent: null,
         // The versions a planner can open are kept from the first send that
         // freezes a document; none has been.
         sentVersion: null,

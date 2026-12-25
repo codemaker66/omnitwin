@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
@@ -149,6 +150,19 @@ describe("a note for a decision", () => {
     expect(note().value).toBe(FULL);
   });
 
+  // T-1024: a caller who gave only a number is sent nothing, so their note was never on its way to them.
+  it("is said to be not saved, never not sent, when the enquiry holds no address to send it to", async () => {
+    const rang = { ...enquiry(1), email: null, guestEmail: null, guestPhone: "07700 900123" };
+    mocks.listEnquiryPage.mockResolvedValue(page([rang, enquiry(2)]));
+    render(<EnquiriesView />);
+    await open(1);
+    press("Decline…");
+    type(FULL);
+    fireEvent.click(row(2));
+    fireEvent.click(row(1));
+    expect(within(panel(1)).getByText("Your note for declining is kept, and not saved yet. Press “Decline…” to go on with it.")).toBeDefined();
+  });
+
   it("is still there when the question is cancelled and asked again, though nobody is told that it waits", async () => {
     render(<EnquiriesView />);
     await open(1);
@@ -214,7 +228,8 @@ describe("a colleague's change landing in the list", () => {
     expect(chip()).toBe("Approved");
     expect(screen.queryByRole("button", { name: "Decline and email" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Decline…" })).toBeNull();
-    expect(mocks.getEnquiryHistory.mock.calls.length).toBe(reads + 1);
+    // The timeline is asked for once the page has been drawn with the news.
+    await waitFor(() => { expect(mocks.getEnquiryHistory.mock.calls.length).toBe(reads + 1); });
     expect(screen.getByText("What you wrote for declining was not sent: this enquiry is approved now.")).toBeDefined();
     expect(within(panel(1)).getByText(FULL)).toBeDefined();
     press("Let the note go");
@@ -239,6 +254,30 @@ describe("a colleague's change landing in the list", () => {
     expect(screen.queryByRole("button", { name: /^Client 1,/u })).toBeNull();
     expect(row(2)).toBeDefined();
     expect(screen.getByTestId("enquiry-list-count").textContent).toMatch(/^Showing all 2 /u);
+  });
+});
+
+describe("a list read before a decision, landing in the moment the decision is drawn", () => {
+  it("does not put the open enquiry back to what it was", async () => {
+    let land: (page: EnquiryPage) => void = () => undefined;
+    let drawn = false;
+    mocks.transitionEnquiry.mockResolvedValue(moved(1, "approved"));
+    // The page has just shown the decision, and nothing that follows a drawing has run: the late list lands exactly here.
+    render(<Profiler id="desk" onRender={() => {
+      if (drawn || chip() !== "Approved") return;
+      drawn = true;
+      land(page([enquiry(1), enquiry(2), enquiry(3)]));
+    }}><EnquiriesView /></Profiler>);
+    await open(1);
+    mocks.listEnquiryPage.mockReturnValue({ then: (landed: (page: EnquiryPage) => void) => { land = landed; return { catch: () => undefined }; } });
+    fireEvent.click(screen.getByRole("button", { name: /^In review/u }));
+    press("Approve…");
+    press("Approve and email");
+    await waitFor(() => { expect(drawn).toBe(true); });
+    await waitFor(() => { expect(screen.getByTestId("enquiry-list-count").textContent).toMatch(/^Showing all 2 /u); });
+    expect(chip()).toBe("Approved");
+    expect(screen.queryByRole("button", { name: "Approve…" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

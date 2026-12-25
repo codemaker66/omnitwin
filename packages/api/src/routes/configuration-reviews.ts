@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyBaseLogger, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
-import { besideTheRequest } from "../db/connection-wait.js";
+import { besideTheRequest, keptUntilClosed } from "../db/connection-wait.js";
 import {
   configurations,
   configurationReviewHistory,
@@ -33,7 +33,6 @@ import {
   createSnapshot,
   getLatestApprovedSnapshot,
   getLatestSnapshot,
-  getSnapshotByVersion,
   SnapshotAlreadyApprovedError,
   SnapshotConflictError,
   SnapshotNotFoundError,
@@ -64,7 +63,6 @@ import {
 //   GET  /:id/review/history                read-only audit timeline
 //   GET  /:id/review/available-transitions  UI: which buttons to render
 //   GET  /:id/snapshot/latest               latest snapshot (approved-only for hallkeeper)
-//   GET  /:id/snapshot/:version             historical version (admin / audit)
 //
 // All routes are authenticated. Approver-only routes (approve / reject /
 // request-changes / start-review / archive) additionally gate on the
@@ -84,10 +82,6 @@ function reviewRole(user: JwtUser, venueId: string): string {
 }
 
 const ConfigIdParam = z.object({ configId: z.uuid() });
-const VersionParam = z.object({
-  configId: z.uuid(),
-  version: z.coerce.number().int().positive(),
-});
 
 const OptionalNoteBody = z.object({
   note: z.string().max(2000).optional(),
@@ -317,6 +311,10 @@ function formatEventDate(dateStr: string): string {
  * key, and reported to error monitoring, as a template that fails renders no
  * email for anyone. A template that fails is logged as email.render_failed;
  * an email rendered but not handed on, as email.queue_failed.
+ *
+ * Nobody waits for it but a closing pool (keptUntilClosed): a release that
+ * comes while the text is being made waits for the email, as it does for one
+ * that is being sent.
  */
 function fireEmail(
   db: Database,
@@ -327,7 +325,7 @@ function fireEmail(
     | { subject: string; html: string }
     | Promise<{ subject: string; html: string }>,
 ): void {
-  Promise.resolve(payload)
+  void keptUntilClosed(Promise.resolve(payload)
     .then(
       (resolved) => {
         sendEmailAsync(
@@ -337,7 +335,7 @@ function fireEmail(
       },
       (err: unknown) => { reportEmailFailure(logger, "email.render_failed", idempotencyKey, err); },
     )
-    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); });
+    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); }));
 }
 
 /** A review move whose notices follow it once it has committed. */
@@ -1439,36 +1437,6 @@ export async function configurationReviewRoutes(
 
     if (snapshot === null) {
       return reply.status(404).send({ error: "No snapshot available", code: "SNAPSHOT_NOT_FOUND" });
-    }
-
-    return { data: snapshot };
-  });
-
-  // -------------------------------------------------------------------------
-  // GET /:configId/snapshot/:version — historical lookup
-  // -------------------------------------------------------------------------
-
-  server.get("/:configId/snapshot/:version", { preHandler: [authenticate] }, async (request, reply) => {
-    const params = VersionParam.safeParse(request.params);
-    if (!params.success) {
-      return reply.status(400).send({
-        error: "Invalid parameters — expected UUID configId + positive int version",
-        code: "VALIDATION_ERROR",
-      });
-    }
-
-    const config = await loadConfig(db, params.data.configId);
-    if (config === null) {
-      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
-    }
-
-    if (!canAccessResource(request.user, config.userId, config.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    const snapshot = await getSnapshotByVersion(db, config.id, params.data.version);
-    if (snapshot === null) {
-      return reply.status(404).send({ error: "Snapshot version not found", code: "SNAPSHOT_NOT_FOUND" });
     }
 
     return { data: snapshot };

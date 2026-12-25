@@ -26,6 +26,7 @@
 // Env: BASE_URL (default http://localhost:5173), OUT_DIR (screenshot dir).
 import { chromium } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
@@ -35,7 +36,7 @@ import {
 } from "@omnitwin/types";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:5173";
-const OUT = process.env.OUT_DIR ?? "D:\\claude\\run-of-show\\visual-out";
+const OUT = process.env.OUT_DIR ?? join(tmpdir(), "run-of-show-visual-check");
 mkdirSync(OUT, { recursive: true });
 
 const VENUE_ID = "00000000-0000-4000-8000-000000004003";
@@ -622,5 +623,5 @@ try {
 
 console.log(failures.length === 0
   ? `\nRun of Show visual check: ALL PASS (screenshots in ${OUT})`
-  : `\nRun of Show visual check: ${String(failures.length)} FAILURE(S)`);
+  : `\nRun of Show visual check: ${String(failures.length)} FAILURE(S) (screenshots in ${OUT})`);
 process.exit(failures.length === 0 ? 0 : 1);

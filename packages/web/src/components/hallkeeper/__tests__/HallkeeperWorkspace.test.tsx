@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -52,13 +53,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(overrides: Partial<HallkeeperWorkspaceProps> = {}) {
-  const props: HallkeeperWorkspaceProps = {
+type SheetProps = Omit<HallkeeperWorkspaceProps, "eventContext">;
+
+/** Stands in for the page, which reads the event and hands on what the read gives (here useHallkeeperContext is a stand-in). */
+function SheetWithEvent(props: SheetProps): ReactElement {
+  return <HallkeeperWorkspace {...props} eventContext={useHallkeeperContext(props.data.config.id, null)} />;
+}
+
+function mount(overrides: Partial<SheetProps> = {}) {
+  const props: SheetProps = {
     data: sheet, checks: {}, onToggle: vi.fn(), highlightedRowKey: null, onHighlight: vi.fn(), disabled: false,
     notices: null, details: <p>Office briefing and day-of contact</p>, downloadBusy: false, onDownload: vi.fn(), onPrint: vi.fn(),
     ...overrides,
   };
-  const rendered = render(<MemoryRouter><HallkeeperWorkspace {...props} /></MemoryRouter>);
+  const rendered = render(<MemoryRouter><SheetWithEvent {...props} /></MemoryRouter>);
   return { ...rendered, props };
 }
 
@@ -176,6 +184,35 @@ describe("HallkeeperWorkspace compact working views", () => {
     expect(screen.getByRole("dialog", { name: "Brief & contacts" })).toBeTruthy();
   });
 
+  it("says that the room could not be checked, never that it was and has no drawing", () => {
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "error", context: null, error: "Context unavailable", retry: vi.fn() });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.getByText("Room reference unavailable")).toBeTruthy();
+    expect(screen.getByText("The room could not be checked. Retry context in Keep in view above to see its drawing.")).toBeTruthy();
+    expect(screen.queryByText(/this verified room/u)).toBeNull();
+    // The button it names stands there.
+    expect(within(screen.getByRole("region", { name: "Keep in view" })).getByRole("button", { name: "Retry context" })).toBeTruthy();
+  });
+
+  it("speaks of furniture to select only under the drawing that has some", () => {
+    const { container } = mount();
+    const foot = (): string => container.querySelector(".hkf-plan-footer > span")?.textContent ?? "";
+    expect(foot()).toBe("Select furniture to find its setup check");
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(foot()).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Event layout" }));
+    expect(foot()).toBe("Select furniture to find its setup check");
+    cleanup();
+
+    mount({ highlightedRowKey: rowKey(1) });
+    expect(screen.getByText("Selected furniture is highlighted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Room plan" }));
+    expect(screen.queryByText("Selected furniture is highlighted")).toBeNull();
+    // What was selected can still be let go from here.
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
+  });
+
   it("on a phone gives the work and the plan turns, the work first (roadmap N4)", () => {
     const { container, props } = mount();
     const area = container.querySelector(".hkf-work-area");
@@ -289,7 +326,7 @@ describe("HallkeeperWorkspace event time", () => {
       board: null,
       layouts: [],
       unavailableLayoutCount: 0,
-      opsError: null,
+      opsError: null, opsReadAt: null, opsBehind: false,
     };
     vi.mocked(useHallkeeperContext).mockReturnValue({ status: "ready", error: null, retry: vi.fn(), context });
   }
@@ -391,7 +428,7 @@ describe("HallkeeperWorkspace other rooms", () => {
       configId: CONFIG_ID,
       venue: { id: VENUE_ID, slug: "trades-hall-glasgow", name: "Test venue" },
       room: { id: ROOM_ID, slug: "north-gallery", name: "North Gallery" },
-      graph, board: null, unavailableLayoutCount: 0, opsError: null,
+      graph, board: null, unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
       layouts: [
         { configurationId: CONFIG_ID, name: "Trust dinner — room setup", spaceId: ROOM_ID, spaceName: "North Gallery", spaceSlug: "north-gallery" },
         { configurationId: saloon, name: "Drinks reception", spaceId: "00000000-0000-4000-8000-00000000000a", spaceName: "Saloon", spaceSlug: "saloon" },
@@ -404,6 +441,26 @@ describe("HallkeeperWorkspace other rooms", () => {
     expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["SaloonDrinks reception", `/hallkeeper/${saloon}?eventId=${EVENT_ID}`],
     ]);
+  });
+
+  it.each([
+    ["trades-hall-glasgow", 2],
+    ["another-hall", 0],
+  ])("draws the pictures of Trades Hall's rooms for that venue alone: %s", (venueSlug, pictures) => {
+    vi.mocked(useHallkeeperContext).mockReturnValue({ status: "ready", error: null, retry: vi.fn(), context: {
+      configId: CONFIG_ID,
+      venue: { id: VENUE_ID, slug: venueSlug, name: "Test venue" },
+      room: { id: ROOM_ID, slug: "grand-hall", name: "Grand Hall" },
+      graph: null, board: null, unavailableLayoutCount: 0, opsError: null, opsReadAt: null, opsBehind: false,
+      layouts: [
+        { configurationId: CONFIG_ID, name: "Trust dinner", spaceId: ROOM_ID, spaceName: "Grand Hall", spaceSlug: "grand-hall" },
+        { configurationId: "00000000-0000-4000-8000-000000000009", name: "Drinks reception", spaceId: "00000000-0000-4000-8000-00000000000a", spaceName: "Saloon", spaceSlug: "saloon" },
+      ],
+    } });
+    const { container } = mount();
+    const posters = Array.from(container.querySelectorAll("img")).filter((image) => /grand-hall|saloon/u.test(`${image.getAttribute("src") ?? ""} ${image.getAttribute("srcset") ?? ""}`));
+    expect(posters).toHaveLength(pictures);
+    expect(screen.getAllByRole("link", { name: /Saloon/u }).length).toBeGreaterThan(0);
   });
 
   it("offers no switcher when the event has no other room", () => {

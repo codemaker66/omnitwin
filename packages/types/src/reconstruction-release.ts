@@ -328,8 +328,11 @@ export const ReconstructionReleaseReviewerAuthoritySchema = z.enum(
   RECONSTRUCTION_RELEASE_REVIEWER_AUTHORITIES,
 );
 
+// The database gives ids back in small letters, so an id typed in capitals is read as the same id.
+const TypedIdSchema = z.uuid().toLowerCase();
+
 const reviewInputFields = {
-  releaseId: z.uuid(),
+  releaseId: TypedIdSchema,
   releaseDigest: ReconstructionReleaseSha256Schema,
   qaReportDigest: ReconstructionReleaseSha256Schema,
   decision: z.enum(["approved", "rejected"]),
@@ -692,7 +695,7 @@ export type ReconstructionReleaseSigningPayload = z.infer<
 
 export const ReconstructionReleaseAttestationVerificationInputSchema = z
   .object({
-    reviewId: z.uuid(),
+    reviewId: TypedIdSchema,
     envelope: ReconstructionDsseEnvelopeSchema,
     idempotencyKey: z.string().trim().min(8).max(160).regex(/^[A-Za-z0-9._:-]+$/u),
   })
@@ -799,12 +802,12 @@ export type ReconstructionReleaseRegistration = z.infer<
 >;
 
 const publicationInputFields = {
-  releaseId: z.uuid(),
+  releaseId: TypedIdSchema,
   releaseDigest: ReconstructionReleaseSha256Schema,
   qaReportDigest: ReconstructionReleaseSha256Schema,
-  reviewId: z.uuid(),
+  reviewId: TypedIdSchema,
   reviewDigest: ReconstructionReleaseSha256Schema,
-  attestationId: z.uuid(),
+  attestationId: TypedIdSchema,
   attestationEnvelopeSha256: ReconstructionReleaseSha256Schema,
   idempotencyKey: z.string().trim().min(8).max(160).regex(/^[A-Za-z0-9._:-]+$/u),
   note: z.string().trim().min(20).max(2000),
@@ -917,11 +920,11 @@ export type ReconstructionReleaseChannel = z.infer<
 >;
 
 const channelTransitionFields = {
-  targetReleaseId: z.uuid(),
+  targetReleaseId: TypedIdSchema,
   targetReleaseDigest: ReconstructionReleaseSha256Schema,
-  targetPublicationId: z.uuid(),
+  targetPublicationId: TypedIdSchema,
   expectedRevision: z.number().int().nonnegative(),
-  expectedActiveReleaseId: z.uuid().nullable(),
+  expectedActiveReleaseId: TypedIdSchema.nullable(),
   idempotencyKey: z.string().trim().min(8).max(160).regex(/^[A-Za-z0-9._:-]+$/u),
   reason: z.string().trim().min(20).max(2000),
 } as const;
@@ -936,7 +939,7 @@ export type ReconstructionReleasePromoteInput = z.infer<
 export const ReconstructionReleaseRollbackInputSchema = z
   .object({
     ...channelTransitionFields,
-    expectedActiveReleaseId: z.uuid(),
+    expectedActiveReleaseId: TypedIdSchema,
   })
   .strict()
   .superRefine((rollback, ctx) => {

@@ -168,7 +168,7 @@ export const TWIN_ENQUIRE_GENERIC_ERROR = "Something went wrong — please try a
 /** Said beside Send of one with no answer, which may have arrived. */
 export const TWIN_ENQUIRE_UNANSWERED =
   "We have not heard back, so your enquiry may or may not have arrived. What you typed is still in the form. "
-  + "Check your connection and send it again, and the team may then get it twice.";
+  + "Check your connection and send it again: unchanged, it goes to the team once.";
 export const TWIN_ENQUIRE_CLOSE = "Close";
 export const TWIN_ENQUIRE_DONE = "Back to the walkthrough";
 

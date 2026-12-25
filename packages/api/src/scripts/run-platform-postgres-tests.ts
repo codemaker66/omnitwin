@@ -14,7 +14,14 @@ import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const PLATFORM_POSTGRES_TEST_FILES = [
+  // A short one, then the two longest. CI runs the list in three parts, dealt out in turn, and the part that gets the first
+  // of these three gets the most of the time below: so none carries much more than another (212, 223 and 252 seconds by the
+  // times of 24 December 2026). A suite added further down moves the others across and never puts the two longest together.
   "src/__tests__/api-hot-paths-postgres.test.ts",
+  // Erasing a person (below), and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
+  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
+  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
@@ -30,6 +37,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // A When ribbon marker move is saved whole or not at all: a colleague's save or a Diary move in between refuses it.
   "src/__tests__/event-phase-moves-postgres.test.ts",
   "src/__tests__/hold-promotion-postgres.test.ts",
+  // What a new hold is told of its date: its option, a closed enquiry, and the same request sent twice.
+  "src/__tests__/hold-options-postgres.test.ts",
+  // A hold that moves leaves one ladder and joins another, two at once without waiting for each other for ever.
+  "src/__tests__/hold-ladder-moves-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
   // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
@@ -92,6 +103,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/configuration-review-email-failure-postgres.test.ts",
   // ...and a move's notices while every database connection is in use: answered by the request's deadline, noticed after.
   "src/__tests__/notices-after-a-move-postgres.test.ts",
+  // Who may take a layout out, and when: with an event on it, in review, pressed twice, beside another writer (T-1062).
+  "src/__tests__/layout-removal-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.
@@ -113,8 +126,25 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-held-postgres.test.ts",
   // Their answers of a plan's own row send the keys they sent before the row had more (T-926).
   "src/__tests__/older-routes-answers-postgres.test.ts",
+  // The document of a plan as it went to the venue, frozen in its sheet: an erasure rewords it as it does the live one, and the nightly passes leave it (T-1052).
+  "src/__tests__/erasure-frozen-plan-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
+  // The writer, with its switch open: a save stores the plan's document, rows, record and history together, and each refusal nothing (T-926).
+  "src/__tests__/plan-save-postgres.test.ts",
+  // ...what the load says of a plan is what its save does, for each kind of plan and each asker, with the switch open and closed.
+  "src/__tests__/plan-save-mode-postgres.test.ts",
+  // ...beside another writer of the same plan, one stopped at each of its statements while the other runs, both ways round.
+  "src/__tests__/plan-save-races-postgres.test.ts",
+  // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
+  "src/__tests__/plan-save-failures-postgres.test.ts",
+  // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
+  // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
+  "src/__tests__/plan-new-postgres.test.ts",
+  // ...beside the same request, a claim, the sweep and the switch closing, at each statement both ways round; and cut off at each.
+  "src/__tests__/plan-new-races-postgres.test.ts",
+  // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
+  "src/__tests__/plan-switches-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
   // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",
@@ -127,8 +157,12 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/clerk-offboarding-postgres.test.ts",
   // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
   "src/__tests__/venue-team-removal-postgres.test.ts",
+  // What the sign-in check needs from Clerk is ready before a request comes: for whom, until when, and what a request then finds.
+  "src/__tests__/sign-in-ready-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
+  // What cannot be kept is refused in words, never a 500: each case is one the API fuzzer found (scripts/fuzz-api.ts).
+  "src/__tests__/refused-input-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",
   "src/__tests__/sheet-paper-check-postgres.test.ts",
   // What changed, for the floor: a Diary move enters the event's change feed, the Day Board reads it, the floor acknowledges it.
@@ -141,6 +175,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/notes-postgres.test.ts",
   // Opening and lock-up (migration venue_building_checks): the venue's lists, each change from the list seen; one tick a day.
   "src/__tests__/building-checks-postgres.test.ts",
+  // The night's close (migration night_close): what was used, damaged or seen, once each; one press closes; the office's look; photographs for a year.
+  "src/__tests__/night-close-postgres.test.ts",
   "src/__tests__/ai-usage-postgres.test.ts",
   // A supplier's reply has a limit of its own: twenty an hour from one address, through the whole app.
   "src/__tests__/supplier-reply-limit-postgres.test.ts",
@@ -156,12 +192,12 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-enquiry-link-postgres.test.ts",
   // ... and is kept, with no person, when finding its person fails.
   "src/__tests__/people-enquiry-link-failure-postgres.test.ts",
+  // A call a colleague wrote down (migration 0120): kept once however often it is pressed, joined to its person, nobody emailed.
+  "src/__tests__/log-a-call-postgres.test.ts",
   // Merging two people: the preview, the merge, its record and the tombstone.
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.
   "src/__tests__/people-erasure-postgres.test.ts",
-  // ...and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
-  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // ...and what was theirs once: a deal, a proposal or a date's event given on since loses their name and stays the other client's.
   "src/__tests__/people-erasure-given-on-postgres.test.ts",
   // Deal writes during a merge or undo: never to the closed record, no deadlock, RETRY on a lock conflict.
@@ -202,6 +238,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
+  // The day's PDF: the Diary's bookings for one venue day, each room's own layouts, each booking's own times.
+  "src/__tests__/hallkeeper-day-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.
@@ -210,20 +248,20 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/reception-frontier-contract-postgres.test.ts",
 ] as const;
 
+/** A suite no gate runs: why, and the database function it tests with the migration that wrote it. */
+export interface SuiteRunByHand {
+  readonly file: string;
+  readonly why: string;
+  readonly tests: { readonly sqlFunction: string; readonly definedIn: string };
+}
+
 /**
  * Suites no gate runs, each with why and when a person runs it, against the same disposable database as the list above:
  * `npx vitest run <file>` in packages/api. The guard of the lists (required-postgres-suites-check.test.ts) fails for a
- * database suite named in none of them, and for one here once a later migration redefines what it tests.
+ * database suite named in none of them, and for one here once a later migration changes what it tests: that change
+ * runs the suite and puts it back on the list above.
  */
-export const POSTGRES_TEST_FILES_RUN_BY_HAND = [
-  {
-    file: "src/__tests__/event-spine-links-migration-postgres.test.ts",
-    why: "The spine's join of old records, run by the migrator over rows written before it. It takes over a minute on "
-      + "GitHub, and the migration it tests is live and never edited again.",
-    // Run it, and put it back on the list above, in the change that redefines the join.
-    tests: { sqlFunction: "spine_join_old_records", definedIn: "_event_spine_links" },
-  },
-] as const;
+export const POSTGRES_TEST_FILES_RUN_BY_HAND: readonly SuiteRunByHand[] = [];
 
 /**
  * The files one shard of the gate runs. They are dealt out in turn, down the list: loading the app costs a file
@@ -235,7 +273,7 @@ export function platformFilesInShard(shard: Shard | null, files: readonly string
 }
 
 /**
- * The gate's own arguments: none for every file, or `--shard 1/2` for one of the jobs CI deals them out to, each
+ * The gate's own arguments: none for every file, or `--shard 1/3` for one of the jobs CI deals them out to, each
  * with a PostgreSQL server of its own. Anything else is refused, so that a mistyped shard never runs as something else.
  */
 export function platformShardFromArguments(argv: readonly string[]): Shard | null {
@@ -411,9 +449,10 @@ function runVitest(target: string, outputFile: string, files: readonly string[])
     });
     let timedOut = false;
     // Eight minutes. On hosted runners the whole list took 201 to 299 seconds in one run while the
-    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI now
-    // runs it in two shards of about half that (T-807). The CI step round this script allows ten
-    // minutes, so the script still stops first and says why.
+    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI then
+    // ran it in two shards (T-807), and once those had grown to 294 to 356 seconds, in three
+    // (T-1053). The CI step round this script allows ten minutes, so the script still stops first
+    // and says why.
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };

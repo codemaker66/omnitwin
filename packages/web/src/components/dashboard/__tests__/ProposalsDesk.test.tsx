@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   createQuote: vi.fn(),
   deleteQuote: vi.fn(),
   transitionProposal: vi.fn(),
+  updateProposalTitle: vi.fn(),
   changeProposalLayout: vi.fn(),
   listSpaces: vi.fn(),
   getVenue: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
   deleteQuote: mocks.deleteQuote,
   transitionProposal: mocks.transitionProposal,
   archiveProposalUnsigned: mocks.archiveProposalUnsigned,
+  updateProposalTitle: mocks.updateProposalTitle,
   changeProposalLayout: mocks.changeProposalLayout,
 }));
 vi.mock("../../../api/spaces.js", () => ({ listSpaces: mocks.listSpaces, getVenue: mocks.getVenue }));
@@ -120,11 +122,14 @@ const NOW = "2026-10-02T10:00:00.000Z";
 const UNCHECKED = " Whether the layout or the event's details have changed could not be checked.";
 
 function proposal(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const status = typeof overrides["status"] === "string" ? overrides["status"] : "draft";
   return {
-    id: "p1", venueId: "v1", opportunityId: null, enquiryId: null, configurationId: null, title: "Autumn gala", status: "draft",
+    id: "p1", venueId: "v1", opportunityId: null, enquiryId: null, configurationId: null, title: "Autumn gala", status,
     currentVersion: 0, shareCode: null, sentAt: null, createdBy: "u1", createdAt: "2026-09-20T09:00:00.000Z",
     updatedAt: "2026-09-30T09:00:00.000Z", deletedAt: null, dealTitle: null, clientName: "Elaine Crawford", eventDate: "2026-11-20",
     guestCount: 120, eventType: "wedding", latestTotalMinor: null, latestCurrency: null,
+    // As the API answers: a link opens from the first send until it is withdrawn.
+    linkOpen: ["sent", "changes_requested", "accepted", "declined", "expired"].includes(status),
     ...overrides,
   };
 }
@@ -242,6 +247,8 @@ beforeEach(() => {
   mocks.getProposalComments.mockResolvedValue([]);
   mocks.listSpaces.mockResolvedValue([]);
   mocks.listPricingRules.mockResolvedValue([]);
+  // Before a first version the composer reads the event at once.
+  mocks.getProposalEvent.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
   mocks.postProposalComment.mockResolvedValue(clientComment({ id: "comment-staff", authorType: "staff", authorName: "Venue team" }));
   mocks.getProposalDeposit.mockResolvedValue({ availability: "off", requests: [] });
   mocks.getProposalContract.mockResolvedValue({ acceptedVersion: null, clientEmail: null, versions: [] });
@@ -408,7 +415,7 @@ describe("paging", () => {
     mocks.listProposalDesk.mockImplementationOnce(() => reread);
     fireEvent.click(panel.getByTestId("withdraw-button"));
     fireEvent.click(panel.getByTestId("withdraw-confirm-button"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn"); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn", { expectedStatus: "sent" }); });
     await screen.findByText("Reading the proposals again…");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Show more (5 more)" }).disabled).toBe(true);
 
@@ -734,13 +741,13 @@ describe("the next step", () => {
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
     fireEvent.click(panel.getByTestId("withdraw-button"));
     fireEvent.click(panel.getByTestId("withdraw-confirm-button"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn"); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn", { expectedStatus: "sent" }); });
     expect(await panel.findByText("Withdrawn", { selector: ".enq-chip" })).toBeDefined();
   });
 
   it("says what is and is not true when a step fails", async () => {
     existing = [proposal({ status: "sent", currentVersion: 1 })];
-    mocks.transitionProposal.mockRejectedValue(new Error("offline"));
+    mocks.transitionProposal.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
     fireEvent.click(panel.getByTestId("withdraw-button"));
@@ -1204,6 +1211,98 @@ describe("the next version", () => {
     fireEvent.click(panel.getByRole("button", { name: "Save version 3" }));
     await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
     expect(mocks.createProposalVersion.mock.calls[0]?.slice(2)).toEqual([2, undefined]);
+  });
+
+  describe("before there is a version", () => {
+    const BASIS = "c".repeat(64);
+    const unsaved = (guestCount: number, basis: string): Record<string, unknown> =>
+      ({ basedOn: 0, layout: "none", facts: { saved: null, now: { ...FACTS, guestCount } }, basis });
+
+    it("holds the first save to the event it was written for, and says what has changed when it is refused", async () => {
+      existing = [proposal({ status: "draft", currentVersion: 0 })];
+      mocks.getProposalNextVersion.mockResolvedValueOnce(unsaved(100, BASIS)).mockResolvedValue(unsaved(120, "d".repeat(64)));
+      mocks.createProposalVersion.mockRejectedValueOnce(new ApiError(409, "Changed after this was checked.", "REVISION_CONFLICT"))
+        .mockResolvedValue(version(1));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      const message = await panel.findByTestId<HTMLTextAreaElement>("composer-message");
+      await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe("The first version."); });
+      fireEvent.change(message, { target: { value: "Dinner for 100." } });
+      fireEvent.click(panel.getByRole("button", { name: "Save version 1" }));
+      expect((await panel.findByTestId("composer-error")).textContent)
+        .toBe("The layout or the event's details changed before the version arrived, so it did not save. Your changes are still here.");
+      expect(mocks.createProposalVersion.mock.calls[0]?.slice(2)).toEqual([0, BASIS]);
+      await waitFor(() => {
+        expect(panel.getByTestId("composer-start").textContent)
+          .toBe("The first version. The event has changed since you began: the guest count from 100 to 120. Check what you have written against it.");
+      });
+      expect(message.value).toBe("Dinner for 100.");
+      // Read and put right, it saves against the event as it now stands.
+      fireEvent.change(message, { target: { value: "Dinner for 120." } });
+      fireEvent.click(panel.getByRole("button", { name: "Save version 1" }));
+      await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(2); });
+      expect(mocks.createProposalVersion.mock.calls[1]?.slice(2)).toEqual([0, "d".repeat(64)]);
+    });
+
+    it("says nothing of a change made before anything was written, and still says one after leaving the words and coming back", async () => {
+      existing = [proposal({ status: "draft", currentVersion: 0 }), proposal({ id: "p2", title: "Winter ball", status: "draft", currentVersion: 0 })];
+      let guests = 100;
+      mocks.getProposalNextVersion.mockImplementation(() => Promise.resolve(unsaved(guests, String(guests).padEnd(64, "0"))));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      await panel.findByTestId("composer-message");
+      guests = 110;
+      act(() => { window.dispatchEvent(new Event("focus")); });
+      await waitFor(() => { expect(mocks.getProposalNextVersion).toHaveBeenCalledTimes(2); });
+      await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+      expect(panel.getByTestId("composer-start").textContent).toBe("The first version.");
+      fireEvent.change(panel.getByTestId("composer-message"), { target: { value: "Dinner for 110." } });
+      await openProposal("p2", "Winter ball");
+      guests = 140;
+      const back = within(await openProposal());
+      await waitFor(() => {
+        expect(back.getByTestId("composer-start").textContent)
+          .toBe("The first version. The event has changed since you began: the guest count from 110 to 140. Check what you have written against it.");
+      });
+      expect(back.getByTestId<HTMLTextAreaElement>("composer-message").value).toBe("Dinner for 110.");
+    });
+
+    it("says what has changed in the event while the words were being written, and goes on saying it", async () => {
+      existing = [proposal({ status: "draft", currentVersion: 0 })];
+      let guests = 100;
+      mocks.getProposalNextVersion.mockImplementation(() => Promise.resolve(unsaved(guests, String(guests).padEnd(64, "0"))));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe("The first version."); });
+      fireEvent.change(panel.getByTestId("composer-message"), { target: { value: "Dinner for 100." } });
+      guests = 120;
+      for (const reads of [2, 3]) {
+        // Coming back is answered once a second.
+        vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5000);
+        act(() => { window.dispatchEvent(new Event("focus")); });
+        await waitFor(() => { expect(mocks.getProposalNextVersion).toHaveBeenCalledTimes(reads); });
+        await waitFor(() => {
+          expect(panel.getByTestId("composer-start").textContent)
+            .toBe("The first version. The event has changed since you began: the guest count from 100 to 120. Check what you have written against it.");
+        });
+      }
+      expect(panel.getByTestId<HTMLTextAreaElement>("composer-message").value).toBe("Dinner for 100.");
+    });
+
+    it("says it could not check, offers to check again, and still saves, unheld, with an API from before the check", async () => {
+      existing = [proposal({ status: "draft", currentVersion: 0 })];
+      mocks.createProposalVersion.mockResolvedValue(version(1));
+      render(<ProposalsDesk />);
+      const panel = within(await openProposal());
+      await waitFor(() => {
+        expect(panel.getByTestId("composer-start").textContent).toBe("The first version. Whether the event's details have changed could not be checked.");
+      });
+      expect(panel.getByTestId("composer-check-again").textContent).toBe("Check again");
+      fireEvent.change(panel.getByTestId("composer-message"), { target: { value: "Dear Elaine." } });
+      fireEvent.click(panel.getByRole("button", { name: "Save version 1" }));
+      await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
+      expect(mocks.createProposalVersion.mock.calls[0]?.slice(2)).toEqual([0, undefined]);
+    });
   });
 
   it("checks again when someone comes back to the page, as a layout may have changed in another tab", async () => {
@@ -1842,7 +1941,8 @@ describe("the next version", () => {
       }
       fireEvent.click(panel.getByTestId("composer-save"));
       expect((await panel.findByTestId("composer-error")).textContent).toBe(refuse === "here"
-        ? "Quote line 1 needs a price like 120 or 120.50." : "The version did not save. Your changes are still here.");
+        ? "Quote line 1 needs a price like 120 or 120.50."
+        : "We could not confirm whether the version saved. The proposal, read again just now, has no newer version, so your changes are still here to save again.");
       // A colleague saves version 3, and the booker comes back.
       existing = [proposal({ status: "changes_requested", currentVersion: 3 })];
       act(() => { document.dispatchEvent(new Event("visibilitychange")); });
@@ -2017,7 +2117,8 @@ describe("the next version", () => {
     const panel = within(await openProposal());
     fireEvent.change(await panel.findByTestId("composer-message"), { target: { value: "Words that did not save." } });
     fireEvent.click(panel.getByTestId("composer-save"));
-    expect((await panel.findByTestId("composer-error")).textContent).toBe("The version did not save. Your changes are still here.");
+    expect((await panel.findByTestId("composer-error")).textContent)
+      .toBe("We could not confirm whether the version saved. The proposal, read again just now, has no newer version, so your changes are still here to save again.");
     fireEvent.click(panel.getByRole("button", { name: "Start again from version 1" }));
     await waitFor(() => { expect(panel.queryByTestId("composer-error")).toBeNull(); });
     expect(within(panel.getByTestId("kept-version")).getByText("Words that did not save.")).toBeDefined();
@@ -2861,7 +2962,9 @@ describe("the next version", () => {
     });
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
-    expect(panel.getByTestId("composer-start").textContent).toBe("The first version.");
+    await waitFor(() => {
+      expect(panel.getByTestId("composer-start").textContent).toBe("The first version. Whether the event's details have changed could not be checked.");
+    });
     fireEvent.change(panel.getByTestId("composer-message"), { target: { value: "Planning-grade draft." } });
     fireEvent.click(panel.getByTestId("composer-save"));
     await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
@@ -2902,6 +3005,46 @@ describe("the next version", () => {
     await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1); });
     const payload = mocks.createProposalVersion.mock.calls[0]?.[1] as { quote: { quoteId: string; subtotalMinor: number; totalMinor: number } };
     expect(payload.quote).toMatchObject({ quoteId: "33333333-3333-4333-8333-333333333333", subtotalMinor: 12_050, totalMinor: 12_050 });
+  });
+
+  it("quotes 2,800 as it is typed, and marks the line whose price is 42,50", async () => {
+    mocks.createQuote.mockResolvedValue({ id: "33333333-3333-4333-8333-333333333333" });
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    for (const [index, words] of [["0", "Grand Hall hire"], ["1", "Piper"]] as const) {
+      fireEvent.click(panel.getByTestId("add-quote-line"));
+      fireEvent.change(panel.getByTestId(`quote-desc-${index}`), { target: { value: words } });
+    }
+    fireEvent.change(panel.getByTestId("quote-price-0"), { target: { value: "2,800" } });
+    const piper = panel.getByTestId("quote-price-1");
+    fireEvent.change(piper, { target: { value: "42,50" } });
+    expect(piper.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(piper);
+    expect(piper.getAttribute("aria-invalid")).toBe("true");
+    expect(piper.getAttribute("aria-describedby")).toBe(panel.getByTestId("quote-price-fault-1").id);
+    expect(panel.getByTestId("quote-price-fault-1").textContent)
+      .toBe("Enter a price like 120 or 120.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    expect(panel.queryByTestId("quote-price-fault-0")).toBeNull();
+    fireEvent.click(panel.getByTestId("composer-save"));
+    expect((await panel.findByTestId("composer-error")).textContent).toMatch(/^Quote line 2 needs a price like 120 or 120\.50\./u);
+    expect(mocks.createQuote).not.toHaveBeenCalled();
+
+    // An empty price is wrong once the version has been refused for it, and says so on its own line.
+    fireEvent.change(piper, { target: { value: "" } });
+    expect(panel.queryByTestId("quote-price-fault-1")).toBeNull();
+    fireEvent.click(panel.getByTestId("composer-save"));
+    expect((await panel.findByTestId("quote-price-fault-1")).textContent).toBe("Enter a price like 120 or 120.50.");
+    // A line added since was no part of what was refused.
+    fireEvent.click(panel.getByTestId("add-quote-line"));
+    expect(panel.queryByTestId("quote-price-fault-2")).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Remove quote line 3" }));
+    expect(panel.getByTestId("quote-price-fault-1").textContent).toBe("Enter a price like 120 or 120.50.");
+
+    fireEvent.change(piper, { target: { value: "42.50" } });
+    fireEvent.click(panel.getByTestId("composer-save"));
+    await waitFor(() => { expect(mocks.createQuote).toHaveBeenCalledTimes(1); });
+    expect(mocks.createQuote.mock.calls[0]?.[0]).toMatchObject({ lineItems: [
+      { description: "Grand Hall hire", quantity: 1, unitAmountMinor: 280_000 }, { description: "Piper", quantity: 1, unitAmountMinor: 4_250 }] });
   });
 
   it("refuses a price it cannot read, and unsupported certainty wording, before anything is kept", async () => {
@@ -3308,7 +3451,7 @@ describe("a new proposal", () => {
     mocks.createProposal.mockImplementationOnce(() => {
       existing = [proposal({ id: "p7", title: "Winter ball" }), ...existing];
       return Promise.resolve(existing[0]);
-    }).mockRejectedValueOnce(new Error("duplicate"));
+    }).mockRejectedValueOnce(new ApiError(400, "Invalid title", "VALIDATION_ERROR"));
     render(<ProposalsDesk />);
     await screen.findByTestId("proposal-row-p1");
     fireEvent.click(screen.getByRole("button", { name: "New proposal" }));
@@ -3364,7 +3507,7 @@ describe("Add from price list", () => {
     mocks.getProposalNextVersion.mockResolvedValue({ basedOn: 1, layout: "none", facts: { saved: FACTS, now: FACTS }, basis: "b".repeat(64) });
   });
 
-  it("adds the event's room's price as a line, says so, keeps the list open for another, and saves them as typed lines", async () => {
+  it("adds the event's room's price as a line, says so, keeps the list open for another, and saves each naming the price it came from", async () => {
     let saved: (value: unknown) => void = () => undefined;
     mocks.createQuote.mockImplementation((input: { readonly lineItems: readonly { description: string; quantity: number; unitAmountMinor: number }[] }) => {
       const lineItems = input.lineItems.map((line, index) => ({ ...line, id: `line-${String(index)}`, quoteId: "q1", pricingRuleId: null,
@@ -3401,8 +3544,8 @@ describe("Add from price list", () => {
     fireEvent.click(panel.getByTestId("composer-save"));
     await waitFor(() => { expect(mocks.createProposalVersion).toHaveBeenCalled(); });
     expect(mocks.createQuote).toHaveBeenCalledWith(expect.objectContaining({ lineItems: [
-      { description: "Grand Hall — Evening Event (19:00–00:30)", quantity: 1, unitAmountMinor: 240_000 },
-      { description: "Exclusive Use of Full Venue", quantity: 1, unitAmountMinor: 250_000 },
+      { description: "Grand Hall — Evening Event (19:00–00:30)", quantity: 1, unitAmountMinor: 240_000, pricingRuleId: "gh-evening" },
+      { description: "Exclusive Use of Full Venue", quantity: 1, unitAmountMinor: 250_000, pricingRuleId: "venue" },
     ] }));
     // Nothing is picked while the version saves.
     expect(list.getByTestId<HTMLButtonElement>("price-venue").disabled).toBe(true);
@@ -3658,22 +3801,23 @@ describe("proposal templates", () => {
       const element = await openProposal();
       const panel = within(element);
       fireEvent.change(await panel.findByTestId("composer-message"), { target: { value: "Dear Elaine." } });
-      expect(mocks.getProposalEvent).not.toHaveBeenCalled();
+      // Once, for a first version: only the event names the room its prices and figures start on.
+      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(1);
       expect(mocks.listProposalTemplates).not.toHaveBeenCalled();
       expect(mocks.listPricingRules).not.toHaveBeenCalled();
 
       fireEvent.click(panel.getByTestId("template-toggle"));
       await panel.findByRole("button", { name: "Use Grand Hall wedding" });
-      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(1);
+      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(2);
       expect(mocks.getProposalEvent).toHaveBeenCalledWith("p1");
       expect(mocks.listProposalTemplates).toHaveBeenCalledWith("v1");
       // The event and the templates are read afresh each time, so a template takes the event as it now is.
       fireEvent.click(panel.getByTestId("templates-done"));
       await openSave(element);
-      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(2);
+      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(3);
       fireEvent.click(panel.getByTestId("template-toggle"));
       await waitFor(() => { expect(mocks.listProposalTemplates).toHaveBeenCalledTimes(2); });
-      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(3);
+      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(4);
     });
 
     it("says it is reading, and says when there are no templates yet", async () => {
@@ -3706,7 +3850,8 @@ describe("proposal templates", () => {
     });
 
     it("offers no Use until the event is read, says when it could not be, and reads it again on Try again", async () => {
-      mocks.getProposalEvent.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      // Neither as the proposal opens nor as the templates do.
+      mocks.getProposalEvent.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR")).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
       render(<ProposalsDesk />);
       const panel = within(await openProposal());
       fireEvent.click(await panel.findByTestId("template-toggle"));
@@ -3719,7 +3864,7 @@ describe("proposal templates", () => {
       fireEvent.click(panel.getByTestId("templates-event-retry"));
       await panel.findByRole("button", { name: "Use Grand Hall wedding" });
       expect(panel.queryByTestId("templates-event-error")).toBeNull();
-      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(2);
+      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(3);
     });
 
     it("lists this event's templates first, closest first, and the others with why they are not this event's", async () => {
@@ -4155,7 +4300,7 @@ describe("proposal templates", () => {
     });
 
     it("fills in the name, room and occasion once the event is read on Try again", async () => {
-      mocks.getProposalEvent.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+      mocks.getProposalEvent.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR")).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
       render(<ProposalsDesk />);
       const element = await openProposal();
       await compose(element);
@@ -4178,7 +4323,7 @@ describe("proposal templates", () => {
       expect(form.getByTestId<HTMLSelectElement>("template-room").value).toBe(GH);
       expect(form.getByTestId<HTMLSelectElement>("template-occasion").value).toBe("wedding");
       expect(form.queryByTestId("template-save-event-error")).toBeNull();
-      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(2);
+      expect(mocks.getProposalEvent).toHaveBeenCalledTimes(3);
     });
 
     it("fills in from the event only the fields not typed in or chosen before it arrived", async () => {
@@ -4374,7 +4519,6 @@ describe("proposal templates", () => {
     });
 
     it("prices a template for the event's guests as they are now, reading the event each time the list opens", async () => {
-      mocks.getProposalEvent.mockResolvedValueOnce({ facts: FACTS, spaceId: GH }).mockResolvedValue({ facts: { ...FACTS, guestCount: 160 }, spaceId: GH });
       render(<ProposalsDesk />);
       const element = await openProposal();
       const panel = within(element);
@@ -4382,8 +4526,10 @@ describe("proposal templates", () => {
       await panel.findByRole("button", { name: "Use Grand Hall wedding" });
       fireEvent.click(panel.getByTestId("templates-done"));
       // The deal's guests change elsewhere; the list is opened again.
+      const reads = mocks.getProposalEvent.mock.calls.length;
+      mocks.getProposalEvent.mockResolvedValue({ facts: { ...FACTS, guestCount: 160 }, spaceId: GH });
       fireEvent.click(panel.getByTestId("template-toggle"));
-      await waitFor(() => { expect(mocks.getProposalEvent).toHaveBeenCalledTimes(2); });
+      await waitFor(() => { expect(mocks.getProposalEvent).toHaveBeenCalledTimes(reads + 1); });
       fireEvent.click(await panel.findByRole("button", { name: "Use Grand Hall wedding" }));
       await waitFor(() => { expect(quoteLines(element)).toHaveLength(3); });
       expect(quoteLines(element)[1]).toEqual(["Dinner", "160", "65"]);
@@ -5077,6 +5223,32 @@ describe("Draft the message with AI", () => {
     expect(payload.clientMessage).toBe(BODY);
   });
 
+  it("used over the words of a first version, goes on saying how the event has changed since they were begun", async () => {
+    existing = [proposal({ status: "draft", currentVersion: 0 })];
+    let guests = 100;
+    mocks.getProposalNextVersion.mockImplementation(() => Promise.resolve({
+      basedOn: 0, layout: "none", basis: String(guests).padEnd(64, "0"),
+      facts: { saved: null, now: { eventDate: "2026-11-20", guestCount: guests, occasion: "wedding", roomName: "Grand Hall", roomSlug: "grand-hall" } },
+    }));
+    const CHANGED = "The first version. The event has changed since you began: the guest count from 100 to 120. Check what you have written against it.";
+    render(<ProposalsDesk />);
+    const element = await openProposal();
+    const panel = within(element);
+    await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe("The first version."); });
+    fireEvent.change(panel.getByTestId("composer-message"), { target: { value: WRITTEN } });
+    guests = 120;
+    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 5000);
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe(CHANGED); });
+    const before = panel.getByTestId("composer");
+    fireEvent.click(within(await drafted(element)).getByTestId("ai-draft-use"));
+
+    await waitFor(() => { expect(messageOf(element)).toBe(BODY); });
+    expect(panel.getByTestId("composer")).not.toBe(before);
+    // The quote's lines came along, and they were worked out for a hundred.
+    await waitFor(() => { expect(panel.getByTestId("composer-start").textContent).toBe(CHANGED); });
+  });
+
   it("used over words written here and not saved, starts a new composer carrying the rest, and keeps those words to copy", async () => {
     carried();
     render(<ProposalsDesk />);
@@ -5601,7 +5773,7 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       "Not archived while the deposit asked for is unpaid.",
       "Not archived until the client signs the contract.",
     ]);
-    expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "archived");
+    expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "archived", { expectedStatus: "accepted" });
     // Nothing moved: still accepted, Archive still there to press again.
     expect(panel.getByText("Accepted", { selector: ".enq-chip" })).toBeDefined();
     expect(panel.getByTestId("archive-button").hasAttribute("disabled")).toBe(false);

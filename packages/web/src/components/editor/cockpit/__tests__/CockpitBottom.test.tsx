@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, type ReactElement } from "react";
@@ -2719,7 +2719,10 @@ describe("CockpitBottom room layout timeline", () => {
       timelineApi.getRoomLayoutTimeline.mockResolvedValueOnce(response(frames));
       eventsApi.getEventPhaseGraph.mockResolvedValue(linkedEventGraph(START, [ARRIVAL_ID, DINNER_ID, PARTY_ID, LEADING_ID]));
       renderBottom(`/plan/cfg-1?eventId=${EVENT_ID}&timelineScope=day&timelineDate=2026-07-18&timelinePhaseId=${PARTY_ID}`);
-      fireEvent.click(await screen.findByRole("button", { name: "Exit preview" }));
+      // The way out is there from the first moment. Taken while the phase is still opening, it leads back to the day's first.
+      const exit = await screen.findByRole("button", { name: "Exit preview" });
+      await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+      fireEvent.click(exit);
       const freeze = await screen.findByRole("button", { name: FREEZE });
       expect(phaseOnBar()).toBe("Evening party");
       return freeze;
@@ -2803,22 +2806,35 @@ describe("CockpitBottom room layout timeline", () => {
     });
 
     it.each([
-      ["once it is shown", true],
-      ["while the stage is still moving to it", false],
-    ] as const)("says a freeze saved after another phase was opened, %s, and leaves that phase on the stage", async (_label, shown) => {
+      ["while the stage is still moving to it", "moving"],
+      ["in the moment the stage shows it, before the bar is drawn on it", "as it is shown"],
+      ["once the bar is on it too", "shown"],
+    ] as const)("says a freeze saved after another phase was opened, %s, and leaves that phase on the stage", async (_label, when) => {
       const answer = deferred<FreezePhaseLayoutSnapshotResponse>();
+      const reading = deferred<RoomLayoutTimelineResponse>();
       const freeze = await onTheParty();
-      timelineApi.getRoomLayoutTimeline.mockResolvedValue(response([arrival, dinner, partyFrozen]));
+      timelineApi.getRoomLayoutTimeline.mockReturnValue(reading.promise);
       timelineApi.freezePhaseLayoutSnapshot.mockReturnValueOnce(answer.promise);
       fireEvent.click(freeze);
       await waitFor(() => { expect(frozenFor()).toEqual([PARTY_ID]); });
+      if (when === "as it is shown") {
+        const stop = useLayoutTimelinePreviewStore.subscribe((stage) => {
+          if (stage.mode === "keyframe" && stage.activeFrame?.phaseId === DINNER_ID) answer.resolve(freezeResult(PARTY_ID));
+        });
+        onTestFinished(() => { stop(); });
+      }
       fireEvent.click(phase("Dinner service"));
-      if (shown) await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
-      else expect(useLayoutTimelinePreviewStore.getState().mode).toBe("transition");
-
-      await act(async () => { answer.resolve(freezeResult(PARTY_ID)); await answer.promise; });
+      expect(useLayoutTimelinePreviewStore.getState().mode).toBe("transition");
+      if (when === "shown") {
+        await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
+        await waitFor(() => { expect(phaseOnBar()).toBe("Dinner service"); });
+      }
+      if (when !== "as it is shown") await act(async () => { answer.resolve(freezeResult(PARTY_ID)); await answer.promise; });
       expect((await screen.findByText(`Evening party: ${SAVED}`)).closest("p")?.getAttribute("role")).toBe("status");
-      await waitFor(() => { expect(timelineApi.getRoomLayoutTimeline).toHaveBeenCalledTimes(2); });
+
+      // The timeline is read back: its phases go, and come again.
+      await waitFor(() => { expect(phaseOnBar()).toBeNull(); });
+      await act(async () => { reading.resolve(response([arrival, dinner, partyFrozen])); await reading.promise; });
       await waitFor(() => { expect(useLayoutTimelinePreviewStore.getState().mode).toBe("keyframe"); });
       expect(useLayoutTimelinePreviewStore.getState().activeFrame?.phaseId).toBe(DINNER_ID);
     });

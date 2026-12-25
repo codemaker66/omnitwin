@@ -37,10 +37,18 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   PORT: z.coerce.number().int().positive().default(3001),
-  // Clerk — auth provider
-  CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),
+  // Clerk — auth provider. The publishable key is the web app's setting.
   CLERK_SECRET_KEY: z.string().min(1).optional(),
   CLERK_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // T-1041: a wrong value of this, TWIN_PUBLIC_VENUE_SLUGS, EMAIL_REPLY_TO or
+  // LEGACY_PROPOSAL_SHARE_CODE_SUNSET is never refused, so none of them stops a
+  // server that starts today. Where one of the last three cannot be read, or
+  // names no venue at all, the log says so at start-up (environmentWarnings,
+  // below).
+  //
+  // The public key that checks a sign-in here, without asking Clerk for it. A
+  // wrong one shows itself at the first sign-in.
+  CLERK_JWT_KEY: z.string().optional(),
   // Optional auth domain policy. Empty by default: invitation/pre-provisioned
   // users remain the primary access path.
   VENVIEWER_APPROVED_AUTH_DOMAINS: z.string().min(1).optional(),
@@ -54,11 +62,19 @@ const EnvSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().min(1).optional(),
   VAPID_PRIVATE_KEY: z.string().min(1).optional(),
   VAPID_SUBJECT: z.string().regex(/^(mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/u).optional(),
-  // Where a public enquiry goes when the venue has no hallkeeper user yet.
-  // Without this, an enquiry with no hallkeeper is stored and silently never
-  // announced — the guest sees success and the lead reaches nobody.
+  // Who is told when an enquiry comes in at a venue where nobody is emailed
+  // about one (no sales, manager or hallkeeper account). One address serves
+  // every venue, so it learns which venue and nothing of the guest. Without it
+  // nobody is emailed about such an enquiry; the venue's team has its notice in
+  // the app either way.
   ENQUIRY_FALLBACK_EMAIL: z.email().optional(),
+  // The venues whose public enquiry form is open, as slugs separated by commas.
+  // Unset: Trades Hall only. Set but blank: no venue.
+  TWIN_PUBLIC_VENUE_SLUGS: z.string().optional(),
   EMAIL_FROM: z.string().min(1).default("VenViewer <notifications@venviewer.com>"),
+  // The inbox a reply to one of our emails lands in. Unset or blank: the
+  // EMAIL_FROM address.
+  EMAIL_REPLY_TO: z.string().optional(),
   // CORS — comma-separated allowed origins (defaults to localhost for dev)
   CORS_ORIGINS: z.string().default("http://localhost:5173,http://localhost:5174"),
   // R2/S3 — optional (uploads disabled if not set)
@@ -99,6 +115,9 @@ const EnvSchema = z.object({
   // Canonical public API origin used to construct anonymous reviewed-profile
   // member URLs. Never derive public content URLs from Host/forwarded headers.
   PUBLIC_API_ORIGIN: z.url().optional(),
+  // When old proposal links (by share code) stop opening. Unset, blank or not a
+  // date: the built-in date (legacyShareCodeSunset in routes/proposals.ts).
+  LEGACY_PROPOSAL_SHARE_CODE_SUNSET: z.string().optional(),
   // Sentry — error tracking. DSN is optional (disabled if unset); the
   // SDK import itself is lazy so dev/test environments without Sentry
   // configured don't pay the cold-start cost.
@@ -536,6 +555,35 @@ export function validateEnv(raw: Record<string, string | undefined> = process.en
     throw new Error(`Environment validation failed:\n${errors}`);
   }
   return result.data;
+}
+
+/** Whether a Reply-To is an address on its own, or `Name <address>`. */
+function isReplyAddress(replyTo: string): boolean {
+  const named = /^[^<>]+<([^<>]+)>$/u.exec(replyTo)?.[1];
+  return z.email().safeParse(named ?? replyTo).success;
+}
+
+/** What is set but will not do what it looks like, one sentence each, for the log at start-up. A sentence names the
+ *  variable and what happens, and never holds its value. Nothing here stops the API. */
+export function environmentWarnings(
+  env: Pick<Env, "EMAIL_REPLY_TO" | "TWIN_PUBLIC_VENUE_SLUGS" | "LEGACY_PROPOSAL_SHARE_CODE_SUNSET">,
+): readonly string[] {
+  const warnings: string[] = [];
+  // Each is read as its reader reads it: resolveEmailReplyTo (services/email.ts),
+  // twinPublicVenueSlugs (routes/public-enquiries.ts), where blank is not the
+  // same as unset, and legacyShareCodeSunset (routes/proposals.ts).
+  const replyTo = (env.EMAIL_REPLY_TO ?? "").trim();
+  if (replyTo !== "" && !isReplyAddress(replyTo)) {
+    warnings.push("EMAIL_REPLY_TO is set but is not an email address: the mail provider may refuse every email this server sends.");
+  }
+  if (env.TWIN_PUBLIC_VENUE_SLUGS?.split(",").every((slug) => slug.trim() === "") === true) {
+    warnings.push("TWIN_PUBLIC_VENUE_SLUGS is set but names no venue: the public enquiry form is closed for every venue.");
+  }
+  const sunset = (env.LEGACY_PROPOSAL_SHARE_CODE_SUNSET ?? "").trim();
+  if (sunset !== "" && Number.isNaN(new Date(sunset).getTime())) {
+    warnings.push("LEGACY_PROPOSAL_SHARE_CODE_SUNSET is not a date: old proposal links retire on the built-in date instead.");
+  }
+  return warnings;
 }
 
 /** The EnvSchema exported for testing. */

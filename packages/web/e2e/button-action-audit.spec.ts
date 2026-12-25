@@ -1175,7 +1175,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     if (route.request().method() === "POST") {
       if (failLoadoutCreateOnce) {
         failLoadoutCreateOnce = false;
-        void route.fulfill({ status: 500, json: { error: "button audit loadout create failure" } });
+        void route.fulfill({ status: 500, json: { error: "button audit loadout create failure", code: "INTERNAL_ERROR" } });
         return;
       }
       const body = route.request().postDataJSON() as { readonly name?: string; readonly description?: string };
@@ -1192,7 +1192,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     }
     if (failLoadoutListOnce) {
       failLoadoutListOnce = false;
-      void route.fulfill({ status: 500, json: { error: "button audit loadout list failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit loadout list failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: [loadoutFixture()] } });
@@ -1222,7 +1222,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     }
     if (remainingLoadoutDetailFailures > 0) {
       remainingLoadoutDetailFailures -= 1;
-      void route.fulfill({ status: 500, json: { error: "button audit loadout detail failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit loadout detail failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: loadoutDetailFixture({ name: loadoutName, photos: loadoutPhotos }) } });
@@ -1264,7 +1264,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     if (route.request().method() === "PATCH") {
       if (failLoadoutCaptionOnce) {
         failLoadoutCaptionOnce = false;
-        void route.fulfill({ status: 500, json: { error: "button audit caption failure" } });
+        void route.fulfill({ status: 500, json: { error: "button audit caption failure", code: "INTERNAL_ERROR" } });
         return;
       }
       const body = route.request().postDataJSON() as { readonly caption?: string | null };
@@ -1312,7 +1312,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   });
   await page.route(`${API}/analytics/venue-dashboard**`, (route) => {
     if (failAnalytics) {
-      void route.fulfill({ status: 500, json: { error: "button audit analytics failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit analytics failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: revenueAnalyticsFixture() } });
@@ -1414,7 +1414,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/review/history`, (route) => {
     if (remainingReviewHistoryFailures > 0) {
       remainingReviewHistoryFailures -= 1;
-      void route.fulfill({ status: 500, json: { error: "button audit review history failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit review history failure", code: "INTERNAL_ERROR" } });
       return;
     }
     void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: [reviewHistoryFixture()] } } });
@@ -1440,7 +1440,8 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/configurations/${CONFIG_ID}/review/approve`, (route) => {
     if (failReviewApproveOnce) {
       failReviewApproveOnce = false;
-      void route.fulfill({ status: 500, json: { error: "Approval did not save" } });
+      // A refusal: the desk knows that nothing was saved. After a 500 it says that no answer came.
+      void route.fulfill({ status: 422, json: { error: "Approval did not save", code: "VALIDATION_ERROR" } });
       return;
     }
     reviewStatus = "approved";
@@ -1588,7 +1589,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   await page.route(`${API}/onboarding/projects/${ONBOARDING_PROJECT_ID}`, (route) => {
     if (failProjectGateOnce) {
       failProjectGateOnce = false;
-      void route.fulfill({ status: 500, json: { error: "button audit project gate failure" } });
+      void route.fulfill({ status: 500, json: { error: "button audit project gate failure", code: "INTERNAL_ERROR" } });
       return;
     }
 
@@ -1886,8 +1887,8 @@ async function setupRouteMocks(page: Page, routeName: string): Promise<void> {
     return;
   }
   if (routeName === "pricing") {
-    // Admin-only until billing exists (Blake, 26 September 2026).
-    await seedAuthenticatedUser(page, "admin");
+    // Venviewer's own admins only until billing exists (decided 26 September 2026).
+    await seedAuthenticatedUser(page, "platform-admin");
     return;
   }
   if (routeName === "proposal") {
@@ -2108,17 +2109,50 @@ test.describe("SS++ representative button behavior", () => {
   test("front door enquiry buttons choose the occasion and keep the draft in step", async ({ page }) => {
     await page.goto("/#enquire");
     const composer = page.getByTestId("enquiry-composer");
-    await expect(composer.getByText("Enquiry — Wedding for 100")).toBeVisible();
+    const subject = composer.locator(".fr-enq-subject");
+    // Nothing is chosen for the visitor: no occasion is pressed, and the
+    // subject names none.
+    await expect(subject).toHaveText("Enquiry");
+    for (const occasion of ["Wedding", "Dinner", "Conference", "Drinks reception"]) {
+      await expect(composer.getByRole("button", { name: occasion })).toHaveAttribute("aria-pressed", "false");
+    }
 
     const conference = composer.getByRole("button", { name: "Conference" });
     await conference.click();
     await expect(conference).toHaveAttribute("aria-pressed", "true");
     await expect(composer.getByRole("button", { name: "Wedding" })).toHaveAttribute("aria-pressed", "false");
-    await expect(composer.getByText("Enquiry — Conference for 100")).toBeVisible();
+    await expect(subject).toHaveText("Enquiry — Conference");
 
     await composer.getByLabel("Guests").fill("40");
-    await expect(composer.getByText("Enquiry — Conference for 40")).toBeVisible();
+    await expect(subject).toHaveText("Enquiry — Conference for 40");
     await expect(composer.getByRole("button", { name: "Send enquiry" })).toBeEnabled();
+
+    // Pressed again, the occasion comes off, and the number stays.
+    await conference.click();
+    await expect(conference).toHaveAttribute("aria-pressed", "false");
+    await expect(subject).toHaveText("Enquiry — 40 guests");
+
+    // A refusal beside the guests leaves the date where it was.
+    const date = composer.getByLabel(/^Date/u);
+    const before = await date.boundingBox();
+    await composer.getByLabel("Guests").fill("1200");
+    await composer.getByRole("button", { name: "Send enquiry" }).click();
+    await expect(composer.getByText("Enter a whole number from 2 to 999, or leave it empty.")).toBeVisible();
+    expect((await date.boundingBox())?.x).toBe(before?.x);
+
+    // The same form on /fresh takes the room whose window it was asked from,
+    // and the keyboard with it.
+    await page.goto("/fresh");
+    const saloon = page.locator("article").filter({ has: page.getByRole("heading", { level: 3, name: "The Saloon" }) });
+    await saloon.getByRole("button", { name: "Open the room" }).press("Enter");
+    const dossier = page.getByRole("dialog", { name: "The Saloon" });
+    await dossier.getByRole("link", { name: "Ask about this room" }).press("Enter");
+    await expect(dossier).toBeHidden();
+    const room = composer.getByRole("button", { name: "The Saloon" });
+    await expect(room).toHaveAttribute("aria-pressed", "true");
+    await expect(room).toBeFocused();
+    await expect(room).toBeInViewport();
+    await expect(composer.locator(".fr-enq-body")).toContainText("We'd like to ask about the Saloon.");
   });
 
   test("proposal controls approve, reveal change request, and post token comments", async ({ page }) => {
@@ -2811,11 +2845,13 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await dialog.getByLabel("Name *").fill("Dinner retry reference");
     const create = dialog.getByRole("button", { name: "Create" });
     await create.click();
-    await expect(page.getByTestId("loadout-create-error")).toContainText("button audit loadout create failure");
+    // The server failed on the way to an answer, so nobody can tell yet whether it was made: a second press looks for it
+    // in the list first, and makes it only because it is not there.
+    await expect(page.getByTestId("loadout-create-error")).toHaveText("No clear answer came, so “Dinner retry reference” may or may not have been made. Try again: it is made only if the list does not show it.");
     await expect(dialog).toBeVisible();
     await expect(create).toBeEnabled();
     await create.click();
-    await expect.poll(() => mock.createdLoadouts).toContain("Dinner retry reference");
+    await expect.poll(() => mock.createdLoadouts).toEqual(["Dinner retry reference"]);
     await expect(dialog).toHaveCount(0);
   });
 
@@ -2834,6 +2870,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByLabel("Caption for setup-entrance.jpg").fill("Main doors still clear");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("loadout-action-error")).toContainText("button audit caption failure");
+    // Exact: the notice's own dismiss button names the caption that "is not saved".
     await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   });
 
@@ -2947,6 +2984,16 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect(page.getByTestId("send-consequence")).toContainText("marks the proposal Sent");
     await page.getByTestId("send-button").click();
     await expect.poll(() => mock.proposalShareRequests).toContain(PROPOSAL_ID);
+    await expect(page.getByTestId("share-link")).toHaveText(new RegExp(`/proposal-share/${SHARE_TOKEN}$`, "u"));
+
+    // It comes back once and is kept nowhere: it is still there to copy after
+    // the desk was left for another and opened again.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Pipeline", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Pipeline" })).toBeVisible();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("button", { name: "Proposals", exact: true }).click();
+    await page.getByTestId(`proposal-row-${PROPOSAL_ID}`).click();
     await expect(page.getByTestId("share-link")).toHaveText(new RegExp(`/proposal-share/${SHARE_TOKEN}$`, "u"));
   });
 

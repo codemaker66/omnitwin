@@ -491,6 +491,15 @@ function addRequiredHoldIssue(ctx: z.RefinementCtx, field: string): void {
   });
 }
 
+/** What the form says at the field, and the API to a client that did not ask. */
+export const DECISION_AFTER_START_MESSAGE = "The decision date is after the booking starts. Choose an earlier one.";
+
+/** A hold decided on after its booking has begun is decided on too late. The
+ *  very start is allowed: a hold for tonight may be decided at the door. */
+export function decisionAfterStart(decisionAt: Date | string, startsAt: Date | string): boolean {
+  return new Date(decisionAt).getTime() > new Date(startsAt).getTime();
+}
+
 const CreateBookingBaseSchema = z.object({
   venueId: z.uuid(),
   spaceId: z.uuid(),
@@ -520,6 +529,9 @@ export const CreateBookingSchema = CreateBookingBaseSchema.superRefine((value, c
   }
   if (value.kind === "hold") {
     if (value.decisionAt === undefined) addRequiredHoldIssue(ctx, "decisionAt");
+    else if (decisionAfterStart(value.decisionAt, value.startsAt)) {
+      ctx.addIssue({ code: "custom", path: ["decisionAt"], message: DECISION_AFTER_START_MESSAGE });
+    }
     if (value.ownerUserId === undefined) addRequiredHoldIssue(ctx, "ownerUserId");
     if (value.nextAction === undefined || value.nextAction.trim().length === 0) {
       addRequiredHoldIssue(ctx, "nextAction");
@@ -664,6 +676,9 @@ export const ConvertEnquirySchema = z
         path: ["endsAt"],
         message: "endsAt must be after startsAt — a booking occupies a real interval.",
       });
+    }
+    if (decisionAfterStart(value.decisionAt, value.startsAt)) {
+      ctx.addIssue({ code: "custom", path: ["decisionAt"], message: DECISION_AFTER_START_MESSAGE });
     }
   });
 export type ConvertEnquiryInput = z.infer<typeof ConvertEnquirySchema>;
@@ -917,6 +932,10 @@ export const CalendarPhaseEntrySchema = z.object({
   // event stored without one by eventNameFor, and this read still takes "",
   // since refusing it failed the venue's whole range once a phase was placed.
   eventName: z.string().trim().max(200),
+  // What the event is, which chooses the changeover time before it. Optional
+  // so an older server's answer stays valid: absent, only a time for any
+  // event applies.
+  eventType: z.string().max(80).nullable().optional(),
   name: z.string().min(1),
   startsAt: IsoInstantSchema,
   endsAt: IsoInstantSchema,
@@ -1049,6 +1068,10 @@ export type CalendarContested = z.infer<typeof CalendarContestedSchema>;
 
 export const CalendarResponseSchema = z.object({
   venueId: z.uuid(),
+  /** The venue the rooms are of: a room's slug is unique within its venue
+   *  only. Optional so older servers stay valid; a client that needs it to
+   *  picture a room treats absence as "not known". */
+  venueSlug: z.string().optional(),
   range: z.object({ from: IsoInstantSchema, to: IsoInstantSchema }),
   rooms: z.array(CalendarRoomSchema),
   entries: z.array(CalendarEntrySchema),

@@ -52,9 +52,16 @@ def load_dsm(dsm_dir):
 def read_openings(hall_spec=HALL_SPEC):
     """The window wall's five openings from hall-spec.ts, in planner x (centre) and heights above the floor."""
     src = Path(hall_spec).read_text(encoding="utf8")
-    length = float(re.search(r'HALL_LENGTH = ([\d.]+)', src).group(1))
+
+    def number(what, pattern):
+        m = re.search(pattern, src)
+        if m is None:
+            raise SystemExit(f"{hall_spec}: expected {what}, found no match for {pattern}")
+        return float(m.group(1))
+
+    length = number("HALL_LENGTH", r'HALL_LENGTH = ([\d.]+)')
     half_l = length / 2
-    cx = float(re.search(r'centre: \[([\d.]+), (-?[\d.]+)\] as const', src).group(1))
+    cx = number("centre: [x, z] as const", r'centre: \[([\d.]+), (-?[\d.]+)\] as const')
     openings = []
     for m in re.finditer(r'\{ id: "([\w-]+)", kind: "(arched-window|window)", wall: "window", centre: windowU\((-?[\d.]+)\), width: ([\d.]+), sill: ([\d.]+), head: ([\d.]+) \}', src):
         id_, kind, sx, w, sill, head = m.groups()

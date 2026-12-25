@@ -195,8 +195,16 @@ async function openReview(name = "Reception Room review pack"): Promise<void> {
   await screen.findByRole("heading", { level: 2, name });
 }
 
+/** Presses a decision once it is open: it is there, and held, while the review or its submitted plan is being read. */
+async function pressOnceOpen(name: string): Promise<void> {
+  const button = (): HTMLElement => screen.getByRole("button", { name });
+  await waitFor(() => { expect(button()).toHaveProperty("disabled", false); });
+  fireEvent.click(button());
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Answers one case left unused must not meet the next.
+  vi.resetAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   mocks.viewers = [];
@@ -293,6 +301,109 @@ describe("the queue", () => {
     expect(mocks.listPendingReviews).toHaveBeenCalledTimes(2);
   });
 
+  it("never says all is done of a queue it has not read", async () => {
+    mocks.listPendingReviews.mockRejectedValueOnce(new Error("review registry offline")).mockResolvedValueOnce([]);
+    render(<ReviewsView />);
+    expect(await screen.findByTestId("reviews-load-error")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "The queue has not been read" })).toBeDefined();
+    expect(screen.queryByText(/all caught up/iu)).toBeNull();
+    expect(screen.queryByTestId("reviews-summary")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+  });
+
+  it("says from when the queue is once a quiet read of it fails, and drops that at the next answer", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("offline")).mockResolvedValue([pendingReview()]);
+    render(<ReviewsView />);
+    expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect((await screen.findByTestId("reviews-behind")).textContent).toMatch(/^The queue could not be read again, so this is how it stood at [0-9]{2}:[0-9]{2}\./u);
+    expect(screen.getByTestId("reviews-summary").textContent).toBe("No layout was waiting for review when the queue was last read.");
+    expect(screen.getByRole("heading", { name: "All caught up when last read" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "No layouts were waiting" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    expect(await findRow("Reception Room review pack")).toBeDefined();
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+  });
+
+  it("keeps the rows it read, and says so, when a quiet read has had no answer", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]).mockReturnValue(new Promise(() => undefined));
+    render(<ReviewsView />);
+    await findRow("Reception Room review pack");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+    // A glance back a moment later is not yet a wait worth a word.
+    vi.setSystemTime(new Date(NOW).getTime() + 5_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+    vi.setSystemTime(new Date(NOW).getTime() + 65_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByTestId("reviews-behind")).toBeDefined();
+    expect(row("Reception Room review pack")).toBeDefined();
+  });
+
+  it("goes on saying from when the queue is when the read it offers fails too", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]).mockRejectedValue(new Error("offline"));
+    render(<ReviewsView />);
+    await findRow("Reception Room review pack");
+    // Every read after the first one fails, an hour later.
+    const stood = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date(NOW));
+    const says = `The queue could not be read again, so this is how it stood at ${stood}.`;
+    vi.setSystemTime(new Date(NOW).getTime() + 3_600_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect((await screen.findByTestId("reviews-behind")).textContent).toContain(says);
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    expect(screen.getByText("Reading the queue again…")).toBeDefined();
+    expect((await screen.findByTestId("reviews-behind")).textContent).toContain(says);
+    expect(screen.getByRole("button", { name: "Read it again" })).toBeDefined();
+    expect(screen.queryByTestId("reviews-load-error")).toBeNull();
+    expect(row("Reception Room review pack")).toBeDefined();
+    // And so it stays when the next quiet read fails as well.
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(mocks.listPendingReviews).toHaveBeenCalledTimes(4); });
+    expect((await screen.findByTestId("reviews-behind")).textContent).toContain(says);
+  });
+
+  it("does not say that a queue read and found empty was never read, when the read it offers has no answer", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error("offline")).mockReturnValue(new Promise(() => undefined));
+    render(<ReviewsView />);
+    expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    fireEvent.click(await screen.findByRole("button", { name: "Read it again" }));
+    vi.setSystemTime(new Date(NOW).getTime() + 65_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await screen.findByTestId("reviews-behind")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "All caught up when last read" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "The queue has not been read" })).toBeNull();
+    expect(screen.queryByTestId("reviews-load-error")).toBeNull();
+  });
+
+  it("says a queue could not be read when a glance away replaced its first read and that failed too", async () => {
+    mocks.listPendingReviews.mockReturnValueOnce(new Promise(() => undefined)).mockRejectedValueOnce(new Error("review registry offline")).mockResolvedValue([pendingReview()]);
+    render(<ReviewsView />);
+    expect(screen.getByText("Reading the queue…")).toBeDefined();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect((await screen.findByTestId("reviews-load-error")).textContent).toContain("review registry offline");
+    expect(screen.queryByText("Reading the queue…")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await findRow("Reception Room review pack")).toBeDefined();
+  });
+
+  it("does not say it is reading the queue for ever when nothing answers, and shows the queue once something does", async () => {
+    const late = deferred<PendingReviewEntry[]>();
+    mocks.listPendingReviews.mockReturnValueOnce(new Promise(() => undefined)).mockReturnValue(late.promise);
+    render(<ReviewsView />);
+    vi.setSystemTime(new Date(NOW).getTime() + 5_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.queryByTestId("reviews-load-error")).toBeNull();
+    vi.setSystemTime(new Date(NOW).getTime() + 65_000);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect((await screen.findByTestId("reviews-load-error")).textContent).toContain("The queue could not be read: no answer has come yet.");
+    await act(async () => { late.resolve([pendingReview()]); await late.promise; });
+    expect(await findRow("Reception Room review pack")).toBeDefined();
+    expect(screen.queryByTestId("reviews-load-error")).toBeNull();
+  });
+
   it("says when nothing is waiting", async () => {
     mocks.listPendingReviews.mockResolvedValue([]);
     render(<ReviewsView />);
@@ -328,6 +439,17 @@ describe("the address", () => {
     expect(row("Someone else's review")).toBeDefined();
     expect(screen.queryByTestId("reviews-load-error")).toBeNull();
     expect(shown).toHaveBeenLastCalledWith(null);
+  });
+
+  it("says of a link followed while the queue is behind only what the last reading showed", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview({ id: SECOND_ID, name: "Someone else's review" })]).mockRejectedValue(new Error("offline"));
+    const desk = render(<ReviewsView reviewId={null} />);
+    await findRow("Someone else's review");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await screen.findByTestId("reviews-behind");
+    desk.rerender(<ReviewsView reviewId={CONFIG_ID} />);
+    expect((await screen.findByTestId("reviews-link-notice")).textContent)
+      .toBe("The review you followed was not waiting for a decision when the queue was last read.");
   });
 
   it("keeps the address while the queue cannot be read, and opens the review once it is", async () => {
@@ -431,7 +553,7 @@ describe("the decision panel", () => {
     mocks.startReview.mockResolvedValue("under_review");
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     const approve = await screen.findByRole("button", { name: "Approve…" });
     await waitFor(() => { expect(document.activeElement).toBe(approve); });
     expect(screen.queryByRole("button", { name: "Start review" })).toBeNull();
@@ -486,7 +608,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockImplementation((id: string) => Promise.resolve(id === CONFIG_ID ? IN_REVIEW : TO_START));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     expect(screen.getByTestId("approve-consequence").textContent).toBe("Approving emails the planner and your venue's hallkeepers.");
     expect(mocks.approveLayout).not.toHaveBeenCalled();
 
@@ -509,7 +631,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     expect(screen.getByTestId("approve-consequence").textContent)
       .toBe("Approving emails your venue's hallkeepers. This layout has no planner account to email.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -525,7 +647,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.requestChanges.mockResolvedValue("changes_requested");
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    await pressOnceOpen("Ask for changes…");
     const confirm = screen.getByTestId("review-confirm-changes_requested");
     expect(confirm.textContent).toContain("Your note is emailed to the planner and kept in this review's timeline.");
     const send = within(confirm).getByRole("button", { name: "Send to the planner" });
@@ -546,7 +668,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.approveLayout.mockResolvedValue({ reviewStatus: "approved", notificationPolicy: "suppressed_demo", snapshot: snapshotEnvelope() });
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     const choice = screen.getByRole("checkbox", { name: "Email the planner and hallkeepers" });
     expect(choice).toHaveProperty("checked", true);
     expect(document.getElementById(choice.getAttribute("aria-describedby") ?? "")?.textContent)
@@ -565,7 +687,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
@@ -573,7 +695,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.withdrawReview.mockResolvedValue("withdrawn");
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Withdraw…" }));
+    await pressOnceOpen("Withdraw…");
     expect(screen.getByTestId("review-confirm-withdrawn").textContent)
       .toContain("Withdraw Reception Room review pack from review?The review ends here. The planner can change the layout and send it again. Nobody is emailed.");
     expect(mocks.withdrawReview).not.toHaveBeenCalled();
@@ -590,7 +712,7 @@ describe("decisions say who hears, and what happened", () => {
   it("closes a confirmation, then the review, with Escape", async () => {
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Withdraw…" }));
+    await pressOnceOpen("Withdraw…");
     fireEvent.keyDown(screen.getByTestId("review-confirm-withdrawn"), { key: "Escape" });
     expect(screen.queryByTestId("review-confirm-withdrawn")).toBeNull();
     fireEvent.keyDown(screen.getByRole("button", { name: "Start review" }), { key: "Escape" });
@@ -606,7 +728,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockResolvedValueOnce(IN_REVIEW).mockResolvedValue(gates("approved", []));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
 
     expect(await screen.findByText("Reception Room review pack changed while it was open here. It is now approved, so your decision was not recorded."))
@@ -626,7 +748,7 @@ describe("decisions say who hears, and what happened", () => {
       .mockReturnValueOnce(reread.promise);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
 
     expect((await screen.findByTestId("review-moved-on")).textContent)
       .toBe("Reception Room review pack changed while it was open here. It is now under review, so your decision was not recorded.");
@@ -645,7 +767,7 @@ describe("decisions say who hears, and what happened", () => {
       .mockReturnValueOnce(reread.promise);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     expect((await screen.findByTestId("review-moved-on")).textContent).toContain("It has been read again; look it over before deciding.");
     const start = screen.getByRole("button", { name: "Start review" });
     expect(start).toHaveProperty("disabled", true);
@@ -665,7 +787,7 @@ describe("decisions say who hears, and what happened", () => {
     render(<ReviewsView />);
     await openReview();
     expect(await screen.findByText(/^Version 2/u)).toBeDefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await pressOnceOpen("Reject…");
     const confirm = screen.getByTestId("review-confirm-rejected");
     fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
@@ -674,7 +796,7 @@ describe("decisions say who hears, and what happened", () => {
     expect(mocks.rejectLayout).toHaveBeenCalledWith(CONFIG_ID, "Not for this room.", SNAPSHOT_ID);
     // The plan on screen is the version the planner sent since; a decision now names it.
     expect(await screen.findByText(/^Version 3/u)).toBeDefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await pressOnceOpen("Reject…");
     const again = screen.getByTestId("review-confirm-rejected");
     fireEvent.change(within(again).getByLabelText("Why it cannot be approved"), { target: { value: "Still not for this room." } });
     fireEvent.click(within(again).getByRole("button", { name: "Reject" }));
@@ -694,7 +816,7 @@ describe("decisions say who hears, and what happened", () => {
     await openReview();
     expect(await screen.findByText(/^Version 2/u)).toBeDefined();
     const reject = async (note: string): Promise<void> => {
-      fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+      await pressOnceOpen("Reject…");
       const confirm = screen.getByTestId("review-confirm-rejected");
       fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: note } });
       fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
@@ -719,7 +841,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.approveLayout.mockRejectedValueOnce(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect((await screen.findByTestId("review-moved-on")).textContent)
       .toBe("Another change reached this review at the same moment, so your decision was not recorded. The review itself has not moved; you can make it again.");
@@ -749,10 +871,10 @@ describe("decisions say who hears, and what happened", () => {
   it("keeps a failed decision visible and lets it be tried again", async () => {
     mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
-    mocks.approveLayout.mockRejectedValueOnce(new Error("approval write rejected"));
+    mocks.approveLayout.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect((await screen.findByTestId("review-action-error")).textContent)
       .toBe("Approval did not save. The layout has not been approved and nobody was emailed.");
@@ -774,14 +896,14 @@ describe("decisions say who hears, and what happened", () => {
     act(() => { useAuthStore.getState().setUser(REVIEWER); });
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
     const approve = await screen.findByRole("button", { name: "Approve…" });
     await act(async () => {
       if (outcome === "resolve") approval.resolve({ reviewStatus: "approved", notificationPolicy: "team_requested" });
-      else approval.reject(new Error("Obsolete approval failure"));
+      else approval.reject(new ApiError(429, "Too many requests", "RATE_LIMITED"));
       await approval.promise.catch(() => undefined);
     });
     expect(screen.getByRole("heading", { level: 2, name: "Second review" })).toBeDefined();
@@ -794,7 +916,7 @@ describe("decisions say who hears, and what happened", () => {
     } else {
       expect(row("Reception Room review pack")).toBeDefined();
       expect(mocks.addToast).toHaveBeenCalledWith(
-        "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.", "error", { person: REVIEWER.id });
+        "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.", "error", { stay: true, person: REVIEWER.id });
     }
   });
 
@@ -824,6 +946,319 @@ describe("decisions say who hears, and what happened", () => {
     expect(screen.getByText("Current staff review.")).toBeDefined();
     expect(screen.queryByText("Obsolete submitted history.")).toBeNull();
     expect(screen.queryByTestId("review-context-error")).toBeNull();
+  });
+});
+
+// A press can reach the server and its answer be lost on the way back.
+describe("a press that no answer comes to", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const CANNOT_SAY = "No answer came to your own choice, so this page cannot say whether that was you or somebody else.";
+
+  it("never says that nothing was changed: it reads the review again and says where it stands", async () => {
+    mocks.startReview.mockRejectedValueOnce(LOST);
+    mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockResolvedValue(IN_REVIEW);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Start review");
+    expect((await screen.findByTestId("review-moved-on")).textContent).toBe(`Reception Room review pack is now under review. ${CANNOT_SAY}`);
+    expect(screen.queryByText(/Nothing was changed/u)).toBeNull();
+    expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
+  });
+
+  it("says so when an approval took the review out of the queue, and offers the next", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" }), pendingReview({ id: SECOND_ID, name: "Second review" })]);
+    mocks.getAvailableTransitions.mockResolvedValueOnce(IN_REVIEW).mockResolvedValue(gates("approved", []));
+    // The answer was cut short: not a refusal, and not an answer either.
+    mocks.approveLayout.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText(`Reception Room review pack is now approved. ${CANNOT_SAY}`)).toBeDefined();
+    expect(screen.queryByText(/nobody was emailed/u)).toBeNull();
+    expect(screen.getByRole("button", { name: "Open the next review" })).toBeDefined();
+  });
+
+  it("offers the same choice again while the review has not moved, and does not call the first one unrecorded when it lands late", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    mocks.approveLayout.mockRejectedValueOnce(new ApiError(504, "Gateway timeout", "UNKNOWN"))
+      .mockRejectedValueOnce(new ApiError(409, "Cannot approve from state 'approved'", "INVALID_TRANSITION"));
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect((await screen.findByTestId("review-action-error")).textContent)
+      .toBe("No answer came. The review was read again and has not moved, so you can make the same choice again.");
+    // The first one lands after that read.
+    mocks.getAvailableTransitions.mockResolvedValue(gates("approved", []));
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Approve and email" })).toHaveProperty("disabled", false); });
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText(`Reception Room review pack is now approved. ${CANNOT_SAY}`)).toBeDefined();
+    expect(screen.queryByText(/was not recorded/u)).toBeNull();
+  });
+
+  it("says that it may have been recorded while the review cannot be read either, and still so when the next press is refused", async () => {
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]).mockRejectedValue(LOST);
+    mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockRejectedValue(LOST);
+    mocks.startReview.mockRejectedValueOnce(LOST).mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Start review");
+    const MAY_HAVE = "No answer came, so this may or may not have been recorded. Look at where the review stands before you choose again.";
+    expect((await screen.findByTestId("review-action-error")).textContent).toBe(MAY_HAVE);
+    // The queue is read again as well, and says so when it cannot be.
+    expect(await screen.findByTestId("reviews-behind")).toBeDefined();
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Start review" })).toHaveProperty("disabled", false); });
+    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
+    await waitFor(() => { expect(mocks.startReview).toHaveBeenCalledTimes(2); });
+    expect((await screen.findByTestId("review-action-error")).textContent).toBe(MAY_HAVE);
+  });
+
+  /** The connection goes with the press: its answer is lost, and nothing can be read after it. */
+  function loseEverythingFromNowOn(): void {
+    mocks.getAvailableTransitions.mockRejectedValue(LOST);
+    mocks.getReviewHistory.mockRejectedValue(LOST);
+    mocks.getLatestSnapshot.mockRejectedValue(LOST);
+    mocks.listPendingReviews.mockRejectedValue(LOST);
+  }
+
+  /** The press has been said to be unanswered, and every read that followed it has failed. */
+  async function everyReadHasFailed(): Promise<void> {
+    expect((await screen.findByTestId("review-action-error")).textContent).toContain("this may or may not have been recorded");
+    expect(await screen.findByTestId("reviews-behind")).toBeDefined();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+  }
+
+  it.each([
+    { open: "Ask for changes…", label: "What needs to change", send: "Record the request", press: mocks.requestChanges },
+    { open: "Reject…", label: "Why it cannot be approved", send: "Reject", press: mocks.rejectLayout },
+  ])("keeps the note typed under $open when the press and every read after it are lost", async ({ open, label, send, press }) => {
+    const NOTE = "The top table hides the fire door on the east wall.";
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen(open);
+    fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: NOTE } });
+    loseEverythingFromNowOn();
+    press.mockRejectedValueOnce(LOST).mockRejectedValueOnce(LOST);
+    fireEvent.click(screen.getByRole("button", { name: send }));
+    await everyReadHasFailed();
+    expect(screen.getByRole("textbox", { name: label })).toHaveProperty("value", NOTE);
+    fireEvent.click(screen.getByRole("button", { name: send }));
+    await waitFor(() => { expect(press).toHaveBeenCalledTimes(2); });
+    expect(press).toHaveBeenLastCalledWith(CONFIG_ID, NOTE, SNAPSHOT_ID);
+  });
+
+  it("does not turn an approval meant to email nobody into one that emails, when every read after it is lost", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ userId: PLANNER_ID, reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(gates("under_review", ["approved"], true));
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Email the planner and hallkeepers" }));
+    loseEverythingFromNowOn();
+    mocks.approveLayout.mockRejectedValueOnce(LOST);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await everyReadHasFailed();
+    expect(screen.getByRole("checkbox", { name: "Email the planner and hallkeepers" })).toHaveProperty("checked", false);
+    expect(screen.queryByRole("button", { name: "Approve and email" })).toBeNull();
+  });
+
+  it("tells the person who has opened another review where the first one stands", async () => {
+    const approval = deferred<{ reviewStatus: string; notificationPolicy: string }>();
+    mocks.approveLayout.mockReturnValue(approval.promise);
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" }), pendingReview({ id: SECOND_ID, name: "Second review", reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    act(() => { useAuthStore.getState().setUser(REVIEWER); });
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    fireEvent.click(row("Second review"));
+    await screen.findByRole("heading", { level: 2, name: "Second review" });
+    await screen.findByRole("button", { name: "Approve…" });
+    mocks.getAvailableTransitions.mockResolvedValue(gates("approved", []));
+    const reads = mocks.getAvailableTransitions.mock.calls.length;
+    await act(async () => { approval.reject(LOST); await approval.promise.catch(() => undefined); });
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(`Reception Room review pack is now approved. ${CANNOT_SAY}`, "info", { stay: true, person: REVIEWER.id });
+    });
+    expect(mocks.getAvailableTransitions.mock.calls.length).toBe(reads + 1);
+    expect(() => row("Reception Room review pack")).toThrow();
+    expect(screen.getByRole("heading", { level: 2, name: "Second review" })).toBeDefined();
+  });
+
+  it.each([
+    { read: "is read", stands: gates("approved", []), says: "Reception Room review pack changed while it was open here. It is now approved, so your decision was not recorded." },
+    { read: "cannot be read", stands: null, says: "This review changed while it was open here, so your decision was not recorded. Close it and open it again from the queue." },
+  ])("says that a later choice was refused once the lost one is accounted for, when the review $read", async ({ stands, says }) => {
+    mocks.startReview.mockRejectedValueOnce(LOST);
+    mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockResolvedValue(IN_REVIEW);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Start review");
+    expect((await screen.findByTestId("review-moved-on")).textContent).toBe(`Reception Room review pack is now under review. ${CANNOT_SAY}`);
+    // A colleague approves it; then this person's own approval is refused, which is an answer.
+    await pressOnceOpen("Approve…");
+    if (stands === null) mocks.getAvailableTransitions.mockRejectedValue(LOST);
+    else mocks.getAvailableTransitions.mockResolvedValue(stands);
+    mocks.approveLayout.mockRejectedValueOnce(new ApiError(409, "Cannot approve from state 'approved'", "INVALID_TRANSITION"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText(says)).toBeDefined();
+    expect(screen.queryByText(/No answer came/u)).toBeNull();
+  });
+
+  it("takes a lost choice as accounted for when it is the queue that shows the review moved", async () => {
+    mocks.startReview.mockRejectedValueOnce(LOST);
+    mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockRejectedValueOnce(LOST).mockResolvedValue(IN_REVIEW);
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]).mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Start review");
+    // The review could not be read, but the queue read after it shows where it stands.
+    await pressOnceOpen("Approve…");
+    mocks.approveLayout.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText("Approval did not save. The layout has not been approved and nobody was emailed.")).toBeDefined();
+    expect(screen.queryByText(/No answer came/u)).toBeNull();
+  });
+
+  const NOT_MOVED = "No answer came. The review was read again and has not moved, so you can make the same choice again.";
+  const NOTE = "The top table hides the fire door on the east wall.";
+
+  /** Asks for changes and gets no answer; the read after it finds the review where it stood. */
+  async function loseARequestForChanges(): Promise<void> {
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    mocks.requestChanges.mockRejectedValueOnce(new ApiError(504, "Gateway timeout", "UNKNOWN"));
+    await openReview();
+    await pressOnceOpen("Ask for changes…");
+    fireEvent.change(screen.getByRole("textbox", { name: "What needs to change" }), { target: { value: NOTE } });
+    fireEvent.click(screen.getByRole("button", { name: "Record the request" }));
+    expect((await screen.findByTestId("review-action-error")).textContent).toBe(NOT_MOVED);
+  }
+
+  /** The next quiet read of the queue finds the review with its planner. */
+  function theReviewIsWithItsPlanner(): void {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "changes_requested" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(gates("changes_requested", ["withdrawn"]));
+  }
+
+  it("stops saying that the review has not moved once a later read of the queue shows that it has", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    render(<ReviewsView />);
+    await loseARequestForChanges();
+    // Nothing has moved yet: the words and the note stay through a quiet read.
+    const reads = mocks.listPendingReviews.mock.calls.length;
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(mocks.listPendingReviews.mock.calls.length).toBe(reads + 1); });
+    expect(screen.getByRole("textbox", { name: "What needs to change" })).toHaveProperty("value", NOTE);
+    screen.getByRole("textbox", { name: "What needs to change" }).focus();
+    // The first one lands late.
+    theReviewIsWithItsPlanner();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect((await screen.findByTestId("review-moved-on")).textContent).toBe(`Reception Room review pack is now back with the planner for changes. ${CANNOT_SAY}`);
+    expect(screen.queryByText(/has not moved/u)).toBeNull();
+    // The same choice is not offered a second time, and the keyboard is not left on nothing.
+    await screen.findByRole("button", { name: "Withdraw…" });
+    expect(screen.queryByRole("textbox", { name: "What needs to change" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).not.toBe(document.body); });
+  });
+
+  it("says so as well when the review was closed in between, and nothing of it when the review comes back another day", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    render(<ReviewsView />);
+    await loseARequestForChanges();
+    fireEvent.click(screen.getByRole("button", { name: /^(?:Close review|Back to reviews)$/u }));
+    theReviewIsWithItsPlanner();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(row("Reception Room review pack").textContent).toContain("With planner"); });
+    fireEvent.click(row("Reception Room review pack"));
+    expect((await screen.findByTestId("review-moved-on")).textContent).toContain(CANNOT_SAY);
+    expect(screen.queryByText(/has not moved/u)).toBeNull();
+    // It was said once. Submitted again, the review starts afresh.
+    fireEvent.click(screen.getByRole("button", { name: /^(?:Close review|Back to reviews)$/u }));
+    mocks.listPendingReviews.mockResolvedValue([pendingReview()]);
+    mocks.getAvailableTransitions.mockResolvedValue(TO_START);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(row("Reception Room review pack").textContent).toContain("To start"); });
+    mocks.startReview.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    fireEvent.click(row("Reception Room review pack"));
+    await pressOnceOpen("Start review");
+    expect((await screen.findByTestId("review-action-error")).textContent).not.toContain("No answer came");
+    expect(screen.queryByText(/No answer came/u)).toBeNull();
+  });
+
+  it("forgets a lost choice when the review leaves the queue, and says nothing of it when it is submitted again", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    render(<ReviewsView />);
+    await loseARequestForChanges();
+    fireEvent.click(screen.getByRole("button", { name: /^(?:Close review|Back to reviews)$/u }));
+    mocks.listPendingReviews.mockResolvedValue([]);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await screen.findByRole("heading", { name: "No layouts waiting" });
+    mocks.listPendingReviews.mockResolvedValue([pendingReview()]);
+    mocks.getAvailableTransitions.mockResolvedValue(TO_START);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await findRow("Reception Room review pack");
+    fireEvent.click(row("Reception Room review pack"));
+    await screen.findByRole("button", { name: "Start review" });
+    expect(screen.queryByText(/No answer came/u)).toBeNull();
+  });
+
+  it("does not call the person's own first choice somebody else's when a second one meets it", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    render(<ReviewsView />);
+    await loseARequestForChanges();
+    mocks.requestChanges.mockRejectedValueOnce(new ApiError(409, "Another change is being recorded", "RETRY"));
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Record the request" })).toHaveProperty("disabled", false); });
+    fireEvent.click(screen.getByRole("button", { name: "Record the request" }));
+    expect((await screen.findByTestId("review-moved-on")).textContent)
+      .toBe("Another change was being recorded at the same moment. It may be your own earlier choice, which no answer came to. Look at where the review stands before you choose again.");
+    expect(screen.queryByText(/so your decision was not recorded/u)).toBeNull();
+  });
+
+  it.each([
+    { stands: "with its planner", queue: [pendingReview({ reviewStatus: "changes_requested" })], now: gates("changes_requested", ["withdrawn"]), says: "back with the planner for changes" },
+    { stands: "out of the queue", queue: [], now: gates("rejected", []), says: "rejected" },
+  ])("lets the second press say what became of the first when the queue shows the review $stands while it is out", async ({ queue, now, says }) => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    render(<ReviewsView />);
+    await loseARequestForChanges();
+    const second = deferred<string>();
+    mocks.requestChanges.mockReturnValueOnce(second.promise);
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Record the request" })).toHaveProperty("disabled", false); });
+    fireEvent.click(screen.getByRole("button", { name: "Record the request" }));
+    mocks.listPendingReviews.mockResolvedValue(queue);
+    mocks.getAvailableTransitions.mockResolvedValue(now);
+    const reads = mocks.listPendingReviews.mock.calls.length;
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(mocks.listPendingReviews.mock.calls.length).toBe(reads + 1);
+    await act(async () => {
+      second.reject(new ApiError(409, "Cannot request changes from state 'changes_requested'", "INVALID_TRANSITION"));
+      await second.promise.catch(() => undefined);
+    });
+    expect(await screen.findByText(`Reception Room review pack is now ${says}. ${CANNOT_SAY}`)).toBeDefined();
+    expect(screen.queryByText(/was not recorded/u)).toBeNull();
+  });
+
+  it("reads nothing with the sign-in of whoever comes next", async () => {
+    const approval = deferred<{ reviewStatus: string; notificationPolicy: string }>();
+    mocks.approveLayout.mockReturnValue(approval.promise);
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    act(() => { useAuthStore.getState().setUser(REVIEWER); });
+    const desk = render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    desk.unmount();
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    const reads = mocks.getAvailableTransitions.mock.calls.length;
+    await act(async () => { approval.reject(LOST); await approval.promise.catch(() => undefined); });
+    expect(mocks.getAvailableTransitions.mock.calls.length).toBe(reads);
   });
 });
 
@@ -886,7 +1321,7 @@ describe("a decision waits for the version it is made on", () => {
     render(<ReviewsView />);
     await openReview();
     expect(await screen.findByText(/^Version 2/u)).toBeDefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await pressOnceOpen("Reject…");
     const confirm = screen.getByTestId("review-confirm-rejected");
     fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
@@ -940,6 +1375,100 @@ describe("a decision waits for the version it is made on", () => {
 // A decision still out answers late, after the person has opened another review: it is said in a notice naming the
 // layout. The notice store here is the real one, behind the desk's own call, so what a later person would be shown can
 // be looked at.
+describe("a decision that did not go through, once the person is somewhere else", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const NAME = "Reception Room review pack";
+
+  /** Approves the first review and holds the answer out; `fail` gives it. */
+  async function approveFirst(): Promise<{ readonly desk: ReturnType<typeof render>; readonly fail: (error: Error) => Promise<void> }> {
+    const approval = deferred<{ reviewStatus: string; notificationPolicy: string }>();
+    mocks.approveLayout.mockReturnValueOnce(approval.promise);
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview({ reviewStatus: "under_review" }),
+      pendingReview({ id: SECOND_ID, name: "Second review", reviewStatus: "under_review" }),
+    ]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    act(() => { useAuthStore.getState().setUser(REVIEWER); });
+    const desk = render(<StrictMode><ReviewsView /></StrictMode>);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    return { desk, fail: async (error) => { await act(async () => { approval.reject(error); await approval.promise.catch(() => undefined); }); } };
+  }
+
+  async function openSecond(): Promise<void> {
+    fireEvent.click(row("Second review"));
+    await screen.findByRole("heading", { level: 2, name: "Second review" });
+    await screen.findByRole("button", { name: "Approve…" });
+  }
+
+  it.each([
+    { what: "no answer came", error: LOST,
+      says: "No answer came. The review was read again and has not moved, so you can make the same choice again." },
+    { what: "it was refused", error: new ApiError(429, "Too many requests", "RATE_LIMITED"),
+      says: "Approval did not save. The layout has not been approved and nobody was emailed." },
+    { what: "a newer version was sent", error: new ApiError(409, "A newer version was submitted", "SNAPSHOT_CONFLICT"),
+      says: "This review changed before your decision reached it, so your decision was not recorded. Open it again and look it over before deciding." },
+  ])("tells the person who has left the desk with the review open, when $what", async ({ error, says }) => {
+    const { desk, fail } = await approveFirst();
+    desk.unmount();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+    await fail(error);
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith(`${NAME}: ${says}`, "error", { stay: true, person: REVIEWER.id }); });
+    expect(mocks.addToast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { code: "SNAPSHOT_CONFLICT", says: "This review changed before your decision reached it, so your decision was not recorded. Open it again and look it over before deciding." },
+    { code: "RETRY", says: "Another change reached this review at the same moment, so your decision was not recorded. The review itself has not moved; you can make it again." },
+  ])("tells the person who has opened another review that the first one was not decided ($code)", async ({ code, says }) => {
+    const { fail } = await approveFirst();
+    await openSecond();
+    await fail(new ApiError(409, "Not recorded", code));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith(`${NAME}: ${says}`, "error", { stay: true, person: REVIEWER.id }); });
+    expect(screen.queryByTestId("review-moved-on")).toBeNull();
+    expect(row(NAME)).toBeDefined();
+  });
+
+  it("does not let a colleague's rejection look like the approval that was asked for", async () => {
+    const { fail } = await approveFirst();
+    await openSecond();
+    mocks.getAvailableTransitions.mockResolvedValue(gates("rejected", []));
+    await fail(new ApiError(409, "Cannot approve from state 'rejected'", "INVALID_TRANSITION"));
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(
+        `${NAME} changed while it was open here. It is now rejected, so your decision was not recorded.`, "error", { stay: true, person: REVIEWER.id });
+    });
+    // The row leaves the queue, as it does after an approval: the notice is what tells the two apart.
+    expect(() => row(NAME)).toThrow();
+    expect(screen.getByRole("heading", { level: 2, name: "Second review" })).toBeDefined();
+  });
+
+  it("says it was not recorded when the review cannot be read again either", async () => {
+    const { fail } = await approveFirst();
+    await openSecond();
+    mocks.getAvailableTransitions.mockRejectedValue(LOST);
+    await fail(new ApiError(409, "Cannot approve from state 'rejected'", "INVALID_TRANSITION"));
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(
+        `${NAME}: This review changed before your decision reached it, so your decision was not recorded. Open it from the queue to see where it stands.`,
+        "error", { stay: true, person: REVIEWER.id });
+    });
+    expect(screen.queryByTestId("review-action-error")).toBeNull();
+  });
+
+  it("reads nothing, and tells nobody, once the next person has signed in", async () => {
+    const { desk, fail } = await approveFirst();
+    desk.unmount();
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    const reads = mocks.getAvailableTransitions.mock.calls.length;
+    await fail(new ApiError(409, "A newer version was submitted", "SNAPSHOT_CONFLICT"));
+    expect(mocks.getAvailableTransitions.mock.calls.length).toBe(reads);
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+});
+
 describe("a failed decision that answers after the person has gone", () => {
   const FAILED = "Reception Room review pack: Approval did not save. The layout has not been approved and nobody was emailed.";
 
@@ -958,7 +1487,7 @@ describe("a failed decision that answers after the person has gone", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     return {
       failApproval: async () => {
-        await act(async () => { approval.reject(new Error("Approval write rejected")); await approval.promise.catch(() => undefined); });
+        await act(async () => { approval.reject(new ApiError(429, "Too many requests", "RATE_LIMITED")); await approval.promise.catch(() => undefined); });
       },
     };
   }
@@ -981,7 +1510,7 @@ describe("a failed decision that answers after the person has gone", () => {
     const { failApproval } = approveThenOpenAnother();
     const desk = render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
@@ -989,7 +1518,7 @@ describe("a failed decision that answers after the person has gone", () => {
     desk.unmount();
     act(() => { useAuthStore.getState().logout(); });
     await failApproval();
-    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { person: REVIEWER.id });
+    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { stay: true, person: REVIEWER.id });
     expect(shown()).toEqual([]);
     // The next person signs in, without the page being loaded again.
     act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
@@ -1000,7 +1529,7 @@ describe("a failed decision that answers after the person has gone", () => {
     const { failApproval } = approveThenOpenAnother();
     const desk = render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
@@ -1009,7 +1538,7 @@ describe("a failed decision that answers after the person has gone", () => {
     act(() => { useAuthStore.getState().logout(); });
     act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
     await failApproval();
-    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { person: REVIEWER.id });
+    expect(mocks.addToast).toHaveBeenCalledWith(FAILED, "error", { stay: true, person: REVIEWER.id });
     expect(shown()).toEqual([]);
   });
 
@@ -1017,7 +1546,7 @@ describe("a failed decision that answers after the person has gone", () => {
     const { failApproval } = approveThenOpenAnother();
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });

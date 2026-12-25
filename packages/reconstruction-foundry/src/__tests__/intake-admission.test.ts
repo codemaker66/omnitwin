@@ -5,13 +5,18 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FOUNDRY_INTAKE_ADMISSION_CAPABILITIES,
   FOUNDRY_INTAKE_ADMISSION_REVIEW_V0,
+  FOUNDRY_INTAKE_EXCLUSION_REASONS,
   FoundryIntakeAdmissionResultV0Schema,
   FoundryIntakeAdmissionReviewPayloadSchema,
   finalizeFoundryIntakeAdmissionReview,
   type FoundryIntakeAdmissionReviewPayload,
 } from "@omnitwin/types";
+import { FoundryIntegrityError } from "../errors.js";
+import { receiptSaysXbin } from "../intake-admission-rules.js";
 import { admitUniversalIntakeReceipt } from "../intake-admission.js";
 import { inspectUniversalIntake, type FoundryUniversalIntakeReceipt } from "../intake-receipt.js";
+
+type FoundryIntakeExclusionReason = (typeof FOUNDRY_INTAKE_EXCLUSION_REASONS)[number];
 
 const cleanup: string[] = [];
 const REVIEWED_AT = "2026-07-13T12:00:00.000Z";
@@ -20,13 +25,16 @@ afterEach(async () => {
   await Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-async function receiptFixture(): Promise<FoundryUniversalIntakeReceipt> {
+async function receiptFixture(
+  extraFiles: ReadonlyArray<readonly [name: string, contents: Uint8Array]> = [],
+): Promise<FoundryUniversalIntakeReceipt> {
   const root = await mkdtemp(join(tmpdir(), "foundry-admission-"));
   cleanup.push(root);
   const files = new Map<string, Uint8Array | string>([
     ["capture.e57", Buffer.from("ASTM-E57\0fixture", "ascii")],
     ["model.xbin", Buffer.from("XBAGfixture", "ascii")],
     ["view.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xd9])],
+    ...extraFiles,
   ]);
   for (const [name, contents] of files) {
     const path = join(root, name);
@@ -34,6 +42,22 @@ async function receiptFixture(): Promise<FoundryUniversalIntakeReceipt> {
     await utimes(path, new Date(REVIEWED_AT), new Date(REVIEWED_AT));
   }
   return inspectUniversalIntake(root);
+}
+
+const TWO_EXACT_COPIES = [
+  ["copy-a.e57", Buffer.from("ASTM-E57\0the same scan", "ascii")],
+  ["copy-b.e57", Buffer.from("ASTM-E57\0the same scan", "ascii")],
+] as const;
+
+/** The code and the sentence of the refusal, or null when nothing is refused. */
+function refusalOf(admit: () => unknown): { code: string; message: string } | null {
+  try {
+    admit();
+    return null;
+  } catch (error: unknown) {
+    if (!(error instanceof FoundryIntegrityError)) throw error;
+    return { code: error.code, message: error.message };
+  }
 }
 
 function admittedAsset(
@@ -88,6 +112,7 @@ function reviewPayload(
   receipt: FoundryUniversalIntakeReceipt,
   admittedPath = "capture.e57",
   assetOverrides: Record<string, unknown> = {},
+  exclusionReasons: ReadonlyMap<string, FoundryIntakeExclusionReason> = new Map(),
 ): FoundryIntakeAdmissionReviewPayload {
   const decisions = receipt.files.map((file) =>
     file.path === admittedPath
@@ -104,7 +129,7 @@ function reviewPayload(
       : {
           action: "exclude" as const,
           path: file.path,
-          reason: "operator_rejected" as const,
+          reason: exclusionReasons.get(file.path) ?? ("operator_rejected" as const),
           rationale: "This file remains outside the draft manifest pending separate review.",
         },
   );
@@ -226,6 +251,131 @@ describe("universal intake admission", () => {
       inputType: "xgrids_xbin",
       accessState: "blocked_technical",
     });
+  });
+
+  it.each([
+    { says: "its first bytes and its name", path: "model.xbin", accessState: "direct" },
+    { says: "its first bytes and its name", path: "model.xbin", accessState: "metadata_only" },
+    { says: "its first bytes", path: "renamed.ply", accessState: "direct" },
+    { says: "its first bytes", path: "renamed.ply", accessState: "metadata_only" },
+    { says: "its name", path: "other.xbin", accessState: "direct" },
+    { says: "its name", path: "other.xbin", accessState: "metadata_only" },
+  ])(
+    "does not let an override hide a raw XGRIDS file: $path by $says, $accessState",
+    async ({ path, accessState }) => {
+      const receipt = await receiptFixture([
+        ["other.xbin", Buffer.from("not the magic", "ascii")],
+        ["renamed.ply", Buffer.from("XBAGfixture", "ascii")],
+      ]);
+      const payload = reviewPayload(receipt, path, {
+        inputType: "obj",
+        captureState: "reference",
+        accessState,
+      });
+      const review = finalizeFoundryIntakeAdmissionReview({
+        ...payload,
+        decisions: payload.decisions.map((decision) =>
+          decision.action === "admit"
+            ? {
+                ...decision,
+                classification: {
+                  method: "operator_override" as const,
+                  rationale: "A separate parser report identifies this payload as OBJ.",
+                  evidenceReferences: ["parser-report:sha256:fixture"],
+                },
+              }
+            : decision,
+        ),
+      });
+
+      expect(refusalOf(() => admitUniversalIntakeReceipt(receipt, review))).toEqual({
+        code: "INTAKE_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
+        message: `Raw XGRIDS payload cannot be admitted as another format: ${path}`,
+      });
+    },
+  );
+
+  it("does not let the detector's second guess hide a raw XGRIDS file", async () => {
+    const receipt = await receiptFixture([["renamed.ply", Buffer.from("XBAGfixture", "ascii")]]);
+    const review = finalizeFoundryIntakeAdmissionReview(
+      reviewPayload(receipt, "renamed.ply", { inputType: "ply_point_cloud" }),
+    );
+
+    expect(refusalOf(() => admitUniversalIntakeReceipt(receipt, review))).toEqual({
+      code: "INTAKE_ADMISSION_XBIN_CANNOT_BE_RELABELLED",
+      message: "Raw XGRIDS payload cannot be admitted as another format: renamed.ply",
+    });
+  });
+
+  // Today's detector goes by the same bytes and the same name, so a whole receipt
+  // cannot show that each sign is enough by itself.
+  it.each([
+    { sign: "the detector", path: "payload.dat", magicHex: "00", detected: true },
+    { sign: "the first bytes", path: "payload.dat", magicHex: "5842414700", detected: false },
+    { sign: "the name", path: "PAYLOAD.XBIN", magicHex: "00", detected: false },
+  ])("knows a raw XGRIDS file by $sign alone", async ({ path, magicHex, detected }) => {
+    const receipt = await receiptFixture();
+    const [xbin, other] = ["model.xbin", "capture.e57"].map((name) =>
+      receipt.files.find((file) => file.path === name),
+    );
+    if (xbin === undefined || other === undefined) throw new Error("missing fixture file");
+
+    expect(receiptSaysXbin(xbin)).toBe(true);
+    expect(receiptSaysXbin(other)).toBe(false);
+    expect(
+      receiptSaysXbin({
+        path,
+        detection: detected ? xbin.detection : other.detection,
+        inspection: { ...other.inspection, magicHex },
+      }),
+    ).toBe(true);
+  });
+
+  it("refuses an exclusion as a duplicate when no other file is the same", async () => {
+    const receipt = await receiptFixture();
+    const review = finalizeFoundryIntakeAdmissionReview(
+      reviewPayload(receipt, "capture.e57", {}, new Map([["view.jpg", "duplicate_content"]])),
+    );
+
+    expect(refusalOf(() => admitUniversalIntakeReceipt(receipt, review))).toEqual({
+      code: "INTAKE_ADMISSION_FALSE_DUPLICATE_EXCLUSION",
+      message:
+        "Excluded as a duplicate, but this receipt records no exact copy of it: view.jpg",
+    });
+  });
+
+  it("refuses it when no copy is kept either", async () => {
+    const receipt = await receiptFixture(TWO_EXACT_COPIES);
+    const review = finalizeFoundryIntakeAdmissionReview(
+      reviewPayload(
+        receipt,
+        "capture.e57",
+        {},
+        new Map([
+          ["copy-a.e57", "duplicate_content"],
+          ["copy-b.e57", "operator_rejected"],
+        ]),
+      ),
+    );
+
+    expect(refusalOf(() => admitUniversalIntakeReceipt(receipt, review))).toEqual({
+      code: "INTAKE_ADMISSION_DUPLICATE_SOURCE_NOT_ADMITTED",
+      message: "Excluded as a duplicate, but no exact copy of it is admitted: copy-a.e57",
+    });
+  });
+
+  it("accepts it when a copy is kept", async () => {
+    const receipt = await receiptFixture(TWO_EXACT_COPIES);
+    const review = finalizeFoundryIntakeAdmissionReview(
+      reviewPayload(receipt, "copy-b.e57", {}, new Map([["copy-a.e57", "duplicate_content"]])),
+    );
+
+    const result = admitUniversalIntakeReceipt(receipt, review);
+
+    expect(result.manifest.assets.map((asset) => asset.relativePath)).toEqual(["copy-b.e57"]);
+    expect(result.exclusions).toContainEqual(
+      expect.objectContaining({ path: "copy-a.e57", reason: "duplicate_content" }),
+    );
   });
 
   it("detects review and result tampering", async () => {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   OPPORTUNITY_STAGES,
+  isBookingEnquiry,
   occasionLabel,
   type OpportunityStage,
 } from "@omnitwin/types";
@@ -14,6 +15,7 @@ import {
   followUpTasks,
   opportunities,
   opportunityStatusHistory,
+  venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
@@ -23,12 +25,26 @@ import { OPEN_PIPELINE_STAGES, PIPELINE_VALUE_CURRENCY, loadPipelineValueMinor }
 import { ensureEnquiryPerson, ensurePrimaryAccount } from "../services/people-link.js";
 import { isCommercialMember } from "../services/people-records.js";
 import { clipped } from "../services/client-answer-notice.js";
+import { tomorrowAtNoon } from "../services/deal-next-action.js";
+import { isPhoneNumberAlone } from "../services/enquiry-contact.js";
 import { EVENT_HAS_OPEN_DEAL, EventHasOpenDeal, eventForNewDeal, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
 import { RETRY_ANSWER } from "../utils/sql-state.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 
 /** What opportunities.title holds (varchar(200)). */
 const OPPORTUNITY_TITLE_MAX = 200;
+
+/** Why no opportunity is made from an enquiry (422), as its team reads it. */
+const NO_OPPORTUNITY = {
+  ENQUIRY_NOT_SENT: {
+    error: "This enquiry has not been sent yet, so it cannot become an opportunity.",
+    code: "ENQUIRY_NOT_SENT",
+  },
+  NOT_A_BOOKING_ENQUIRY: {
+    error: "This request asks to book nothing, so no opportunity is made from it.",
+    code: "NOT_A_BOOKING_ENQUIRY",
+  },
+} as const;
 
 const IdParam = {
   schema: {
@@ -70,13 +86,6 @@ const PipelineQuery = z.object({
   /** One stage only, as the desk's stage counts filter it. */
   stage: z.enum(OPPORTUNITY_STAGES).optional(),
 });
-
-function tomorrowAtNoon(): Date {
-  const due = new Date();
-  due.setUTCDate(due.getUTCDate() + 1);
-  due.setUTCHours(12, 0, 0, 0);
-  return due;
-}
 
 /** Folds a SQL `GROUP BY stage` result into the full stage vocabulary, so a
  *  stage with no rows still reports 0 rather than being absent. */
@@ -124,8 +133,10 @@ export async function crmRoutes(
     const clientPhone = enquiry.guestPhone;
     const eventLabel = occasionLabel(enquiry.eventType) ?? "Event";
     // opportunities.title holds 200 characters; the occasion (up to 100)
-    // and the guest's name (up to 200) together can be longer.
-    const title = clipped(`${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX);
+    // and the guest's name (up to 200) together can be longer. A caller who
+    // gave no name is filed under their number, and the deal is not named by
+    // it: its title goes on to the proposal, the contract and the payment.
+    const title = clipped(isPhoneNumberAlone(clientName, clientPhone) ? eventLabel : `${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX);
     // The event the deal was to join, for naming an open deal the
     // one-open-deal index met after the transaction has rolled back.
     const joining: { eventId: string | null } = { eventId: null };
@@ -140,6 +151,12 @@ export async function crmRoutes(
         .where(and(eq(opportunities.sourceEnquiryId, enquiry.id), isNull(opportunities.deletedAt)))
         .limit(1);
       if (existing !== undefined) return { existing };
+      // A deal it already has is landed on whatever the enquiry is; a new one
+      // is made only of an enquiry that was sent and asks to book. Judged on
+      // the row read above, which is not locked here (its turn is below), and
+      // before anything is written.
+      if (enquiry.state === "draft") return { refused: NO_OPPORTUNITY.ENQUIRY_NOT_SENT };
+      if (!isBookingEnquiry(enquiry.eventType)) return { refused: NO_OPPORTUNITY.NOT_A_BOOKING_ENQUIRY };
 
       // The person and household the venue already knows (T-665), rather
       // than a new account and contact on every press. The locks after the
@@ -187,6 +204,12 @@ export async function crmRoutes(
         .returning();
       if (contact === undefined) throw new Error("The enquiry's person could not be updated");
 
+      // The deal's first step and its task are due at one and the same moment.
+      const [venue] = await tx.select({ timezone: venues.timezone }).from(venues)
+        .where(eq(venues.id, enquiry.venueId))
+        .limit(1);
+      const firstStepDueAt = tomorrowAtNoon(Date.now(), venue?.timezone);
+
       const [opportunity] = await tx.insert(opportunities).values({
         id: dealId,
         venueId: enquiry.venueId,
@@ -203,7 +226,7 @@ export async function crmRoutes(
         estimatedValueMinor: 0,
         currency: "GBP",
         nextAction: "Prepare a proposal draft and confirm room, date, and guest-count assumptions with the client.",
-        nextActionDueAt: tomorrowAtNoon(),
+        nextActionDueAt: firstStepDueAt,
       }).returning();
       if (opportunity === undefined) throw new Error("opportunity insert returned no row");
 
@@ -227,7 +250,7 @@ export async function crmRoutes(
         opportunityId: opportunity.id,
         assignedTo: request.user.id,
         title: "Draft proposal and confirm planning assumptions",
-        dueAt: tomorrowAtNoon(),
+        dueAt: firstStepDueAt,
         status: "open",
       }).returning();
       if (followUpTask === undefined) throw new Error("follow-up task insert returned no row");
@@ -246,6 +269,7 @@ export async function crmRoutes(
       return reply.status(409).send(openDeal === null ? RETRY_ANSWER : openDealAnswer(EVENT_HAS_OPEN_DEAL, openDeal));
     }
 
+    if ("refused" in created) return reply.status(422).send(created.refused);
     if ("existing" in created) {
       return {
         data: {
@@ -345,9 +369,12 @@ export async function crmRoutes(
     // the current page, so paging the board never hides a due task. They stay
     // in due-date order — this strip is the urgency queue, not a feed — with
     // createdAt/id as the tiebreak so its own paging is a total order too.
-    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(where);
+    // A deal that was archived has been put away, and what was owed on it with
+    // it: the board does not list it, so neither does this strip.
+    const listedVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities)
+      .where(and(where, ne(opportunities.stage, "archived")));
     const taskWhere = and(
-      inArray(followUpTasks.opportunityId, openVenueOpportunityIds),
+      inArray(followUpTasks.opportunityId, listedVenueOpportunityIds),
       eq(followUpTasks.status, "open"),
     );
     const [taskTotalRow] = await db.select({ count: sql<number>`count(*)::int` }).from(followUpTasks).where(taskWhere);

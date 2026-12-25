@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom";
 import { ROOM_CARD_SIZES, RoomsHomePage } from "../RoomsHomePage.js";
 import {
   roomSplatBundle,
@@ -9,6 +9,7 @@ import {
 } from "../../data/room-splat-bundles.js";
 import { isRoomWalkable } from "../../data/room-walk-exposure.js";
 import { FRESH_ENQUIRY_CRAFT_PREFIX, FRESH_TOUR_ENABLED } from "../fresh/fresh-copy.js";
+import { TRADES_HALL_WEDDING_PRICING, formatPriceGBP } from "@omnitwin/types";
 
 // globals: false in vitest.config, so auto-cleanup is not installed.
 afterEach(() => {
@@ -22,6 +23,19 @@ afterEach(() => {
 function mount(): void {
   render(<MemoryRouter initialEntries={["/"]}><RoomsHomePage /></MemoryRouter>);
 }
+
+const seasonHeading = (years: string): HTMLElement => screen.getByRole("heading", { level: 3, name: years });
+
+/** The list a season's heading gives its name to. */
+function ratesNamedBy(season: HTMLElement): Element {
+  // A reference to an id with a space in it is two references, and names nothing.
+  expect(season.id).toMatch(/^\S+$/u);
+  const lists = document.querySelectorAll(`dl[aria-labelledby="${season.id}"]`);
+  expect(lists).toHaveLength(1);
+  return lists[0] as Element;
+}
+
+const wordsOf = (elements: Iterable<Element>): (string | null)[] => [...elements].map((element) => element.textContent);
 
 describe("RoomsHomePage", () => {
   // The accessibility statement (LegalPage) says "a skip link takes you
@@ -56,6 +70,30 @@ describe("RoomsHomePage", () => {
       expect(nav.queryByRole("link", { name: staff }), staff).toBeNull();
     }
     expect(document.querySelector('a[href="/dashboard"], a[href="/diary"], a[href^="/hallkeeper"]')).toBeNull();
+  });
+
+  // The fade held a finished page back for half a second on every return.
+  it("fades in as a visit begins, and stands there at once on the way back", async () => {
+    vi.resetModules();
+    const { RoomsHomePage: FrontDoor } = await import("../RoomsHomePage.js");
+    const router = createMemoryRouter([{ path: "/", element: <FrontDoor /> }, { path: "/login", element: <h1>Sign in</h1> }]);
+    let frames: FrameRequestCallback[] = [];
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+    const resolved = (): boolean | undefined => document.querySelector(".rooms")?.classList.contains("rooms--resolved");
+    try {
+      render(<RouterProvider router={router} />);
+      expect(resolved()).toBe(false);
+      act(() => { const due = frames; frames = []; for (const run of due) run(0); });
+      expect(resolved()).toBe(true);
+      await act(async () => { await router.navigate("/login"); });
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+      frames = [];
+      await act(async () => { await router.navigate(-1); });
+      // No frame has run since: the page came back finished.
+      expect(resolved()).toBe(true);
+    } finally {
+      frame.mockRestore();
+    }
   });
 
   it("fetches a display-sized hero first, exactly as index.html preloads it", () => {
@@ -103,7 +141,7 @@ describe("RoomsHomePage", () => {
     }
   });
 
-  it("lays the enquiry composer out only as it nears the screen, so its italic stays off the first load", () => {
+  it("lays the enquiry composer out only as it nears the screen, so its faces and photographs stay off the first load", () => {
     const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
     expect(css).toMatch(/\.fr-enquiry \{\s*content-visibility: auto;\s*contain-intrinsic-size: auto \d+px;\s*\}/u);
   });
@@ -154,6 +192,27 @@ describe("RoomsHomePage", () => {
     expect(document.body.textContent).toMatch(/Wedding Breakfast and Evening Reception/u);
     expect(document.body.textContent).toMatch(/£2,900/u);
     expect(document.querySelector("section#enquire")?.contains(screen.getByTestId("enquiry-composer"))).toBe(true);
+  });
+
+  // Somebody who listens hears each term with what belongs to it. With the
+  // season as the only term, no price belonged to a package.
+  it("reads each package with its own price", () => {
+    mount();
+    for (const season of TRADES_HALL_WEDDING_PRICING.seasons) {
+      const list = ratesNamedBy(seasonHeading(season.years));
+      // The card's frame, and the season's line in it, hang on this class.
+      expect(list.parentElement?.classList.contains("fr-rate-card")).toBe(true);
+      expect(list.querySelectorAll("dt")).toHaveLength(season.rates.length);
+      expect([...list.children].map((row) => ({ terms: wordsOf(row.querySelectorAll("dt")), descriptions: wordsOf(row.querySelectorAll("dd")) })))
+        .toEqual(season.rates.map((rate) => ({ terms: [rate.packageName], descriptions: [formatPriceGBP(rate.priceGBP)] })));
+    }
+  });
+
+  it("keeps the season as a heading under the prices", () => {
+    mount();
+    const prices = within(screen.getByRole("region", { name: "Wedding hire" }));
+    expect(wordsOf(prices.getAllByRole("heading", { level: 3 })))
+      .toEqual(TRADES_HALL_WEDDING_PRICING.seasons.map((season) => season.years));
   });
 
   it("names each figure's layout only for the phone layout, hidden from assistive technology", () => {

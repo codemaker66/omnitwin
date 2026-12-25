@@ -58,6 +58,28 @@ export class RetryJobIn extends Error {
   }
 }
 
+/**
+ * What the person who pressed Try again had been shown and confirmed, given to the kind's `onManualRetry`.
+ * `confirmedSecondSend`: they were told the work may already have happened once (an email may arrive twice),
+ * and went on.
+ */
+export interface ManualRetryAsk {
+  readonly confirmedSecondSend: boolean;
+}
+
+/**
+ * Thrown by a kind's `onManualRetry` to refuse Try again, with a code and words for the person: the route answers
+ * 409 with them. The retry's transaction rolls back, so the job stays dead and nothing the preparation wrote stays.
+ * The words are shown to the person with any email address replaced and otherwise as they are, so they hold no
+ * name or payload.
+ */
+export class ManualRetryRefused extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "ManualRetryRefused";
+  }
+}
+
 /** The claim passed to another taker. The worker stops quietly; the handler's transaction rolls back. */
 export class ClaimLostError extends Error {
   constructor(message?: string) {
@@ -75,7 +97,7 @@ export interface JobKind<P> {
   readonly maxAttempts: number;
   readonly parse: (payload: unknown) => P;
   readonly run: (ctx: JobContext<unknown>) => Promise<void>;
-  readonly onManualRetry?: (tx: JobTransaction, payload: unknown) => Promise<void>;
+  readonly onManualRetry?: (tx: JobTransaction, payload: unknown, asked: ManualRetryAsk) => Promise<void>;
 }
 
 const KIND_NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*)+$/u;
@@ -102,7 +124,11 @@ export function defineJobKind<P>(definition: {
   readonly maxAttempts?: number;
   readonly payload: z.ZodType<P>;
   readonly handler: (ctx: JobContext<P>) => Promise<void>;
-  readonly onManualRetry?: (tx: JobTransaction, payload: P) => Promise<void>;
+  /**
+   * Runs in Try again's transaction, after the job is back on the list. Throwing rolls it all back and the job stays
+   * dead; `ManualRetryRefused` refuses in the kind's own words, to be answered with `asked` confirmed.
+   */
+  readonly onManualRetry?: (tx: JobTransaction, payload: P, asked: ManualRetryAsk) => Promise<void>;
 }): JobKind<P> {
   const { kind, version, scope, timeoutMs, payload: schema, handler, onManualRetry } = definition;
   if (!KIND_NAME.test(kind)) {
@@ -137,7 +163,9 @@ export function defineJobKind<P>(definition: {
     run: (ctx) => handler({ ...ctx, payload: parse(ctx.payload) }),
     ...(onManualRetry === undefined
       ? {}
-      : { onManualRetry: (tx: JobTransaction, raw: unknown) => onManualRetry(tx, parse(raw)) }),
+      : {
+          onManualRetry: (tx: JobTransaction, raw: unknown, asked: ManualRetryAsk) => onManualRetry(tx, parse(raw), asked),
+        }),
   };
 }
 
@@ -159,14 +187,11 @@ export function buildJobRegistry(kinds: readonly JobKind<unknown>[]): JobRegistr
 // An error's text, for `jobs.last_error`, a log line and an alert.
 //
 // A drizzle failure's message carries the query parameters (a recipient, a
-// name), so the text goes through `scrubErrorMessage`; a provider's refusal
-// can quote the address it refused, so any address left is replaced too. The
-// same two steps a send's error gets in `services/email.ts` (its
-// `EMAIL_ADDRESS` and `errorMessage`); that pattern is copied here, not
-// imported, because `email.ts` keeps it private.
+// name), so the text goes through `scrubErrorMessage`, which also replaces the
+// address or number a provider's refusal can quote, as for a send's error in
+// `services/email.ts`.
 // ---------------------------------------------------------------------------
 
-const EMAIL_ADDRESS = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+\.[^\s@<>()[\]"',;:]+/gu;
 const UNKNOWN_ERROR = "unknown error";
 const MAX_ERROR_TEXT = 500;
 
@@ -185,12 +210,12 @@ function rawErrorText(error: unknown): string {
 
 /**
  * An error's text, safe to store, log and report: query parameters removed by
- * `scrubErrorMessage`, any email address replaced with "[email address]", and
- * at most 500 characters. Never throws.
+ * `scrubErrorMessage`, with any email address and telephone number, and at most
+ * 500 characters. Never throws.
  */
 export function jobErrorText(error: unknown): string {
   try {
-    const text = scrubErrorMessage(rawErrorText(error)).replace(EMAIL_ADDRESS, "[email address]").trim();
+    const text = scrubErrorMessage(rawErrorText(error)).trim();
     if (text === "") return UNKNOWN_ERROR;
     if (text.length <= MAX_ERROR_TEXT) return text;
     const cut = text.slice(0, MAX_ERROR_TEXT);

@@ -3,6 +3,7 @@ import type { ConfigurationReviewStatus } from "@omnitwin/types";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool, type PoolClient } from "pg";
+import type { Database } from "../../db/client.js";
 import * as schema from "../../db/schema.js";
 import type { PlanSaving } from "../../services/plan-save-admit.js";
 import { hashClaimSecret } from "../../services/configuration-claim-secrets.js";
@@ -52,7 +53,7 @@ export interface WatchedRoutes {
 }
 
 /** The plan routes alone, on one connection of their own, whose statements a suite can see. */
-export async function watchedPlanRoutes(target: string, name: string, saving?: PlanSaving): Promise<WatchedRoutes> {
+export async function watchedPlanRoutes(target: string, name: string, saving?: PlanSaving | ((db: Database) => PlanSaving)): Promise<WatchedRoutes> {
   const { planRoutes } = await import("../../routes/plans.js");
   const reading = new Pool({ connectionString: target, application_name: name, max: 1 });
   const statements: string[] = [];
@@ -65,7 +66,8 @@ export async function watchedPlanRoutes(target: string, name: string, saving?: P
     }) as typeof client.query;
   });
   const alone = Fastify();
-  await alone.register(planRoutes, { db: drizzle(reading, { schema }) as never, codeLimit: () => Promise.resolve(), saving, prefix: "/plans" });
+  const db = drizzle(reading, { schema }) as never;
+  await alone.register(planRoutes, { db, codeLimit: () => Promise.resolve(), saving: typeof saving === "function" ? saving(db) : saving, prefix: "/plans" });
   return {
     alone, statements,
     close: async () => {
@@ -171,6 +173,9 @@ export const PLAN_WORDS = {
   name: "CANARYNAME the winter dinner",
 } as const;
 
+/** When each planted plan last went to the venue, whatever state it is in: nothing takes that off a plan's row again. */
+export const PLAN_SENT_AT = "2026-12-18T14:32:05.678Z";
+
 const CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 
 export async function plantPlansAndReaders(pool: Pool, db: NodePgDatabase<typeof schema>, savedAt: Date): Promise<PlansAndReaders> {
@@ -223,7 +228,7 @@ export async function plantPlansAndReaders(pool: Pool, db: NodePgDatabase<typeof
     await db.insert(schema.configurations).values({
       id, shortCode: code, venueId: plan.venueId ?? venueId, spaceId: plan.spaceId ?? hallId, userId: plan.ownerId ?? null, name: PLAN_WORDS.name,
       isPublicPreview: plan.preview ?? false, visibility: plan.preview === true ? "public" : "private", layoutStyle: "custom",
-      reviewStatus: plan.review ?? "draft", reviewNote: PLAN_WORDS.reviewNote, guestCount: 48, revision: 7,
+      reviewStatus: plan.review ?? "draft", reviewNote: PLAN_WORDS.reviewNote, submittedAt: new Date(PLAN_SENT_AT), guestCount: 48, revision: 7,
       thumbnailUrl: "data:image/png;base64,CANARYPICTURE", metadata: { instructions: { accessNotes: PLAN_WORDS.instructions } }, updatedAt: savedAt,
       deletedAt: plan.deleted === true ? savedAt : null,
     });

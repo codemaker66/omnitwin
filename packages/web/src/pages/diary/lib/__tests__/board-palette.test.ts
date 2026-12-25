@@ -33,6 +33,9 @@ const ENQUIRIES: readonly PaletteEnquiry[] = [
   { id: "enquiry-2", name: "Hall committee", eventType: null },
 ];
 
+/** A Thursday before every booking below. */
+const NOW = Date.parse("2026-09-10T09:00:00.000Z");
+
 const DATA = {
   rooms: ROOMS,
   entries: [
@@ -45,27 +48,34 @@ const DATA = {
 
 describe("findPaletteResults", () => {
   it("waits for two characters and for the calendar, even when an enquiry would match", () => {
-    expect(findPaletteResults("g", DATA, ENQUIRIES)).toEqual([]);
-    expect(findPaletteResults("  g  ", DATA, ENQUIRIES)).toEqual([]);
-    expect(findPaletteResults("fiona", null, ENQUIRIES)).toEqual([]);
+    expect(findPaletteResults("g", DATA, ENQUIRIES, NOW)).toEqual([]);
+    expect(findPaletteResults("  g  ", DATA, ENQUIRIES, NOW)).toEqual([]);
+    expect(findPaletteResults("fiona", null, ENQUIRIES, NOW)).toEqual([]);
   });
 
   it("lists rooms, then bookings matched by title, client or event, then enquiries — never phases", () => {
-    expect(findPaletteResults(" GRAND ", DATA, ENQUIRIES)).toEqual([
+    expect(findPaletteResults(" GRAND ", DATA, ENQUIRIES, NOW)).toEqual([
       { kind: "room", id: GRAND_HALL, label: "Grand Hall", detail: "Jump to lane" },
-      { kind: "booking", id: "dinner", label: "Chamber dinner", detail: "Saloon · 18:30" },
-      { kind: "booking", id: "ball", label: "Graduation ball", detail: "Grand Hall · 19:00" },
+      { kind: "booking", id: "dinner", label: "Chamber dinner", detail: "Saloon · Sat 19 Sept · 18:30" },
+      { kind: "booking", id: "ball", label: "Graduation ball", detail: "Grand Hall · Fri 18 Sept · 19:00" },
     ]);
-    expect(findPaletteResults("macleod", DATA, ENQUIRIES)).toEqual([
-      { kind: "booking", id: "wedding", label: "MacLeod wedding", detail: "Grand Hall · 19:00" },
+    expect(findPaletteResults("macleod", DATA, ENQUIRIES, NOW)).toEqual([
+      { kind: "booking", id: "wedding", label: "MacLeod wedding", detail: "Grand Hall · Fri 18 Sept · 19:00" },
       { kind: "enquiry", id: "enquiry-1", label: "Fiona MacLeod", detail: "Hold a date for it" },
     ]);
-    expect(findPaletteResults("wedding", DATA, ENQUIRIES).map((result) => result.id)).toEqual(["wedding", "enquiry-1"]);
+    expect(findPaletteResults("wedding", DATA, ENQUIRIES, NOW).map((result) => result.id)).toEqual(["wedding", "enquiry-1"]);
+  });
+
+  it("tells apart the evenings of one booking that runs over several days", () => {
+    const evenings = ["2026-09-18", "2026-09-19"].map((day, n) =>
+      booking(`panto-${String(n)}`, "Guild pantomime", { startsAt: `${day}T18:00:00.000Z`, endsAt: `${day}T21:00:00.000Z` }));
+    const details = findPaletteResults("pantomime", { rooms: ROOMS, entries: evenings }, [], NOW).map((result) => result.detail);
+    expect(details).toEqual(["Grand Hall · Fri 18 Sept · 19:00", "Grand Hall · Sat 19 Sept · 19:00"]);
   });
 
   it("caps the list at twelve results", () => {
     const many = { rooms: ROOMS, entries: Array.from({ length: 20 }, (_, n) => booking(`b${String(n)}`, `Board meeting ${String(n)}`)) };
-    const results = findPaletteResults("board", many, []);
+    const results = findPaletteResults("board", many, [], NOW);
     expect(results).toHaveLength(12);
     expect(results[11]?.id).toBe("b11");
   });

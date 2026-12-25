@@ -9,7 +9,8 @@ import { isE2EAuthBypassEnabled } from "../lib/e2e-auth-bypass.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { statedGuestCount } from "../lib/stated-guest-count.js";
 import { useSignOutLayouts } from "../components/auth/sign-out-layouts.js";
-import { leaveThisDevice } from "../components/auth/leave-device.js";
+import { useSignOutWords } from "../components/dashboard/proposals/sign-out-words.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../components/auth/leave-device.js";
 import "./ClientHomePage.css";
 
 // ---------------------------------------------------------------------------
@@ -188,28 +189,24 @@ function NothingYet(): ReactElement {
 
 interface SignOutProps {
   readonly onLocalSignOut: () => void;
-  /** Asks first about unsaved layout work kept on this device. */
+  /** Asks first about words not sent yet, then about unsaved layout work kept on this device. */
   readonly askFirst: (signOut: () => void) => void;
 }
 
 function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
   const finish = async (): Promise<void> => {
-    try {
-      onLocalSignOut();
-      await signOut({ redirectUrl: "/login" });
-    } catch {
-      setFailed(true);
-    } finally {
-      setSigningOut(false);
-    }
+    const out = await signOutHere({ provider: clerk, next: "/login", onThisPage: onLocalSignOut });
+    if (!out) setFailed(true);
+    setSigningOut(false);
   };
   // The same way out as the staff pages' (leave-device.ts): asked first, this
   // device's alerts forgotten, and only then signed out. A desk a staff
   // session left subscribed would otherwise go on showing that person's alerts.
   const handle = (): void => {
+    if (signingOut) return;
     leaveThisDevice({
       askFirst,
       onLeaving: () => { setSigningOut(true); setFailed(false); },
@@ -219,11 +216,11 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
   };
   return (
     <>
-      <button type="button" className="client-home__signout" disabled={signingOut} aria-busy={signingOut} onClick={handle}>
+      <button type="button" className="client-home__signout" aria-disabled={signingOut} aria-busy={signingOut} onClick={handle}>
         {signingOut && <ActivityIndicator size={16} />}
         {signingOut ? "Signing out…" : "Sign out"}
       </button>
-      {failed && <p role="alert" className="client-home__bar-alert">Sign out did not finish. Please try again.</p>}
+      {failed && <p role="alert" className="client-home__bar-alert">{SIGN_OUT_UNFINISHED}</p>}
     </>
   );
 }
@@ -278,7 +275,11 @@ export function ClientHomePage(): ReactElement {
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   // The sign-out button stays in sight, so staying needs no other focus.
+  const signOutWords = useSignOutWords(user?.id ?? null, () => undefined);
   const signOutLayouts = useSignOutLayouts(user?.id ?? null, () => undefined);
+  const askFirst = (signOut: () => void): void => {
+    signOutWords.askFirst(() => { signOutLayouts.askFirst(signOut); });
+  };
   return (
     <main className="client-home" aria-labelledby="client-home-title">
       <div className="client-home__sheet">
@@ -288,8 +289,9 @@ export function ClientHomePage(): ReactElement {
           {user !== null && <div className="client-home__account">
             <span>{user.name}</span>
             {isE2EAuthBypassEnabled()
-              ? <LocalSignOut onLocalSignOut={logout} askFirst={signOutLayouts.askFirst} />
-              : <ClerkSignOut onLocalSignOut={logout} askFirst={signOutLayouts.askFirst} />}
+              ? <LocalSignOut onLocalSignOut={logout} askFirst={askFirst} />
+              : <ClerkSignOut onLocalSignOut={logout} askFirst={askFirst} />}
+            {signOutWords.question}
             {signOutLayouts.question}
           </div>}
         </div>

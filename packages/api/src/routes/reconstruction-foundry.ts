@@ -29,13 +29,15 @@ import {
   type ReconstructionFoundryServiceApi,
 } from "../services/reconstruction-foundry.js";
 
-const ReleaseParamsSchema = z.object({ releaseId: z.uuid() }).strict();
+// The database gives ids back in small letters, so an id typed in capitals is read as the same id.
+const TypedIdSchema = z.uuid().toLowerCase();
+const ReleaseParamsSchema = z.object({ releaseId: TypedIdSchema }).strict();
 const ReleaseListQuerySchema = z.object({
   venueSlug: RuntimeSlugSchema,
   releaseKind: ReconstructionReleaseKindSchema.default("venue_twin_v1"),
 }).strict();
 const ChannelQuerySchema = ReleaseListQuerySchema;
-const SigningPayloadQuerySchema = z.object({ reviewId: z.uuid() }).strict();
+const SigningPayloadQuerySchema = z.object({ reviewId: TypedIdSchema }).strict();
 const VisualEvidenceQuerySchema = z.object({
   path: ReconstructionReleaseObjectPathSchema,
 }).strict();

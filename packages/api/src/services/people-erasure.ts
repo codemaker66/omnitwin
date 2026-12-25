@@ -41,15 +41,17 @@ import {
 } from "../db/schema.js";
 import { planDocuments } from "../db/plan-schema.js";
 import { outerColumn } from "../utils/outer-column.js";
-import { enquiryEventSeed } from "./enquiry-event.js";
+import { isPhoneNumberAlone } from "./enquiry-contact.js";
+import { enquiryEventSeed, type EnquiryFiledUnder } from "./enquiry-event.js";
 import { eventNameOfSeed } from "./event-binding.js";
 import { eventsMadeFor, type MadeBy, type MadeForRecords } from "./events-made-for.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
+import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
-import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
-import { deepWithoutNames, ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
+import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
+import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
 
@@ -70,8 +72,9 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 //     also holds (a couple sharing one inbox) is not theirs alone, so nothing
 //     is found or deleted by it;
 //   - their enquiries: linked to them, or linked to nobody and sent from an
-//     address that is theirs alone. An enquiry linked to someone else is that
-//     person's, whatever its address;
+//     address that is theirs alone, or, when it holds no address at all, from
+//     a phone number that is theirs alone. An enquiry linked to someone else
+//     is that person's, whatever its address;
 //   - their deals (they are the main contact, or the deal came from one of
 //     their enquiries and no other live person leads it), the proposals of
 //     those deals and enquiries, the events of those deals, of their
@@ -199,7 +202,9 @@ export interface RemovedCounts {
   /** Proposals whose accepted name was cleared or whose title named them. */
   readonly proposals: number;
   /** Kept rows whose text named them: deals, calls and notes, Diary bookings,
-   *  events, staff comments and notes, change feed entries, notices. */
+   *  events, staff comments and notes, what was written down of a night,
+   *  change feed entries, notices; and a thing of a night whose photographs
+   *  went. */
   readonly reworded: number;
 }
 
@@ -218,12 +223,13 @@ export interface EnquiryRef {
   readonly id: string;
   readonly venueId: string;
   readonly name: string;
-  readonly email: string;
+  readonly email: string | null;
   readonly guestName: string | null;
   readonly guestEmail: string | null;
   readonly createdAt: Date;
   /** The layout the guest drew with the enquiry, if any. */
   readonly configurationId: string | null;
+  /** Beside an email, or alone for a caller who gave nothing else (0120). */
   readonly guestPhone: string | null;
   /** The person it belongs to, if any. */
   readonly contactId: string | null;
@@ -356,6 +362,11 @@ function lower(column: SQLWrapper): SQL {
   return sql`lower(${column})`;
 }
 
+/** An enquiry that holds no address at all: a caller who gave a number. */
+export function holdsNoAddress(email: SQLWrapper, guestEmail: SQLWrapper): SQL {
+  return sql`(btrim(coalesce(${email}, '')) = '' and btrim(coalesce(${guestEmail}, '')) = '')`;
+}
+
 /** All of the conditions (and() is only undefined with none given). */
 function allOf(...conditions: SQL[]): SQL {
   return and(...conditions) ?? sql`true`;
@@ -364,6 +375,14 @@ function allOf(...conditions: SQL[]): SQL {
 /** Whether the text holds any of the ids (uuids, which need no escaping). */
 function holdsAnyId(column: SQLWrapper, ids: readonly string[]): SQL {
   return ids.length === 0 ? sql`false` : sql`${column} ~ ${ids.join("|")}`;
+}
+
+/** The Diary's notices whose words may hold one of the names; which of them
+ *  really do, the rewording decides (withoutNames). */
+function diaryNoticesNaming(names: readonly string[]): SQL {
+  const { actionPath, title, body } = eventPlanNotifications;
+  const named = mentionPatterns(names).map((pattern) => sql`(lower(${title}) like lower(${pattern}) or lower(${body}) like lower(${pattern}))`);
+  return allOf(sql`${actionPath} like '/diary?goto=%'`, or(...named) ?? sql`false`);
 }
 
 function distinct(values: readonly string[]): readonly string[] {
@@ -456,6 +475,23 @@ async function phonesOf(tx: PeopleTx, ids: readonly string[], onRecords: readonl
   }));
 }
 
+/** The last nine digits of a stored phone number: what two ways of writing one
+ *  number share ("+44 7700 900111", "07700 900111"). A shorter one, a number
+ *  given without its area code, is all of its digits. */
+export function phoneTailOf(column: SQLWrapper): SQL {
+  return sql`right(regexp_replace(${column}, '\\D', '', 'g'), 9)`;
+}
+
+/** phoneTailOf for a number in hand; null for too few digits to be one. */
+function phoneTail(phone: string): string | null {
+  const tail = phone.replace(/\D/gu, "").slice(-9);
+  return tail.length >= 6 ? tail : null;
+}
+
+function phoneTails(phones: readonly string[]): readonly string[] {
+  return distinct(phones.flatMap((phone) => phoneTail(phone) ?? []));
+}
+
 /** The phone numbers without those another live person at the venue holds,
  *  on their record or among their points (an office line, a household
  *  landline): a number they share identifies nobody alone, as an address
@@ -466,15 +502,14 @@ async function withoutOthersPhones(
   exclude: readonly string[],
   phones: readonly string[],
 ): Promise<readonly string[]> {
-  const tails = distinct(phones.map((phone) => phone.replace(/\D/gu, "").slice(-9)).filter((tail) => tail.length === 9));
+  const tails = phoneTails(phones);
   if (tails.length === 0) return phones;
-  const tailOf = (column: SQLWrapper): SQL => sql`right(regexp_replace(${column}, '\\D', '', 'g'), 9)`;
   const onRecord = await tx.select({ phone: contacts.phone }).from(contacts).where(allOf(
     eq(contacts.venueId, venueId),
     liveContact(),
     notAmong(contacts.id, exclude),
     isNotNull(contacts.phone),
-    inArray(tailOf(contacts.phone), tails),
+    inArray(phoneTailOf(contacts.phone), tails),
   ));
   const asPoint = await tx.select({ phone: contactPoints.value }).from(contactPoints)
     .innerJoin(contacts, eq(contacts.id, contactPoints.contactId))
@@ -483,23 +518,24 @@ async function withoutOthersPhones(
       eq(contactPoints.kind, "phone"),
       liveContact(),
       notAmong(contactPoints.contactId, exclude),
-      inArray(tailOf(contactPoints.value), tails),
+      inArray(phoneTailOf(contactPoints.value), tails),
     ));
   const held = [...onRecord, ...asPoint].flatMap((row) => (row.phone === null ? [] : [row.phone]));
   return phones.filter((phone) => !held.some((other) => samePhone(phone, other)));
 }
 
 /** Whether two phone numbers are one, however written: their last nine
- *  digits agree ("+44 7700 900111" and "07700 900111"). */
+ *  digits agree ("+44 7700 900111" and "07700 900111"), or all of them when
+ *  both are shorter. */
 export function samePhone(a: string, b: string): boolean {
-  const tail = (value: string): string => value.replace(/\D/gu, "").slice(-9);
-  const left = tail(a);
-  return left.length === 9 && left === tail(b);
+  const tail = phoneTail(a);
+  return tail !== null && tail === phoneTail(b);
 }
 
 /** The full names without those another live person at the venue goes by
  *  (their record's name, or given and family name): text naming one of them
- *  is theirs too. Addresses pass through. */
+ *  is theirs too, and so is a number somebody is filed under that another
+ *  live person holds. Addresses pass through. */
 export async function withoutOthersNames(
   tx: PeopleTx,
   venueId: string,
@@ -517,7 +553,9 @@ export async function withoutOthersNames(
     or(inArray(recordName, asked), inArray(fullName, asked)) ?? sql`false`,
   ));
   const taken = new Set(others.flatMap((row) => [row.recordName, row.fullName ?? ""]));
-  return names.filter((name) => isAddress(name) || !taken.has(name.toLowerCase()));
+  const numbers = names.filter(isNumberForAName);
+  const ownNumbers = new Set(numbers.length === 0 ? [] : await withoutOthersPhones(tx, venueId, exclude, numbers));
+  return names.filter((name) => isAddress(name) || (!taken.has(name.toLowerCase()) && (!isNumberForAName(name) || ownNumbers.has(name))));
 }
 
 /** Among the accounts, the households that are theirs alone (no other live
@@ -1176,12 +1214,19 @@ export async function findPersonRecords(tx: PeopleTx, person: ContactRow): Promi
   ]);
   const shared = await heldByOthers(tx, venueId, ids, known);
   const own = known.filter((address) => !shared.has(address));
+  // The numbers that are theirs alone: a caller who gave no address and is
+  // linked to nobody (two people shared the number then) is found by one.
+  const ownLines = phoneTails(await withoutOthersPhones(tx, venueId, ids, await phonesOf(tx, ids, people.map((row) => row.phone))));
 
   const theirEnquiries = await tx.select(ENQUIRY_FIELDS).from(enquiries).where(allOf(
     eq(enquiries.venueId, venueId),
     or(
       inArray(enquiries.contactId, ids),
-      allOf(isNull(enquiries.contactId), or(among(lower(enquiries.email), own), among(lower(enquiries.guestEmail), own)) ?? sql`false`),
+      allOf(isNull(enquiries.contactId), or(
+        among(lower(enquiries.email), own),
+        among(lower(enquiries.guestEmail), own),
+        allOf(holdsNoAddress(enquiries.email, enquiries.guestEmail), among(phoneTailOf(enquiries.guestPhone), ownLines)),
+      ) ?? sql`false`),
     ) ?? sql`false`,
   ));
   // Their addresses above were read from their enquiries one statement
@@ -1626,8 +1671,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
       where: allOf(eq(eventPlanChanges.venueId, venueId), eq(eventPlanChanges.actorRole, "client"), touchesWork) },
     { table: "event_plan_changes", columns: { title: 180, summary: null, before_summary: null, after_summary: null },
       where: allOf(eq(eventPlanChanges.venueId, venueId), ne(eventPlanChanges.actorRole, "client"), touchesWork) },
-    // Notices of those events and changes, and those that link to the
-    // proposal's desk or a Diary booking.
+    // Notices of those events and changes, those that link to the proposal's
+    // desk or a Diary booking, and the Diary's own that name them: a notice of
+    // one hold also says the title of the booking that went, moved back or
+    // stands over it, and no id in it points there.
     { table: "event_plan_notifications", columns: { title: 180, body: 1000 },
       where: allOf(
         eq(eventPlanNotifications.venueId, venueId),
@@ -1636,6 +1683,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
           proposalIds.length === 0 ? sql`false` : sql`${outerColumn(eventPlanNotifications.changeId)} in (
             select copy."id" from "event_plan_changes" as copy where ${among(sql`copy."proposal_id"`, proposalIds)})`,
           holdsAnyId(eventPlanNotifications.actionPath, [...bookingIds, ...proposalIds]),
+          diaryNoticesNaming(names),
         ) ?? sql`false`,
       ) },
   ];
@@ -1646,6 +1694,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
+  // Every night the venue closed, whoever's booking it was: a colleague's words about a broken chair can name them.
+  // Photographs go from their own bookings alone, and stay when only a kept person's old enquiry goes: that erases nobody.
+  const pictured = ofAKeptPerson(records) ? [] : records.bookingIds;
+  for (const key of await eraseFromNights(tx, { venueId, names, bookingIds: pictured })) changed.add(key);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const staying = await notesToKeep(tx, records);
 
@@ -1745,11 +1797,12 @@ const UNNAMED_EVENT = "Event";
  *  client, from the enquiry's name: the name trimmed as JavaScript's trim()
  *  trims (the join's js_whitespace is that set) and cut to 200 characters (the
  *  join's left() counts characters, as Array.from does). None when the name is
- *  blank or holds an "@": the join then named the event "Event" and gave it
- *  no client. */
-export function joinedNameOf(name: string): string | null {
-  const trimmed = name.trim();
-  return trimmed === "" || name.includes("@") ? null : Array.from(trimmed).slice(0, 200).join("");
+ *  blank or holds an "@", or is only the number its person rang from: the
+ *  join then names the event "Event" and gives it no client. */
+export function joinedNameOf(enquiry: Pick<EnquiryFiledUnder, "name" | "guestPhone">): string | null {
+  const trimmed = enquiry.name.trim();
+  if (trimmed === "" || trimmed.includes("@") || isPhoneNumberAlone(trimmed, enquiry.guestPhone)) return null;
+  return Array.from(trimmed).slice(0, 200).join("");
 }
 
 /** An enquiry's name as the live writers copy it onto an event made for it (writtenCopyOf). */
@@ -1778,8 +1831,8 @@ function asStored(text: string): string {
 
 /** The name makeEnquiryEvent gives an event it makes for this enquiry with this occasion, as stored: the writers'
  *  own seed (enquiryEventSeed) through createEventFor's own naming (eventNameOfSeed), with no day. */
-function writersName(enquiry: { readonly name: string; readonly email: string }, eventType: string | null): string {
-  const seed = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType });
+function writersName(enquiry: EnquiryFiledUnder, eventType: string | null): string {
+  const seed = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, guestPhone: enquiry.guestPhone, eventType });
   return asStored(eventNameOfSeed({ title: seed.title, eventType: seed.eventType, startsAt: null }, "UTC").name);
 }
 
@@ -1799,8 +1852,8 @@ function untitledName(eventType: string | null): string {
  * (an event made with a new deal takes the deal's): any text there is taken
  * as part of the copy.
  */
-export function writtenCopyOf(enquiry: { readonly name: string; readonly email: string }): WrittenCopy {
-  const copied = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, eventType: null }).clientName;
+export function writtenCopyOf(enquiry: EnquiryFiledUnder): WrittenCopy {
+  const copied = enquiryEventSeed({ name: enquiry.name, email: enquiry.email, guestPhone: enquiry.guestPhone, eventType: null }).clientName;
   const client = copied === null ? null : asStored(copied);
   const alone = writersName(enquiry, null);
   if (alone === untitledName(null)) return { alone: null, withOccasion: null, client };
@@ -1825,8 +1878,16 @@ interface Copies {
   readonly written: WrittenCopy;
 }
 
-function copiesOf(enquiry: { readonly name: string; readonly email: string }): Copies {
-  return { joined: joinedNameOf(enquiry.name), written: writtenCopyOf(enquiry) };
+/**
+ * The copies to look for on events already made. No maker copies the number
+ * an enquiry is filed under any more (T-1024), but until then a guest who
+ * typed their number as their name had it copied like any other, and that copy
+ * must still be found: so it is looked for as a name, whatever number the
+ * enquiry holds.
+ */
+function copiesOf(enquiry: Pick<EnquiryFiledUnder, "name" | "email">): Copies {
+  const asAName: EnquiryFiledUnder = { name: enquiry.name, email: enquiry.email, guestPhone: null };
+  return { joined: joinedNameOf(asAName), written: writtenCopyOf(asAName) };
 }
 
 /**
@@ -1998,7 +2059,7 @@ async function eventsLeftUnused(tx: PeopleTx, records: ErasureRecords): Promise<
 async function unnameLeftEvents(
   tx: PeopleTx,
   records: ErasureRecords,
-  removed: readonly { readonly id: string; readonly name: string; readonly email: string }[],
+  removed: readonly { readonly id: string; readonly name: string; readonly email: string | null }[],
   left: readonly string[],
 ): Promise<readonly string[]> {
   const reached = eventsReached(records);
@@ -2037,11 +2098,8 @@ async function unnameLeftEvents(
   return renameEvents(tx, changes);
 }
 
-/** An enquiry's name and email, as an edit reads them before and after. */
-export interface EnquiryNaming {
-  readonly name: string;
-  readonly email: string;
-}
+/** What an enquiry is named from, as an edit reads it before and after. */
+export type EnquiryNaming = EnquiryFiledUnder;
 
 /**
  * Staff changed an enquiry's name: the copies made of the old name follow it,
@@ -2078,7 +2136,7 @@ export async function followEnquiryName(
 ): Promise<readonly string[]> {
   const before = copiesOf(input.from);
   if (before.joined === null && before.written.alone === null && before.written.client === null) return [];
-  const joinedAfter = joinedNameOf(input.to.name);
+  const joinedAfter = joinedNameOf(input.to);
   const writtenAfter = writtenCopyOf(input.to);
   const enquiryId = sql`${input.enquiryId}::uuid`;
   const forIt: MadeForRecords = { enquiry: (id) => sql`${id} = ${enquiryId}` };
@@ -2164,7 +2222,7 @@ export async function followRecordsEnquiry(
     const inJoins = row.by_join && inJoinsForm(row.client_name, before);
     if (!inJoins && !(row.by_writer && inWritersClient(row.client_name, before))) return [];
     const to = row.id === input.record.eventId && !row.another_is_on_it ? input.to : null;
-    const client = to === null ? null : inJoins ? joinedNameOf(to.name) : writtenCopyOf(to).client;
+    const client = to === null ? null : inJoins ? joinedNameOf(to) : writtenCopyOf(to).client;
     return client === row.client_name ? [] : [{ id: row.id, name: row.name, client }];
   }));
 }
@@ -2249,13 +2307,16 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
  * made again with it; one that could not be read before is reworded all the
  * same and keeps its digest. When it was saved, and by whom, stay: an erasure
  * is not a save. A layout with no stored document is given none. A saved
- * revision that holds a stored document has it reworded by the same rule.
+ * revision that holds a stored document has it reworded by the same rule, and
+ * so has a sheet that holds the plan as it was sent, whose digest stays, being
+ * the version's name (sheetPayloadWithoutNames).
  * Each layout in which any of these changed has its count of removals
  * advanced by one, once however many of its rows changed, on the row held
- * since around(): a save that compares the count with the one its copy was
- * read at can then tell that words have gone since (no save reads the count
- * yet). A layout of theirs in which nothing changed is not counted, and the
- * layout's revision, its time and the note retention's own count do not move.
+ * since around(): the save of a stored document compares the count with the
+ * one its copy was read at (plan-document-write.ts), and so tells that words
+ * have gone since. A layout of theirs in which nothing changed is not counted,
+ * and the layout's revision, its time and the note retention's own count do
+ * not move.
  * Returns the rows changed; the count adds none.
  */
 async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: readonly string[]): Promise<readonly string[]> {
@@ -2318,7 +2379,7 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
     .where(inArray(configurationSheetSnapshots.configurationId, layoutIds))
     .for("no key update");
   for (const sheet of sheets) {
-    const payload = readableSheet(sheet.payload, documentWithoutThem(sheet.payload, names, records.phones));
+    const payload = sheetPayloadWithoutNames(sheet.payload, (part) => readableSheet(part, documentWithoutThem(part, names, records.phones)), names);
     if (payload === sheet.payload) continue;
     await tx.update(configurationSheetSnapshots).set({
       payload,
@@ -2376,12 +2437,15 @@ async function eraseDecisionReasons(tx: PeopleTx, records: ErasureRecords, names
 /**
  * The in-app notice of each public enquiry, written as it arrived
  * (routes/public-enquiries.ts). It holds no enquiry id: it opens with the
- * enquirer's name or address ("<shown> enquired …" or "… asked …"), at the
+ * enquirer's name, address or, for a caller who gave neither, number
+ * ("<shown> enquired …" or "… asked …"), at the
  * venue, links to the enquiries list, and was written within moments of the
  * enquiry. The whole opening is matched, so "Jo" never matches "Jo Smith
  * enquired", and a notice another enquiry kept here could equally have
  * written (the same name within the same minutes, a partner's from the
- * shared inbox) stays: it may be theirs.
+ * shared inbox) stays: it may be theirs. A number opens a notice only for
+ * a caller who gave neither name nor address, so an enquiry that holds one
+ * of those beside the number did not write it.
  */
 async function removeEnquiryNotices(tx: PeopleTx, records: ErasureRecords): Promise<number> {
   const enquiryIds = records.enquiries.map((row) => row.id);
@@ -2391,7 +2455,7 @@ async function removeEnquiryNotices(tx: PeopleTx, records: ErasureRecords): Prom
   const leaving = sql.join(enquiryIds.map((id) => sql`${id}::uuid`), sql`, `);
   let removed = 0;
   for (const enquiry of records.enquiries) {
-    const openings = distinct([enquiry.guestName, enquiry.email, enquiry.guestEmail].flatMap((value) => {
+    const openings = distinct([enquiry.guestName, enquiry.email, enquiry.guestEmail, enquiry.guestPhone].flatMap((value) => {
       const shown = value?.trim() ?? "";
       return shown.length > 0 ? [`${shown} enquired `, `${shown} asked `] : [];
     }));
@@ -2410,7 +2474,9 @@ async function removeEnquiryNotices(tx: PeopleTx, records: ErasureRecords): Prom
         where rival."venue_id" = ${records.venueId} and rival."id" not in (${leaving})
           and ${createdAt} between rival."created_at" - interval '1 minute' and rival."created_at" + interval '10 minutes'
           and exists (
-            select 1 from unnest(array[btrim(rival."guest_name"), btrim(rival."email"), btrim(rival."guest_email")]) as shown(opening)
+            select 1 from unnest(array[btrim(rival."guest_name"), btrim(rival."email"), btrim(rival."guest_email"),
+              case when btrim(coalesce(rival."guest_name", '')) = '' and ${holdsNoAddress(sql`rival."email"`, sql`rival."guest_email"`)}
+                then btrim(rival."guest_phone") end]) as shown(opening)
             where starts_with(${body}, shown.opening || ' enquired ') or starts_with(${body}, shown.opening || ' asked ')
           )
       )`,

@@ -309,17 +309,6 @@ export async function getLatestSnapshot(configId: string): Promise<SnapshotEnvel
   return res;
 }
 
-export async function getSnapshotByVersion(
-  configId: string,
-  version: number,
-): Promise<SnapshotEnvelope> {
-  const res = await api.get(
-    `/configurations/${configId}/snapshot/${String(version)}`,
-    SnapshotResponseSchema,
-  );
-  return res;
-}
-
 // ---------------------------------------------------------------------------
 // Review presence — heartbeat + viewers list
 // ---------------------------------------------------------------------------
@@ -385,8 +374,9 @@ export interface PendingReviewEntry {
   readonly spaceName: string | null;
   /** The planner's name, or null when the layout has no planner account. */
   readonly plannerName: string | null;
-  /** When the event starts: the earliest live booking holding the room for an
-   *  event this layout serves, or null when none does. */
+  /** When the event starts: of the live bookings holding the room for an event
+   *  this layout serves, the first not yet over, or the last once all are
+   *  over; null when there is none. */
   readonly eventStartsAt: string | null;
   /** When the review entered the stage it is in, or null when unrecorded. */
   readonly stageSince: string | null;

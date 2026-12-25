@@ -43,6 +43,8 @@ For a booking enquiry at the reader's own venue, opened by someone who reads tha
    - **No room chosen (the website's form sends none):** the rooms that hold the guests and are free:
      "Free and seats 140 for dinner: Grand Hall", "No room that seats 140 for dinner is free". Without a
      guest count or a format, Find's count: "5 of 6 rooms free", "All 6 rooms free", "No room free".
+     When no room that holds the guests is free and a room with no published figure is, the fact says
+     "Free, capacity not recorded: …", because a figure nobody published is not a room that is too small.
 2. **Below the next step, In the Diary.** Its actions first, so nothing below moves when the Diary
    answers: Try again (only after a failure), "Hold a date in the Diary" (moved here from Tools), "Open
    this day in the Diary". Then the enquiry's own bookings elsewhere, then the asked day room by room:
@@ -166,11 +168,13 @@ Steps 1–6 are built on `claude/t635-enquiry-day`. Where the build settled what
 - **Published figures** are Trades Hall's constants, so they are shown only when the venue's slug is
   Trades Hall's (`isTradesHallVenueSlug`); formats follow the public composer's `ENQUIRY_EVENT_TYPES`:
   "seats 140 for dinner", "seats 80 theatre style", "holds 200 standing".
-- **Phases** follow the conflict engine: a timed phase uses a room unless its event has a booking there;
+- **Phases** follow the conflict engine: a timed phase uses a room, and is listed unless its event's own booking
+  there covers its hours;
   a phase of no length uses nothing; the night before's phase ending by 06:00 leaves the room free from
   then.
-- **A hold behind a confirmed booking** (the Diary leaves it out of the day's lines) still leads:
-  "2nd option for this enquiry, behind Confirmed, …".
+- **A hold behind a confirmed booking** still leads: "2nd option for this enquiry, behind Confirmed, …". It is behind
+  one that has any of its time. The day's lines leave a hold out when confirmed bookings have all of its time, and
+  list it beside one that has part (T-1031). Another booking of the enquiry's own with nothing ahead of it leads first.
 - **Either read failing** (the day or the enquiry's own bookings) is a failure; only 401 and 403 hide
   the Diary. An undated enquiry's failure reads "The Diary could not be read."
 - **Approve's consequence** names the room and date as the email does: "…to say the enquiry for the

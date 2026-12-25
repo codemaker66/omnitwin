@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import { Profiler, StrictMode } from "react";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { PipelineDesk } from "../PipelineDesk.js";
+import { proposalStatusWords } from "../clients/clients-desk-format.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
 
@@ -309,6 +310,24 @@ describe("the open deal", () => {
     expect(shown).toHaveBeenLastCalledWith("opp2");
   });
 
+  it("says which version the client was sent where a newer one has been saved since, and none on a draft", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({
+      proposals: [
+        proposal({ id: "prop1", title: "Wedding, reworked", status: "changes_requested", currentVersion: 3, sentVersion: 2 }),
+        proposal({ id: "prop2", title: "Wedding, as sent", status: "sent", currentVersion: 2, sentVersion: 2 }),
+        proposal({ id: "prop3", title: "Wedding, begun" }),
+      ],
+    }));
+    render(<PipelineDesk />);
+    await openDeal();
+    const said = [...document.querySelectorAll(".cl-item")].map((item) => item.querySelector(".cl-item__detail")?.textContent);
+    expect(said).toEqual([
+      `${proposalStatusWords("changes_requested")} · version 3, the client was sent version 2`,
+      `${proposalStatusWords("sent")} · version 2`,
+      proposalStatusWords("draft"),
+    ]);
+  });
+
   it("shows the deal's facts, path, who it is with, its proposals and its timeline", async () => {
     mocks.getOpportunity.mockResolvedValue(detail({
       proposals: [proposal({ status: "sent", currentVersion: 2 })],
@@ -334,6 +353,25 @@ describe("the open deal", () => {
     const timeline = [...document.querySelectorAll(".enq-timeline li strong")].map((moment) => moment.textContent);
     expect(timeline).toEqual(["Note", "Catherine Tait moved it to Qualified.", "The deal was opened."]);
     expect(panel.getByText("Date and numbers confirmed")).toBeDefined();
+  });
+
+  it("opens a deal from an enquiry with one entry for its start", async () => {
+    const openedAt = "2026-09-20T09:00:00.000Z";
+    mocks.getOpportunity.mockResolvedValue(detail({
+      activities: [
+        { id: "act0", opportunityId: "opp1", type: "system", createdBy: "u1", createdAt: openedAt,
+          body: "Opportunity created from enquiry. Planning details still require venue-team review." },
+        { id: "act1", opportunityId: "opp1", type: "note", body: "Prefers a later start.", createdBy: "u1", createdAt: "2026-09-29T09:00:00.000Z" },
+      ],
+      history: [{ id: "h0", fromStage: "new", toStage: "new", note: "Created from enquiry", changedByName: "Catherine Tait", createdAt: openedAt }],
+    }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    const timeline = [...document.querySelectorAll(".enq-timeline li strong")].map((moment) => moment.textContent);
+    expect(timeline).toEqual(["Note", "Catherine Tait opened the deal from an enquiry."]);
+    expect([...document.querySelectorAll(".enq-timeline q")].map((quoted) => quoted.textContent)).toEqual(["Prefers a later start."]);
+    // The opening row still says since when the deal has been new.
+    expect(panel.getByText(/^since .*20 Sep/iu)).toBeDefined();
   });
 
   it("offers no way to the Clients desk to those it would refuse (sales), only the contact's own details", async () => {
@@ -389,7 +427,7 @@ describe("the open deal", () => {
     expect(confirm.getByRole("button", { name: "Not said" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(await confirm.findByRole("button", { name: "voco Grand Central" }));
     expect(confirm.getByText("Kept on this deal as the client's figure, unverified. It is never added to that venue's prices.")).toBeDefined();
-    fireEvent.change(confirm.getByLabelText("Their figure, if the client gave one (optional)"), { target: { value: "11,500" } });
+    fireEvent.change(confirm.getByLabelText("Their figure in pounds, if the client gave one (optional)"), { target: { value: "11,500" } });
     fireEvent.click(confirm.getByRole("button", { name: "Mark lost" }));
     await waitFor(() => {
       expect(mocks.updateOpportunity).toHaveBeenCalledWith("opp1", {
@@ -483,6 +521,26 @@ describe("the open deal", () => {
     expect(mocks.createProposal).toHaveBeenCalledTimes(1);
   });
 
+  it("names the currency a deal is kept in where its value is typed, so euros are never asked for as pounds", async () => {
+    const euros = { currency: "EUR", estimatedValueMinor: 1_200_000 };
+    mocks.getOpportunity.mockResolvedValue(detail({ latestQuote: quote() }, euros));
+    mocks.updateOpportunity.mockResolvedValue(deal({ ...euros, estimatedValueMinor: 1_300_000 }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    // A quote in pounds is no value for it.
+    expect(panel.queryByRole("button", { name: /^Use /u })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    expect(panel.queryByLabelText("Estimated value, in pounds")).toBeNull();
+    const input = panel.getByLabelText("Estimated value, in EUR");
+    fireEvent.change(input, { target: { value: "lots" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    expect(describedBy(input)).toBe("Enter an amount, like 18,400 or 18,400.50.");
+    fireEvent.change(input, { target: { value: "13,000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await waitFor(() => { expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1); });
+    expect(mocks.updateOpportunity.mock.calls[0]?.[1]).toMatchObject({ estimatedValueMinor: 1_300_000 });
+  });
+
   it("saves the value in exact pence, and refuses one it cannot read without coercing it", async () => {
     mocks.updateOpportunity.mockResolvedValue(deal({ estimatedValueMinor: 12_050 }));
     // Read again after the save, the deal is as the server now holds it.
@@ -493,7 +551,7 @@ describe("the open deal", () => {
     const input = panel.getByLabelText("Estimated value, in pounds");
     fireEvent.change(input, { target: { value: "-10" } });
     fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
-    expect(panel.getByText("Enter pounds, like 18400 or 18400.50.")).toBeDefined();
+    expect(panel.getByText("Enter pounds, like 18,400 or 18,400.50.")).toBeDefined();
     expect(mocks.updateOpportunity).not.toHaveBeenCalled();
 
     fireEvent.change(input, { target: { value: "120.50" } });
@@ -690,13 +748,16 @@ describe("a new deal", () => {
     fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
     fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value: "-10" } });
     fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
-    expect(screen.getByTestId("manual-opportunity-error").textContent).toBe("Enter the value in pounds, like 18400 or 18400.50.");
+    expect(screen.getByTestId("manual-opportunity-error").textContent).toBe("Enter the value in pounds, like 18,400 or 18,400.50.");
     expect(mocks.createOpportunity).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value: "120.50" } });
     fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
     await waitFor(() => {
-      expect(mocks.createOpportunity).toHaveBeenCalledWith({ venueId: "v1", title: "Winter dinner", estimatedValueMinor: 12_050, guestCount: null, preferredDate: null });
+      expect(mocks.createOpportunity).toHaveBeenCalledWith({
+        id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string,
+        venueId: "v1", title: "Winter dinner", estimatedValueMinor: 12_050, guestCount: null, preferredDate: null,
+      });
     });
     expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
     cleanup();
@@ -707,6 +768,523 @@ describe("a new deal", () => {
     fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
     fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
     expect(screen.getByTestId("manual-opportunity-error").textContent).toBe("Your account is not linked to a venue, so a deal cannot be opened here.");
+  });
+});
+
+describe("a new deal whose answer never came", () => {
+  const LOST = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const UNHEARD = "No answer came, so the deal may have been opened. Press again: if it was, you are taken to it, and no second one is opened.";
+  const opened = deal({ id: "opp9", title: "Winter dinner", estimatedValueMinor: 1_840_000, guestCount: null, preferredDate: null });
+
+  async function typeDeal(value = "18,400"): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
+    fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value } });
+  }
+  const press = (): void => { fireEvent.click(screen.getByRole("button", { name: "Open the deal" })); };
+  const notices = (): readonly unknown[] => useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays, toast.person]);
+  beforeEach(() => { useToastStore.setState({ toasts: [] }); });
+  afterEach(() => { useToastStore.setState({ toasts: [] }); });
+  const sentIds = (): readonly unknown[] => mocks.createOpportunity.mock.calls.map((call) => (call[0] as { readonly id?: string }).id);
+
+  it("asks for the same deal again, is taken to it, and reads the list meanwhile", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(LOST).mockResolvedValueOnce({ opportunity: opened, task: null, alreadyOpened: true });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    render(<PipelineDesk />);
+    await typeDeal();
+    const reads = mocks.getPipeline.mock.calls.length;
+    press();
+    expect((await screen.findByTestId("manual-opportunity-error")).textContent).toBe(UNHEARD);
+    await waitFor(() => { expect(mocks.getPipeline.mock.calls.length).toBe(reads + 1); });
+    press();
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+    const [first, second] = sentIds();
+    expect(first).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(second).toBe(first);
+    // Nothing they typed is missing from it, so nothing more is said.
+    expect(notices()).toEqual([]);
+  });
+
+  it("names what was typed since that the deal opened by the first press does not hold", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(LOST).mockResolvedValueOnce({ opportunity: opened, task: null, alreadyOpened: true });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await screen.findByTestId("manual-opportunity-error");
+    fireEvent.change(screen.getByTestId("manual-opportunity-value"), { target: { value: "19,000" } });
+    fireEvent.change(screen.getByLabelText("Guests"), { target: { value: "180" } });
+    press();
+    await waitFor(() => {
+      expect(notices()).toEqual([[
+        "Winter dinner: an earlier press had opened this deal, and it is shown as it stands. What you typed since is not in it: 180 guests, the value £19,000.00.",
+        "info", true, STAFF.id]]);
+    });
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+  });
+
+  it("does not call the deal unmade when only the second press was refused", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(LOST).mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await screen.findByTestId("manual-opportunity-error");
+    press();
+    await waitFor(() => {
+      expect(screen.getByTestId("manual-opportunity-error").textContent)
+        .toBe("This press was refused, and no answer came to the one before it, so the deal may be open already. Look for it in the pipeline before you open it again.");
+    });
+  });
+
+  it("says a refused first press opened nothing, and asks for another deal once its id is found taken", async () => {
+    mocks.createOpportunity.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"))
+      .mockRejectedValueOnce(new ApiError(409, "Taken", "OPPORTUNITY_ID_TAKEN")).mockResolvedValueOnce({ opportunity: opened, task: null });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    render(<PipelineDesk />);
+    await typeDeal();
+    for (const presses of [1, 2]) {
+      press();
+      await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(presses); });
+      expect((await screen.findByTestId("manual-opportunity-error")).textContent).toBe("The deal was not opened. Nothing was saved; try again.");
+    }
+    press();
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+    const [first, second, third] = sentIds();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it("opens a second deal of the same name from a second form", async () => {
+    mocks.createOpportunity.mockResolvedValue({ opportunity: opened, task: null });
+    mocks.getOpportunity.mockResolvedValue(detail({}, opened));
+    for (const forms of [1, 2]) {
+      render(<PipelineDesk />);
+      await typeDeal();
+      press();
+      await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(forms); });
+      cleanup();
+    }
+    const [first, second] = sentIds();
+    expect(second).not.toBe(first);
+  });
+
+  it("leaves a second form alone when the first one, closed meanwhile, is answered", async () => {
+    let answer: (created: unknown) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    // Escape does not take the form away while its press is out; "New deal" itself does.
+    fireEvent.keyDown(screen.getByTestId("manual-opportunity-title"), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Opening…" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "New deal" }));
+    expect(screen.queryByTestId("manual-opportunity-title")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Burns supper" } });
+    // The list is read again as it is shown by then, under the stage chosen since.
+    fireEvent.click(screen.getByRole("button", { name: /^Qualified, 4/u }));
+    await waitFor(() => { expect(mocks.getPipeline.mock.lastCall?.[0]).toMatchObject({ stage: "qualified" }); });
+    const reads = mocks.getPipeline.mock.calls.length;
+    await act(async () => { answer({ opportunity: opened, task: null }); await Promise.resolve(); });
+    await waitFor(() => { expect(notices()).toEqual([["Winter dinner: the deal is open, in the pipeline.", "info", undefined, STAFF.id]]); });
+    expect(screen.getByTestId<HTMLInputElement>("manual-opportunity-title").value).toBe("Burns supper");
+    expect(screen.queryByRole("heading", { level: 2, name: "Winter dinner" })).toBeNull();
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads + 1);
+    expect(mocks.getPipeline.mock.lastCall?.[0]).toMatchObject({ stage: "qualified" });
+  });
+
+  it("says so, and reads nothing, when the desk was left before the deal was opened", async () => {
+    let answer: (created: unknown) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const desk = render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    const reads = mocks.getPipeline.mock.calls.length;
+    desk.unmount();
+    await act(async () => { answer({ opportunity: opened, task: null }); await Promise.resolve(); });
+    await waitFor(() => { expect(notices()).toEqual([["Winter dinner: the deal is open, in the pipeline.", "info", undefined, STAFF.id]]); });
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads);
+    expect(mocks.getOpportunity).not.toHaveBeenCalled();
+  });
+
+  it("tells somebody who has left the desk, by the deal's name", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const desk = render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    desk.unmount();
+    await act(async () => { fail(LOST); await Promise.resolve(); });
+    await waitFor(() => {
+      expect(notices()).toEqual([[
+        "Winter dinner: No answer came, so the deal may have been opened. Look for it in the pipeline before you open it again.",
+        "error", true, STAFF.id]]);
+    });
+  });
+
+  it.each([
+    ["the deal was made", (): Promise<unknown> => Promise.resolve({ opportunity: opened, task: null })],
+    ["no answer came", (): Promise<unknown> => Promise.reject(LOST)],
+  ])("does not read the list as the next person who signs in when %s only after the first had gone", async (_what, answered) => {
+    let settle: (answer: Promise<unknown>) => void = () => undefined;
+    mocks.createOpportunity.mockReturnValueOnce(new Promise((resolve) => { settle = resolve; }));
+    render(<PipelineDesk />);
+    await typeDeal();
+    press();
+    await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(1); });
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { useAuthStore.getState().setUser({ ...STAFF, id: "u2", name: "" }); });
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    const reads = mocks.getPipeline.mock.calls.length;
+    await act(async () => { settle(answered()); await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(mocks.getPipeline.mock.calls.length).toBe(reads);
+    expect(mocks.getOpportunity).not.toHaveBeenCalled();
+    expect(notices()).toEqual([]);
+  });
+});
+
+// "18,400" is what people write. "42,50" is neither £42.50 nor £4,250, so it is marked and sent as neither.
+describe("an amount with a comma", () => {
+  const COMMA = "A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.";
+  /** The words the field itself points at, as a screen reader hears them. */
+  const saidOf = (field: HTMLElement): string | null => document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+
+  it("opens a new deal at 18,400 pounds, and marks 42,50 once the field is left", async () => {
+    mocks.createOpportunity.mockResolvedValue({ opportunity: deal({ id: "opp9", title: "Winter dinner" }), task: null });
+    mocks.getOpportunity.mockResolvedValue(detail({}, { id: "opp9", title: "Winter dinner" }));
+    render(<PipelineDesk />);
+    fireEvent.click(await screen.findByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
+    const value = screen.getByTestId("manual-opportunity-value");
+    fireEvent.change(value, { target: { value: "42,50" } });
+    // Not while it is being typed: "42,5" is also the beginning of 42,500.
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(value);
+    expect(value.getAttribute("aria-invalid")).toBe("true");
+    expect(saidOf(value)).toBe(`Enter the value in pounds, like 18,400 or 18,400.50. ${COMMA}`);
+    fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
+    expect(mocks.createOpportunity).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(value);
+
+    fireEvent.change(value, { target: { value: "18,400" } });
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByTestId("manual-opportunity-error")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
+    await waitFor(() => { expect(mocks.createOpportunity).toHaveBeenCalledTimes(1); });
+    expect(mocks.createOpportunity.mock.calls[0]?.[0]).toMatchObject({ estimatedValueMinor: 1_840_000 });
+  });
+
+  it("saves a deal's value of 18,400.50, and an emptied box is refused on the press", async () => {
+    mocks.updateOpportunity.mockResolvedValue(deal({ estimatedValueMinor: 1_840_050 }));
+    mocks.getOpportunity.mockResolvedValueOnce(detail()).mockResolvedValue(detail({}, { estimatedValueMinor: 1_840_050 }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    const input = panel.getByLabelText("Estimated value, in pounds");
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(input.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    expect(saidOf(input)).toBe("Enter pounds, like 18,400 or 18,400.50.");
+    fireEvent.change(input, { target: { value: "42,50" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(saidOf(input)).toBe(`Enter pounds, like 18,400 or 18,400.50. ${COMMA}`);
+    expect(mocks.updateOpportunity).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "£18,400.50" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await waitFor(() => { expect(mocks.updateOpportunity).toHaveBeenCalledTimes(1); });
+    expect(mocks.updateOpportunity.mock.calls[0]?.[1]).toMatchObject({ estimatedValueMinor: 1_840_050 });
+  });
+
+  it("marks the client's figure for a lost deal, and holds the closing until it can be read", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: /Mark lost/u }));
+    const confirm = within(await panel.findByTestId("deal-confirm-lost"));
+    fireEvent.change(confirm.getByLabelText("Why it was lost"), { target: { value: "Price" } });
+    fireEvent.click(await confirm.findByRole("button", { name: "Another venue" }));
+    fireEvent.change(confirm.getByLabelText("The venue's name"), { target: { value: "The Old Fruitmarket" } });
+    const figure = confirm.getByLabelText("Their figure in pounds, if the client gave one (optional)");
+    fireEvent.change(figure, { target: { value: "95,00" } });
+    expect(figure.getAttribute("aria-invalid")).toBe("false");
+    expect(confirm.queryByRole("alert")).toBeNull();
+    expect(confirm.getByRole("button", { name: "Mark lost" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.blur(figure);
+    expect(figure.getAttribute("aria-invalid")).toBe("true");
+    expect(saidOf(figure)).toBe(`Give the client's figure in pounds, such as 9,500, or leave it blank. ${COMMA}`);
+    // Nought is no figure, and is not called too much.
+    fireEvent.change(figure, { target: { value: "0" } });
+    fireEvent.blur(figure);
+    expect(saidOf(figure)).toBe("Give the client's figure in pounds, such as 9,500, or leave it blank.");
+    fireEvent.change(figure, { target: { value: "9,500" } });
+    expect(confirm.queryByRole("alert")).toBeNull();
+    expect(confirm.getByRole("button", { name: "Mark lost" }).hasAttribute("disabled")).toBe(false);
+  });
+});
+
+// A save, a new deal and a page of more deals each answer when they answer, and the person may have pressed another
+// stage by then. The ledger is always the pressed stage's: another stage's deals under it ring the wrong client.
+describe("the stage that is chosen", () => {
+  interface Asked { readonly stage?: string; readonly limit?: number; readonly offset?: number }
+  interface Held { readonly promise: Promise<unknown>; readonly answer: (value: unknown) => void; readonly fail: (error: unknown) => void }
+  const NEW = "New, 1, £18,400";
+  const QUALIFIED = "Qualified, 4, £12,000";
+  const NEGOTIATION = "Negotiation, 1, £4,000";
+  const note = { id: "act2", opportunityId: "opp1", type: "note", body: "Wants the piper at seven.", createdBy: "u1", createdAt: NOW };
+
+  /** An answer that comes when the test gives it. */
+  function held(): Held {
+    let answer: (value: unknown) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    const promise = new Promise<unknown>((resolve, reject) => { answer = resolve; fail = reject; });
+    return { promise, answer, fail };
+  }
+
+  /** So many deals of one stage, for a ledger with more than a page of them. */
+  function many(stage: string, title: string, count: number): Record<string, unknown>[] {
+    return Array.from({ length: count }, (_, index) => deal({ id: `${stage}-${String(index)}`, title: `${title} ${String(index)}`, stage }));
+  }
+
+  /** The deals the pipeline holds at each stage; none has another's titles. */
+  const atStage: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
+    all: [deal({ id: "all1", title: "Spring gala" })],
+    new: [deal()],
+    qualified: [deal({ id: "q1", title: "Lindsay dinner", stage: "qualified" }), deal({ id: "q2", title: "Kerr lunch", stage: "qualified" })],
+    negotiation: [deal({ id: "n1", title: "Baird ceilidh", stage: "negotiation" })],
+  };
+
+  /** The pipeline as it answers for a stage; `total` says how many deals the stage has in all. */
+  function answerFor(asked: Asked, rows = atStage[asked.stage ?? "all"] ?? [], total = rows.length): Record<string, unknown> {
+    return pipeline({ opportunities: rows, page: { total, limit: 50, offset: asked.offset ?? 0, taskTotal: 1, taskLimit: 50, taskOffset: 0 } });
+  }
+
+  function lastAsked(): Asked | undefined {
+    return (mocks.getPipeline.mock.calls.at(-1) as [Asked] | undefined)?.[0];
+  }
+
+  function titles(): (string | null)[] {
+    return [...document.querySelectorAll("button[data-deal-id] .enq-row__title")].map((title) => title.textContent);
+  }
+
+  function pressed(): (string | null)[] {
+    return [...document.querySelectorAll('.pl-stages button[aria-pressed="true"]')].map((stage) => stage.getAttribute("aria-label"));
+  }
+
+  /** Presses a stage and waits until its first deal shows. */
+  async function choose(stage: string, first: RegExp): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: stage }));
+    await waitFor(() => row(first));
+  }
+
+  function addNote(panel: BoundFunctions<typeof queries>): void {
+    fireEvent.change(panel.getByLabelText("Add a note"), { target: { value: note.body } });
+    fireEvent.click(panel.getByRole("button", { name: "Add the note" }));
+  }
+
+  function saveValue(panel: BoundFunctions<typeof queries>): void {
+    fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+    fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+  }
+
+  /** The API's refusal of a change to a deal that a colleague changed since. */
+  function refusal(field: string, now: Record<string, unknown>): ApiError {
+    return new ApiError(409, "This deal was changed elsewhere after it was opened here, so nothing was saved.",
+      "OPPORTUNITY_CHANGED_SINCE_SEEN", { fields: [field], opportunity: deal({ updatedAt: "2026-10-02T09:32:00.000Z", ...now }) });
+  }
+
+  beforeEach(() => {
+    useToastStore.setState({ toasts: [] });
+    mocks.getPipeline.mockImplementation((asked: Asked) => Promise.resolve(answerFor(asked)));
+  });
+
+  it("keeps to Qualified when a note saved under New lands afterwards", async () => {
+    const save = held();
+    mocks.addOpportunityActivity.mockReturnValue(save.promise);
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    addNote(within(await openDeal()));
+    await choose(QUALIFIED, /^Lindsay dinner,/u);
+    const reads = mocks.getPipeline.mock.calls.length;
+
+    await act(async () => { save.answer(note); await Promise.resolve(); });
+    expect(await screen.findByText("The note is added.")).toBeDefined();
+    await settle();
+    expect(mocks.getPipeline).toHaveBeenCalledTimes(reads + 1);
+    expect(lastAsked()).toEqual({ order: "due", limit: 50, stage: "qualified" });
+    expect(titles()).toEqual(["Lindsay dinner", "Kerr lunch"]);
+    expect(pressed()).toEqual([QUALIFIED]);
+  });
+
+  const others: readonly {
+    readonly what: string; readonly press: (panel: BoundFunctions<typeof queries>) => void; readonly end: (save: Held) => void; readonly said: RegExp;
+  }[] = [
+    { what: "a value is saved", press: saveValue, end: (save) => { save.answer(deal({ estimatedValueMinor: 1_500_000 })); }, said: /^The value is saved\.$/u },
+    { what: "a value is refused because a colleague changed it", press: saveValue,
+      end: (save) => { save.fail(refusal("estimatedValueMinor", { estimatedValueMinor: 1_900_000 })); }, said: /changed elsewhere/iu },
+    { what: "a move is refused because a colleague changed the next step",
+      press: (panel) => { fireEvent.click(panel.getByRole("button", { name: "Mark qualified" })); },
+      end: (save) => { save.fail(refusal("nextAction", { nextAction: "Ring about the date" })); }, said: /changed elsewhere/iu },
+  ];
+  for (const { what, press, end, said } of others) {
+    it(`keeps to Qualified when ${what} under New afterwards`, async () => {
+      const save = held();
+      mocks.updateOpportunity.mockReturnValue(save.promise);
+      render(<PipelineDesk />);
+      await choose(NEW, /^Henderson wedding,/u);
+      press(within(await openDeal()));
+      await choose(QUALIFIED, /^Lindsay dinner,/u);
+      const reads = mocks.getPipeline.mock.calls.length;
+
+      await act(async () => { end(save); await Promise.resolve(); });
+      expect(await screen.findByText(said)).toBeDefined();
+      await settle();
+      expect(mocks.getPipeline).toHaveBeenCalledTimes(reads + 1);
+      expect(lastAsked()).toEqual({ order: "due", limit: 50, stage: "qualified" });
+      expect(titles()).toEqual(["Lindsay dinner", "Kerr lunch"]);
+      expect(pressed()).toEqual([QUALIFIED]);
+    });
+  }
+
+  for (const { how, path, stage, shown } of [
+    { how: "has changed twice", path: [[QUALIFIED, /^Lindsay dinner,/u], [NEGOTIATION, /^Baird ceilidh,/u]], stage: "negotiation", shown: ["Baird ceilidh"] },
+    { how: "has changed and come back", path: [[QUALIFIED, /^Lindsay dinner,/u], [NEW, /^Henderson wedding,/u]], stage: "new", shown: ["Henderson wedding"] },
+  ] as const) {
+    it(`reads the stage pressed at that moment when it ${how} while a note was saved`, async () => {
+      const save = held();
+      mocks.addOpportunityActivity.mockReturnValue(save.promise);
+      render(<PipelineDesk />);
+      await choose(NEW, /^Henderson wedding,/u);
+      addNote(within(await openDeal()));
+      for (const [name, first] of path) await choose(name, first);
+      await act(async () => { save.answer(note); await Promise.resolve(); });
+      await settle();
+      expect(lastAsked()).toEqual({ order: "due", limit: 50, stage });
+      expect(titles()).toEqual(shown);
+    });
+  }
+
+  it("reads the new stage once more when the save ends before its first read has, and shows the last answer", async () => {
+    const save = held();
+    const first = held();
+    mocks.addOpportunityActivity.mockReturnValue(save.promise);
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    addNote(within(await openDeal()));
+    mocks.getPipeline.mockImplementationOnce(() => first.promise);
+    fireEvent.click(screen.getByRole("button", { name: QUALIFIED }));
+    await act(async () => { save.answer(note); await Promise.resolve(); });
+    await waitFor(() => row(/^Lindsay dinner,/u));
+    expect(lastAsked()).toEqual({ order: "due", limit: 50, stage: "qualified" });
+
+    // The first read lands last, with the stage as it stood before the save.
+    await act(async () => { first.answer(answerFor({ stage: "qualified" }, [deal({ id: "q0", title: "As it stood", stage: "qualified" })])); await Promise.resolve(); });
+    await settle();
+    expect(titles()).toEqual(["Lindsay dinner", "Kerr lunch"]);
+  });
+
+  it("reads the stage on screen after a new deal is opened", async () => {
+    const opened = held();
+    mocks.createOpportunity.mockReturnValue(opened.promise);
+    // A full page of Qualified, so that the read also shows whose rows it counts.
+    const qualified = many("qualified", "Qualified dinner", 50);
+    mocks.getPipeline.mockImplementation((asked: Asked) => Promise.resolve(answerFor(asked, asked.stage === "qualified" ? qualified : undefined)));
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    fireEvent.click(screen.getByRole("button", { name: "New deal" }));
+    fireEvent.change(screen.getByTestId("manual-opportunity-title"), { target: { value: "Winter dinner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open the deal" }));
+    await choose(QUALIFIED, /^Qualified dinner 0,/u);
+
+    mocks.getOpportunity.mockResolvedValue(detail({}, { id: "opp9", title: "Winter dinner" }));
+    await act(async () => { opened.answer({ opportunity: deal({ id: "opp9", title: "Winter dinner" }), task: null }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { level: 2, name: "Winter dinner" })).toBeDefined();
+    await settle();
+    // As many as are shown, and room for the one just opened.
+    expect(lastAsked()).toEqual({ order: "due", limit: 51, stage: "qualified" });
+    expect(titles()).toHaveLength(50);
+    expect(titles()).not.toContain("Henderson wedding");
+    expect(pressed()).toEqual([QUALIFIED]);
+  });
+
+  it("does not say that Qualified could not be read when more of New could not", async () => {
+    const more = held();
+    mocks.getPipeline.mockImplementation((asked: Asked) => asked.offset === undefined
+      ? Promise.resolve(answerFor(asked, undefined, asked.stage === "new" ? 51 : undefined)) : more.promise);
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    fireEvent.click(screen.getByRole("button", { name: "Show more (50 more)" }));
+    expect(lastAsked()).toEqual({ order: "due", limit: 50, offset: 1, stage: "new" });
+    await choose(QUALIFIED, /^Lindsay dinner,/u);
+
+    await act(async () => { more.fail(new Error("Unavailable")); await Promise.resolve(); });
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(titles()).toEqual(["Lindsay dinner", "Kerr lunch"]);
+  });
+
+  it("says that the stage on screen could not be read again when more of it could not", async () => {
+    mocks.getPipeline.mockImplementation((asked: Asked) => asked.offset === undefined
+      ? Promise.resolve(answerFor(asked, undefined, 51)) : Promise.reject(new Error("Unavailable")));
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    fireEvent.click(screen.getByRole("button", { name: "Show more (50 more)" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The pipeline could not be read again. This is how it last stood.");
+    expect(titles()).toEqual(["Henderson wedding"]);
+  });
+
+  it("offers more of Qualified while more of New is still being read", async () => {
+    const moreOf = { new: held(), qualified: held() };
+    // As many of New are shown as of Qualified: it is whose rows they are that counts, not how many.
+    const ofNew = [deal(), deal({ id: "new1", title: "Ross lunch" })];
+    mocks.getPipeline.mockImplementation((asked: Asked) => asked.offset === undefined
+      ? Promise.resolve(answerFor(asked, asked.stage === "new" ? ofNew : undefined, 52)) : moreOf[asked.stage === "new" ? "new" : "qualified"].promise);
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    fireEvent.click(screen.getByRole("button", { name: "Show more (50 more)" }));
+    expect(screen.getByRole("button", { name: "Reading more…" })).toHaveProperty("disabled", true);
+
+    await choose(QUALIFIED, /^Lindsay dinner,/u);
+    const offered = screen.getByRole("button", { name: "Show more (50 more)" });
+    expect(offered).toHaveProperty("disabled", false);
+    expect(offered.getAttribute("aria-busy")).toBe("false");
+    fireEvent.click(offered);
+    expect(lastAsked()).toEqual({ order: "due", limit: 50, offset: 2, stage: "qualified" });
+
+    // New's page answers: it is not added here, and Qualified's is still being read.
+    await act(async () => { moreOf.new.answer(answerFor({ stage: "new", offset: 2 }, [deal({ id: "new2", title: "Ross party" })], 52)); await Promise.resolve(); });
+    await settle();
+    expect(titles()).toEqual(["Lindsay dinner", "Kerr lunch"]);
+    const busy = screen.getByRole("button", { name: "Reading more…" });
+    expect(busy).toHaveProperty("disabled", true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => {
+      moreOf.qualified.answer(answerFor({ stage: "qualified", offset: 2 }, [deal({ id: "q3", title: "Muir supper", stage: "qualified" })], 52));
+      await Promise.resolve();
+    });
+    await settle();
+    expect(titles()).toEqual(["Lindsay dinner", "Kerr lunch", "Muir supper"]);
+    expect(screen.getByRole("button", { name: "Show more (49 more)" })).toHaveProperty("disabled", false);
+  });
+
+  it("reads as many deals again as are shown", async () => {
+    const pages = [deal(), ...many("new", "New dinner", 61)];
+    mocks.getPipeline.mockImplementation((asked: Asked) => {
+      const from = asked.offset ?? 0;
+      return Promise.resolve(answerFor(asked, pages.slice(from, from + (asked.limit ?? 50)), pages.length));
+    });
+    mocks.addOpportunityActivity.mockResolvedValue(note);
+    render(<PipelineDesk />);
+    await choose(NEW, /^Henderson wedding,/u);
+    fireEvent.click(screen.getByRole("button", { name: "Show more (12 more)" }));
+    await waitFor(() => { expect(titles()).toHaveLength(62); });
+    addNote(within(await openDeal()));
+    expect(await screen.findByText("The note is added.")).toBeDefined();
+    await settle();
+    expect(lastAsked()).toEqual({ order: "due", limit: 62, stage: "new" });
+    expect(titles()).toHaveLength(62);
   });
 });
 
@@ -1277,7 +1855,7 @@ describe("a colleague's change to the same deal", () => {
     const LOST_TO = {
       competitorId: "aaaaaaaa-1111-4111-8111-000000000001", otherName: null, clientFigureMinor: 1_150_000, clientFigureBasis: "fixed",
     };
-    const FIGURE = "Their figure, if the client gave one (optional)";
+    const FIGURE = "Their figure in pounds, if the client gave one (optional)";
 
     /** Opens the form that marks a deal lost and gives all it takes: the reason, who won and their figure. */
     async function giveEverythingToClose(section: HTMLElement): Promise<void> {
@@ -1352,7 +1930,7 @@ describe("a colleague's change to the same deal", () => {
       const confirm = within(await screen.findByTestId("deal-confirm-lost"));
       fireEvent.click(confirm.getByRole("button", { name: "Chose another venue" }));
       fireEvent.click(await confirm.findByRole("button", { name: "voco Grand Central" }));
-      fireEvent.change(confirm.getByLabelText("Their figure, if the client gave one (optional)"), { target: { value: "11,500" } });
+      fireEvent.change(confirm.getByLabelText("Their figure in pounds, if the client gave one (optional)"), { target: { value: "11,500" } });
       fireEvent.click(confirm.getByRole("button", { name: "Mark lost" }));
 
       expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { stage: "lost", note: "Chose another venue", lostTo, seen: SEEN_STEP });
@@ -1361,7 +1939,7 @@ describe("a colleague's change to the same deal", () => {
       const again = within(screen.getByTestId("deal-confirm-lost"));
       expect(again.getByLabelText<HTMLTextAreaElement>("Why it was lost").value).toBe("Chose another venue");
       expect(again.getByRole("button", { name: "voco Grand Central" }).getAttribute("aria-pressed")).toBe("true");
-      expect(again.getByLabelText<HTMLInputElement>("Their figure, if the client gave one (optional)").value).toBe("11,500");
+      expect(again.getByLabelText<HTMLInputElement>("Their figure in pounds, if the client gave one (optional)").value).toBe("11,500");
       expect(panel.getByText("Call the client back")).toBeDefined();
 
       fireEvent.click(again.getByRole("button", { name: "Mark lost" }));
@@ -1552,16 +2130,15 @@ describe("a colleague's change to the same deal", () => {
         const panel = within(section);
         await giveEverythingToClose(section);
         pressMarkLost();
-        expect(await panel.findByText("That did not save. The deal has not moved.")).toBeDefined();
-        expect(closingHolds()).toEqual(EVERYTHING);
-        addFollowUp(section);
-
-        // The re-read has landed once the path says the deal is lost.
+        // No answer came, so the deal is read again: it has landed once the path says the deal is lost.
         expect(await panel.findByText("Lost", { selector: ".pl-path li" })).toBeDefined();
         expect(screen.queryByTestId("deal-confirm-lost")).toBeNull();
         expect(panel.queryByText(/was not made/u)).toBeNull();
         expect(panel.queryByText("That did not save. The deal has not moved.")).toBeNull();
         expect(panel.queryByTestId("deal-words-put-away")?.textContent ?? null).toBe(says);
+        // Found on the record, it is said to be made, as an answer would have said it: the form does not go without a word.
+        const made = await panel.findAllByRole("status").then((regions) => regions.some((region) => region.textContent === "Henderson wedding is now lost."));
+        expect(made).toBe(says === null);
       });
     }
 
@@ -1799,7 +2376,7 @@ describe("a colleague's change to the same deal", () => {
         "This deal was changed elsewhere at 10:32, so it was not moved to Proposal drafting. It now stands as shown above. The proposal draft is made.",
         SEEN_THEIRS,
       ],
-      ["the move failed", new Error("Unavailable"), "The proposal draft is made, but the deal did not move to Proposal drafting.", SEEN_STEP],
+      ["the move was refused", new ApiError(403, "Not yours", "FORBIDDEN"), "The proposal draft is made, but the deal did not move to Proposal drafting.", SEEN_STEP],
     ] as const) {
       it(`makes one proposal draft however soon the button is pressed again once ${why}, and keeps the words typed for the next step`, async () => {
         // The deal is read again, slowly: what the panel offers meanwhile is by the draft's own answer.
@@ -1980,5 +2557,373 @@ describe("a colleague's change to the same deal", () => {
       expect(mocks.updateOpportunity).toHaveBeenNthCalledWith(2, "opp1", { stage: "qualified", note: null });
       expect(await screen.findByText("Henderson wedding is now qualified.")).toBeDefined();
     });
+  });
+});
+
+// A change whose answer never came is neither saved nor not saved until the
+// deal itself has been read: only then does the desk say which.
+describe("a change whose answer never came", () => {
+  const noAnswer = (): Error => new ApiError(0, "Failed to fetch", "NETWORK_ERROR");
+  type Panel = BoundFunctions<typeof queries>;
+  const STARTED_AT = { stage: "new" };
+  const changes: readonly {
+    readonly what: string; readonly fails: () => void; readonly press: (panel: Panel) => void;
+    readonly now: () => Record<string, unknown>; readonly saved: string; readonly notSaved: string; readonly cannotTell: string;
+  }[] = [
+    {
+      what: "a value", fails: () => { mocks.updateOpportunity.mockRejectedValueOnce(noAnswer()); },
+      press: (panel) => {
+        fireEvent.click(panel.getByRole("button", { name: "Change the value" }));
+        fireEvent.change(panel.getByLabelText("Estimated value, in pounds"), { target: { value: "15000" } });
+        fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+      },
+      now: () => detail({}, { ...STARTED_AT, estimatedValueMinor: 1_500_000 }),
+      saved: "The value is saved.", notSaved: "The value did not save. It is as it was.",
+      cannotTell: "No answer came, and the deal could not be read again. The value may or may not have saved.",
+    },
+    {
+      what: "a next step", fails: () => { mocks.updateOpportunity.mockRejectedValueOnce(noAnswer()); },
+      press: (panel) => {
+        fireEvent.click(panel.getByRole("button", { name: "Change" }));
+        fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+        fireEvent.click(panel.getByRole("button", { name: "Save the next step" }));
+      },
+      now: () => detail({}, { ...STARTED_AT, nextAction: "Send the menus" }),
+      saved: "The next step is saved.", notSaved: "The next step did not save. It is as it was.",
+      cannotTell: "No answer came, and the deal could not be read again. The next step may or may not have saved.",
+    },
+    {
+      what: "a move", fails: () => { mocks.updateOpportunity.mockRejectedValueOnce(noAnswer()); },
+      press: (panel) => { fireEvent.click(panel.getByRole("button", { name: "Mark qualified" })); },
+      now: () => detail({}, { stage: "qualified", nextAction: "Draft the proposal", nextActionDueAt: null }),
+      saved: "Henderson wedding is now qualified.", notSaved: "That did not save. The deal has not moved.",
+      cannotTell: "No answer came, and the deal could not be read again. It may or may not have moved.",
+    },
+    {
+      what: "a follow-up", fails: () => { mocks.addFollowUpTask.mockRejectedValueOnce(noAnswer()); },
+      press: (panel) => {
+        fireEvent.change(panel.getByLabelText("A follow-up"), { target: { value: "Book the piper" } });
+        fireEvent.click(panel.getByRole("button", { name: "Add" }));
+      },
+      now: () => detail({ tasks: [followUp(), followUp({ id: "task2", title: "Book the piper", dueAt: null })] }, STARTED_AT),
+      saved: "Follow-up added: Book the piper.", notSaved: "The follow-up did not save. Nothing was added.",
+      cannotTell: "No answer came, and the deal could not be read again. The follow-up may or may not have saved.",
+    },
+    {
+      what: "a follow-up marked done", fails: () => { mocks.updateFollowUpTaskStatus.mockRejectedValueOnce(noAnswer()); },
+      press: (panel) => { fireEvent.click(panel.getByRole("button", { name: "Mark “Send the menu” done" })); },
+      now: () => detail({ tasks: [followUp({ status: "done", completedAt: NOW })] }, STARTED_AT),
+      saved: "Send the menu: done.", notSaved: "The follow-up did not save. It is as it was.",
+      cannotTell: "No answer came, and the deal could not be read again. The follow-up may or may not have saved.",
+    },
+    {
+      what: "a note", fails: () => { mocks.addOpportunityActivity.mockRejectedValueOnce(noAnswer()); },
+      press: (panel) => {
+        fireEvent.change(panel.getByLabelText("Add a note"), { target: { value: "Wants the piper at seven." } });
+        fireEvent.click(panel.getByRole("button", { name: "Add the note" }));
+      },
+      now: () => detail({ activities: [{ id: "act2", opportunityId: "opp1", type: "note", body: "Wants the piper at seven.", createdBy: "u1", createdAt: NOW }] }, STARTED_AT),
+      saved: "The note is added.", notSaved: "The note did not save. Your words are still here.",
+      cannotTell: "No answer came, and the deal could not be read again. The note may or may not have been added. Your words are still here.",
+    },
+  ];
+
+  for (const { what, fails, press, now, saved, notSaved, cannotTell } of changes) {
+    it(`${what}: is saved when the deal, read again, has it`, async () => {
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      mocks.getOpportunity.mockResolvedValue(now());
+      fails();
+      press(panel);
+      expect(await screen.findByText(saved)).toBeDefined();
+      expect(screen.queryByText(notSaved)).toBeNull();
+      expect(screen.queryByText(/may or may not/u)).toBeNull();
+    });
+
+    it(`${what}: is not saved when the deal, read again, does not have it`, async () => {
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      const reads = mocks.getOpportunity.mock.calls.length;
+      fails();
+      press(panel);
+      expect(await screen.findByText(notSaved)).toBeDefined();
+      expect(mocks.getOpportunity.mock.calls.length).toBeGreaterThan(reads);
+      expect(screen.queryByText(saved)).toBeNull();
+    });
+
+    it(`${what}: is called neither when the deal cannot be read`, async () => {
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      mocks.getOpportunity.mockRejectedValue(noAnswer());
+      fails();
+      press(panel);
+      expect(await screen.findByText(cannotTell)).toBeDefined();
+      expect(screen.queryByText(notSaved)).toBeNull();
+      expect(screen.queryByText(saved)).toBeNull();
+    });
+  }
+
+  it("does not take a follow-up just like it that was there before for the one just added", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({ tasks: [followUp({ dueAt: null })] }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.addFollowUpTask.mockRejectedValueOnce(noAnswer());
+    fireEvent.change(panel.getByLabelText("A follow-up"), { target: { value: "Send the menu" } });
+    fireEvent.click(panel.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("The follow-up did not save. Nothing was added.")).toBeDefined();
+  });
+
+  it("is said of a draft's move too: the proposal is made, and the deal is read to tell whether it moved", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "qualified" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.createProposal.mockResolvedValue(proposal());
+    mocks.updateOpportunity.mockRejectedValueOnce(noAnswer());
+    mocks.getOpportunity.mockResolvedValue(detail({ proposals: [proposal()] }, { stage: "proposal_drafting" }));
+    fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+    expect(await screen.findByText("A proposal draft is made. Open it under Proposals to write it.")).toBeDefined();
+    expect(screen.queryByText(/did not move/u)).toBeNull();
+  });
+
+  it("is said of the draft itself: found on the deal it is made, once, and the words typed for the next step stay", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "qualified" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Change" }));
+    fireEvent.change(panel.getByLabelText("What is owed next"), { target: { value: "Send the menus" } });
+    mocks.createProposal.mockRejectedValueOnce(noAnswer());
+    mocks.getOpportunity.mockResolvedValue(detail({ proposals: [proposal()] }, { stage: "qualified" }));
+    fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+    expect(await screen.findByText("A proposal draft is made. Open it under Proposals to write it.")).toBeDefined();
+    expect(await panel.findByRole("button", { name: "Move to Proposal drafting" })).toBeDefined();
+    expect(panel.queryByRole("button", { name: "Draft a proposal" })).toBeNull();
+    expect(mocks.updateOpportunity).not.toHaveBeenCalled();
+    expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
+  });
+
+  it("says that nobody can tell whether a draft's move was made when the deal cannot be read", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "qualified" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.createProposal.mockResolvedValue(proposal());
+    mocks.updateOpportunity.mockRejectedValueOnce(noAnswer());
+    mocks.getOpportunity.mockRejectedValue(noAnswer());
+    fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+    expect(await screen.findByText("The proposal draft is made. No answer came about the deal's move to Proposal drafting, and the deal could not be read again.")).toBeDefined();
+    expect(screen.queryByText(/did not move/u)).toBeNull();
+  });
+
+  /** The deal as a colleague left it at 10:32, after it was read here. */
+  const theirs = (dealOverrides: Record<string, unknown>, overrides: Record<string, unknown> = {}): Record<string, unknown> =>
+    detail(overrides, { ...STARTED_AT, updatedAt: "2026-10-02T09:32:00.000Z", ...dealOverrides });
+  const ELSEWHERE_WORDS = "No answer came, and this deal was changed elsewhere at 10:32. The saved version is shown beside yours.";
+
+  it("shows a colleague's newer value beside the one typed, and does not say that the value is as it was", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.getOpportunity.mockResolvedValue(theirs({ estimatedValueMinor: 1_900_000 }));
+    changes[0]?.fails();
+    changes[0]?.press(panel);
+    expect(await panel.findByText(ELSEWHERE_WORDS)).toBeDefined();
+    expect(screen.queryByText(/It is as it was/u)).toBeNull();
+    expect(panel.getByTestId("deal-value-elsewhere").textContent).toBe("Saved elsewhere: £19,000");
+    expect(panel.getByDisplayValue("15000")).toBeDefined();
+
+    // Pressed again, it says that it saw the colleague's figure.
+    mocks.updateOpportunity.mockResolvedValueOnce(deal({ estimatedValueMinor: 1_500_000 }));
+    fireEvent.click(panel.getByRole("button", { name: "Save the value" }));
+    await waitFor(() => {
+      expect(mocks.updateOpportunity).toHaveBeenLastCalledWith("opp1", { estimatedValueMinor: 1_500_000, seen: { estimatedValueMinor: 1_900_000 } });
+    });
+  });
+
+  it("shows a colleague's newer next step beside the words typed", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.getOpportunity.mockResolvedValue(theirs({ nextAction: "Call the client back" }));
+    changes[1]?.fails();
+    changes[1]?.press(panel);
+    expect(await panel.findByText(ELSEWHERE_WORDS)).toBeDefined();
+    expect(screen.queryByText(/It is as it was/u)).toBeNull();
+    expect(panel.getByTestId("deal-next-elsewhere").textContent).toBe("Saved elsewhere: Call the client back");
+    expect(panel.getByDisplayValue("Send the menus")).toBeDefined();
+  });
+
+  it("says that a quote's total met a colleague's newer value, which is the one shown", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({ latestQuote: quote() }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.getOpportunity.mockResolvedValue(theirs({ estimatedValueMinor: 1_900_000 }, { latestQuote: quote() }));
+    changes[0]?.fails();
+    fireEvent.click(panel.getByRole("button", { name: "Use £15,800" }));
+    expect(await panel.findByText("No answer came, and this deal was changed elsewhere at 10:32. It now stands as shown above.")).toBeDefined();
+    expect(screen.queryByText(/It is as it was/u)).toBeNull();
+  });
+
+  it("says where a deal is that a colleague has moved to another stage, and does not say that it has not moved", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.getOpportunity.mockResolvedValue(theirs({ stage: "proposal_sent" }));
+    changes[2]?.fails();
+    changes[2]?.press(panel);
+    expect(await panel.findByText("No answer came about that move. The deal is now at Proposal sent.")).toBeDefined();
+    expect(screen.queryByText(/has not moved/u)).toBeNull();
+  });
+
+  it("says the same of a draft's move, with the draft that is made", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "qualified" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.createProposal.mockResolvedValue(proposal());
+    mocks.updateOpportunity.mockRejectedValueOnce(noAnswer());
+    mocks.getOpportunity.mockResolvedValue(theirs({ stage: "negotiation" }, { proposals: [proposal()] }));
+    fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+    expect(await screen.findByText("The proposal draft is made. No answer came about the deal's move to Proposal drafting. The deal is now at Negotiation.")).toBeDefined();
+    expect(screen.queryByText(/did not move/u)).toBeNull();
+  });
+
+  it("keeps the form of a deal being closed, and says where a colleague has moved it", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "proposal_sent" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.getOpportunity.mockResolvedValue(theirs({ stage: "negotiation" }));
+    mocks.updateOpportunity.mockRejectedValueOnce(noAnswer());
+    fireEvent.click(panel.getByRole("button", { name: "Mark lost…" }));
+    const form = within(await screen.findByTestId("deal-confirm-lost"));
+    fireEvent.click(form.getByRole("button", { name: "Chose another venue" }));
+    fireEvent.click(form.getByRole("button", { name: "Mark lost" }));
+    expect(await panel.findByText("No answer came about that move. The deal is now at Negotiation. Your words are still here.")).toBeDefined();
+    expect(screen.queryByText(/has not moved/u)).toBeNull();
+    expect(form.getByDisplayValue("Chose another venue")).toBeDefined();
+  });
+
+  for (const [what, of, found, notSaved] of [
+    ["a note", 5, { activities: [{ id: "act2", opportunityId: "opp1", type: "note", body: "Wants the piper at seven.", createdBy: "u2", createdAt: NOW }] },
+      "The note did not save. Your words are still here."],
+    ["a follow-up due another day", 3, { tasks: [followUp(), followUp({ id: "task2", title: "Book the piper", dueAt: "2026-10-09T12:00:00.000Z" })] },
+      "The follow-up did not save. Nothing was added."],
+    ["a follow-up of their own", 3, { tasks: [followUp(), followUp({ id: "task2", title: "Book the piper", dueAt: null, assignedTo: "u2" })] },
+      "The follow-up did not save. Nothing was added."],
+  ] as const) {
+    it(`does not take a colleague's ${what.replace("a ", "")} in the same words for the one sent`, async () => {
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      mocks.getOpportunity.mockResolvedValue(detail(found, STARTED_AT));
+      changes[of]?.fails();
+      changes[of]?.press(panel);
+      expect(await screen.findByText(notSaved)).toBeDefined();
+    });
+  }
+
+  it("does not take a colleague's draft for the one sent", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "qualified" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.createProposal.mockRejectedValueOnce(noAnswer());
+    mocks.getOpportunity.mockResolvedValue(detail({ proposals: [proposal({ id: "prop2", createdBy: "u2" })] }, { stage: "qualified" }));
+    fireEvent.click(panel.getByRole("button", { name: "Draft a proposal" }));
+    expect(await screen.findByText("That did not save. The deal has not moved.")).toBeDefined();
+    expect(screen.queryByText(/A proposal draft is made/u)).toBeNull();
+  });
+
+  for (const [what, press, notice] of [
+    ["a value", changes[0]?.press, "Henderson wedding: no answer came about the value £15,000. Open the deal to see whether it saved."],
+    ["a note", changes[5]?.press, "Henderson wedding: no answer came about the note \"Wants the piper at seven.\". Open the deal to see whether it saved."],
+  ] as const) {
+    it(`${what}: is called neither in the notice shown once the person has gone to another deal`, async () => {
+      useToastStore.setState({ toasts: [] });
+      let fail: () => void = () => undefined;
+      const out = new Promise((_resolve, reject) => { fail = () => { reject(noAnswer()); }; });
+      mocks.updateOpportunity.mockReturnValueOnce(out);
+      mocks.addOpportunityActivity.mockReturnValueOnce(out);
+      mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      press?.(panel);
+      mocks.getOpportunity.mockImplementation((id: string) => id === "opp2"
+        ? Promise.resolve(detail({}, { id: "opp2", title: "Merchants dinner" })) : Promise.reject(noAnswer()));
+      fireEvent.click(row(/^Merchants dinner,/u));
+      expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+      await act(async () => { fail(); await Promise.resolve(); });
+      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays])).toEqual([[notice, "error", true]]); });
+      expect(screen.getByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+    });
+  }
+
+  for (const [what, of, now, notice] of [
+    ["a value", 0, { estimatedValueMinor: 1_900_000 }, "Henderson wedding: no answer came about the value £15,000. Open the deal to see whether it saved."],
+    ["a move", 2, { stage: "proposal_sent" }, "Henderson wedding: no answer came about the move to Qualified. Open the deal to see whether it saved."],
+  ] as const) {
+    it(`${what}: is called neither in that notice when a colleague has changed the deal since`, async () => {
+      useToastStore.setState({ toasts: [] });
+      let fail: () => void = () => undefined;
+      mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = () => { reject(noAnswer()); }; }));
+      mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
+      render(<PipelineDesk />);
+      const panel = within(await openDeal());
+      changes[of]?.press(panel);
+      mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2" ? detail({}, { id: "opp2", title: "Merchants dinner" }) : theirs(now)));
+      fireEvent.click(row(/^Merchants dinner,/u));
+      expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+      await act(async () => { fail(); await Promise.resolve(); });
+      await waitFor(() => { expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type, toast.stays])).toEqual([[notice, "error", true]]); });
+    });
+  }
+
+  it("is not called unsaved, once the person has gone to another deal, when the deal is found closed as they closed it", async () => {
+    useToastStore.setState({ toasts: [] });
+    let fail: () => void = () => undefined;
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = () => { reject(noAnswer()); }; }));
+    mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal({ stage: "proposal_sent" }), deal({ id: "opp2", title: "Merchants dinner" })] }));
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "proposal_sent" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Mark lost…" }));
+    const form = within(await screen.findByTestId("deal-confirm-lost"));
+    fireEvent.click(form.getByRole("button", { name: "Chose another venue" }));
+    fireEvent.click(form.getByRole("button", { name: "Mark lost" }));
+    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2"
+      ? detail({}, { id: "opp2", title: "Merchants dinner" }) : detail({}, { stage: "lost", closedAt: NOW })));
+    fireEvent.click(row(/^Merchants dinner,/u));
+    expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+    await act(async () => { fail(); await Promise.resolve(); });
+    await waitFor(() => {
+      expect(useToastStore.getState().toasts.map((toast) => toast.message))
+        .toEqual(["Henderson wedding: no answer came about the move to Lost, with the reason \"Chose another venue\". Open the deal to see whether it saved."]);
+    });
+  });
+
+  it("is said to be made, once the person has gone to another deal, when the deal's record holds the very closing they gave", async () => {
+    useToastStore.setState({ toasts: [] });
+    let fail: () => void = () => undefined;
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = () => { reject(noAnswer()); }; }));
+    mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal({ stage: "proposal_sent" }), deal({ id: "opp2", title: "Merchants dinner" })] }));
+    mocks.getOpportunity.mockResolvedValue(detail({}, { stage: "proposal_sent" }));
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    fireEvent.click(panel.getByRole("button", { name: "Mark lost…" }));
+    const form = within(await screen.findByTestId("deal-confirm-lost"));
+    fireEvent.click(form.getByRole("button", { name: "Chose another venue" }));
+    fireEvent.click(form.getByRole("button", { name: "Mark lost" }));
+    const lost = detail({
+      history: [{ id: "move2", fromStage: "proposal_sent", toStage: "lost", note: "Chose another venue", changedByName: "Catherine Tait", createdAt: NOW, lostTo: null }],
+    }, { stage: "lost", closedAt: NOW });
+    mocks.getOpportunity.mockImplementation((id: string) => Promise.resolve(id === "opp2" ? detail({}, { id: "opp2", title: "Merchants dinner" }) : lost));
+    fireEvent.click(row(/^Merchants dinner,/u));
+    expect(await screen.findByRole("heading", { level: 2, name: "Merchants dinner" })).toBeDefined();
+    await act(async () => { fail(); await Promise.resolve(); });
+    await waitFor(() => {
+      expect(useToastStore.getState().toasts.map((toast) => [toast.message, toast.type])).toEqual([["Henderson wedding is now lost.", "success"]]);
+    });
+  });
+
+  it("is refused in as many words, with no second read to tell, when the server says no", async () => {
+    render(<PipelineDesk />);
+    const panel = within(await openDeal());
+    mocks.addOpportunityActivity.mockRejectedValueOnce(new ApiError(403, "Not yours", "FORBIDDEN"));
+    const reads = mocks.getOpportunity.mock.calls.length;
+    changes[5]?.press(panel);
+    expect(await screen.findByText("The note did not save. Your words are still here.")).toBeDefined();
+    expect(mocks.getOpportunity.mock.calls.length).toBe(reads);
   });
 });

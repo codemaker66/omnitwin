@@ -9,6 +9,7 @@
 //   "fail" the step is right only when it fails (a new test on the code before its change). With "times": <n> the files
 //   are run that many times over, with "busy": <n> processes spinning beside them, so that a case that is only usually
 //   right shows itself on a slow machine; one line says how many of the runs had a failure.
+//   A faults block with "only": "<words>" runs just the cases whose names hold them.
 // faults.json: { "<name>": { "file": "<path from the root>", "from": "<exact text, found once>", "to": "<text>" } }
 // Writes to $LAB_OUT: results-<part>.txt (one line per step and per fault), a log for each, and the JSON reports.
 // A fault's line reads "<name> killed <failed> of <ran>: <first cases>", "<name> killed by the time limit (<n> s)",
@@ -44,11 +45,11 @@ function run(command, args, cwd, log) {
 
 /** Vitest over the files given, stopped with everything it started after `limit` seconds (0: never). Returns
  *  { status, ran, failed, other, files, first, stopped }. */
-function vitest(files, name, workers, limit = 0, pkg = "web") {
+function vitest(files, name, workers, limit = 0, pkg = "web", only = undefined) {
   const DIR = join(ROOT, "packages", pkg);
   const report = join(OUT, `${name}.json`);
   // GNU timeout runs the command in a process group of its own and ends the whole group.
-  const status = run(limit > 0 ? "timeout" : process.execPath, [...(limit > 0 ? ["--kill-after=10", String(limit), process.execPath] : []), "node_modules/vitest/vitest.mjs", "run", ...files, `--maxWorkers=${String(workers)}`, "--reporter=default", "--reporter=json", `--outputFile.json=${report}`], DIR, `${name}.log`);
+  const status = run(limit > 0 ? "timeout" : process.execPath, [...(limit > 0 ? ["--kill-after=10", String(limit), process.execPath] : []), "node_modules/vitest/vitest.mjs", "run", ...files, ...(only === undefined ? [] : ["-t", only]), `--maxWorkers=${String(workers)}`, "--reporter=default", "--reporter=json", `--outputFile.json=${report}`], DIR, `${name}.log`);
   if (limit > 0 && (status === 124 || status === 137)) return { status, ran: 0, failed: 0, other: 0, files: 0, first: "", stopped: true };
   if (!existsSync(report)) return { status, ran: 0, failed: 0, other: 0, files: 0, first: "no report was written" };
   const suites = JSON.parse(readFileSync(report, "utf8")).testResults ?? [];
@@ -107,7 +108,7 @@ if (mine.faults !== undefined) {
   const faults = JSON.parse(readFileSync(".checks-lab/faults.json", "utf8"));
   const workers = mine.faults.workers ?? 4;
   const faultPkg = mine.faults.pkg ?? "web";
-  const control = vitest(against, `control-${part}`, workers, 0, faultPkg);
+  const control = vitest(against, `control-${part}`, workers, 0, faultPkg, mine.faults.only);
   if (control.status !== 0 || control.failed > 0 || control.ran === 0) {
     say(`control FAILED: ${String(control.ran)} ran, ${String(control.failed)} failed ${control.first}`);
     process.exit(1);
@@ -122,11 +123,13 @@ if (mine.faults !== undefined) {
     if (at < 0 || text.indexOf(fault.from, at + 1) >= 0) { say(`${name} unclear the text to change is ${at < 0 ? "not found" : "found more than once"}`); worst = 1; continue; }
     writeFileSync(path, text.slice(0, at) + fault.to + text.slice(at + fault.from.length));
     if (changed() === "") { say(`${name} unclear nothing changed`); worst = 1; continue; }
-    const r = vitest(against, `fault-${name}`, workers, TIME_LIMIT_S, faultPkg);
+    const r = vitest(against, `fault-${name}`, workers, TIME_LIMIT_S, faultPkg, mine.faults.only);
     putBack();
     if (r.stopped === true) say(`${name} killed by the time limit (${String(TIME_LIMIT_S)} s)`);
     else if (r.ran === 0) { say(`${name} unclear ${r.first}`); worst = 1; } else if (r.failed > 0) say(`${name} killed ${String(r.failed)} of ${String(r.ran)}: ${r.first}`);
     else if (r.ran < control.ran) { say(`${name} unclear ${String(r.ran)} of the control's ${String(control.ran)} cases ran: a file did not load`); worst = 1; }
+    else if (r.other > control.other) { say(`${name} unclear ${String(r.other - control.other)} of the control's ${String(control.ran)} cases never ran: a worker ended (out of memory, or a crash)`); worst = 1; }
+    else if (r.status !== 0) { say(`${name} unclear no case failed and the run ended ${String(r.status)}: an error outside the cases`); worst = 1; }
     else say(`${name} SURVIVED ${String(r.ran)}`);
     if (changed() !== "") { say("!!! the checkout could not be put back: stopped"); process.exit(1); }
   }

@@ -302,6 +302,10 @@ describe.skipIf(testUrl === undefined)("the staff rota on isolated PostgreSQL", 
       const record = StaffRecordSchema.parse(made.data);
       expect(record.account).toEqual({ name: "manager user", email: "manager@example.test" });
       expect(record.email).toBeNull();
+      // The same when a person already on the rota is given that account.
+      const moved = await call("PATCH", `/venues/${VENUE}/rota/people/${record.id}`, { userId: USERS.morag, expectedRevision: record.revision });
+      expect(moved.statusCode).toBe(409);
+      expect(moved.error).toBe("That account is already linked to Morag Sinclair.");
     });
   });
 
@@ -474,6 +478,53 @@ describe.skipIf(testUrl === undefined)("the staff rota on isolated PostgreSQL", 
       expect(RotaShiftSchema.parse(moved.data).issues[0]?.kept).toBeNull();
     });
 
+    /** Friday's bar shift and Saturday's set-up, nine hours apart. */
+    async function shortRest(): Promise<{ readonly friday: string; readonly saturday: RotaShift }> {
+      const friday = await addShift({ staffMemberId: MORAG, role: "bar", startsAt: at(FRIDAY, "17:00"), endsAt: at(FRIDAY, "23:30"), breakMinutes: 20 });
+      const saturday = await addShift({ staffMemberId: MORAG, startsAt: at(SATURDAY, "08:30"), endsAt: at(SATURDAY, "16:00"), breakMinutes: 20 });
+      if (friday.shift === undefined || saturday.shift === undefined) throw new Error("the two shifts were not made");
+      return { friday: friday.shift.id, saturday: saturday.shift };
+    }
+    const keep = (shift: RotaShift, reason: string, extent = shift.issues[0]?.extent): Promise<Reply> =>
+      call("POST", `/venues/${VENUE}/rota/shifts/${shift.id}/keep`, { code: "short_rest", reason, expectedRevision: shift.revision, ...(extent === undefined ? {} : { extent }) });
+    const inWeek = async (id: string): Promise<RotaShift | undefined> => (await week()).body?.shifts.find((shift) => shift.id === id);
+
+    it("opens a kept warning again when another shift leaves less rest, and says the reason it was kept for", async () => {
+      const { friday, saturday } = await shortRest();
+      expect((await keep(saturday, "Morag asked for it")).statusCode).toBe(200);
+      expect((await inWeek(saturday.id))?.issues[0]?.kept?.reason).toBe("Morag asked for it");
+
+      // Friday now ends at 01:30. Saturday's own shift has not changed.
+      expect((await call("PATCH", `/venues/${VENUE}/rota/shifts/${friday}`, { endsAt: at(SATURDAY, "01:30"), expectedRevision: 1 })).statusCode).toBe(200);
+      const open = await inWeek(saturday.id);
+      expect(open?.revision).toBe(2);
+      expect(open?.issues.map((issue) => [issue.message, issue.kept, issue.keptBefore?.reason])).toEqual([[
+        "Morag Sinclair would have 7 hours between Friday's bar shift and Saturday's set-up; 11 are needed.", null, "Morag asked for it",
+      ]]);
+
+      // Back to where it was accepted, the reason covers it again.
+      expect((await call("PATCH", `/venues/${VENUE}/rota/shifts/${friday}`, { endsAt: at(FRIDAY, "23:30"), expectedRevision: 2 })).statusCode).toBe(200);
+      expect((await inWeek(saturday.id))?.issues[0]?.kept?.reason).toBe("Morag asked for it");
+    });
+
+    it("keeps nothing when the warning has grown since it was read, and answers with how it stands", async () => {
+      const { friday, saturday } = await shortRest();
+      expect((await call("PATCH", `/venues/${VENUE}/rota/shifts/${friday}`, { endsAt: at(SATURDAY, "01:30"), expectedRevision: 1 })).statusCode).toBe(200);
+      const refused = await keep(saturday, "Morag asked for it");
+      expect([refused.statusCode, refused.code]).toEqual([409, "WARNING_CHANGED"]);
+      const standing = RotaShiftSchema.parse(refused.details);
+      expect(standing.issues[0]?.message).toContain("7 hours");
+      expect(await shiftRow(saturday.id)).toMatchObject({ revision: 1, kept_warnings: [] });
+
+      // Read as it stands, it is kept; a page that does not say what it read is still answered.
+      expect((await keep(standing, "Seven hours, agreed with Morag")).statusCode).toBe(200);
+      const again = await inWeek(saturday.id);
+      if (again === undefined) throw new Error("Saturday's shift is gone");
+      const older = await call("POST", `/venues/${VENUE}/rota/shifts/${again.id}/keep`, { code: "short_rest", reason: "Said again", expectedRevision: again.revision });
+      expect(older.statusCode).toBe(200);
+      expect(RotaShiftSchema.parse(older.data).issues[0]?.kept?.reason).toBe("Said again");
+    });
+
     it("never lets an under-18 be rostered between midnight and 04:00", async () => {
       const late = await addShift({ staffMemberId: AILEEN, role: "bar", startsAt: at(SATURDAY, "20:00"), endsAt: at(addRotaDays(SATURDAY, 1), "01:00"), breakMinutes: 30 });
       expect(late.statusCode).toBe(422);
@@ -519,6 +570,46 @@ describe.skipIf(testUrl === undefined)("the staff rota on isolated PostgreSQL", 
       await pool.query("DELETE FROM event_plan_notifications");
       return id;
     }
+
+    it("will not publish a draft from before the day the right-to-work check was made", async () => {
+      await pool.query("UPDATE staff_members SET right_to_work_checked_on = $2 WHERE id = $1", [MORAG, addRotaDays(SATURDAY, 1)]);
+      const made = await addShift({ staffMemberId: MORAG, startsAt: at(SATURDAY, "09:00"), endsAt: at(SATURDAY, "13:00") });
+      expect(made.statusCode).toBe(201);
+      const id = made.shift?.id ?? "";
+      const refused = await call("POST", `/venues/${VENUE}/rota/publish`, { weekStart: WEEK, shifts: [{ id, revision: 1 }] });
+      expect([refused.statusCode, refused.code]).toEqual([422, "ROTA_BLOCKED"]);
+      expect(refused.error).toContain("after this shift. It cannot be published until a check from before the shift is recorded.");
+      expect((await shiftRow(id))["status"]).toBe("draft");
+      // Made by the day itself, it can go out.
+      await pool.query("UPDATE staff_members SET right_to_work_checked_on = $2 WHERE id = $1", [MORAG, SATURDAY]);
+      expect((await call("POST", `/venues/${VENUE}/rota/publish`, { weekStart: WEEK, shifts: [{ id, revision: 1 }] })).statusCode).toBe(200);
+    });
+
+    it("will not give a published shift to someone whose check comes after it, nor move theirs to before it", async () => {
+      await pool.query("UPDATE staff_members SET right_to_work_checked_on = $2 WHERE id = $1", [SALES_PERSON, addRotaDays(SATURDAY, 1)]);
+      const open = await publishedShift(null);
+      const given = await call("PATCH", `/venues/${VENUE}/rota/shifts/${open}`, { staffMemberId: SALES_PERSON, expectedRevision: 2 });
+      expect([given.statusCode, given.code]).toEqual([422, "ROTA_BLOCKED"]);
+      expect(given.error).toContain("after this shift, which is already published. Nothing has changed.");
+
+      // Checked on the Saturday, on a shift published for that day.
+      await pool.query("UPDATE staff_members SET right_to_work_checked_on = $2 WHERE id = $1", [SALES_PERSON, SATURDAY]);
+      expect((await call("PATCH", `/venues/${VENUE}/rota/shifts/${open}`, { staffMemberId: SALES_PERSON, expectedRevision: 2 })).statusCode).toBe(200);
+      const before = await shiftRow(open);
+      const moved = await call("PATCH", `/venues/${VENUE}/rota/shifts/${open}`, { startsAt: at(FRIDAY, "09:00"), endsAt: at(FRIDAY, "13:00"), expectedRevision: 3 });
+      expect([moved.statusCode, moved.code]).toEqual([422, "ROTA_BLOCKED"]);
+      expect(await shiftRow(open)).toEqual(before);
+      // Later the same day, and any other change, goes through.
+      expect((await call("PATCH", `/venues/${VENUE}/rota/shifts/${open}`, { startsAt: at(SATURDAY, "10:00"), endsAt: at(SATURDAY, "14:00"), expectedRevision: 3 })).statusCode).toBe(200);
+    });
+
+    it("lets a published shift move earlier when a follow-up check, not the first one, is what came after it", async () => {
+      const id = await publishedShift(MORAG);
+      // Checked again after the shift was published: the record keeps this date alone.
+      await pool.query("UPDATE staff_members SET right_to_work_checked_on = $2 WHERE id = $1", [MORAG, addRotaDays(SATURDAY, 1)]);
+      expect((await week()).body?.shifts[0]?.issues).toEqual([]);
+      expect((await call("PATCH", `/venues/${VENUE}/rota/shifts/${id}`, { startsAt: at(FRIDAY, "09:00"), endsAt: at(FRIDAY, "13:00"), expectedRevision: 2 })).statusCode).toBe(200);
+    });
 
     it("will not fill a published open shift with someone who has no right-to-work check, nor tell them of it", async () => {
       // Priya has an account, so she would be told at once.

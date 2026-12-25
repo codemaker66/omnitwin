@@ -3,6 +3,7 @@ import { useClerk } from "@clerk/react";
 import { Link, NavigationType, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Bell, ChevronDown, Search } from "lucide-react";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useToastStore } from "../../stores/toast-store.js";
 import { ToastContainer } from "../shared/ToastContainer.js";
 import * as spacesApi from "../../api/spaces.js";
 import { NotificationCenter } from "./NotificationCenter.js";
@@ -11,13 +12,16 @@ import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/reques
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { InventoryExitBoundary, useInventoryExit } from "./inventory/InventoryNavigationGuard.js";
 import { useSignOutWords } from "./proposals/sign-out-words.js";
+import { sentByStaffPage, useKeptWorkAtSignIn } from "../auth/kept-work-at-sign-in.js";
+import { useSignOutKeptWork } from "../auth/sign-out-kept-work.js";
 import { useSignOutLayouts } from "../auth/sign-out-layouts.js";
 import { SignOutAskContext, StaffShellContext, useInStaffShell, useShellFrame, type AskBeforeSignOut, type ShellFrame, type StaffShell } from "./staff-shell.js";
 import { FindPalette } from "./find/FindPalette.js";
 import type { FindPlace, FindSource, FindTarget } from "./find/find-model.js";
 import { isE2EAuthBypassEnabled } from "../../lib/e2e-auth-bypass.js";
-import { leaveThisDevice } from "../auth/leave-device.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../auth/leave-device.js";
 import { getDefaultRoute } from "../../lib/role-routing.js";
+import { usePlannerIntent } from "../../lib/planner-intent.js";
 import {
   ANALYTICS_ROLES, awaitsVenue, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
   diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, opensDiary, PLANNER_ROLES,
@@ -100,6 +104,13 @@ const NAV_ITEMS: readonly { view: DashboardView; label: string; capability: NavC
   { view: "stuckWork", label: "Stuck work", capability: "platformAdmin" },
 ];
 
+/** Where a view lives. The buttons below open it without being links, so they
+ *  name it in `data-opens`, as a link names its address: reaching for one asks
+ *  for the page's code (lib/route-ahead.ts). */
+function addressOf(view: DashboardView): string {
+  return `/dashboard?view=${view}`;
+}
+
 /** Venue names already read, by venue. Every page wears its own copy of the
  *  shell, so without this each move between Enquiries, the Diary and the
  *  Hallkeeper read the name again and the header showed "Your venue" and
@@ -162,9 +173,17 @@ interface SignOutButtonProps {
 }
 
 function ClerkSignOutButton(props: SignOutButtonProps): React.ReactElement {
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [leaving, setLeaving] = useState(false);
+  const finish = async (): Promise<void> => {
+    const person = useAuthStore.getState().user?.id ?? null;
+    const out = await signOutHere({ provider: clerk, next: "/", onThisPage: props.onLocalSignOut });
+    // Said over the page: the menu this button is in may have been closed since.
+    if (!out) useToastStore.getState().addToast(SIGN_OUT_UNFINISHED, "error", { stay: true, person });
+    setLeaving(false);
+  };
   const handleSignOut = (): void => {
+    if (leaving) return;
     // Asked first; then this device's alerts are forgotten, while the token
     // still works; the sign-out itself never waits on that for long. Every
     // other way out takes the same path (leave-device.ts). Once the person is
@@ -173,12 +192,12 @@ function ClerkSignOutButton(props: SignOutButtonProps): React.ReactElement {
       askFirst: props.askFirst,
       onLeaving: () => { setLeaving(true); },
       onOvertaken: () => { setLeaving(false); },
-      signOut: () => { props.onLocalSignOut(); void signOut(); },
+      signOut: () => { void finish(); },
     });
   };
 
   return (
-    <button type="button" onClick={handleSignOut} className="dashboard-layout-signout" disabled={leaving} aria-busy={leaving}>
+    <button type="button" onClick={handleSignOut} className="dashboard-layout-signout" aria-disabled={leaving} aria-busy={leaving}>
       {leaving && <ActivityIndicator size={16} />}
       {leaving ? "Signing out…" : "Sign Out"}
     </button>
@@ -296,6 +315,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     // presses to leave it, as with the header's own links.
     void navigate(target.href, { replace: target.href === `${location.pathname}${location.search}` });
   }, [findSource, location.pathname, location.search, navigate]);
+  const plannerIntent = usePlannerIntent();
   const closeFind = useCallback(() => {
     putFindAway.current = true;
     setFindOpen(false);
@@ -330,7 +350,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       onViewChange(view);
       return;
     }
-    void navigate(`/dashboard?view=${view}`);
+    void navigate(addressOf(view));
   };
 
   /** A cross-route nav link is "current" when its route is the one showing.
@@ -392,20 +412,23 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     return () => { request.current = false; };
   }, [noVenueTitle, user?.platformRole, user?.venueId]);
 
-  // Signing out asks first about an unfinished stock correction, then about
-  // proposal words not yet saved; the workspace's own ways to sign out (a
-  // refusal's "Use another account") ask the same. Staying, focus goes back
-  // to the control signed out from, or to the account button when that is in
-  // its closed menu.
+  // Signing out first says what waits on this device under this person's name,
+  // which it does not take away; then it asks about an unfinished stock
+  // correction, and about proposal words not yet saved; the workspace's own
+  // ways to sign out (a refusal's "Use another account") ask the same.
+  // Staying, focus goes back to the control signed out from, or to the
+  // account button when that is in its closed menu.
   const requestExit = useInventoryExit();
   const signOutWords = useSignOutWords(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
   const askWords = signOutWords.askFirst;
   // Then about layout changes kept on this device, which signing out removes.
   const signOutLayouts = useSignOutLayouts(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
   const askLayouts = signOutLayouts.askFirst;
+  const signOutKeptWork = useSignOutKeptWork(user?.id ?? null, () => { accountButtonRef.current?.focus(); });
+  const askKeptWork = signOutKeptWork.askFirst;
   const askBeforeSignOut = useCallback<AskBeforeSignOut>((signOut) => {
-    requestExit(() => { askWords(() => { askLayouts(signOut); }); });
-  }, [requestExit, askWords, askLayouts]);
+    askKeptWork(() => { requestExit(() => { askWords(() => { askLayouts(signOut); }); }); });
+  }, [askKeptWork, requestExit, askWords, askLayouts]);
   const handleLocalSignOut = (): void => {
     setOpenMenu(null);
     // Whoever signs in next on this browser reads their own venue afresh.
@@ -418,11 +441,12 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const viewLabel = activeView === undefined ? undefined : NAV_ITEMS.find((item) => item.view === activeView)?.label;
   const workspaceName = mainLabel ?? viewLabel ?? "Dashboard workspace";
   useEffect(() => {
-    const previous = document.title;
     document.title = venueKnown
       ? `${workspaceName} · ${venueName} — Venviewer`
       : `${workspaceName} — Venviewer`;
-    return () => { document.title = previous; };
+    // A page without a title of its own that comes next, as the planner, stands under the app's name: the title from
+    // before this frame was another page's ("Sign in"), and a screen reader would say it (lib/new-page.tsx).
+    return () => { document.title = "Venviewer"; };
   }, [venueKnown, venueName, workspaceName]);
 
   // Choosing another view, or another page under the persistent shell, moves
@@ -535,9 +559,9 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     if (canPlan) places.push({ id: "plan", label: "Plan", href: "/plan" });
     if (canOpenDiary) places.push({ id: "diary", label: "Diary", href: "/diary" });
     if (canOpenHallkeeperDay) places.push({ id: "hallkeeper", label: "Hallkeeper", href: "/hallkeeper" });
-    if (canOpenRota) places.push({ id: "rota", label: "Rota", href: "/dashboard?view=rota" });
-    if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: "/dashboard?view=inventory" });
-    for (const item of moreItems) places.push({ id: item.view, label: item.label, href: `/dashboard?view=${item.view}` });
+    if (canOpenRota) places.push({ id: "rota", label: "Rota", href: addressOf("rota") });
+    if (canManageStock) places.push({ id: "inventory", label: "Inventory", href: addressOf("inventory") });
+    for (const item of moreItems) places.push({ id: item.view, label: item.label, href: addressOf(item.view) });
     if (platformRole === "admin") places.push({ id: "capture", label: "Capture Factory", href: "/dev/capture-intake" });
     return places;
   }, [canManageStock, canOpenDiary, canOpenHallkeeperDay, canOpenRota, canPlan, moreItems, platformRole]);
@@ -574,7 +598,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
           </div>
         </div>
         <nav className="dashboard-layout-navigation" aria-label="Staff dashboard">
-          {canPlan && <Link className={routeLinkClass("/plan")} to="/plan"
+          {canPlan && <Link {...plannerIntent} className={routeLinkClass("/plan")} to="/plan"
             aria-current={isRouteActive("/plan") ? "page" : undefined}>Plan</Link>}
           {canOpenDiary && <Link className={routeLinkClass("/diary")} to="/diary"
             aria-current={isRouteActive("/diary") ? "page" : undefined}>Diary</Link>}
@@ -582,11 +606,11 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
             aria-current={isRouteActive("/hallkeeper") ? "page" : undefined}>Hallkeeper</Link>}
           {canOpenRota && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "rota" ? " dashboard-layout-nav-item--active" : ""}`}
-            aria-current={activeView === "rota" ? "page" : undefined}
+            aria-current={activeView === "rota" ? "page" : undefined} data-opens={addressOf("rota")}
             onClick={() => { selectView("rota"); }}>Rota</button>}
           {canManageStock && <button type="button"
             className={`dashboard-layout-nav-item${activeView === "inventory" ? " dashboard-layout-nav-item--active" : ""}`}
-            aria-current={activeView === "inventory" ? "page" : undefined}
+            aria-current={activeView === "inventory" ? "page" : undefined} data-opens={addressOf("inventory")}
             onClick={() => { selectView("inventory"); }}>Inventory</button>}
           <div className="dashboard-layout-disclosure dashboard-layout-more" ref={moreRef}>
             {unreadShown > 0 && <button type="button"
@@ -616,7 +640,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
               <div className="dashboard-layout-more-links">
                 {moreItems.map((item) => <button key={item.view} type="button"
                   className={`dashboard-layout-menu-link${activeView === item.view ? " dashboard-layout-menu-link--active" : ""}`}
-                  aria-current={activeView === item.view ? "page" : undefined}
+                  aria-current={activeView === item.view ? "page" : undefined} data-opens={addressOf(item.view)}
                   onClick={() => { selectView(item.view); }}>{item.label}</button>)}
                 {/* Event Architect is hidden for R1 (goal 18 §6 decision 8).
                     The route and the page stay; only the way in is closed, so
@@ -667,6 +691,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       </div>
 
       <ToastContainer />
+      {signOutKeptWork.question}
       {signOutWords.question}
       {signOutLayouts.question}
     </>
@@ -693,6 +718,7 @@ export function DashboardLayout(props: DashboardLayoutProps): React.ReactElement
  * and any toast survive a move from the Enquiries desk to the Diary.
  */
 export function PersistentStaffShell(): React.ReactElement {
+  useKeptWorkAtSignIn(sentByStaffPage(useLocation().pathname));
   const [held, setHeld] = useState<{ readonly owner: symbol; readonly frame: ShellFrame } | null>(null);
   const shell = useMemo<StaffShell>(() => ({
     hold: (owner, frame) => { setHeld({ owner, frame }); },

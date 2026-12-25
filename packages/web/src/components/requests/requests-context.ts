@@ -31,12 +31,12 @@ export interface AskForSomething {
   readonly idempotencyKey: string;
 }
 
-/** The last thing that could not be done, and where to say so: on the card of
- *  the request that would not move, or in the composer whose ask would not
- *  send (named by its idempotency key, so no other composer repeats it). */
-export type SlotRequestFailure =
-  | { readonly on: "request"; readonly requestId: string; readonly message: string }
-  | { readonly on: "ask"; readonly idempotencyKey: string; readonly message: string };
+/** The last step that could not be taken, said on the card of the request that
+ *  would not move. What became of an ask is kept with the ask (slot-asks.ts). */
+export interface SlotRequestFailure {
+  readonly requestId: string;
+  readonly message: string;
+}
 
 /** L9: a step pressed on this device that waits in the offline queue. It is
  *  not the server's yet, so it never changes what the card says the request
@@ -49,10 +49,12 @@ export interface WaitingStep {
 }
 
 /** L9: what a replay of the queue could not do, said on the slot it was
- *  about until the person reading it puts it away. */
+ *  about, or on the board's list of requests when it has none there, until
+ *  the person reading it puts it away. */
 export interface ReplayNotice {
   readonly id: string;
-  readonly bookingId: string;
+  /** Null for a request made about a room with no booking. */
+  readonly bookingId: string | null;
   readonly requestId: string;
   readonly message: string;
 }
@@ -163,7 +165,13 @@ export interface AskAnswer {
 export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
 
 export interface SlotRequestsApi {
+  /** "error" from the first reading that fails, or that nobody answers, until
+   *  one lands: the list is asked for again by itself meanwhile. */
   readonly status: "loading" | "ready" | "error";
+  /** While the list could not be read again: when the one that stands was
+   *  asked for (device clock). Null while the list is current, and when none
+   *  has ever landed. */
+  readonly asReadAtMs?: number | null;
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
    *  arrival is always judged against a current instant. */
   readonly nowMs: number;
@@ -174,16 +182,13 @@ export interface SlotRequestsApi {
   /** Ask for the venue's open requests again after a failed load. Resolves
    *  once the answer, or the failure, has landed. */
   readonly retry: () => Promise<void>;
-  /** Resolves with what became of the ask; the reason it could not be sent is
-   *  in `failure`, keyed to this ask. */
+  /** Resolves with what became of the ask, and why it could not be sent where
+   *  the house said so (`why`). */
   readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<AskAnswer>;
   readonly move: (request: VenueRequest, transition: RequestTransition) => void;
   /** The request currently being moved, so one slab shows work and the rest
    *  stay still. */
   readonly busyId: string | null;
-  /** The asks still travelling, by idempotency key, so only the composer
-   *  that pressed "Send it" says "Sending…". */
-  readonly askingKeys: ReadonlySet<string>;
   readonly failure: SlotRequestFailure | null;
   /** The people a request can be handed to (goal 19 S4), read once per board
    *  and kept; a failed read rejects, so the picker can say so and ask again. */
@@ -191,6 +196,8 @@ export interface SlotRequestsApi {
   /** L9: this device's steps on one request still waiting in the offline
    *  queue, in the order they were pressed. */
   readonly waitingSteps: (requestId: string) => readonly WaitingStep[];
+  /** L9: everything the queue's replay could not do, wherever it belongs. */
+  readonly notices?: readonly ReplayNotice[];
   /** L9: what the queue's replay could not do on this slot's requests. */
   readonly replayNotices: (bookingId: string) => readonly ReplayNotice[];
   readonly dismissNotice: (noticeId: string) => void;
@@ -198,7 +205,6 @@ export interface SlotRequestsApi {
 
 const EMPTY: readonly VenueRequest[] = [];
 const NO_HANDLERS: readonly VenueHandler[] = [];
-const NONE_ASKING: ReadonlySet<string> = new Set<string>();
 const NO_STEPS: readonly WaitingStep[] = [];
 const NO_NOTICES: readonly ReplayNotice[] = [];
 
@@ -212,7 +218,6 @@ export const SLOT_REQUESTS_UNAVAILABLE: SlotRequestsApi = {
   ask: () => Promise.resolve({ made: null, unsure: false, why: null }),
   move: () => { /* no provider mounted — nothing to send */ },
   busyId: null,
-  askingKeys: NONE_ASKING,
   failure: null,
   handlers: () => Promise.resolve(NO_HANDLERS),
   waitingSteps: () => NO_STEPS,

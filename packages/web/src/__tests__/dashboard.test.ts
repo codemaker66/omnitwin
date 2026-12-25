@@ -121,8 +121,9 @@ describe("DashboardLayout", () => {
   // Punch list #11: Sign Out previously called only the local Zustand
   // logout(), leaving the Clerk session intact. A page refresh would
   // re-populate the store and the user would be "logged in" again. This
-  // test reads the source and asserts the Clerk signOut() is invoked.
-  it("Sign Out invokes Clerk signOut() (not just local logout)", async () => {
+  // test reads the source and asserts that Clerk is asked (signOutHere,
+  // components/auth/leave-device.ts).
+  it("Sign Out ends the session at Clerk (not just local logout)", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
     const src = await fs.readFile(
@@ -130,7 +131,7 @@ describe("DashboardLayout", () => {
       "utf-8",
     );
     expect(src).toContain("useClerk");
-    expect(src).toContain("signOut");
+    expect(src).toContain("signOutHere({ provider: clerk");
   });
 });
 

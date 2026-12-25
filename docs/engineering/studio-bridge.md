@@ -227,7 +227,7 @@ A document save also keeps these true, in the same transaction:
 | Fact | What a document save does |
 |---|---|
 | `guest_count` | Takes `counts.plannedGuests`, the room's own count; if null, the stored brief's `guests`; if that is empty, stays as it is. |
-| `metadata.gangwayReview` | When a piece is added, removed or moved it is taken out, because it describes another layout and carries the venue's decisions on it (E20). The history entry keeps it. |
+| `metadata.gangwayReview` | When a piece is added, removed or moved it is taken out, because it describes another layout and carries the venue's decisions on it (E20). The history entry keeps it. **The build's note (T-926, 24 December 2026).** A piece of another size, or of another kind under the same id, counts as moved: a larger table narrows a gangway. |
 | `layout_style` | Set when a plan is made, and by no screen after that (E20). When a document save adds, removes or moves a piece it becomes `custom`, and the history entry keeps the earlier word. A plan made through the bridge starts as `custom`, as a public plan does today. |
 | `updated_at` | Advances, as at every save today: the sweep and the keeping periods go by it. |
 | Instructions, kind of event, name, visibility, picture | Left alone. |
@@ -267,7 +267,7 @@ Fixtures are plans made with Studio's own layout generator and by hand, with inv
 | A `local-` id | The bundled 2D editor can make one. The document refuses it. It can enter only with a device draft brought into a plan. |
 | A device draft brought into a plan | Every piece, member and table set gets a new UUID through one map, applied to every record that names an id, the device's own cards included. The draft itself stays. |
 | An id refused as taken | Renewed before Studio next starts, in every record that names it, each write read back. If one write fails, nothing is changed. |
-| A plan made through the bridge | The device makes the plan's id and its claim secret, so the same request sent again finds the same plan. |
+| A plan made through the bridge | The device makes the plan's id, so the same request sent again finds the same plan. With somebody signed in it is a random id (version 4). With nobody signed in the device makes the claim secret first and works the id out from it (8.1). |
 | A room | The pair of venue slug and space slug. Studio's six room ids are its own keys, mapped by slug in one table and never by position. The slugs are checked against the venue's live rooms before S1 closes. |
 
 ## 3. The load
@@ -326,6 +326,7 @@ A reader's class, `as`, is the first of these that fits: `venue` or `platform`, 
 | What the document does not carry as stored (`decisions`, 3.4) | yes | yes, but this answer never says that a note could not be read | yes | yes | yes |
 | The brief (from S3) | yes | withheld | yes | yes | yes |
 | The venue's note with a review, such as what it asks to change | yes | no | yes | yes | yes |
+| When the plan was sent to the venue, and whether it was saved since (3.4, the build's note) | yes | no | yes | yes | yes |
 | Frozen versions (from S3) | yes | no | yes | yes | yes |
 | A newer version made by someone else | when | when | when | who and when | who and when |
 | Which seats hold a card (from S6) | no | no | yes | yes | yes |
@@ -350,7 +351,8 @@ Who may change it: a plan is editable in the review states it is editable in tod
                          | "snapshot" | "saving-not-open" | "room-not-furnished",
              withheld: ("notes" | "brief")[],
              can: { claim: boolean, send: "enquiry" | "review" | null, withdraw: boolean } },
-  review:  { status, note | null, sentVersion | null, approvedVersion | null },
+  review:  { status, note | null, sentAt | null, savedSinceSent | null,
+             sentVersion | null, approvedVersion | null },
   basis:   "live" | "snapshot",
   limits:  { pieces: 1000, bodyBytes, schemas: ["plan-document.v1"] },
   document: PlanDocumentV1,
@@ -372,6 +374,15 @@ Who may change it: a plan is editable in the review states it is editable in tod
 - `withheld` names the sections this class of reader is not shown, whether or not the plan holds them. From S1 it is `["notes", "brief"]` for `link` and empty for the others.
 - `decisions` names every value of the document's own fields that it does not carry as it is stored (1.8), in the order of the pieces: `{ id, kind: "number-replaced", field }` with `field` one of the seven numeric fields; `{ id, kind: "group-opaque", field: "groupId" }`; `{ id, kind: "kept-on-server", field }` with `field` one of `sortOrder`, `groupId`, `clothed`, `clothStyle`, `tableSetting`, `chairStyle`, `centerpiece`, `label` or `details`; `{ id, kind: "note-unreadable", field: "notes" }`. Never a value. This answer gives a reader who is not shown notes no `note-unreadable`: to them the note is withheld either way. A plan with a decision is answered as any other; what the bridge makes of one is its own (a plan whose numbers were replaced is not as stored, and such a row plan is not adopted, 4.3 step 5). Empty for a plan read as it is stored.
 - The revision is in the body. The `ETag` header is not used: the cross-origin policy does not expose it (E24).
+
+**The build's note (T-1052, 24 December 2026).** What `review` and `savedAt` say, where the lines above say nothing:
+
+- **`review.note` is the venue's.** It is given in `changes_requested` and in `rejected`, and is null in every other state. The plan's row keeps one note for the whole of a review, written over by every move but an approval, whoever makes it: what an organiser writes as they send the plan, or take it back, stands where the venue's answer does. A note given with an approval is kept in the review's history and not on the row, so it is not in this answer.
+- **`review.sentAt` is when the plan last went to the venue,** given while its review holds it: `submitted`, `under_review`, `approved` or `archived`. It is null once the plan is its planner's to change again (taken back, sent back for a change, turned down), and when no time was kept. The row keeps the time of the last send through all of those states, so the state decides.
+- **`review.savedSinceSent`** says whether the plan was saved again after it was sent. It is null in every answer until a send records which version went.
+- Both are null for a `link` reader, as the note is.
+- **`plan.savedAt` is when the plan was last saved.** For a document plan that is when its stored document was: sending the plan, asking for a change to it or giving it another name moves the plan's own time and is no save. A row plan has no other time than that, so one that has just been sent says that it was saved then.
+- `sentAt` and `savedSinceSent` were added before any page read this answer. Its schema is strict, so a page built before a field would refuse the whole answer that carries it: a field added once pages read it needs a new envelope name.
 
 Every refusal is `{ error, code }`. The bridge reports a failed load as `{ kind, code, message }` with `kind` one of `offline`, `not-found`, `sign-in-or-not-found`, `not-yours`, `signed-out`, `server`, `unsupported`.
 
@@ -461,9 +472,12 @@ A plan in a room Studio does not furnish opens in the older planner (ruling 6), 
 
 ```
 GET /plans/:id/state  ->  { revision, removals, notesRemovedAt, reviewStatus,
+                            sentAt | null, savedSinceSent | null,
                             access: { mode, viewReason, withheld }, savedAt,
                             guests: { revision, removals } | null }
 ```
+
+**The build's note (T-1052, 24 December 2026).** `sentAt`, `savedSinceSent` and `savedAt` say here what the load says of them to the same reader (3.4), worked out by the same functions. The venue's note is not in this answer, so a page that learns here that the venue has answered reads the plan again for its words.
 
 Read when the page becomes visible, when the connection returns, before a send, and once a minute while the page is visible and Saved. It is the one mechanism for all four users. The layout socket can be added later as a faster signal for staff.
 
@@ -516,6 +530,14 @@ The save id is a UUID worked out from the plan's id, `expectedRevision`, `digest
 8. After the commit, announce `layout.changed` as today, and answer.
 
 **The history entry** holds the stored document once, and under `objects` only the pieces that hold a note, as `{ id, metadata: { notes } }`: the place and shape the note-retention pass already searches (E12). It is about the size of today's entry. The entry written at adoption holds the plan's whole rows under `objects` as they stood, so one plan can be put back by hand. A note that is not text is copied to no entry.
+
+**The build's note (T-926, 24 December 2026).** What the writer settles where the steps above say nothing:
+
+- **Step 4.** A replay answers the digest of the document received, less its notes for a caller who is not given them, whatever the plan is now; `currentRevision` says when it has moved on. An id does not always say what was stored under it, so the record says that too, in `stands_for` (8.1): the id worked out from the plan, the version the save was made from, the document received, and every section its sender was not shown, by the request's word or by the server's. An id that comes again is answered as saved for that and for nothing else. A random id recorded for any other save, made from another version or of another document, is 400 `DIGEST_MISMATCH`, because a new piece of work would otherwise be called saved. A worked-out id is recorded for another save only when somebody who is not shown the notes has said that nothing was withheld: theirs was stored with the notes kept, and the same document from somebody who is shown them clears them. That one is judged as the conflict it is. A worked-out id over a note this copy was not shown is 400 `DIGEST_MISMATCH` too (4.2).
+- **What a conflict says of an earlier save.** `cannot-say` for every caller who is not shown notes when the save that made that revision had its id worked out from a note, whichever ids they name: an answer that differed when a guessed id was right would say so. Also for a worked-out id whose record stands for another save (step 4), because two people may have sent it, and when the record is gone and the history says that a document save made the revision, or says nothing. And when that revision was stored under the id of the very save that is judged, which was not answered as saved: its sender may be the browser that made the plan, without its claim secret by now.
+- **Step 5.** An opaque group id is refused in a piece and in a table set, 422 `PLAN_DOCUMENT_INVALID` with the rule `opaque_group`, until section 10 is settled.
+- **Step 7.** A caller whose class has changed since step 3, as when the plan was claimed meanwhile, is answered 409 `RETRY`, and the request sent again is judged whole. So is a save that PostgreSQL ends to undo a deadlock. A document plan whose own stored document cannot be read is 409 `SAVING_NOT_OPEN`, logged for whoever has to put it right, and nothing of it is written. Each insert and update is held to the rows it had to write: a write that the database passes over with no error undoes the save, and is answered as a failure of the server.
+- **The history entry** holds the document under `document` and, when a move made them untrue, the earlier layout style and gangway review under `earlier`.
 
 ### 4.4 The lost answer
 
@@ -573,7 +595,7 @@ Studio's room writes an empty note on each new piece. At its later builds it rea
 
 A save names the value its copy was read at. If the count has moved, nothing is stored: 409 `WORDS_REMOVED`. "Keep mine" never skips this.
 
-**What can have gone.** The retention pass takes every note of a plan at once, and no other words. An erasure puts "Erased" where a full name, of two words or more, or an email address stood, and changes no other word. Each does so in every copy the platform keeps, in one transaction (E12, E14). So a listed text that the server's copy still has at any place was not erased, and nor was one with neither two words nor an email address in it, such as the chair style `chiavari`.
+**What can have gone.** The retention pass takes every note of a plan at once, and no other words. An erasure puts "Erased" where a full name, of two words or more, an email address, or a phone number somebody is filed under in place of a name stood, and changes no other word. Each does so in every copy the platform keeps, in one transaction (E12, E14). So a listed text that the server's copy still has at any place was not erased, and nor was one with neither two words, nor an email address, nor six digits or more in it, such as the chair style `chiavari`.
 
 **An old text** is a listed text of the base, or of an unanswered save that landed. What a save that did not land carried was never on the server. None has landed while the plan's revision is the one it named. Otherwise the bridge asks first, by step 2 of 4.4, with every listed text left out: that save names an old revision and can only be refused.
 
@@ -694,6 +716,8 @@ S3 adds the field with its document; S5 fills `facts`. A send makes a new versio
 
 A row plan is frozen the same way, from the document its rows give inside the send's transaction. Versions frozen earlier have no `plan`, and nothing frozen is rewritten.
 
+**The build's note (T-1052, 24 December 2026).** An erasure is the one thing that rewrites words in a frozen `plan`. `document` is reworded by the rule of a stored document, each text cut to its field, so one that could be read still can; one that cannot be read is reworded in every text. `venue`, `space` and `catalogue` are the venue's own words and stay as they were frozen, and any other part is reworded in every text. `contentDigest` stays. The words frozen with a version and the plan's own are one removal in the count of 4.6. The note pass and the allergy pass take their words out of the sheet around it and leave `plan` as it is, since it holds no note.
+
 ### 6.4 Facts, from Studio's own functions
 
 A sheet must call a table what the organiser saw it called. So `facts` are worked out by Studio's own `decode` and `optionsFor`, run on the server from Studio's package, and not by a copy of their rules. A plan those functions refuse, or one in a room Studio does not furnish, has `facts: null`, and its sheet is made as today.
@@ -813,11 +837,29 @@ Before the first save of a card in a plan, the bridge says four things: what is 
 | `GET /plans/:ref`, sign-in optional. The resolver's route takes the shared limiter and answers as before. Every 429 carries its seconds in `details`. | S1 |
 | `GET /plans/:id/state` | S2 |
 | `PUT /plans/:id/document`, closed at first, answering 409 `SAVING_NOT_OPEN`, then open as 8.5 says | S2 |
-| `POST /plans`: `{ id, venueSlug, spaceSlug }`. It makes a document plan with an empty document, at revision 1, and answers with the revision and digest. With a token the plan is owned; without one it is a public preview, and the device sends the claim secret it made in its header. The same request again answers with the same plan; an id that is anyone else's is 409 `PLAN_ID_TAKEN`, and the device makes a new one. The secret has 16 to 256 characters, as today. Limited as making a plan is today. Refused while the save route is closed, 409 `SAVING_NOT_OPEN`, and for a room Studio does not furnish, 409 `ROOM_NOT_FURNISHED`. It is called only to make a separate plan under a separate scope; the device's existing working copy is not touched until the answer confirms the new plan (A14). | S2 |
+| `POST /plans`: `{ id, venueSlug, spaceSlug }`. It makes a document plan with an empty document, at revision 1, and answers with the revision and digest. With a token the plan is owned; without one it is a public preview, and the device sends the claim secret it made in its header. The same request again answers with the same plan; an id that is anyone else's is 409 `PLAN_ID_TAKEN`, and the device makes a new one. The secret has 16 to 256 characters, as today, and without a token the plan's id is the one it gives. Limited as making a plan is today. Refused while the save route is closed, 409 `SAVING_NOT_OPEN`, and for a room Studio does not furnish, 409 `ROOM_NOT_FURNISHED`. It is called only to make a separate plan under a separate scope; the device's existing working copy is not touched until the answer confirms the new plan (A14). | S2 |
 | `GET /plans/new`, for anyone: `{ data: { open } }`, true while `POST /plans` and the save route are open | S2 |
 | `revision`, `digest` and the key on both sends; `?snapshot=` | S3 |
 | `?view=approved` | S5 |
 | `PUT /plans/:id/guests` | S6 |
+
+**The build's note on `POST /plans` (T-926, 24 December 2026).** What the server settles where the table says nothing:
+
+- **A request's own plan** is a document plan under the id it names, in the room it names, not deleted, that is the caller's: their account's, or a public preview whose claim secret they send, signed in or not. It is answered as made whenever it is asked for again, with the save route closed too, and after it was saved on, renamed or sent. The answer is of its making: revision 1, the empty document's digest and the moment it was made. Only `removals` is the plan's as it stands, because an empty copy holds none of the words that were removed. The first save from it then learns where the plan is.
+- **`PLAN_ID_TAKEN`** is one answer, in the same words, for everything else under that id: another person's plan, one that was deleted, one kept as rows, one in another room, and a preview that was claimed since, asked for with its old secret. A preview that the nightly sweep removed leaves nothing behind, so the same request makes the plan again, empty.
+- **The id of a plan made with nobody signed in is worked out from its secret** (`planIdOfSecret`, `packages/types/src/plan-new-id.ts`): the first sixteen bytes of the SHA-256 of `venviewer.plan-id.v1:` and the secret, as an id of version 8. A preview's id is in every link to it. Without this rule, whoever held the link of a preview that was swept could make a plan of their own at that address, and everybody with the old link would open theirs. The server works the id out again:
+  - without a token, any other id is `PLAN_ID_TAKEN`;
+  - with a token, an id of version 8 is `PLAN_ID_TAKEN` too, unless the request carries the secret that gives it. So a request that began signed out and never arrived can be sent again as it was after a sign-in, and makes the account's plan;
+  - the answer is the same whether a plan ever stood there or not, and it is judged where the id is, last in the order below.
+- **The secret is random, of 128 bits at the least**, because whoever has the link can now try guesses at it on their own machine. Today's have 256. It is made for one plan and never used for another, so a device with nobody signed in that is told `PLAN_ID_TAKEN` makes a new secret, and with it the new id.
+- **What the rule leaves.** A preview of today's planner has a random id. Once it is swept, somebody signed in can make a plan of their own under that id. It is an account's plan like any other: its own venue's staff can open it as that person's, and everybody else with the old link is told that there is no such plan, or that it is not theirs.
+- **A device that asked with a token asks again with one.** Without it the plan it made reads as taken, and a new id would make a second.
+- **"Made" does not say whose the plan is.** A plan begun signed out, whose answer was lost, is still a public preview when the same request comes again with a token: in no account's list, and swept like any preview. The device goes by the load's `access.as`. When that is `maker` and somebody is signed in, it claims the plan before it speaks of their account, as today's planner does.
+- **The order.** The request's own plan; then the switch, so that a closed route gives one answer whatever the room, the id and the secret; then the secret; then the room; then the id. The switch is read again once the new row holds the id, so a request that waited there while the route was closed is refused. Closing it stops no plan whose last reading of it came first: that plan is whole, and closed to saves like any other.
+- **The secret.** Without a token, no secret or one that is not of 16 to 256 characters is 400 `VALIDATION_ERROR`. With a token the plan is the account's, and a secret that comes with the request is not kept.
+- **`ROOM_NOT_FURNISHED`** also answers for a room or a venue that is not there or is out of use, and for a room of another venue than the one named.
+- **The allowance** is sixty an hour. For somebody with no account, `POST /plans` and today's way of making a public preview draw on one count, their address's. For somebody signed in `POST /plans` counts for the person; today's planner makes its preview without their token, so that one counts at the address.
+- A new plan is announced to nobody: an open page hears of a plan it has joined, and none can have joined one that was not there.
 
 **The older write routes refuse a document plan**, 409 `PLAN_FORMAT_NEWER`. The test is part of the write, so no write can pass a check made while the plan was still a row plan:
 
@@ -829,8 +871,8 @@ An early answer may stand beside it for speed, and nothing relies on one. The fo
 
 **Services**:
 
-- `writePlanDocument`, the one writer of a document plan, an empty new one included.
-- The verifier of I1. The nightly job prints a count only; the audit log names the plan. It repairs nothing.
+- `writePlanDocument`, the one writer of a document plan, an empty new one included. **The build's note (T-926, 24 December 2026).** An empty new one is written by a function of its own beside it, `makeDocumentPlan`. A test lists every writer of the two tables and of a plan's format, and what each may do.
+- The verifier of I1. The nightly job prints a count only; the audit log names the plan. It repairs nothing. **The build's note (T-926, 24 December 2026).** It also holds the content digest kept beside a document to the document, names a row plan that has a stored document, and names a plan it could not compare and goes on to the next.
 - The note-retention pass and the erasure service advance `configurations.removals` whenever they take words out of any copy of a plan, a row plan's included. The pass also writes the new count to `configurations.notes_removed_at`. It takes the plan's row FOR NO KEY UPDATE at its start, in place of FOR KEY SHARE, so it never strengthens a lock it holds. The erasure service also rewrites `plan_documents.document`, and clips every rewritten text to its bound in the schema, there and in a frozen `plan`, so a rewritten plan still opens. Saving does not open before both have landed. Those files belong to the lanes that own them.
 - Snapshot pruning keeps every version a send or an enquiry names (S3).
 
@@ -849,7 +891,7 @@ An early answer may stand beside it for speed, and nothing relies on one. The fo
 |---|---|
 | S1 | none |
 | S2, first release | `plan_documents` (`configuration_id` as key, `schema`, `document`, `content_digest`, `updated_at`, `updated_by`); `plan_document_saves` (`configuration_id` and `save_id` as key, `revision`, `notes_in_id` for step 4 of 4.3, `saved_at`; rows older than 30 days are deleted nightly); `configurations.plan_format`, not null, default 1, with a check that admits only 1; `configurations.removals` and `configurations.notes_removed_at`, both not null, default 1, kept from this release for every plan; `plan_document` among the sources a history entry may name, the check replaced in place, as an earlier migration did; the row guard of 8.5 (E17) |
-| S2, second release | the check on `plan_format` admits 2 |
+| S2, second release | the check on `plan_format` admits 2; `plan_document_saves.stands_for`, what was stored under a save's id (4.3, the build's note on step 4), never answered and deleted with its row; `plan_save_switches`, the one row of 8.5's switches |
 | S3 | `plan_sends`, the record of keyed sends |
 | S6 | the tables of 7.2 |
 | S9 | none for the schema (8.5) |
@@ -926,6 +968,7 @@ A deploy migrates inside the new image before traffic switches, and the earlier 
    - the deploy refuses an image without this migration, and every image with it has the refusals, which came before it;
    - a guard in the database (E17) refuses any insert, change or deletion of a document plan's rows, unless the transaction has declared itself as one of three: the document writer, the note-retention pass or the erasure service. The last two change in the first release anyway, to advance `removals`. A plan's own deletion takes its rows with it and passes. A test on PostgreSQL shows each;
    - the deploy-flow document gains a standing rule: never roll the API back past this release, by the provider's own rollback or otherwise.
+   **The build's note (T-926, 24 December 2026).** This release comes in parts. Its migration and the writer ship with the save route closed, and what opens the route is a row in the database and no deploy: `plan_save_switches`, turned by an operator (`packages/api/src/scripts/set-plan-switches.ts`), read in the transaction that acts on it, and closed when the row is missing or the table cannot be read. The writer that ships first saves a plan that is already a document plan, and none can exist yet. `POST /plans` comes in a release of its own after it, closed by the same switch: from then on opening the route lets plans be made in Studio and saved. Adoption comes after that; until then it reads as closed whatever the row holds, so no row plan can become a document plan. The operator's command opens the route only on a database whose tables have the triggers this version's migrations put there, no other, and each of them running. Without the row guard the second lock is not there. And a trigger nobody here knows can pass over a write without a word: each save of that plan is then answered 500, rightly, since nothing was stored, and a device sends it again without end.
 4. **Adoption** happens at a row plan's first accepted save through the bridge, in that save's transaction. After it only Studio can change the plan, and anyone who may change the plan can cause it, so it has a switch of its own, apart from the route's, with three positions: closed; open for plans named in the setting, which is how the team tries it; open.
    - It opens to all only when the bridged planner is what everyone who can open a plan in a furnished room is given, and the guard on opening above holds.
    - Until then a save of any other row plan is refused, 409 `SAVING_NOT_OPEN`, and the plan stays as it is, for the older planner to change.
@@ -1151,7 +1194,7 @@ The platform, at `eb49e9138`; rows E42 and E45 to E47 at `a973ecb5f`. READ unles
 | E11 | How notes are settled for a save that was not shown them | `lib/guest-plan-notes.ts:43-119`; `routes/public-configs.ts:85-124, 461-464` |
 | E12 | Where a note is copied and removed, and that stores identified by a digest hold none; the pass takes every note of a plan in one transaction, and only notes; it holds the layout FOR KEY SHARE | `services/piece-note-retention.ts:17-60, 157-165, 222-240, 393-534` |
 | E13 | The allergy note's date and periods | `services/dietary-retention.ts:24-75, 160-230`; `packages/types/src/event-requirements.ts:160-174` |
-| E14 | What an erasure finds and rewrites: every text of a piece's details, the history and the sheets, at every depth, under the plan's row held FOR UPDATE, without moving the revision or `updated_at`. It puts "Erased" for a full name of two words or more, or for an email address, as whole words, and leaves the rest. A sheet keeps its source hash | `services/people-erasure.ts:647-790, 1018-1033, 1284-1353`; `services/people-erasure-text.ts`; `docs/operations/erasure-requests.md` |
+| E14 | What an erasure finds and rewrites: every text of a piece's details, the history and the sheets, at every depth, under the plan's row held FOR UPDATE, without moving the revision or `updated_at`. It puts "Erased" for a full name of two words or more, for an email address, or for a phone number of six to fifteen digits that somebody is filed under in place of a name (T-1024), as whole words, and leaves the rest. A sheet keeps its source hash | `services/people-erasure.ts:647-790, 1018-1033, 1284-1353`; `services/people-erasure-text.ts`; `docs/operations/erasure-requests.md` |
 | E15 | The sweep, what keeps a plan from it, and the test that classifies every key to a plan | `services/cleanup.ts:17-75, 109-159`; `__tests__/preview-sweep-kept-postgres.test.ts:68-112` |
 | E16 | The deploy migrates first and refuses an image behind the database; rollback rules are kept as standing rules | `docs/engineering/deploy-ordering.md`; `docs/operations/deploy-flow-current.md` |
 | E17 | Pending migrations run in one transaction; a check replaced in place; a guard on rows by trigger | `packages/api/drizzle/0112`, `0063`, `0044` |
@@ -1171,7 +1214,7 @@ The platform, at `eb49e9138`; rows E42 and E45 to E47 at `a973ecb5f`. READ unles
 | E31 | Health words are blanked from logs and error reports by field name | `packages/types/src/event-requirements.ts:146-200` |
 | E32 | What the privacy page says now about allergy notes | `packages/web/src/pages/LegalPage.tsx:138-141, 316-319, 583-587` |
 | E40 | The web application's token getter gives null for every cause: nobody signed in, or any error the sign-in library throws. A request then goes with no token. The library itself waits until it has loaded, however long, and then gives null when it holds no session (READ). With the browser offline and its token, good for a minute, run out, it throws its offline error after about 15 seconds of its own tries (its documentation; not run) | `packages/web/src/api/client.ts:41-49, 123-139`; `packages/web/src/components/auth/ClerkAuthBridge.tsx:31-60`; `@clerk/react` 6.11.0, `createGetToken`, `clerkLoaded` and `ClerkOfflineError` |
-| E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts:100-125` |
+| E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here. A 503 `SIGN_IN_UNAVAILABLE` is no refusal of the sign-in: the sign-in provider could not be asked, and the request is tried again like any that had no answer | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts` (`resolutionFromUser`) |
 | E42 | The older planner labels a dining table it places with the lowest free "Table N" only while its `tableNumbers` feature is on; it is off by default, and only the newer frame (`?chrome=hud`, kept on the device that asked) turns it on. Otherwise a table is stored with no label, and the number shown on it is worked out from the floor each time and not stored. The sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/planner-features.ts` (`tableNumbers`); `packages/web/src/stores/placement-store.ts` (`withTableNumbers`); `packages/web/src/components/planner-hud/HudFrame.tsx`; `packages/web/src/lib/floor-names.ts:8-23, 69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
 | E43 | What an error answer carries: `error`, `code` and `details`, and nothing else | `middleware/error-normalizer.ts:73-78, 152-190`; `index.ts:276-284`; `routes/public-configs.ts:452-459` |
 | E45 | A piece placed in the older planner's 3D room reaches the save at sort order 0, and the save and the batch writer store it as sent. How many stored plans tie is INFERRED: no stored plan was read. | `packages/web/src/components/editor/EditorBridge.tsx`: `placedItemToEditor`; `packages/web/src/stores/editor-store.ts`: `editorToBatch`; `lib/placed-object-batch.ts` |

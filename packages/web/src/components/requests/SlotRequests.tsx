@@ -11,7 +11,6 @@ import {
   nextRequestState,
   type RequestKind,
   type RequestOutcome,
-  type RequestUrgency,
   type VenueHandler,
   type VenueRequest,
 } from "@omnitwin/types";
@@ -20,11 +19,13 @@ import {
   deriveSlotRequestSignal,
   type DayBoardSlotRequest,
 } from "../../pages/hallkeeper/lib/day-board-state.js";
+import { useUnsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { SlotConversation } from "../conversations/SlotConversation.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { ASK_NOT_CONFIRMED, mayTakeRequest, mintRequestKey, projectRequest, stepWords, useSlotRequests, type AskAnswer, type WaitingStep } from "./requests-context.js";
+import { mayTakeRequest, projectRequest, stepWords, useSlotRequests, type WaitingStep } from "./requests-context.js";
+import { NO_ASKS, askedFor, leftBehindWords, madeForAnotherRoom, newAsk, putAway, settleAsk, slotAsks, waitingAsk, whatWasAsked, withAsk, type SlotAsk, type SlotAsks } from "./slot-asks.js";
 import { useKeptFocus } from "./use-kept-focus.js";
 import "./slot-requests.css";
 
@@ -125,13 +126,7 @@ function handoverWords(request: VenueRequest, meId: string | null): string {
   return `${from} is handing this to ${to}.`;
 }
 
-function whatWasAsked(request: Pick<VenueRequest, "kind" | "quantity">): string {
-  return request.quantity === null
-    ? describeRequestKind(request.kind)
-    : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
-}
-
-function RequestCard({ request, nowMs }: {
+export function RequestCard({ request, nowMs }: {
   readonly request: VenueRequest;
   readonly nowMs: number;
 }): ReactElement {
@@ -145,7 +140,7 @@ function RequestCard({ request, nowMs }: {
   const mine = next.mine;
   const busy = busyId === request.id;
   // Only this request's own failure is said on its card.
-  const failed = failure?.on === "request" && failure.requestId === request.id ? failure.message : null;
+  const failed = failure?.requestId === request.id ? failure.message : null;
   const canAcknowledge = nextRequestState(next.state, "acknowledged").ok;
   // A handover in flight is for the person it was handed to; the ladder
   // decides the rest here, and the server decides it again.
@@ -308,116 +303,54 @@ function RequestCard({ request, nowMs }: {
   );
 }
 
-/** A request being written, as the fields hold it. */
-interface AskDraft {
-  readonly kind: RequestKind;
-  readonly urgency: RequestUrgency;
-  readonly quantity: string;
-  readonly detail: string;
-}
+/** The requests whose form is on the page now. An answer is said
+ *  beside its form where there is one, and over the page only where there is not. */
+const formsOnScreen = new Set<string>();
 
-/** What the form asks for, as the house would keep it. */
-function askedFor(draft: AskDraft): Pick<VenueRequest, "kind" | "urgency" | "quantity" | "detail"> {
-  const quantity = Number.parseInt(draft.quantity, 10);
-  return {
-    kind: draft.kind,
-    urgency: draft.urgency,
-    quantity: COUNTABLE_KINDS.includes(draft.kind) && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
-    detail: draft.detail.trim() === "" ? null : draft.detail.trim(),
-  };
-}
-
-/** A refusal after a try left open speaks of itself alone. */
-function afterATryLeftOpen(refusal: string): string {
-  return `${refusal.replace(/[\s.]+$/u, "")}. This try was not sent; the one before it may have been.`;
-}
-
-/**
- * What became of an ask that did not end in a request, for the person who has
- * put the form away since, or closed the booking it was on: with nothing said
- * they would think the house had it. It names what was asked for and where.
- */
-function leftBehindWords(asked: string, answer: AskAnswer, earlierLeftOpen: boolean): string {
-  if (answer.unsure) {
-    return `No clear answer came back to your request for ${asked}, so this page cannot tell whether it was sent. Look for it on the booking, and ask again if it is not there.`;
-  }
-  const why = answer.why ?? "";
-  return `Your request for ${asked} was not sent. ${earlierLeftOpen ? afterATryLeftOpen(why) : why}`.trim();
-}
-
-function Composer({ slot, firstChoiceRef, onClose }: {
+function Composer({ slot, person, draft, onChange, firstChoiceRef, onClose }: {
   readonly slot: SlotRequestsProps;
+  readonly person: string;
+  readonly draft: SlotAsk;
+  /** Changes this person's requests on this booking wherever they are kept, so
+   *  an answer that comes once the slot is closed still settles its own. */
+  readonly onChange: (next: (asks: SlotAsks) => SlotAsks) => void;
   readonly firstChoiceRef: RefObject<HTMLButtonElement>;
   readonly onClose: () => void;
 }): ReactElement {
-  const { ask, askingKeys, failure } = useSlotRequests();
-  // One key per request: pressing "Send it" again after a failure replays the
-  // same request rather than making a second.
-  const [idempotencyKey, setIdempotencyKey] = useState(mintRequestKey);
-  const asking = askingKeys.has(idempotencyKey);
-  // Only this composer's own failure is said here, beside its "Send it".
-  const failed = failure?.on === "ask" && failure.idempotencyKey === idempotencyKey ? failure.message : null;
-  // A try under this key was left without a clear answer: the house may have it.
-  const [unsure, setUnsure] = useState(false);
-  // What was changed since the house took the request, and so was not sent.
-  const [changedSince, setChangedSince] = useState<string | null>(null);
-  const [draft, setDraft] = useState<AskDraft>({ kind: "refreshments", urgency: "soon", quantity: "", detail: "" });
-  // What the fields hold when the answer comes, not when "Send it" was pressed.
-  const latest = useRef(draft);
-  const write = (changes: Partial<AskDraft>): void => {
-    latest.current = { ...latest.current, ...changes };
-    setDraft(latest.current);
-  };
-  const { kind, urgency, quantity, detail } = draft;
+  const { ask } = useSlotRequests();
+  const { id, kind, urgency, quantity, detail, sending, unsure, said } = draft;
+  const write = (changes: Partial<SlotAsk>): void => { onChange((asks) => withAsk(asks, draft, changes)); };
   const countable = COUNTABLE_KINDS.includes(kind);
-  const said = changedSince ?? (failed !== null && unsure && failed !== ASK_NOT_CONFIRMED ? afterATryLeftOpen(failed) : failed);
-  // Whether this form is still there when its answer comes: "Not now" and
-  // closing the booking put it away, and a second one may be open by then.
-  const onScreen = useRef(false);
   useEffect(() => {
-    onScreen.current = true;
-    return () => { onScreen.current = false; };
-  }, []);
+    formsOnScreen.add(id);
+    return () => { formsOnScreen.delete(id); };
+  }, [id]);
 
   return (
     <form
       className="vv-request-composer"
       onSubmit={(event) => {
         event.preventDefault();
-        if (asking) return;
+        if (sending) return;
         // The composer stays open while the request travels, so "Sending…"
         // is seen, and closes only once it is made. A failure leaves it open,
         // with what was chosen and typed, saying why and ready to send again.
-        setChangedSince(null);
+        write({ sending: true, said: null });
         const asked = askedFor(draft);
-        const person = useAuthStore.getState().user?.id ?? null;
-        void ask(slot, { ...asked, idempotencyKey }).then((answer) => {
-          const made = answer.made;
-          // An answer speaks to the form that sent it and to no other. With
-          // that form gone, a failure is said over the page, to the person
-          // who asked, until they put it away.
-          if (!onScreen.current) {
-            if (made === null) {
-              const what = `${whatWasAsked(asked)} (${slot.roomName})`;
-              useToastStore.getState().addToast(leftBehindWords(what, answer, unsure), "error", { stay: true, person });
-            }
-            return;
-          }
-          if (made === null) {
-            if (answer.unsure) setUnsure(true);
-            return;
-          }
-          const now = askedFor(latest.current);
-          if (now.kind === made.kind && now.urgency === made.urgency && now.quantity === made.quantity && now.detail === made.detail) {
-            onClose();
-            return;
-          }
-          // Changed while it was on its way, or after a send whose answer was
-          // lost: the house holds it as it was first sent, and the change
-          // waits here as a request of its own.
-          setIdempotencyKey(mintRequestKey());
-          setUnsure(false);
-          setChangedSince(`Your request for ${whatWasAsked(made)} was sent, as it stood then. What you have changed here has not been sent. “Send it” asks for it as a second request.`);
+        void ask(slot, { ...asked, idempotencyKey: draft.key }).then((answer) => {
+          onChange((asks) => settleAsk(asks, id, answer, slot.roomName));
+          // Said over the page, to the person who asked, until they put it away.
+          const tell = (words: string, type: "error" | "info"): void => { useToastStore.getState().addToast(words, type, { stay: true, person }); };
+          const kept = slotAsks.recall(person, slot.bookingId)?.some((one) => one.id === id) ?? false;
+          const otherRoom = kept ? null : madeForAnotherRoom(answer, slot.roomName);
+          if (otherRoom !== null) tell(otherRoom, "info");
+          // What was not sent is said there only with no form of it on the page.
+          if (formsOnScreen.has(id)) return;
+          // Made, it is named as the house has it: under a key used before, that
+          // is the request first sent, and for the room it was sent for, whatever
+          // this press asked for and wherever the booking has moved since.
+          const words = leftBehindWords(`${whatWasAsked(answer.made ?? asked)} (${answer.made?.roomName ?? slot.roomName})`, answer, unsure, kept);
+          if (words !== null) tell(words, answer.made === null ? "error" : "info");
         });
       }}
     >
@@ -480,13 +413,13 @@ function Composer({ slot, firstChoiceRef, onClose }: {
       <div className="vv-request-actions">
         {/* Never `disabled` while it sends: a browser takes the keyboard's
             place from a button that is switched off. */}
-        <button type="submit" className="vv-request-action vv-request-action--take" aria-disabled={asking} aria-busy={asking}>
-          {asking ? <ActivityIndicator size={16} /> : null}
-          {asking ? "Sending…" : "Send it"}
+        <button type="submit" className="vv-request-action vv-request-action--take" aria-disabled={sending} aria-busy={sending}>
+          {sending ? <ActivityIndicator size={16} /> : null}
+          {sending ? "Sending…" : "Send it"}
         </button>
         <button type="button" className="vv-request-action" onClick={onClose}>Not now</button>
       </div>
-      {said === null || asking ? null : <p className="vv-request-error" role="alert">{said}</p>}
+      {said === null || sending ? null : <p className="vv-request-error" role="alert">{said}</p>}
     </form>
   );
 }
@@ -497,8 +430,23 @@ function Composer({ slot, firstChoiceRef, onClose }: {
  */
 export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
   const { requestsFor, status, nowMs, retry, replayNotices, dismissNotice } = useSlotRequests();
-  const [composing, setComposing] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  // What this person has begun to ask for here is kept from the first choice
+  // or letter on. A form nobody has touched is this page's alone.
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  const place = props.bookingId;
+  const asks = useUnsentWords(slotAsks, person, place) ?? NO_ASKS;
+  const [untouched, setUntouched] = useState<{ readonly person: string; readonly ask: SlotAsk } | null>(null);
+  const writing = asks.find((ask) => ask.open) ?? (untouched?.person === person ? untouched.ask : null);
+  const waiting = waitingAsk(asks);
+  /** Kept from here on, or put away: no longer the untouched form it was. */
+  const touched = (id: string): void => { setUntouched((current) => (current?.ask.id === id ? null : current)); };
+  const changeAsks = (next: (asks: SlotAsks) => SlotAsks): void => {
+    slotAsks.change(person, place, (current) => {
+      const kept = next(current ?? NO_ASKS);
+      return kept.length === 0 ? null : kept;
+    });
+  };
   const requests = requestsFor(props.bookingId);
   const notices = replayNotices(props.bookingId);
 
@@ -515,7 +463,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
 
   // Nothing to say yet and nothing being written: the region stays empty, so
   // the board shows no chrome for a feature the slot is not using.
-  if (status === "loading" && requests.length === 0 && notices.length === 0 && !composing) return null;
+  if (status === "loading" && requests.length === 0 && notices.length === 0 && writing === null && waiting === null) return null;
 
   return (
     <section className="vv-requests" aria-label={`Requests for ${props.roomName}`} {...kept}>
@@ -576,16 +524,34 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
         </ul>
       )}
 
-      {composing
-        ? <Composer slot={props} firstChoiceRef={firstChoiceRef} onClose={() => { setComposing(false); }} />
+      {writing !== null
+        ? (
+          <Composer
+            key={writing.id}
+            slot={props}
+            person={person}
+            draft={writing}
+            onChange={(next) => { touched(writing.id); changeAsks(next); }}
+            firstChoiceRef={firstChoiceRef}
+            onClose={() => { touched(writing.id); changeAsks((kept) => putAway(kept, writing.id)); }}
+          />
+        )
         : (
-          <button ref={askRef} type="button" className="vv-request-ask" onClick={() => { setComposing(true); }}>
-            Ask for something
+          <button
+            ref={askRef}
+            type="button"
+            className="vv-request-ask"
+            onClick={() => {
+              if (waiting === null) setUntouched({ person, ask: newAsk() });
+              else changeAsks((kept) => withAsk(kept, waiting, { open: true }));
+            }}
+          >
+            {waiting === null ? "Ask for something" : "Go on with your request"}
           </button>
         )}
 
       {/* Goal 19 S4: the slot's threads, one tab per audience. */}
-      <SlotConversation bookingId={props.bookingId} roomName={props.roomName} requests={requests} />
+      <SlotConversation bookingId={props.bookingId} roomName={props.roomName} requests={requests} nowMs={nowMs} />
     </section>
   );
 }

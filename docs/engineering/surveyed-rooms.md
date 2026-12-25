@@ -674,6 +674,10 @@ for `ready` (or reports why the room failed), sets each pose and writes a PNG:
 
     node scripts/surveyed-room-lab.mjs --room /rooms/saloon/survey-2026-07-11 --poses overview,plan,eye,walls
 
+Each picture is named after the profile and the pose as typed (`desktop-overview.png`), and one that
+`walls` asked for after the wall's index in the record (`desktop-wall-index-3.png` is the fourth wall,
+`desktop-3.png` a typed "3").
+
 Its summary (and `planner-lab.mjs`'s) records `drawnBy` as the page reports it, the backend again
 beside each capture (a renderer that replaced the first after a lost device may draw with another),
 the page's uncaught errors and every console error and warning. It asks for no adapter of its own:

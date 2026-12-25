@@ -14,6 +14,7 @@ import {
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { aiUsageLedger, aiUsageReservations, venues } from "../db/schema.js";
+import { scrubErrorMessage } from "../observability/redact.js";
 
 // ---------------------------------------------------------------------------
 // AI usage: metering, pricing and each venue's monthly allowance (T-656).
@@ -111,9 +112,15 @@ export const ANTHROPIC_PRICE_TABLE: PriceTable = {
   },
 };
 
+/** The table's price for a model, or for the model a dated snapshot is of. */
+function priceOf(prices: PriceTable, model: string): PriceTable["models"][string] | undefined {
+  const name = Object.hasOwn(prices.models, model) ? model : undatedModel(model);
+  return Object.hasOwn(prices.models, name) ? prices.models[name] : undefined;
+}
+
 /** Whether the table can price a model the platform is set to call. */
 export function hasPrice(prices: PriceTable, model: string): boolean {
-  return Object.hasOwn(prices.models, model);
+  return priceOf(prices, model) !== undefined;
 }
 
 /** The highest rate of each kind anywhere in the table, long-prompt cards included. */
@@ -154,7 +161,7 @@ export function undatedModel(model: string): string {
 }
 
 function ratesFor(prices: PriceTable, attempt: AttemptTokens): { readonly rates: TokenRates; readonly priced: AIUsageAttempt["priced"] } {
-  const price = prices.models[attempt.model] ?? prices.models[undatedModel(attempt.model)];
+  const price = priceOf(prices, attempt.model);
   if (price === undefined) return { rates: ceilingRates(prices), priced: "ceiling" };
   const prompt = attempt.inputTokens + attempt.cacheCreationInputTokens + attempt.cacheReadInputTokens;
   if (price.longPrompt !== undefined && prompt > price.longPrompt.overTokens) return { rates: price.longPrompt.rates, priced: "table" };
@@ -282,7 +289,7 @@ type AnthropicRequest = Anthropic.Beta.MessageCreateParamsNonStreaming;
 
 function worstAttempt(prices: PriceTable, models: readonly string[], inputTokens: number, outputTokens: number): number {
   const cards = models.flatMap((model): TokenRates[] => {
-    const price = prices.models[model];
+    const price = priceOf(prices, model);
     if (price === undefined) return [ceilingRates(prices)];
     return price.longPrompt !== undefined && inputTokens > price.longPrompt.overTokens ? [price, price.longPrompt.rates] : [price];
   });
@@ -311,7 +318,7 @@ export function reserveForAnthropicRequest(prices: PriceTable, request: Anthropi
   const primary = worstAttempt(prices, [request.model], inputTokens, request.max_tokens);
   const fallbacks = request.fallbacks;
   if (fallbacks === undefined || fallbacks === null) return primary;
-  const listed = Array.isArray(fallbacks) ? fallbacks.map((entry) => entry.model) : prices.fallbackModels[request.model];
+  const listed = Array.isArray(fallbacks) ? fallbacks.map((entry) => entry.model) : prices.fallbackModels[request.model] ?? prices.fallbackModels[undatedModel(request.model)];
   const models = listed === undefined || listed.length === 0 ? Object.keys(prices.models) : listed;
   const fallbackTokens = Array.isArray(fallbacks)
     ? Math.max(request.max_tokens, ...fallbacks.map((entry) => entry.max_tokens ?? request.max_tokens))
@@ -514,7 +521,7 @@ function logFields(entry: AIUsageEntry): Record<string, unknown> {
 export type AIUsageLog = Pick<FastifyBaseLogger, "info" | "warn" | "error">;
 
 function failureReason(error: unknown): string {
-  return error instanceof Error ? error.message : "unknown failure";
+  return error instanceof Error ? scrubErrorMessage(error.message) : "unknown failure";
 }
 
 /** A reservation left by a process that died lapses after this long. */

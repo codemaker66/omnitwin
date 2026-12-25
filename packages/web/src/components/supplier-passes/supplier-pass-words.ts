@@ -168,7 +168,10 @@ export function seeSentence(input: {
   ];
   return {
     will: `${input.holder} will see ${facts.slice(0, -1).join(", ")} and ${facts[facts.length - 1] ?? ""}.`,
-    willNot: "They will not see prices, the client's details, other suppliers' parts or anything you did not tick.",
+    // A part is somebody's own note and goes as it was written, so what is
+    // promised is about the rest of the pass, never about what the note says.
+    willNot: "Each part goes word for word, so read it first: a price or a client's details written in one goes too. "
+      + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.",
   };
 }
 
@@ -195,8 +198,9 @@ export function sameHolder(
   return normalise(pass.title) === normalise(holder.name);
 }
 
-/** The pass a fresh one for this holder replaces: their newest that has not
- *  been withdrawn, so one holder never has two passes open. */
+/** The pass a fresh one for this holder replaces: the one that opens now,
+ *  before a newer draft or one that has ended, which open nothing. Else their
+ *  newest that has not been withdrawn. */
 export function passToReplace(
   passes: readonly SupplierPassSummary[],
   holder: { readonly supplierId: string | null; readonly name: string },
@@ -204,7 +208,7 @@ export function passToReplace(
   const theirs = passes
     .filter((pass) => passState(pass) !== "withdrawn" && sameHolder(pass, holder))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return theirs[0] ?? null;
+  return theirs.find((pass) => passState(pass) === "live") ?? theirs[0] ?? null;
 }
 
 /** The message staff paste into a text, WhatsApp or email. It carries the

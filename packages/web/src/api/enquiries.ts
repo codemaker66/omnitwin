@@ -28,7 +28,8 @@ const EnquirySchema = z.object({
   guestName: z.string().nullable(),
   state: z.string(),
   name: z.string(),
-  email: z.string(),
+  /** Null for a caller who gave only a phone number. */
+  email: z.string().nullable(),
   preferredDate: z.string().nullable(),
   eventType: z.string().nullable(),
   estimatedGuests: z.number().nullable(),
@@ -83,7 +84,7 @@ export interface EnquiryListQuery {
   readonly offset?: number;
 }
 
-function enquiryListPath(query: EnquiryListQuery): string {
+export function enquiryListPath(query: EnquiryListQuery): string {
   const params = new URLSearchParams();
   if (query.status !== undefined) params.set("status", query.status);
   if (query.states !== undefined) params.set("states", query.states.join(","));
@@ -148,11 +149,21 @@ export interface EnquiryStageCounts {
   readonly longestWaiting: Enquiry | null;
 }
 
+const COUNT_QUERIES: readonly [EnquiryListQuery, ...EnquiryListQuery[]] = [
+  { limit: 1 }, ...COUNTED_ENQUIRY_STATES.map((status) => ({ status, limit: 1 })),
+];
+
+/** What countEnquiryStages asks. */
+export function countPaths(): readonly string[] {
+  return COUNT_QUERIES.map(enquiryListPath);
+}
+
 /** Totals per stage from one-row pages, which every API version serves. */
 export async function countEnquiryStages(signal?: AbortSignal): Promise<EnquiryStageCounts> {
+  const [everything, ...eachStage] = COUNT_QUERIES;
   const [all, ...stages] = await Promise.all([
-    listEnquiryPage({ limit: 1 }, signal),
-    ...COUNTED_ENQUIRY_STATES.map((status) => listEnquiryPage({ status, limit: 1 }, signal)),
+    listEnquiryPage(everything, signal),
+    ...eachStage.map((query) => listEnquiryPage(query, signal)),
   ]);
   const total = (index: number): number => stages[index]?.total ?? 0;
   return {

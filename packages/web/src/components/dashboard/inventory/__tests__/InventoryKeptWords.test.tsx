@@ -5,6 +5,7 @@ import { ApiError } from "../../../../api/client.js";
 import { forgetAllDeskWords, keepWords, recallWords, unsavedWordsNamed } from "../../desk-words.js";
 import { InventoryDemand } from "../InventoryDemand.js";
 import { inventoryActionKey, writeInventoryAction, type InventoryPendingAction } from "../inventory-action-pending.js";
+import { InventoryClockContext } from "../inventory-window.js";
 import { keepTyped, typedFor } from "../stock-unsaved.js";
 import { demandAssessment, demandIds, demandRelease, demandRemedy, occupiedWindow } from "./inventory-demand-fixtures.js";
 
@@ -156,7 +157,7 @@ describe("the reason for a reservation decision", () => {
     fireEvent.click(confirmation());
     press("Approve reservation");
     await screen.findByText("Result not confirmed");
-    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "Close and check later" }).disabled).toBe(false); });
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Close and check later" }).getAttribute("aria-disabled")).not.toBe("true"); });
     press("Close and check later");
     expect(screen.getByText("An earlier action is not confirmed")).toBeTruthy();
     expect(screen.queryByText("Not recorded yet:")).toBeNull();
@@ -179,7 +180,9 @@ describe("the reason for a reservation decision", () => {
   });
 
   it("is reached from another period, which is changed to the event's own", async () => {
-    show();
+    // As the stock page draws it: the dates are read on the venue's clock, whatever the device's own.
+    render(<InventoryClockContext.Provider value={demandAssessment.timeZone}>
+      <InventoryDemand actorId={actorId} venueId={venueId} refreshKey={0} /></InventoryClockContext.Provider>);
     await open(REVIEW);
     type(REASON, WORDS);
     press("Close review");
@@ -187,12 +190,13 @@ describe("the reason for a reservation decision", () => {
     type("From", "2026-09-20T10:00"); type("Until", "2026-09-21T10:00");
     press("Assess demand");
     await screen.findByText("No reservation sources in this period.");
+    expect(mocks.assess.mock.calls.at(-1)?.[1]).toEqual({ startsAt: "2026-09-20T09:00:00.000Z", endsAt: "2026-09-21T09:00:00.000Z" });
     mocks.assess.mockResolvedValue({ ...demandAssessment, window: occupiedWindow });
     press(KEPT);
     await screen.findByRole("dialog", { name: "Review reservation" });
     expect(field(REASON)).toBe(WORDS);
     expect(mocks.assess.mock.calls.at(-1)?.[1]).toEqual(occupiedWindow);
-    expect(new Date(field("From")).toISOString()).toBe(occupiedWindow.startsAt);
+    expect(field("From")).toBe("2026-09-06T09:00");
   });
 
   it("says when the room is no longer among that period's events, and is let go by a press", async () => {
@@ -279,6 +283,7 @@ describe("an internal request", () => {
     type("Reason for request", WORDS);
     press("Prepare request");
     await screen.findByText(/^Facts changed\./u);
+    await assessedAgain();
     await open(REMEDY);
     expect(field("Request type")).toBe("hire_request");
     type("Requested quantity", "20");

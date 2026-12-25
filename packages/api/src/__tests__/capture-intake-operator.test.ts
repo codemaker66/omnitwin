@@ -8,12 +8,16 @@ import {
   CAPTURE_STAGE_SCHEMA_VERSION,
   CaptureIntakeOperatorStatusSchema,
   type CaptureCopyPlanEntry,
+  type CaptureIntakeCaveat,
   type CaptureIntakeInspection,
   type CaptureStageManifest,
 } from "@omnitwin/types";
 import { afterEach, describe, expect, it } from "vitest";
 import { captureIntakeRoutes } from "../routes/capture-intake.js";
-import { loadCaptureIntakeOperatorStatus } from "../services/capture-intake-operator.js";
+import {
+  loadCaptureIntakeOperatorStatus,
+  type CaptureIntakeOperatorConfig,
+} from "../services/capture-intake-operator.js";
 
 process.env["NODE_ENV"] = "test";
 
@@ -265,6 +269,112 @@ describe("loadCaptureIntakeOperatorStatus", () => {
       consistencyStatus: "invalid",
       caveats: expect.arrayContaining(["INSPECTION_INVALID"]),
     });
+  });
+});
+
+/** What goes out with every answer, whatever could be read. */
+const SAID_OF_EVERY_READ = [
+  "SOURCE_BYTES_ARE_NOT_RUNTIME_READY",
+  "NO_RECONSTRUCTION_QA",
+  "NO_SPATIAL_ACCURACY_CERTIFICATION",
+  "DERIVED_REFERENCES_EXCLUDED_FROM_TRUTH_INPUTS",
+] as const satisfies readonly CaptureIntakeCaveat[];
+
+type Ledgers = Awaited<ReturnType<typeof writeLedgers>>;
+interface CaveatCase {
+  readonly state: string;
+  readonly caveat: CaptureIntakeCaveat;
+  /** Brings the written ledgers into the state, and gives the configuration that reads them. */
+  readonly arrange: (fixture: Ledgers) => Promise<CaptureIntakeOperatorConfig>;
+}
+
+const both = (fixture: Ledgers): CaptureIntakeOperatorConfig => ({
+  inspectionPath: fixture.inspectionPath,
+  stageManifestPath: fixture.manifestPath,
+});
+
+const NO_STAGED_FILE_LOOKED_AT: readonly CaveatCase[] = [
+  {
+    state: "nothing is configured",
+    caveat: "INSPECTION_NOT_CONFIGURED",
+    arrange: () => Promise.resolve({}),
+  },
+  {
+    state: "the inspection is missing",
+    caveat: "INSPECTION_UNAVAILABLE",
+    arrange: async (fixture) => {
+      await rm(fixture.inspectionPath);
+      return both(fixture);
+    },
+  },
+  {
+    state: "the inspection is not valid",
+    caveat: "INSPECTION_INVALID",
+    arrange: async (fixture) => {
+      await writeFile(fixture.inspectionPath, JSON.stringify({ ...fixture.inspection, planSha256: "c".repeat(64) }));
+      return both(fixture);
+    },
+  },
+  {
+    state: "no manifest is configured",
+    caveat: "STAGE_MANIFEST_NOT_CONFIGURED",
+    arrange: (fixture) => Promise.resolve({ inspectionPath: fixture.inspectionPath }),
+  },
+  {
+    state: "the manifest is missing",
+    caveat: "STAGE_MANIFEST_UNAVAILABLE",
+    arrange: async (fixture) => {
+      await rm(fixture.manifestPath);
+      return both(fixture);
+    },
+  },
+  {
+    state: "the manifest is no JSON",
+    caveat: "STAGE_MANIFEST_INVALID",
+    arrange: async (fixture) => {
+      await writeFile(fixture.manifestPath, "{not json");
+      return both(fixture);
+    },
+  },
+  {
+    state: "the manifest is not a stage manifest",
+    caveat: "STAGE_MANIFEST_INVALID",
+    arrange: async (fixture) => {
+      await writeFile(fixture.manifestPath, JSON.stringify({ ...fixture.manifest, fileCount: "one" }));
+      return both(fixture);
+    },
+  },
+  {
+    state: "the two ledgers disagree",
+    caveat: "LEDGER_MISMATCH",
+    arrange: async (fixture) => {
+      await writeFile(fixture.manifestPath, JSON.stringify({ ...fixture.manifest, sourceRoot: "C:\\path\\to\\different-capture" }));
+      return both(fixture);
+    },
+  },
+];
+
+describe("what is said of the staged files", () => {
+  it.each(NO_STAGED_FILE_LOOKED_AT)("speaks of no full file check when $state", async ({ caveat, arrange }) => {
+    const status = await loadCaptureIntakeOperatorStatus(await arrange(await writeLedgers()));
+    expect(status.caveats).toEqual([caveat, ...SAID_OF_EVERY_READ]);
+  });
+
+  it("says last, when the stage agrees, that its bytes were not hashed again", async () => {
+    const status = await loadCaptureIntakeOperatorStatus(both(await writeLedgers()));
+    expect(status.status).toBe("staged");
+    expect(status.caveats).toEqual([...SAID_OF_EVERY_READ, "STATUS_READ_DOES_NOT_REHASH_STAGED_BYTES"]);
+  });
+
+  it("says it last when a staged file is missing too", async () => {
+    const fixture = await writeLedgers();
+    await rm(fixture.stagedFilePath);
+    const status = await loadCaptureIntakeOperatorStatus(both(fixture));
+    expect(status.caveats).toEqual([
+      "STAGED_FILES_MISSING_OR_CHANGED",
+      ...SAID_OF_EVERY_READ,
+      "STATUS_READ_DOES_NOT_REHASH_STAGED_BYTES",
+    ]);
   });
 });
 

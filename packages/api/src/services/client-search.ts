@@ -41,6 +41,10 @@ export interface ClientSearchScope {
   readonly venueId: string | null;
   /** Whether the searcher may see the commercial record. */
   readonly commercial: boolean;
+  /** Who searches, and whether every layout found is theirs to open (the
+   *  venue's floor). Sales find a layout by its name too, and open only their
+   *  own and a guest's public one. */
+  readonly reader: { readonly id: string; readonly opensEveryLayout: boolean };
 }
 
 /** Fewest digits a query needs before it is taken for a phone number. */
@@ -187,6 +191,8 @@ export interface ClientSearchResults {
   }[];
   readonly configurations: readonly {
     id: string; name: string; spaceName: string | null; userName: string | null; createdAt: Date;
+    /** Whether the planner opens it for whoever searched. */
+    opens: boolean;
   }[];
   readonly contacts: readonly {
     id: string; name: string; email: string | null; phone: string | null; accountName: string | null;
@@ -269,6 +275,11 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     spaceName: spaces.name,
     userName: sql<string | null>`(SELECT u.name FROM users u WHERE u.id = ${outerColumn(configurations.userId)})`,
     createdAt: configurations.createdAt,
+    // As the planner's two reads have it: an owner's or the floor's
+    // (canAccessResource), or a guest's plan nobody has claimed.
+    opens: scope.reader.opensEveryLayout
+      ? sql<boolean>`TRUE`
+      : sql<boolean>`(${configurations.isPublicPreview} OR ${configurations.userId} IS NOT DISTINCT FROM ${scope.reader.id}::uuid)`,
   })
     .from(configurations)
     .leftJoin(spaces, eq(spaces.id, configurations.spaceId))

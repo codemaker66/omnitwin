@@ -6,21 +6,22 @@ import {
   occasionPhrase,
   type ProposalTemplate,
   type ProposalTemplateLine,
+  type ProposalTemplatePriceListLine,
 } from "@omnitwin/types";
 import type { PricingRule } from "../../../api/pricing.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { venueLongDate } from "../../proposal/proposal-document-format.js";
 import {
-  leftOutWords, priceEntry, priceForEvent, replacementsOn, takesThePlaceWords, type PriceListEvent, type PriceListOffer, type WhyLeftOut,
+  leftOutWords, priceEntry, priceForEvent, replacementsOn, SetAside, type PriceListEvent, type PriceListOffer, type WhyLeftOut,
 } from "./price-list-format.js";
 import { lineHasWords, type ComposerDraft, type QuoteLineDraft } from "./proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // Proposal templates in the composer (roadmap X1; Tier B #16). A template
 // holds no price: each price-list line is priced from the list as it stands,
-// for this event, exactly as Add from price list prices it: on a date that a
-// rate for particular dates takes the place of the saved entry, by that rate,
-// and said so in the list's words. A per-head line
+// for this event, exactly as Add from price list prices it: on a date that
+// rates for particular dates take the place of the saved entry, by those
+// rates, a line for each, and said so in the list's words. A per-head line
 // takes this event's guests; a typed line asks for its price. Everything that
 // could not be used as saved is said, first what concerns the whole template
 // (another room, another occasion), then line by line.
@@ -188,29 +189,33 @@ export function applyTemplate(
   const gone: string[] = [];
   const notOnDate: string[] = [];
   const leftOut = new Map<WhyLeftOut, string[]>();
-  // As Add from price list: on the event's date, a rate for particular dates
-  // takes the place of the everyday one, and the saved entry it replaces is
-  // priced by it. The rates set aside, under the one that stands.
+  // As Add from price list: on the event's date, rates for particular dates
+  // take the place of the everyday one, and the saved entry they replace is
+  // priced by them, a line for each. The rates set aside, under those that stand.
   const replaced = replacementsOn(rules, event.eventDate);
-  const setAside = new Map<string, string[]>();
+  const setAside = new SetAside();
 
-  function planLine(saved: ProposalTemplateLine): LinePlan | null {
+  function planLines(saved: ProposalTemplateLine): readonly LinePlan[] {
     if (saved.kind === "typed") {
-      return {
+      return [{
         line: { description: saved.description, quantity: String(saved.quantity), pounds: "" },
         say: (n) => `Enter the price for ${saved.description} (line ${String(n)}).`,
         focus: "pounds",
         known: [comparable(saved.description)],
-      };
+      }];
     }
     const savedRule = byId.get(saved.pricingRuleId);
     if (savedRule === undefined || !savedRule.isActive) {
       gone.push(saved.name);
-      return null;
+      return [];
     }
     const standing = replaced.get(savedRule);
-    if (standing !== undefined) setAside.set(standing.name, [...(setAside.get(standing.name) ?? []), savedRule.name]);
-    const rule = standing ?? savedRule;
+    if (standing !== undefined) setAside.add(standing, savedRule);
+    return (standing ?? [savedRule]).flatMap((rule) => planEntry(saved, savedRule, rule) ?? []);
+  }
+
+  /** The line a saved entry gives by one rate: its own, or one standing in its place. */
+  function planEntry(saved: ProposalTemplatePriceListLine, savedRule: PricingRule, rule: PricingRule): LinePlan | null {
     const priced = priceForEvent(rule, event);
     if (!priced.offered) {
       if (priced.why === "not_on_date") notOnDate.push(rule.name);
@@ -268,27 +273,33 @@ export function applyTemplate(
   const plannedFor = new Map<string, number>();
   /** The lines each saved entry has asked of each entry so far. */
   const askedOf = new Map<string, number>();
+  /** The template's own lines that gave a line, or share one with another. */
+  let answered = 0;
   for (const saved of template.lines) {
-    const plan = planLine(saved);
-    if (plan === null) continue;
-    // A template holding both the everyday rate and the dated one prices both
-    // by the dated one on its date: they are one charge, added once, as the
-    // list offers it. A saved entry held twice is still two charges.
-    const entryId = plan.entry?.rule.id.toLowerCase();
-    if (entryId !== undefined && saved.kind === "price_list") {
-      const asking = `${entryId} ${saved.pricingRuleId.toLowerCase()}`;
-      const asked = (askedOf.get(asking) ?? 0) + 1;
-      askedOf.set(asking, asked);
-      const lines = plannedFor.get(entryId) ?? 0;
-      if (asked <= lines) continue;
-      plannedFor.set(entryId, lines + 1);
+    let quotedLines = 0;
+    const planned = planLines(saved);
+    for (const plan of planned) {
+      // A template holding both the everyday rate and the dated one prices both
+      // by the dated one on its date: they are one charge, added once, as the
+      // list offers it. A saved entry held twice is still two charges.
+      const entryId = plan.entry?.rule.id.toLowerCase();
+      if (entryId !== undefined && saved.kind === "price_list") {
+        const asking = `${entryId} ${saved.pricingRuleId.toLowerCase()}`;
+        const asked = (askedOf.get(asking) ?? 0) + 1;
+        askedOf.set(asking, asked);
+        const lines = plannedFor.get(entryId) ?? 0;
+        if (asked <= lines) continue;
+        plannedFor.set(entryId, lines + 1);
+      }
+      const quoted = mode === "add" ? inQuote(plan) : undefined;
+      if (quoted !== undefined) {
+        already.push(quoted.description.trim());
+        quotedLines += 1;
+        continue;
+      }
+      plans.push(plan);
     }
-    const quoted = mode === "add" ? inQuote(plan) : undefined;
-    if (quoted !== undefined) {
-      already.push(quoted.description.trim());
-      continue;
-    }
-    plans.push(plan);
+    if (planned.length > quotedLines) answered += 1;
   }
 
   const first = mode === "replace" ? 1 : current.lines.length + 1;
@@ -312,7 +323,7 @@ export function applyTemplate(
     ...(gone.length > 0 ? [`No longer on the price list: ${listNames(gone)}.`] : []),
     ...(notOnDate.length > 0 && event.eventDate !== null
       ? [`Not priced for ${venueLongDate(event.eventDate) ?? event.eventDate}: ${listNames(notOnDate)}.`] : []),
-    ...[...setAside].map(([standing, names]) => takesThePlaceWords(event.eventDate, standing, unique(names))),
+    ...setAside.words(event.eventDate),
     ...(["guests", "currency", "no_price", "unreadable"] as const).flatMap((why) => {
       const names = leftOut.get(why);
       return names === undefined ? [] : [leftOutWords(why, unique(names))];
@@ -336,7 +347,9 @@ export function applyTemplate(
 
   return {
     draft,
-    summary: summaryWords(template, mode, usesMessage, newLines.length),
+    // One saved line may give two (two dated charges in its place), and two
+    // may share one.
+    summary: summaryWords(template, mode, usesMessage, Math.min(answered, newLines.length)),
     said,
     lineSaid: unique(lineWords),
     focus: focusField === null ? "message" : { line: first - 1 + focusIndex, field: focusField },
@@ -459,6 +472,9 @@ export function templateFromDraft(
       ? `${rule.name}, for the event's guests`
       : rule.type === "per_hour" && kept !== null ? `${rule.name}, ${hoursWords(kept)}${belowMinimum(rule, kept)}` : rule.name);
     if (repriced) differs.push(`${rule.name} is priced differently since it was added, so its quantity is not kept.`);
+    else if (rule.type === "per_hour" && whole === null && quantity > 0) {
+      differs.push(`A template keeps whole hours, so ${rule.name}'s ${line.quantity.trim()} are not kept: enter them each time.`);
+    }
     if (rule.spaceId !== null && spaceId === null) roomPrices.push(rule);
     const priced = priceForEvent(rule, event);
     const yours = parsePoundsToMinor(line.pounds);

@@ -47,6 +47,9 @@ const ConfigSearchResultSchema = z.object({
   spaceName: z.string().nullable(),
   userName: z.string().nullable(),
   createdAt: z.string(),
+  /** Whether the planner opens it for this person; absent from an API from
+   *  before it said so. */
+  opens: z.boolean().optional(),
 });
 export type ConfigSearchResult = z.infer<typeof ConfigSearchResultSchema>;
 
@@ -123,7 +126,8 @@ const RecentEnquirySchema = z.object({
   id: z.string(),
   state: z.string(),
   name: z.string(),
-  email: z.string(),
+  /** Null for a caller who gave only a phone number. */
+  email: z.string().nullable(),
   guestEmail: z.string().nullable(),
   guestPhone: z.string().nullable(),
   guestName: z.string().nullable(),

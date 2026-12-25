@@ -777,9 +777,9 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
   }, 30_000);
 
   it("names an enquiry's event as its first hold would be titled", async () => {
-    expect(enquiryEventNaming({ name: "Iona Reid", email: "iona@example.test", eventType: "wedding" }))
+    expect(enquiryEventNaming({ name: "Iona Reid", email: "iona@example.test", guestPhone: null, eventType: "wedding" }))
       .toEqual({ title: "Iona Reid — Wedding", clientName: "Iona Reid" });
-    expect(enquiryEventNaming({ name: " ", email: "iona@example.test", eventType: null }))
+    expect(enquiryEventNaming({ name: " ", email: "iona@example.test", guestPhone: null, eventType: null }))
       .toEqual({ title: "iona@example.test", clientName: null });
     // A hold made through the route carries that title, and its event the same name and client as one a reply makes.
     const v = await venue("named alike");
@@ -1353,12 +1353,20 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(await enquiryEvent(enquiryId)).toBe(reached);
     });
 
-    it("a deal made from a draft enquiry, or from a request that books nothing, has an event of its own and the enquiry none; the join changes nothing", async () => {
+    it("a deal that names a draft enquiry, or a request that books nothing, has an event of its own and the enquiry none, and the press on either is refused; the join changes nothing", async () => {
       const v = await venue("deal, draft and request");
       const draft = await enquiry(v, { state: "draft" });
       const request = await enquiry(v, { eventType: VENUE_ACCESS_ENQUIRY_TYPE });
 
-      const fromDraft = made(await fromEnquiry(v, draft));
+      for (const [enquiryId, code] of [[draft, "ENQUIRY_NOT_SENT"], [request, "NOT_A_BOOKING_ENQUIRY"]] as const) {
+        const refused = await fromEnquiry(v, enquiryId);
+        expect(refused.statusCode, refused.body).toBe(422);
+        expect(refused.json<unknown>()).toMatchObject({ code });
+        expect(await dealsOf(enquiryId)).toBe(0);
+      }
+      expect(await eventCount(v.venueId)).toBe(0);
+
+      const fromDraft = made(await createDeal(v, { title: "Wedding — Fixture enquirer", sourceEnquiryId: draft }));
       const fromRequest = made(await createDeal(v, { title: "Access visit", sourceEnquiryId: request }));
       // Named by the deal, its client the enquiry's and its occasion the deal's, else the enquiry's, as the join makes one.
       expect(await eventRow(fromDraft.eventId)).toMatchObject({ name: "Wedding — Fixture enquirer", client_name: "Fixture enquirer", event_type: "wedding" });
@@ -1881,10 +1889,10 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
     it("an event the bind makes for a hold from an enquiry records the enquiry, whether or not the enquiry takes it", async () => {
       const v = await venue("made for, the bind");
       const takes = await enquiry(v);
-      // A draft enquiry's hold has an event the enquiry does not take.
-      const leaves = await enquiry(v, { state: "draft" });
+      // A request that books nothing: its hold has an event the enquiry does not take.
+      const leaves = await enquiry(v, { eventType: VENUE_ACCESS_ENQUIRY_TYPE });
       const taken = known((await holdFromEnquiry(v, takes)).eventId);
-      const left = known((await holdFromEnquiry(v, leaves)).eventId);
+      const left = known((await holdFromEnquiry(v, leaves, 1)).eventId);
       expect([await enquiryEvent(takes), await enquiryEvent(leaves)]).toEqual([taken, null]);
       expect(await madeForOf(taken)).toEqual({ made_for_kind: "enquiry", made_for_id: takes });
       expect(await madeForOf(left)).toEqual({ made_for_kind: "enquiry", made_for_id: leaves });

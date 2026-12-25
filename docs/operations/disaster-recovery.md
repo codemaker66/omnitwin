@@ -94,8 +94,9 @@ measurement at the next drill.
   layout to count or name. A piece-note failure counts the layouts that kept their piece notes. The message
   says each by its count and SQLSTATE, the audit log names each layout (`retention.allergy_note_failed` with the
   copy, `retention.piece_notes_failed`), and every other layout and copy was cleared: run it again once the cause is
-  cleared. A 500 from the route means a pass could not run at all (for the notes, the due layouts could not be
-  listed): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  cleared. A 500 `CLEANUP_INCOMPLETE` from the route means that one pass or more could not run at all (for the notes,
+  the due layouts could not be listed). The others ran: its message names those that did not, `failedPasses` lists
+  them, and `details` holds what the others did. Run it again once the cause is cleared. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.
@@ -137,7 +138,9 @@ measurement at the next drill.
 
 ### Clerk outage
 
-- **Signal:** sign-in fails while the API is healthy.
+- **Signal:** sign-in fails while the API is healthy. Requests are refused with 503 `SIGN_IN_UNAVAILABLE`, and the log
+  says `sign_in_ready.failing` once, and `sign_in_ready.well` when Clerk answers again. People at work are let in for up
+  to five minutes on what is held.
 - **Recover:** wait for Clerk. Guests can still plan and send enquiries; staff can read nothing that needs sign-in.
 - **RTO:** Clerk's. **RPO:** nothing is lost, because accounts are linked to our own user rows.
 

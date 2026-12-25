@@ -60,6 +60,11 @@ import type { SheetIssue } from "./sheet-paper-check.js";
 // stale bookmark, a hand-edited query string — is ignored exactly as an
 // unparseable one is, and the union of the configuration's own links
 // applies; that union is what a sheet opened directly has always shown.
+//
+// Which booking: the address carries an event and never a day, and an event,
+// or a layout's events together, may hold the room more than once. The clock
+// chooses (bookingForSheet): the booking that starts first among those not
+// over yet, and once all are over the last one to start.
 // ---------------------------------------------------------------------------
 
 
@@ -153,18 +158,16 @@ export async function assembleSheetDataV2(
       scale: placedObjects.scale,
       metadata: placedObjects.metadata,
     }).from(placedObjects).where(eq(placedObjects.configurationId, configId)),
-    // JOIN asset_definitions to key by parent-asset NAME (what the
-    // manifest generator expects).
+    // Keyed below by the parent's catalogue id, never its name: two
+    // catalogue pieces may have the same name.
     db.select({
-      parentName: assetDefinitions.name,
+      parentAssetId: assetAccessories.parentAssetId,
       name: assetAccessories.name,
       category: assetAccessories.category,
       quantityPerParent: assetAccessories.quantityPerParent,
       phase: assetAccessories.phase,
       afterDepth: assetAccessories.afterDepth,
-    })
-      .from(assetAccessories)
-      .innerJoin(assetDefinitions, eq(assetAccessories.parentAssetId, assetDefinitions.id)),
+    }).from(assetAccessories),
   ]);
 
   const [space] = spaceRows;
@@ -201,6 +204,7 @@ export async function assembleSheetDataV2(
     const rawLabel = meta?.["displayLabel"];
     return {
       id: obj.id,
+      assetDefinitionId: obj.assetDefinitionId,
       assetName: asset?.name ?? "Unknown",
       assetCategory: asset?.category ?? "other",
       positionX: Number(obj.positionX),
@@ -219,10 +223,10 @@ export async function assembleSheetDataV2(
 
   const accessoryMap: Map<string, AccessoryRule[]> = new Map();
   for (const row of accessoryRows) {
-    let list = accessoryMap.get(row.parentName);
+    let list = accessoryMap.get(row.parentAssetId);
     if (list === undefined) {
       list = [];
-      accessoryMap.set(row.parentName, list);
+      accessoryMap.set(row.parentAssetId, list);
     }
     list.push({
       name: row.name,
@@ -544,6 +548,20 @@ export function bookingTiming(
 }
 
 /**
+ * Which of the bookings that hold the room the sheet is for: the one that
+ * starts first among those not over yet; when all are over, the last one to
+ * start; null when there are none. `held` comes in the order of its start.
+ *
+ * The sheet's address names an event and never a day, so the clock is all
+ * there is to go by. A booking is over at the minute it ends: Friday's hours
+ * stand until Friday's booking ends, after midnight too, and from then on the
+ * sheet gives Saturday's, which the crew may be setting that same night.
+ */
+export function bookingForSheet<T extends { readonly startsAt: Date; readonly endsAt: Date }>(held: readonly T[], now: Date): T | null {
+  return held.find((booking) => booking.endsAt.getTime() > now.getTime()) ?? held.at(-1) ?? null;
+}
+
+/**
  * Every event this configuration serves: explicit event links, non-archived
  * layout variants, and events with a phase in this configuration's own room
  * whose latest recorded layout is a frozen snapshot of this configuration.
@@ -635,6 +653,11 @@ export async function eventsGoingAhead(db: Database, linkedIds: readonly string[
  * is linked to it and it is going ahead, and is ignored otherwise — the
  * contract is spelled out on the branch below.
  *
+ * `now` decides which booking, when more than one holds the room for those
+ * events (bookingForSheet). Every caller leaves it to the clock, so the sheet
+ * gives the hours of the booking not yet over when it is opened; a test gives
+ * a moment of its own.
+ *
  * Prospect bookings (the sales pipeline) and released/cancelled rows are
  * excluded — a hallkeeper preps rooms for things that are actually
  * happening. If nothing holds the room we return null; the sheet and PDF
@@ -645,6 +668,7 @@ export async function resolveTiming(
   db: Database,
   config: { readonly id: string; readonly spaceId: string; readonly venueId: string },
   requestedEventId: string | null = null,
+  now: Date = new Date(),
 ): Promise<Timing | null> {
   // A layout can be reused across events. When the caller knows which event
   // the hallkeeper arrived from — the corridor carries it as ?eventId= — that
@@ -666,7 +690,36 @@ export async function resolveTiming(
     : servedIds;
   if (eventIds.length === 0) return null;
 
-  const [booking] = await db.select({
+  const held = await bookingsHolding(db, config, eventIds);
+  const booking = bookingForSheet(held, now);
+  return booking === null ? null : timingFor(db, config, eventIds, held, booking);
+}
+
+/**
+ * The same times for one booking the caller already has, whichever the clock
+ * would choose: the day's PDF prints every booking of its day, and an event
+ * may hold one room twice. Read from the booking's own event alone; null when
+ * the booking no longer holds the room for it.
+ */
+export async function resolveBookingTiming(
+  db: Database,
+  booking: { readonly id: string; readonly eventId: string; readonly spaceId: string; readonly venueId: string },
+): Promise<Timing | null> {
+  const eventIds = [booking.eventId];
+  const held = await bookingsHolding(db, booking, eventIds);
+  const own = held.find((candidate) => candidate.id === booking.id);
+  return own === undefined ? null : timingFor(db, booking, eventIds, held, own);
+}
+
+/** The room a sheet is for. */
+interface SheetRoom { readonly spaceId: string; readonly venueId: string }
+
+type HeldBooking = Awaited<ReturnType<typeof bookingsHolding>>[number];
+
+/** The live bookings that hold the room for these events, in the order of their start. */
+function bookingsHolding(db: Database, room: SheetRoom, eventIds: readonly string[]) {
+  return db.select({
+    id: bookings.id,
     eventId: bookings.eventId,
     startsAt: bookings.startsAt,
     endsAt: bookings.endsAt,
@@ -674,25 +727,38 @@ export async function resolveTiming(
   })
     .from(bookings)
     .where(and(
-      inArray(bookings.eventId, eventIds),
-      eq(bookings.spaceId, config.spaceId),
-      eq(bookings.venueId, config.venueId),
+      inArray(bookings.eventId, [...eventIds]),
+      eq(bookings.spaceId, room.spaceId),
+      eq(bookings.venueId, room.venueId),
       eq(bookings.status, "active"),
       ne(bookings.kind, "prospect"),
       isNull(bookings.deletedAt),
     ))
-    .orderBy(asc(bookings.startsAt))
-    .limit(1);
+    .orderBy(asc(bookings.startsAt), asc(bookings.id));
+}
 
-  if (booking === undefined) return null;
-
+/** One booking's times, from its events' phases in the room and the room's changeover time. `held` is every booking those events hold there. */
+async function timingFor(
+  db: Database,
+  room: SheetRoom,
+  eventIds: readonly string[],
+  held: readonly HeldBooking[],
+  booking: HeldBooking,
+): Promise<Timing | null> {
   // Bound the phase search to the booking's own day, from a day before it
   // until it ends. Without the bound the earliest phase of a multi-day event
   // — or of another event sharing the layout — became this sheet's setup
   // start (timing.setupBy, when the setup window opens), and `bufferMinutes`
   // reported thousands of minutes as though that were a real buffer. The
   // booking's own span holds its doors (bookingTiming).
-  const dayStart = new Date(booking.startsAt.getTime() - 24 * 60 * 60_000);
+  //
+  // Nor does it look past the end of the booking before: a phase of Friday's
+  // visit is not when Saturday's set-up opens, and Friday's guests were in the
+  // room then.
+  const dayStart = new Date(Math.max(
+    booking.startsAt.getTime() - 24 * 60 * 60_000,
+    ...held.map((other) => other.endsAt.getTime()).filter((end) => end <= booking.startsAt.getTime()),
+  ));
   const phaseRows = await db.select({
     eventId: eventPhases.eventId,
     templateKey: eventPhases.templateKey,
@@ -701,14 +767,17 @@ export async function resolveTiming(
   })
     .from(eventPhases)
     .where(and(
-      inArray(eventPhases.eventId, eventIds),
-      eq(eventPhases.spaceId, config.spaceId),
+      inArray(eventPhases.eventId, [...eventIds]),
+      eq(eventPhases.spaceId, room.spaceId),
       isNotNull(eventPhases.startsAt),
       gte(eventPhases.startsAt, dayStart),
       lt(eventPhases.startsAt, booking.endsAt),
     ))
     .orderBy(asc(eventPhases.startsAt), asc(eventPhases.id));
-  const roomPhases = phaseRows.flatMap((row) => (row.startsAt === null ? [] : [{ ...row, startsAt: row.startsAt }]));
+  // A clear-down that begins before the booking clears the visit before it; no set-up opens with it.
+  const roomPhases = phaseRows.flatMap((row) => (
+    row.startsAt === null || (row.templateKey === "breakdown" && row.startsAt < booking.startsAt) ? [] : [{ ...row, startsAt: row.startsAt }]
+  ));
 
   const rules = await db.select({
     name: turnaroundRules.name,
@@ -719,11 +788,11 @@ export async function resolveTiming(
   })
     .from(turnaroundRules)
     .where(and(
-      eq(turnaroundRules.venueId, config.venueId),
+      eq(turnaroundRules.venueId, room.venueId),
       isNull(turnaroundRules.deletedAt),
     ));
 
-  const rule = resolveTurnaroundRule(rules, config.spaceId, booking.eventType);
+  const rule = resolveTurnaroundRule(rules, room.spaceId, booking.eventType);
 
   return bookingTiming(booking, roomPhases, rule?.minutes ?? null);
 }

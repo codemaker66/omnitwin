@@ -31,14 +31,17 @@ import { sendCommandViaChannelOrRest, sendViaChannelOrRest } from "../pages/diar
 // schemas — the same objects the server parsed on its way out.
 // ---------------------------------------------------------------------------
 
+export function calendarPath(venueId: string, fromIso: string, toIso: string): string {
+  return `/calendar?${new URLSearchParams({ venueId, from: fromIso, to: toIso }).toString()}`;
+}
+
 export async function getCalendar(
   venueId: string,
   fromIso: string,
   toIso: string,
   signal?: AbortSignal,
 ): Promise<CalendarResponse> {
-  const params = new URLSearchParams({ venueId, from: fromIso, to: toIso });
-  return api.get(`/calendar?${params.toString()}`, CalendarResponseSchema, signal);
+  return api.get(calendarPath(venueId, fromIso, toIso), CalendarResponseSchema, signal);
 }
 
 const EnquiryBookingsSchema = z.array(BookingSchema);
@@ -70,6 +73,10 @@ export interface BookingRequestBound {
   readonly restTimeoutMs: number;
 }
 
+/** A write nobody bounds more tightly gives up on its request after this
+ *  long, so the page never waits for ever on an answer that is not coming. */
+const WRITE_BOUND: BookingRequestBound = { restTimeoutMs: 30_000 };
+
 export async function moveBooking(bookingId: string, patch: MoveBookingPatch, bound?: BookingRequestBound): Promise<Booking> {
   // A move IS an update whose patch is the space/time subset — one code
   // path, one envelope shape (reviewer P2, T-537).
@@ -78,8 +85,7 @@ export async function moveBooking(bookingId: string, patch: MoveBookingPatch, bo
 
 /** Runs a REST request bounded from its own start: aborted `restTimeoutMs`
  *  after it set out if it has not answered by then. */
-function boundedFromStart<T>(bound: BookingRequestBound | undefined, send: (signal: AbortSignal | undefined) => Promise<T>): Promise<T> {
-  if (bound === undefined) return send(undefined);
+function boundedFromStart<T>(bound: BookingRequestBound, send: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => { controller.abort(); }, bound.restTimeoutMs);
   return send(controller.signal).finally(() => { clearTimeout(timer); });
@@ -120,17 +126,26 @@ export async function createBooking(input: CreateBookingInput, commandId?: strin
   // instead of duplicating.
   return sendViaChannelOrRest(
     (id) => ({ kind: "booking.create", commandId: id, payload: input }),
-    (id) =>
-      api.post("/bookings", input, undefined, BookingSchema, { idempotencyKey: id }),
+    (id) => boundedFromStart(WRITE_BOUND, (signal) =>
+      api.post("/bookings", input, undefined, BookingSchema, { idempotencyKey: id, signal })),
     commandId,
   );
 }
 
-export async function updateBooking(bookingId: string, patch: EditBookingPatch, bound?: BookingRequestBound): Promise<Booking> {
+/** @param commandId The change's identity on the server's record: asked for
+ *   again under the id it first went with, a change that did land is answered
+ *   with what it did, and never refused over itself. Minted when absent. */
+export async function updateBooking(
+  bookingId: string,
+  patch: EditBookingPatch,
+  bound: BookingRequestBound = WRITE_BOUND,
+  commandId?: string,
+): Promise<Booking> {
   return sendViaChannelOrRest(
-    (commandId) => ({ kind: "booking.update", commandId, bookingId, payload: patch }),
-    (commandId) => boundedFromStart(bound, (signal) =>
-      api.patch(`/bookings/${bookingId}`, patch, BookingSchema, { idempotencyKey: commandId, signal })),
+    (id) => ({ kind: "booking.update", commandId: id, bookingId, payload: patch }),
+    (id) => boundedFromStart(bound, (signal) =>
+      api.patch(`/bookings/${bookingId}`, patch, BookingSchema, { idempotencyKey: id, signal })),
+    commandId,
   );
 }
 
@@ -172,28 +187,37 @@ export async function transitionBooking(
   /** The standing, room and hours the step was pressed on, and what was seen
    *  of each hold detail given. An API from before it drops the key. */
   seen?: BookingSeen,
+  /** The step's identity on the server's record, as updateBooking's. */
+  commandId?: string,
 ): Promise<TransitionOutcome> {
   return sendCommandViaChannelOrRest(
-    (commandId) => ({ kind: "booking.transition", commandId, bookingId, payload: { toState, note, hold, lostReason, seen } }),
-    (commandId) =>
+    (id) => ({ kind: "booking.transition", commandId: id, bookingId, payload: { toState, note, hold, lostReason, seen } }),
+    (id) => boundedFromStart(WRITE_BOUND, (signal) =>
       api.post(`/bookings/${bookingId}/transition`, { toState, note, hold, lostReason, seen }, undefined, TransitionReplySchema, {
-        idempotencyKey: commandId,
+        idempotencyKey: id,
         keepEnvelope: true,
-      }).then((reply) => ({ booking: reply.data, promotedToFirst: promotions(reply.resequence) })),
+        signal,
+      })).then((reply) => ({ booking: reply.data, promotedToFirst: promotions(reply.resequence) })),
     outcomeFromAck,
+    commandId,
   );
 }
 
-export async function convertEnquiry(input: ConvertEnquiryInput): Promise<Booking> {
-  return api.post("/bookings/from-enquiry", input, undefined, BookingSchema);
+/** @param commandId The hold's identity on the server's record, as
+ *   createBooking's: asked for again, a hold that was made is given back. */
+export async function convertEnquiry(input: ConvertEnquiryInput, commandId: string = crypto.randomUUID()): Promise<Booking> {
+  return boundedFromStart(WRITE_BOUND, (signal) =>
+    api.post("/bookings/from-enquiry", input, undefined, BookingSchema, { idempotencyKey: commandId, signal }));
 }
 
 /** A viewing booked for an enquiry (migration 0100): a show-round of a room,
  *  never a hold. The API defaults its owner to the caller and its title to
  *  the enquiry's name, and refuses ROOM_NOT_CHOSEN when neither the enquiry
- *  nor the input names a room. */
+ *  nor the input names a room. An enquiry has one viewing in a room at a
+ *  start, so the same one asked for again is given back, never a second. */
 export async function bookViewing(input: BookViewingInput): Promise<Booking> {
-  return api.post("/bookings/viewings", input, undefined, BookingSchema);
+  return boundedFromStart(WRITE_BOUND, (signal) =>
+    api.post("/bookings/viewings", input, undefined, BookingSchema, { signal }));
 }
 
 /** The API's refusal of a viewing the enquiry already has in that room at
@@ -242,9 +266,14 @@ export async function getBooking(bookingId: string, signal?: AbortSignal): Promi
  * `bound` bounds each REST request as updateBooking does (the When ribbon
  * bounds its own moves).
  */
-export async function updateBookingAsSeen(bookingId: string, patch: EditBookingPatch, bound?: BookingRequestBound): Promise<Booking> {
+export async function updateBookingAsSeen(
+  bookingId: string,
+  patch: EditBookingPatch,
+  bound?: BookingRequestBound,
+  commandId?: string,
+): Promise<Booking> {
   try {
-    return await updateBooking(bookingId, patch, bound);
+    return await updateBooking(bookingId, patch, bound, commandId);
   } catch (caught) {
     if (patch.seen === undefined || !refusedSeenAsUnknownField(caught)) throw caught;
     // Once per page, so its use can be counted until it is removed.

@@ -10,15 +10,18 @@ import {
   bookingKindNeedsEvent,
   defaultEventPhaseInputs,
   deriveEventStatus,
+  diarySpeaksForEvent,
   EnquiryStatusSchema,
   enquiryMayBecomeEvent,
   eventNameFor,
+  statusOfEmptiedEvent,
   summariseEventBookings,
   type EventStatus,
 } from "@omnitwin/types";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.js";
+import { titleWithoutCallersNumber } from "./enquiry-contact.js";
 import type { MadeForKind } from "./events-made-for.js";
 
 // ---------------------------------------------------------------------------
@@ -143,15 +146,20 @@ export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inf
 /** events.event_type holds this many characters; an enquiry's may hold 100. */
 const EVENT_TYPE_LENGTH = 80;
 
-/** The name and occasion createEventFor stores for an event made from a seed: the occasion trimmed (as
- *  JavaScript trims), none when blank, then cut by characters to the column, as the join's left() cuts it; the
+/** An occasion as an event and a booking hold it: trimmed (as JavaScript trims), none when blank, then cut by
+ *  characters to the column, as the join's left() cuts it. */
+export function occasionAsHeld(occasion: string | null | undefined): string | null {
+  const trimmed = occasion?.trim() ?? "";
+  return trimmed === "" ? null : Array.from(trimmed).slice(0, EVENT_TYPE_LENGTH).join("");
+}
+
+/** The name and occasion createEventFor stores for an event made from a seed: the occasion as it is held, and the
  *  name eventNameFor makes from the seed's title, that occasion and the venue's day of its start. */
 export function eventNameOfSeed(
   seed: Pick<EventSeed, "title" | "eventType" | "startsAt">,
   timeZone: string,
 ): { readonly name: string; readonly eventType: string | null } {
-  const occasion = seed.eventType?.trim() ?? "";
-  const eventType = occasion === "" ? null : Array.from(occasion).slice(0, EVENT_TYPE_LENGTH).join("");
+  const eventType = occasionAsHeld(seed.eventType);
   return { name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone }), eventType };
 }
 
@@ -205,9 +213,9 @@ export const BOOKING_TITLE_LENGTH = 200;
  * cut there before its domain: only the bind, which reads the enquiry, knows
  * it is an address.
  */
-export function titleWithoutEnquiryEmail(title: string, email: string): string {
+export function titleWithoutEnquiryEmail(title: string, email: string | null): string {
   const said = title.trim().toLowerCase();
-  const address = email.trim().toLowerCase();
+  const address = email?.trim().toLowerCase() ?? "";
   return address !== "" && said.length >= BOOKING_TITLE_LENGTH && address.startsWith(said) ? "" : title;
 }
 
@@ -346,6 +354,7 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
     id: enquiries.id,
     venueId: enquiries.venueId,
     email: enquiries.email,
+    guestPhone: enquiries.guestPhone,
     eventId: enquiries.eventId,
     state: enquiries.state,
     eventType: enquiries.eventType,
@@ -358,11 +367,14 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
   if (enquiry === undefined || enquiry.venueId !== seed.venueId) return { ok: false, code: "ENQUIRY_VENUE_MISMATCH" };
   const joined = await enquiryEventOf(conn, enquiry);
   // A new event is named from the booking's title, unless that is only the
-  // enquiry's email cut short (eventNameFor sees any other address). It is
+  // enquiry's email cut short (eventNameFor sees any other address), and
+  // without the number a caller who gave no name is filed under. It is
   // made for the enquiry, whose name that title and its client can hold, and
   // says so: a booking moved out of it since takes the enquiry's link along.
   const eventId = joined ?? await createEventFor(conn, {
-    ...seed, title: titleWithoutEnquiryEmail(seed.title, enquiry.email), madeFor: { kind: "enquiry", id: enquiry.id },
+    ...seed,
+    title: titleWithoutCallersNumber(titleWithoutEnquiryEmail(seed.title, enquiry.email), enquiry.guestPhone),
+    madeFor: { kind: "enquiry", id: enquiry.id },
   });
   const state = EnquiryStatusSchema.safeParse(enquiry.state);
   if (eventId !== enquiry.eventId && state.success
@@ -710,8 +722,12 @@ export async function movePhasesWithBooking(conn: BindConn, move: BookingMove): 
  * start, it is made again for the new one. A name a person gave is left as
  * it is, unless it is word for word the name made for the old start, which
  * cannot be told from one; so is a name made before the event had a start.
+ *
+ * `gaveAway` says that a booking of this event has just been given to another.
+ * When it was the last, the event has ended (statusOfEmptiedEvent): it may not
+ * stay confirmed, with its plan in the room, and nothing booked.
  */
-export async function syncEventStatus(conn: BindConn, eventId: string): Promise<EventStatusChange | null> {
+export async function syncEventStatus(conn: BindConn, eventId: string, gaveAway = false): Promise<EventStatusChange | null> {
   const [event] = await conn.select({
     id: events.id,
     venueId: events.venueId,
@@ -736,7 +752,8 @@ export async function syncEventStatus(conn: BindConn, eventId: string): Promise<
   })
     .from(bookings)
     .where(eq(bookings.eventId, eventId));
-  const to = deriveEventStatus(from, summariseEventBookings(rows));
+  const summary = summariseEventBookings(rows);
+  const to = gaveAway && !diarySpeaksForEvent(summary) ? statusOfEmptiedEvent(from) : deriveEventStatus(from, summary);
   const span = eventSpanFromBookings(rows);
   const spanMoved = span !== null && (event.startsAt?.getTime() !== span.startsAt.getTime()
     || event.endsAt?.getTime() !== span.endsAt.getTime());
@@ -769,15 +786,17 @@ async function nameForMovedStart(
   return renamed === event.name ? null : renamed;
 }
 
-/** syncEventStatus for each distinct event, in id order (a stable lock order). */
+/** syncEventStatus for each distinct event, in id order (a stable lock order).
+ *  `gaveAway` is the event of these that a booking has just left for another. */
 export async function syncEventStatuses(
   conn: BindConn,
   eventIds: Iterable<string | null>,
+  gaveAway: string | null = null,
 ): Promise<EventStatusChange[]> {
   const ids = [...new Set([...eventIds].filter((id): id is string => id !== null))].sort();
   const changes: EventStatusChange[] = [];
   for (const id of ids) {
-    const change = await syncEventStatus(conn, id);
+    const change = await syncEventStatus(conn, id, id === gaveAway);
     if (change !== null) changes.push(change);
   }
   return changes;

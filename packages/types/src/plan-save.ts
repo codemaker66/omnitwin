@@ -96,6 +96,8 @@ export interface PlanSaveAnswer { readonly data: {
 export interface PlanStateAnswer { readonly data: {
   readonly revision: number; readonly removals: number; readonly notesRemovedAt: number;
   readonly reviewStatus: ConfigurationReviewStatus;
+  /** Both as in the load's `review` (plan-envelope.ts). */
+  readonly sentAt: string | null; readonly savedSinceSent: boolean | null;
   readonly access: { readonly mode: "edit" | "view"; readonly viewReason: PlanViewReason | null; readonly withheld: readonly PlanWithheldSection[] };
   readonly savedAt: string; readonly guests: null;
   /** Proposed for the contract's section 3.10. */
@@ -110,7 +112,7 @@ export const PlanSaveAnswerSchema: z.ZodType<PlanSaveAnswer> = z.strictObject({ 
 }) });
 export const PlanStateAnswerSchema: z.ZodType<PlanStateAnswer> = z.strictObject({ data: z.strictObject({
   revision: RevisionSchema, removals: CountSchema, notesRemovedAt: CountSchema,
-  reviewStatus: ConfigurationReviewStatusSchema,
+  reviewStatus: ConfigurationReviewStatusSchema, sentAt: MomentSchema.nullable(), savedSinceSent: z.boolean().nullable(),
   access: z.strictObject({ mode: z.enum(["edit", "view"]), viewReason: PlanViewReasonSchema.nullable(), withheld: z.array(PlanWithheldSectionSchema) }),
   savedAt: MomentSchema, guests: z.null(), serverNow: MomentSchema,
 }) });
@@ -162,10 +164,20 @@ export const RevisionConflictDetailsSchema: z.ZodType<RevisionConflictDetails> =
   ]),
 });
 export const WordsRemovedDetailsSchema: z.ZodType<WordsRemovedDetails> = z.strictObject({ removals: CountSchema, notesRemovedAt: CountSchema });
+export const IdentityTakenDetailsSchema: z.ZodType<IdentityTakenDetails> = z.strictObject({ identities: z.array(PlanIdSchema).min(1) });
 
 const ISSUES_TOLD = 50;
 /** A key is told by its first characters: a key nobody named may be of any length. */
 const KEY_TOLD = 80;
+export const DocumentInvalidDetailsSchema: z.ZodType<DocumentInvalidDetails> = z.strictObject({
+  issues: z.array(z.strictObject({
+    path: z.array(z.union([z.string().max(KEY_TOLD), z.number().int().nonnegative()])),
+    // One of a closed list of words, which planSaveIssues names: nothing that was sent can stand here.
+    rule: z.string().regex(/^[a-z_]{1,40}$/u, "Not a rule"),
+  })).min(1).max(ISSUES_TOLD),
+});
+/** Whole seconds, one or more. */
+export const RateLimitedDetailsSchema: z.ZodType<RateLimitedDetails> = z.strictObject({ retryAfterSeconds: z.number().int().min(1) });
 
 /**
  * The issues of a refused save as the answer names them: path and rule, never the value.

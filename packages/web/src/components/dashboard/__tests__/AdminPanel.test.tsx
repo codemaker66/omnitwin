@@ -47,7 +47,9 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../api/pricing.js", () => ({
+vi.mock("../../../api/pricing.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  rateChangedSinceSeen: (await importOriginal<typeof import("../../../api/pricing.js")>()).rateChangedSinceSeen,
   listPricingRules: mocks.listPricingRules,
   createPricingRule: mocks.createPricingRule,
   updatePricingRule: mocks.updatePricingRule,
@@ -325,6 +327,41 @@ describe("AdminPanel", () => {
     expect(payload.floorPlanOutline.length).toBeGreaterThanOrEqual(3);
   });
 
+  it("holds a new space whose corners enclose no floor, says why, and lets it go once they do", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "New Space" }));
+    fireEvent.change(screen.getByLabelText("Space Name"), { target: { value: "Reception Room" } });
+    fireEvent.change(screen.getByLabelText("Height (m)"), { target: { value: "4.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reset to rectangle" }));
+    const create = screen.getByRole("button", { name: "Create Space" });
+    expect(create.hasAttribute("disabled")).toBe(false);
+    // The two corners on the far side are brought to the near wall.
+    const down = (corner: number): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(`Corner ${String(corner)}, down`);
+    const near = down(1).value;
+    for (const corner of [3, 4]) {
+      fireEvent.change(down(corner), { target: { value: near } });
+      fireEvent.blur(down(corner));
+    }
+    expect(create.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("These corners enclose no floor. A room needs at least three that are not in one line.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset to rectangle" }));
+    expect(create.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("lets a room be renamed whose old outline crosses itself, and holds only a change to its shape", async () => {
+    const crossed = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 5 }, { x: 10, y: 5 }];
+    mocks.getVenue.mockResolvedValue(venueDetailFixture({ spaces: [spaceFixture({ floorPlanOutline: crossed })] }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    expect(screen.getByText(/^The wall from corner 2 crosses the wall from corner 4\./u)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Space Name"), { target: { value: "Great Hall" } });
+    expect(screen.getByRole("button", { name: "Save Changes" }).hasAttribute("disabled")).toBe(false);
+    const across = screen.getByLabelText<HTMLInputElement>("Corner 2, across");
+    fireEvent.change(across, { target: { value: "12" } });
+    fireEvent.blur(across);
+    expect(screen.getByRole("button", { name: "Save Changes" }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("updates an existing space and keeps unchanged geometry out of the PATCH payload", async () => {
     await renderOpenedVenue();
 
@@ -365,6 +402,30 @@ describe("AdminPanel", () => {
     await waitFor(() => {
       expect(mocks.deletePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID);
     });
+  });
+
+  it("reads 2,800 as it is typed, and marks 42,50 instead of saving £4,250", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "New Rule" }));
+    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Reception Room Evening" } });
+    const amount = screen.getByLabelText<HTMLInputElement>("Amount (GBP)");
+    // A number field drops the comma as it is typed, so nobody could tell the two apart.
+    expect(amount.type).toBe("text");
+    fireEvent.change(amount, { target: { value: "42,50" } });
+    expect(amount.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.blur(amount);
+    expect(amount.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(amount.getAttribute("aria-describedby") ?? "")?.textContent)
+      .toBe("Enter the amount in pounds, like 500 or 2,800.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+    expect(mocks.createPricingRule).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New Pricing Rule" })).toBeTruthy();
+
+    fireEvent.change(amount, { target: { value: "2,800" } });
+    expect(amount.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create Rule" }));
+    await waitFor(() => { expect(mocks.createPricingRule).toHaveBeenCalledTimes(1); });
+    expect(mocks.createPricingRule.mock.calls[0]?.[1]).toMatchObject({ amount: 2800 });
   });
 
   it("surfaces venue registry load failures with a retry path", async () => {
@@ -802,6 +863,8 @@ describe("AdminPanel pricing rule windows", () => {
         name: "Grand Hall Afternoon",
         appliesFrom: "14:00",
         appliesUntil: "18:00",
+        // As the list showed them, so that a colleague's newer ones are never written over unseen.
+        seen: { name: "Grand Hall Half Day", appliesFrom: "09:00:00", appliesUntil: "13:00:00" },
       });
     });
     // The dialog closes, and the rules are read again, once the save answers.
@@ -821,7 +884,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(within(dialog).getByLabelText("Applies until"), { target: { value: "14:00" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesUntil: "14:00" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesUntil: "14:00", seen: { appliesFrom: "09:00:00", appliesUntil: "13:00:00" } });
     });
   });
 
@@ -835,7 +898,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(within(dialog).getByLabelText("Applies from"), { target: { value: "10:00" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
-    expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesFrom: "10:00" });
+    expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { appliesFrom: "10:00", seen: { appliesFrom: "09:00:00", appliesUntil: "13:00:00" } });
   });
 
   it("holds every field of the rule form while a change saves, and closes once it has", async () => {
@@ -919,7 +982,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning", seen: { name: "Grand Hall Half Day" } });
     });
   });
 
@@ -954,7 +1017,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall per head, tiered" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall per head, tiered" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall per head, tiered", seen: { name: "Grand Hall Half Day" } });
     });
     await screen.findByRole("button", { name: "Edit pricing rule Saloon Hire" });
 
@@ -978,6 +1041,48 @@ describe("AdminPanel pricing rule windows", () => {
     expect(screen.getByRole("dialog", { name: "Edit Pricing Rule" })).toBeTruthy();
   });
 
+  it("never writes over a rule a colleague changed while it was open here: theirs is said, what was typed stays, and the rest takes theirs", async () => {
+    const theirs = { ...pricingRuleFixture({ name: "Grand Hall Half Day, weekdays", amount: "1000.00" }), updatedAt: new Date(Date.now() - 60_000).toISOString() };
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(409, "This rate was changed elsewhere after it was opened here, so nothing was saved.",
+      "PRICING_RULE_CHANGED_SINCE_SEEN", { fields: ["amount"], rule: theirs }));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
+    fireEvent.change(within(dialog).getByLabelText("Amount (GBP)"), { target: { value: "975" } });
+    mocks.listPricingRules.mockResolvedValue([theirs]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith(expect.stringMatching(
+        /^This rate was changed elsewhere (at|on) .*, so nothing was saved\. The saved rate is “Grand Hall Half Day, weekdays”, £1,000, Grand Hall, any time\. What you typed is still in the form\.$/u,
+      ) as string, "error", { stay: true });
+    });
+    await waitFor(() => { expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").disabled).toBe(false); });
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Amount (GBP)").value).toBe("975");
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Grand Hall Half Day, weekdays");
+    expect(await screen.findByRole("button", { name: "Edit pricing rule Grand Hall Half Day, weekdays" })).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(2); });
+    expect(mocks.updatePricingRule.mock.calls.map((call) => call[2] as unknown)).toEqual([
+      { amount: 975, seen: { type: "flat_rate", amount: 950 } },
+      { amount: 975, seen: { type: "flat_rate", amount: 1000 } },
+    ]);
+  });
+
+  it("reads the rules again when the rule being changed has gone from them", async () => {
+    mocks.updatePricingRule.mockRejectedValueOnce(new ApiError(404, "This rate is no longer on the price list, so nothing was saved.", "NOT_FOUND"));
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
+    fireEvent.change(screen.getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith("This rate is no longer on the price list, so nothing was saved.", "error");
+    });
+    await waitFor(() => { expect(mocks.listPricingRules).toHaveBeenCalledTimes(2); });
+    expect(screen.getByLabelText<HTMLInputElement>("Rule Name").value).toBe("Grand Hall Morning");
+  });
+
   it("shows a rate held in another currency in that currency, and never lets its amount be changed as pounds", async () => {
     mocks.listPricingRules.mockResolvedValue([pricingRuleFixture({ currency: "EUR", amount: "950.00" })]);
     await renderOpenedVenue();
@@ -997,7 +1102,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.change(within(dialog).getByLabelText("Rule Name"), { target: { value: "Grand Hall Morning" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     await waitFor(() => {
-      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning" });
+      expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE_ID, RULE_ID, { name: "Grand Hall Morning", seen: { name: "Grand Hall Half Day" } });
     });
   });
 

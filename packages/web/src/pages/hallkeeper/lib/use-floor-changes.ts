@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, reachedButUnread, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { acknowledgeEventPlanChange } from "../../../api/notifications.js";
 import { getAwaitingAcknowledgement, type BoardDayWindow } from "../../../api/plan-changes.js";
 
@@ -87,9 +88,16 @@ function settledElsewhere(error: unknown): { readonly replacedBy: string | null 
 
 /** What the panel says when a Got it did not go: the failure in its own words,
  *  then Try again, unless those words already end by asking for it (the
- *  server's own lock conflict says "Please try again"). */
-function unsentWords(failure: string): string {
-  return /try again$/iu.test(failure) ? `Couldn’t send that: ${failure}.` : `Couldn’t send that: ${failure}. Try again.`;
+ *  server's own lock conflict says "Please try again", and the client's own
+ *  words for a failure with none "Try again in a moment"). One that no clear
+ *  answer came to may have gone, and is not told as unsent; trying again is
+ *  safe, as the API marks a change as seen once. */
+export function unsentWords(error: unknown): string {
+  if (saysItMayHaveGoneThrough(error)) return `${error.message} Try again.`;
+  const words = error instanceof Error ? error.message.trim().replace(/[.\s]+$/u, "") : "";
+  const failure = words !== "" ? words : "the server did not take it";
+  const failed = error instanceof ApiError && saveMayHaveLanded(error) ? "That may not have gone through" : "Couldn’t send that";
+  return /try again(?: in a moment)?$/iu.test(failure) ? `${failed}: ${failure}.` : `${failed}: ${failure}. Try again.`;
 }
 
 export function useFloorChanges(eventIds: readonly string[], enabled: boolean, day: BoardDayWindow | null): FloorChangesApi {
@@ -204,11 +212,16 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
         await acknowledgeEventPlanChange(eventId, { changeId: change.id });
         acknowledged.add(change.id);
       } catch (err) {
+        // The API answered 2xx, so the Got it went through, though its answer
+        // could not be read: the next change is sent, and the floor's answer
+        // below shows what stands now.
+        if (reachedButUnread(err)) {
+          acknowledged.add(change.id);
+          continue;
+        }
         const elsewhere = settledElsewhere(err);
         if (elsewhere === null) {
-          // Without its own closing full stop: the sentence around it adds one.
-          const words = err instanceof Error ? err.message.trim().replace(/[.\s]+$/u, "") : "";
-          failure = words !== "" ? words : "the server did not take it";
+          failure = unsentWords(err);
           break;
         }
         // Replaced by a newer change, no longer needing it, or gone: settled
@@ -228,7 +241,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       const stillUnsent = unsent.filter((id) => waitingNow.has(id));
       const newer = [...replacedBy].filter((id) => waitingNow.has(id));
       if (failure !== null) {
-        if (stillUnsent.length > 0) note = { text: unsentWords(failure), eventId, about: stillUnsent };
+        if (stillUnsent.length > 0) note = { text: failure, eventId, about: stillUnsent };
       } else if (newer.length > 0) {
         note = { text: CHANGED_AGAIN, eventId, about: newer };
       }
@@ -250,7 +263,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
           return next;
         });
       }
-      if (failure !== null && unsent.length > 0) note = { text: unsentWords(failure), eventId, about: unsent };
+      if (failure !== null && unsent.length > 0) note = { text: failure, eventId, about: unsent };
     }
     const said = note;
     if (said !== null) setKept((current) => new Map(current).set(surface, said));
@@ -275,6 +288,8 @@ type Lanes = readonly {
     readonly phases: readonly { readonly id: string; readonly startsAt: string; readonly endsAt: string }[];
   }[];
 }[];
+
+type LanePhase = Lanes[number]["slots"][number]["phases"][number];
 
 /** What a day's board has shown while it has been open: each event with the
  *  title it was seen under, and the bookings and phases seen on the day. */
@@ -351,13 +366,24 @@ export function floorChangesBySlot(
     for (const phase of slot.phases) own.add(phase.id);
     owners.set(slot.eventId, own);
   }
-  // Each slot lists every phase of its event in its room that day, so a lunch
-  // and a dinner in one room share them. A phase's change is the slots' whose
-  // hours it overlaps; one that overlaps none of them (a setup before, a
-  // clear-down after) stays on each, since a guess could hide it from its own.
+  // A slot lists its own booking's phases alone, and that is too few here: a
+  // lunch and a dinner of one event in one room must each be asked about every
+  // phase of it there. So the event's phases are gathered from all its slots
+  // in the lane, each once. One lane is one room, and they are never joined
+  // across lanes. A phase's change is the slots' whose hours it overlaps; one
+  // that overlaps none of them (a setup before, a clear-down after) stays on
+  // each, since a guess could hide it from its own.
+  const inRoom = new Map<string, readonly LanePhase[]>();
+  for (const lane of lanes) {
+    for (const slot of lane.slots) {
+      if (slot.eventId === null) continue;
+      const phases = lane.slots.filter((other) => other.eventId === slot.eventId).flatMap((other) => other.phases);
+      inRoom.set(slot.bookingId, [...new Map(phases.map((phase) => [phase.id, phase])).values()]);
+    }
+  }
   const overlapping = new Map<string, Set<string>>();
   for (const slot of slots) {
-    for (const phase of slot.phases) {
+    for (const phase of inRoom.get(slot.bookingId) ?? []) {
       if (Date.parse(phase.startsAt) >= slot.endsAtMs || slot.startsAtMs >= Date.parse(phase.endsAt)) continue;
       const held = overlapping.get(phase.id) ?? new Set<string>();
       held.add(slot.bookingId);
@@ -372,7 +398,7 @@ export function floorChangesBySlot(
     if (entry === undefined) continue;
     const day = changesForDay(eventId, entry, seen);
     const named = owners.get(eventId) ?? new Set<string>();
-    const mine = new Set([slot.bookingId, ...slot.phases
+    const mine = new Set([slot.bookingId, ...(inRoom.get(slot.bookingId) ?? [])
       .filter((phase) => overlapping.get(phase.id)?.has(slot.bookingId) ?? true)
       .map((phase) => phase.id)]);
     result.set(slot.bookingId, day.filter((change) => hasNoPlace(eventId, change) || mine.has(change.sourceId) || !named.has(change.sourceId)));

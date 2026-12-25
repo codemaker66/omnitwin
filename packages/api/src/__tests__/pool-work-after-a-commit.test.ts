@@ -59,13 +59,13 @@ const STANDING: readonly Standing[] = [
   { file: "routes/public-configs.ts", where: "POST /configurations", then: ["insert(layoutAliases)"], why: "Its failure is caught and said, and the plan is answered as made: its address is found without these rows." },
 
   // --- Nothing was written where it reads: the walk cannot tell ---
-  { file: "services/jobs/store.ts", where: "abandonDeadJob", then: ["execute"], why: "Read only when the update changed no row." },
   { file: "routes/placed-objects.ts", where: "POST /batch", then: ["loadRevisionChange"], why: "Read only for a save refused as a conflict, which is rolled back." },
   { file: "routes/public-configs.ts", where: "POST /configurations/:configId/objects/batch", then: ["loadRevisionChange"], why: "As the save above." },
   { file: "services/venue-team-removal.ts", where: "removeVenueTeamMember", then: ["transaction"], why: "Tried again only after a try that removed nobody." },
 
   // --- An operator's or a service's own work, done in steps that each stand; run again, it goes on from where it stopped ---
   { file: "routes/admin.ts", where: "POST /cleanup", then: ["cleanupOrphanedFiles", "removeLapsedDietaryNotes", "removeUnusedRememberedNotes", "eraseLapsedPeople", "clearLapsedSupplierContacts"], why: "The clean-up run by hand." },
+  { file: "services/cleanup.ts", where: "cleanupOrphanedFiles", then: ["transaction"], why: "Photographs of a night past their year come off its items first, then the files that nothing names go; a file left behind goes in the next run." },
   { file: "routes/admin.ts", where: "POST /retention/dietary-notes", then: ["removeUnusedRememberedNotes"], why: "The notes' retention run by hand." },
   { file: "services/dietary-retention.ts", where: "eachLayout", then: ["attempt", "recordAllergyFailure"], why: "One layout at a time." },
   { file: "services/dietary-retention.ts", where: "removeLapsed", then: ["eachLayout", "attempt", "pieceNotesOf"], why: "One kind of note at a time." },

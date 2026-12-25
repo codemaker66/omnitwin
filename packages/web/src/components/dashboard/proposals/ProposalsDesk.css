@@ -32,6 +32,29 @@
 .pr-facts__saved { flex-basis: 100%; color: var(--enq-forest-ink-2); font-size: 14.5px; }
 
 .pr-deal { margin-top: 14px; }
+.pr-rename { margin-top: 12px; }
+
+/* What failed on a proposal since left: across the top of the desk, and in
+   sight however far down the page it comes. In the desk's own grid it could
+   not leave its row, so while it is there the grid is the spread's beneath
+   it. The desk sets how far down it stands, under the header as tall as that
+   is here, and where it ends, which is where the open proposal begins. */
+.pr-spread { display: contents; }
+.pr-elsewhere { position: sticky; top: 88px; z-index: 2; display: grid; gap: 8px; margin-bottom: 24px; }
+.pr-elsewhere .enq-notice { margin: 0; justify-content: space-between; }
+.pr-desk:has(> .pr-elsewhere) { display: block; }
+.pr-desk:has(> .pr-elsewhere) > .pr-spread { display: grid; grid-template-columns: inherit; align-items: start; gap: 24px; }
+.pr-desk:has(> .pr-elsewhere):not(.enq-desk--single) .enq-panel {
+  top: calc(var(--pr-elsewhere-end, 160px) + 8px);
+  height: max(320px, calc(100dvh - var(--pr-elsewhere-end, 160px) - 32px));
+}
+
+/* The client's answer, recorded: the panel's field widths are not its radios'. */
+.pr-answer .enq-reply__choice input { width: 18px; min-height: 0; padding: 0; }
+.pr-answer .enq-reply__choice { min-height: 44px; }
+.pr-answer .enq-confirm__consequence:empty { margin: 0; }
+/* Words that would be left behind: said as firmly as the question. */
+.pr-unsaved { color: var(--enq-forest-ink); }
 .pr-deal .enq-quiet { gap: 6px; }
 
 /* The client's link, once made. */
@@ -48,6 +71,9 @@
 .pr-link__url { margin: 0; color: var(--enq-forest-ink); font-size: 14.5px; overflow-wrap: anywhere; user-select: all; }
 .pr-preview { text-decoration: none; }
 .pr-link .enq-next__hint { margin: 0; }
+
+/* The next step's buttons stand clear of the words above them. */
+.pr-desk .enq-next > p + .enq-actions { margin-top: 16px; }
 
 /* Fields inside the forest panel read as the pipeline's do. */
 .pr-field { display: grid; gap: 6px; margin-top: 14px; color: var(--enq-forest-ink-2); font-size: 13px; }
@@ -71,6 +97,7 @@
 .pr-kept { margin: 8px 0 0; padding: 8px 12px; border-left: 2px solid var(--reg-rule); color: var(--reg-text-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pr-kept__lines { margin: 8px 0 0; padding-left: 18px; color: var(--reg-text-1); }
 .pr-kept__one + .pr-kept__one { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--reg-rule); }
+.pr-left .enq-actions { margin-top: 10px; }
 
 /* Capacity guidance, a help beside the note. */
 .pr-guidance {
@@ -82,7 +109,9 @@
   border-radius: 3px;
 }
 .pr-guidance__title { margin: 0; color: var(--enq-forest-ink-2); font-size: 13px; }
-.pr-guidance__fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.7fr) minmax(0, 1.2fr); gap: 10px; }
+.pr-guidance__fields { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.7fr); gap: 10px; }
+/* The layout's whole name: "seated dinner on rounds" and "on long tables" part only at the end. */
+.pr-guidance__fields select:last-child { grid-column: 1 / -1; }
 .pr-guidance .enq-next__hint { margin: 0; }
 
 /* The quote's lines. */
@@ -101,6 +130,9 @@
 .pr-line > input:first-child { grid-column: 1 / -1; }
 .pr-line__part { display: grid; gap: 4px; color: var(--enq-forest-ink-2); font-size: 12.5px; }
 .pr-line .enq-quiet { justify-self: start; }
+/* What is wrong with the price: across the line, under its button. */
+.pr-line__fault { grid-column: 1 / -1; order: 1; margin: 0; }
+.pr-panel input[aria-invalid="true"] { border-color: var(--house-amber-lit); }
 
 /* The price list, beside Add a line: a row of its own under the buttons. */
 .pr-prices {
@@ -204,8 +236,6 @@
   .pr-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pr-facts > div:nth-child(3) { grid-column: auto; padding-left: 0; border-left: 0; }
   .pr-facts > div:nth-child(4) { padding-left: 16px; border-left: 1px solid var(--enq-forest-rule); }
-  .pr-guidance__fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .pr-guidance__fields select:first-child { grid-column: 1 / -1; }
   .pr-line { grid-template-columns: 88px minmax(0, 1fr) auto; }
   /* On a phone the price goes under what it is. */
   .pr-price { grid-template-columns: minmax(0, 1fr); }

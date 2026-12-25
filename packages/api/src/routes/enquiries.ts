@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, desc, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import {
   CLOSED_ENQUIRY_STATES,
   ENQUIRY_FUNNEL_FIELDS,
@@ -11,8 +11,10 @@ import {
   FIRST_RESPONSE_BACKDATING_ROLES,
   FIRST_RESPONSE_FUTURE_SKEW_MS,
   FIRST_RESPONSE_REPORT_WINDOW_DAYS,
+  GUEST_ENQUIRY_LIMITS,
   NON_BOOKING_ENQUIRY_TYPES,
   RecordFirstResponseSchema,
+  isCalendarDate,
   type EnquiryEventResult,
   type RecordFirstResponseResult,
   type ReplyAlarm,
@@ -28,6 +30,7 @@ import { canTransition, enquiryKind, ENQUIRY_STATES, isCustomerMove } from "../s
 import { calculatePrice, type PricingRuleInput } from "../services/price-calculator.js";
 import { sendEmailAsync } from "../services/email.js";
 import { enquiryApproved, enquiryRejected } from "../services/email-templates.js";
+import { enquiryAddress } from "../services/enquiry-contact.js";
 import { lockFirstResponse, stampFirstResponse } from "../services/enquiry-funnel.js";
 import { ensureEnquiryEvent, type EnquiryEventRefusal } from "../services/enquiry-event.js";
 import { followEnquiryName } from "../services/people-erasure.js";
@@ -41,6 +44,10 @@ import { outerColumn } from "../utils/outer-column.js";
 
 const IdParam = z.object({ id: z.uuid() });
 
+// The day and the guest count of an enquiry somebody signed in writes are held
+// to what the public form takes (GuestEnquirySchema): a day the calendar has,
+// and no larger party. A draft may have neither yet, and an edit is judged by
+// what it sends, not by what the draft already holds.
 const CreateEnquiryBody = z.object({
   configurationId: z.uuid(),
   venueId: z.uuid(),
@@ -48,8 +55,8 @@ const CreateEnquiryBody = z.object({
   name: z.string().trim().min(1).max(200),
   email: z.string().trim().check(z.email()).max(255),
   eventType: z.string().trim().max(100).nullable().optional(),
-  preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  estimatedGuests: z.number().int().nonnegative().nullable().optional(),
+  preferredDate: z.string().refine(isCalendarDate, "Not a calendar date").nullable().optional(),
+  estimatedGuests: z.number().int().nonnegative().max(GUEST_ENQUIRY_LIMITS.guestCount).nullable().optional(),
   message: z.string().max(2000).nullable().optional(),
 });
 
@@ -57,8 +64,8 @@ const UpdateEnquiryBody = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   email: z.string().trim().check(z.email()).max(255).optional(),
   eventType: z.string().trim().max(100).nullable().optional(),
-  preferredDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  estimatedGuests: z.number().int().nonnegative().nullable().optional(),
+  preferredDate: z.string().refine(isCalendarDate, "Not a calendar date").nullable().optional(),
+  estimatedGuests: z.number().int().nonnegative().max(GUEST_ENQUIRY_LIMITS.guestCount).nullable().optional(),
   message: z.string().max(2000).nullable().optional(),
 });
 
@@ -114,22 +121,43 @@ function canWorkEnquiry(user: JwtUser, enquiry: { readonly userId: string | null
 }
 
 type EnquiryRow = typeof enquiries.$inferSelect;
-/** The venue's own fields: the funnel's measurements (0100) and the event it filed the enquiry under (the spine's links migration, `*_event_spine_links`). */
-const VENUE_ONLY_FIELDS = [...ENQUIRY_FUNNEL_FIELDS, "eventId"] as const satisfies readonly (keyof EnquiryRow)[];
-type CustomerEnquiry = Omit<EnquiryRow, (typeof VENUE_ONLY_FIELDS)[number]>;
+/** The venue's own fields: the funnel's measurements (0100), the event it filed the enquiry under (the spine's links migration, `*_event_spine_links`), and which colleague wrote a call down (0120). */
+const VENUE_ONLY_FIELDS = [...ENQUIRY_FUNNEL_FIELDS, "eventId", "loggedByUserId"] as const satisfies readonly (keyof EnquiryRow)[];
+type TeamEnquiry = Omit<EnquiryRow, "idempotencyKey">;
+type CustomerEnquiry = Omit<TeamEnquiry, (typeof VENUE_ONLY_FIELDS)[number]>;
 
 const WITHHELD_FIELDS: ReadonlySet<string> = new Set(VENUE_ONLY_FIELDS);
+
+/** Whether someone reads an enquiry as the venue that answers it (its team,
+ *  or a Venviewer admin), rather than as the customer who sent it. */
+function readsAsTheVenue(user: JwtUser, venueId: string): boolean {
+  return isPlatformAdmin(user) || canManageVenue(user, venueId) || canManageCommercial(user, venueId);
+}
 
 /**
  * An enquiry as its reader may see it. When and how the venue first replied,
  * and where the person was found, are the venue's own measurements (migration
  * 0100), and the event it is filed under is the venue's own record (the spine's links migration, `*_event_spine_links`):
- * its team and Venviewer's admins read the whole row, and the enquiry's
- * customer reads it without them.
+ * its team and Venviewer's admins read them, and the enquiry's customer reads
+ * it without them. The press that logged a call is nobody's to read.
  */
-function asSeenBy(user: JwtUser, row: EnquiryRow): EnquiryRow | CustomerEnquiry {
-  if (isPlatformAdmin(user) || canManageVenue(user, row.venueId) || canManageCommercial(user, row.venueId)) return row;
-  return Object.fromEntries(Object.entries(row).filter(([field]) => !WITHHELD_FIELDS.has(field))) as CustomerEnquiry;
+function asSeenBy(user: JwtUser, row: EnquiryRow): TeamEnquiry | CustomerEnquiry {
+  const { idempotencyKey: _press, ...seen } = row;
+  if (readsAsTheVenue(user, row.venueId)) return seen;
+  return Object.fromEntries(Object.entries(seen).filter(([field]) => !WITHHELD_FIELDS.has(field))) as CustomerEnquiry;
+}
+
+type EnquiryMove = typeof enquiryStatusHistory.$inferSelect;
+
+/**
+ * An enquiry's moves as their reader may see them. The desk tells the team
+ * that only they see a note, so the enquiry's customer reads every move and
+ * none of the team's notes, but for the two they already have: a note on
+ * declining it, which was emailed to them, and one they wrote themselves.
+ */
+function movesAsSeenBy(user: JwtUser, venueId: string, moves: readonly EnquiryMove[]): readonly EnquiryMove[] {
+  if (readsAsTheVenue(user, venueId)) return moves;
+  return moves.map((move) => move.toStatus === "rejected" || move.changedBy === user.id ? move : { ...move, note: null });
 }
 
 /** An edit's columns, as set() writes them. A name among them is text: the
@@ -144,20 +172,24 @@ export type EnquiryEdit = Record<string, unknown> & { name?: string };
  * under that lock; once the row is written, the events named from the old
  * name (by a live writer or by the join of old records) follow the new one
  * while they still hold a copy of the old one (followEnquiryName). The name is read from the changes it writes, so no
- * caller writes a name without the lock and the copies. Exported for the cases
- * that hold an edit open beside the join or another edit.
+ * caller writes a name without the lock and the copies. `onlyWhile` is what must
+ * still be true of the enquiry for the edit to be written, and stands in the
+ * write itself because the enquiry can be sent after the caller read it: when it
+ * no longer holds, nothing is written and nothing is returned. Exported for the
+ * cases that hold an edit open beside the join or another edit.
  */
 export async function writeEnquiryEdit(
   tx: PeopleTx,
   enquiryId: string,
   changes: EnquiryEdit,
+  onlyWhile?: SQL,
 ): Promise<EnquiryRow | undefined> {
   const name = changes.name;
-  const [held] = name === undefined ? [] : await tx.select({ name: enquiries.name, email: enquiries.email }).from(enquiries)
+  const [held] = name === undefined ? [] : await tx.select({ name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone }).from(enquiries)
     .where(eq(enquiries.id, enquiryId)).for("no key update");
-  const [row] = await tx.update(enquiries).set(changes).where(eq(enquiries.id, enquiryId)).returning();
+  const [row] = await tx.update(enquiries).set(changes).where(and(eq(enquiries.id, enquiryId), onlyWhile)).returning();
   if (held !== undefined && row !== undefined && held.name !== row.name) {
-    await followEnquiryName(tx, { enquiryId: row.id, venueId: row.venueId, from: held, to: { name: row.name, email: row.email } });
+    await followEnquiryName(tx, { enquiryId: row.id, venueId: row.venueId, from: held, to: row });
   }
   return row;
 }
@@ -367,9 +399,21 @@ export async function enquiryRoutes(
     if (parsed.data.estimatedGuests !== undefined) updateData["estimatedGuests"] = parsed.data.estimatedGuests;
     if (parsed.data.message !== undefined) updateData["message"] = parsed.data.message;
 
-    const updated = await db.transaction((tx) => writeEnquiryEdit(tx, params.data.id, updateData));
+    // The owner may have sent it, or stopped being its owner, since it was read
+    // above: their edit is written only while it is still their own draft.
+    const stillTheirDraft = isPlatformAdmin(request.user)
+      ? undefined
+      : and(eq(enquiries.userId, request.user.id), eq(enquiries.state, "draft"));
+    const updated = await db.transaction((tx) => writeEnquiryEdit(tx, params.data.id, updateData, stillTheirDraft));
+    if (updated === undefined) {
+      const [remaining] = await db.select({ id: enquiries.id }).from(enquiries)
+        .where(eq(enquiries.id, params.data.id))
+        .limit(1);
+      if (remaining === undefined) return reply.status(404).send({ error: "Enquiry not found", code: "NOT_FOUND" });
+      return reply.status(409).send(ENQUIRY_STATUS_CHANGED);
+    }
 
-    return { data: updated === undefined ? updated : asSeenBy(request.user, updated) };
+    return { data: asSeenBy(request.user, updated) };
   });
 
   // POST /enquiries/:id/transition — state machine transition
@@ -431,6 +475,10 @@ export async function enquiryRoutes(
 
     const fromStatus = enquiry.state;
 
+    // Where the decision is emailed; null for a caller who gave only a phone
+    // number. Nothing is sent to them, so nothing here says it was.
+    const recipientEmail = enquiryAddress(enquiry);
+
     // The move and its history commit together, and only from the status it
     // was judged from (the person's own screen's, when it says): a move that
     // landed first (a colleague's decision, the client's withdrawal) stands,
@@ -450,20 +498,25 @@ export async function enquiryRoutes(
       });
       // A decision is emailed to the guest below, so it is a reply Venviewer
       // sends itself: the enquiry's first unless an earlier one is recorded.
+      // One about a caller with no address reaches nobody until somebody
+      // rings them, so it is no reply.
       if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
-        await stampFirstResponse(tx, {
-          enquiryId: row.id,
-          venueId: row.venueId,
-          at: "now",
-          // The venue's team replied; a Venviewer operator who decided for
-          // the venue is not one of them, so the reply names nobody.
-          byUserId: isVenueCommercialMember(request.user, row.venueId) ? request.user.id : null,
-          channel: "decision",
-        });
-        // An approval works the enquiry: it gets its event now, as the join
-        // would give it one (services/enquiry-event.ts; the row is already
-        // locked by the update above). A turn-down makes none. A refusal is
-        // no error: the decision stands.
+        if (recipientEmail !== null) {
+          await stampFirstResponse(tx, {
+            enquiryId: row.id,
+            venueId: row.venueId,
+            at: "now",
+            // The venue's team replied; a Venviewer operator who decided for
+            // the venue is not one of them, so the reply names nobody.
+            byUserId: isVenueCommercialMember(request.user, row.venueId) ? request.user.id : null,
+            channel: "decision",
+          });
+        }
+        // An approval works the enquiry, whether or not its person has an
+        // address the decision can go to: it gets its event now
+        // (services/enquiry-event.ts; the row is already locked by the update
+        // above). A turn-down makes none. A refusal is no error: the decision
+        // stands.
         if (parsed.data.status === "approved") await ensureEnquiryEvent(tx, row.id, request.user.id);
         const [stamped] = await tx.select().from(enquiries).where(eq(enquiries.id, row.id)).limit(1);
         return stamped ?? row;
@@ -475,14 +528,14 @@ export async function enquiryRoutes(
     // Send notification emails on approval/rejection. The decision is
     // recorded above and is what the request is for: an email that cannot be
     // prepared is logged, never answered as a decision that failed (a retry
-    // would be refused, the decision having been made).
-    if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
+    // would be refused, the decision having been made). A caller who gave no
+    // address is sent nothing: the desk says so before the press.
+    if (recipientEmail !== null && (parsed.data.status === "approved" || parsed.data.status === "rejected")) {
       // Beside the request (db/connection-wait.ts): a busy minute delays the
       // email rather than dropping it, and the decision is answered by the
       // request's own deadline.
       await besideTheRequest(async () => {
         try {
-          const recipientEmail = enquiry.guestEmail ?? enquiry.email;
           // A guest who named no room is never told they asked for the room the
           // enquiry is filed under; nor for a room that can no longer be read.
           const [space] = enquiry.roomChosen
@@ -788,7 +841,7 @@ export async function enquiryRoutes(
       .where(eq(enquiryStatusHistory.enquiryId, params.data.id))
       .orderBy(enquiryStatusHistory.createdAt);
 
-    return { data: history };
+    return { data: movesAsSeenBy(request.user, enquiry.venueId, history) };
   });
 
   // GET /enquiries/:id/quote — calculate price for an enquiry

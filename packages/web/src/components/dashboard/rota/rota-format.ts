@@ -11,6 +11,7 @@ import {
   rotaLocalDate,
   rotaMinuteOfDay,
   rotaNoticeHours,
+  rotaWeekDates,
   rotaWeekdayIndex,
   rotaWeekdayName,
   type CalendarEntry,
@@ -77,6 +78,26 @@ export function shiftDate(shift: Pick<RotaShift, "startsAt">, timeZone: string):
   return rotaLocalDate(Date.parse(shift.startsAt), timeZone);
 }
 
+/** The dates of a week a stretch of time touches. One that ends at midnight does not reach the day after. */
+export function weekDatesTouched(stretch: { readonly startsAt: string; readonly endsAt: string }, week: Pick<RotaWeek, "weekStart" | "timeZone">): readonly string[] {
+  const start = Date.parse(stretch.startsAt);
+  const end = Date.parse(stretch.endsAt);
+  return rotaWeekDates(week.weekStart).filter((date) =>
+    start < rotaInstant(addRotaDays(date, 1), 0, week.timeZone) && end > rotaInstant(date, 0, week.timeZone));
+}
+
+/** Working minutes of a shift that fall in the week, breaks aside. One that runs from one
+ *  week into the next is shared between them, its break too, so the two make the whole. */
+export function minutesInWeek(shift: Pick<RotaShift, "startsAt" | "endsAt" | "breakMinutes">, week: Pick<RotaWeek, "from" | "to">): number {
+  const start = Date.parse(shift.startsAt);
+  const end = Date.parse(shift.endsAt);
+  const workedBy = (instant: number): number => {
+    const share = Math.min(Math.max((instant - start) / (end - start), 0), 1);
+    return Math.round((share * (end - start)) / 60_000) - Math.round(share * shift.breakMinutes);
+  };
+  return workedBy(Date.parse(week.to)) - workedBy(Date.parse(week.from));
+}
+
 /** Warnings nobody has kept, and the legal blocks. */
 export function openIssues(shift: Pick<RotaShift, "issues">): readonly RotaIssue[] {
   return shift.issues.filter((issue) => issue.severity === "block" || issue.kept === null);
@@ -128,7 +149,7 @@ function startsInWeek(shift: RotaShift, week: Pick<RotaWeek, "from" | "to">): bo
  */
 export function weekSummary(week: Pick<RotaWeek, "shifts" | "from" | "to">): WeekSummary {
   const live = week.shifts.filter((shift) => shift.status !== "cancelled");
-  const minutes = live.reduce((sum, shift) => sum + (Date.parse(shift.endsAt) - Date.parse(shift.startsAt)) / 60_000 - shift.breakMinutes, 0);
+  const minutes = live.reduce((sum, shift) => sum + minutesInWeek(shift, week), 0);
   return {
     shifts: live.length,
     people: new Set(live.flatMap((shift) => shift.staffMemberId === null ? [] : [shift.staffMemberId])).size,
@@ -245,8 +266,10 @@ export function publishPlan(week: Pick<RotaWeek, "shifts" | "people" | "from" | 
     const codes = new Set(blocked.flatMap((shift) => shift.issues.filter((issue) => issue.severity === "block").map((issue) => issue.code)));
     const count = blocked.length === 1 ? "1 shift stays" : `${String(blocked.length)} shifts stay`;
     const only = (code: RotaIssue["code"]): boolean => codes.size === 1 && codes.has(code);
+    // A check can also be on record with a date after the shift: only that block names a date.
+    const checkLater = blocked.some((shift) => shift.issues.some((issue) => issue.code === "right_to_work_missing" && issue.extent !== undefined));
     heldBack = only("right_to_work_missing") && names.length > 0
-      ? `${nameList(names)} ${names.length === 1 ? "has" : "have"} no right-to-work check recorded, so ${count} in draft until one is.`
+      ? `${nameList(names)} ${names.length === 1 ? "has" : "have"} no right-to-work check ${checkLater ? `from before ${blocked.length === 1 ? "the shift" : "their shifts"}` : "recorded"}, so ${count} in draft until one is${checkLater ? " recorded" : ""}.`
       : only("young_small_hours")
         ? `${count} in draft: nobody under 18 may work between midnight and 04:00.`
         : `${count} in draft until what the law needs is in place. Open ${blocked.length === 1 ? "it" : "each"} to see what.`;

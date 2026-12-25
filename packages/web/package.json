@@ -8,12 +8,12 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc -p e2e --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p e2e --noEmit && tsc -p tsconfig.config-files.json --noEmit",
     "test": "node scripts/verify-card-review.mjs && node scripts/verify-poster-review.mjs && node --test server/card-review.test.mjs server/card-review-results.test.mjs server/poster-review.test.mjs scripts/poster-sheets-check.test.mjs && vitest run",
     "test:card-review": "node --test server/card-review.test.mjs server/card-review-results.test.mjs",
     "test:poster-review": "node scripts/verify-poster-review.mjs && node --test server/poster-review.test.mjs scripts/poster-sheets-check.test.mjs",
     "test:watch": "vitest watch",
-    "lint": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/",
+    "lint": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/ e2e/ *.config.ts",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
     "e2e:stage-captures": "node --experimental-strip-types scripts/stage-e2e-captures.mjs",
@@ -23,7 +23,8 @@
     "visual-check:when-ribbon": "node scripts/when-ribbon-visual-check.mjs",
     "visual-check:command-centre": "node scripts/command-centre-visual-check.mjs",
     "clean": "rm -rf dist",
-    "voice:generate": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/convener-voice/generate.mjs"
+    "voice:generate": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/convener-voice/generate.mjs",
+    "furniture:parts": "node --experimental-strip-types --import ./scripts/convener-voice/register.mjs scripts/generate-generated-furniture-part-manifests.ts"
   },
   "dependencies": {
     "@clerk/react": "6.11.0",

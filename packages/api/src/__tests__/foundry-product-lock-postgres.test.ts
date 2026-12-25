@@ -1,10 +1,17 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { sql } from "drizzle-orm";
+import { createDrizzleFoundryProviderCommandExecutorStore } from "../services/foundry-postgres-provider-command-store.js";
+import { sqlStateOf } from "../utils/sql-state.js";
+import { command } from "./support/foundry-provider-command.js";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import Fastify from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
+import type { Env } from "../env.js";
+import { adminAssetRoutes } from "../routes/assets.js";
 
 // ---------------------------------------------------------------------------
 // Migration 0105 on the migrated platform database: product writes take the
@@ -12,6 +19,9 @@ import * as schema from "../db/schema.js";
 // deadlock a review submit, while the kill switch and the foundry's own
 // tables still take it exclusively and order against every product write.
 // Each wait is proved with lock_timeout, never with a clock.
+// The other part, directly below, holds that the worker's store reads a real
+// PostgreSQL's refusal of a start through Drizzle's wrapping, and answers the
+// worker with its reason instead of an unknown error.
 // ---------------------------------------------------------------------------
 
 const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
@@ -35,6 +45,92 @@ const PRODUCT_TABLES = [
 
 const GLOBAL_LOCK = "hashtextextended('foundry-kill:0:global', 0)";
 const LOCK_NOT_AVAILABLE = "55P03";
+
+describe.skipIf(target === undefined)("a refusal of the database, as the worker's store reads it", () => {
+  // The store names its tables without a schema, so its connection finds this
+  // look-alike of the table it writes its "started" line into before the one in
+  // public, and a guard here refuses the store's own statement. The guard is for
+  // the whole statement: PostgreSQL fires it for an insert of no rows too.
+  const refusalSchema = `foundry_refusal_${randomUUID().replaceAll("-", "")}`;
+  const events = `${refusalSchema}.foundry_execution_events`;
+  const NOT_CURRENT = { authorized: false, reasonCode: "claim_authority_not_current" };
+  let pool: Pool;
+  let storePool: Pool;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let store: ReturnType<typeof createDrizzleFoundryProviderCommandExecutorStore>;
+
+  function call(): ReturnType<typeof store.authorizeAndRecordInvocationStart> {
+    return store.authorizeAndRecordInvocationStart(command());
+  }
+
+  /** Runs one piece of work with a guard on the look-alike table, and always takes the guard off. */
+  async function guardedBy(guard: string, work: () => Promise<void>): Promise<void> {
+    await pool.query(`CREATE TRIGGER refusal BEFORE INSERT ON ${events} FOR EACH STATEMENT EXECUTE FUNCTION ${guard}`);
+    try {
+      await work();
+    } finally {
+      await pool.query(`DROP TRIGGER refusal ON ${events}`);
+    }
+  }
+
+  /** The error a statement fails with. An answer in its place fails the case, and says what it was. */
+  async function errorOf(statement: Promise<unknown>): Promise<Error> {
+    const [end] = await Promise.allSettled([statement]);
+    if (end.status === "fulfilled") throw new Error(`answered ${JSON.stringify(end.value)} where an error was due`);
+    const reason: unknown = end.reason;
+    if (!(reason instanceof Error)) throw new Error("failed with something that is not an error");
+    return reason;
+  }
+
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    pool = new Pool({ connectionString: target, max: 1, options: "-c statement_timeout=15000" });
+    await pool.query(`CREATE SCHEMA ${refusalSchema}`);
+    await pool.query(`CREATE TABLE ${events} (LIKE public.foundry_execution_events INCLUDING DEFAULTS)`);
+    // For the codes that no guard of the product gives at will.
+    await pool.query(`CREATE FUNCTION ${refusalSchema}.refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'refused for the test' USING ERRCODE = TG_ARGV[0];
+      END;
+      $$`);
+    // One connection on purpose: if a refused call kept it, the next call would wait for ever.
+    storePool = new Pool({ connectionString: target, max: 1, options: `-c search_path=${refusalSchema},public` });
+    db = drizzle(storePool, { schema });
+    store = createDrizzleFoundryProviderCommandExecutorStore(db);
+  }, 60000);
+
+  afterAll(async () => {
+    if (storePool !== undefined) await storePool.end();
+    if (pool === undefined) return;
+    await pool.query(`DROP SCHEMA IF EXISTS ${refusalSchema} CASCADE`);
+    await pool.end();
+  });
+
+  it("answers that the claim is no longer current where the database holds no such command", async () => {
+    expect(await call()).toStrictEqual(NOT_CURRENT);
+  });
+
+  it.each([
+    { code: "55000", guard: "public.deny_foundry_append_only_mutation()", reasonCode: "database_authority_rejected" },
+    { code: "40001", guard: `${refusalSchema}.refuse('40001')`, reasonCode: "authorization_serialization_conflict" },
+  ])("gives the worker its refusal when the database refuses the start: $code", async ({ code, guard, reasonCode }) => {
+    await guardedBy(guard, async () => {
+      expect(await call()).toStrictEqual({ authorized: false, reasonCode });
+      // The wrapping itself, by the installed Drizzle: the code is on the cause, never on the error.
+      const error = await errorOf(db.execute(sql`INSERT INTO foundry_execution_events SELECT * FROM foundry_execution_events WHERE false`));
+      expect("code" in error).toBe(false);
+      expect(sqlStateOf(error)).toBe(code);
+    });
+    // The refused transaction ended and gave its connection back.
+    expect(await call()).toStrictEqual(NOT_CURRENT);
+  });
+
+  it("does not call another error a refusal", async () => {
+    await guardedBy(`${refusalSchema}.refuse('23514')`, async () => {
+      expect(sqlStateOf(await errorOf(call()))).toBe("23514");
+    });
+  });
+});
 
 describe.skipIf(target === undefined)("the foundry's global lock, shared by product writes", () => {
   const applicationName = `foundry_product_lock_${randomUUID()}`;
@@ -336,4 +432,40 @@ describe.skipIf(target === undefined)("the foundry's global lock, shared by prod
     await close(save);
     expect(await securityEventsFor([named])).toEqual([named]);
   });
+});
+
+describe.skipIf(target === undefined)("registering a package while every connection is taken by one", () => {
+  it("checks its files on the connection that holds the room, so that it never waits for itself", async () => {
+    const pool = new Pool({ connectionString: target, max: 1, connectionTimeoutMillis: 5_000 });
+    const server = Fastify();
+    try {
+      const env = {
+        NODE_ENV: "test", DATABASE_URL: "postgresql://unused@127.0.0.1/unused", PORT: 3001,
+        EMAIL_FROM: "Test <test@example.test>", CORS_ORIGINS: "http://localhost:5173",
+        VENVIEWER_APPROVED_AUTH_DOMAIN_ROLE: "planner", SENTRY_TRACES_SAMPLE_RATE: 0, AI_ASSISTANT_ENABLED: "false",
+      } satisfies Env;
+      await server.register(adminAssetRoutes, { db: drizzle(pool, { schema }), env, prefix: "/admin/assets" });
+      const register = () => {
+        // A file nobody registered: every check is asked, and nothing is written.
+        const mesh = randomUUID();
+        const assets = { primaryVisualAssetVersionId: null, semanticMeshAssetVersionId: mesh, collisionAssetVersionId: null, pointCloudAssetVersionId: null };
+        const token = { id: randomUUID(), email: "admin@example.test", name: "Test administrator", role: "admin", platformRole: "admin", venueId: null };
+        return server.inject({
+          method: "POST", url: "/admin/assets/runtime-package-revisions",
+          headers: { authorization: `Bearer ${JSON.stringify(token)}` },
+          payload: { package: {
+            venueSlug: "trades-hall", roomSlug: "saloon", ...assets, runtimeStatus: "draft",
+            manifestJson: { schemaVersion: "venviewer.runtime-package.v1", venueSlug: "trades-hall", roomSlug: "saloon", packageType: "room-runtime", assets },
+          } },
+        });
+      };
+      for (const answer of await Promise.all([register(), register()])) {
+        expect(answer.statusCode, answer.body).toBe(400);
+        expect(answer.body).toContain("semanticMeshAssetVersionId does not exist");
+      }
+    } finally {
+      await server.close();
+      await pool.end();
+    }
+  }, 30_000);
 });

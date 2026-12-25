@@ -4,6 +4,7 @@ import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { ELAINE, signIn, workOf } from "../../test/floor-people.js";
 import {
   ackProgress,
   listPendingProgress,
@@ -22,10 +23,14 @@ vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
 vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/progress-sync-queue.js")>();
   const ackProgress = vi.fn<(configId: string, rowKey: string, eventId: string | null) => Promise<void>>().mockResolvedValue(undefined);
+  const listPendingProgress = vi.fn<() => Promise<readonly QueuedProgressOp[]>>().mockResolvedValue([]);
   return {
-    ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
-    listPendingProgress: vi.fn().mockResolvedValue([]),
+    ...actual,
+    listPendingProgress,
+    // Whether a tick still waits is answered from the same queue of each case's own.
+    isStillQueued: async (op: QueuedProgressOp) => (await listPendingProgress()).some((now) => actual.isSameQueuedTick(now, op)),
     ackProgress,
     // The sheet clears a tick only while its row still holds it. These cases
     // keep their own queue, by key, so here a tick is cleared by its key.
@@ -37,14 +42,19 @@ const CONFIG_A = "00000000-0000-4000-8000-000000000001";
 const CONFIG_B = "00000000-0000-4000-8000-000000000002";
 const ROW_KEY = "furniture|Centre|Round table|0";
 const checkedAt = "2026-09-07T08:00:00.000Z";
+/** Tapped a moment ago by the person signed in: what a sync sends. */
+const justQueued = (): Pick<QueuedProgressOp, "queuedAt" | "authorUserId" | "authorName" | "venueId"> =>
+  ({ queuedAt: new Date().toISOString(), ...workOf(ELAINE) });
 
 beforeEach(() => {
+  signIn(ELAINE);
   vi.mocked(listPendingProgress).mockReset().mockResolvedValue([]);
   vi.mocked(ackProgress).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   cleanup();
+  signIn(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   // What a device remembers of the scopes its sheets showed does not carry into the next case.
@@ -101,6 +111,22 @@ function unavailableSnapshot(): Response {
     status: 503, headers: { "Content-Type": "application/json" },
   });
 }
+
+describe("HallkeeperPage's name on the tab", () => {
+  it("is its own from the start, then with the venue's, never the event's (titles stay in a shared browser's history), and goes with the sheet", async () => {
+    document.title = "The Day Board · Test venue — Venviewer";
+    const loading = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> =>
+      requestUrl(input).endsWith("/v2") ? loading.promise : Promise.resolve(jsonResponse({ checked: {} }))));
+    mount();
+    expect(document.title).toBe("Hallkeeper sheet — Venviewer");
+    await act(async () => { loading.resolve(jsonResponse(sheet(CONFIG_A, "Ailsa and Rory's wedding"))); await loading.promise; });
+    await screen.findByText("Ailsa and Rory's wedding", { exact: true, selector: "p" });
+    expect(document.title).toBe("Hallkeeper sheet · Test venue — Venviewer");
+    cleanup();
+    expect(document.title).toBe("Venviewer");
+  });
+});
 
 describe("HallkeeperPage approved snapshot failures", () => {
   it("offers no Try Again on a sheet the reader may not see, only the way out", async () => {
@@ -180,7 +206,9 @@ describe("HallkeeperPage approved snapshot failures", () => {
 
   // A visitor's plan is read and saved over by whoever holds its id, and a
   // downloaded file is forwarded: its name never carries the layout's id.
-  it("names the downloaded PDF without the layout's id", async () => {
+  // It carries the layout's own name, so four rooms' files can be told apart.
+  /** Opens the sheet of a layout with this name and downloads its PDF: the names it was saved under. */
+  async function downloadedNames(layoutName: string): Promise<readonly string[]> {
     const names: string[] = [];
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
@@ -188,14 +216,31 @@ describe("HallkeeperPage approved snapshot failures", () => {
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
       const url = requestUrl(input);
       if (url.includes("/sheet?")) return Promise.resolve(new Response("%PDF-1.7 fixture", { headers: { "Content-Type": "application/pdf" } }));
-      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Current dinner")));
+      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, layoutName)));
       return Promise.resolve(jsonResponse({ checked: {} }));
     }));
     mount();
-    await screen.findByText("Current dinner", { exact: true, selector: "p" });
-    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download PDF" }));
     await screen.findByText("PDF download started.");
-    expect(names).toEqual(["hallkeeper-sheet.pdf"]);
+    cleanup();
+    return names;
+  }
+
+  it("names the downloaded PDF after its layout, never by the layout's id", async () => {
+    const names = await downloadedNames("Current dinner");
+    expect(names).toEqual(["hallkeeper-sheet-Current-dinner.pdf"]);
+    for (const name of names) expect(name).not.toContain(CONFIG_A);
+  });
+
+  it("writes the layout's name as the server does, with nothing left over before .pdf", async () => {
+    expect(await downloadedNames("Banquet 120")).toEqual(["hallkeeper-sheet-Banquet-120.pdf"]);
+    expect(await downloadedNames("O'Neill & Shaw / top_table  (v2)")).toEqual(["hallkeeper-sheet-ONeill-Shaw-top_table-v2.pdf"]);
+    expect(await downloadedNames("Winter dinner – 冬")).toEqual(["hallkeeper-sheet-Winter-dinner.pdf"]);
+  });
+
+  it("falls back to a plain name when the layout's name leaves nothing to write", async () => {
+    expect(await downloadedNames("冬の晩餐会 大広間")).toEqual(["hallkeeper-sheet.pdf"]);
+    expect(await downloadedNames("*** — ???")).toEqual(["hallkeeper-sheet.pdf"]);
   });
 
   it("ignores an old PDF integrity failure after navigating A to B to A without retiring the new download", async () => {
@@ -352,7 +397,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   it("stops replay activity on network failure while retained offline edits stay still", async () => {
     const replay = deferred<Response>();
     const queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockResolvedValue(queued);
     vi.stubGlobal("fetch", vi.fn((input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -426,9 +471,10 @@ describe("HallkeeperPage request and offline queue isolation", () => {
 
   it("drains the current sheet's offline work without discarding another sheet's queued uncheck", async () => {
     const otherRowKey = "furniture|Centre|Other table|0";
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey) => {
@@ -452,7 +498,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
 
     expect(ackProgress).not.toHaveBeenCalledWith(CONFIG_B, otherRowKey, null);
     expect(queued).toEqual([
-      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_B, rowKey: otherRowKey, desiredChecked: false, ...hers },
     ]);
     const writes = fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
     expect(writes).toHaveLength(1);
@@ -465,9 +511,10 @@ describe("HallkeeperPage request and offline queue isolation", () => {
   it("shows and drains the next sheet's queued work while the previous sheet's replay is still pending", async () => {
     const firstReplay = deferred<Response>();
     const secondReplay = deferred<Response>();
+    const hers = justQueued();
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_B, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
+      { configId: CONFIG_B, rowKey: ROW_KEY, desiredChecked: true, ...hers },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey) => {
@@ -511,7 +558,7 @@ describe("HallkeeperPage request and offline queue isolation", () => {
     expect(screen.queryByText("Syncing saved checks…")).toBeNull();
     expect(ackProgress).not.toHaveBeenCalledWith(CONFIG_A, ROW_KEY, null);
     expect(queued).toEqual([
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...hers },
     ]);
 
     await act(async () => {
@@ -583,8 +630,8 @@ describe("HallkeeperPage carries the corridor's event", () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     const lastNight = "00000000-0000-4000-8000-0000000000e0";
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
-      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, eventId: tonight, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
+      { configId: CONFIG_A, eventId: lastNight, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -692,7 +739,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
   it("replays a tick queued before ticks carried an event into this sheet's event, and clears it by its old key", async () => {
     const tonight = "00000000-0000-4000-8000-0000000000e1";
     let queued: readonly QueuedProgressOp[] = [
-      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, queuedAt: checkedAt },
+      { configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true, ...justQueued() },
     ];
     vi.mocked(listPendingProgress).mockImplementation(() => Promise.resolve(queued));
     vi.mocked(ackProgress).mockImplementation((configId, rowKey, eventId) => {
@@ -769,7 +816,7 @@ describe("HallkeeperPage carries the corridor's event", () => {
 describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   afterEach(() => { useAuthStore.setState({ user: null }); });
 
-  function signIn(role: string): void {
+  function signInAs(role: string): void {
     useAuthStore.setState({ user: { id: "00000000-0000-4000-8000-0000000000u1", email: "reader@example.test",
       role, platformRole: "none", venueId: role === "client" || role === "planner" ? null : "00000000-0000-4000-8000-0000000000v1",
       name: "Reader" } });
@@ -791,7 +838,7 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   }
 
   it.each(["client", "planner"])("a %s reads the crew's ticks and cannot change them", async (role) => {
-    signIn(role);
+    signInAs(role);
     const fetchMock = serveTicked();
     mount();
 
@@ -808,9 +855,9 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   // The queue is the device's. Sent in a client's name the venue team's
   // waiting tick could only be refused, and a refused tick is dropped.
   it("a client's sheet sends none of the venue team's waiting ticks, and drops none", async () => {
-    signIn("client");
+    signInAs("client");
     vi.mocked(listPendingProgress).mockResolvedValue([
-      { configId: CONFIG_A, eventId: null, rowKey: ROW_KEY, desiredChecked: false, queuedAt: checkedAt },
+      { configId: CONFIG_A, eventId: null, rowKey: ROW_KEY, desiredChecked: false, ...justQueued() },
     ]);
     const fetchMock = serveTicked();
     mount();
@@ -826,7 +873,7 @@ describe("HallkeeperPage keeps the checklist with the venue's team", () => {
   });
 
   it("the venue's hallkeeper still ticks", async () => {
-    signIn("hallkeeper");
+    signInAs("hallkeeper");
     const fetchMock = serveTicked();
     mount();
     const row = await screen.findByRole("checkbox", { name: /Round table/u, checked: true });

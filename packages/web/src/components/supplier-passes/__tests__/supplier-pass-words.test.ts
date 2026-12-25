@@ -113,6 +113,13 @@ describe("one holder, one open pass", () => {
     expect(passToReplace([withdrawn], { supplierId: FLORIST, name: "Bloom & Co" })).toBeNull();
   });
 
+  it("replaces an open pass before a newer draft, which opens nothing", () => {
+    const open = pass({ id: "00000000-0000-4000-8000-000000007002", createdAt: "2026-11-25T10:00:00.000Z" });
+    const draft = pass({ id: "00000000-0000-4000-8000-000000007003", createdAt: "2026-12-01T10:00:00.000Z", status: "draft", live: false, link: null });
+    expect(passToReplace([draft, open], { supplierId: FLORIST, name: "Bloom & Co" })?.id).toBe(open.id);
+    expect(passToReplace([draft], { supplierId: FLORIST, name: "Bloom & Co" })?.id).toBe(draft.id);
+  });
+
   it("never offers one supplier another supplier's part", () => {
     const scope = [
       { instructionId: "00000000-0000-4000-8000-000000006001", supplierId: FLORIST, category: "florist", title: "Centrepieces", detail: "Low.", arrivalWindow: null },
@@ -129,6 +136,14 @@ describe("what is said before and after a pass is made", () => {
     const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 2, hasAddress: false, contact: null });
     expect(sentence.will).toBe("Piper Jo will see the day and room once the Diary has them, the 2 parts you ticked, with any arrival times and the venue team as their contact.");
     expect(sentence.will).not.toContain("address");
+  });
+
+  // A part is a note somebody wrote for the plan and goes on the pass as it
+  // stands, so no sentence may promise what the note itself does not hold.
+  it("says a ticked part goes word for word, and promises only what the rest of the pass leaves out", () => {
+    const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 1, hasAddress: false, contact: null });
+    expect(sentence.willNot).toBe("Each part goes word for word, so read it first: a price or a client's details written in one goes too. "
+      + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.");
   });
 
   it("writes a message that still helps with no signal, without system words", () => {

@@ -1,4 +1,5 @@
 import { configDefaults, defineConfig } from "vitest/config";
+import { ShardsByTime } from "./src/__tests__/helpers/shards-by-time.js";
 
 /**
  * The integration suite writes to a database, and runs only through its own
@@ -25,6 +26,8 @@ export default defineConfig({
   test: {
     ...sharedTestOptions,
     execArgv: [...sharedTestOptions.execArgv],
+    // CI's machines share the files by measured time (--shard); a run without shards is as it was.
+    sequence: { sequencer: ShardsByTime },
     include: ["src/**/*.test.ts", "src/**/__tests__/**/*.test.ts"],
     exclude: [...configDefaults.exclude, INTEGRATION_SUITE],
   },

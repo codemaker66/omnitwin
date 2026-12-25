@@ -225,6 +225,41 @@ describe("before anything is typed", () => {
     expect(row(/^Kirsty Fraser/u).querySelector(".enq-date--past")).not.toBeNull();
     expect(screen.getByText("Wednesday 15 July")).toBeDefined();
   });
+
+  it("asks whose events come next again when the venue's day turns, and once a day only", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    // 23:58:30 in Glasgow on Tuesday 14 July 2026 (BST), 22:58 in UTC.
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-14" })]);
+    mocks.getUpcomingClients.mockResolvedValue([
+      enquiry({ id: "00000000-0000-4000-8000-000000008022", guestName: "Iain Robertson", name: "Iain Robertson", preferredDate: "2026-07-15" }),
+    ]);
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(1);
+
+    // 00:00:30 on Wednesday: last night's event has gone, and today's stands.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(row(/^Iain Robertson, enquiry, Wednesday 15 July 2026/u)).toBeDefined();
+    expect(() => row(/^Kirsty Fraser/u)).toThrow();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the lists on screen when the new day's could not be read", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime("2026-07-14T22:58:30.000Z");
+    mocks.getUpcomingClients.mockResolvedValueOnce([enquiry({ preferredDate: "2026-07-18" })]);
+    mocks.getUpcomingClients.mockRejectedValue(new Error("Unavailable"));
+    renderDesk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(mocks.getUpcomingClients).toHaveBeenCalledTimes(2);
+    expect(row(/^Kirsty Fraser/u)).toBeDefined();
+    expect(screen.queryByText("Who was last in touch could not be read. The search still works.")).toBeNull();
+  });
 });
 
 describe("the search", () => {
@@ -244,6 +279,19 @@ describe("the search", () => {
     // An organisation with nobody recorded is shown, but opens nothing.
     const still = screen.getByRole("group", { name: /^Henderson Trust, organisation, No contact recorded yet$/u });
     expect(still.tagName).toBe("DIV");
+  });
+
+  it("shows a layout the planner would refuse this person, and who can open it, with no way in", async () => {
+    mocks.searchClients.mockResolvedValue(results({ configurations: [
+      { id: LAYOUT, name: "Henderson top table", spaceName: "Grand Hall", userName: "Ailsa Henderson", createdAt: "2026-06-01T09:00:00.000Z", opens: false },
+    ] }));
+    renderDesk({ initialQuery: "henderson" });
+    const still = await screen.findByRole("group", { name: "Henderson top table, layout, Grand Hall · Ailsa Henderson · a manager or hallkeeper can open it" });
+    expect(still.tagName).toBe("DIV");
+    expect(still.textContent).toContain("a manager or hallkeeper can open it");
+    expect(document.querySelector(`a[href="/plan/${LAYOUT}"]`)).toBeNull();
+    // Nothing to land on: the arrow keys pass it by.
+    expect(document.querySelectorAll("[data-row-key]")).toHaveLength(0);
   });
 
   it("does not search a single letter", async () => {
@@ -308,6 +356,18 @@ describe("the search", () => {
 });
 
 describe("opening what the search found", () => {
+  it("draws a version on a proposal's tile only once one has been saved", async () => {
+    mocks.searchClients.mockResolvedValue(results({
+      proposals: [
+        ...HENDERSON.proposals,
+        { id: "00000000-0000-4000-8000-000000008014", title: "Henderson anniversary", status: "draft", currentVersion: 0, opportunityId: null, sentAt: null },
+      ],
+    }));
+    renderDesk({ initialQuery: "henderson" });
+    expect((await findRow(/^Henderson wedding proposal/u)).querySelector(".cl-tile")?.textContent).toBe("v2");
+    expect(row(/^Henderson anniversary/u).querySelector(".cl-tile")?.textContent).toBe("");
+  });
+
   it("opens a deal in the pipeline, a proposal in Proposals, and an organisation on its main contact", async () => {
     const seen = renderDesk({ initialQuery: "henderson" });
     fireEvent.click(await findRow(/^Wedding reception, deal/u));

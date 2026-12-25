@@ -6,6 +6,7 @@ import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { CurrencySchema, PricingRuleIdSchema } from "./pricing.js";
 import { ShortCodeSchema } from "./url-identifiers.js";
+import { isCalendarDate } from "./calendar-date.js";
 import {
   CanonicalJsonValueSchema,
   sha256Hex,
@@ -188,6 +189,8 @@ export function findUnsupportedProposalClaim(text: string): string | null {
 }
 
 const MAX_TITLE_LENGTH = 200;
+/** The most a proposal's name holds, for the screen that takes one. */
+export const MAX_PROPOSAL_TITLE_LENGTH = MAX_TITLE_LENGTH;
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 500;
 /** The longest message to a client a proposal version holds. */
@@ -197,9 +200,14 @@ const MAX_NOTES_LENGTH = 2000;
 
 export const MAX_QUOTE_LINE_ITEMS = 200;
 export const MAX_LINE_ITEM_QUANTITY = 10_000;
+/** The longest name a quote holds. */
+export const MAX_QUOTE_NAME_LENGTH = MAX_NAME_LENGTH;
+/** The longest description a quote line holds. */
+export const MAX_QUOTE_LINE_DESCRIPTION_LENGTH = MAX_DESCRIPTION_LENGTH;
 
-/** Date string in YYYY-MM-DD format. */
-const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+/** A real calendar date written YYYY-MM-DD: 30 February has the shape, but no
+ *  database column takes it. */
+const DateStringSchema = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
 
 /** Lowercase 64-hex SHA-256, matching the sheet-snapshot source_hash contract. */
 const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/, "Hash must be 64 lowercase hex characters");
@@ -464,6 +472,44 @@ export const ProposalVersionPayloadSchema = z
 
 export type ProposalVersionPayload = z.infer<typeof ProposalVersionPayloadSchema>;
 
+/** Where a client-facing text the payload does not guard carries an
+ *  unsupported claim: a quote line, or a thing listed as included. */
+export interface UnguardedClaim {
+  readonly path: readonly (string | number)[];
+  readonly claim: string;
+}
+
+/** The first unsupported claim in a version's quote lines or its list of what
+ *  is included, both of which the client reads and the contract copies. */
+export function findClaimInQuoteOrIncluded(payload: Pick<ProposalVersionPayload, "quote" | "packageSummary">): UnguardedClaim | null {
+  for (const [index, line] of (payload.quote?.lineItems ?? []).entries()) {
+    const claim = findUnsupportedProposalClaim(line.description);
+    if (claim !== null) return { path: ["quote", "lineItems", index, "description"], claim };
+  }
+  for (const [index, included] of (payload.packageSummary ?? []).entries()) {
+    const claim = findUnsupportedProposalClaim(included);
+    if (claim !== null) return { path: ["packageSummary", index], claim };
+  }
+  return null;
+}
+
+/**
+ * A version as it is written: every text its client will read is held to the
+ * claim guard, the quote's lines and the list of what is included with the
+ * rest. Only for writing. The payload's own schema above also reads the
+ * versions already stored, some from before these were checked, and a client
+ * who accepted one must still be able to open it, sign and pay.
+ */
+export const ProposalVersionContentSchema = ProposalVersionPayloadSchema.superRefine((payload, ctx) => {
+  const found = findClaimInQuoteOrIncluded(payload);
+  if (found === null) return;
+  ctx.addIssue({
+    code: "custom",
+    path: [...found.path],
+    message: `Unsupported claim phrase "${found.claim}" is not allowed in client-facing proposal text`,
+  });
+});
+
 /** Domain-prefixed SHA-256 of the payload's stable canonical JSON. */
 export function proposalVersionPayloadDigest(payload: ProposalVersionPayload): string {
   const canonical = CanonicalJsonValueSchema.parse(payload);
@@ -486,8 +532,10 @@ export const ProposalNextLayoutChangeSchema = z.enum(PROPOSAL_NEXT_LAYOUT_CHANGE
 export type ProposalNextLayoutChange = z.infer<typeof ProposalNextLayoutChangeSchema>;
 
 export const ProposalNextVersionSchema = z.object({
-  /** The version compared against: the proposal's latest when checked. */
-  basedOn: z.number().int().positive(),
+  /** The version compared against: the proposal's latest when checked, or 0
+   *  before it has one, when there is nothing to compare with and the check
+   *  holds the first save to the event it was written for. */
+  basedOn: z.number().int().nonnegative(),
   layout: ProposalNextLayoutChangeSchema,
   facts: z.object({
     /** As `basedOn` froze them; null for a version from before facts were

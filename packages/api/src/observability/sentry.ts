@@ -29,7 +29,8 @@ import { requestUrlOf, scrubBreadcrumb, scrubErrorEvent, scrubTransaction, type 
 //      check-in. captureBackgroundError also takes what a request answers
 //      below 500 that the 5xx hook therefore never sees, so it is never
 //      reported twice: Event Architect's off-floor candidate (T-773), a bug
-//      answered 422; and a failure after a write that stood, answered 200 or
+//      answered 422; the switches of saving a plan when their table cannot
+//      be read, answered as closed (T-926); and a failure after a write that stood, answered 200 or
 //      201, through `observability/report-failure.ts`: an enquiry, decision
 //      or review email that could not be prepared, the venue's name an
 //      enquiry's emails need, or the team's in-app notice of a new enquiry
@@ -252,7 +253,9 @@ const CAPTURE_FAILED_NOTICE = "Error monitoring failed to record a report. This 
  *     the venue's name an enquiry's emails need, or the team's in-app notice
  *     of a new enquiry that could not be written, through
  *     `reportFailureAfterWrite` (observability/report-failure.ts); and an
- *     email send that rejects after its response (sendEmailAsync).
+ *     email send that rejects after its response (sendEmailAsync);
+ *   - a Diary command that broke, over the live channel or by request, which
+ *     is answered as failed and never thrown (services/diary-commands.ts).
  * It goes through the same scrubbers as a request's error (beforeSend: query
  * parameters, credentials, health notes). With SENTRY_DSN unset it does
  * nothing; the caller logs the error either way.

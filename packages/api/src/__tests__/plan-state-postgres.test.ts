@@ -10,7 +10,7 @@ import type { PlanSwitches } from "../services/plan-access.js";
 import type { PlanSaving } from "../services/plan-save-admit.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import {
-  PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_KINDS, PLAN_KIND_NAMES, PLAN_MEETINGS_OPEN,
+  PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_KINDS, PLAN_KIND_NAMES, PLAN_MEETINGS_OPEN, PLAN_SENT_AT,
   disposablePlatformDatabase, plantPlansAndReaders, serverOn, watchedPlanRoutes,
   type PlanAskerName, type PlanKindName, type PlansAndReaders,
 } from "./helpers/plan-readers.js";
@@ -42,6 +42,14 @@ const NOON = Date.UTC(2026, 11, 21, 12, 0, 0);
 const MINUTE_MS = 60_000;
 const NO_STORE = "private, no-store";
 const ENDED = { authorization: "Bearer not.a.token" };
+/** The states in which a review holds a plan. */
+const HELD: readonly string[] = ["submitted", "under_review", "approved", "archived"];
+
+/** Of the stored document no state read asks anything but when it was saved, and that in the plan's own read, for whatever plan is asked for. */
+const WHEN_THE_DOCUMENT_WAS_SAVED = '(select "plan_documents"."updated_at" from "plan_documents" where "plan_documents"."configuration_id" = "configurations"."id")';
+/** Those of the statements that read the plan's pieces or its document. */
+const thatReadTheLayout = (statements: readonly string[]): readonly string[] =>
+  statements.filter((statement) => /placed_objects|plan_documents/iu.test(statement.replace(WHEN_THE_DOCUMENT_WAS_SAVED, "")));
 
 describe.skipIf(target === undefined)("where a plan stands, on the migrated database", () => {
   let pool: Pool;
@@ -116,14 +124,16 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
         }
         opened += 1;
         const envelope = envelopeIn(load.body);
+        const sentAt = HELD.includes(PLAN_KINDS[name].review) && envelope.access.as !== "link" ? PLAN_SENT_AT : null;
         expect({ status: state.status, cacheControl: state.cacheControl, data: stateIn(state.body) }, where).toEqual({
           status: 200, cacheControl: NO_STORE, data: {
-            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, access: accessOf(envelope),
+            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, sentAt, savedSinceSent: null, access: accessOf(envelope),
             savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString(), guests: null, serverNow: new Date(clock).toISOString(),
           },
         });
-        expect({ revision: envelope.plan.revision, removals: envelope.plan.removals, status: envelope.review.status, savedAt: envelope.plan.savedAt }, where)
-          .toEqual({ revision, removals, status: PLAN_KINDS[name].review, savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString() });
+        const { status, sentAt: loadsSentAt, savedSinceSent } = envelope.review;
+        expect({ revision: envelope.plan.revision, removals: envelope.plan.removals, status, sentAt: loadsSentAt, savedSinceSent, savedAt: envelope.plan.savedAt }, where)
+          .toEqual({ revision, removals, status: PLAN_KINDS[name].review, sentAt, savedSinceSent: null, savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString() });
         // And no word of the plan: not its name, a piece's label or note, the venue's note with its review, its code or its picture.
         expect(JSON.stringify(state.body), where).not.toContain("CANARY");
         expect(JSON.stringify(state.body), where).not.toContain(plan.code);
@@ -172,7 +182,8 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       expect(opened.statements.at(-1)).toBe("commit");
       const between = opened.statements.slice(1, -1);
       expect(between.length).toBeGreaterThan(0);
-      expect(between.filter((statement) => !/^\s*select\b/iu.test(statement) || /placed_objects|plan_documents/iu.test(statement))).toEqual([]);
+      expect(between.filter((statement) => !/^\s*select\b/iu.test(statement))).toEqual([]);
+      expect(thatReadTheLayout(between)).toEqual([]);
     } finally {
       await watched.close();
     }
@@ -227,7 +238,6 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       ["one named plan may be adopted", { saveRoute: "open", adoption: "named", adoptionPlanIds: new Set([named, renumbered.id]) }, (name) => name === "a claimed plan"],
       ["saving is closed", { saveRoute: "closed", adoption: "open", adoptionPlanIds: new Set() }, () => false],
     ];
-    const HELD = ["submitted", "under_review", "approved", "archived"];
     for (const [setting, switches, openTo] of settings) {
       const saving: PlanSaving = {
         save: () => Promise.reject(new Error("nothing is saved here")), make: () => Promise.reject(new Error("nothing is made here")),
@@ -276,13 +286,88 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
         const access = { mode: "edit", viewReason: null, withheld: ["notes", "brief"] };
         const state = stateIn((await stateOf(watched.alone, id)).body);
         expect(state).toMatchObject({ revision: 1, removals: 1, access });
-        expect(watched.statements.filter((statement) => /placed_objects|plan_documents/iu.test(statement))).toEqual([]);
+        expect(thatReadTheLayout(watched.statements)).toEqual([]);
         expect(accessOf(envelopeIn((await loadOf(watched.alone, id)).body))).toEqual(access);
       } finally {
         await watched.close();
       }
     });
   }, 60_000);
+
+  // The row keeps one note and one time of sending for the whole of a review. The moves are today's own routes, made as
+  // the planner and the venue make them, so what is on the row is what those routes leave there.
+  const WORDS = "CANARYOWN could we have the window side";
+  async function move(id: string, by: PlanAskerName, to: string, note?: string): Promise<string> {
+    nextMinute();
+    const answer = await server.inject({ method: "POST", url: `/configurations/${id}/review/${to}`, headers: them.headersFor(PLAN_ASKERS[by]), payload: note === undefined ? {} : { note } });
+    expect(answer.statusCode, `${to}: ${answer.body.slice(0, 300)}`).toBe(200);
+    return new Date(clock).toISOString();
+  }
+  const told = async (id: string, by: PlanAskerName = "the owner") => stateIn((await stateOf(server, id, them.headersFor(PLAN_ASKERS[by]))).body);
+
+  it("an organiser is not shown their own words as the venue's", async () => {
+    // The state read has no field for a note: nobody's words are in it, the venue's own neither.
+    const { id } = await them.insertPlan({ ownerId: them.readers.owner.id });
+    const steps: readonly (readonly [PlanAskerName, string, string | null])[] = [
+      ["the owner", "submit", WORDS], ["the owner", "withdraw", WORDS], ["the owner", "submit", WORDS],
+      ["the venue's manager", "start-review", null], ["the venue's manager", "request-changes", "CANARYREVIEW move the bar"],
+    ];
+    for (const [by, to, note] of steps) {
+      await move(id, by, to, note ?? undefined);
+      expect((await pool.query("SELECT review_note FROM configurations WHERE id = $1", [id])).rows, to).toEqual([{ review_note: note }]);
+      for (const reader of ["the owner", "the venue's staff"] as const) {
+        const answer = await stateOf(server, id, them.headersFor(PLAN_ASKERS[reader]));
+        expect(answer.status, `${reader} after ${to}`).toBe(200);
+        expect(JSON.stringify(answer.body), `${reader} after ${to}`).not.toContain("CANARY");
+      }
+    }
+  });
+
+  it("a row plan in review says when it was sent", async () => {
+    const { id } = await them.insertPlan({ ownerId: them.readers.owner.id });
+    expect(await told(id)).toMatchObject({ reviewStatus: "draft", sentAt: null });
+    const first = await move(id, "the owner", "submit");
+    expect(await told(id)).toMatchObject({ reviewStatus: "submitted", sentAt: first, savedSinceSent: null });
+    await move(id, "the owner", "withdraw");
+    expect(await told(id)).toMatchObject({ reviewStatus: "withdrawn", sentAt: null, savedSinceSent: null });
+    // Sent again it went again, and the venue's own steps with it change nothing of when.
+    const second = await move(id, "the owner", "submit");
+    expect(second).not.toBe(first);
+    expect(await told(id)).toMatchObject({ reviewStatus: "submitted", sentAt: second });
+    for (const [to, reviewStatus] of [["start-review", "under_review"], ["approve", "approved"], ["archive", "archived"]] as const) {
+      await move(id, "the venue's admin", to);
+      for (const reader of ["the owner", "the venue's staff"] as const) expect(await told(id, reader), `${reader} after ${to}`).toMatchObject({ reviewStatus, sentAt: second, savedSinceSent: null });
+    }
+    // A plan sent before anybody kept the time, as a row written by hand can be: nobody makes one up.
+    const untimed = await them.insertPlan({ ownerId: them.readers.owner.id, review: "submitted" });
+    await pool.query("UPDATE configurations SET submitted_at = NULL WHERE id = $1", [untimed.id]);
+    expect(await told(untimed.id)).toMatchObject({ reviewStatus: "submitted", sentAt: null });
+  });
+
+  it("a document plan is saved when its document was, and not when it was sent", async () => {
+    await withDocumentPlans(pool, async () => {
+      const id = randomUUID();
+      const { stored, notes } = storedPlan("stack-of-ten");
+      await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored, notes });
+      const saved = "2026-12-20T08:15:30.250Z";
+      await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, saved]);
+      // Another plan's document, saved earlier: each is told its own time.
+      const other = { id: randomUUID(), saved: "2026-12-11T19:40:00.007Z" };
+      const another = storedPlan("carried-keys");
+      await plantDocumentPlan(pool, { id: other.id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored: another.stored, notes: another.notes });
+      await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [other.id, other.saved]);
+      expect(await told(other.id)).toMatchObject({ reviewStatus: "draft", savedAt: other.saved });
+      const sent = await move(id, "the owner", "submit");
+      expect(await told(id)).toMatchObject({ reviewStatus: "submitted", sentAt: sent, savedAt: saved });
+      const started = await move(id, "the venue's manager", "start-review");
+      expect(await told(id)).toMatchObject({ reviewStatus: "under_review", sentAt: sent, savedAt: saved });
+      const row = (await pool.query<{ at: Date }>("SELECT updated_at AS at FROM configurations WHERE id = $1", [id])).rows[0];
+      expect(row?.at.toISOString()).toBe(started);
+      // One that has none stored is answered here as before, with its row's time; the load cannot open it (plan-load-postgres.test.ts).
+      await pool.query("DELETE FROM plan_documents WHERE configuration_id = $1", [id]);
+      expect(await told(id)).toMatchObject({ reviewStatus: "under_review", sentAt: sent, savedAt: started });
+    });
+  });
 
   it("a plan in another venue's room opens for nobody here either, and only who might have opened it meets the server's failure", async () => {
     const roomId = randomUUID();

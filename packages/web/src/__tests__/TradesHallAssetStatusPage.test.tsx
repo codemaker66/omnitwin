@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { RoomAssetStatus } from "@omnitwin/types";
 
@@ -11,6 +13,7 @@ vi.mock("../api/asset-status.js", () => ({
   getAdminAssetRooms: getAdminAssetRoomsMock,
 }));
 
+import { E2E_SPLAT_REFUSAL_KEY } from "../lib/splat-access.js";
 import { TradesHallAssetStatusPage } from "../pages/TradesHallAssetStatusPage.js";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
@@ -136,6 +139,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.removeItem(E2E_SPLAT_REFUSAL_KEY);
   getAdminAssetRoomsMock.mockReset();
 });
 
@@ -203,6 +207,106 @@ function mount(): void {
   );
 }
 
+/** One room's own part of the page, found by the room's name. */
+async function roomNamed(name: string): Promise<HTMLElement> {
+  const room = (await screen.findByRole("heading", { level: 2, name })).closest("article");
+  if (room === null) throw new Error(`${name} has no article of its own`);
+  return room;
+}
+
+/** An answer that comes when the test says so. */
+interface HeldAnswer {
+  readonly arrive: (rooms: readonly RoomAssetStatus[]) => Promise<void>;
+  readonly fail: () => Promise<void>;
+}
+
+/** Holds the next answer open, as a slow connection does. */
+function holdNextAnswer(): HeldAnswer {
+  let resolve: (rooms: readonly RoomAssetStatus[]) => void = () => undefined;
+  let reject: (reason: Error) => void = () => undefined;
+  getAdminAssetRoomsMock.mockReturnValueOnce(new Promise<readonly RoomAssetStatus[]>((onAnswer, onFailure) => {
+    resolve = onAnswer;
+    reject = onFailure;
+  }));
+  return {
+    arrive: (rooms) => act(async () => { resolve(rooms); await Promise.resolve(); }),
+    fail: () => act(async () => { reject(new Error("registry still unavailable")); await Promise.resolve(); }),
+  };
+}
+
+/** Presses "Retry asset registry" with the keyboard on it, as the Enter key does. */
+async function retryFromTheKeyboard(): Promise<void> {
+  const button = await screen.findByRole("button", { name: "Retry asset registry" });
+  button.focus();
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(button);
+}
+
+/** The page, with "Retry asset registry" pressed as soon as it is drawn: the effects of that drawing are still to come. */
+function mountAndPressRetryAsDrawn(): void {
+  let pressed = false;
+  render(
+    <MemoryRouter>
+      <Profiler id="page" onRender={() => {
+        const button = pressed ? null : screen.queryByRole("button", { name: "Retry asset registry" });
+        if (button === null) return;
+        pressed = true;
+        button.focus();
+        button.click();
+      }}>
+        <TradesHallAssetStatusPage />
+      </Profiler>
+    </MemoryRouter>,
+  );
+}
+
+/** The keyboard is on this element, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
+function expectKeyboardOn(element: HTMLElement): void {
+  expect(document.activeElement).toBe(element);
+  expect(element.getAttribute("tabindex")).toBe("-1");
+}
+
+const pageHeading = (): HTMLElement => screen.getByRole("heading", { level: 1, name: "Trades Hall runtime rooms" });
+const roomList = (): HTMLElement => screen.getByRole("region", { name: "Trades Hall room asset statuses" });
+const noRecords = (): HTMLElement => screen.getByText("No room status records returned for Trades Hall.");
+
+/** Dresses the page in its own stylesheet and the house's, and gives back the way to take them off. */
+function wearStyles(): () => void {
+  const sheets = ["src/styles/house-tokens.css", "src/pages/TradesHallAssetStatusPage.css"].map((path) => {
+    const sheet = document.createElement("style");
+    sheet.textContent = readFileSync(path, "utf8");
+    document.head.append(sheet);
+    return sheet;
+  });
+  return () => { for (const sheet of sheets) sheet.remove(); };
+}
+
+function ringRound(element: HTMLElement): Readonly<Record<string, string>> {
+  const { outlineColor, outlineOffset, outlineStyle, outlineWidth } = getComputedStyle(element);
+  return { outlineColor, outlineOffset, outlineStyle, outlineWidth };
+}
+
+/** The house ring, whatever house-tokens.css declares it to be, is drawn round this element. */
+function expectHouseRing(element: HTMLElement): void {
+  expect(document.activeElement).toBe(element);
+  const rule = document.createElement("style");
+  rule.textContent = ".house-ring-sample { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }";
+  const sample = document.createElement("div");
+  sample.className = "house-ring-sample";
+  document.head.append(rule);
+  document.body.append(sample);
+  const house = ringRound(sample);
+  sample.remove();
+  rule.remove();
+  expect(house["outlineStyle"]).toBe("solid");
+  expect(ringRound(element)).toEqual(house);
+}
+
+/** The browser counts a heading under the staff header as seen, and brings it out only for this margin. */
+function expectClearOfTheHeader(element: HTMLElement): void {
+  expect(Number.parseFloat(getComputedStyle(element).getPropertyValue("scroll-margin-top"))).toBeGreaterThan(166);
+}
+
 describe("TradesHallAssetStatusPage", () => {
   it("renders room registry status from the admin asset API", async () => {
     mount();
@@ -259,6 +363,65 @@ describe("TradesHallAssetStatusPage", () => {
     );
   });
 
+  // The catalogue's first word about a room, "needs registration" here, never
+  // changes. What has been recorded since stands before it.
+  it.each([
+    { recorded: "a package that can load", says: "internal ready", room: { splatExists: true, runtimePackageExists: true, runtimeStatus: "internal_ready" } },
+    { recorded: "a package put away since", says: "archived", room: { splatExists: true, runtimePackageExists: true, runtimeStatus: "archived" } },
+    { recorded: "a package whose scan is no longer registered", says: "draft", room: { splatExists: false, runtimePackageExists: true, runtimeStatus: "draft" } },
+    { recorded: "a registered scan and no package", says: "registered splat asset", room: { splatExists: true, splatStatus: "registered splat asset" } },
+    { recorded: "neither", says: "needs registration", room: {} },
+  ] as const)("says on a room's badge what is recorded: $recorded", async ({ says, room }) => {
+    getAdminAssetRoomsMock.mockResolvedValue([
+      roomStatus({ roomSlug: "saloon", displayName: "Saloon", defaultStatus: "needs_processing" }),
+      roomStatus({ defaultStatus: "needs_registration", ...room }),
+    ]);
+    mount();
+
+    const badge = (await roomNamed("North Gallery")).querySelector(".asset-status-pill");
+    expect(badge?.textContent).toBe(says);
+  });
+
+  it("gives the link to a room view no sign of leaving the app, which it does not", async () => {
+    mount();
+
+    const link = await screen.findByRole("link", { name: "Open room view for Grand Hall" });
+    expect(link.textContent?.trim()).toBe("Open room view");
+    expect(link.getAttribute("href")).toBe("/dev/trades-hall-visual?venue=trades-hall&room=grand-hall");
+    expect(link.hasAttribute("target")).toBe(false);
+    expect(link.querySelector(".lucide-external-link")).toBeNull();
+    expect(link.querySelector(".lucide-arrow-right")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  // The router draws the room view only where splats may be shown, and the
+  // public "Work in progress" page everywhere else.
+  it("offers no way into a page that is held shut", async () => {
+    window.localStorage.setItem(E2E_SPLAT_REFUSAL_KEY, "off");
+    mount();
+
+    expect(within(await roomNamed("Grand Hall")).getByText("Room view not open on this site")).toBeTruthy();
+    expect(screen.getAllByText("Room view not open on this site")).toHaveLength(3);
+    // The visual is there: it is the page that is shut.
+    expect(screen.queryByText("Internal visual disabled")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Open room view/i })).toBeNull();
+  });
+
+  it("offers the way into that page where it is open, and only for a room with an internal visual", async () => {
+    getAdminAssetRoomsMock.mockResolvedValue([
+      roomStatus({ roomSlug: "saloon", displayName: "Saloon", internalVisualEnabled: true }),
+      roomStatus({ internalVisualEnabled: false }),
+    ]);
+    mount();
+
+    const open = within(await roomNamed("Saloon"));
+    expect(open.getByRole("link", { name: "Open room view for Saloon" }).getAttribute("href"))
+      .toBe("/dev/trades-hall-visual?venue=trades-hall&room=saloon");
+    expect(open.queryByText("Internal visual disabled")).toBeNull();
+    const without = within(await roomNamed("North Gallery"));
+    expect(without.getByText("Internal visual disabled")).toBeTruthy();
+    expect(without.queryByRole("link")).toBeNull();
+  });
+
   it("keeps asset status copy within safe planning language", async () => {
     mount();
 
@@ -288,5 +451,103 @@ describe("TradesHallAssetStatusPage", () => {
       expect(getAdminAssetRoomsMock).toHaveBeenCalledTimes(2);
       expect(screen.getByText("Lady Convenor's Room")).toBeTruthy();
     });
+  });
+
+  it.each([
+    { answer: "the rooms", rooms: [roomStatus({})], arrived: roomList },
+    { answer: "no records", rooms: [], arrived: noRecords },
+  ])("keeps the keyboard on the page's heading while the registry is read again, then gives it to $answer", async ({ rooms, arrived }) => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mount();
+
+    await retryFromTheKeyboard();
+    expect(screen.getByText(/Loading room runtime status/i)).toBeTruthy();
+    expectKeyboardOn(pageHeading());
+
+    const takesFocus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      await second.arrive(rooms);
+      expectKeyboardOn(arrived());
+      // What arrived starts under the heading and may be taller than a screen: the page does not jump to its middle.
+      expect(takesFocus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    } finally {
+      takesFocus.mockRestore();
+    }
+  });
+
+  it("leaves the keyboard on the page's heading when the second reading fails too, and moves it once one succeeds", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    const third = holdNextAnswer();
+    mount();
+
+    await retryFromTheKeyboard();
+    await second.fail();
+    expect(screen.getByRole("alert").textContent).toContain("registry still unavailable");
+    expectKeyboardOn(pageHeading());
+
+    await retryFromTheKeyboard();
+    await third.arrive([roomStatus({})]);
+    expectKeyboardOn(roomList());
+  });
+
+  it("gives the keyboard to what arrives though the press came in the moment the button was drawn", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mountAndPressRetryAsDrawn();
+
+    await waitFor(() => { expect(getAdminAssetRoomsMock).toHaveBeenCalledTimes(2); });
+    expectKeyboardOn(pageHeading());
+    await second.arrive([roomStatus({})]);
+    expectKeyboardOn(roomList());
+  });
+
+  it.each([
+    { answer: "the rooms", rooms: [roomStatus({})], arrived: roomList },
+    { answer: "no records", rooms: [], arrived: noRecords },
+  ])("draws the house ring round the page's heading and round $answer", async ({ rooms, arrived }) => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    const undress = wearStyles();
+    try {
+      mount();
+      await retryFromTheKeyboard();
+      expectHouseRing(pageHeading());
+      expectClearOfTheHeader(pageHeading());
+      await second.arrive(rooms);
+      expectHouseRing(arrived());
+    } finally {
+      undress();
+    }
+  });
+
+  it("leaves someone who has moved on where they are when the answer comes", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mount();
+
+    await retryFromTheKeyboard();
+    const link = screen.getByRole("link", { name: "Skip to workspace" });
+    link.focus();
+    await second.arrive([roomStatus({})]);
+    expect(roomList()).toBeTruthy();
+    expect(document.activeElement).toBe(link);
+  });
+
+  it.each([
+    { place: "on nothing in particular", focused: () => document.body },
+    { place: "on a link", focused: () => screen.getByRole("link", { name: "Skip to workspace" }) },
+    { place: "on the page's own heading", focused: pageHeading },
+  ])("moves no focus when the page is first opened and the focus is $place", async ({ focused }) => {
+    const first = holdNextAnswer();
+    mount();
+
+    const before = focused();
+    before.focus();
+    expect(document.activeElement).toBe(before);
+    await first.arrive([roomStatus({})]);
+    expect(roomList()).toBeTruthy();
+    expect(document.activeElement).toBe(before);
   });
 });

@@ -17,6 +17,7 @@ import {
 import { generalAuditLog, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
+import { emit } from "../observability/event-bus.js";
 import { canManageVenueTeam } from "../utils/query.js";
 import {
   OnboardingConflict,
@@ -340,6 +341,8 @@ export async function venueTeamRoutes(
       const refusal = REMOVAL_REFUSALS[result.code];
       return reply.status(refusal.status).send({ error: refusal.error, code: result.code });
     }
+    // Their open screens stop hearing the venue now (ws/diary-access.ts).
+    emit(request.log, "access.changed", { userId: params.data.userId, clerkId: null, at: new Date().toISOString() });
     return reply.status(204).send();
   });
 }

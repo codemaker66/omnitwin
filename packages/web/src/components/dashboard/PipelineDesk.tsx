@@ -1,32 +1,39 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { isValidOpportunityStageTransition, type OpportunitySeen } from "@omnitwin/types";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  isValidOpportunityStageTransition, opportunityFieldsChangedSinceSeen, OPPORTUNITY_ID_TAKEN, type OpportunitySeen,
+} from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import {
   addFollowUpTask, addOpportunityActivity, createOpportunity, dealChangedSinceSeen, getOpportunity, getPipeline, moveOpportunityAsSeen,
   updateFollowUpTaskStatus, updateOpportunity, type FollowUpTask, type Opportunity, type PipelineOpportunity, type PipelineSummary,
 } from "../../api/crm.js";
 import {
-  CLOSING_OVERTAKEN, draftNotMovedWords, failedAwayWords, moveWords, notChangedWords, notDoneAwayWords, notMovedWords, notSavedWords, refusedAwayWords,
-  refusedMoveAwayWords, typedStepWords,
+  CLOSING_OVERTAKEN, draftNotMovedWords, failedAwayWords, moveWords, noAnswerAwayWords, noAnswerChangedWords, noAnswerMovedWords, notChangedWords,
+  notDoneAwayWords, notMovedWords, notSavedWords, refusedAwayWords, refusedMoveAwayWords, typedChangeWords, typedStepWords,
 } from "./changed-elsewhere.js";
+import { answerUnknown } from "./answer-unknown.js";
 import { ApiError } from "../../api/client.js";
 import { createProposal, type StaffProposal } from "../../api/proposals.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../lib/money-input.js";
+import { useFigureFault } from "../../hooks/use-figure-fault.js";
+import { answeredWithin } from "../../lib/device-answer.js";
+import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../lib/money-input.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
+import { newOperationId } from "../../lib/operation-id.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
-  DealPanel, type Closing, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave, type SeenStep,
+  DealPanel, closingStands, type Closing, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave, type SeenStep,
 } from "./pipeline/DealPanel.js";
 import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
 import { PipelineStages } from "./pipeline/PipelineStages.js";
 import {
-  LIVE_STAGES, asStage, dealStageWords, groupByDue, pipelineSummary, type PipelineFilter,
+  LIVE_STAGES, asStage, dealStageWords, groupByDue, pipelineSummary, typedBesideOpened, type PipelineFilter,
 } from "./pipeline/pipeline-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./clients/ClientsDesk.css";
@@ -73,10 +80,10 @@ type Failure = DealPanelProps["failure"];
 /** The code of a move refused because the deal left its stage as it landed. */
 const STAGE_CHANGED = "OPPORTUNITY_STAGE_CHANGED";
 
-/** "Couldn't save" in words that say what is and is not true afterwards. */
 /** A move refused because the deal is no longer where this screen read it. */
 const MOVED_ON_CODES: readonly string[] = ["INVALID_TRANSITION", STAGE_CHANGED];
 
+/** "Couldn't save" in words that say what is and is not true afterwards. */
 const FAILURE_WORDS: Readonly<Record<NonNullable<Failure>["where"], string>> = {
   step: "That did not save. The deal has not moved.",
   value: "The value did not save. It is as it was.",
@@ -85,9 +92,29 @@ const FAILURE_WORDS: Readonly<Record<NonNullable<Failure>["where"], string>> = {
   note: "The note did not save. Your words are still here.",
 };
 
+const UNREAD = "No answer came, and the deal could not be read again.";
+/** The same when nobody can tell: the change got no answer, and neither did the read that would have told. */
+const CANNOT_TELL_WORDS: typeof FAILURE_WORDS = {
+  step: `${UNREAD} It may or may not have moved.`,
+  value: `${UNREAD} The value may or may not have saved.`,
+  next: `${UNREAD} The next step may or may not have saved.`,
+  task: `${UNREAD} The follow-up may or may not have saved.`,
+  note: `${UNREAD} The note may or may not have been added. Your words are still here.`,
+};
+
+const DRAFT_MADE = "A proposal draft is made. Open it under Proposals to write it.";
+
+/** How long the desk waits for the read that tells what became of a change. */
+const READ_LIMIT_MS = 15_000;
+
 /** Whether a change went through, for a form that only wants to know that. */
 function wentThrough(outcome: SeenSave): boolean {
   return outcome.kind === "saved";
+}
+
+/** Whether two moments, as the server and this page write them, are one; or neither is set. */
+function sameMoment(left: string | null, right: string | null): boolean {
+  return left === null || right === null ? left === right : Date.parse(left) === Date.parse(right);
 }
 
 function isEditable(target: EventTarget | null): boolean {
@@ -114,7 +141,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const nowMs = useBoardClock(null);
   const [filter, setFilter] = useState<PipelineFilter>("all");
   const [list, setList] = useState<ListState>({ status: "loading" });
-  const [loadingMore, setLoadingMore] = useState(false);
+  // The rows "Show more" was pressed on, while more of them is read: another
+  // stage's rows, or these read again, are not the ones it is busy for.
+  const [loadingMore, setLoadingMore] = useState<readonly PipelineOpportunity[] | null>(null);
   const [detail, setDetail] = useState<DetailState>({ status: "idle" });
   const [saving, setSaving] = useState<DealSaving>(null);
   const [failure, setFailure] = useState<Failure>(null);
@@ -167,6 +196,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       });
   }, [filter, listRequest]);
 
+  // Reads the ledger as it is on screen now, for an answer that lands after the
+  // person has pressed another stage or closed the new deal's form; `extra`
+  // keeps room for a deal just opened. Nothing is read once the desk is left.
+  // Kept with the drawing itself: on a slow device an answer can land between
+  // the drawing and an effect after it, and would count the rows from before.
+  const readShownRef = useRef<((extra: number) => void) | null>(null);
+  const shownCount = rows.length;
+  useLayoutEffect(() => {
+    readShownRef.current = (extra) => { readList(Math.max(PAGE, shownCount + extra)); };
+    return () => { readShownRef.current = null; };
+  }, [readList, shownCount]);
+
   useEffect(() => {
     setList({ status: "loading" });
     readList();
@@ -177,18 +218,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   // sentence's counts and the ledger's groups are of the same day.
   const venueToday = venueCalendarDate(new Date(nowMs).toISOString());
   const readOnDayRef = useRef(venueToday);
-  const shownCount = rows.length;
   useEffect(() => {
     if (readOnDayRef.current === venueToday) return;
     readOnDayRef.current = venueToday;
     readList(Math.max(PAGE, shownCount));
   }, [venueToday, readList, shownCount]);
 
+  const readingMore = loadingMore === rows;
   const loadMore = (): void => {
-    if (list.status !== "ready" || loadingMore) return;
+    if (list.status !== "ready" || readingMore) return;
     const current = list;
     const stage = filter === "all" ? undefined : filter;
-    setLoadingMore(true);
+    setLoadingMore(current.rows);
     getPipeline({ order: "due", limit: PAGE, offset: current.rows.length, ...(stage === undefined ? {} : { stage }) })
       .then((next) => {
         setList((latest) => latest.status !== "ready" || latest.rows !== current.rows ? latest : {
@@ -196,8 +237,10 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           rows: [...current.rows, ...next.opportunities.filter((row) => !current.rows.some((shown) => shown.id === row.id))],
         });
       })
-      .catch(() => { setList((latest) => latest.status === "ready" ? { status: "error", previous: latest } : latest); })
-      .finally(() => { setLoadingMore(false); });
+      .catch(() => {
+        setList((latest) => latest.status !== "ready" || latest.rows !== current.rows ? latest : { status: "error", previous: latest });
+      })
+      .finally(() => { setLoadingMore((pressed) => pressed === current.rows ? null : pressed); });
   };
 
   // ---------------------------------------------------------------------------
@@ -312,7 +355,15 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
   const afterChange = (id: string): void => {
     readAgain(id, true);
-    readList(Math.max(PAGE, rows.length));
+    readShownRef.current?.(0);
+  };
+
+  /** Reads the deal to tell what became of a change that got no answer, and shows it as it stands; null when it cannot be read either. */
+  const readToTell = async (id: string): Promise<DealDetail | null> => {
+    const read = await answeredWithin(getOpportunity(id).catch(() => null), READ_LIMIT_MS);
+    const now = read.answered ? read.value : null;
+    if (now !== null) setDetail((state) => state.status === "ready" && state.detail.opportunity.id === id ? { status: "ready", detail: now } : state);
+    return now;
   };
 
   const attempt = async (
@@ -329,6 +380,13 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       readonly saidRefused?: (error: unknown) => Promise<SeenSave | null>;
       /** The change is a closing: what fails is said with its form, and goes with it. */
       readonly closing?: boolean;
+      /** By the deal read again when no answer came: what to say if the change is there, or null if it is not. */
+      readonly landed?: (now: DealDetail) => string | null;
+      /** By the same reading, when it is not there: what to say if a colleague has changed that very thing since, so
+       *  that nobody can tell whether this came first; or null if it stands as it did. */
+      readonly overtaken?: (now: DealDetail) => string | null;
+      /** What to say when it did not save, if not the place's own words. */
+      readonly failed?: string;
     } = {},
   ): Promise<SeenSave> => {
     if (current === null || saving !== null) return { kind: "failed" };
@@ -342,14 +400,16 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     outRef.current.set(id, busy);
     setSaving(busy);
     setFailure(null);
-    try {
-      const said = await work();
+    const saved = (said: string | null): SeenSave => {
       if (said !== null) {
         if (openingRef.current === opening) setAnnouncement(said);
         else addToast(said.startsWith(title) ? said : `${title}: ${said}`, "success", { person });
       }
       afterChange(id);
       return { kind: "saved" };
+    };
+    try {
+      return saved(await work());
     } catch (error: unknown) {
       // A colleague changed the deal's next step or its date since this screen
       // read it: said, with the deal shown as it stands, and read again.
@@ -358,8 +418,14 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
         afterChange(id);
         return refused;
       }
+      const silent = answerUnknown(error);
+      const now = silent ? await readToTell(id) : null;
+      const said = now === null ? null : more.landed?.(now) ?? null;
+      if (said !== null) return saved(said);
+      const overtaken = now === null ? null : more.overtaken?.(now) ?? null;
+      const cannotTell = silent && now === null;
       if (openingRef.current !== opening) {
-        addToast(notDoneAwayWords(title, doing), "error", { stay: true, person });
+        addToast((cannotTell || overtaken !== null ? noAnswerAwayWords : notDoneAwayWords)(title, doing), "error", { stay: true, person });
         afterChange(id);
         return { kind: "failed" };
       }
@@ -368,7 +434,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       const movedOn = error instanceof ApiError && MOVED_ON_CODES.includes(error.code);
       const reason = movedOn
         ? "That move is not open from this stage any more. The deal has been read again."
-        : FAILURE_WORDS[where];
+        : overtaken ?? (cannotTell ? CANNOT_TELL_WORDS[where] : more.failed ?? FAILURE_WORDS[where]);
       setFailure({ where, message: reason, ofForm: more.closing === true });
       if (movedOn) afterChange(id);
       return { kind: "failed" };
@@ -440,6 +506,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     const opening = openingRef.current;
     // The deal as the move left it, for what the panel then says of its step.
     let standing: SeenStep | null = null;
+    const madeWords = `${deal.title} is now ${dealStageWords(to).toLowerCase()}.`;
     return attempt("step", "step", async () => {
       // Who won rides the move to lost, with its reason, when it was said.
       const lostTo = closing?.lostTo ?? null;
@@ -448,8 +515,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       standing = updated;
       applyDeal(updated);
       if (openingRef.current === opening) setStampKey(Date.now());
-      return `${deal.title} is now ${dealStageWords(to).toLowerCase()}.`;
-    }, moveWords(dealStageWords(to), given), { saidRefused, closing: closing !== null })
+      return madeWords;
+    }, moveWords(dealStageWords(to), given), {
+      saidRefused, closing: closing !== null,
+      // A deal found closed may be a colleague's closing: it is this one only when the record holds all that was given.
+      landed: (now) => {
+        if (now.opportunity.stage !== to || (closing !== null && !closingStands(to, closing, now.history[0]))) return null;
+        standing = now.opportunity;
+        return madeWords;
+      },
+      overtaken: (now) => now.opportunity.stage === deal.stage ? null
+        : `${noAnswerMovedWords("that move", dealStageWords(now.opportunity.stage))}${closing === null ? "" : " Your words are still here."}`,
+    })
       .then((outcome) => outcome.kind === "saved" && standing !== null ? { kind: "saved", standing } : outcome);
   };
 
@@ -478,22 +555,35 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           moved = { kind: "saved", standing: updated };
           if (openingRef.current === opening) setStampKey(Date.now());
         } catch (caught: unknown) {
-          // The proposal exists; only the move did not happen, and that is said.
+          // The proposal exists; what became of the move alone is said.
           const said = await refused(caught);
+          const silent = said === null && answerUnknown(caught);
+          const now = silent ? await readToTell(deal.id) : null;
+          if (now?.opportunity.stage === "proposal_drafting") {
+            moved = { kind: "saved", standing: now.opportunity };
+            showDraft(deal.id, draft);
+            return DRAFT_MADE;
+          }
           moved = said ?? { kind: "failed" };
           // Listed once more: a re-read begun before the draft was made may
           // have landed over it while its move was out.
           showDraft(deal.id, draft);
           if (said === null) {
-            const words = "The proposal draft is made, but the deal did not move to Proposal drafting.";
+            const words = silent && now === null
+              ? "The proposal draft is made. No answer came about the deal's move to Proposal drafting, and the deal could not be read again."
+              : now !== null && now.opportunity.stage !== deal.stage
+                ? `The proposal draft is made. ${noAnswerMovedWords("the deal's move to Proposal drafting", dealStageWords(now.opportunity.stage))}`
+                : "The proposal draft is made, but the deal did not move to Proposal drafting.";
             if (openingRef.current === opening) setFailure({ where: "step", message: words });
             else addToast(`${deal.title}: ${words}`, "error", { stay: true, person });
           }
           return null;
         }
       }
-      return "A proposal draft is made. Open it under Proposals to write it.";
-    }, "the proposal draft").then((outcome) => outcome.kind === "saved" ? moved : outcome);
+      return DRAFT_MADE;
+    }, "the proposal draft", {
+      landed: (now) => now.proposals.some((made) => made.createdBy === person && !current.proposals.some((shown) => shown.id === made.id)) ? DRAFT_MADE : null,
+    }).then((outcome) => outcome.kind === "saved" ? moved : outcome);
   };
 
   /**
@@ -525,13 +615,24 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     outRef.current.set(id, where);
     setSaving(where);
     setFailure(null);
-    try {
-      applyDeal(await updateOpportunity(id, { ...change, seen }));
+    const saved = (): SeenSave => {
       if (openIdRef.current === id) setAnnouncement(said);
       afterChange(id);
       return { kind: "saved" };
+    };
+    try {
+      applyDeal(await updateOpportunity(id, { ...change, seen }));
+      return saved();
     } catch (error: unknown) {
-      const changed = await dealChangedSinceSeen(error, id, seen, change, getOpportunity).catch(() => null);
+      const refused = await dealChangedSinceSeen(error, id, seen, change, getOpportunity).catch(() => null);
+      const silent = refused === null && answerUnknown(error);
+      const now = silent ? await readToTell(id) : null;
+      if (now !== null && opportunityFieldsChangedSinceSeen(now.opportunity, change, {}).length === 0) return saved();
+      // No answer came, and a colleague's newer value stands there: it is shown beside what was typed, as when the
+      // server refuses, but nobody can tell whether this save came before theirs.
+      const overtaken = now !== null && opportunityFieldsChangedSinceSeen(now.opportunity, seen, change).length > 0;
+      const changed = overtaken ? now : refused;
+      const cannotTell = silent && now === null;
       // The panel it was made in has gone: the person moved to another deal,
       // or left the desk, or came back to this deal in a panel opened anew,
       // where nothing is typed. Nothing is said on the panel open now beside
@@ -540,17 +641,20 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       if (openingRef.current !== opening) {
         // It stays until it is dismissed: their words went with the panel.
         const away = { what: where === "value" ? "value" as const : "next step" as const, typed: typedWords };
-        addToast(changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away), "error", { stay: true, person });
+        addToast(cannotTell || overtaken ? noAnswerAwayWords(title, typedChangeWords(away)) : changed === null ? failedAwayWords(title, away) : refusedAwayWords(title, away),
+          "error", { stay: true, person });
         if (changed !== null && openIdRef.current === id) readAgain(id, true);
         return { kind: "failed" };
       }
       if (changed === null) {
-        setFailure({ where, message: FAILURE_WORDS[where] });
+        setFailure({ where, message: (cannotTell ? CANNOT_TELL_WORDS : FAILURE_WORDS)[where] });
         return { kind: "failed" };
       }
       applyDeal(changed.opportunity);
       const at = changed.opportunity.updatedAt;
-      setFailure({ where, message: typed ? notSavedWords("deal", at, nowMs) : notChangedWords("deal", at, nowMs) });
+      setFailure({
+        where, message: overtaken ? noAnswerChangedWords(at, nowMs, typed) : typed ? notSavedWords("deal", at, nowMs) : notChangedWords("deal", at, nowMs),
+      });
       afterChange(id);
       return { kind: "changed", standing: changed.opportunity };
     } finally {
@@ -570,21 +674,32 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     if (current === null) return null;
     await addFollowUpTask(current.opportunity.id, title, dueAt);
     return `Follow-up added: ${title}.`;
-  }, `the follow-up "${title}"`).then(wentThrough);
+  }, `the follow-up "${title}"`, {
+    // One added here is given to the person who added it.
+    landed: (now) => now.tasks.some((task) => task.title === title.trim() && sameMoment(task.dueAt, dueAt) && task.assignedTo === user?.id
+      && !(current?.tasks.some((shown) => shown.id === task.id) ?? false))
+      ? `Follow-up added: ${title}.` : null,
+  }).then(wentThrough);
 
   const onCompleteTask = (task: FollowUpTask): void => {
     void attempt("task", { task: task.id }, async () => {
       if (current === null) return null;
       await updateFollowUpTaskStatus(current.opportunity.id, task.id, "done");
       return `${task.title}: done.`;
-    }, `marking "${task.title}" done`);
+    }, `marking "${task.title}" done`, {
+      landed: (now) => now.tasks.some((shown) => shown.id === task.id && shown.status === "done") ? `${task.title}: done.` : null,
+      failed: "The follow-up did not save. It is as it was.",
+    });
   };
 
   const onAddNote = (body: string): Promise<boolean> => attempt("note", "note", async () => {
     if (current === null) return null;
     await addOpportunityActivity(current.opportunity.id, body);
     return "The note is added.";
-  }, `the note "${body}"`).then(wentThrough);
+  }, `the note "${body}"`, {
+    landed: (now) => now.activities.some((note) => note.body === body.trim() && note.createdBy === user?.id && !(current?.activities.some((shown) => shown.id === note.id) ?? false))
+      ? "The note is added." : null,
+  }).then(wentThrough);
 
   // ---------------------------------------------------------------------------
   // The desk
@@ -628,7 +743,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
           {creating && (
             <NewDeal venueId={user?.venueId ?? null} onCancel={() => { setCreating(false); }}
-              onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openDeal(id, true); }} />
+              onListChanged={() => { readShownRef.current?.(1); }}
+              onCreated={(id) => { setCreating(false); openDeal(id, true); }} />
           )}
 
           <PipelineStages filter={filter} counts={counts} values={summary?.stageValues ?? null} currency={summary?.currency ?? "GBP"}
@@ -652,9 +768,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
           {total !== null && total > rows.length && list.status === "ready" && (
             <div className="enq-more">
-              <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore} aria-busy={loadingMore}>
-                {loadingMore && <ActivityIndicator size={18} />}
-                {loadingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
+              <button type="button" className="enq-button" onClick={loadMore} disabled={readingMore} aria-busy={readingMore}>
+                {readingMore && <ActivityIndicator size={18} />}
+                {readingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
               </button>
             </div>
           )}
@@ -722,9 +838,23 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 // A new deal, for one that did not start as an enquiry
 // ---------------------------------------------------------------------------
 
-function NewDeal({ venueId, onCancel, onCreated }: {
+function dealValueRefusal(typed: string): string {
+  return poundsRefusal(typed, "Enter the value in pounds, like 18,400 or 18,400.50.");
+}
+
+const DEAL_UNHEARD = "No answer came, so the deal may have been opened. Press again: if it was, you are taken to it, and no second one is opened.";
+const DEAL_UNHEARD_AWAY = "No answer came, so the deal may have been opened. Look for it in the pipeline before you open it again.";
+const DEAL_REFUSED = "The deal was not opened. Nothing was saved; try again.";
+const DEAL_REFUSED_AWAY = "The deal was not opened. Nothing was saved.";
+/** Refused, but only this press: the one before it was never answered. */
+const DEAL_REFUSED_AFTER_UNHEARD = "This press was refused, and no answer came to the one before it, so the deal may be open already. Look for it in the pipeline before you open it again.";
+
+function NewDeal({ venueId, onCancel, onListChanged, onCreated }: {
   readonly venueId: string | null;
   readonly onCancel: () => void;
+  /** The deal stands in the list by now, or may: no answer came to a press. */
+  readonly onListChanged: () => void;
+  /** Only while the form stands: a second one may be open by then. */
   readonly onCreated: (opportunityId: string) => void;
 }): ReactElement {
   const headingId = useId();
@@ -735,8 +865,38 @@ function NewDeal({ venueId, onCancel, onCreated }: {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef<HTMLInputElement>(null);
+  const worth = useFigureFault(pounds, parsePoundsToMinor, dealValueRefusal);
+  const person = useAuthStore((state) => state.user?.id ?? null);
+  const addToast = useToastStore((state) => state.addToast);
+  // Chosen once for this form, so that the same deal asked for again is the same deal.
+  const dealIdRef = useRef<string | null>(null);
+  const unheardRef = useRef(false);
+  const standingRef = useRef(false);
 
   useEffect(() => { titleRef.current?.focus(); }, []);
+  useEffect(() => {
+    standingRef.current = true;
+    return () => { standingRef.current = false; };
+  }, []);
+
+  // Nothing is read, or opened, with the next person's sign-in.
+  const stillThem = (): boolean => (useAuthStore.getState().user?.id ?? null) === person;
+  const listMayHaveChanged = (): void => { if (stillThem()) onListChanged(); };
+
+  /** Beside the form while it stands; after it, in a notice that names the deal. */
+  const sayFailed = (name: string, error: unknown): void => {
+    if (error instanceof ApiError && error.code === OPPORTUNITY_ID_TAKEN) dealIdRef.current = null;
+    const lost = saveMayHaveLanded(error);
+    const here = lost ? DEAL_UNHEARD : unheardRef.current ? DEAL_REFUSED_AFTER_UNHEARD : DEAL_REFUSED;
+    const away = lost ? DEAL_UNHEARD_AWAY : unheardRef.current ? DEAL_REFUSED_AFTER_UNHEARD : DEAL_REFUSED_AWAY;
+    if (lost) {
+      unheardRef.current = true;
+      listMayHaveChanged();
+    }
+    if (standingRef.current) setProblem(here);
+    else addToast(`${name}: ${away}`, "error", { stay: true, person });
+  };
 
   const create = (): void => {
     if (saving || title.trim() === "") return;
@@ -746,7 +906,9 @@ function NewDeal({ venueId, onCancel, onCreated }: {
     }
     const value = pounds.trim() === "" ? 0 : parsePoundsToMinor(pounds);
     if (value === null) {
-      setProblem("Enter the value in pounds, like 18400 or 18400.50.");
+      setProblem(null);
+      worth.refuse();
+      valueRef.current?.focus();
       return;
     }
     const guestCount = guests.trim() === "" ? null : Number(guests);
@@ -756,18 +918,28 @@ function NewDeal({ venueId, onCancel, onCreated }: {
     }
     setSaving(true);
     setProblem(null);
-    createOpportunity({
-      venueId, title: title.trim(), estimatedValueMinor: value, guestCount,
+    dealIdRef.current ??= newOperationId();
+    const typed = {
+      title: title.trim(), estimatedValueMinor: value, guestCount,
       preferredDate: /^\d{4}-\d{2}-\d{2}$/u.test(day) ? day : null,
-    })
-      .then((result) => { onCreated(result.opportunity.id); })
-      .catch(() => { setProblem("The deal was not opened. Nothing was saved; try again."); })
+    };
+    createOpportunity({ id: dealIdRef.current, venueId, ...typed })
+      .then(({ opportunity, alreadyOpened }) => {
+        const beside = alreadyOpened ? typedBesideOpened(typed, opportunity) : [];
+        if (beside.length > 0) {
+          addToast(`${opportunity.title}: an earlier press had opened this deal, and it ${standingRef.current ? "is shown as it stands" : "stands in the pipeline"}. What you typed since is not in it: ${beside.join(", ")}.`,
+            "info", { stay: true, person });
+        }
+        listMayHaveChanged();
+        if (standingRef.current && stillThem()) onCreated(opportunity.id);
+        else if (beside.length === 0) addToast(`${opportunity.title}: the deal is open, in the pipeline.`, "info", { person });
+      }, (error: unknown) => { sayFailed(typed.title, error); })
       .finally(() => { setSaving(false); });
   };
 
   return (
     <form className="pl-new-deal" aria-labelledby={headingId} onSubmit={(event) => { event.preventDefault(); create(); }}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); if (!saving) onCancel(); } }}>
       <h2 id={headingId}>A new deal</h2>
       <label className="pl-new-deal__title">
         <span>What it is</span>
@@ -784,8 +956,9 @@ function NewDeal({ venueId, onCancel, onCreated }: {
       </label>
       <label>
         <span>Estimated value, £</span>
-        <input inputMode="decimal" value={pounds} disabled={saving} data-testid="manual-opportunity-value"
-          onChange={(event) => { setPounds(event.target.value); }} />
+        <input ref={valueRef} inputMode="decimal" value={pounds} disabled={saving} data-testid="manual-opportunity-value"
+          aria-invalid={worth.fault !== null} aria-describedby={worth.fault === null ? undefined : worth.faultId}
+          onBlur={worth.leave} onChange={(event) => { setPounds(event.target.value); }} />
       </label>
       <div className="enq-actions">
         <button type="submit" className="enq-cta" disabled={saving || title.trim() === ""} aria-busy={saving}>
@@ -794,7 +967,8 @@ function NewDeal({ venueId, onCancel, onCreated }: {
         </button>
         <button type="button" className="enq-quiet" disabled={saving} onClick={onCancel}>Cancel</button>
       </div>
-      {problem !== null && <p className="enq-confirm__error" role="alert" data-testid="manual-opportunity-error">{problem}</p>}
+      {(worth.fault ?? problem) !== null
+        && <p className="enq-confirm__error" id={worth.faultId} role="alert" data-testid="manual-opportunity-error">{worth.fault ?? problem}</p>}
     </form>
   );
 }

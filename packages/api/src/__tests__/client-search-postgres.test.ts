@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
+import { configurationRoutes } from "../routes/configurations.js";
+import { publicConfigRoutes } from "../routes/public-configs.js";
 
 // ---------------------------------------------------------------------------
 // The client search on the migrated disposable database (T-635, roadmap X1).
@@ -336,6 +338,52 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     const layouts = profile.json<{ data: { configurations: { id: string; objectCount: number }[] } }>().data.configurations
       .map(({ id, objectCount }) => ({ id, objectCount }));
     expect(layouts).toEqual(expect.arrayContaining([{ id: kirstyFirst, objectCount: 3 }, { id: kirstySecond, objectCount: 0 }]));
+  });
+  it("says of each layout whether the planner opens it for whoever searched", async () => {
+    const db = drizzle(pool, { schema });
+    const spaceId = await seedRoom();
+    const word = `Opening${randomUUID().slice(0, 8)}`;
+    const client = randomUUID();
+    const seller = randomUUID();
+    await db.insert(schema.users).values([
+      { id: client, email: `client-${client}@search.invalid`, name: "Rhona Keir", role: "client" },
+      { id: seller, email: `seller-${seller}@search.invalid`, name: "Isla Muir", role: "sales", venueId },
+    ]);
+    const made = await db.insert(schema.configurations).values([
+      { venueId, spaceId, userId: client, name: `${word} claimed`, layoutStyle: "custom" },
+      { venueId, spaceId, userId: seller, name: `${word} own`, layoutStyle: "custom" },
+      { venueId, spaceId, userId: null, name: `${word} guest`, layoutStyle: "custom", isPublicPreview: true },
+      { venueId, spaceId, userId: null, name: `${word} nobody`, layoutStyle: "custom" },
+    ]).returning({ id: schema.configurations.id, name: schema.configurations.name });
+    expect(made).toHaveLength(4);
+
+    const app = Fastify();
+    await app.register(configurationRoutes, { db, prefix: "/configurations" });
+    await app.register(publicConfigRoutes, { db, prefix: "/public" });
+    await app.ready();
+    try {
+      const asked = async (id: string, role: string, venue: string | null, platformRole: "none" | "admin" = "none") => {
+        const headers = { authorization: `Bearer ${JSON.stringify({ id, email: "search@clients.invalid", role, platformRole, venueId: venue })}` };
+        const response = await server.inject({ method: "GET", url: `/clients/search?q=${word}`, headers });
+        expect(response.statusCode, response.body).toBe(200);
+        const layouts = response.json<{ data: { configurations: { id: string; name: string; opens: boolean }[] } }>().data.configurations;
+        // What the search says is what the planner's own two reads then do.
+        for (const layout of layouts) {
+          const own = await app.inject({ method: "GET", url: `/configurations/${layout.id}`, headers });
+          const asGuest = await app.inject({ method: "GET", url: `/public/configurations/${layout.id}` });
+          expect(layout.opens, `${role} ${layout.name}: ${String(own.statusCode)}, ${String(asGuest.statusCode)}`)
+            .toBe(own.statusCode === 200 || asGuest.statusCode === 200);
+        }
+        return Object.fromEntries(layouts.map((layout): [string, boolean] => [layout.name.slice(word.length + 1), layout.opens]));
+      };
+      expect(await asked(seller, "sales", venueId)).toEqual({ claimed: false, own: true, guest: true, nobody: false });
+      expect(await asked(randomUUID(), "sales", venueId)).toEqual({ claimed: false, own: false, guest: true, nobody: false });
+      const every = { claimed: true, own: true, guest: true, nobody: true };
+      for (const role of ["hallkeeper", "staff", "manager", "admin"]) expect(await asked(randomUUID(), role, venueId), role).toEqual(every);
+      expect(await asked(randomUUID(), "client", null, "admin")).toEqual(every);
+    } finally {
+      await app.close();
+    }
   });
   async function seedRoom(venue: string = venueId): Promise<string> {
     const db = drizzle(pool, { schema });

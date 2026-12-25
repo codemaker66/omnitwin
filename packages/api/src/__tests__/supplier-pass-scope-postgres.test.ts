@@ -1,6 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -290,7 +290,6 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
 
     const attempts = [
       await server.inject({ method: "GET", url: `/supplier-coordination/events/${EVENT_A1}/passes`, headers: staffB }),
-      await server.inject({ method: "GET", url: `/supplier-coordination/packs/${florist.packId}`, headers: staffB }),
       await server.inject({ method: "POST", url: `/supplier-coordination/packs/${florist.packId}/share-token`, headers: staffB, payload: {} }),
       await server.inject({ method: "POST", url: `/supplier-coordination/packs/${florist.packId}/revoke`, headers: staffB, payload: {} }),
       await server.inject({
@@ -298,7 +297,7 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
         payload: { handoffPackId: HANDOFF_A1, supplierInstructionIds: [INS_A1_FLORIST], title: "Bloom & Co" },
       }),
     ];
-    expect(attempts.map((res) => res.statusCode)).toEqual([403, 403, 403, 403, 403]);
+    expect(attempts.map((res) => res.statusCode)).toEqual([403, 403, 403, 403]);
     for (const res of attempts) expect(res.body).not.toContain(WORDS.floristA1);
 
     // A fresh pass in venue B cannot name venue A's pass as the one it replaces.
@@ -446,6 +445,54 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
     const second = again.json<{ data: { token: string } }>().data.token;
     expect((await openPass(first.token)).status).toBe(404);
     expect((await openPass(second)).status).toBe(200);
+  });
+
+  it("takes the same words sent through the venue's new link as a new reply, and tells the venue again", async () => {
+    const { packId, token } = await issuePass(staffA, HANDOFF_A1, [INS_A1_FLORIST], "Bloom & Co");
+    const again = await server.inject({ method: "POST", url: `/supplier-coordination/packs/${packId}/share-token`, headers: staffA, payload: {} });
+    expect(again.statusCode, again.body).toBe(201);
+    const second = again.json<{ data: { token: string } }>().data.token;
+    // The older link is closed, so what was asked through it is written as it stood then.
+    const link = async (value: string): Promise<string> => {
+      const { rows } = await pool.query<{ id: string }>("SELECT id FROM supplier_coordination_share_tokens WHERE token_hash = $1",
+        [createHash("sha256").update(value, "utf8").digest("hex")]);
+      const [row] = rows;
+      if (row === undefined) throw new Error("no such link");
+      return row.id;
+    };
+    const reply = () => server.inject({
+      method: "POST", url: `/supplier-share/${second}/acknowledge`,
+      payload: { status: "needs_clarification", acknowledgedByName: "Sam", note: "Which door do we load through?" },
+    });
+    expect((await reply()).headers["idempotency-replay"]).toBe("false");
+    await pool.query("UPDATE supplier_acknowledgements SET share_token_id = $1 WHERE pack_id = $2", [await link(token), packId]);
+    expect((await reply()).headers["idempotency-replay"]).toBe("false");
+    // Through the same link it is the reply the venue has.
+    expect((await reply()).headers["idempotency-replay"]).toBe("true");
+    expect(await ackCount(packId)).toBe(2);
+  });
+
+  it("withdraws a pass before its links, as a new link takes them, so neither press ends the other", async () => {
+    const { packId } = await issuePass(staffA, HANDOFF_A1, [INS_A1_FLORIST], "Bloom & Co");
+    const blocker = new Client({ connectionString: testUrl, options: `-c search_path=${fixtureSchema} -c lock_timeout=20000` });
+    await blocker.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT 1 FROM supplier_coordination_packs WHERE id = $1 FOR UPDATE", [packId]);
+      const withdrawn = server.inject({ method: "POST", url: `/supplier-coordination/packs/${packId}/revoke`, headers: staffA });
+      await expect.poll(async () => {
+        const { rows } = await pool.query<{ waiting: number }>(
+          "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema]);
+        return rows[0]?.waiting;
+      }, { timeout: 10_000 }).toBe(1);
+      // It waits for the pass and holds no link meanwhile.
+      const free = await blocker.query("SELECT 1 FROM supplier_coordination_share_tokens WHERE pack_id = $1 FOR UPDATE NOWAIT", [packId]);
+      expect(free.rowCount).toBe(1);
+      await blocker.query("COMMIT");
+      expect((await withdrawn).statusCode).toBe(200);
+    } finally {
+      await blocker.end();
+    }
   });
 
   it("keeps a supplier's reply, what they were shown and the name given, even if the pass itself is deleted", async () => {

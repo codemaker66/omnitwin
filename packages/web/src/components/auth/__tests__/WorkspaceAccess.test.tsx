@@ -12,7 +12,10 @@ import { letPageGo } from "../../../lib/page-leave.js";
 const mocks = vi.hoisted(() => ({
   getCurrentAuthUser: vi.fn<() => Promise<AuthSessionUser>>(),
   getToken: vi.fn<() => Promise<string | null>>(),
-  signOut: vi.fn<() => Promise<void>>(),
+  /** The provider's request that ends every session of this browser. */
+  endSessions: vi.fn<() => Promise<void>>(),
+  /** Where a full page load takes the page. */
+  goesTo: vi.fn<(address: string) => void>(),
   openUserProfile: vi.fn<() => void>(),
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
   /** The sign-in provider's own state: "error" once its script has failed to load. */
@@ -25,7 +28,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@clerk/react", () => ({
   useUser: () => mocks.identity,
   useAuth: () => ({ getToken: mocks.getToken }),
-  useClerk: () => ({ signOut: mocks.signOut, openUserProfile: mocks.openUserProfile, status: mocks.clerk.status }),
+  useClerk: () => ({ client: { signedInSessions: [], removeSessions: mocks.endSessions }, setActive: () => Promise.resolve(),
+    openUserProfile: mocks.openUserProfile, status: mocks.clerk.status }),
 }));
 vi.mock("../../../api/auth.js", () => ({ getCurrentAuthUser: mocks.getCurrentAuthUser }));
 vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.submitGuestEnquiry }));
@@ -76,10 +80,14 @@ beforeEach(() => {
   useAuthStore.getState().logout();
   useAuthStore.setState({ accessRetry: 0 });
   mocks.getToken.mockResolvedValue("test-token");
+  // The page is left through location.assign, which jsdom does not carry out.
+  const here = window.location;
+  vi.stubGlobal("location", { get href() { return here.href; }, get pathname() { return here.pathname; }, get search() { return here.search; }, assign: mocks.goesTo });
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   forgetProposalMemory();
   letPageGo(false);
 });
@@ -118,6 +126,8 @@ describe("authoritative account access", () => {
     await screen.findByRole("heading", { name: "Venue access pending" });
     // A way back to the public site, not only a way out of the account.
     expect(screen.getByRole("link", { name: "Back to Venviewer" }).getAttribute("href")).toBe("/");
+    // The name at the top leads out too: the planner it led to is behind this same card.
+    expect(screen.getByRole("link", { name: "Venviewer" }).getAttribute("href")).toBe("/");
 
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     // This page's address names no venue, so the form says where the request
@@ -135,7 +145,7 @@ describe("authoritative account access", () => {
       email: "elaine@example.test",
       eventType: "venue-access",
       message: "Venue access request from elaine@example.test. I run the Saturday ceilidh.",
-    });
+    }, { stopAfterMs: 35_000 });
     // The gate's own pending copy is also a status region, so match the text.
     expect((await screen.findByText(/Request recorded/)).textContent)
       .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
@@ -163,7 +173,7 @@ describe("authoritative account access", () => {
       email: "elaine@example.test",
       eventType: "venue-access",
       message: "Venue access request from elaine@example.test. I book the Tuesday dance class.",
-    });
+    }, { stopAfterMs: 35_000 });
     expect((await screen.findByText(/Request recorded/)).textContent)
       .toBe("Request recorded for the venue at /v/city-rooms/plan, with elaine@example.test.");
     expect(document.body.textContent).not.toMatch(/reply|alone/u);
@@ -185,7 +195,7 @@ describe("authoritative account access", () => {
     expect(screen.queryByText(/Request recorded/)).toBeNull();
     // One attempt, to the venue of the address: no second one to a different venue.
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledOnce();
-    expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ venueSlug: "city-rooms" }));
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({ venueSlug: "city-rooms" }), { stopAfterMs: 35_000 });
     // What was typed is still there to copy.
     expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("I book the Tuesday dance class.");
     // Sending again cannot help: no button invites it.
@@ -210,7 +220,7 @@ describe("authoritative account access", () => {
     ["the server failed", new ApiError(503, "Unavailable", "SERVER_ERROR")],
     // An answer that came and could not be read is not a refusal: the request may be recorded.
     ["the answer could not be read", new SyntaxError("Unexpected end of JSON input")],
-  ])("says a request may have arrived when %s, since sending again may record it twice", async (_case, failure) => {
+  ])("says a request may have arrived when %s, and that sent again unchanged it goes once", async (_case, failure) => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockRejectedValueOnce(failure).mockResolvedValueOnce({ id: "enq-5" });
     render(<FlowAt path="/v/city-rooms/plan" />);
@@ -218,7 +228,7 @@ describe("authoritative account access", () => {
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect((await screen.findByText(/could not confirm/)).textContent)
-      .toBe("We could not confirm that this request arrived. Sending it again may record it twice.");
+      .toBe("We could not confirm that this request arrived. Send it again: unchanged, it goes once.");
     expect(screen.queryByText(/did not send/)).toBeNull();
     expect(screen.queryByText(/It takes no requests here\./)).toBeNull();
     // The choice stays the person's.
@@ -236,7 +246,7 @@ describe("authoritative account access", () => {
     // The address has already said which venue: no pointer to another one.
     expect(screen.getByText("A request sent here is recorded for Trades Hall Glasgow, with this email address.")).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-    expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }), { stopAfterMs: 35_000 });
     expect((await screen.findByText(/Request recorded/)).textContent)
       .toBe("Request recorded for Trades Hall Glasgow, with elaine@example.test.");
   });
@@ -261,7 +271,7 @@ describe("authoritative account access", () => {
       fireEvent.click(screen.getByRole("button", { name: "Request access" }));
       expect(screen.getByText(/^A request sent here is recorded for the venue at \/v\/city-rooms\/plan,/u)).toBeDefined();
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "city-rooms" }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "city-rooms" }), { stopAfterMs: 35_000 });
       expect((await screen.findByText(/Request recorded/)).textContent)
         .toBe("Request recorded for the venue at /v/city-rooms/plan, with elaine@example.test.");
       expect(document.body.textContent).not.toContain("Trades Hall");
@@ -274,7 +284,7 @@ describe("authoritative account access", () => {
       await screen.findByRole("heading", { name: "Venue access pending" });
       fireEvent.click(screen.getByRole("button", { name: "Request access" }));
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }), { stopAfterMs: 35_000 });
     });
   });
 
@@ -315,7 +325,7 @@ describe("authoritative account access", () => {
       expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         venueSlug: "city-rooms",
         message: "Venue access request from elaine@example.test. I book the Tuesday dance class.",
-      }));
+      }), { stopAfterMs: 35_000 });
     });
 
     it("keeps an answer that comes after the move with the venue the request was sent for", async () => {
@@ -350,7 +360,7 @@ describe("authoritative account access", () => {
       await screen.findByRole("heading", { name: "Venue access pending" });
       fireEvent.click(screen.getByRole("button", { name: "Request access" }));
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }));
+      expect(mocks.submitGuestEnquiry).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ venueSlug: "trades-hall-glasgow" }), { stopAfterMs: 35_000 });
       await screen.findByText(/Request recorded/);
 
       goTo("/v/city-rooms/plan");
@@ -402,7 +412,7 @@ describe("authoritative account access", () => {
     await screen.findByRole("heading", { name: "Venue access pending" });
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
-    await screen.findByText("We could not confirm that this request arrived. Sending it again may record it twice.");
+    await screen.findByText("We could not confirm that this request arrived. Send it again: unchanged, it goes once.");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     const words = "That request did not send. Please try again. An earlier one you sent may have arrived.";
     expect((await screen.findByText(/did not send/)).textContent).toBe(words);
@@ -487,7 +497,7 @@ describe("authoritative account access", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledWith(expect.objectContaining({
       message: "Venue access request from elaine@example.test. I run the Saturday ceilidh.",
-    }));
+    }), { stopAfterMs: 35_000 });
   });
 
   it("keeps the receipt of a request already sent through a check, so it is not offered a second time", async () => {
@@ -653,13 +663,13 @@ describe("authoritative account access", () => {
       .mockResolvedValueOnce(venueAdmin);
     const freshToken = deferred<string | null>();
     mocks.getToken.mockReturnValueOnce(freshToken.promise);
-    mocks.signOut.mockResolvedValueOnce(undefined);
+    mocks.endSessions.mockResolvedValueOnce(undefined);
     const view = render(<Flow />);
     fireEvent.click(await screen.findByRole("button", { name: "Check my access" }));
     expect(mocks.getToken).toHaveBeenCalledWith({ skipCache: true });
     expect(mocks.getCurrentAuthUser).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
     mocks.identity.isSignedIn = false;
     view.rerender(<Flow />);
 
@@ -673,10 +683,10 @@ describe("authoritative account access", () => {
   it("allows switching accounts while the access request remains unresolved", async () => {
     const request = deferred<AuthSessionUser>();
     mocks.getCurrentAuthUser.mockReturnValue(request.promise);
-    mocks.signOut.mockResolvedValueOnce(undefined);
+    mocks.endSessions.mockResolvedValueOnce(undefined);
     render(<Flow />);
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
     expect(screen.queryByText("Venue operations")).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
@@ -686,6 +696,17 @@ describe("authoritative account access", () => {
     render(<Flow />);
     await screen.findByRole("heading", { name: "Connection unavailable" });
     expect(screen.getByRole("alert").textContent).toContain("could not confirm");
+    mocks.getCurrentAuthUser.mockResolvedValueOnce(venueAdmin);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await screen.findByText("Venue operations");
+  });
+
+  it("says that the sign-in service is slow or not answering, and asks nobody to sign in again for it", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(503, "The sign-in service is slow or not answering, so we could not check who is asking.", "SIGN_IN_UNAVAILABLE"));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Connection unavailable" });
+    expect(screen.getByRole("alert").textContent).toContain("The sign-in service is slow or not answering, so we could not check your venue access.");
+    expect(screen.getByRole("alert").textContent).not.toContain("sign in again");
     mocks.getCurrentAuthUser.mockResolvedValueOnce(venueAdmin);
     fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
     await screen.findByText("Venue operations");
@@ -722,7 +743,7 @@ describe("authoritative account access", () => {
     rememberDraft("db-user", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(503, "Unavailable", "SERVER_ERROR"));
     const signout = deferred<undefined>();
-    mocks.signOut.mockReturnValueOnce(signout.promise);
+    mocks.endSessions.mockReturnValueOnce(signout.promise);
     render(<Flow />);
     await screen.findByRole("heading", { name: "Connection unavailable" });
     // Still signed in, and the words can be saved once access is confirmed.
@@ -731,11 +752,11 @@ describe("authoritative account access", () => {
     expect(reloadHeld()).toBe(false);
     // The sign-out does not finish: the page is not being left after all.
     await act(async () => { signout.reject(new Error("offline")); await signout.promise.catch(() => undefined); });
-    expect(await screen.findByText("Sign out did not finish. Please try again.")).toBeDefined();
+    expect(await screen.findByText(/^Sign out did not finish/u)).toBeDefined();
     expect(reloadHeld()).toBe(true);
   });
 
-  it("keeps the page let go once its own sign-out has gone through, while Clerk leaves it", async () => {
+  it("keeps the page let go once its own sign-out has gone through, while the next page loads", async () => {
     const reloadHeld = (): boolean => {
       const event = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(event);
@@ -743,11 +764,11 @@ describe("authoritative account access", () => {
     };
     rememberDraft("db-user", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(503, "Unavailable", "SERVER_ERROR"));
-    mocks.signOut.mockResolvedValueOnce(undefined);
+    mocks.endSessions.mockResolvedValueOnce(undefined);
     render(<Flow />);
     await screen.findByRole("heading", { name: "Connection unavailable" });
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
+    await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
     await act(async () => { await Promise.resolve(); });
     expect(reloadHeld()).toBe(false);
   });
@@ -755,13 +776,95 @@ describe("authoritative account access", () => {
   it("keeps sign-out errors actionable without leaving a working indicator", async () => {
     mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invite", "INVITATION_REQUIRED"));
     const signout = deferred<undefined>();
-    mocks.signOut.mockReturnValueOnce(signout.promise);
+    mocks.endSessions.mockReturnValueOnce(signout.promise);
     render(<Flow />);
     fireEvent.click(await screen.findByRole("button", { name: "Use another account" }));
     expect(screen.getByRole("button", { name: "Signing out…" }).getAttribute("aria-busy")).toBe("true");
     await act(async () => { signout.reject(new Error("offline")); await signout.promise.catch(() => undefined); });
     await waitFor(() => { expect(screen.getByRole("alert").textContent).toContain("Sign out did not finish"); });
     expect(screen.getByRole("button", { name: "Use another account" }).getAttribute("aria-busy")).toBe("false");
+  });
+
+  // Somebody sits down at a shared desk, sees the last person's address and presses "Use another account"
+  // while that person's access is still being checked. The answer comes: they are let in.
+  describe("when access is granted after somebody asked to leave", () => {
+    /** The page behind the card, which says each time it is drawn. */
+    const drawn = vi.fn();
+    function Operations(): React.ReactElement {
+      drawn();
+      return <div>Venue operations</div>;
+    }
+    function pressedWhileChecked(): { grant: () => Promise<void>; signout: ReturnType<typeof deferred<undefined>> } {
+      const request = deferred<AuthSessionUser>();
+      mocks.getCurrentAuthUser.mockReturnValue(request.promise);
+      const signout = deferred<undefined>();
+      mocks.endSessions.mockReturnValueOnce(signout.promise);
+      render(<><ClerkAuthBridge /><WorkspaceAccessGate><Operations /></WorkspaceAccessGate></>);
+      expect(screen.getByText("Checking access…")).toBeDefined();
+      // Drawn once with nobody signed in, before the check began. Nothing counts but what comes after.
+      drawn.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+      return {
+        grant: async () => {
+          await waitFor(() => { expect(mocks.endSessions).toHaveBeenCalledOnce(); });
+          await act(async () => { request.resolve(venueAdmin); await request.promise; });
+          await waitFor(() => { expect(useAuthStore.getState().accessStatus).toBe("ready"); });
+        },
+        signout,
+      };
+    }
+
+    it("keeps the card, says there that the sign-out did not finish, and opens the page only for somebody who then stays", async () => {
+      const { grant, signout } = pressedWhileChecked();
+      await grant();
+      expect(screen.getByRole("heading", { name: "Venue access" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Signing out…" }).getAttribute("aria-busy")).toBe("true");
+      expect(screen.queryByText("Checking access…")).toBeNull();
+      await act(async () => { signout.reject(new Error("offline")); await signout.promise.catch(() => undefined); });
+      expect((await screen.findByRole("alert")).textContent).toBe("Sign out did not finish, so you may still be signed in here. Please try again.");
+      expect(screen.getByRole("button", { name: "Use another account" }).getAttribute("aria-disabled")).toBe("false");
+      expect(drawn).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+      expect(await screen.findByText("Venue operations")).toBeDefined();
+      expect(screen.queryByText(/Sign out did not finish/u)).toBeNull();
+    });
+
+    it("never shows the page while the sign-out goes through and the next page loads", async () => {
+      const { grant, signout } = pressedWhileChecked();
+      await grant();
+      await act(async () => { signout.resolve(undefined); await signout.promise; });
+      await waitFor(() => { expect(mocks.goesTo).toHaveBeenCalledWith("/login"); });
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole("button", { name: "Signing out…" })).toBeDefined();
+      expect(drawn).not.toHaveBeenCalled();
+    });
+
+    it("does not keep the next person to sign in behind the last one's sign-out", async () => {
+      const { grant, signout } = pressedWhileChecked();
+      await grant();
+      await act(async () => { signout.reject(new Error("offline")); await signout.promise.catch(() => undefined); });
+      await screen.findByRole("alert");
+      const finlay = { ...venueAdmin, id: "db-finlay", email: "finlay@example.test", name: "Finlay" };
+      act(() => {
+        useAuthStore.getState().beginAccessCheck("finlay@example.test", "clerk_finlay");
+        useAuthStore.getState().confirmUser(finlay);
+      });
+      expect(screen.getByText("Venue operations")).toBeDefined();
+      expect(screen.queryByText(/Sign out did not finish/u)).toBeNull();
+    });
+  });
+
+  it("takes back what it said of a sign-out once the person asks for their access again", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(503, "Unavailable", "SERVER_ERROR"));
+    mocks.endSessions.mockRejectedValueOnce(new Error("offline"));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Connection unavailable" });
+    fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
+    await screen.findByText(/^Sign out did not finish/u);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await waitFor(() => { expect(mocks.getCurrentAuthUser).toHaveBeenCalledTimes(2); });
+    await screen.findByRole("heading", { name: "Connection unavailable" });
+    expect(screen.queryByText(/Sign out did not finish/u)).toBeNull();
   });
 });
 

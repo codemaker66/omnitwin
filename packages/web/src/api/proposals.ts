@@ -151,6 +151,8 @@ export const StaffProposalSchema = z.object({
   title: z.string(),
   status: z.string(),
   currentVersion: z.number().int(),
+  /** The version last sent to the client; absent from an API before it said. */
+  sentVersion: z.number().int().positive().nullable().optional(),
   shareCode: z.string().nullable(),
   sentAt: z.string().nullable(),
   createdBy: z.string().nullable(),
@@ -248,25 +250,6 @@ export interface CreateProposalInput {
   readonly configurationId?: string | null;
 }
 
-export async function listProposals(status?: string): Promise<StaffProposal[]> {
-  const params = status !== undefined ? `?status=${encodeURIComponent(status)}` : "";
-  return api.get(`/proposals${params}`, z.array(StaffProposalSchema));
-}
-
-/** One page of GET /proposals, newest first, with how many there are in all.
- *  `listProposals` keeps only the first page (the API's default 20), which
- *  is how the staff list silently stopped at twenty. */
-export interface ProposalPage {
-  readonly rows: readonly StaffProposal[];
-  readonly total: number;
-}
-
-const ProposalPageSchema = z.object({
-  data: z.array(StaffProposalSchema),
-  // An API without paging metadata sent everything it had in one answer.
-  meta: z.object({ total: z.number().int().nonnegative() }).optional(),
-}).transform(({ data, meta }): ProposalPage => ({ rows: data, total: meta?.total ?? data.length }));
-
 /** A proposal as the Proposals desk shows it (roadmap X1): who it is for,
  *  their event's date, guests and occasion from its deal or enquiry, and what
  *  its latest version comes to. Defaulted for an API from before them. */
@@ -348,25 +331,14 @@ export async function getDeskProposal(id: string): Promise<DeskProposal> {
   return api.get(`/proposals/${id}`, DeskProposalSchema);
 }
 
-export async function listProposalPage(
-  query: { readonly limit: number; readonly offset: number; readonly status?: string },
-  signal?: AbortSignal,
-): Promise<ProposalPage> {
-  const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
-  if (query.status !== undefined) params.set("status", query.status);
-  return api.getEnvelope(`/proposals?${params.toString()}`, ProposalPageSchema, signal);
-}
-
-export async function getProposal(id: string): Promise<StaffProposal> {
-  return api.get(`/proposals/${id}`, StaffProposalSchema);
-}
-
 export async function createProposal(input: CreateProposalInput): Promise<StaffProposal> {
   return api.post("/proposals", input, undefined, StaffProposalSchema);
 }
 
-export async function updateProposalTitle(id: string, title: string): Promise<StaffProposal> {
-  return api.patch(`/proposals/${id}`, { title }, StaffProposalSchema);
+/** Renames it, only while it stands where the screen showed it. A version
+ *  already saved keeps the name it was saved under. */
+export async function updateProposalTitle(id: string, title: string, expectedStatus: string): Promise<StaffProposal> {
+  return api.patch(`/proposals/${id}`, { title, expectedStatus }, StaffProposalSchema);
 }
 
 /** Leaves the layout out of the versions saved from now (A10), with null, or
@@ -378,9 +350,15 @@ export async function changeProposalLayout(id: string, configurationId: string |
 }
 
 /** Moves it, answering with its row as the desk now reads it: the figure that
- *  stands and whether the client's link opens change with the move. */
-export async function transitionProposal(id: string, status: string, note?: string): Promise<DeskProposal> {
-  return api.post(`/proposals/${id}/transition`, { status, note: note ?? null }, undefined, DeskProposalSchema);
+ *  stands and whether the client's link opens change with the move. `version`
+ *  goes with an answer recorded for the client: the version they were sent, so
+ *  the API refuses it (PROPOSAL_VERSION_CHANGED) if another has gone since.
+ *  `expectedStatus` is where the screen showed it: the API refuses the move
+ *  (PROPOSAL_STATUS_CHANGED) if it stands anywhere else by then. */
+export async function transitionProposal(
+  id: string, status: string, { note, ...from }: { readonly note?: string; readonly version?: number; readonly expectedStatus?: string } = {},
+): Promise<DeskProposal> {
+  return api.post(`/proposals/${id}/transition`, { status, note: note ?? null, ...from }, undefined, DeskProposalSchema);
 }
 
 /** Archives an accepted proposal refused only for its contract's signature,

@@ -229,7 +229,7 @@ export async function calendarRoutes(
         .orderBy(asc(spaces.sortOrder), asc(spaces.name)),
       // The venue's own days decide which of an event's bookings in a room
       // are one stay there (services/calendar-conflicts.ts).
-      db.select({ timeZone: venues.timezone }).from(venues).where(eq(venues.id, query.venueId)).limit(1),
+      db.select({ slug: venues.slug, timeZone: venues.timezone }).from(venues).where(eq(venues.id, query.venueId)).limit(1),
     ]);
     // A zone no clock knows is read as the house's, as the rota reads it (review Y4).
     const timeZone = resolveRotaTimeZone(venue?.timeZone);
@@ -251,6 +251,7 @@ export async function calendarRoutes(
     if (laneSpaceIds.length === 0) {
       const emptyResponse: CalendarResponse = CalendarResponseSchema.parse({
         venueId: query.venueId,
+        venueSlug: venue?.slug,
         range: { from: from.toISOString(), to: to.toISOString() },
         rooms: [],
         entries: [],
@@ -461,6 +462,7 @@ export async function calendarRoutes(
         eventType: row.eventType,
         startsAt: row.startsAt,
         endsAt,
+        eventBooking: phaseEventBooking(row.eventBooking),
       });
       phaseEntries.push({
         entryType: "phase",
@@ -468,6 +470,7 @@ export async function calendarRoutes(
         spaceId: row.spaceId,
         eventId: row.eventId,
         eventName,
+        eventType: row.eventType,
         name: row.name,
         startsAt: row.startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
@@ -495,6 +498,7 @@ export async function calendarRoutes(
 
     const response: CalendarResponse = CalendarResponseSchema.parse({
       venueId: query.venueId,
+      venueSlug: venue?.slug,
       range: { from: from.toISOString(), to: to.toISOString() },
       rooms,
       entries,
