@@ -1,0 +1,34 @@
+# Measuring only, never merged: is a page of the built site kept for a quick Back? (T-1066, after its reading)
+name: Safari lab
+
+on:
+  push:
+    branches:
+      - "claude/t1066-checks-lab-*"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: safari-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: kept
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .checks-lab
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sites
+          path: ${{ runner.temp }}/sites
+          run-id: "51676392950"
+          github-token: ${{ github.token }}
+      - name: Measure
+        run: bash .checks-lab/kept/run.sh "$RUNNER_TEMP/sites"
