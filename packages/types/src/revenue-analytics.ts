@@ -179,7 +179,11 @@ export const CreateRevenueScenarioSchema = z.object({
   comfortStatus: ComfortConstraintStatusSchema.default("not_checked"),
   reviewGateCount: z.number().int().nonnegative().default(0),
   pricingAssumptions: z.array(PricingAssumptionInputSchema).max(30).default([]),
-  comfortConstraints: z.array(ComfortConstraintInputSchema).max(30).default([]),
+  comfortConstraints: z.array(ComfortConstraintInputSchema.refine(
+    // comfort_constraints_review_required_coherent holds the same rule.
+    (constraint) => constraint.status !== "review_required" || constraint.reviewRequired,
+    { path: ["reviewRequired"], message: "A constraint whose status is review_required needs a review" },
+  )).max(30).default([]),
 }).strict();
 export type CreateRevenueScenario = z.infer<typeof CreateRevenueScenarioSchema>;
 
