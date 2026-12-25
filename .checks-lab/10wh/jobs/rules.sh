@@ -7,5 +7,7 @@ MINE="src/__tests__/middleware/clerk-keys.test.ts src/__tests__/middleware/clerk
 for f in $MINE; do [ -f "$GITHUB_WORKSPACE/packages/api/$f" ] || MINE="${MINE/$f/}"; done
 # shellcheck disable=SC2086
 timed suites $MINE || failed=1
+# The web's own tests around the card, here because the other job has no time left for them.
+(cd "$GITHUB_WORKSPACE/packages/web" && timed pnpm exec vitest related --run --reporter=dot src/components/auth/ClerkAuthBridge.tsx > "$LAB/logs/web-related.log" 2>&1; c=$?; grep -E "Test Files|  Tests |FAIL" "$LAB/logs/web-related.log"; exit $c) || failed=1
 (cd "$GITHUB_WORKSPACE/packages/api" && timed env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD node "$LAB/rules.mjs") || failed=1
 exit $failed

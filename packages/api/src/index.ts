@@ -160,6 +160,10 @@ export interface BuildServerOptions {
   readonly signInReady?: boolean;
 }
 
+/** What the server that people use is started with. A value of its own, so that
+ *  a test can hold it: without it all would work, and only be slower. */
+export const START_OPTIONS: BuildServerOptions = { signInReady: true };
+
 /** Builds and configures the Fastify instance (exported for testing).
  *  Accepts a pre-validated Env so the direct-run entry point can validate
  *  once and pass the result in, avoiding the double-validation on startup. */
@@ -721,7 +725,7 @@ const isDirectRun = process.argv[1]?.endsWith("index.ts") === true ||
 
 if (isDirectRun) {
   const env = validateEnv();
-  const server = await buildServer(env, { signInReady: true });
+  const server = await buildServer(env, START_OPTIONS);
 
   try {
     await server.listen({ port: env.PORT, host: "0.0.0.0" });

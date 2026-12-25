@@ -1,7 +1,7 @@
 import { createClerkClient, verifyToken, type VerifyTokenOptions } from "@clerk/backend";
 import { decodeJwt, verifyJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
-import { askProvider, PROVIDER_ANSWER_HELD_MS, SignInProviderUnreachable } from "./sign-in-provider.js";
+import { askProvider, PROVIDER_ANSWER_HELD_MS, SignInProviderUnreachable, waitForAnswer } from "./sign-in-provider.js";
 
 // ---------------------------------------------------------------------------
 // The sign-in provider's signing keys, read before anybody needs them.
@@ -69,7 +69,7 @@ async function signingKey(name: string, secretKey: string): Promise<SigningKey |
     if (known !== undefined) return known;
   }
   // None held, held too long, or a name not heard of yet: a key can be new.
-  return (await readSigningKeys(secretKey)).byName.get(name);
+  return (await waitForAnswer(readSigningKeys(secretKey))).byName.get(name);
 }
 
 /** Whatever the library's verifyToken takes, except for where and how often the
