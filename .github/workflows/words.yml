@@ -1,0 +1,30 @@
+# Measuring only, never merged: does a page of the app go on after WebKit itself has exchanged its words? (T-1057)
+name: Words lab
+
+on:
+  push:
+    branches: ["claude/t1057-words-lab-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: words-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  words:
+    name: WebKit exchanges the words
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Look
+        run: bash .checks-lab/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: words
+          path: lab-out
