@@ -126,7 +126,8 @@ keeps the erased person past the privacy page's promise that backups lose them w
   `configurations.removals`. The database refuses a change to such a layout's
   pieces (`VP001`) unless the transaction has first said which writer it is:
   `select set_config('venviewer.plan_rows_writer', 'erasure', true)`.
-- **An account, if they have one:**
+- **An account, if they have one:** first look for their layouts by `configurations.user_id`, because the route finds a layout only through
+  an enquiry, a proposal or an event of theirs (the places are in the list of what the route leaves, below). Then:
   1. delete the user in Clerk (the webhook only unlinks it);
   2. then set the `users` row's `email` to `erased-<user id>@erased.invalid`, `name` to `Erased`, and
      `display_name`, `phone` and `organization_name` to null;
@@ -259,9 +260,11 @@ person, or on an organisation they belong to and do not lead): search `activitie
 of theirs that the venue keeps (a deal, an event, a booking, their household, an organisation they lead) that waited
 for the erasure and was written after it, with the name as it was typed: read the calls and notes made on those in
 those minutes;
-a saved layout with their name in its own (`configurations.name`) that is tied to
-no enquiry, proposal or event, such as one started from an event's link that was never linked to the event (T-960), or a
-plan somebody named by hand; a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
+a saved layout that is tied to
+no enquiry, proposal or event, such as one started from an event's link that was never linked to the event (T-960), one that an
+organiser with an account made for themselves, or a plan somebody named by hand: search `configurations.name`, and for a person
+with an account read every layout of theirs (`configurations.user_id`), whose pieces, stored document, saved revisions and versions
+sent to the venue all keep a name they typed on a piece; a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
 contact or note (the route takes out names and addresses, and a number only where it is what they are filed under); an
 address of theirs typed straight after a word and a full stop ("Doors at six.morag@example.test"), which the route cannot
 tell from another person's; their name typed into an arrival on their

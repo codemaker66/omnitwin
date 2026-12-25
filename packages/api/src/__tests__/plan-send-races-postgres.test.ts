@@ -552,6 +552,18 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
   /** The tables a send writes, and the column of each that names the plan. */
   const TABLES = { configurations: "id", configuration_sheet_snapshots: "configuration_id", configuration_review_history: "configuration_id", plan_sends: "configuration_id" } as const;
 
+  /** Runs a case while every write of this plan in one of those tables is ended by PostgreSQL with this state. */
+  const whileWritesEnd = async (sqlState: string, table: keyof typeof TABLES, plan: PlantedPlan, work: () => Promise<void>): Promise<void> => {
+    const name = `test_only_${randomUUID().replaceAll("-", "")}`;
+    await bench.pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'TEST ONLY refused' USING ERRCODE = '${sqlState}'; END $$`);
+    try {
+      await bench.pool.query(`CREATE TRIGGER ${name} BEFORE INSERT OR UPDATE ON ${table} FOR EACH ROW WHEN (NEW.${TABLES[table]} = '${plan.id}') EXECUTE FUNCTION ${name}()`);
+      await work();
+    } finally {
+      await bench.pool.query(`DROP FUNCTION ${name}() CASCADE`);
+    }
+  };
+
   /** How PostgreSQL can end a write, and what the send is then answered. */
   const ENDED = [
     ["refuses", "P0001", 500, "INTERNAL_ERROR"],
@@ -562,19 +574,40 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
   it.each((Object.keys(TABLES) as (keyof typeof TABLES)[]).flatMap((table) => ENDED.map((how) => [...how, table] as const)))("a write that PostgreSQL %s (%s) is answered %i %s and in %s leaves nothing of the send behind, the name typed with it neither", async (_how, sqlState, status, code, table) => whileSending(bench, async () => {
     const { plan, headers, send } = await pressedOnce();
     const before = await everythingHeldOf(bench.pool, plan.id);
-    const name = `test_only_${randomUUID().replaceAll("-", "")}`;
-    await bench.pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'TEST ONLY refused' USING ERRCODE = '${sqlState}'; END $$`);
-    try {
-      await bench.pool.query(`CREATE TRIGGER ${name} BEFORE INSERT OR UPDATE ON ${table} FOR EACH ROW WHEN (NEW.${TABLES[table]} = '${plan.id}') EXECUTE FUNCTION ${name}()`);
+    await whileWritesEnd(sqlState, table, plan, async () => {
       const from = said.length;
       const answer = await sendPlan(sending, plan.id, send, headers);
       expect([answer.statusCode, answer.json<{ code: string }>().code], answer.body).toEqual([status, code]);
       expect(await everythingHeldOf(bench.pool, plan.id)).toBe(before);
       expect(said.slice(from).join("\n") + answer.body).not.toContain("CANARY");
-    } finally {
-      await bench.pool.query(`DROP FUNCTION ${name}() CASCADE`);
-    }
+    });
     expect(sentAnswer(await sendPlan(others, plan.id, send, headers))).toMatchObject({ replayed: false, name: TYPED, snapshot: { version: 1 } });
+  }));
+
+  it.each([
+    ["an organiser's own plan is named", false],
+    ["a public preview is not, because its id opens it", true],
+  ] as const)("the log's line on a send, or another step of the review, that met a lock conflict: %s", async (_what, preview) => whileSending(bench, async () => {
+    const plan = await bench.plant(storedPlan("rigid-groups"), { ownerId: preview ? null : bench.them.readers.owner.id, preview });
+    const headers = bench.them.headersFor(STAFF, plan);
+    const send = composeSend(copyOf(await bench.open(plan.id, headers)));
+    /** What the line of this event calls the plan. */
+    const named = async (event: string, asked: () => Promise<Answered>): Promise<unknown> => {
+      const from = said.length;
+      const answer = await asked();
+      expect([answer.statusCode, answer.json<{ code: string }>().code], answer.body).toEqual([409, "RETRY"]);
+      const lines = said.slice(from).map((line) => JSON.parse(line) as Readonly<Record<string, unknown>>).filter((line) => line["event"] === event);
+      expect(lines).toHaveLength(1);
+      return lines[0]?.["configId"];
+    };
+    const expected = preview ? undefined : plan.id;
+    await whileWritesEnd("40P01", "plan_sends", plan, async () => {
+      expect(await named("configuration_reviews.submit.retry", () => sendPlan(sending, plan.id, send, headers))).toBe(expected);
+    });
+    sentAnswer(await sendPlan(others, plan.id, send, headers));
+    await whileWritesEnd("40P01", "configuration_review_history", plan, async () => {
+      expect(await named("configuration_reviews.move.retry", () => sending.inject({ method: "POST", url: `/configurations/${plan.id}/review/start-review`, headers: bench.them.headersFor(MANAGER, plan), payload: {} }))).toBe(expected);
+    });
   }));
 
   it("a manager who starts the review as the send commits finds it whole, or not there yet", async () => whileSending(bench, async () => {

@@ -107,6 +107,10 @@ const RequiredNoteBody = z.object({
 // Lookup helper — shared by every route.
 // ---------------------------------------------------------------------------
 
+/** What a log line calls a layout: its id, but not a public preview's, because that id opens it. */
+const inTheLog = (config: Pick<ConfigLookup, "id" | "isPublicPreview">): { readonly configId?: string } =>
+  (config.isPublicPreview ? {} : { configId: config.id });
+
 interface ConfigLookup {
   readonly id: string;
   readonly userId: string | null;
@@ -542,11 +546,11 @@ async function sendReviewMoved(
 function sendNotMoved(
   db: Database,
   reply: FastifyReply,
-  configId: string,
+  config: ConfigLookup,
   outcome: Exclude<TransitionOutcome, { readonly kind: "moved" }>,
 ): Promise<FastifyReply> | FastifyReply {
-  if (outcome.kind !== "retry") return sendReviewMoved(db, reply, configId, outcome.kind);
-  reply.log.warn({ event: "configuration_reviews.move.retry", configId }, "review move met a lock conflict");
+  if (outcome.kind !== "retry") return sendReviewMoved(db, reply, config.id, outcome.kind);
+  reply.log.warn({ event: "configuration_reviews.move.retry", ...inTheLog(config) }, "review move met a lock conflict");
   return reply.status(409).send(RETRY_ANSWER);
 }
 
@@ -569,8 +573,10 @@ function sendNotMoved(
 //   5. the name, if one was typed, once nothing can refuse the send any more
 //      but a lock; then the version, the move and the record of the send.
 //
-// The emails follow the commit, and a replay asks for them again: each is
-// kept to one by its key, so one that a stopped server never sent still goes.
+// The emails follow the commit, and a replay asks for them again. Each is kept
+// to one by its key: one that a stopped server had not begun goes now, and one
+// that it was sending does not, because nobody can tell whether it went
+// (services/email.ts). Stuck work counts such an email after a day.
 // ---------------------------------------------------------------------------
 
 interface PlanSend {
@@ -669,15 +675,15 @@ async function sendUnderTheLock(
   return sent;
 }
 
-/** Sends a plan kept as one document, or answers why not: all of it is stored, or nothing is. */
-async function sendPlanDocument(db: Database, ask: PlanSend, log: FastifyBaseLogger): Promise<SentPlan | SendRefusal> {
+/** Sends a plan kept as one document, or answers why not: all of it is stored, or nothing is. `config` is the plan as the request found it. */
+async function sendPlanDocument(db: Database, config: ConfigLookup, ask: PlanSend, log: FastifyBaseLogger): Promise<SentPlan | SendRefusal> {
   try {
     return await goingByTheSwitches(readPlanSwitches, log, (switches) =>
       writeOrRefuse<SentPlan | SendRefusal>(db, (tx, refuse) => sendUnderTheLock(tx, refuse, ask, switches)));
   } catch (error) {
     const pgCode = lockConflictOf(error);
     if (pgCode !== null || error instanceof SnapshotConflictError) {
-      log.warn({ event: "configuration_reviews.submit.retry", configId: ask.planId, pgCode }, "submit met a lock conflict");
+      log.warn({ event: "configuration_reviews.submit.retry", ...inTheLog(config), pgCode }, "submit met a lock conflict");
       return SEND_RETRY;
     }
     if (!(error instanceof StoredPlanUnreadable)) throw error;
@@ -764,7 +770,7 @@ export async function configurationReviewRoutes(
     if (!body.success) return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
 
     const baseUrl = frontendUrl ?? `${request.protocol}://${request.hostname}`;
-    const outcome = await sendPlanDocument(db, { planId: config.id, key: key.data, request: body.data, user: request.user, baseUrl }, request.log);
+    const outcome = await sendPlanDocument(db, config, { planId: config.id, key: key.data, request: body.data, user: request.user, baseUrl }, request.log);
     if (outcome.kind === "refused") return reply.status(outcome.status).send(outcome.body);
 
     const { send, plan, movedFrom } = outcome;
@@ -884,7 +890,7 @@ export async function configurationReviewRoutes(
       // this submit's snapshot needed it: nothing was submitted.
       const pgCode = lockConflictOf(err);
       if (pgCode !== null) {
-        request.log.warn({ event: "configuration_reviews.submit.retry", configId: config.id, pgCode }, "submit met a lock conflict");
+        request.log.warn({ event: "configuration_reviews.submit.retry", ...inTheLog(config), pgCode }, "submit met a lock conflict");
         return reply.status(409).send(RETRY_ANSWER);
       }
       throw err;
@@ -935,7 +941,7 @@ export async function configurationReviewRoutes(
       changedBy: request.user.id,
       note: null,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     return { data: { reviewStatus: "under_review" as const } };
   });
@@ -1018,7 +1024,7 @@ export async function configurationReviewRoutes(
       // A deadlock with a move that took migration 0058's global lock before
       // this approve's first write needed it: nothing was approved.
       if (lockConflictOf(err) !== null) {
-        request.log.warn({ event: "configuration_reviews.approve.retry", configId: config.id }, "approve met a lock conflict");
+        request.log.warn({ event: "configuration_reviews.approve.retry", ...inTheLog(config) }, "approve met a lock conflict");
         return reply.status(409).send(RETRY_ANSWER);
       }
       throw err;
@@ -1146,7 +1152,7 @@ export async function configurationReviewRoutes(
       note: body.data.note,
       judgedSnapshotId: body.data.snapshotId,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     // Notify planner with the reviewer's note so they know why. Keyed by this
     // decision: a layout sent back unchanged keeps its version, and the
@@ -1223,7 +1229,7 @@ export async function configurationReviewRoutes(
       note: body.data.note,
       judgedSnapshotId: body.data.snapshotId,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     // Notify planner with the list of requested changes, keyed by this
     // decision as the rejection's email is.
@@ -1295,7 +1301,7 @@ export async function configurationReviewRoutes(
       changedBy: request.user.id,
       note: note !== undefined && note.length > 0 ? note : null,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     return { data: { reviewStatus: "withdrawn" as const } };
   });
@@ -1334,7 +1340,7 @@ export async function configurationReviewRoutes(
       changedBy: request.user.id,
       note: null,
     });
-    if (moved.kind !== "moved") return sendNotMoved(db, reply, config.id, moved);
+    if (moved.kind !== "moved") return sendNotMoved(db, reply, config, moved);
 
     return { data: { reviewStatus: "archived" as const } };
   });

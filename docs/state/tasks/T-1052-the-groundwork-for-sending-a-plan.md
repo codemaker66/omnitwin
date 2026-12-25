@@ -103,7 +103,7 @@ It can go live at any time, and it goes before the first page of the new planner
 - `plan-send-postgres.test.ts`: the route, for every asker, state and switch, and what is stored; every pass above.
 - `plan-send-races-postgres.test.ts`: a send stopped at each of its statements beside every other writer of the plan, both ways round, and cut off at each.
 - `plan-sent-reads-postgres.test.ts`: `can.send` against what the route then answers, for every asker, state and switch; what each reader is told after each move; a send, an approval and a save that land in the middle of a read.
-- `plan-sends-migration-postgres.test.ts`: the migration on a database that has yesterday's rows, and beside the version of the API before it.
+- `plan-sends-migration-postgres.test.ts`: the migration on a database that has yesterday's rows, and beside the statements of the version of the API before it. That version's own cases were run once on a database that has the migration.
 - `plan-send-verdict`, `plan-send`, `plan-snapshot` and `review-move-refusal`, with no database.
 
 **Going live, and back.** Before sending is first opened it can be taken back by a revert that goes forward, which keeps the migration's file and its journal entry. **After that the API is never rolled back past this release**, by the provider's own rollback or otherwise, and closing the switch first does not make it safe: an earlier API reads no such switch and sends whatever stands. Sending is taken back by the switch. The rule stands in [the deploy flow](../../operations/deploy-flow-current.md).
@@ -117,4 +117,6 @@ It can go live at any time, and it goes before the first page of the new planner
 - The stand-in server of the new planner's bridge has to give `sentAt` and `savedSinceSent` before the two are joined.
 - A row plan's `savedAt` is still moved by its review. No better time is kept for one.
 - The sheet around a frozen plan is reworded as before, so a room called after the erased person is still renamed in what the sheet itself says.
+- **Before sending is opened:** an erasure finds a plan only through the person's enquiry, proposal or event, and not by the account that owns it, as today for a layout that was submitted. The runbook now says to look for those by hand; the route does not do it yet.
+- An email that a server was sending when it stopped is never sent again, by a replay or by anything else, because nobody can tell whether it went. The plan is with the venue and in its reviews all the same. Stuck work counts such an email after a day.
 - A review note (`configurations.review_note` and its history) is still not reached by an erasure, as [the runbook](../../operations/erasure-requests.md) says. The load now shows it in fewer states, and the state read has never shown it.

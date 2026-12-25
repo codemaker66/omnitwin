@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { emptyEventInstructions, getCanonicalAssetById, planDocumentDigest, type PlanEnvelopeV1 } from "@omnitwin/types";
+import { PLAN_DOCUMENT_LIMITS, emptyEventInstructions, getCanonicalAssetById, planDocumentDigest, type PlanEnvelopeV1 } from "@omnitwin/types";
 import { StoredPlanDocumentV1Schema } from "@omnitwin/types/plan-document";
 import { planStoredContentDigest, travelFromStored } from "@omnitwin/types/plan-held";
 import type { PlanSendAnswer } from "@omnitwin/types/plan-send";
@@ -12,7 +12,7 @@ import { eraseLapsedPeople } from "../services/people-retention.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { setPlanSwitches } from "../services/plan-switches.js";
 import { createSnapshot } from "../services/sheet-snapshot.js";
-import { PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_WORDS, disposablePlatformDatabase, type PlanAsker, type PlanAskerName, type PlantedPlan } from "./helpers/plan-readers.js";
+import { PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_CHAIR, PLAN_TABLE, PLAN_WORDS, disposablePlatformDatabase, type PlanAsker, type PlanAskerName, type PlantedPlan } from "./helpers/plan-readers.js";
 import { asSent, composeSave, copyOf, nudged, savingBench, withPieces, type Answered, type DeviceCopy, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import {
   askedAbout, composeSend, emailsOnceThereAre, everythingHeldOf, forgetWhoAsked, movesOf, sendPlan, sendsOf, sentAnswer, setSending, submissionEmailsOf, submitTo,
@@ -193,6 +193,23 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     expect(told.map(({ recipient }) => recipient)).not.toContain(bench.them.readers.staff.email);
   }));
 
+  it("a plan of the most pieces there may be is sent whole, and does not hold its row for long", async () => whileSending(bench, async () => {
+    const plan = await ofTheOwner(storedPlan("empty-document"));
+    await saved(plan, OWNER, (document) => withPieces(document, () => Array.from({ length: PLAN_DOCUMENT_LIMITS.pieces }, (_, n) => ({
+      id: randomUUID(), assetDefinitionId: n % 9 === 0 ? PLAN_TABLE : PLAN_CHAIR,
+      positionX: (n % 40) / 2 - 9.75, positionY: 0, positionZ: Math.floor(n / 40) / 3 - 4, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1,
+    }))));
+    const send = composeSend(await seenBy(plan));
+    const from = performance.now();
+    const answer = await press(plan, send);
+    const took = performance.now() - from;
+    const frozen = frozenIn(await onlyVersion(plan));
+    expect(sentAnswer(answer).snapshot).toMatchObject({ version: 1, revision: 2, contentDigest: (await row(plan))?.content_digest });
+    expect(frozen.document.room.pieces).toHaveLength(PLAN_DOCUMENT_LIMITS.pieces);
+    // Whoever saves or withdraws it meanwhile waits for all of this. The limit leaves room for a slow machine.
+    expect(took, "milliseconds from the press to its answer").toBeLessThan(10_000);
+  }));
+
   it("a changed cloth alone makes a new version", async () => whileSending(bench, async () => {
     const plan = await ofTheOwner();
     await sentNow(plan);
@@ -267,7 +284,7 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     expect(await submissionEmailsOf(bench.pool, plan.id)).toEqual(emails);
   }));
 
-  it("the emails that a stopped server never sent go with the replay", async () => whileSending(bench, async () => {
+  it("the emails that a stopped server had not begun go with the replay", async () => whileSending(bench, async () => {
     const plan = await ofTheOwner();
     const { send } = await sentNow(plan);
     const keys = (await emailsOnceThereAre(bench.pool, plan.id, TOLD)).map(({ idempotency_key: key }) => key);
@@ -275,6 +292,22 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     bench.nextMinute();
     expect(sentAnswer(await press(plan, send)).replayed).toBe(true);
     expect((await emailsOnceThereAre(bench.pool, plan.id, TOLD)).map(({ idempotency_key: key }) => key)).toEqual(keys);
+  }));
+
+  it("an email that a server was sending when it stopped is not sent again by a replay, and the others go", async () => whileSending(bench, async () => {
+    const plan = await ofTheOwner();
+    const { send } = await sentNow(plan);
+    const [cutOff, ...others] = await emailsOnceThereAre(bench.pool, plan.id, TOLD);
+    if (cutOff === undefined) throw new Error("No email was stored");
+    await bench.pool.query("DELETE FROM email_sends WHERE id = ANY($1::uuid[])", [others.map(({ id }) => id)]);
+    await bench.pool.query("UPDATE email_sends SET status = 'pending', sent_at = NULL WHERE id = $1", [cutOff.id]);
+    bench.nextMinute();
+    expect(sentAnswer(await press(plan, send)).replayed).toBe(true);
+    await longEnoughForAnEmail();
+    const emails = await submissionEmailsOf(bench.pool, plan.id);
+    expect(emails.map(({ idempotency_key: key }) => key)).toEqual([cutOff, ...others].map(({ idempotency_key: key }) => key));
+    // Its own row still, as it was left: nobody can tell whether that one went, and Stuck work counts it after a day.
+    expect(emails.find(({ id }) => id === cutOff.id)?.status).toBe("pending");
   }));
 
   it("a replay of a send since taken back sends no email", async () => whileSending(bench, async () => {
