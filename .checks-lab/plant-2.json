@@ -1,0 +1,136 @@
+[
+ {
+  "name": "the board's suppliers are judged by another moment",
+  "file": "packages/api/src/services/event-day-ops.ts",
+  "old": "supplierArrivals: arrivals.map((arrival) => supplierArrivalLine(arrival, now)),",
+  "new": "supplierArrivals: arrivals.map((arrival) => supplierArrivalLine(arrival, new Date(0))),",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/supplier-arrivals-postgres.test.ts",
+   "-t",
+   "event-day board"
+  ]
+ },
+ {
+  "name": "the venue's zone is not read",
+  "file": "packages/api/src/services/supplier-arrivals.ts",
+  "old": "      room: spaces.name,\n      timeZone: venues.timezone,",
+  "new": "      room: spaces.name,\n      timeZone: venues.name,",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/supplier-arrivals-postgres.test.ts",
+   "-t",
+   "event-day board"
+  ]
+ },
+ {
+  "name": "another event's supplier in the building shows",
+  "file": "packages/api/src/services/supplier-arrivals.ts",
+  "old": "      eq(bookings.eventId, event.id),",
+  "new": "      or(eq(bookings.eventId, event.id), STILL_IN),",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/supplier-arrivals-postgres.test.ts",
+   "-t",
+   "event-day board"
+  ]
+ },
+ {
+  "name": "a deal back from the archive says a day",
+  "file": "packages/api/src/services/client-file.ts",
+  "old": " && move.fromStage !== \"archived\" ? { stateSince",
+  "new": " ? { stateSince",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/client-file-postgres.test.ts",
+   "-t",
+   "timeline does not say"
+  ]
+ },
+ {
+  "name": "the wrong bookings end the search for a set-up",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "timingFromRows(config, servedIds, held, booking, rows),",
+  "new": "timingFromRows(config, servedIds, ownHeld, booking, rows),",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/sheet-paper-check-postgres.test.ts",
+   "-t",
+   "the hours on it"
+  ]
+ },
+ {
+  "name": "the mark of a sheet with no set-up changes",
+  "file": "packages/api/src/services/sheet-paper-check.ts",
+  "old": "return Number.isNaN(ms) ? \"-\" :",
+  "new": "return Number.isNaN(ms) ? \"0\" :",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/sheet-paper-check.test.ts"
+  ]
+ },
+ {
+  "name": "an administrator's coming-up list holds requests",
+  "file": "packages/api/src/routes/clients.ts",
+  "old": "        ASKS_TO_BOOK,\n        sql`${enquiries.preferredDate} >= (now()",
+  "new": "        isPlatformAdmin(request.user) ? undefined : ASKS_TO_BOOK,\n        sql`${enquiries.preferredDate} >= (now()",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/client-search-postgres.test.ts",
+   "-t",
+   "asked for access|platform admin"
+  ]
+ }
+]

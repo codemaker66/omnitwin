@@ -11,9 +11,10 @@ import {
   MAX_EARLIER_PRESS_KEYS,
   UpdateOpsTaskStatusConflictSchema,
   UpdateOpsTaskStatusInputSchema,
+  eventDaySetupProgress,
   type EventDayOpsBoard,
 } from "../event-day-ops.js";
-import { PUBLIC_CLAIM_PHRASES } from "../ops-compiler.js";
+import { PUBLIC_CLAIM_PHRASES, type OpsTask } from "../ops-compiler.js";
 
 const NOW = "2026-06-12T09:00:00.000Z";
 const HASH = "a".repeat(64);
@@ -249,5 +250,45 @@ describe("event-day ops contracts", () => {
       },
     });
     expect(result.success).toBe(true);
+  });
+});
+
+// The board lists set-up and room-flip lines with a button to tick. It counted
+// every line of the pack, so a finished room read "8 of 12 tasks done, 67%"
+// for ever: nobody could tick the other four.
+describe("eventDaySetupProgress", () => {
+  function line(kind: OpsTask["kind"], status: OpsTask["status"]): Pick<OpsTask, "kind" | "status"> {
+    return { kind, status };
+  }
+
+  it("counts only the lines a hallkeeper can tick", () => {
+    expect(eventDaySetupProgress([
+      line("setup", "done"),
+      line("setup", "done"),
+      line("room_flip", "done"),
+      line("supplier", "todo"),
+      line("breakdown", "blocked"),
+      line("setup", "waived"),
+    ])).toEqual({ totalTasks: 3, doneTasks: 3, blockedTasks: 0, activeTasks: 0, percent: 100 });
+  });
+
+  it("counts what is under way and what is stuck among them", () => {
+    expect(eventDaySetupProgress([
+      line("setup", "done"),
+      line("setup", "todo"),
+      line("room_flip", "in_progress"),
+      line("room_flip", "blocked"),
+    ])).toEqual({ totalTasks: 4, doneTasks: 1, blockedTasks: 1, activeTasks: 2, percent: 25 });
+  });
+
+  it("is never 100% while one line is open", () => {
+    const allButOne = [...Array.from({ length: 199 }, () => line("setup", "done")), line("setup", "todo")];
+    expect(eventDaySetupProgress(allButOne)).toEqual({ totalTasks: 200, doneTasks: 199, blockedTasks: 0, activeTasks: 1, percent: 99 });
+  });
+
+  it("counts nothing as nothing", () => {
+    const nothing = { totalTasks: 0, doneTasks: 0, blockedTasks: 0, activeTasks: 0, percent: 0 };
+    expect(eventDaySetupProgress([])).toEqual(nothing);
+    expect(eventDaySetupProgress([line("setup", "waived"), line("room_flip", "waived")])).toEqual(nothing);
   });
 });

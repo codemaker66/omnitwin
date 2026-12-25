@@ -6,10 +6,12 @@ import {
   SheetPaperCheckResultSchema,
   SheetPaperQrSchema,
   parseSheetPaperLink,
+  withPrintedAt,
   type SheetPaperCheckQuery,
   type SheetPaperCheckResult,
+  type Timing,
 } from "@omnitwin/types";
-import { buildSheetPaperCheck, decideSheetPaperCheck, type SheetPaperFacts } from "../services/sheet-paper-check.js";
+import { buildSheetPaperCheck, decideSheetPaperCheck, printedHoursMark, type SheetPaperFacts } from "../services/sheet-paper-check.js";
 import { SHEET_CHECK_RATE_LIMIT, publicSheetCheckRoutes } from "../routes/public-sheet-check.js";
 
 // ---------------------------------------------------------------------------
@@ -24,6 +26,7 @@ const CONFIG = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const HASH_V7 = `0123456789abcdef${"a".repeat(48)}`;
 const ISSUED_AT = new Date("2026-10-16T13:02:00.000Z");
 const LATER = new Date("2026-10-17T09:30:00.000Z");
+const HOURS: Timing = { eventStart: "2026-10-17T18:00:00.000Z", setupBy: "2026-10-17T17:00:00.000Z", bufferMinutes: 60 };
 
 function facts(overrides: Partial<SheetPaperFacts> = {}): SheetPaperFacts {
   return {
@@ -138,6 +141,49 @@ describe("the paper check a served sheet carries", () => {
     expect(shouted).toBe(own);
     expect(other).not.toBe(own);
     expect(other).toMatch(/\/sheet-check\?c=[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/u);
+  });
+});
+
+describe("the mark of the hours an approved copy prints", () => {
+  const ISSUE = { snapshotId: V7, version: 7, sourceHash: HASH_V7 };
+
+  it("marks the same minute the same, and another minute, set-up or layout differently", () => {
+    const mark = printedHoursMark(CONFIG, HOURS);
+    // SHA-256 of "venviewer:sheet-paper:hours:v1:<layout>:29871000:29870940", worked out outside this code.
+    // Fixed for good: a copy printed today is still answered years on.
+    expect(mark).toBe("de2f0fa66c8d6c2d");
+    // The paper prints hours and minutes, so any moment of a minute is the same print.
+    expect(printedHoursMark(CONFIG, { ...HOURS, eventStart: "2026-10-17T18:00:59.999Z" })).toBe(mark);
+    expect(printedHoursMark(CONFIG, { ...HOURS, setupBy: "2026-10-17T17:00:59.999Z" })).toBe(mark);
+    expect(printedHoursMark(CONFIG.toUpperCase(), HOURS)).toBe(mark);
+    const others = [
+      printedHoursMark(CONFIG, { ...HOURS, eventStart: "2026-10-17T18:01:00.000Z" }),
+      printedHoursMark(CONFIG, { ...HOURS, setupBy: null, bufferMinutes: null }),
+      printedHoursMark(CONFIG, { ...HOURS, setupBy: "2026-10-17T16:30:00.000Z", bufferMinutes: 90 }),
+      printedHoursMark(V9, HOURS),
+    ];
+    for (const other of others) expect(other).toMatch(/^[0-9a-f]{16}$/u);
+    expect(new Set([mark, ...others]).size).toBe(5);
+    // No set-up time, or one that cannot be read, has its own mark, worked out the same way ("-" for the minutes) and as fixed.
+    for (const setupBy of [null, "not a time"]) expect(printedHoursMark(CONFIG, { ...HOURS, setupBy, bufferMinutes: null })).toBe("52904cead5d37989");
+  });
+
+  it("gives a working copy, and a sheet with no hours, today's link", async () => {
+    const link = async (issue: typeof ISSUE | null, timing: Timing | null) => (await buildSheetPaperCheck("https://venviewer.com", CONFIG, issue, timing))?.url;
+    expect(await link(null, HOURS)).toBe("https://venviewer.com/sheet-check?c=725eae4a-dd20-854d-aea6-8a4b76aacbcd");
+    expect(await link(ISSUE, null)).toBe(`https://venviewer.com/sheet-check?s=${V7}&v=7&h=0123456789abcdef`);
+  });
+
+  // The PDF draws its code 62 points wide: more modules a side would be too small to scan.
+  it("keeps the code of an approved copy with its hours and its printed minute to 49 modules a side", async () => {
+    // The longest version a link can name.
+    const check = await buildSheetPaperCheck("https://venviewer.com", CONFIG, { ...ISSUE, version: 99_999 }, HOURS);
+    expect(check?.url).toBe(`https://venviewer.com/sheet-check?s=${V7}&v=99999&h=0123456789abcdef&t=de2f0fa66c8d6c2d`);
+    const onPaper = withPrintedAt(check?.url ?? "", "2026-10-17T06:02");
+    expect(onPaper).toContain("&p=2026-10-17T06:02");
+    const QRCode = await import("qrcode");
+    expect(QRCode.create(onPaper, { errorCorrectionLevel: "M" }).modules.size).toBeLessThanOrEqual(49);
+    expect(check?.qr.size).toBeLessThanOrEqual(49);
   });
 });
 

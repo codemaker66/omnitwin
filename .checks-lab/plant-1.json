@@ -1,0 +1,44 @@
+[
+ {
+  "name": "a tick without a connection keeps the old count",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "handoffPack: { ...board.handoffPack, opsTasks }, setupProgress: eventDaySetupProgress(opsTasks) };",
+  "new": "handoffPack: { ...board.handoffPack, opsTasks } };",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx"
+  ]
+ },
+ {
+  "name": "a brief's tab leaves out the day",
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "old": "return [pack.title, pack.venueName, day]",
+  "new": "return [pack.title, pack.venueName]",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/SupplierPortalPage.test.tsx"
+  ]
+ },
+ {
+  "name": "an archived deal is given the day it was filed",
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "old": "facts.state === \"won\" || facts.state === \"lost\" ? wallMoment",
+  "new": "facts.state === \"won\" || facts.state === \"lost\" || facts.state === \"archived\" ? wallMoment",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/clients/__tests__/client-file-format.test.ts"
+  ]
+ }
+]

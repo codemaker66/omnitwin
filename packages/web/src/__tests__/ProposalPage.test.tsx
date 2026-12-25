@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import { ProposalPage } from "../pages/ProposalPage.js";
 import { PublicProposalSchema, type PublicProposal } from "../api/proposals.js";
+import { routeDocumentFor } from "../lib/route-documents.js";
 import { onEachDrawing } from "../test/each-drawing.js";
 
 const {
@@ -1182,6 +1183,47 @@ describe("the conversation", () => {
     renderPage();
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByTestId("comment-input")).toBeNull();
+  });
+});
+
+describe("the name of the tab, and so of a saved proposal", () => {
+  // The file the site serves for these links names one venue, whichever venue sent the link.
+  beforeEach(() => { document.title = routeDocumentFor("/proposal-share/:token")?.title ?? ""; });
+  afterEach(() => { document.title = ""; });
+
+  async function tabReads(title: string): Promise<void> {
+    await waitFor(() => { expect(document.title).toBe(title); });
+  }
+
+  describe.each([
+    ["the older share code", renderPage, mockGetPublicProposal],
+    ["a link", renderTokenPage, mockGetProposalShare],
+  ])("on %s", (_address, open, mockRead) => {
+    it.each<[string, () => Promise<PublicProposal>, string]>([
+      ["the read held", () => new Promise(() => undefined), "Opening the proposal…"],
+      ["a 503", () => Promise.reject(new ApiError(503, "Unavailable", "UNAVAILABLE")), "The proposal could not be opened just now"],
+      ["a 410", () => Promise.reject(new ApiError(410, "This proposal link has been retired.", "SHARE_CODE_RETIRED")), "This proposal link isn't available"],
+    ])("names no venue while the proposal opens, when it cannot be reached and when the link is closed: %s", async (_state, read, words) => {
+      mockRead.mockImplementation(read);
+      open();
+      expect(await screen.findByText(words)).toBeTruthy();
+      await tabReads("Your proposal");
+      expect(document.title).not.toContain("Trades Hall");
+    });
+  });
+
+  it("drops the proposal's name when the link closes at an answer", async () => {
+    mockGetPublicProposal
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockRejectedValueOnce(new ApiError(404, "Not found", "NOT_FOUND"));
+    mockRespondToProposal.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    renderPage();
+
+    const accept = await screen.findByRole("button", { name: "Accept version 1" });
+    await tabReads("Summer wedding — Grand Hall — Trades Hall Glasgow — version 1");
+    fireEvent.click(accept);
+    expect(await screen.findByRole("heading", { name: "This proposal link isn't available" })).toBeTruthy();
+    await tabReads("Your proposal");
   });
 });
 

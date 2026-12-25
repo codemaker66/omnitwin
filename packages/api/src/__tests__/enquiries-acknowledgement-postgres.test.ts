@@ -416,7 +416,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     const notices = await pool.query<{ title: string; body: string }>("SELECT DISTINCT title, body FROM event_plan_notifications");
     expect(notices.rows).toEqual([{
       title: "New enquiry",
-      body: "Elaine Fraser enquired from the walkthrough for a wedding on 2026-10-02, without choosing a room. Open Enquiries to respond.",
+      body: "Elaine Fraser enquired from the walkthrough for a wedding on Friday 2 October 2026, without choosing a room. Open Enquiries to respond.",
     }]);
   });
 
