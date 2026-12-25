@@ -1,0 +1,148 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/booking-event-bind-postgres.test.ts src/__tests__/notices-after-a-move-postgres.test.ts src/__tests__/onboarding-postgres.test.ts src/__tests__/onboarding-routes.test.ts src/db/schema.ts src/routes/onboarding.ts src/services/event-mutations.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/onboarding-seen.test.ts src/onboarding.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "hours-the-diary-contradicts-are-kept",
+          "only-the-start-is-held-against-the-diary",
+          "an-event-nobody-booked-keeps-its-last-hours"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "people-past-five-hundred-are-left-out",
+          "people-stand-as-the-table-has-them",
+          "the-newest-client-stands-first"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "types",
+        "names": [
+          "a-reference-left-out-is-cleared"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+ "hours-the-diary-contradicts-are-kept": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "if (span !== null && (next.startsAt?.getTime() !== span.startsAt.getTime()",
+  "to": "if (span !== null && span.startsAt.getTime() < 0 && (next.startsAt?.getTime() !== span.startsAt.getTime()"
+ },
+ "only-the-start-is-held-against-the-diary": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "span.startsAt.getTime() || next.endsAt?.getTime() !== span.endsAt.getTime())) {",
+  "to": "span.startsAt.getTime())) {"
+ },
+ "an-event-nobody-booked-keeps-its-last-hours": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "const span = eventSpanFromBookings(held);",
+  "to": "const span = eventSpanFromBookings(held.map((row) => ({ ...row, status: \"active\" })));"
+ },
+ "people-past-five-hundred-are-left-out": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)),",
+  "to": ".orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)).limit(500),"
+ },
+ "people-stand-as-the-table-has-them": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".orderBy(asc(workspaceMemberships.createdAt), asc(workspaceMemberships.id)),",
+  "to": ","
+ },
+ "the-newest-client-stands-first": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".orderBy(desc(workspaces.createdAt), desc(workspaces.id)).limit(200)).reverse();",
+  "to": ".orderBy(desc(workspaces.createdAt), desc(workspaces.id)).limit(200));"
+ },
+ "a-reference-left-out-is-cleared": {
+  "file": "packages/types/src/onboarding.ts",
+  "from": "  providerEvidenceRef: ProviderReferenceSchema.nullable(),\n  accessEnforced: z.boolean(),\n}).strict().superRefine(addProviderVerificationIssues);\nexport type VerifyWorkspaceEntitlement",
+  "to": "  providerEvidenceRef: ProviderReferenceSchema.nullable().default(null),\n  accessEnforced: z.boolean(),\n}).strict().superRefine(addProviderVerificationIssues);\nexport type VerifyWorkspaceEntitlement"
+ }
+}
