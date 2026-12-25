@@ -62,7 +62,13 @@ function open(address: string): void {
   window.history.replaceState({}, "", address);
   document.body.innerHTML = `<div id="root"></div>${frontDoorBlock(readFileSync(WORDS, "utf8"), "", "tour")}`;
   // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the document's own script, as the browser runs it
-  new Function(FRONT_DOOR_SCRIPT)();
+  const run = new Function(FRONT_DOOR_SCRIPT) as () => void;
+  run();
+}
+
+/** What the browser's clock says of a file or a moment. */
+function entry(said: Partial<PerformanceResourceTiming>): PerformanceEntry {
+  return { name: "", entryType: "", startTime: 0, duration: 0, toJSON: () => said, ...said };
 }
 
 const link = (name: string): HTMLElement => screen.getByRole("link", { name });
@@ -124,7 +130,7 @@ describe("the front door's first screen in index.html", () => {
       Object.defineProperty(sheet, "href", { value: href });
       return sheet;
     });
-    vi.spyOn(performance, "getEntriesByName").mockImplementation((name) => [{ transferSize: cameOver[name], decodedBodySize: 40_000 } as unknown as PerformanceEntry]);
+    vi.spyOn(performance, "getEntriesByName").mockImplementation((name) => [entry({ transferSize: cameOver[name] ?? 0, decodedBodySize: 40_000 })]);
     const ownType = (): boolean | undefined => { open("/"); return standingFirstScreen()?.classList.contains("has-faces"); };
     try {
       // One of two is new since the last visit, and it may be the one with the fonts.
@@ -247,7 +253,7 @@ describe("the wait below the first screen", () => {
   it("goes on in the same words once the app runs, and the route's own card stays away", () => {
     open("/");
     vi.spyOn(performance, "now").mockReturnValue(3_000);
-    vi.spyOn(performance, "getEntriesByName").mockReturnValue([{ startTime: 1_300 } as unknown as PerformanceEntry]);
+    vi.spyOn(performance, "getEntriesByName").mockReturnValue([entry({ startTime: 1_300 })]);
     render(<MemoryRouter><RouteArrival /></MemoryRouter>, { container: app() });
     expect(wait()?.textContent).toBe("Opening Venviewer…");
     // Said since 2.5 seconds, so it does not go away and come back.
@@ -268,10 +274,12 @@ describe("the build", () => {
   async function built(define: Record<string, string> = {}, DEV = false): Promise<string> {
     const plugin = frontDoorBlockPlugin();
     const { configResolved, transformIndexHtml } = plugin;
-    if (typeof configResolved !== "function" || typeof transformIndexHtml !== "object") throw new Error("The plugin has no such steps");
-    const config = { root: process.cwd(), env: { DEV }, define } as unknown as ResolvedConfig;
-    await configResolved.call({} as never, config);
-    return String(await transformIndexHtml.handler.call({} as never, INDEX, {} as never));
+    if (typeof configResolved !== "function" || typeof transformIndexHtml !== "object" || !("handler" in transformIndexHtml)) throw new Error("The plugin has no such steps");
+    const config: Pick<ResolvedConfig, "root" | "env" | "define"> = { root: process.cwd(), env: { DEV }, define };
+    await configResolved.call({} as never, config as ResolvedConfig);
+    const html = await transformIndexHtml.handler.call({} as never, INDEX, {} as never);
+    if (typeof html !== "string") throw new Error("The plugin gave no page");
+    return html;
   }
 
   // The opening screen first: the block's script waits for the style sheets and holds up what is below it, and the watch over
@@ -283,8 +291,9 @@ describe("the build", () => {
     expect(html.indexOf('<div id="vv-bootstrap"')).toBeGreaterThan(-1);
     expect(html).toContain("<h1 class=\"rooms__heroName\" id=\"rooms-hero-name\">Grand Hall</h1>");
     expect(html).toContain(".rooms__heroName{");
-    // An older browser drops a whole rule for one selector it does not know, so :has() stands in a rule of its own.
-    expect(html).toMatch(/\}#root>:has\(\[role="?alert"?\]\)\{/u);
+    // An older browser drops a whole rule for one selector it does not know, so :has() stands in a rule of its own. What went
+    // wrong is said at once: the wait holds its own words back, and the message stands in the same box.
+    expect(html).toMatch(/\}#root>:has\(\[role="?alert"?\]\)\{[^}]*animation:none/u);
     for (const document of ROUTE_DOCUMENTS) {
       const other = routeDocumentHtml(html, document);
       expect(other, document.name).not.toMatch(/vv-front-door|rooms__|Grand Hall<|<template/u);

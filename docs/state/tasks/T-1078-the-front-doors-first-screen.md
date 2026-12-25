@@ -8,7 +8,8 @@
 ## What was slow
 
 A visitor's first look at the site was "Opening Venviewer…" on an empty page until the app and the page's own files had come:
-six seconds on an old phone with a weak line, and for as long as a line stayed dead. The first screen needs none of those files.
+six seconds on an old phone with a weak line, and for as long as a line stayed dead. The first screen
+needs the document and the site's own style sheet, and none of the scripts.
 
 ## What changed
 
@@ -34,11 +35,12 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
 - Nothing holds up the opening screen while a style sheet is on its way.
 - The page can be used no later than before: no web font is asked for ahead of the app.
 - A press on the screen before the page is there does what it says.
+- What went wrong is said below it as soon as it is known; only the wait holds its words back for a moment.
 
 ## Held by
 
 - `front-door-first-screen.test.tsx`: the words against the rendered page of both kinds of build, the addresses, the other
-  documents, the build that stops, whose rules stand where, the keyboard, a press just then, the wait below.
+  documents, the build that stops, whose rules stand where, the keyboard, a press just then, the wait below, the message that is not held back.
 - `public-copy-sweep.test.ts`, on the built pages: no script that waits for a style sheet stands before the opening screen.
 - `first-file-fails.test.tsx`: the watch acts as soon as the opening screen is there.
 - `e2e/front-door-first-screen.spec.ts`: the same screen in a browser, property by property, on a phone and a computer; never a

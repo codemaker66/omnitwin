@@ -12,7 +12,7 @@
       // It stands before the first link that asks for a file, so it hears them all. Once the app runs,
       // src/route-error-boundary.tsx answers for a page's parts, by the same rules and in the same words.
       (function () {
-        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, failed = false, leaving = false;
+        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, mended = Promise.resolve(), failed = false, leaving = false;
 
         // The opening screen: there until the app has started.
         function opening() { return document.getElementById("vv-bootstrap"); }
@@ -26,6 +26,22 @@
           fetch(address, { method: "HEAD", signal: question.signal }).catch(function () {});
           question.abort();
         }
+
+        // A browser can keep "there is no such file" as long as it would have kept the file, and hand it to the page at every
+        // reload and every later visit (T-1083). So what will not load is looked up in the browser's own store, which asks
+        // nobody, and a refusal found there is asked for anew, to its end, so that the page that opens next finds the file.
+        // Whoever reloads waits for that, for five seconds at the most: reopen() below, and src/route-error-boundary.tsx.
+        function mend(address) {
+          var question = new AbortController(), limit = setTimeout(function () { question.abort(); }, 5000);
+          var done = fetch(address, { cache: "only-if-cached", mode: "same-origin", signal: question.signal })
+            .then(function (kept) {
+              if (!kept.ok) return fetch(address, { cache: "reload", signal: question.signal }).then(function (answer) { return answer.blob(); });
+            })
+            .catch(function () {})
+            .then(function () { clearTimeout(limit); });
+          mended = Promise.all([mended, done]);
+        }
+        window.__vvFilesMended = function () { return mended; };
 
         // Words and a way on. A browser gives up a dead line only for a page that has stopped waiting for it, and Firefox
         // only for a reload past its cache.
@@ -51,7 +67,11 @@
           fetch(location.pathname + location.search, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: question.signal })
             .then(function (answer) {
               clearTimeout(limit);
-              if (!answer.ok || leaving) throw new Error(String(answer.status));
+              if (!answer.ok) throw new Error(String(answer.status));
+              return mended;
+            })
+            .then(function () {
+              if (leaving) throw new Error("on the way to another page");
               sessionStorage.setItem(RELOADED, String(Date.now()));
               location.reload();
             })
@@ -65,6 +85,13 @@
         addEventListener("error", function (event) {
           var part = event.target;
           if (part instanceof HTMLLinkElement && /preload$/.test(part.rel)) free(part.href);
+          if (part instanceof HTMLLinkElement || part instanceof HTMLScriptElement) mend(part.href || part.src);
+          // The site's own style sheet, without which the page would stand there bare: asked for once more, in its place.
+          if (part.rel === "stylesheet" && opening() && !part.dataset.again) mended.then(function () {
+            var sheet = part.cloneNode();
+            sheet.dataset.again = "yes";
+            part.replaceWith(sheet);
+          });
           // The app's first script, or a piece it cannot start without.
           if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
           failed = true;

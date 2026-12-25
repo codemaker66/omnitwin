@@ -1,8 +1,8 @@
 diff --git a/packages/web/index.html b/packages/web/index.html
-index 235837dc5cb..947425e50da 100644
+index edb76fd9aa2..f73746b65b3 100644
 --- a/packages/web/index.html
 +++ b/packages/web/index.html
-@@ -69,7 +69,9 @@
+@@ -96,7 +96,9 @@
            if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
            failed = true;
            free(part.src);
@@ -13,7 +13,7 @@ index 235837dc5cb..947425e50da 100644
          }, true);
  
          // Nothing has failed, but the app has not started. A line can die without a word, and Chrome and Edge never notice by
-@@ -114,6 +116,7 @@
+@@ -141,6 +143,7 @@
          heroPreload.setAttribute("imagesizes", "100vw");
          heroPreload.setAttribute("fetchpriority", "high");
          document.head.appendChild(heroPreload);
@@ -21,7 +21,7 @@ index 235837dc5cb..947425e50da 100644
        } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
          // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
          // The poster preloaded here is the plate the app's curtain shows first: resolveArrivalMedia over the
-@@ -331,6 +334,9 @@
+@@ -358,6 +361,9 @@
        </div>
        <noscript><style>#vv-bootstrap { display: none; }</style><p class="vv-activity-boot">Enable JavaScript to open Venviewer.</p></noscript>
      </div>
@@ -234,10 +234,10 @@ index 00000000000..950f7bef31c
 +}
 diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
 new file mode 100644
-index 00000000000..8942266688e
+index 00000000000..883f633ccb4
 --- /dev/null
 +++ b/packages/web/src/lib/front-door-block.ts
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,66 @@
 +// ---------------------------------------------------------------------------
 +// The front door's first screen may stand in the document before the app is
 +// there (front-door-block-plugin.ts). The page draws the same screen and takes
@@ -277,16 +277,23 @@ index 00000000000..8942266688e
 +  if (pressedOnFirstScreen()) return false;
 +
 +  const place = [...standing.querySelectorAll(PLACES)].findIndex((element) => element === document.activeElement);
-+  if (place !== -1) page.querySelectorAll<HTMLElement>(PLACES)[place]?.focus({ preventScroll: true });
++  const own = page.querySelectorAll<HTMLElement>(PLACES)[place];
++  if (own !== undefined) {
++    // A link lights up slowly under the keyboard. This one did so on the screen that goes, and must not do it again.
++    own.style.transition = "none";
++    own.focus({ preventScroll: true });
++    void getComputedStyle(own).backgroundColor;
++    own.style.transition = "";
++  }
 +
 +  // A browser may take a frame to give a new <img> even a picture it already
 +  // has. Until the page's own has it, the one on the screen stays beneath.
 +  const shown = standing.querySelector("img");
-+  const own = page.querySelector("img");
-+  if (shown !== null && own !== null && !own.complete) {
++  const photograph = page.querySelector("img");
++  if (shown !== null && photograph !== null && !photograph.complete) {
 +    shown.alt = "";
-+    own.before(shown);
-+    own.addEventListener("load", () => { shown.remove(); }, { once: true });
++    photograph.before(shown);
++    photograph.addEventListener("load", () => { shown.remove(); }, { once: true });
 +  }
 +  standing.remove();
 +  return true;
@@ -639,10 +646,10 @@ index 967977cf8b2..8011cd088d8 100644
              <div className="rooms__heroText">
 diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 new file mode 100644
-index 00000000000..38747e87112
+index 00000000000..08fc6619bb1
 --- /dev/null
 +++ b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,337 @@
 +import { readFileSync } from "node:fs";
 +import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 +import { MemoryRouter } from "react-router-dom";
@@ -707,7 +714,13 @@ index 00000000000..38747e87112
 +  window.history.replaceState({}, "", address);
 +  document.body.innerHTML = `<div id="root"></div>${frontDoorBlock(readFileSync(WORDS, "utf8"), "", "tour")}`;
 +  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the document's own script, as the browser runs it
-+  new Function(FRONT_DOOR_SCRIPT)();
++  const run = new Function(FRONT_DOOR_SCRIPT) as () => void;
++  run();
++}
++
++/** What the browser's clock says of a file or a moment. */
++function entry(said: Partial<PerformanceResourceTiming>): PerformanceEntry {
++  return { name: "", entryType: "", startTime: 0, duration: 0, toJSON: () => said, ...said };
 +}
 +
 +const link = (name: string): HTMLElement => screen.getByRole("link", { name });
@@ -769,7 +782,7 @@ index 00000000000..38747e87112
 +      Object.defineProperty(sheet, "href", { value: href });
 +      return sheet;
 +    });
-+    vi.spyOn(performance, "getEntriesByName").mockImplementation((name) => [{ transferSize: cameOver[name], decodedBodySize: 40_000 } as unknown as PerformanceEntry]);
++    vi.spyOn(performance, "getEntriesByName").mockImplementation((name) => [entry({ transferSize: cameOver[name] ?? 0, decodedBodySize: 40_000 })]);
 +    const ownType = (): boolean | undefined => { open("/"); return standingFirstScreen()?.classList.contains("has-faces"); };
 +    try {
 +      // One of two is new since the last visit, and it may be the one with the fonts.
@@ -892,7 +905,7 @@ index 00000000000..38747e87112
 +  it("goes on in the same words once the app runs, and the route's own card stays away", () => {
 +    open("/");
 +    vi.spyOn(performance, "now").mockReturnValue(3_000);
-+    vi.spyOn(performance, "getEntriesByName").mockReturnValue([{ startTime: 1_300 } as unknown as PerformanceEntry]);
++    vi.spyOn(performance, "getEntriesByName").mockReturnValue([entry({ startTime: 1_300 })]);
 +    render(<MemoryRouter><RouteArrival /></MemoryRouter>, { container: app() });
 +    expect(wait()?.textContent).toBe("Opening Venviewer…");
 +    // Said since 2.5 seconds, so it does not go away and come back.
@@ -913,10 +926,12 @@ index 00000000000..38747e87112
 +  async function built(define: Record<string, string> = {}, DEV = false): Promise<string> {
 +    const plugin = frontDoorBlockPlugin();
 +    const { configResolved, transformIndexHtml } = plugin;
-+    if (typeof configResolved !== "function" || typeof transformIndexHtml !== "object") throw new Error("The plugin has no such steps");
-+    const config = { root: process.cwd(), env: { DEV }, define } as unknown as ResolvedConfig;
-+    await configResolved.call({} as never, config);
-+    return String(await transformIndexHtml.handler.call({} as never, INDEX, {} as never));
++    if (typeof configResolved !== "function" || typeof transformIndexHtml !== "object" || !("handler" in transformIndexHtml)) throw new Error("The plugin has no such steps");
++    const config: Pick<ResolvedConfig, "root" | "env" | "define"> = { root: process.cwd(), env: { DEV }, define };
++    await configResolved.call({} as never, config as ResolvedConfig);
++    const html = await transformIndexHtml.handler.call({} as never, INDEX, {} as never);
++    if (typeof html !== "string") throw new Error("The plugin gave no page");
++    return html;
 +  }
 +
 +  // The opening screen first: the block's script waits for the style sheets and holds up what is below it, and the watch over
@@ -928,8 +943,9 @@ index 00000000000..38747e87112
 +    expect(html.indexOf('<div id="vv-bootstrap"')).toBeGreaterThan(-1);
 +    expect(html).toContain("<h1 class=\"rooms__heroName\" id=\"rooms-hero-name\">Grand Hall</h1>");
 +    expect(html).toContain(".rooms__heroName{");
-+    // An older browser drops a whole rule for one selector it does not know, so :has() stands in a rule of its own.
-+    expect(html).toMatch(/\}#root>:has\(\[role="?alert"?\]\)\{/u);
++    // An older browser drops a whole rule for one selector it does not know, so :has() stands in a rule of its own. What went
++    // wrong is said at once: the wait holds its own words back, and the message stands in the same box.
++    expect(html).toMatch(/\}#root>:has\(\[role="?alert"?\]\)\{[^}]*animation:none/u);
 +    for (const document of ROUTE_DOCUMENTS) {
 +      const other = routeDocumentHtml(html, document);
 +      expect(other, document.name).not.toMatch(/vv-front-door|rooms__|Grand Hall<|<template/u);
@@ -1199,10 +1215,10 @@ index 00000000000..69772ae34cd
 +</div>
 diff --git a/packages/web/src/pages/front-door/standing.css b/packages/web/src/pages/front-door/standing.css
 new file mode 100644
-index 00000000000..6fe5c3467ac
+index 00000000000..ac267cf8102
 --- /dev/null
 +++ b/packages/web/src/pages/front-door/standing.css
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,49 @@
 +/* While the front door's first screen stands in the document and the app is
 + * still on its way (lib/front-door-block-plugin.ts). The build writes this
 + * sheet into that screen, so every rule here goes when the page takes over. */
@@ -1247,10 +1263,11 @@ index 00000000000..6fe5c3467ac
 +#root > [role="alert"] { padding: 24px; }
 +
 +/* What somebody asked for, and what went wrong, are said where they look: at
-+   the foot of the window, however low it is. The hall can still be scrolled to. */
++   the foot of the window, however low it is. The hall can still be scrolled to.
++   What went wrong is said at once: only the wait holds its words back. */
 +#vv-front-door.is-asked ~ #root > .vv-activity-boot { position: sticky; bottom: 0; animation: none; }
 +#root > [role="alert"] { position: sticky; bottom: 0; }
-+#root > :has([role="alert"]) { position: sticky; bottom: 0; }
++#root > :has([role="alert"]) { position: sticky; bottom: 0; animation: none; }
 diff --git a/packages/web/src/pages/front-door/walk.css b/packages/web/src/pages/front-door/walk.css
 new file mode 100644
 index 00000000000..f47abb295f2

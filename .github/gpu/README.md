@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 481 cases. Eight hosted CPU shards execute
-475 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 483 cases. Eight hosted CPU shards execute
+477 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -442,14 +442,26 @@ it prepares and back, and a dropped connection and a refusal are said beside the
 button (`day-board.spec.ts`). This changes the inventory from 479 to 480 and
 the CPU partition from 473 to 474.
 
+On 24 December 2026 one more ordinary case is admitted to the Day Board's spec
+(T-1057). In a page the browser has translated, the board goes on to the next day
+and back, no error is left uncaught, and a check that is ticked is counted
+(`day-board.spec.ts`). This changes the inventory from 480 to 481 and the CPU
+partition from 474 to 475.
+
+On 25 December 2026 one ordinary case joins `navigation.spec.ts` for a file that
+the browser was told to keep as missing, as could happen while a release switches
+over (T-1083). The page has it asked for anew, past the browser's own store, and
+opens by itself. This changes the inventory from 481 to 482 and the CPU
+partition from 475 to 476.
+
 On 25 December 2026 one ordinary case is admitted in a spec of its own for the
 front door's first screen, which stands in the document before the page is
 there. On a phone and a computer the page takes its place with every property of
 every element as it was, never a frame without the hall's name and the keyboard
 on the same link; "Ask about a date" pressed before the page is there leads to
 the form; and another address shows none of it
-(`front-door-first-screen.spec.ts`). This changes the inventory from 480 to 481
-and the CPU partition from 474 to 475.
+(`front-door-first-screen.spec.ts`). This changes the inventory from 482 to 483
+and the CPU partition from 476 to 477.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

@@ -6,13 +6,13 @@ timed change_alone || exit 1
 bare() { env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD "$@"; }
 early() {
   local web="$GITHUB_WORKSPACE/packages/web" base name bad=0; local -a changed; declare -A pids
-  base=$(cat "$LAB/base.txt"); mapfile -t changed < <(cd "$web" && git diff --relative --name-only --diff-filter=d "$base" HEAD -- . | grep -E '\.(ts|tsx|mjs)$')
+  base=$(cat "$LAB/base.txt"); mapfile -t changed < <(cd "$web" && git diff --relative --name-only --diff-filter=d "$base" HEAD -- src e2e | grep -E '\.(ts|tsx)$')
   echo "EARLY lint of: ${changed[*]}"
   one() { local n=$1 t; shift; t=$(date +%s); (cd "$web" && bare "$@") > "$LAB/logs/early-$n.log" 2>&1; local s=$?; echo "EARLY $n: exit $s after $(( $(date +%s) - t )) s"; return $s; }
   one counts node --test ../../.github/gpu/reconcile-browser.test.mjs || bad=1
   one suites pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx src/__tests__/first-file-fails.test.tsx src/__tests__/planner-boot-prefetch.test.ts \
     src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/route-documents.test.tsx & pids[suites]=$!
-  one types pnpm exec tsc --noEmit & pids[types]=$!
+  one types pnpm typecheck & pids[types]=$!
   one lint pnpm exec eslint "${changed[@]}" & pids[lint]=$!
   for name in suites types lint; do wait "${pids[$name]}" || bad=1; done
   grep -E "Test Files|Tests |^# (pass|fail)" "$LAB"/logs/early-*.log | sed 's/^.*early-/  /'

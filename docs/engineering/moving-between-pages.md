@@ -148,8 +148,10 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
 - **The wait and what went wrong stand below it** (`standing.css`), in the words that
   `index.html` and the app have for them.
 
-`e2e/front-door-first-screen.spec.ts` compares every property of every element on the two
-screens in a browser, and counts the frames without the hall's name.
+`e2e/front-door-first-screen.spec.ts` compares the two screens in a browser, element by
+element and property by property, once nothing fades any more; the typefaces' names and what
+only the boxes around the hall have are left out. It counts the frames without the hall's
+name, and those in which the keyboard's link lights up a second time.
 
 ## Measuring it
 

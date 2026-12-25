@@ -37,16 +37,23 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
   if (pressedOnFirstScreen()) return false;
 
   const place = [...standing.querySelectorAll(PLACES)].findIndex((element) => element === document.activeElement);
-  if (place !== -1) page.querySelectorAll<HTMLElement>(PLACES)[place]?.focus({ preventScroll: true });
+  const own = page.querySelectorAll<HTMLElement>(PLACES)[place];
+  if (own !== undefined) {
+    // A link lights up slowly under the keyboard. This one did so on the screen that goes, and must not do it again.
+    own.style.transition = "none";
+    own.focus({ preventScroll: true });
+    void getComputedStyle(own).backgroundColor;
+    own.style.transition = "";
+  }
 
   // A browser may take a frame to give a new <img> even a picture it already
   // has. Until the page's own has it, the one on the screen stays beneath.
   const shown = standing.querySelector("img");
-  const own = page.querySelector("img");
-  if (shown !== null && own !== null && !own.complete) {
+  const photograph = page.querySelector("img");
+  if (shown !== null && photograph !== null && !photograph.complete) {
     shown.alt = "";
-    own.before(shown);
-    own.addEventListener("load", () => { shown.remove(); }, { once: true });
+    photograph.before(shown);
+    photograph.addEventListener("load", () => { shown.remove(); }, { once: true });
   }
   standing.remove();
   return true;

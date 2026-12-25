@@ -42,7 +42,8 @@ body { height: auto; background: #14100c; }
 #root > [role="alert"] { padding: 24px; }
 
 /* What somebody asked for, and what went wrong, are said where they look: at
-   the foot of the window, however low it is. The hall can still be scrolled to. */
+   the foot of the window, however low it is. The hall can still be scrolled to.
+   What went wrong is said at once: only the wait holds its words back. */
 #vv-front-door.is-asked ~ #root > .vv-activity-boot { position: sticky; bottom: 0; animation: none; }
 #root > [role="alert"] { position: sticky; bottom: 0; }
-#root > :has([role="alert"]) { position: sticky; bottom: 0; }
+#root > :has([role="alert"]) { position: sticky; bottom: 0; animation: none; }

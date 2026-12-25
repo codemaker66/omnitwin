@@ -10,20 +10,29 @@ import { expect, test, type Page } from "@playwright/test";
 const STANDING = "#vv-front-door";
 const PAGE = "[data-testid='rooms-home']";
 
-interface Watched { frames: number; without: number; moved: number; shift: number }
+/** The way in that lights up slowly, under a mouse or the keyboard. */
+const WAY_IN = "Walk the room";
+
+interface Watched { frames: number; without: number; moved: number; faded: number; shift: number }
 declare global { interface Window { __watched: Watched } }
 
-/** From now on, frame by frame: is the hall's name ever gone, or elsewhere? */
+/** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does the link with the keyboard change its colours? */
 function watch(): void {
-  const seen: Watched = { frames: 0, without: 0, moved: 0, shift: 0 };
+  const seen: Watched = { frames: 0, without: 0, moved: 0, faded: 0, shift: 0 };
   window.__watched = seen;
   const names = (): Element[] => [...document.querySelectorAll("h1.rooms__heroName")].filter((name) => name.checkVisibility({ opacityProperty: true }));
   const first = names()[0]?.getBoundingClientRect().top;
+  const lit = (): string => {
+    const { color, backgroundColor } = getComputedStyle(document.activeElement ?? document.body);
+    return `${color} on ${backgroundColor}`;
+  };
+  const was = lit();
   const look = (): void => {
     const now = names();
     seen.frames += 1;
     if (now.length !== 1) seen.without += 1;
     else if (now[0]?.getBoundingClientRect().top !== first) seen.moved += 1;
+    if (lit() !== was) seen.faded += 1;
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
@@ -32,23 +41,26 @@ function watch(): void {
   }).observe({ type: "layout-shift" });
 }
 
-/** Everything down to the hall: where it is, and every property of how it is drawn. */
+/** Everything down to the hall: where it is, and every property of how it is drawn, once nothing of it fades any more. */
 async function drawn(page: Page, root: string): Promise<readonly object[]> {
-  return page.evaluate((selector) => {
+  return page.evaluate(async (selector) => {
     const screen = document.querySelector(selector);
     const hall = screen?.querySelector(".rooms__hero");
     if (screen === null || hall === null || hall === undefined) return [];
     const upToTheHall = [...screen.querySelectorAll("*")].filter((element) => element.tagName !== "STYLE"
       && (hall.contains(element) || (element.compareDocumentPosition(hall) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0));
+    await Promise.all(upToTheHall.flatMap((element) => element.getAnimations()).map((fade) => fade.finished));
     return upToTheHall.map((element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
       const around = element.contains(hall) && element !== hall;
       const style = getComputedStyle(element);
       const properties = [...style].filter((name) => !(
-        // The page names its web fonts, which this test keeps away; the fade is for whoever has no first screen.
-        name === "font-family" || name.startsWith("transition")
-        // What holds the hall goes on below it on the page.
-        || (around && /^(?:height|block-size|padding-bottom|padding-block-end|perspective-origin|transform-origin)$/u.test(name))));
+        // The page names its web fonts, which this test keeps away; the fade is for whoever has no first screen. A value with a
+        // name (--) draws nothing until a property uses it.
+        name === "font-family" || name.startsWith("transition") || name.startsWith("--")
+        // What holds the hall goes on below it on the page. It writes no words itself, and only this development server gives
+        // it another colour for them, because the site's styles come in another order.
+        || (around && /^(?:height|block-size|padding-bottom|padding-block-end|perspective-origin|transform-origin|(?!background-).*color)$/u.test(name))));
       return {
         what: `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`,
         at: around ? [x, y, width] : [x, y, width, height],
@@ -79,9 +91,9 @@ test("the front door's first screen stands before its page is there, and the pag
     // start. The wait is still said below the hall.
     await expect(page.locator("#vv-bootstrap")).toHaveCount(0);
     await expect(page.getByRole("status").filter({ hasText: "Opening Venviewer" })).toBeInViewport();
-    // The keyboard: past the skip link and the planner, onto the date.
-    for (let step = 0; step < 3; step += 1) await page.keyboard.press("Tab");
-    await expect(standing.getByRole("link", { name: "Ask about a date" })).toBeFocused();
+    // The keyboard: past the skip link, the head's three links and the planner.
+    for (let step = 0; step < 6; step += 1) await page.keyboard.press("Tab");
+    await expect(standing.getByRole("link", { name: WAY_IN })).toBeFocused();
 
     const before = await drawn(page, STANDING);
     expect(before.length).toBeGreaterThan(12);
@@ -91,12 +103,12 @@ test("the front door's first screen stands before its page is there, and the pag
     await expect(standing).toHaveCount(0);
     // The photograph that stood there goes once the page's own has come.
     await expect(page.locator(`${PAGE} .rooms__hero img`)).toHaveCount(1);
-    expect(await drawn(page, PAGE), `the same screen ${at}`).toEqual(before);
-    await expect(page.locator(PAGE).getByRole("link", { name: "Ask about a date" })).toBeFocused();
+    expect.soft(await drawn(page, PAGE), `the same screen ${at}`).toEqual(before);
+    await expect(page.locator(PAGE).getByRole("link", { name: WAY_IN })).toBeFocused();
     await expect(page.getByRole("heading", { name: "More rooms" })).toBeVisible();
     const watched = await page.evaluate(() => window.__watched);
     expect(watched.frames).toBeGreaterThan(5);
-    expect(watched, `nothing went or moved ${at}`).toMatchObject({ without: 0, moved: 0, shift: 0 });
+    expect.soft(watched, `nothing went, moved or lit up again ${at}`).toMatchObject({ without: 0, moved: 0, faded: 0, shift: 0 });
   }
 
   // Pressed before the page and its form are there: the page brings them to it.
