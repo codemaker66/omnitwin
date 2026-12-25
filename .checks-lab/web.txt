@@ -1,0 +1,15 @@
+src/__tests__/TradesHallVisualPage.draft.test.tsx
+src/__tests__/TradesHallVisualPage.test.tsx
+src/__tests__/frame-sample.test.ts
+src/__tests__/page-text-contrast.test.ts
+src/__tests__/bundle-splitting.test.ts
+src/__tests__/native-splat-stack.test.ts
+src/__tests__/n1-grep-gates.test.ts
+src/__tests__/sspp-performance-budget.test.ts
+src/__tests__/house-tokens.test.ts
+src/__tests__/splat-access.test.tsx
+src/__tests__/PlannerAuthBoundary.test.tsx
+src/__tests__/room-geometries.test.ts
+src/__tests__/activity-convention.test.ts
+src/__tests__/global-css-reduced-motion.test.ts
+src/__tests__/hand-run-scripts.test.ts

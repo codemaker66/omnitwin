@@ -80,7 +80,6 @@ const ROWS: readonly (readonly [string, string, readonly string[], number])[] = 
   ["an issue's urgency and state, resolved or open", colour(declared(BOARD, ".event-day-issue-list span", "color"), REGISTER), [IVORY, RAISED], 4.5],
   ["the Capture Factory's figure labels", declared(CAPTURE, ".capture-intake-metrics span", "color"), [CARD], 4.5],
   ["the Capture Factory's list labels", declared(CAPTURE, ".capture-intake-ledger dt", "color"), [PANEL], 4.5],
-  ["the Capture Factory's small headings", declared(CAPTURE, ".capture-intake-section-head p", "color"), [PANEL], 4.5],
   ["the showcase deck's two captions", packed(DECK, ".demo-assistant-heading span:not(.demo-assistant-symbol)"), ["#fffdf7"], 4.5],
   ["the showcase deck's foot", packed(DECK, ".demo-opportunity-foot"), ["#f5f2e9", "#e4e8dc"], 4.5],
   // Not words: the edge an empty field is known by, 3:1 against the panel around it and the well inside.

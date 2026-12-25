@@ -810,7 +810,8 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   {
     // Founder hold: local development only, including the internal viewer.
     path: "/dev/trades-hall-visual",
-    element: withSplatAccess(<TradesHallVisualPage />),
+    // Its registered packages are read by a signed-in administrator only.
+    element: withSplatAccess(<PlannerAuthBoundary><TradesHallVisualPage /></PlannerAuthBoundary>),
   },
   {
     path: "/trades-house/leaflet",

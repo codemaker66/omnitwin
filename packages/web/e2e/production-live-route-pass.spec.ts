@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PublicProposal, PublicProposalPayload } from "../src/api/proposals.js";
 import type { SupplierAcknowledgement, SupplierSafePackView } from "../src/api/supplier-coordination.js";
+import { frameFaults, recordFramesInPage, summarizeFrames, type FrameBudget, type FrameSummary } from "../src/test/frame-sample.js";
 import { controlContractInPage } from "../src/test/in-page-controls.js";
 import {
   collectAccessibilityAudit,
@@ -12,11 +13,17 @@ import {
   type AccessibilityAuditResult,
   type AccessibilityViewport,
 } from "./support/accessibility-audit.js";
+import { readFailedPage, recordLoads, type LoadRecord } from "./support/failed-page.js";
 
 const SAMPLE_MS = Number.parseInt(process.env.FRAME_BUDGET_SAMPLE_MS ?? "1200", 10);
 const TARGET_FRAME_MS = 16.7;
 const PASS_P95_MS = Number.parseFloat(process.env.FRAME_BUDGET_PASS_P95_MS ?? "18.5");
 const MAX_SUSTAINED_OVER_BUDGET = Number.parseInt(process.env.FRAME_BUDGET_MAX_SUSTAINED ?? "1", 10);
+// The longest one frame may take while the page is being used. An answer to a press or a turn of
+// the wheel that comes within this time still feels immediate (web.dev's "good" for a page's responses).
+const MAX_INTERACTION_FRAME_MS = 200;
+const IDLE_BUDGET: FrameBudget = { targetMs: TARGET_FRAME_MS, p95Ms: PASS_P95_MS, sustained: MAX_SUSTAINED_OVER_BUDGET, longestMs: null };
+const INTERACTION_BUDGET: FrameBudget = { ...IDLE_BUDGET, longestMs: MAX_INTERACTION_FRAME_MS };
 // Where the report and screenshots go: the folder the production receipt workflow names, else
 // the repository's own artifacts folder, which git ignores.
 const ARTIFACT_DIR = process.env["PRODUCTION_ROUTE_PASS_DIR"]
@@ -34,17 +41,6 @@ const SUPPLIER_ACKNOWLEDGEMENT_ID = "00000000-0000-4000-8000-000000004112";
 type ViewportName = "desktop" | "tablet" | "mobile";
 type SupplierSafeAcknowledgementView = SupplierSafePackView["acknowledgements"][number];
 
-interface FrameSummary {
-  readonly count: number;
-  readonly averageMs: number;
-  readonly p95Ms: number;
-  readonly maxMs: number;
-  readonly overTargetCount: number;
-  readonly sustainedOverTarget: number;
-  readonly overPassBudgetCount: number;
-  readonly sustainedOverPassBudget: number;
-}
-
 interface CdpDelta {
   readonly scriptDurationMs: number;
   readonly layoutDurationMs: number;
@@ -56,12 +52,13 @@ interface CdpDelta {
 interface RoutePassResult {
   readonly name: string;
   readonly path: string;
-  readonly viewport: ViewportName;
+  readonly viewport: AccessibilityViewport;
   readonly screenshotPath: string;
   readonly screenshotBytes: number;
   readonly idle: FrameSummary;
   readonly interaction: FrameSummary;
   readonly cdp: CdpDelta;
+  readonly frameFaults: readonly string[];
   readonly passed: boolean;
 }
 
@@ -92,65 +89,20 @@ const actionProofs: string[] = [];
 
 test.describe.configure({ mode: "serial" });
 
-function accessibilityViewport(name: ViewportName): AccessibilityViewport {
-  if (name === "mobile") return { name: "mobile", width: 390, height: 844 };
-  if (name === "tablet") return { name: "tablet", width: 1024, height: 768 };
-  return { name: "desktop", width: 1440, height: 900 };
+/** The window this page really has, under the name the report calls it by. */
+function openViewport(page: Page, name: ViewportName): AccessibilityViewport {
+  const size = page.viewportSize();
+  if (size === null) throw new Error("The page has no fixed size to report.");
+  return { name, width: size.width, height: size.height };
 }
 
-function percentile(values: readonly number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[index] ?? 0;
-}
-
-function sustainedAbove(frames: readonly number[], thresholdMs: number): number {
-  let current = 0;
-  let max = 0;
-  for (const frame of frames) {
-    if (frame > thresholdMs) {
-      current += 1;
-      max = Math.max(max, current);
-    } else {
-      current = 0;
-    }
-  }
-  return max;
-}
-
-function summarize(frames: readonly number[]): FrameSummary {
-  const total = frames.reduce((sum, frame) => sum + frame, 0);
-  return {
-    count: frames.length,
-    averageMs: frames.length === 0 ? 0 : total / frames.length,
-    p95Ms: percentile(frames, 95),
-    maxMs: frames.length === 0 ? 0 : Math.max(...frames),
-    overTargetCount: frames.filter((frame) => frame > TARGET_FRAME_MS).length,
-    sustainedOverTarget: sustainedAbove(frames, TARGET_FRAME_MS),
-    overPassBudgetCount: frames.filter((frame) => frame > PASS_P95_MS).length,
-    sustainedOverPassBudget: sustainedAbove(frames, PASS_P95_MS),
-  };
-}
-
-async function sampleFrames(page: Page, durationMs: number): Promise<readonly number[]> {
-  return page.evaluate((sampleDuration) => new Promise<readonly number[]>((resolve) => {
-    const frames: number[] = [];
-    let last = performance.now();
-    const end = last + sampleDuration;
-
-    function tick(now: number): void {
-      frames.push(now - last);
-      last = now;
-      if (now >= end) {
-        resolve(frames.slice(1));
-        return;
-      }
-      requestAnimationFrame(tick);
-    }
-
-    requestAnimationFrame(tick);
-  }), durationMs);
+/** How the page draws while it is used, if `use` is given, and for the sample's time after. */
+async function sampleFrames(page: Page, budget: FrameBudget, use?: () => Promise<void>): Promise<FrameSummary> {
+  const recorder = await page.evaluateHandle(recordFramesInPage);
+  await use?.();
+  const sample = await recorder.evaluate((recording, forMs) => recording.finish(forMs), SAMPLE_MS);
+  await recorder.dispose();
+  return summarizeFrames(sample, SAMPLE_MS, budget);
 }
 
 function cdpMetricMap(payload: CdpMetricsPayload): Record<string, number> {
@@ -189,7 +141,7 @@ async function recordAccessibilityState(
     name,
     path,
     problems,
-    viewport: accessibilityViewport(viewport),
+    viewport: openViewport(page, viewport),
     maxFocusSteps,
   });
   accessibilityResults.push(result);
@@ -223,15 +175,12 @@ async function recordFrameAndVisualState(
   await session.send("Performance.enable");
   const before = cdpMetricMap(await session.send("Performance.getMetrics") as CdpMetricsPayload);
 
-  const idleFrames = await sampleFrames(page, SAMPLE_MS);
-  await interaction();
-  const interactionFrames = await sampleFrames(page, SAMPLE_MS);
+  const idle = await sampleFrames(page, IDLE_BUDGET);
+  const interactionSummary = await sampleFrames(page, INTERACTION_BUDGET, interaction);
 
   const after = cdpMetricMap(await session.send("Performance.getMetrics") as CdpMetricsPayload);
   await session.detach();
 
-  const idle = summarize(idleFrames);
-  const interactionSummary = summarize(interactionFrames);
   const cdp: CdpDelta = {
     scriptDurationMs: metricDeltaMs(after, before, "ScriptDuration"),
     layoutDurationMs: metricDeltaMs(after, before, "LayoutDuration"),
@@ -240,28 +189,25 @@ async function recordFrameAndVisualState(
     jsHeapUsedBytes: after.JSHeapUsedSize ?? 0,
   };
 
-  const passed =
-    idle.p95Ms <= PASS_P95_MS &&
-    interactionSummary.p95Ms <= PASS_P95_MS &&
-    idle.sustainedOverPassBudget <= MAX_SUSTAINED_OVER_BUDGET &&
-    interactionSummary.sustainedOverPassBudget <= MAX_SUSTAINED_OVER_BUDGET;
+  const faults = [
+    ...frameFaults(idle, IDLE_BUDGET).map((fault) => `at rest: ${fault}`),
+    ...frameFaults(interactionSummary, INTERACTION_BUDGET).map((fault) => `in use: ${fault}`),
+  ];
 
   results.push({
     name,
     path,
-    viewport,
+    viewport: openViewport(page, viewport),
     screenshotPath,
     screenshotBytes,
     idle,
     interaction: interactionSummary,
     cdp,
-    passed,
+    frameFaults: faults,
+    passed: faults.length === 0,
   });
 
-  expect(idle.p95Ms, `${name} idle p95 frame budget`).toBeLessThanOrEqual(PASS_P95_MS);
-  expect(interactionSummary.p95Ms, `${name} interaction p95 frame budget`).toBeLessThanOrEqual(PASS_P95_MS);
-  expect(idle.sustainedOverPassBudget, `${name} idle sustained pass-budget misses`).toBeLessThanOrEqual(MAX_SUSTAINED_OVER_BUDGET);
-  expect(interactionSummary.sustainedOverPassBudget, `${name} interaction sustained pass-budget misses`).toBeLessThanOrEqual(MAX_SUSTAINED_OVER_BUDGET);
+  expect(faults, `${name}: how smoothly the page draws`).toEqual([]);
 }
 
 function proposalFixture(status: PublicProposal["status"] = "sent", extraComment?: string): PublicProposalPayload {
@@ -431,6 +377,21 @@ async function mockSupplierShare(page: Page): Promise<void> {
   });
 }
 
+/** How long a failed page is given to come by itself: a page that has lost a file reloads within seconds. */
+const COMES_BY_ITSELF_MS = 20_000;
+const loads = new WeakMap<Page, LoadRecord>();
+test.beforeEach(({ page }) => { loads.set(page, recordLoads(page)); });
+test.afterEach(async ({ page }, testInfo) => {
+  const record = loads.get(page);
+  if (record === undefined || testInfo.status === "skipped" || testInfo.status === testInfo.expectedStatus) return;
+  testInfo.setTimeout(testInfo.timeout + COMES_BY_ITSELF_MS * 2);
+  const failed = { case: testInfo.title, attempt: testInfo.retry + 1, readAt: new Date().toISOString(), address: page.url(),
+    ...await readFailedPage(page, record, COMES_BY_ITSELF_MS) };
+  await mkdir(ARTIFACT_DIR, { recursive: true });
+  await writeFile(`${ARTIFACT_DIR}/failed-page-${testInfo.testId}-${String(failed.attempt)}.json`, `${JSON.stringify(failed, null, 2)}\n`, "utf8");
+  console.log(`FAILED PAGE ${JSON.stringify(failed)}`);
+});
+
 test.afterAll(async () => {
   await mkdir(dirname(REPORT_PATH), { recursive: true });
   await writeFile(REPORT_PATH, `${JSON.stringify({
@@ -438,6 +399,7 @@ test.afterAll(async () => {
     targetFrameMs: TARGET_FRAME_MS,
     passP95Ms: PASS_P95_MS,
     maxSustainedOverBudget: MAX_SUSTAINED_OVER_BUDGET,
+    maxInteractionFrameMs: MAX_INTERACTION_FRAME_MS,
     sampleMs: SAMPLE_MS,
     liveBaseUrl: process.env.E2E_BASE_URL ?? null,
     protectedDashboardLiveScope: "unauthenticated auth-shell only; signed drawer internals require a production-safe staff/admin session or the production-preview e2e bypass build",

@@ -1,0 +1,138 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/production-live-route-pass.spec.ts e2e/support/failed-page.ts e2e/trades-hall-visual.spec.ts src/__tests__/TradesHallVisualPage.draft.test.tsx src/__tests__/TradesHallVisualPage.test.tsx src/__tests__/frame-sample.test.ts src/__tests__/page-text-contrast.test.ts src/api/runtime-packages.ts src/pages/TradesHallVisualPage.tsx src/router.tsx src/test/frame-sample.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-page.spec.ts .checks-lab/stall-page.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-page.spec.ts e2e/stall-page.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-page.spec.ts packages/web/e2e/stall-page.spec.ts; exit $c"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-specs",
+     "dir": "packages/web",
+     "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/trades-hall-visual.spec.ts e2e/button-action-audit.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-live-site-once",
+     "dir": "packages/web",
+     "run": "E2E_BASE_URL=https://venviewer.com E2E_START_SERVER=false PRODUCTION_ROUTE_PASS_DIR=\"$PWD/test-results/live-1\" pnpm exec playwright test e2e/production-live-route-pass.spec.ts --project=chromium --reporter=line; c=$?; node -e 'const r=JSON.parse(require(\"fs\").readFileSync(process.argv[1]+\"/report.json\",\"utf8\"));for(const x of r.results)console.log(\"LIVE\",x.name,x.viewport.width+\"x\"+x.viewport.height,\"rest\",x.idle.count,x.idle.p95Ms.toFixed(1),x.idle.maxMs.toFixed(0),\"use\",x.interaction.count,x.interaction.p95Ms.toFixed(1),x.interaction.maxMs.toFixed(0),x.interaction.sustainedOverPassBudget,\"inputs\",x.interaction.inputs,JSON.stringify(x.frameFaults))' \"$PWD/test-results/live-1\"; exit $c"
+    },
+    {
+     "name": "a-page-that-does-not-come-is-told",
+     "dir": "packages/web",
+     "run": "sed 's/name: \"Reception Room wedding proposal\"/name: \"A heading nobody wrote\"/' e2e/production-live-route-pass.spec.ts > e2e/live-red.spec.ts; E2E_BASE_URL=https://venviewer.com E2E_START_SERVER=false PRODUCTION_ROUTE_PASS_DIR=\"$PWD/../../.live-red\" pnpm exec playwright test e2e/live-red.spec.ts --project=chromium --retries=0 --reporter=list -g \"proposal share full\"; c=$?; ls ../../.live-red; cat ../../.live-red/failed-page-*.json; f=$?; rm -f e2e/live-red.spec.ts; test $c -ne 0 && test $f -eq 0"
+    }
+   ],
+   "faults": {
+    "against": "against.txt",
+    "pkg": "web",
+    "names": [
+     "reads-go-out-before-sign-in-is-known-package",
+     "reads-go-out-before-sign-in-is-known-phases",
+     "reads-go-out-before-sign-in-is-known-evidence",
+     "reads-go-out-before-sign-in-is-known-replay",
+     "the-draft-panel-asks-before-sign-in-is-known",
+     "one-person-keeps-the-page-of-another",
+     "a-refusal-reads-as-no-package",
+     "a-missing-right-reads-as-a-failure",
+     "the-grand-hall-stands-in-for-another-room",
+     "a-capture-that-failed-still-counts-as-drawn",
+     "mesh-can-be-pressed-over-a-capture",
+     "the-buttons-show-the-mode-chosen-not-the-one-drawn",
+     "the-buttons-stay-open-beside-a-capture",
+     "the-line-is-left-out-on-a-narrow-screen",
+     "the-simulation-runs-for-every-phase"
+    ]
+   }
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against-g.txt",
+    "pkg": "web",
+    "names": [
+     "no-frames-pass",
+     "a-third-of-the-frames-is-enough",
+     "the-wait-for-the-first-frame-is-thrown-away",
+     "a-long-stall-in-use-passes",
+     "nobody-used-the-page-and-it-passes",
+     "a-page-that-stops-drawing-never-answers",
+     "inputs-are-counted-for-ever",
+     "three-slow-frames-in-a-row-pass"
+    ]
+   }
+  }
+ }
+}
