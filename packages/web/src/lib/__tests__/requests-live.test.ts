@@ -208,4 +208,36 @@ describe("the requests live channel", () => {
     second();
     expect(requestsLiveListenerCount()).toBe(0);
   });
+
+  it("comes back at once when a hidden page is looked at, and not at all once nobody listens", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", RecordingSocket);
+    const show = (state: "visible" | "hidden"): void => {
+      Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const drop = (socket: RecordingSocket | null): void => {
+      if (socket === null) throw new Error("The channel should have opened a socket");
+      socket.readyState = 3;
+      socket.onclose?.();
+    };
+    const unsubscribe = subscribeRequestsLive(vi.fn());
+    try {
+      const first = RecordingSocket.latest;
+      show("hidden");
+      drop(first);
+      expect(RecordingSocket.latest).toBe(first);
+      show("visible");
+      const second = RecordingSocket.latest;
+      expect(second).not.toBe(first);
+      drop(second);
+      unsubscribe();
+      vi.advanceTimersByTime(60_000);
+      expect(RecordingSocket.latest).toBe(second);
+    } finally {
+      unsubscribe();
+      show("visible");
+      vi.useRealTimers();
+    }
+  });
 });

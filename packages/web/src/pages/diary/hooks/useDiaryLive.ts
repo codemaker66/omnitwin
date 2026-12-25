@@ -3,9 +3,9 @@ import type { DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { API_URL } from "../../../config/env.js";
 import { getAuthToken } from "../../../api/client.js";
 import { observeServerNow } from "../../../lib/clock-offset.js";
+import { comeBack, isHidden } from "../../../lib/when-looked-at.js";
 import {
   COMMAND_ACK_TIMEOUT_MS,
-  nextBackoffMs,
   parseLiveMessage,
   type LivePresenceUser,
 } from "../lib/live-protocol.js";
@@ -31,7 +31,12 @@ import {
 //                    deltas. When onEvent says when its read has ended (it
 //                    returns a promise), `connected` waits for it, so the
 //                    board never says Live on the strength of an older read.
-//   - reconnect    → exponential backoff, then a hello as above.
+//   - reconnect    → exponential backoff, spread (lib/when-looked-at.ts),
+//                    then a hello as above.
+//   - hidden page  → a change, and a hello after a drop, are owed: the page
+//                    reads once when it is looked at, as after a drop, and
+//                    does not say Live before that read is in. Its first
+//                    hello it reads at once.
 //   - commands     → T-537: while authenticated, the hook registers a sender
 //                    with the command-channel registry; api/diary.ts routes
 //                    mutations through it. Acks settle in-flight promises by
@@ -62,12 +67,14 @@ export interface DiaryLiveOptions {
 }
 
 /** Why the page is asked to read again: this socket's first hello, a hello
- *  after a drop, or a colleague's change. */
+ *  after a drop (or the first look at a page that missed something while it
+ *  was hidden), or a colleague's change. */
 export type DiaryLiveRefresh = "joined" | "rejoined" | "changed";
 
 /**
  * @param onEvent Reads the page's snapshot again. It is called on every
- *   hello and every diary.event. A page that returns a promise settling when
+ *   hello and every diary.event, and once for all that came while the page
+ *   was hidden. A page that returns a promise settling when
  *   that read has landed or failed keeps `connected` false until then.
  */
 export function useDiaryLive(
@@ -89,7 +96,7 @@ export function useDiaryLive(
     let socket: WebSocket | null = null;
     let attempt = 0;
     let hadConnection = false;
-    let reconnectTimer: number | null = null;
+    let callOffReturn: (() => void) | null = null;
     let pingTimer: number | null = null;
 
     // T-537: commands awaiting their ack, keyed by commandId.
@@ -121,6 +128,32 @@ export function useDiaryLive(
       inFlight.clear();
     };
 
+    // The socket that has said hello; null while the line is down or being made.
+    let greeted: WebSocket | null = null;
+    // Something came while the page was hidden that it has not read.
+    let owed = false;
+
+    const readThenLive = (why: "joined" | "rejoined"): void => {
+      const ws = greeted;
+      const markLive = (): void => {
+        if (disposed || ws === null || greeted !== ws) return;
+        setConnected(true);
+        setDropped(false);
+      };
+      const refreshed = onEventRef.current(why);
+      if (refreshed instanceof Promise) void refreshed.then(markLive, markLive);
+      else markLive();
+    };
+
+    const onShown = (): void => {
+      if (!owed || isHidden()) return;
+      owed = false;
+      // What it shows may be hours old: Live waits for the read.
+      setConnected(false);
+      readThenLive("rejoined");
+    };
+    document.addEventListener("visibilitychange", onShown);
+
     const wsUrl = `${API_URL.replace(/^http/u, "ws")}/ws/diary`;
 
     const stopPing = (): void => {
@@ -135,11 +168,8 @@ export function useDiaryLive(
       setConnected(false);
       if (hadConnection) setDropped(true);
       setPresence([]);
-      const delay = nextBackoffMs(attempt);
+      callOffReturn = comeBack(attempt, connect);
       attempt += 1;
-      reconnectTimer = window.setTimeout(() => {
-        connect();
-      }, delay);
     };
 
     function connect(): void {
@@ -176,6 +206,7 @@ export function useDiaryLive(
         if (message.type === "hello") {
           const why: DiaryLiveRefresh = hadConnection ? "rejoined" : "joined";
           hadConnection = true;
+          greeted = ws;
           attempt = 0;
           setPresence(message.presence);
           // T-537: the channel is open for commands — register the sender.
@@ -209,15 +240,15 @@ export function useDiaryLive(
           // joined, while it was offline or between the page's own read and
           // the join. Live waits for that read; one that fails ends the wait
           // too, because the socket is up and the page says its read failed.
-          // A socket that has since dropped never says Live.
-          const markLive = (): void => {
-            if (disposed || socket !== ws) return;
+          // A socket that has since dropped never says Live. On a hidden page
+          // the read is owed: the line is up, and nobody reads what it says.
+          if (why === "rejoined" && isHidden()) {
+            owed = true;
             setConnected(true);
             setDropped(false);
-          };
-          const refreshed = onEventRef.current(why);
-          if (refreshed instanceof Promise) void refreshed.then(markLive, markLive);
-          else markLive();
+          } else {
+            readThenLive(why);
+          }
           return;
         }
         if (message.type === "diary.ack") {
@@ -234,7 +265,8 @@ export function useDiaryLive(
           return;
         }
         if (message.type === "diary.event") {
-          void onEventRef.current("changed");
+          if (isHidden()) owed = true;
+          else void onEventRef.current("changed");
           return;
         }
         if (message.type === "ping") {
@@ -251,6 +283,7 @@ export function useDiaryLive(
       ws.onclose = () => {
         if (socket !== ws) return;
         socket = null;
+        greeted = null;
         stopPing();
         // T-537: the channel died — unregister (identity-checked) and fail
         // every in-flight command; the api layer rules on each per its
@@ -269,7 +302,8 @@ export function useDiaryLive(
 
     return () => {
       disposed = true;
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      document.removeEventListener("visibilitychange", onShown);
+      callOffReturn?.();
       stopPing();
       releaseChannel();
       rejectAllInFlight("diary live unmounted");

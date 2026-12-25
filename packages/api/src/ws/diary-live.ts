@@ -88,6 +88,12 @@ const STALE_AFTER_MS = 65_000; // three missed beats and the connection is gone
  *  reconnect briefly drops the person from presence and fails any command
  *  then in flight. */
 export const MAX_CONNECTION_AGE_MS = 12 * 60 * 60 * 1000;
+/** Lines one network address may open, with a budget of their own. A restart
+ *  drops them all at once, and fifty computers with a Diary, a Day Board and a
+ *  desk open are 250: on the address's ordinary budget they shut out the reads
+ *  that bring those pages up to date, and each other. A line that does not
+ *  sign in is closed after SOCKET_SIGN_IN_DEADLINE_MS. */
+export const LIVE_LINES_LIMIT = { max: 600, timeWindow: "1 minute" } as const;
 /** How often the request escalation sweep looks for an unanswered "now".
  *  Short against the shortest sensible venue window, cheap because the query
  *  is a partial index on exactly those rows. */
@@ -673,7 +679,7 @@ export async function registerDiaryLive(
     unsubscribeConversationFrames();
   });
 
-  server.get("/ws/diary", { websocket: true }, (socket, _request) => {
+  server.get("/ws/diary", { websocket: true, config: { rateLimit: LIVE_LINES_LIMIT } }, (socket, _request) => {
     let connection: DiaryLiveConnection | null = null;
     let venueId: string | null = null;
     let actor: MutationActor | null = null;

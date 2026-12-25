@@ -4,6 +4,7 @@ import { Bell, ChevronDown, RefreshCw } from "lucide-react";
 import { promotedHoldFromActionPath, type Notification } from "@omnitwin/types";
 import { listNotifications, markNotificationRead } from "../../api/notifications.js";
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
+import { readWhenLookedAt } from "../../lib/when-looked-at.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { hasUnsavedWords, keepWords, recallWords } from "./desk-words.js";
@@ -146,16 +147,28 @@ export function NotificationCenter({
   }, [expanded, load]);
 
   // Something landing in the inbox, a request from the floor included,
-  // refreshes the list without anybody reloading the page. Only people the
-  // channel can carry something to open it.
+  // refreshes the list without anybody reloading the page; on a hidden page
+  // once it is looked at. Only people the channel can carry something to open
+  // it.
   useEffect(() => {
     if (!listens) return;
-    return subscribeRequestsLive((event) => {
+    let landed = false;
+    const reading = readWhenLookedAt(() => {
       // Something is there that this list has not read, so an empty one may
       // not go on saying that nothing waits while it asks.
-      if (event.kind === "notification") setState((prev) => prev.kind === "ready" ? { ...prev, more: true } : prev);
-      if (event.kind === "notification" || event.kind === "reconnected") load();
+      if (landed) setState((prev) => prev.kind === "ready" ? { ...prev, more: true } : prev);
+      landed = false;
+      load();
     });
+    const leave = subscribeRequestsLive((event) => {
+      if (event.kind !== "notification" && event.kind !== "reconnected") return;
+      if (event.kind === "notification") landed = true;
+      reading.ask();
+    });
+    return () => {
+      leave();
+      reading.stop();
+    };
   }, [listens, load]);
 
   // Working through a page empties the list; when more may wait on the server,

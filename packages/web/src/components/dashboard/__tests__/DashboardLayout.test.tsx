@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useEffect, useRef, useState } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
@@ -743,6 +744,55 @@ describe("unread notifications on the visible nav", () => {
     mocks.unreadCount.mockResolvedValue(3);
     act(() => { listener?.({ kind: "notification" }); });
     expect(await screen.findByRole("button", { name: "Notifications: 3 unread" })).toBeDefined();
+  });
+
+  it("re-reads the count once, when a hidden page is looked at, for all that landed meanwhile", async () => {
+    let listener: ((event: { readonly kind: string }) => void) | null = null;
+    mocks.subscribe.mockImplementation((next: (event: { readonly kind: string }) => void) => {
+      listener = next;
+      return () => { listener = null; };
+    });
+    const show = (state: "visible" | "hidden"): void => {
+      Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    renderShell();
+    await screen.findByText("Trades Hall");
+    await waitFor(() => { expect(mocks.unreadCount).toHaveBeenCalledTimes(1); });
+    mocks.unreadCount.mockResolvedValue(3);
+    try {
+      act(() => { show("hidden"); });
+      act(() => { for (const kind of ["notification", "reconnected", "notification"]) listener?.({ kind }); });
+      expect(mocks.unreadCount).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => { show("visible"); });
+    }
+    expect(await screen.findByRole("button", { name: "Notifications: 3 unread" })).toBeDefined();
+    expect(mocks.unreadCount).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a refused count once more by itself, and never for somebody who has signed out", async () => {
+    vi.useFakeTimers();
+    const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const refused = new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", { retryAfterSeconds: 20 });
+    try {
+      mocks.unreadCount.mockRejectedValueOnce(refused).mockResolvedValueOnce(3).mockRejectedValue(refused);
+      renderShell();
+      await pass(19_000);
+      expect(mocks.unreadCount).toHaveBeenCalledTimes(1);
+      await pass(5_000);
+      expect(mocks.unreadCount).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("button", { name: "Notifications: 3 unread" })).toBeDefined();
+      // Refused again a while later, and the person leaves before the wait is over.
+      act(() => { useAuthStore.getState().setUser({ ...admin, id: "admin-2" }); });
+      await pass(1_000);
+      expect(mocks.unreadCount).toHaveBeenCalledTimes(3);
+      act(() => { useAuthStore.getState().setUser(null); });
+      await pass(120_000);
+      expect(mocks.unreadCount).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens no live channel for someone it could carry nothing to", async () => {

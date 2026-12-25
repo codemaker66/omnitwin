@@ -1,6 +1,27 @@
 import rateLimit from "@fastify/rate-limit";
-import type { FastifyInstance } from "fastify";
-import { createRateLimitIdentity } from "./rate-limit-identity.js";
+import type { FastifyInstance, RouteOptions } from "fastify";
+import { authenticate } from "./auth.js";
+import { createRateLimitIdentity, isNewPassKey } from "./rate-limit-identity.js";
+
+/** A minute, for one user or one network address. */
+const REQUESTS_A_MINUTE = 100;
+/** A minute, for all tokens from one address that this server has not accepted
+ *  yet. After a restart every page of an office reads again at once, and until
+ *  its first answer is back each of those reads carries such a token. */
+export const NEW_PASS_READS_A_MINUTE = 600;
+
+declare module "fastify" {
+  interface FastifyContextConfig {
+    /** Set below, never by a route: a read that checks the caller's token
+     *  before anything else and has no limit of its own. */
+    readsWithPass?: boolean;
+  }
+}
+
+function readsWithPass(route: RouteOptions): boolean {
+  const reads = [route.method].flat().every((method) => method === "GET" || method === "HEAD");
+  return reads && route.config?.rateLimit === undefined && [route.preHandler].flat()[0] === authenticate;
+}
 
 /**
  * Rate limiting — per-user where authenticated, per-IP otherwise.
@@ -13,23 +34,34 @@ import { createRateLimitIdentity } from "./rate-limit-identity.js";
  * `authenticate` preHandler runs, so it cannot read `request.user`.
  * A bearer token that authenticate() has already accepted is keyed by
  * its user (one budget across IPs; colleagues behind one office IP no
- * longer share a bucket). New, forged, expired or rejected tokens and
- * anonymous requests stay per IP and are limited before any token
- * verification work. See middleware/rate-limit-identity.ts.
+ * longer share a bucket). Anonymous requests stay per IP, and so does every
+ * other token, but on a read that checks it first a token not accepted yet
+ * draws from a wider budget of the same IP until some have been refused. All
+ * are limited before any token verification work, and a route with a limit of
+ * its own keeps it whole. See middleware/rate-limit-identity.ts.
  *
  * Registered by buildServer (index.ts) before any route, and by the tests
  * that need the whole app's limiter on a route of their own.
  */
 export async function registerRateLimits(server: FastifyInstance): Promise<void> {
   const rateLimitIdentity = createRateLimitIdentity();
+  server.addHook("onRoute", (route) => {
+    if (readsWithPass(route)) route.config = { ...route.config, readsWithPass: true };
+  });
+  server.addHook("onSend", (request, reply, payload, done) => {
+    // `user` is there only once authenticate() has accepted the token.
+    const user: unknown = request.user;
+    if (user === undefined && (reply.statusCode === 401 || reply.statusCode === 403)) rateLimitIdentity.refused(request);
+    done(null, payload);
+  });
   server.addHook("onResponse", (request, _reply, done) => {
     rateLimitIdentity.learn(request);
     done();
   });
   await server.register(rateLimit, {
-    max: 100,
+    max: (_request, key) => (isNewPassKey(key) ? NEW_PASS_READS_A_MINUTE : REQUESTS_A_MINUTE),
     timeWindow: "1 minute",
-    keyGenerator: rateLimitIdentity.keyFor,
+    keyGenerator: (request) => rateLimitIdentity.keyFor(request, request.routeOptions.config.readsWithPass === true),
     // Never rate-limit the health / readiness / liveness probes —
     // they're how orchestrators (Railway, K8s) decide whether the
     // instance is alive and ready. Rate-limiting them risks
@@ -48,13 +80,18 @@ export async function registerRateLimits(server: FastifyInstance): Promise<void>
     },
     // The plugin throws this object; without `statusCode` the error
     // normaliser answered every limited request as a 500 (and reported
-    // it as a server error). The body stays `{ error, code }`.
-    errorResponseBuilder: (_request, context) => ({
-      statusCode: context.statusCode,
-      error: "Too many requests — please slow down.",
-      code: "RATE_LIMITED",
-      retryAfterSeconds: Math.ceil(context.ttl / 1000),
-    }),
+    // it as a server error). `details` is the part of it that reaches the
+    // caller: a page on another origin cannot read the Retry-After header.
+    errorResponseBuilder: (_request, context) => {
+      const retryAfterSeconds = Math.ceil(context.ttl / 1000);
+      return {
+        statusCode: context.statusCode,
+        error: "Too many requests — please slow down.",
+        code: "RATE_LIMITED",
+        details: { retryAfterSeconds },
+        retryAfterSeconds,
+      };
+    },
   });
   // The plugin attaches itself to each route as it is added, and Fastify's
   // not-found handler is not a route, so a path matching no route went

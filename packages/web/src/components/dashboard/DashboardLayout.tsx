@@ -8,7 +8,9 @@ import { ToastContainer } from "../shared/ToastContainer.js";
 import * as spacesApi from "../../api/spaces.js";
 import { NotificationCenter } from "./NotificationCenter.js";
 import { getUnreadNotificationCount } from "../../api/notifications.js";
+import { useAskAgain } from "../../lib/ask-again.js";
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
+import { readWhenLookedAt } from "../../lib/when-looked-at.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { InventoryExitBoundary, useInventoryExit } from "./inventory/InventoryNavigationGuard.js";
 import { useSignOutWords } from "./proposals/sign-out-words.js";
@@ -472,7 +474,8 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   //
   // The count is re-read when the More popover closes and when a notification
   // is read inside it, and on a live inbox frame for the people the requests
-  // channel can reach (lib/requests-live.ts).
+  // channel can reach (lib/requests-live.ts); on a hidden page once it is
+  // looked at.
   // -------------------------------------------------------------------------
   const [unreadNotifications, setUnreadNotifications] = useState<number | null>(null);
   // The bell opens More with the list already showing; More opens on its
@@ -493,28 +496,43 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   }, [notificationsShown]);
   const [unreadReadAt, setUnreadReadAt] = useState(0);
   const rereadUnread = useCallback(() => { setUnreadReadAt((tick) => tick + 1); }, []);
+  const unreadAgain = useAskAgain(rereadUnread);
   useEffect(() => {
     if (openMenu !== "more") return;
     return rereadUnread;
   }, [openMenu, rereadUnread]);
   const identityId = user?.id ?? null;
   useEffect(() => {
+    unreadAgain.callOff();
     if (identityId === null) {
       setUnreadNotifications(null);
       return;
     }
     const request = { current: true };
     void getUnreadNotificationCount()
-      .then((unread) => { if (request.current) setUnreadNotifications(unread); })
-      .catch(() => { if (request.current) setUnreadNotifications(null); });
+      .then((unread) => {
+        if (!request.current) return;
+        setUnreadNotifications(unread);
+        unreadAgain.landed();
+      })
+      .catch((caught: unknown) => {
+        if (!request.current) return;
+        setUnreadNotifications(null);
+        unreadAgain.failed(caught, identityId);
+      });
     return () => { request.current = false; };
-  }, [identityId, unreadReadAt]);
+  }, [identityId, unreadReadAt, unreadAgain]);
   const listensForInbox = listensForFloorRequests(user);
   useEffect(() => {
     if (!listensForInbox) return;
-    return subscribeRequestsLive((event) => {
-      if (event.kind === "notification" || event.kind === "reconnected") rereadUnread();
+    const reading = readWhenLookedAt(rereadUnread);
+    const leave = subscribeRequestsLive((event) => {
+      if (event.kind === "notification" || event.kind === "reconnected") reading.ask();
     });
+    return () => {
+      leave();
+      reading.stop();
+    };
   }, [listensForInbox, rereadUnread]);
   const unreadShown = unreadNotifications ?? 0;
   const unreadLabel = `Notifications: ${String(unreadShown)} unread`;

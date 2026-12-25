@@ -9,7 +9,7 @@ import { API_URL } from "../config/env.js";
 import { getAuthToken } from "../api/client.js";
 import { observeServerNow } from "./clock-offset.js";
 import { isE2EAuthBypassEnabled, isE2ELiveSocketEnabled } from "./e2e-auth-bypass.js";
-import { nextBackoffMs } from "../pages/diary/lib/live-protocol.js";
+import { comeBack, RETURN_SPREAD_MS } from "./when-looked-at.js";
 
 // ---------------------------------------------------------------------------
 // The requests live channel (Ship Friday slice 10; goal 19 S2).
@@ -98,7 +98,7 @@ type Listener = (event: RequestsLiveEvent) => void;
 const listeners = new Set<Listener>();
 let socket: WebSocket | null = null;
 let attempt = 0;
-let reconnectTimer: number | null = null;
+let callOffReturn: (() => void) | null = null;
 let pingTimer: number | null = null;
 let closing = false;
 /** The newest conversation cursor this app has seen; kept across reconnects
@@ -198,9 +198,10 @@ function handleFrame(raw: unknown): void {
 
 function scheduleReconnect(): void {
   if (closing || listeners.size === 0) return;
-  const delay = nextBackoffMs(attempt);
+  // The bell for a request from the floor rings on a hidden page too, and that
+  // is where it is needed most: this line never takes the wide spread.
+  callOffReturn = comeBack(attempt, connect, RETURN_SPREAD_MS.inView);
   attempt += 1;
-  reconnectTimer = window.setTimeout(() => { connect(); }, delay);
 }
 
 function connect(): void {
@@ -260,10 +261,8 @@ function connect(): void {
 
 function teardown(): void {
   closing = true;
-  if (reconnectTimer !== null) {
-    window.clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
+  callOffReturn?.();
+  callOffReturn = null;
   stopPing();
   const current = socket;
   socket = null;

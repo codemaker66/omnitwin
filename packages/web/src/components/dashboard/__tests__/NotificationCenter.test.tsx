@@ -74,13 +74,19 @@ function renderCenter(unreadCount: number | null, onUnreadChanged = vi.fn()): Re
   return onUnreadChanged;
 }
 
+/** Another tab comes in front of the page, or the page comes back. */
+function show(state: "visible" | "hidden"): void {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.list.mockResolvedValue([notification(REFRESHMENTS, "Refreshments × 6 · Grand Hall")]);
   mocks.subscribe.mockReturnValue(() => undefined);
   useAuthStore.getState().setUser(hallkeeper);
 });
-afterEach(() => { cleanup(); useAuthStore.getState().setUser(null); });
+afterEach(() => { cleanup(); show("visible"); useAuthStore.getState().setUser(null); });
 
 describe("NotificationCenter", () => {
   it("says the shell's count in words and shows no second chip", async () => {
@@ -240,6 +246,23 @@ describe("NotificationCenter", () => {
     expect(mocks.list).toHaveBeenCalledTimes(1);
     act(() => { listener?.({ kind: "notification" }); });
     await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
+  });
+
+  it("reads once, when a hidden page is looked at, for all that landed meanwhile", async () => {
+    let listener: ((event: { readonly kind: string }) => void) | null = null;
+    mocks.subscribe.mockImplementation((next: (event: { readonly kind: string }) => void) => {
+      listener = next;
+      return () => { listener = null; };
+    });
+    renderCenter(1);
+    await screen.findByRole("button", { name: "1 unread notification" });
+    act(() => { show("hidden"); });
+    act(() => { for (const kind of ["notification", "reconnected", "notification"]) listener?.({ kind }); });
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    act(() => { show("visible"); });
+    await waitFor(() => { expect(mocks.list).toHaveBeenCalledTimes(2); });
+    act(() => { show("hidden"); show("visible"); });
+    expect(mocks.list).toHaveBeenCalledTimes(2);
   });
 
   it("opens no live channel for someone it could carry nothing to", async () => {

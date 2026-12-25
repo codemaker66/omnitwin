@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalendarResponse } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { getCalendar } from "../../../api/diary.js";
+import { useAskAgain } from "../../../lib/ask-again.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import type { BoardRange } from "../lib/board-time.js";
 
@@ -15,7 +16,8 @@ import type { BoardRange } from "../lib/board-time.js";
 // loads (roadmap N3). A range read in the last few minutes, visited or read
 // ahead as a neighbour, shows at once and is read again at the same moment.
 // A refresh that fails keeps what is on screen and says when, and the next
-// refresh reads the range again. A read answered 401 while the person is
+// refresh reads the range again; one refused for coming too often (429) is
+// asked for once more by itself. A read answered 401 while the person is
 // still signed in is such a failure (see refusalOf). One the server refuses
 // (403: no longer allowed at the venue; or 401 with nobody signed in any
 // more) keeps nothing read for the venue. Stale requests are aborted on range
@@ -219,7 +221,10 @@ export function useCalendar(
     setFailure({ key, message, atMs: Date.now(), refused });
   }, []);
 
+  const again = useAskAgain(useCallback(() => { setRevision((value) => value + 1); }, []));
+
   useEffect(() => {
+    again.callOff();
     const generation = generationRef.current;
     if (venueId === null) {
       // No venue, no read: nothing is left waiting for one.
@@ -243,6 +248,7 @@ export function useCalendar(
         setReads((previous) => remember(previous, key, stored));
         setLatest(stored);
         setFetchingKey((current) => (current === key ? null : current));
+        again.landed();
         settleWaiters(waitersRef, generation);
       })
       .catch((caught: unknown) => {
@@ -251,6 +257,7 @@ export function useCalendar(
         const refused = refusalOf(caught);
         if (refused === null) setFailure({ key, message, atMs: Date.now(), refused });
         else letGo(key, message, refused);
+        again.failed(caught, key);
         setFetchingKey((current) => (current === key ? null : current));
         settleWaiters(waitersRef, generation);
       });
@@ -258,7 +265,7 @@ export function useCalendar(
       controller.abort();
     };
     // `range` is identified by `requestKey`.
-  }, [venueId, requestKey, revision, letGo]);
+  }, [venueId, requestKey, revision, letGo, again]);
 
   const stored = reads.get(requestKey);
   // Landed since the board came here: this visit's own read, whatever the
