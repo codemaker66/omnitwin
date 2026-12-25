@@ -1,6 +1,6 @@
 /**
- * Display-sized WebP copies of images that pages draw far smaller than their
- * sources.
+ * WebP copies for pages to draw: most far smaller than their sources, the room
+ * plans at their own size.
  *
  *   node scripts/build-image-ladders.mjs <repository> [set directory]
  *
@@ -34,6 +34,8 @@ const CRESTS = ['bakers', 'barbers', 'coopers', 'cordiners', 'dyers', 'fleshers'
 // at most a few levels.
 const ENCODINGS = {
   'near-lossless': { options: { nearLossless: true, quality: 60, effort: 6 }, label: 'WebP near-lossless (libwebp near_lossless 60), effort 6' },
+  // Colour is stored at half the size, so the colour of a line's edge is what moves most.
+  'quality-96': { options: { quality: 96, smartSubsample: true, effort: 6 }, label: 'WebP quality 96, smart chroma subsampling, effort 6' },
 };
 
 const SETS = [
@@ -63,11 +65,11 @@ const SETS = [
   },
   {
     directory: 'public/room-plans/cleaned/ladder',
-    purpose: 'Room plans for the hall team: light copies of the cleaned drawings to look at. Each PNG carries a C2PA provenance stamp that a copy cannot, and stays the file of record. A copy keeps its pixel size, because the page draws a plan at that size where there is room, and so that a zoom or a print is as sharp.',
+    purpose: 'Room plans for the hall team: light copies of the cleaned drawings to look at. Each PNG holds a signed statement of its origin (C2PA) and stays the file of record; the signature is over its own bytes, so a copy cannot carry it and repeats the statement as plain metadata. A copy keeps its pixel size, because the page draws a plan at that size where there is room, and so that a zoom or a print is as sharp.',
     sources: ['grand-hall', 'saloon', 'robert-adam-room', 'reception-room', 'south-gallery'].map((room) => `public/room-plans/cleaned/${room}.png`),
     widths: ['source'],
-    encoding: 'near-lossless',
-    paperLevels: 4,
+    encoding: 'quality-96',
+    repeatsOrigin: true,
   },
 ];
 if (only !== undefined && !SETS.some((set) => set.directory === only)) throw new Error(`No set is written to ${only}.`);
@@ -92,24 +94,21 @@ function encodingError(reference, decoded) {
   return { psnrDb: mse === 0 ? null : Number((10 * Math.log10((255 * 255) / mse)).toFixed(2)), maxChannelError: Math.round(max) };
 }
 
-/**
- * A drawing's paper has a faint grain, a level or two either way, and that
- * grain is most of what its file weighs. A pixel within `levels` of the paper's
- * colour (each channel's commonest value) in every channel takes that colour.
- * Lines, letters and their soft edges are further off and keep their own.
- */
-function evenPaper(pixels, levels) {
-  const paper = [0, 1, 2].map((channel) => {
-    const counts = new Array(256).fill(0);
-    for (let index = channel; index < pixels.length; index += 4) counts[pixels[index]] += 1;
-    return counts.indexOf(Math.max(...counts));
-  });
-  const even = Buffer.from(pixels);
-  for (let index = 0; index < even.length; index += 4) {
-    if (paper.every((value, channel) => Math.abs(pixels[index + channel] - value) <= levels)) even.set(paper, index);
-  }
-  return even;
+/** What a PNG's C2PA manifest says it was made with: the IPTC digital source type, a CBOR text with its length in the byte before it. */
+function digitalSourceType(png, name) {
+  const at = png.indexOf('http://cv.iptc.org/newscodes/digitalsourcetype/');
+  if (at < 2 || png[at - 2] !== 0x78) throw new Error(`${name} states no digital source type.`);
+  return png.toString('utf8', at, at + png[at - 1]);
 }
+
+/** The same statement as an XMP packet for a copy. */
+const originPacket = (sourceType, sourcePath) => `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">
+<Iptc4xmpExt:DigitalSourceType>${sourceType}</Iptc4xmpExt:DigitalSourceType>
+<dc:source>${sourcePath}</dc:source>
+<dc:description><rdf:Alt><rdf:li xml:lang="x-default">Display copy of ${sourcePath}, which holds the signed statement of origin (C2PA).</rdf:li></rdf:Alt></dc:description>
+</rdf:Description></rdf:RDF></x:xmpmeta>
+<?xpacket end="r"?>`;
 
 for (const set of SETS) {
   if (only !== undefined && set.directory !== only) continue;
@@ -123,6 +122,8 @@ for (const set of SETS) {
     const input = await fs.readFile(path.join(web, source));
     const metadata = await sharp(input).metadata();
     if (!metadata.width || !metadata.height) throw new Error(`${source} has no dimensions.`);
+    const sitePath = `/${source.replace(/^public\//u, '')}`;
+    const sourceType = set.repeatsOrigin === true ? digitalSourceType(input, source) : undefined;
     const base = path.basename(source, path.extname(source));
     const variants = [];
     for (const requested of widths) {
@@ -134,8 +135,8 @@ for (const set of SETS) {
       const { width: outWidth, height: outHeight } = reference.info;
       const raw = { width: outWidth, height: outHeight, channels: 4 };
       const hasAlpha = metadata.hasAlpha === true;
-      const pixels = set.paperLevels === undefined ? reference.data : evenPaper(reference.data, set.paperLevels);
-      const encoder = hasAlpha ? sharp(pixels, { raw }) : sharp(pixels, { raw }).removeAlpha();
+      const encoder = hasAlpha ? sharp(reference.data, { raw }) : sharp(reference.data, { raw }).removeAlpha();
+      if (sourceType !== undefined) encoder.withXmp(originPacket(sourceType, sitePath));
       const bytes = await encoder.webp(encoding.options).toBuffer();
       const decoded = await sharp(bytes).ensureAlpha().raw().toBuffer();
       const name = `${base}-${outWidth}.webp`;
@@ -147,7 +148,7 @@ for (const set of SETS) {
       });
     }
     images.push({
-      source: { path: `/${source.replace(/^public\//u, '')}`, width: metadata.width, height: metadata.height, bytes: input.length, sha256: sha256(input) },
+      source: { path: sitePath, width: metadata.width, height: metadata.height, bytes: input.length, sha256: sha256(input), ...(sourceType === undefined ? {} : { digitalSourceType: sourceType }) },
       variants,
     });
   }
@@ -159,7 +160,7 @@ for (const set of SETS) {
       tool: `sharp ${sharp.versions.sharp} (libvips ${sharp.versions.vips}, libwebp ${sharp.versions.webp})`,
       resize: 'Lanczos3 with premultiplied alpha; aspect ratio kept; no crop; source-width copies are not resampled',
       encoding: encoding.label,
-      ...(set.paperLevels === undefined ? {} : { paper: `pixels within ${set.paperLevels} levels of the paper's colour in every channel take that colour; all others keep their own` }),
+      ...(set.repeatsOrigin === true ? { origin: "each copy repeats the digital source type that its source's C2PA manifest states, as XMP (Iptc4xmpExt:DigitalSourceType), and names that source; the signed manifest stays with the source" } : {}),
       error: 'psnrDb and maxChannelError compare each decoded copy with the exact resample of its source (premultiplied RGBA; psnrDb is null when identical)',
     },
     images,

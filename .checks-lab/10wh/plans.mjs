@@ -3,6 +3,7 @@
 //   node plans.mjs <part> --before=<port> --after=<port> --plan=<plan id> [--until=<seconds from now>]
 import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http2 from "node:http2";
 import { join } from "node:path";
 import { HOME, RESULTS, TREE } from "./bench/home.mjs";
 const [part, ...rest] = process.argv.slice(2);
@@ -148,15 +149,19 @@ async function wrong(name, device, how) {
 if (part === "conditions") {
   const view = (page, name) => page.getByRole("group", { name: "Plan version" }).getByRole("button", { name });
   const offline = (cdp, d, off) => cdp.send("Network.emulateNetworkConditions", line(DEVICES[d], off));
-  await wrong("the line drops while the drawing loads", "faint", async ({ page, cdp, device, go, pick, say }) => {
-    await cdp.send("Network.emulateNetworkConditions", line(DEVICES.phone)); await go(); await offline(cdp, device, false);
-    await pick("Saloon"); await rest_(900); await offline(cdp, device, true); say("cut off after 0.9 s", await drawing(page, "Saloon", 6000));
-    await page.screenshot({ path: `${RESULTS}/dropped-${String(say.length)}-${page.url().split(":")[2].slice(0, 4)}.png` });
-    await cdp.send("Network.emulateNetworkConditions", line(DEVICES.phone)); await press(page, device, view(page, "Original")); say("line back, press Original", await drawing(page, "Saloon", 10_000)); await press(page, device, view(page, "Cleaned")); say("then press Cleaned", await drawing(page, "Saloon", 10_000));
+  // A server that sends half of a drawing and then breaks the connection, as a line does that is lost on the way.
+  const HALF = 5760; const half = http2.createSecureServer({ key: readFileSync(`${HOME}/bench/cert/key.pem`), cert: readFileSync(`${HOME}/bench/cert/cert.pem`) }); half.on("error", (e) => { console.log(`half: ${e.message}`); }); half.on("session", (one) => { one.on("error", () => undefined); });
+  half.on("stream", (stream, headers) => { stream.on("error", () => undefined); const body = readFileSync(join(TREE, "packages/web/public", new URL(headers[":path"], "https://x").pathname)); stream.respond({ ":status": 200, "content-type": headers[":path"].endsWith(".png") ? "image/png" : "image/webp", "content-length": body.length, "cache-control": "no-store" }); stream.write(body.subarray(0, Math.floor(body.length / 2))); setTimeout(() => { stream.session?.destroy(); }, 400); });
+  await new Promise((done) => { half.listen(HALF, "127.0.0.1", done); });
+  const breaks = async (page, times) => { let n = 0; await page.route("**/room-plans/cleaned/**", (r) => { n += 1; return n <= times ? r.continue({ url: r.request().url().replace(/:\d+\//u, `:${String(HALF)}/`) }) : r.continue(); }); };
+  await wrong("the connection breaks halfway through, then works again", "phone", async ({ page, device, go, pick, say }) => {
+    await go(); await breaks(page, 1); await pick("Saloon"); say("press Saloon", await drawing(page, "Saloon", 15_000)); await press(page, device, view(page, "Original")); say("press Original", await drawing(page, "Saloon", 10_000)); await press(page, device, view(page, "Cleaned")); say("press Cleaned", await drawing(page, "Saloon", 15_000));
   });
-  await wrong("the connection breaks and then nothing answers", "faint", async ({ page, cdp, device, port, go, pick, say }) => {
-    await cdp.send("Network.emulateNetworkConditions", line(DEVICES.phone)); await go(); await offline(cdp, device, false);
-    await pick("Saloon"); await rest_(900); await net(port, "down=1&cut=1"); say("8 s later", await drawing(page, "Saloon", 8000)); await net(port, "down=0"); say("the line lives again", await drawing(page, "Saloon", 30_000));
+  await wrong("the connection breaks halfway through, every time", "phone", async ({ page, device, which, go, pick, say }) => {
+    await go(); await breaks(page, 99); await pick("Saloon"); say("press Saloon", await drawing(page, "Saloon", 15_000)); await page.screenshot({ path: `${RESULTS}/broken-${which}.png` }); await press(page, device, view(page, "Original")); say("press Original", await drawing(page, "Saloon", 10_000));
+  });
+  await wrong("the connection breaks halfway through, then nothing answers", "phone", async ({ page, device, which, port, go, pick, say }) => {
+    await go(); await breaks(page, 1); await net(port, "down=1"); await pick("Saloon"); say("10 s later", await drawing(page, "Saloon", 10_000)); await page.screenshot({ path: `${RESULTS}/silent-${which}.png` }); await net(port, "down=0"); say("the line lives again, 5 s later", await drawing(page, "Saloon", 5000)); await press(page, device, view(page, "Original")); say("press Original", await drawing(page, "Saloon", 10_000)); await press(page, device, view(page, "Cleaned")); say("press Cleaned", await drawing(page, "Saloon", 15_000));
   });
   await wrong("the answer never comes", "phone", async ({ page, port, go, pick, say }) => { await go(); await net(port, "down=1"); await pick("Saloon"); say("15 s later", await drawing(page, "Saloon", 15_000)); });
   for (const [what, answer] of [["404", { status: 404, contentType: "text/html", body: "not here" }], ["the app's page instead", { status: 200, contentType: "text/html", body: "<!doctype html><title>x</title>" }]]) {
@@ -178,6 +183,7 @@ if (part === "conditions") {
         for (let k = 0; k < 20; k += 1) { const url = URL.createObjectURL(blobs[k % 2]); const img = new Image(); await new Promise((done) => { img.onload = done; img.src = url; }); const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext("2d", { willReadFrequently: true }); const from = performance.now(); x.drawImage(img, 0, 0); x.getImageData(0, 0, 1, 1); out[k % 2].push(performance.now() - from); URL.revokeObjectURL(url); } return out; }, [`/room-plans/cleaned/${room}.png`, `/room-plans/cleaned/ladder/${room}-${String(wide)}.webp`]);
       const s = (l) => `${middle(l).toFixed(0)} ms (${Math.min(...l).toFixed(0)}-${Math.max(...l).toFixed(0)})`; add({ name: "decode, processor 6 times slower", room, ms }); console.log(`decode, processor 6 times slower | ${room}: PNG ${s(ms[0])}, copy ${s(ms[1])}`);
     } await who.done(); }
+  half.close(); half.unref();
 }
 
 if (part === "looks") {
@@ -185,9 +191,10 @@ if (part === "looks") {
   for (const device of ["phone", "office", "large"]) for (const which of ["before", "after"]) {
     const who = await person(device); const port = SITES[which]; await net(port, "rtt=0&down=0");
     try {
-      const { page, cdp } = await tab(who.context, device, { slow: false }); const image = page.locator("img.hk-room-reference-image, img.hk-room-reference-cropped-image");
+      const { page, cdp } = await tab(who.context, device, { slow: false }); const image = page.locator("img.hk-room-reference-image, img.hk-room-reference-cropped-image"); let asked = 0; page.on("response", (r) => { if (!r.url().startsWith(address(port + 1, "").replace("site.", "api."))) return; asked += 1; if (r.status() >= 400) console.log(`looks ${device} ${which}: ${String(r.status())} for ${new URL(r.url()).pathname}`); });
       for (const [slug, room] of [["grand-hall", "Grand Hall"], ["saloon", "Saloon"], ["robert-adam-room", "Robert Adam Room"], ["reception-room", "Reception Room"], ["north-gallery", "North Gallery"], ["south-gallery", "South Gallery"]]) {
-        await page.goto(address(port, `/hallkeeper/rooms?room=${slug}`), { waitUntil: "load" }); await drawing(page, room); await rest_(500);
+        await page.goto(address(port, `/hallkeeper/rooms?room=${slug}`), { waitUntil: "load" }); const seen = await drawing(page, room, 20_000); await rest_(4000);
+        if (seen.src === undefined) { console.log(`looks ${device} ${which} ${slug}: NO DRAWING | ${(await page.locator("main").first().innerText()).replace(/\s+/gu, " ").slice(0, 300)}`); await page.screenshot({ path: `${RESULTS}/missing-${slug}-${device}-${which}.png` }); }
         const box = async () => image.evaluate((i) => { const b = i.getBoundingClientRect(); return [b.x, b.y + scrollY, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(" ") + ` | ${i.alt}`; });
         (boxes[which] ??= {})[`${device} ${slug}`] = await box();
         (boxes[`${which}-tree`] ??= {})[`${device} ${slug}`] = await page.locator("main").first().ariaSnapshot();
@@ -195,16 +202,16 @@ if (part === "looks") {
         await image.screenshot({ path: `${RESULTS}/drawing-${slug}-${device}-${which}.png` });
         if (slug === "grand-hall" && device === "office") await page.pdf({ path: `${RESULTS}/print-${which}.pdf`, format: "A4", printBackground: true }).catch((e) => { console.log(`no print: ${String(e.message).slice(0, 200)}`); });
         if (device === "phone") {
-          // Fingers apart as far as the browser goes: five times.
-          await image.evaluate((i) => { const b = i.getBoundingClientRect(); scrollTo(0, b.top + scrollY + b.height * 0.3); }); await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 5 }); await rest_(600);
-          await page.screenshot({ path: `${RESULTS}/zoom5-${slug}-${which}.png` }); await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+          // Fingers apart as far as the browser goes, five times, on a piece of the drawing with a letter in it: drawn anew at that size, as the browser does.
+          const at = await image.evaluate((i) => { const b = i.getBoundingClientRect(); return { x: b.x + b.width * 0.01, y: b.y + scrollY + b.height * 0.36 }; });
+          const { data } = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { ...at, width: 78, height: 78, scale: 5 } }); writeFileSync(`${RESULTS}/zoom5-${slug}-${which}.png`, Buffer.from(data, "base64"));
         }
         await press(page, device, page.getByRole("group", { name: "Plan version" }).getByRole("button", { name: "Original" })); await drawing(page, room); boxes[which][`${device} ${slug} original`] = await box();
         boxes[which][`${device} ${slug} links`] = await page.locator(".hk-room-reference a").evaluateAll((l) => l.map((a) => `${a.textContent.trim()} -> ${a.getAttribute("href")}${a.hasAttribute("download") ? " (download)" : ""}`).join("; "));
       }
       const button = await openSheet(page, port); await press(page, device, button); await drawing(page, "Grand Hall"); await rest_(400);
       boxes[which][`${device} sheet`] = await image.evaluate((i) => { const b = i.getBoundingClientRect(); return `${String(Math.round(b.width * 100) / 100)} ${String(Math.round(b.height * 100) / 100)}`; });
-      await page.screenshot({ path: `${RESULTS}/sheet-${device}-${which}.png` });
+      await page.screenshot({ path: `${RESULTS}/sheet-${device}-${which}.png` }); console.log(`looks ${device} ${which}: ${String(asked)} questions to the API`);
     } catch (e) { console.log(`looks ${device} ${which} WENT WRONG ${String(e.message).split("\n")[0].slice(0, 200)}`); } finally { await who.done(); }
   }
   let same = 0; const other = [];

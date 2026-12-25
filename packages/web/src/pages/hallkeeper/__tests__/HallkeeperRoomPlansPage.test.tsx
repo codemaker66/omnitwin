@@ -151,14 +151,14 @@ describe("HallkeeperRoomPlansPage", () => {
 });
 
 describe("RoomPlanReference", () => {
-  it("shows no drawing heavier than 64 kB, each as many pixels wide and high as its file of record", () => {
+  it("shows no drawing heavier than 72 kB, each as many pixels wide and high as its file of record", () => {
     for (const room of HALLKEEPER_ROOM_PLANS) {
       render(<RoomPlanReference room={room} />);
       const shown = (): Buffer => publicAsset(screen.getByAltText(/reference plan/u).getAttribute("src") ?? "");
-      expect(shown().length, room.name).toBeLessThanOrEqual(64 * 1024);
+      expect(shown().length, room.name).toBeLessThanOrEqual(72 * 1024);
       expect(imageSize(shown()), room.name).toEqual(imageSize(publicAsset(room.cleanedSrc ?? room.originalSrc)));
       fireEvent.click(screen.getByRole("button", { name: "Original" }));
-      expect(shown().length, `${room.name}, original`).toBeLessThanOrEqual(64 * 1024);
+      expect(shown().length, `${room.name}, original`).toBeLessThanOrEqual(72 * 1024);
       cleanup();
     }
   });
@@ -171,6 +171,17 @@ describe("RoomPlanReference", () => {
     expect(images.map(({ source, variants }) => [source.path, variants.map((variant) => variant.path)]))
       .toEqual(cleaned.map((room) => [room.cleanedSrc, [room.cleanedCopySrc]]));
     for (const { source } of images) expect(publicAsset(source.path).includes("c2pa"), source.path).toBe(true);
+  });
+
+  it("repeats in every copy what its PNG states about how it was made", () => {
+    for (const { cleanedSrc, cleanedCopySrc } of HALLKEEPER_ROOM_PLANS) {
+      if (cleanedSrc === null || cleanedCopySrc === null) continue;
+      const stated = /http:\/\/cv\.iptc\.org\/newscodes\/digitalsourcetype\/[A-Za-z]+/u.exec(publicAsset(cleanedSrc).toString("latin1"))?.[0];
+      expect(stated, cleanedSrc).toBeDefined();
+      const copy = publicAsset(cleanedCopySrc).toString("latin1");
+      expect(copy, cleanedCopySrc).toContain(`<Iptc4xmpExt:DigitalSourceType>${stated ?? ""}</Iptc4xmpExt:DigitalSourceType>`);
+      expect(copy, cleanedCopySrc).toContain(`<dc:source>${cleanedSrc}</dc:source>`);
+    }
   });
 
   it("asks for the drawing itself when its light copy will not load", async () => {

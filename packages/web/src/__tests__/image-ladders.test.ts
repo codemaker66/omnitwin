@@ -24,10 +24,14 @@ interface LadderProvenance {
   }[];
 }
 
+const NEAR_LOSSLESS = { encoding: /^WebP near-lossless /u, maxChannelError: 6, psnrDb: 45 };
+// Colour is stored at half the size there, so a line's edge moves further in one channel than its brightness does.
+const QUALITY_96 = { encoding: /^WebP quality 96, /u, maxChannelError: 17, psnrDb: 45 };
+
 const LADDERS = [
-  "/trades-house-media/assets/crests/ladder/provenance.json",
-  "/trades-house-media/assets/ladder/provenance.json",
-  "/room-plans/cleaned/ladder/provenance.json",
+  { path: "/trades-house-media/assets/crests/ladder/provenance.json", limits: NEAR_LOSSLESS },
+  { path: "/trades-house-media/assets/ladder/provenance.json", limits: NEAR_LOSSLESS },
+  { path: "/room-plans/cleaned/ladder/provenance.json", limits: QUALITY_96 },
 ] as const;
 
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -35,7 +39,7 @@ const ladder = (path: string): LadderProvenance => JSON.parse(publicAsset(path).
 
 describe("display-sized image copies", () => {
   it("are cut from the committed sources, at the recorded sizes, without upscaling", () => {
-    for (const path of LADDERS) {
+    for (const { path } of LADDERS) {
       for (const { source, variants } of ladder(path).images) {
         const original = publicAsset(source.path);
         expect(sha256(original), source.path).toBe(source.sha256);
@@ -53,13 +57,13 @@ describe("display-sized image copies", () => {
     }
   });
 
-  it("stay within a few levels of the exact resample", () => {
-    for (const path of LADDERS) {
+  it("stay within their limits of the exact resample", () => {
+    for (const { path, limits } of LADDERS) {
       const { transformation, images } = ladder(path);
-      expect(transformation.encoding, path).toMatch(/^WebP near-lossless /u);
+      expect(transformation.encoding, path).toMatch(limits.encoding);
       for (const variant of images.flatMap((image) => image.variants)) {
-        expect(variant.maxChannelError, variant.path).toBeLessThanOrEqual(6);
-        expect(variant.psnrDb ?? Number.POSITIVE_INFINITY, variant.path).toBeGreaterThanOrEqual(45);
+        expect(variant.maxChannelError, variant.path).toBeLessThanOrEqual(limits.maxChannelError);
+        expect(variant.psnrDb ?? Number.POSITIVE_INFINITY, variant.path).toBeGreaterThanOrEqual(limits.psnrDb);
       }
     }
   });
