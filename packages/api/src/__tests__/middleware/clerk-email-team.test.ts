@@ -120,6 +120,7 @@ describe("the team's verified details", () => {
     expect(provider.asked).toEqual(["team", "team", "team"]);
     expect(peopleHeld()).toHaveLength(250);
     expect(await comes("user_249")).toEqual(LET_IN("user_249"));
+    await theirOwnQuestion();
 
     // One answer that is lost holds up no other.
     clearClerkEmailCache();
