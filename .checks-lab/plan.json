@@ -1,0 +1,38 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-the-spec",
+     "dir": "packages/web",
+     "run": "node node_modules/eslint/bin/eslint.js e2e/trades-hall-visual.spec.ts"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-spec-three-times",
+     "dir": "packages/web",
+     "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/trades-hall-visual.spec.ts --reporter=list --retries=0 --repeat-each=3"
+    }
+   ]
+  }
+ }
+}
