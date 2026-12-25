@@ -771,10 +771,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   // Whether the list of requests shows every one ("Show 3 more").
   const [allRequests, setAllRequests] = useState(false);
-  // The office's open supplier forms, kept above the slot's panel: a panel
-  // drawn afresh, when the day is read again once the venue's night hours
-  // arrive, opens its form as it was left.
-  const supplierForms = useSupplierForms();
+  // The office's open supplier forms, kept above the slot's panel and past the
+  // board itself: a panel drawn afresh, when the day is read again once the
+  // venue's night hours arrive or the board is come back to, opens its form as
+  // it was left.
+  const supplierForms = useSupplierForms(venueId);
   // Who the floor tapped on each board day (or whose change the office was
   // refused as stale there), kept above the slot's panel too:
   // a supplier from another day keeps their row, and its Undo, in a panel
@@ -898,11 +899,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // A supplier form kept for a booking that has left the day closed with the
   // booking's slot, whose panel can no longer say the change was not saved:
   // once the day's read stands, the page says it among the left-the-day
-  // notices, until put away, and lets the form go.
+  // notices, until put away, and lets the form go. Not before the venue's night
+  // hours are read: the day ends at midnight until then, and a booking that
+  // begins after it has not left.
   const [formsLeft, setFormsLeft] = useState<readonly (FormOffTheDay & { readonly id: number })[]>([]);
   const formsLeftCount = useRef(0);
   useEffect(() => {
-    if (wall || board === null || data === null) return;
+    if (wall || board === null || data === null || boundary.state !== "known") return;
     const onTheDay = new Set(board.lanes.flatMap((lane) => lane.slots.map((slot) => slot.bookingId)));
     const left = formsOffTheDay(supplierForms, shownDate, onTheDay);
     if (left.length === 0) return;
@@ -911,7 +914,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       return { ...entry, id: formsLeftCount.current };
     });
     setFormsLeft((current) => [...current, ...stamped]);
-  }, [wall, board, data, shownDate, supplierForms]);
+  }, [wall, board, data, shownDate, supplierForms, boundary.state]);
   const formsLeftHere = formsLeft.filter((entry) => entry.boardDate === shownDate);
   // Where the keyboard goes when a notice it was in leaves the page: the
   // day's sentence, or the board's title on a day with none.
@@ -1057,7 +1060,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       focusTheDay,
       formHasIt: (bookingId) => (board === null
         ? hasFormOpen(supplierForms, shownDate, bookingId)
-        : !slotsHere.has(bookingId) && leavesAFormUnsaved(supplierForms, shownDate, bookingId)),
+        : boundary.state === "known" && !slotsHere.has(bookingId) && leavesAFormUnsaved(supplierForms, shownDate, bookingId)),
     },
   );
   const closeOpened = useCallback((): void => {
@@ -1237,7 +1240,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       can: mayTakeRequest(nextRequest, projected.state, meId, user?.platformRole === "admin"),
       busy: requestsApi.busyId === nextRequest.id,
       waiting: steps.some((step) => step.authorUserId === meId),
-      failed: failure?.on === "request" && failure.requestId === nextRequest.id ? failure.message : null,
+      failed: failure?.requestId === nextRequest.id ? failure.message : null,
       take: () => { requestsApi.move(nextRequest, { to: "accepted" }); },
     };
   }

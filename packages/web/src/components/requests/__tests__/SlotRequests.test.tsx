@@ -12,6 +12,7 @@ import {
 } from "../../../lib/event-day-offline-queue.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
@@ -189,7 +190,7 @@ beforeEach(() => {
   mocks.messages.mockResolvedValue({ thread: null, messages: [], cursor: 0, serverNowMs: Date.now() });
   useAuthStore.getState().setUser(hallkeeper);
 });
-afterEach(() => { cleanup(); useAuthStore.getState().setUser(null); __resetClockForTests(); });
+afterEach(() => { cleanup(); forgetUnsentWords(); useAuthStore.getState().setUser(null); __resetClockForTests(); });
 
 const FIONA = { id: "00000000-0000-4000-8000-0000000000f1", name: "Fiona", role: "staff" as const };
 const GRAHAM_BOOKING = GRAND_HALL.bookingId;
@@ -641,7 +642,8 @@ describe("asking for something from a Day Board slot", () => {
     renderBoard();
     const hall = await openComposer(GRAND_HALL);
     fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
-    fireEvent.change(within(hall).getByRole("textbox", { name: "Anything to add" }), { target: { value: "Oat milk too" } });
+    const box = within(hall).getByRole("textbox", { name: "Anything to add" });
+    fireEvent.change(box, { target: { value: "Oat milk too" } });
     const input = sent as CreateVenueRequest | null;
     if (input === null) throw new Error("nothing was sent");
     await act(async () => {
@@ -651,6 +653,8 @@ describe("asking for something from a Day Board slot", () => {
 
     expect((await within(hall).findByRole("alert")).textContent).toContain("What you have changed here has not been sent.");
     expect(within(hall).getByRole("textbox", { name: "Anything to add" })).toHaveProperty("value", "Oat milk too");
+    // The very box they are typing in: the cursor stays where it was.
+    expect(within(hall).getByRole("textbox", { name: "Anything to add" })).toBe(box);
   });
 
   it("says of a refusal after a lost answer that the try before it may have been sent", async () => {
@@ -729,7 +733,7 @@ describe("asking for something from a Day Board slot", () => {
       await first.fail(lostAnswer());
 
       const said = `No clear answer came back to your request for ${CHAIRS_IN_THE_HALL}, so this page cannot tell whether it was sent. `
-        + "Look for it on the booking, and ask again if it is not there.";
+        + "It is kept on the booking: send it again there as it is, and it will not be asked for twice.";
       expect(screen.getByText(said)).toBeTruthy();
       expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ stays: true, person: hallkeeper.id })]);
     });
@@ -742,7 +746,7 @@ describe("asking for something from a Day Board slot", () => {
       fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
       await first.fail(new ApiError(409, "This booking is in the Saloon now, so nothing was sent. Ask again from there.", "BOOKING_ROOM_CHANGED"));
 
-      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. This booking is in the Saloon now, so nothing was sent. Ask again from there.`)).toBeTruthy();
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. This booking is in the Saloon now, so nothing was sent. Ask again from there. It is kept on the booking.`)).toBeTruthy();
     });
 
     it("says of a refusal that the try before it may have been sent, when that one was left open", async () => {
@@ -756,7 +760,23 @@ describe("asking for something from a Day Board slot", () => {
       fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
       await second.fail(new ApiError(403, "Requests are for the venue's own team.", "FORBIDDEN"));
 
-      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. Requests are for the venue's own team. This try was not sent; the one before it may have been.`)).toBeTruthy();
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent this time. Requests are for the venue's own team. An earlier try may have arrived. It is kept on the booking.`)).toBeTruthy();
+    });
+
+    it("says over the page what a request that was made does not have, when it was changed on its way, and keeps that on the booking", async () => {
+      const sent = slowAnswer();
+      const view = render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      fireEvent.change(within(hall).getByRole("spinbutton", { name: "How many" }), { target: { value: "12" } });
+      view.rerender(page(<p>The board</p>));
+      await sent.arrive();
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was sent, as it stood then. What you have changed in it since has not been sent. It is kept on the booking.`)).toBeTruthy();
+      // It is no failure, and stays until it is put away.
+      expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ type: "info", stays: true, person: hallkeeper.id })]);
+      view.rerender(page(slot(GRAND_HALL)));
+      const again = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(again).getByRole<HTMLInputElement>("spinbutton", { name: "How many" }).value).toBe("12");
     });
 
     it("says nothing over the page of a request that was made, nor to the next person on a shared tablet", async () => {
@@ -774,6 +794,183 @@ describe("asking for something from a Day Board slot", () => {
       act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: "00000000-0000-4000-8000-0000000000fe", name: "Graham" }); });
       await second.fail(lostAnswer());
       expect(useToastStore.getState().toasts).toEqual([]);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // The slot is closed, or the form put away, with a request half written: it
+  // stays the person's, on that booking, with the key it was sent under.
+  // -------------------------------------------------------------------------
+  describe("when the slot is closed, or the form put away, and come back to", () => {
+    const anything = (place: HTMLElement): HTMLInputElement => within(place).getByRole<HTMLInputElement>("textbox", { name: "Anything to add" });
+    const howMany = (place: HTMLElement): HTMLInputElement => within(place).getByRole<HTMLInputElement>("spinbutton", { name: "How many" });
+    const page = (...slots: readonly ReactElement[]): ReactElement => <RequestsProvider>{slots}<ToastContainer /></RequestsProvider>;
+    const grandHall = <div key="hall">{slot(GRAND_HALL)}</div>;
+    const board = <p key="board">The board</p>;
+    /** Whether the browser would ask before the page is reloaded or closed. */
+    const asksBeforeReload = (): boolean => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    function writeTenChairs(place: HTMLElement): void {
+      fireEvent.click(within(place).getByRole("button", { name: "Chairs" }));
+      fireEvent.change(howMany(place), { target: { value: "10" } });
+      fireEvent.change(anything(place), { target: { value: "Two by the stage door" } });
+    }
+    const send = (place: HTMLElement): void => { fireEvent.click(within(place).getByRole("button", { name: "Send it" })); };
+    /** Holds the answer to the next request made. */
+    function holdAnswer(): { readonly arrive: () => Promise<void>; readonly fail: (cause: unknown) => Promise<void> } {
+      let arrive: () => void = () => undefined;
+      let fail: (cause: unknown) => void = () => undefined;
+      mocks.make.mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => new Promise<VenueRequest>((resolve, reject) => {
+        arrive = () => { resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000f7")); };
+        fail = reject;
+      }));
+      const landed = async (): Promise<void> => { await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); };
+      return { arrive: async () => { arrive(); await landed(); }, fail: async (cause) => { fail(cause); await landed(); } };
+    }
+
+    afterEach(() => { useToastStore.setState({ toasts: [] }); });
+
+    it("has what was chosen and typed, and asks before a reload would take it", async () => {
+      const view = render(page(grandHall));
+      writeTenChairs(await openComposer(GRAND_HALL));
+      view.rerender(page(board));
+      expect(asksBeforeReload()).toBe(true);
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(hall).getByRole("button", { name: "Chairs" }).getAttribute("aria-pressed")).toBe("true");
+      expect(howMany(hall).value).toBe("10");
+      expect(anything(hall).value).toBe("Two by the stage door");
+      expect(mocks.make).not.toHaveBeenCalled();
+    });
+
+    it("has it after Not now, behind a button that says so", async () => {
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      expect(within(hall).queryByRole("textbox", { name: "Anything to add" })).toBeNull();
+      expect(asksBeforeReload()).toBe(false);
+      fireEvent.click(within(hall).getByRole("button", { name: "Go on with your request" }));
+      expect(howMany(hall).value).toBe("10");
+      expect(anything(hall).value).toBe("Two by the stage door");
+    });
+
+    it("leaves no empty form standing where nothing was chosen or typed", async () => {
+      const view = render(page(grandHall));
+      await openComposer(GRAND_HALL);
+      view.rerender(page(board));
+      expect(asksBeforeReload()).toBe(false);
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+    });
+
+    it("keeps it on its own booking, and from whoever signs in next", async () => {
+      const view = render(page(grandHall, <div key="saloon">{slot(SALOON)}</div>));
+      writeTenChairs(await openComposer(GRAND_HALL));
+      const saloon = await openComposer(SALOON);
+      expect(anything(saloon).value).toBe("");
+      act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: "00000000-0000-4000-8000-0000000000fe", name: "Graham" }); });
+      view.rerender(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      expect(anything(hall).value).toBe("");
+      act(() => { useAuthStore.getState().setUser(hallkeeper); });
+      expect(anything(await screen.findByRole("region", { name: "Requests for Grand Hall" })).value).toBe("Two by the stage door");
+    });
+
+    it("sends it again as the same request when its answer was lost after the slot was closed", async () => {
+      const first = holdAnswer();
+      const view = render(page(grandHall));
+      const before = await openComposer(GRAND_HALL);
+      writeTenChairs(before);
+      send(before);
+      view.rerender(page(board));
+      expect(asksBeforeReload()).toBe(true);
+      await first.fail(lostAnswer());
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      expect(within(hall).getByRole("alert").textContent).toBe(ASK_NOT_CONFIRMED);
+      expect(anything(hall).value).toBe("Two by the stage door");
+      const second = holdAnswer();
+      send(hall);
+      await second.arrive();
+      expect(sentKey(1)).toBe(sentKey(0));
+      expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+      expect(asksBeforeReload()).toBe(false);
+    });
+
+    it("asks before a reload about one put away that may have arrived: its key would go with the page", async () => {
+      const first = holdAnswer();
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      send(hall);
+      await first.fail(lostAnswer());
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      expect(within(hall).getByRole("button", { name: "Go on with your request" })).toBeTruthy();
+      expect(asksBeforeReload()).toBe(true);
+    });
+
+    it("shows it still on its way when the slot is opened again before the answer, and never sends it twice", async () => {
+      const first = holdAnswer();
+      const view = render(page(grandHall));
+      const before = await openComposer(GRAND_HALL);
+      writeTenChairs(before);
+      send(before);
+      view.rerender(page(board));
+      view.rerender(page(grandHall));
+      const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
+      fireEvent.click(within(hall).getByRole("button", { name: "Sending…" }));
+      expect(mocks.make).toHaveBeenCalledTimes(1);
+      await first.fail(new ApiError(403, "Requests are for the venue's own team.", "FORBIDDEN"));
+      // Said beside the form that is there to read, and not a second time over the page.
+      expect(within(hall).getByRole("alert").textContent).toBe("Requests are for the venue's own team.");
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
+
+    it("keeps a request that failed behind a newer one, says so, and leaves the newer one alone", async () => {
+      const first = holdAnswer();
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      send(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      fireEvent.click(within(hall).getByRole("button", { name: "Ask for something" }));
+      expect(anything(hall).value).toBe("");
+      await first.fail(lostAnswer());
+      // Not a letter typed in it yet, and it still stands.
+      expect(within(hall).queryByRole("alert")).toBeNull();
+      expect(anything(hall).value).toBe("");
+      fireEvent.change(anything(hall), { target: { value: "Two high chairs" } });
+      expect(anything(hall).value).toBe("Two high chairs");
+      expect(screen.getByText(/^No clear answer came back to your request for Chairs × 10 \(Grand Hall\).*It is kept on the booking/u)).toBeTruthy();
+    });
+
+    it("goes on with the one that failed once the newer one is sent, under the key it was first sent with", async () => {
+      const first = holdAnswer();
+      render(page(grandHall));
+      const hall = await openComposer(GRAND_HALL);
+      writeTenChairs(hall);
+      send(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      fireEvent.click(within(hall).getByRole("button", { name: "Ask for something" }));
+      const second = holdAnswer();
+      fireEvent.change(anything(hall), { target: { value: "Two high chairs" } });
+      send(hall);
+      await second.arrive();
+      expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy();
+      await first.fail(lostAnswer());
+      fireEvent.click(within(hall).getByRole("button", { name: "Go on with your request" }));
+      expect(anything(hall).value).toBe("Two by the stage door");
+      expect(within(hall).getByRole("alert").textContent).toBe(ASK_NOT_CONFIRMED);
+      const third = holdAnswer();
+      send(hall);
+      await third.arrive();
+      expect(sentKey(2)).toBe(sentKey(0));
+      expect(sentKey(1)).not.toBe(sentKey(0));
     });
   });
 
