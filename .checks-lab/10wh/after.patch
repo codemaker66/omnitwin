@@ -1,0 +1,171 @@
+diff --git a/packages/web/src/api/client.ts b/packages/web/src/api/client.ts
+index 8bf164f..2d34acb 100644
+--- a/packages/web/src/api/client.ts
++++ b/packages/web/src/api/client.ts
+@@ -224,7 +224,140 @@ function responseError(status: number, body: unknown, method: string, path: stri
+     details === undefined ? objectField(error, "details") : details, body, `${method} ${path}`);
+ }
+ 
++// ---------------------------------------------------------------------------
++// TRIAL (measuring only, never landed): a line that dies without a word.
++// The page that measures says which mends are on, by letters:
++//   a  a reading without an answer for eleven seconds sends one tiny question
++//      beside it, which makes the browser look whether its line still lives
++//   x  the same, also while a change without a key waits (to see what it does)
++//   b  a reading that has not begun to answer after 35 s, or whose body
++//      stands still as long, ends as the failure that every page can show
++//   d  a reading that has been silent for eleven seconds is asked once more,
++//      beside the first, and the first whole answer is taken
++// ---------------------------------------------------------------------------
++
++const trialPage = globalThis as { readonly __TENX_TRIAL__?: string; readonly __TENX_SILENT__?: number };
++const trialOn = (letter: string): boolean => trialPage.__TENX_TRIAL__?.includes(letter) === true;
++const SILENT_MS = trialPage.__TENX_SILENT__ ?? 11_000;
++const TINY_EVERY_MS = 5_000;
++const END_MS = 35_000;
++
++const readingsOut = new Set<{ readonly since: number }>();
++let keylessChangesOut = 0;
++let tinyAt = Number.NEGATIVE_INFINITY;
++let watch: ReturnType<typeof setInterval> | undefined;
++
++function lookForSilence(): void {
++  const now = performance.now();
++  if (now - tinyAt < TINY_EVERY_MS || (keylessChangesOut > 0 && !trialOn("x"))) return;
++  if (![...readingsOut].some((one) => now - one.since >= SILENT_MS)) return;
++  tinyAt = now;
++  void fetch(`${API_URL}/health/live`, { cache: "no-store" }).then((answer) => answer.arrayBuffer()).catch(() => undefined);
++}
++
++/** Notes a request as out; what it returns notes it as over. */
++function out(method: string, keyed: boolean): () => void {
++  if (!trialOn("a") && !trialOn("x") && !trialOn("d")) return () => undefined;
++  if (!READ_METHODS.has(method)) {
++    if (keyed) return () => undefined;
++    keylessChangesOut += 1;
++    return () => { keylessChangesOut -= 1; };
++  }
++  const one = { since: performance.now() };
++  if (trialOn("d") && !trialOn("a")) return () => undefined;
++  readingsOut.add(one);
++  watch ??= setInterval(lookForSilence, 1_000);
++  return () => {
++    readingsOut.delete(one);
++    if (readingsOut.size === 0) { clearInterval(watch); watch = undefined; }
++  };
++}
++
++/** The end of a reading that stays silent: begun anew at every sign of life. */
++function silenceEnds(): { readonly signal: AbortSignal; readonly ended: () => boolean; readonly alive: () => void; readonly over: () => void } {
++  const controller = new AbortController();
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  const over = (): void => { clearTimeout(timer); };
++  const alive = (): void => { over(); timer = setTimeout(() => { controller.abort(); }, END_MS); };
++  alive();
++  return { signal: controller.signal, ended: () => controller.signal.aborted, alive, over };
++}
++
++async function bodyWhileAlive(answer: Response, alive: () => void): Promise<string> {
++  if (answer.body === null) return "";
++  const reader = answer.body.getReader();
++  const decoder = new TextDecoder();
++  let text = "";
++  for (;;) {
++    const piece = await reader.read();
++    alive();
++    if (piece.done) return text + decoder.decode();
++    text += decoder.decode(piece.value, { stream: true });
++  }
++}
++
++async function whole(address: string, how: RequestInit, sign: () => void): Promise<Response> {
++  const answer = await fetch(address, how);
++  sign();
++  const text = await bodyWhileAlive(answer, sign);
++  return new Response(answer.status === 204 ? null : text, { status: answer.status, headers: answer.headers });
++}
++
++function askedAgain(address: string, how: RequestInit, alive: () => void): Promise<Response> {
++  return new Promise((resolve, reject) => {
++    const asks: AbortController[] = [];
++    let running = 0;
++    let settled = false;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    const arm = (): void => {
++      clearTimeout(timer);
++      if (!settled && asks.length < 2) timer = setTimeout(ask, SILENT_MS);
++    };
++    const sign = (): void => { alive(); arm(); };
++    function ask(): void {
++      if (asks.length > 0 && keylessChangesOut > 0 && !trialOn("x")) { timer = setTimeout(ask, 1_000); return; }
++      const mine = new AbortController();
++      const again = asks.length > 0;
++      asks.push(mine);
++      running += 1;
++      whole(address, { ...how, ...(again ? { cache: "no-store" } : {}), signal: how.signal ? AbortSignal.any([how.signal, mine.signal]) : mine.signal }, sign).then((answer) => {
++        if (settled) return;
++        settled = true;
++        clearTimeout(timer);
++        for (const one of asks) if (one !== mine) one.abort();
++        resolve(answer);
++      }, (error: unknown) => {
++        running -= 1;
++        if (settled || running > 0) return;
++        settled = true;
++        clearTimeout(timer);
++        reject(error instanceof Error ? error : new Error("no answer"));
++      });
++      arm();
++    }
++    ask();
++  });
++}
++
++const NO_ANSWER = "No answer came. Check your connection, then try again.";
++
+ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
++  const over = out(opts.method, opts.idempotencyKey !== undefined);
++  const silence = trialOn("b") && opts.method === "GET" ? silenceEnds() : undefined;
++  try {
++    return await askOnce(opts, schema, silence);
++  } catch (error) {
++    if (silence?.ended() === true && opts.signal?.aborted !== true) {
++      throw new ApiError(0, NO_ANSWER, "NETWORK_ERROR", error, undefined, `${opts.method} ${opts.path}`);
++    }
++    throw error;
++  } finally {
++    over();
++    silence?.over();
++  }
++}
++
++async function askOnce<T>(opts: RequestOptions, schema: ResponseSchema<T> | undefined, silence: ReturnType<typeof silenceEnds> | undefined): Promise<T> {
+   const headers: Record<string, string> = { ...opts.headers };
+ 
+   if (opts.idempotencyKey !== undefined) {
+@@ -260,9 +393,15 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
+     }
+   }
+ 
++  if (silence !== undefined) {
++    fetchOpts.signal = opts.signal === undefined ? silence.signal : AbortSignal.any([opts.signal, silence.signal]);
++  }
++
+   let res: Response;
+   try {
+-    res = await fetch(`${API_URL}${opts.path}`, fetchOpts);
++    const address = `${API_URL}${opts.path}`;
++    res = trialOn("d") && opts.method === "GET" ? await askedAgain(address, fetchOpts, () => { silence?.alive(); }) : await fetch(address, fetchOpts);
++    silence?.alive();
+   } catch (err) {
+     // A reading that its page stopped fails as it did: the connection is fine.
+     // A change is left out: stopping it does not call it back, so the API may
+@@ -296,7 +435,7 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
+   // stopped fails as it did.
+   let json: { data?: unknown };
+   try {
+-    json = (await res.json()) as { data?: unknown };
++    json = (silence === undefined ? await res.json() : JSON.parse(await bodyWhileAlive(res, silence.alive))) as { data?: unknown };
+   } catch (cause) {
+     if (opts.signal?.aborted === true) throw cause;
+     throw new Error(READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNHEARD_CHANGE, { cause });
