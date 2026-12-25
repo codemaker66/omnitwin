@@ -31,6 +31,8 @@ import { memoryBackend, withBackend, type CacheHandle } from "../lib/idb-cache.j
 import { z, ZodError } from "zod";
 import type { QueueAuthor, QueuedEventDayOp, createEventDayQueue } from "../lib/event-day-offline-queue.js";
 import { setTokenGetter } from "../api/auth-bridge.js";
+import { giveExpected, numbersReading, numbersWritten } from "../test/event-numbers.js";
+import { forgetUnsentWords } from "../lib/unsent-words.js";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
 // sign-out and fetches the venue name for its topbar. In production every one
@@ -87,6 +89,14 @@ vi.mock("../api/event-day-ops.js", () => ({
   updateOpsTaskStatus: mockUpdateOpsTaskStatus,
   createEventDayIssue: mockCreateEventDayIssue,
   updateEventDayIssue: mockUpdateEventDayIssue,
+}));
+
+// What a page does with an event's guest numbers, changed on it (T-1081).
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/events.js")>(),
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
 }));
 
 // The hero reads the Diary for the booked hour; the spec supplies it.
@@ -5732,5 +5742,44 @@ describe("EventDayOpsPage", () => {
     await screen.findByText("Morgan event day");
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/fire approved|certified safe|legally compliant|approved for occupancy/iu);
+  });
+});
+
+describe("the event's guest numbers, changed on its own day", () => {
+  const signIn = (role: string): void => {
+    useAuthStore.setState({
+      user: { id: "person-1", name: "Elaine", email: "elaine@example.test", role, platformRole: "none", venueId: boardFixture().event.venueId }, isAuthenticated: true, isLoading: false,
+    });
+  };
+  beforeEach(() => {
+    eventNumbers.get.mockReset().mockResolvedValue(numbersReading(120));
+    eventNumbers.set.mockReset().mockResolvedValue(numbersWritten(130));
+  });
+  afterEach(() => {
+    forgetUnsentWords();
+    useAuthStore.setState({ user: null, isAuthenticated: false });
+  });
+
+  it("shows the number just given under the event's name, though the board cannot be read again", async () => {
+    signIn("staff");
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+    expect(heroLine()).toMatch(/ 120 guests$/u);
+    mockGetEventDayOpsBoard.mockRejectedValue(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE"));
+    const reads = mockGetEventDayOpsBoard.mock.calls.length;
+    await giveExpected("130");
+    await waitFor(() => { expect(heroLine()).toMatch(/ 130 guests$/u); });
+    expect(eventNumbers.set).toHaveBeenCalledWith(EVENT_ID, { given: { headcountExpected: 130 }, seen: { headcountExpected: 120 } });
+    await waitFor(() => { expect(mockGetEventDayOpsBoard.mock.calls.length).toBeGreaterThan(reads); });
+    expect(heroLine()).toMatch(/ 130 guests$/u);
+  });
+
+  it("is read and not changed by a hallkeeper", async () => {
+    signIn("hallkeeper");
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "Morgan event day" });
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
   });
 });

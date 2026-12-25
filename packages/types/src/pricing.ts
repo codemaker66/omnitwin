@@ -127,6 +127,73 @@ export const CreatePricingRuleSchema = z.object({
 export type CreatePricingRule = z.infer<typeof CreatePricingRuleSchema>;
 
 // ---------------------------------------------------------------------------
+// A change to a rule, held to what was seen of it
+//
+// The price list is read, then changed some minutes later. A change says what
+// the person had in front of them, so a price a colleague has saved since is
+// refused and shown, never written over by somebody who has not seen it.
+// ---------------------------------------------------------------------------
+
+export const PRICING_RULE_SEEN_FIELDS = [
+  "name", "type", "amount", "spaceId", "isActive",
+  "appliesFrom", "appliesUntil", "validFrom", "validTo", "minHours", "minGuests",
+] as const;
+export type PricingRuleSeenField = (typeof PRICING_RULE_SEEN_FIELDS)[number];
+type PricingRuleSeenValue = string | number | boolean | null;
+
+/** What each field is read with, and is said with: £45 means one thing a head
+ *  and another for the booking, and one end of a time or of a period is
+ *  judged with the other. */
+const READ_WITH: Readonly<Partial<Record<PricingRuleSeenField, PricingRuleSeenField>>> = {
+  type: "amount", amount: "type", minHours: "type", minGuests: "type",
+  appliesFrom: "appliesUntil", appliesUntil: "appliesFrom", validFrom: "validTo", validTo: "validFrom",
+};
+
+/** The fields a change says it saw: those it changes, and what each is read with. */
+export function pricingRuleFieldsToSay(changed: readonly PricingRuleSeenField[]): PricingRuleSeenField[] {
+  const said = new Set(changed.flatMap((field) => [field, READ_WITH[field] ?? field]));
+  return PRICING_RULE_SEEN_FIELDS.filter((field) => said.has(field));
+}
+
+/** What the person saw, field by field, as the price list gave it: the amount
+ *  in pounds, a time of day with its seconds or without. */
+export const PricingRuleSeenSchema = z.object({
+  name: z.string(),
+  type: PricingTypeSchema,
+  amount: z.number(),
+  spaceId: z.string().nullable(),
+  isActive: z.boolean(),
+  appliesFrom: z.string().nullable(),
+  appliesUntil: z.string().nullable(),
+  validFrom: z.string().nullable(),
+  validTo: z.string().nullable(),
+  minHours: z.number().nullable(),
+  minGuests: z.number().nullable(),
+}).partial().strict();
+export type PricingRuleSeen = z.infer<typeof PricingRuleSeenSchema>;
+
+/** The fields named in `seen` whose value in `stored` is neither what the
+ *  person saw nor what `setting` gives them: someone else has changed them
+ *  since. */
+export function pricingRuleFieldsChangedSinceSeen(
+  stored: Readonly<Record<PricingRuleSeenField, PricingRuleSeenValue>>,
+  seen: PricingRuleSeen,
+  setting: Readonly<Partial<Record<PricingRuleSeenField, PricingRuleSeenValue>>>,
+): PricingRuleSeenField[] {
+  return PRICING_RULE_SEEN_FIELDS.filter((field) => {
+    const saw = seen[field];
+    if (saw === undefined) return false;
+    const now = stored[field];
+    if (now === saw) return false;
+    const set = setting[field];
+    return set === undefined || now !== set;
+  });
+}
+
+/** The refusal's code. Its details are the fields, and the rule as it stands. */
+export const PRICING_RULE_CHANGED_SINCE_SEEN = "PRICING_RULE_CHANGED_SINCE_SEEN";
+
+// ---------------------------------------------------------------------------
 // Price Estimate Request — input for POST /venues/:venueId/pricing/estimate
 // ---------------------------------------------------------------------------
 

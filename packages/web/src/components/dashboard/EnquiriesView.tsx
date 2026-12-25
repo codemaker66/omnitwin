@@ -687,6 +687,13 @@ export function EnquiriesView({
     setOpenedEnquiry((opened) => opened !== null && opened.id === updated.id ? updated : opened);
   };
 
+  /** The guest numbers of an enquiry's event changed: the number it took is shown at once, and the enquiry as it stands when it has been read. */
+  const onGuestNumbers = (id: string, followed: number | null): void => {
+    const held = knownRef.current.get(id);
+    if (held !== undefined && followed !== null) applyUpdated({ ...held, estimatedGuests: followed });
+    void enquiriesApi.getEnquiry(id).then((read) => { applyUpdated(fresher(knownRef.current.get(id), read)); }, () => undefined);
+  };
+
   /** The enquiry has moved: every part of the desk that counts or lists it follows. */
   const moveLanded = (updated: Enquiry, from: string): void => {
     applyUpdated(updated);
@@ -1116,6 +1123,7 @@ export function EnquiriesView({
           onCancel={cancelTransition}
           onLetNoteGo={letNoteGo}
           onCreateOpportunity={() => { void handleCreateOpportunity(selected); }}
+          onGuestNumbers={onGuestNumbers}
         />
       ) : opening ? (
         <section className="enq-panel enq-panel--opening" data-register="forest" aria-label="Opening enquiry">

@@ -766,7 +766,8 @@ describe.skipIf(target === undefined)("a move's notices while every database con
     const { workspaceId, entitlementId } = await workspaceFor(f);
     expect(await auditedWhileEveryConnectionIsInUse(() => server.inject({
       method: "PATCH", url: `/onboarding/entitlements/${entitlementId}/provider-verification`,
-      payload: { billingProvider: "manual_invoice", providerVerificationStatus: "operator_review_required" }, headers: { authorization: platformAdmin(f) },
+      payload: { billingProvider: "manual_invoice", providerVerificationStatus: "operator_review_required",
+        providerCustomerRef: null, providerEntitlementRef: null, providerEvidenceRef: null, accessEnforced: false }, headers: { authorization: platformAdmin(f) },
     }), {
       change: "SELECT xmin::text AS xid FROM workspace_entitlements WHERE workspace_id = $1",
       rows: "SELECT xmin::text AS xid FROM onboarding_audit_events WHERE workspace_id = $1 AND event_type = 'provider_verification_updated'",

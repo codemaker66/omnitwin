@@ -802,6 +802,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           onCompleteTask={onCompleteTask}
           onAddNote={onAddNote}
           onDismissFailure={(where) => { setFailure((shown) => shown?.where === where ? null : shown); }}
+          onGuestNumbers={afterChange}
           onOpenProposal={(id) => { onOpenProposal?.(id); }}
           onOpenClient={onOpenClient}
         />

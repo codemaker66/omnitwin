@@ -1,16 +1,25 @@
+import { z } from "zod";
 import {
   CreateEventConfigurationLinkSchema,
+  EVENT_NUMBERS_CHANGED_SINCE_SEEN,
   EventConfigurationLinkSchema,
+  EventNumbersChangedSinceSeenSchema,
+  EventNumbersReadingSchema,
+  EventNumbersWrittenSchema,
   EventPhaseGraphSchema,
   EventPhaseMoveResultSchema,
   type CreateEvent,
   type CreateEventConfigurationLink,
   type EventConfigurationLink,
+  type EventNumbers,
+  type EventNumbersReading,
+  type EventNumbersSeen,
+  type EventNumbersWritten,
   type EventPhaseGraph,
   type EventPhaseMove,
   type EventPhaseMoveResult,
 } from "@omnitwin/types";
-import { api } from "./client.js";
+import { ApiError, api } from "./client.js";
 
 // ---------------------------------------------------------------------------
 // Event API client
@@ -23,6 +32,37 @@ import { api } from "./client.js";
  *  layout each phase froze and when, never the frozen objects themselves. */
 export async function getEventPhaseGraph(eventId: string, signal?: AbortSignal): Promise<EventPhaseGraph> {
   return api.get(`/events/${eventId}/phase-graph?snapshotPayloads=omit`, EventPhaseGraphSchema, signal);
+}
+
+/** The event's guest numbers, with every record that follows them and every one that keeps its own (T-1079). */
+export async function getEventNumbers(eventId: string): Promise<EventNumbersReading> {
+  return api.get(`/events/${encodeURIComponent(eventId)}/numbers`, EventNumbersReadingSchema);
+}
+
+/**
+ * Gives the event the numbers in `given`, and with them the records that hold a
+ * copy. `seen` is what was shown of exactly those: one that a colleague has
+ * changed since is refused (numbersChangedSinceSeen), and the same press sent
+ * twice is one change. What it wrote stands beside the event in the answer.
+ */
+export async function setEventNumbers(
+  eventId: string,
+  { given, seen }: { readonly given: EventNumbersSeen; readonly seen: EventNumbersSeen },
+): Promise<EventNumbersWritten> {
+  const answer = await api.patch(
+    `/events/${encodeURIComponent(eventId)}`,
+    { ...given, seen },
+    z.object({ numbers: EventNumbersWrittenSchema }),
+    { keepEnvelope: true },
+  );
+  return answer.numbers;
+}
+
+/** The numbers as they stand when a change was refused because they had moved; null for any other failure. */
+export function numbersChangedSinceSeen(caught: unknown): { readonly numbers: EventNumbers | null } | null {
+  if (!(caught instanceof ApiError) || caught.code !== EVENT_NUMBERS_CHANGED_SINCE_SEEN) return null;
+  const told = EventNumbersChangedSinceSeenSchema.safeParse(caught.details);
+  return { numbers: told.success ? told.data.numbers : null };
 }
 
 /**

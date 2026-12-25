@@ -40,13 +40,14 @@ import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
 import { HallkeeperEventLinks } from "../components/hallkeeper/HallkeeperEventLinks.js";
 import { SupplierPassesSection } from "../components/supplier-passes/SupplierPassesSection.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { GuestNumbers } from "../components/shared/guest-numbers/GuestNumbers.js";
+import { useGuestsShown } from "../components/shared/guest-numbers/use-guests-shown.js";
 import { getCalendar } from "../api/diary.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { isBoardWorthy } from "./hallkeeper/lib/day-board-state.js";
 import { useVenueClock } from "./hallkeeper/lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
 import { eventDayKicker } from "../lib/event-day-words.js";
-import { statedGuestCount } from "../lib/stated-guest-count.js";
 
 // ---------------------------------------------------------------------------
 // The event-day board — the hallkeeper's surface while an event is running
@@ -1328,6 +1329,8 @@ export function EventDayOpsPage(): ReactElement {
   const readBoardAnew = useCallback((): void => {
     void (refreshInFlight.current?.read ?? Promise.resolve()).then(() => refreshBoard());
   }, [refreshBoard]);
+  const shownEvent = state.kind === "ready" ? state.board.event : undefined;
+  const [guests, giveGuests] = useGuestsShown(shownEvent?.guestCount, shownEvent);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -2190,8 +2193,13 @@ export function EventDayOpsPage(): ReactElement {
             {formatEventDate(startsAt, timeZone)}
             {startsAt === null || Number.isNaN(Date.parse(startsAt)) ? "" : ` · ${formatTime(startsAt, timeZone)}${bookedStartsAt === null ? " (planned)" : ""}`}
             {zone === null ? "" : ` · ${zone}`}
-            {statedGuestCount(readyBoard.event.guestCount) === null ? "" : ` · ${String(readyBoard.event.guestCount)} guests`}
+            {guests === null ? "" : ` · ${String(guests)} guests`}
           </p>
+          <GuestNumbers eventId={readyBoard.event.id} venueId={readyBoard.event.venueId} eventName={eventDisplayName(readyBoard.event, timeZone)}
+            guests={guests} onNumbers={(numbers) => {
+              giveGuests(numbers.headcountExpected);
+              readBoardAnew();
+            }} />
         </div>
         <div className="event-day-sync">
           <span data-pending={pending === "unread" || pendingCount > 0}>{syncLabel}</span>
