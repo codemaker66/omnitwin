@@ -1,0 +1,74 @@
+# T-1075: a page that gets no answer says so, and no longer waits for good
+
+- Status: in review, in the pull request that adds this file.
+- Impact: 4. Effort: half a day. Dependencies: after T-1064, which it builds on. No migration, no change to the API, no graphics code.
+- Source: on 25 December 2026 a test of the hall team's room plans met an answer that never came. The page said "Loading venue
+  references…" for as long as anybody watched (216 seconds), with nothing to press.
+
+## What was wrong
+
+A line can go dead without a word: in a lift, on a train, when a router starts again. Chrome and Edge do not notice, and wait for
+good (T-1066 measured it). `packages/web/src/api/client.ts`, through which nearly every page asks the API, set no limit of its own. So
+a page whose first question went out on such a line kept its "Loading…" until it was loaded again by hand. Eleven of the app's
+readings had a limit of their own; about a hundred had none.
+
+## What changes
+
+A reading (GET) ends when nothing has come for 35 seconds: no start of an answer, or no more of one that has begun. It then fails
+as a reading without a connection does, with the words "No answer came. Try again in a moment.", and the page shows what it has
+always shown for a failed reading, in most places with its own "Try again".
+
+- **35 seconds** is past the API's own limit: it drops a request on which it has written nothing for 30, so nothing more can come.
+- **An answer that still arrives is never cut off.** Each piece of it starts the time again, on however slow a line.
+- **A change (POST, PUT, PATCH, DELETE) is as it was.** It may have been made although no answer came, and the screen that sent it
+  says so in its own words and in its own time.
+- A page that stops its own reading, or has a shorter limit, goes first and hears its own reason, as before.
+- The wait for the sign-in service's token, and for an answer that was asked for ahead of the page (T-1064), count as well.
+- A phone that was locked in the meantime has not waited: the time starts again when the page wakes, so that an answer which came
+  while it slept is shown and not thrown away.
+
+The limit is one small file of its own, `packages/web/src/api/reading-limit.ts`.
+
+## Measured on a line that dies
+
+The built site before and after this change, in Chromium on a hosted machine, with a stand-in API behind a relay. The relay goes
+silent as the page opens: what stands open carries nothing more in either direction and is not closed, and a new line works. 41
+pages were opened so; 34 of them ask the API something.
+
+| | before | after |
+| --- | --- | --- |
+| Still waiting | 33 of 34, after 60 seconds | one, the hallkeeper's sheet (see the end) |
+| What the others say | nothing | 35 to 36 seconds after their question, that it could not be read |
+| Their way to ask again | none | on 30 pages |
+
+- Pressed on those 30, it brought the answer on 24, after 10 to 11 seconds: Chrome tests a line that has been silent before it
+  takes a new one. The other six ask again too, by their code, but the stand-in has nothing for them, and they say the same of that.
+- The one page that did not wait before, the event-day board, asks every ten seconds. That made Chrome test the line, and the
+  answers to all its questions were there after 22 seconds.
+- Three pages say it without a button: Clients (its search still works), the Event Architect and the proposal's preview.
+- The Diary's "Connecting…" stays. It speaks of the live line, which is no reading.
+
+## Checked
+
+- `scripts/check.sh` on a hosted machine, every check passed: 538 test files, 12,882 cases, 14 skipped.
+- 14 new cases. Nine fail without the change; the other five hold what must stay as it was.
+- 21 faults were put into the code one at a time, and a test noticed each.
+- The pictures of all 41 pages, waiting and after a second try, were looked at.
+- Not checked: a real phone in a real lift, and Safari and Firefox. Plain test pages had shown the day before that Safari tests a
+  silent line by itself after about 12 seconds and Firefox after about 65, so in Firefox this limit comes first.
+
+## Left as it is
+
+What a page says when a reading fails is that page's own, and this change makes such failures end sooner, not better. All pages were
+read for it. About a hundred places say it and offer another try; thirteen say it without a button. These four can mislead, today
+with a failed connection as with this limit, and stand on the list of the task that owns the staff pages:
+
+1. An open enquiry whose venue could not be read says "room: Not known", and leaves out the words that a room is too small.
+2. The hallkeeper's sheet whose review could not be read shows no band, also where the layout was rejected; so does its printed copy.
+3. A saved plan whose room could not be read is drawn inside the Grand Hall.
+4. After midnight the Day Board turns to the new day when the venue's own hour could not be read.
+
+The hallkeeper's sheet, its shared checks and the PDFs ask the API without this file (`HallkeeperPage.tsx`,
+`api/hallkeeper-day-pdf.ts`, `api/visitor-plan.ts`) and are not covered here. The sheet and its checks have no limit at all; T-1080,
+which changes how the sheet is asked for, gives them this one. The day's PDF must keep its own of 60 seconds: the API may stay silent
+for 45 while it draws.

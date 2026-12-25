@@ -2,6 +2,7 @@ import type { ZodType } from "zod";
 import { API_URL } from "../config/env.js";
 import { askAhead, forgetAnswersAhead, takeAhead, type Answered, type AskMore } from "./answers-ahead.js";
 import { getTokenGetter } from "./auth-bridge.js";
+import { limitReading, readJson, untilStopped } from "./reading-limit.js";
 
 // ---------------------------------------------------------------------------
 // Typed API error
@@ -128,6 +129,9 @@ const IN_DOUBT = "It may or may not have gone through.";
  *  again is safe. */
 const UNREADABLE_ANSWER = `Something went wrong at our end. ${ANOTHER_GO}`;
 
+/** Nothing came back to a read for as long as anything could (reading-limit.ts). */
+const NO_ANSWER = `No answer came. ${ANOTHER_GO}`;
+
 /** An answer that this page cannot read to a change the API took (it answered
  *  2xx): the API has it, so sending it again could make it twice. */
 const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
@@ -241,8 +245,27 @@ export function askPageAhead(paths: readonly string[]): AskMore {
   return askAhead(paths, sendAhead);
 }
 
+/** An answer's JSON. A reading's is taken in piece by piece, and `heard` is told of each. */
+function jsonOf(res: Response, signal: AbortSignal | undefined, heard: (() => void) | undefined): Promise<unknown> {
+  return heard === undefined ? res.json() : readJson(res, signal, heard);
+}
+
+/** A reading, which comes to an end though no answer does (reading-limit.ts). */
+async function read<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
+  const limit = limitReading(opts.signal);
+  try {
+    return await exchange({ ...opts, signal: limit.signal }, schema, limit.heard);
+  } catch (error) {
+    // A refusal that fell silent after its status is still that refusal.
+    if (limit.ranOut() && !(error instanceof ApiError)) throw new ApiError(0, NO_ANSWER, "NETWORK_ERROR", error);
+    throw error;
+  } finally {
+    limit.end();
+  }
+}
+
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
-  if (READ_METHODS.has(opts.method)) return exchange(opts, schema);
+  if (READ_METHODS.has(opts.method)) return read(opts, schema);
   // What was read before a change, or while it was being made, is not shown
   // after it.
   forgetAnswersAhead();
@@ -253,7 +276,8 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
   }
 }
 
-async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
+/** One request and its answer. `heard` is a reading's: called as each step of it is done. */
+async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>, heard?: () => void): Promise<T> {
   const headers: Record<string, string> = { ...opts.headers };
 
   if (opts.idempotencyKey !== undefined) {
@@ -266,7 +290,8 @@ async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pr
 
   let token: string | null = null;
   if (opts.skipAuth !== true) {
-    token = await getAuthToken();
+    token = await (heard === undefined ? getAuthToken() : untilStopped(getAuthToken(), opts.signal));
+    heard?.();
     Object.assign(headers, authorization(token));
   }
   // Only a plain signed-in reading can have been asked ahead.
@@ -292,7 +317,10 @@ async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pr
 
   let res: Response;
   try {
-    res = (plain ? await takeAhead(opts.path, token, opts.signal) : null) ?? await fetch(`${API_URL}${opts.path}`, fetchOpts);
+    const ahead = plain ? await takeAhead(opts.path, token, opts.signal) : null;
+    heard?.();
+    res = ahead ?? await fetch(`${API_URL}${opts.path}`, fetchOpts);
+    heard?.();
   } catch (err) {
     // A reading that its page stopped fails as it did: the connection is fine.
     // A change is left out: stopping it does not call it back, so the API may
@@ -314,7 +342,7 @@ async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pr
   if (!res.ok) {
     // A proxy may return nested errors, HTML, or an empty body. Preserve the
     // HTTP failure even when JSON parsing fails; do not expose raw body text.
-    const body: unknown = await res.json().catch(() => undefined);
+    const body: unknown = await jsonOf(res, opts.signal, heard).catch(() => undefined);
     throw responseError(res.status, body, opts.method, opts.path);
   }
 
@@ -326,7 +354,7 @@ async function exchange<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pr
   // stopped fails as it did.
   let json: { data?: unknown };
   try {
-    json = (await res.json()) as { data?: unknown };
+    json = (await jsonOf(res, opts.signal, heard)) as { data?: unknown };
   } catch (cause) {
     if (opts.signal?.aborted === true) throw cause;
     throw new Error(READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNHEARD_CHANGE, { cause });
