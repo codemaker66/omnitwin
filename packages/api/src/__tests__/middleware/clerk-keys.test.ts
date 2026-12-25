@@ -98,7 +98,7 @@ describe("the provider's signing keys", () => {
     expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
   });
 
-  it.each([6, 20])("turn away whoever has waited five seconds for them, and let in whoever comes once they are there, after %i", async (seconds) => {
+  it.each([[6, 2], [18, 4]])("turn away whoever has waited five seconds for them, and let in whoever comes once they are there, after %i", async (seconds, questions) => {
     provider.lateMs = seconds * 1_000;
     const first = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
     await until(() => provider.asked.length === 1, "the keys are asked for");
@@ -107,10 +107,10 @@ describe("the provider's signing keys", () => {
     await vi.advanceTimersByTimeAsync(provider.lateMs - PROVIDER_WAIT_MS);
     await settled();
     expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
-    expect(provider.asked).toEqual(["keys"]);
+    expect(provider.asked).toHaveLength(questions);
   });
 
-  it("end in a refusal after five seconds when the provider is silent, and are asked for anew once that question is given up", async () => {
+  it("end in a refusal after five seconds when the provider is silent, and are there within five more once it answers", async () => {
     provider.mood = "silent";
     const waiting = Promise.allSettled([verifySessionToken(provider.token("user_a"), SECRET), verifySessionToken(provider.token("user_b"), SECRET)]);
     let over = false;
@@ -123,17 +123,29 @@ describe("the provider's signing keys", () => {
       expect(one.status === "rejected" && one.reason instanceof SignInProviderUnreachable).toBe(true);
     }
 
-    // Whoever comes meanwhile waits for the question that is out already.
+    // Whoever comes meanwhile waits for the first answer there is, and asks nothing of their own.
     const next = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
     expect(await next).toBeInstanceOf(SignInProviderUnreachable);
-    expect(provider.asked).toEqual(["keys"]);
+    expect(provider.asked).toEqual(["keys", "keys", "keys"]);
 
     provider.mood = "well";
-    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS - 2 * PROVIDER_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
     await settled();
     expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
-    expect(provider.asked).toEqual(["keys", "keys"]);
+    expect(provider.asked).toHaveLength(4);
+  });
+
+  it("are asked for no more once a later question is refused, though the first is still open", async () => {
+    provider.mood = "silent";
+    const first = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+    await until(() => provider.asked.length === 1, "the keys are asked for");
+    provider.mood = { refuses: 429 };
+    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+    expect(await first).toBeInstanceOf(SignInProviderUnreachable);
+    await settled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(provider.asked).toHaveLength(2);
   });
 
   it("are asked for a second time when the first answer was lost, or was a fault of the provider's own", async () => {
@@ -150,7 +162,7 @@ describe("the provider's signing keys", () => {
     }
   });
 
-  it("are asked for twice at most, and never once the question is given up", async () => {
+  it("are asked for twice at most when the answers are lost, and never once the question is given up", async () => {
     provider.lost = 2;
     const twice = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
     await until(() => provider.lost === 1, "the first is lost");
@@ -159,7 +171,7 @@ describe("the provider's signing keys", () => {
     expect(provider.asked).toHaveLength(2);
 
     const lose = provider.hold("keys");
-    provider.lost = 1;
+    provider.lost = 5;
     const late = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
     await until(() => provider.asked.length === 3, "the keys are asked for");
     await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS - 1);
@@ -169,7 +181,8 @@ describe("the provider's signing keys", () => {
     await vi.advanceTimersByTimeAsync(1);
     await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS);
     await settled();
-    expect(provider.asked).toHaveLength(3);
+    expect(provider.lost).toBe(0);
+    expect(provider.asked).toHaveLength(2 + 5);
   });
 
   it("are read from an answer marked as JSON in other words, and past a key without a name", async () => {

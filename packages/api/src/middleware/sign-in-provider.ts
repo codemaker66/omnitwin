@@ -16,9 +16,9 @@ export const PROVIDER_WAIT_MS = 5_000;
  * How long a question stays open when nobody waits for it any more. An answer
  * that comes late is held all the same, for whoever needs it next: with a
  * provider that takes six seconds nobody would get in otherwise, however often
- * they tried. Whoever comes meanwhile waits for the open question and asks no
- * second one, so it has to end. It ends before the next half-minute look
- * (sign-in-ready.ts), which then asks anew.
+ * they tried. Whoever comes meanwhile waits for the same answer and asks
+ * nothing of their own, so it has to end. It ends before the next half-minute
+ * look (sign-in-ready.ts), which then asks anew.
  */
 export const PROVIDER_LIMIT_MS = 25_000;
 
@@ -64,18 +64,40 @@ export const ASKED_AGAIN_AFTER_MS = 250;
  * on the way, or met a fault of the provider's own, it is put a second time, so
  * that one broken connection turns nobody away. "Too many", "not allowed" and
  * "no such person" are answers.
+ *
+ * Without any outcome for five seconds it is put again beside the one still
+ * open, and so every five seconds until the limit: a question that died without
+ * a word keeps nobody out until then. The first outcome of any of them counts,
+ * and ends them all. With a provider that takes six seconds that is the oldest
+ * one's, so whoever waits is let in by it and need not wait for a later one.
+ * The caller counts an answer's time from the first question, so an answer to a
+ * later one is used for a little less long, never for longer.
  */
-export function askProvider<T>(question: () => Promise<T>): Promise<T> {
-  return withinLimit(PROVIDER_LIMIT_MS, async (signal) => {
+export async function askProvider<T>(question: () => Promise<T>): Promise<T> {
+  let over = false;
+  let again: NodeJS.Timeout | undefined;
+  const put = async (): Promise<T> => {
     try {
       return await question();
     } catch (error) {
       if ((statusOf(error) ?? 500) < 500) throw error;
       await new Promise((resolve) => { setTimeout(resolve, ASKED_AGAIN_AFTER_MS); });
-      if (signal.aborted) throw error;
+      if (over) throw error;
       return question();
     }
-  });
+  };
+  try {
+    return await withinLimit(PROVIDER_LIMIT_MS, () => new Promise<T>((resolve, reject) => {
+      const putAndGoOn = (): void => {
+        again = setTimeout(putAndGoOn, PROVIDER_WAIT_MS);
+        put().then(resolve, reject);
+      };
+      putAndGoOn();
+    }));
+  } finally {
+    over = true;
+    clearTimeout(again);
+  }
 }
 
 /** What went wrong, for a log line: the status the provider answered with, or

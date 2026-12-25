@@ -187,7 +187,7 @@ describe("somebody asked for alone", () => {
     expect(provider.asked).toEqual(["one", "one"]);
   });
 
-  it.each([6, 20])("is told after five seconds that no answer came, and is in at the next try once it is there, after %i", async (seconds) => {
+  it.each([[6, 2], [18, 4]])("is told after five seconds that no answer came, and is in at the next try once it is there, after %i", async (seconds, questions) => {
     provider.lateMs = seconds * SECOND;
     const first = comes("user_a");
     await theirOwnQuestion();
@@ -196,21 +196,88 @@ describe("somebody asked for alone", () => {
     await passes(provider.lateMs - PROVIDER_WAIT_MS);
     await settled();
     expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+    expect(provider.asked).toHaveLength(questions);
+  });
+
+  it("is let in by the older answer when that comes first, and need not wait for the later one", async () => {
+    provider.lateMs = 6 * SECOND;
+    const first = comes("user_a");
+    await theirOwnQuestion();
+    await passes(PROVIDER_WAIT_MS);
+    expect(await first).toMatchObject(NOT_ASKED);
+    const second = comes("user_a");
+    await passes(SECOND);
+    expect(await second).toEqual(LET_IN("user_a"));
+    await passes(PROVIDER_LIMIT_MS);
+    expect(provider.asked).toEqual(["one", "one"]);
+  });
+
+  it("is in at the next try when the first question dies without a word, not once it is given up", async () => {
+    provider.mood = "silent";
+    const first = comes("user_a");
+    await theirOwnQuestion();
+    provider.mood = "well";
+    provider.lateMs = 300;
+    await passes(PROVIDER_WAIT_MS);
+    expect(await first).toMatchObject(NOT_ASKED);
+    const second = comes("user_a");
+    await passes(provider.lateMs);
+    expect(await second).toEqual(LET_IN("user_a"));
+    expect(provider.asked).toEqual(["one", "one"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("is asked for once when the answer takes less than five seconds", async () => {
+    provider.lateMs = PROVIDER_WAIT_MS - 1;
+    const coming = comes("user_a");
+    await theirOwnQuestion();
+    await passes(provider.lateMs);
+    expect(await coming).toEqual(LET_IN("user_a"));
+    expect(vi.getTimerCount()).toBe(0);
+    await passes(PROVIDER_LIMIT_MS);
     expect(provider.asked).toEqual(["one"]);
   });
 
-  it("waits five seconds at each try while the provider is silent, for one question that ends after twenty-five", async () => {
+  it("is in within five seconds of the end of ten silent minutes, in which they tried again and again", async () => {
     provider.mood = "silent";
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    // Ten seconds more, so that a question is open when the provider is well again.
+    for (let waited = 0; waited < 10 * MINUTE + 10 * SECOND; waited += PROVIDER_WAIT_MS) {
       const coming = comes("user_a");
-      await until(() => provider.asked.length === 1, "they are asked for once");
+      await theirOwnQuestion();
       await passes(PROVIDER_WAIT_MS);
       expect(await coming).toMatchObject(NOT_ASKED);
     }
-    await settled();
+    await passes(SECOND);
     provider.mood = "well";
-    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
-    expect(provider.asked).toEqual(["one", "one"]);
+    const coming = comes("user_a");
+    await passes(PROVIDER_WAIT_MS - SECOND);
+    expect(await coming).toEqual(LET_IN("user_a"));
+  });
+
+  it("is given up after twenty-five seconds and five questions: nothing goes on, and answers lost after that harm nobody", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const lose = provider.hold("one");
+      provider.lost = 5;
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        const coming = comes("user_a");
+        await until(() => provider.asked.length === attempt, "the question is put every five seconds");
+        await passes(PROVIDER_WAIT_MS);
+        expect(await coming).toMatchObject(NOT_ASKED);
+      }
+      await settled();
+      expect(vi.getTimerCount()).toBe(0);
+      lose();
+      await until(() => provider.lost === 0, "all five answers are lost");
+      await passes(PROVIDER_LIMIT_MS);
+      expect(provider.asked).toHaveLength(5);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("is judged by the team's newer answer when their own, asked for earlier, comes after it", async () => {
@@ -310,6 +377,58 @@ describe("a notice from the provider", () => {
     const later = comes("user_a");
     letLate();
     expect(await Promise.all([late, later])).toEqual([LET_IN("user_a"), LET_IN("user_a")]);
+    expect(provider.asked).toEqual(["one", "one"]);
+  });
+});
+
+describe("a refusal of somebody who was asked for alone, without a notice", () => {
+  it("stands against the provider's list, which may be behind, for requests and for a live line, until they are asked for again", async () => {
+    provider.person("user_a", { banned: true });
+    expect(await comes("user_a")).toMatchObject(REFUSED);
+    // The list still has them as they were.
+    provider.person("user_a");
+    await passes(30 * SECOND);
+    await refreshTeamVerdicts(["user_a", "user_b"]);
+    expect(await comes("user_a")).toMatchObject(REFUSED);
+    expect(await opensLine("user_a")).toMatchObject(REFUSED);
+    expect(provider.asked).toEqual(["one", "team"]);
+    // A refusal counts for a minute; then their own new answer lets them in.
+    await passes(30 * SECOND);
+    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
+    expect(await opensLine("user_a")).toEqual(LET_IN("user_a"));
+    expect(provider.asked).toEqual(["one", "team", "one"]);
+  });
+
+  it("stands also when the list was asked for after them and answered first", async () => {
+    provider.person("user_a", { banned: true });
+    const letAnswer = provider.hold("one");
+    const coming = comes("user_a");
+    await theirOwnQuestion();
+    provider.person("user_a");
+    await passes(SECOND);
+    await refreshTeamVerdicts(["user_a"]);
+    letAnswer();
+    expect(await coming).toMatchObject(REFUSED);
+    expect(await comes("user_a")).toMatchObject(REFUSED);
+    expect(await opensLine("user_a")).toMatchObject(REFUSED);
+  });
+
+  it("does not undo a newer answer about them alone, when it comes after that", async () => {
+    provider.person("user_a", { banned: true });
+    const letEarly = provider.hold("one");
+    const early = comes("user_a");
+    await theirOwnQuestion();
+    provider.person("user_a");
+    evictClerkEmailCacheEntry("user_a");
+    await passes(1);
+    const letLate = provider.hold("one");
+    const late = comes("user_a");
+    await until(() => provider.asked.length === 2, "they are asked for anew");
+    letLate();
+    expect(await late).toEqual(LET_IN("user_a"));
+    letEarly();
+    expect(await early).toMatchObject(REFUSED);
+    expect(await comes("user_a")).toEqual(LET_IN("user_a"));
     expect(provider.asked).toEqual(["one", "one"]);
   });
 });
