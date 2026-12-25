@@ -5,13 +5,17 @@ import { ReverseRefused, checkTarget, type OperatorOutput } from "./reverse-data
 
 // ---------------------------------------------------------------------------
 // OPERATOR-RUN: show or turn the switches that open saving a plan as one
-// document (T-926; docs/engineering/studio-bridge.md, 8.5).
+// document (T-926; docs/engineering/studio-bridge.md, 8.5) and sending one to
+// its venue (T-1052).
 //
 //   - With no change named it reads the one row and prints it.
 //   - A change is printed and not made, unless --apply is given with it.
 //   - --by says who turns it, in words ("the release owner"), and is stored
 //     beside the change. It holds no address: the row is read by whoever runs
 //     this.
+//   - --save and --send are two acts: turning one leaves the other as it is.
+//     With saving closed and sending open, a plan still goes to the venue as
+//     it was last saved.
 //   - Adoption can only be closed here. This version turns no row plan into a
 //     document plan, so opening it would say of a plan that it can be changed
 //     while every save of it is refused.
@@ -27,6 +31,7 @@ import { ReverseRefused, checkTarget, type OperatorOutput } from "./reverse-data
 //   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host>
 //   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host> --save open --by "<who>"
 //   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host> --save open --by "<who>" --apply
+//   node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <host> --send open --by "<who>" --apply
 // ---------------------------------------------------------------------------
 
 export interface SwitchArguments {
@@ -37,7 +42,7 @@ export interface SwitchArguments {
   readonly apply: boolean;
 }
 
-const WITH_A_VALUE: ReadonlySet<string> = new Set(["--host", "--save", "--adoption", "--by"]);
+const WITH_A_VALUE: ReadonlySet<string> = new Set(["--host", "--save", "--send", "--adoption", "--by"]);
 const WHO_MOST = 80;
 
 /** The options as typed, each once, or a refusal that names the option and never repeats a value. */
@@ -46,7 +51,7 @@ function options(argv: readonly string[]): ReadonlyMap<string, string> {
   for (let index = 0; index < argv.length; index += 1) {
     const name = argv[index] ?? "";
     if (name !== "--apply" && !WITH_A_VALUE.has(name)) {
-      throw new ReverseRefused(name.startsWith("--") ? `Unknown option ${name}` : "Every word belongs to an option: --host, --save, --adoption, --by, --apply");
+      throw new ReverseRefused(name.startsWith("--") ? `Unknown option ${name}` : "Every word belongs to an option: --host, --save, --send, --adoption, --by, --apply");
     }
     if (read.has(name)) throw new ReverseRefused(`${name} is given twice`);
     if (name === "--apply") {
@@ -61,22 +66,26 @@ function options(argv: readonly string[]): ReadonlyMap<string, string> {
   return read;
 }
 
-/** `--host <host> [--save open|closed] [--adoption closed] [--by "<who>"] [--apply]`; refuses anything else. */
+/** `--host <host> [--save open|closed] [--send open|closed] [--adoption closed] [--by "<who>"] [--apply]`; refuses anything else. */
 export function switchArguments(argv: readonly string[]): SwitchArguments {
   const read = options(argv);
   const host = read.get("--host");
   if (host === undefined) throw new ReverseRefused("--host must name the database host this runs against");
   const save = read.get("--save");
   if (save !== undefined && save !== "open" && save !== "closed") throw new ReverseRefused("--save is open or closed");
+  const send = read.get("--send");
+  if (send !== undefined && send !== "open" && send !== "closed") throw new ReverseRefused("--send is open or closed");
   const adoption = read.get("--adoption");
   if (adoption !== undefined && adoption !== "closed") {
     throw new ReverseRefused("--adoption can only be closed: this version turns no row plan into a document plan");
   }
-  const change: PlanSwitchesChange = { ...(save === undefined ? {} : { saveRoute: save }), ...(adoption === undefined ? {} : { adoption }) };
+  const change: PlanSwitchesChange = {
+    ...(save === undefined ? {} : { saveRoute: save }), ...(send === undefined ? {} : { sendRoute: send }), ...(adoption === undefined ? {} : { adoption }),
+  };
   const by = read.get("--by") ?? null;
   const apply = read.has("--apply");
   if (Object.keys(change).length === 0) {
-    if (apply || by !== null) throw new ReverseRefused("Name what to change: --save or --adoption");
+    if (apply || by !== null) throw new ReverseRefused("Name what to change: --save, --send or --adoption");
     return { host, change, by: null, apply: false };
   }
   if (by === null) throw new ReverseRefused("--by must say who turns the switch");
