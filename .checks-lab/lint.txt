@@ -1,0 +1,4 @@
+e2e/navigation.spec.ts
+e2e/editor-mobile-shell.spec.ts
+e2e/public-config-flow.spec.ts
+e2e/support/plan-picture.ts
