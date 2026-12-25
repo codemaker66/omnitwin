@@ -10,6 +10,7 @@ import { subscribe } from "../observability/event-bus.js";
 import { databasePersistence } from "../routes/webhooks.js";
 import { eraseLapsedPeople } from "../services/people-retention.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { setPlanSwitches } from "../services/plan-switches.js";
 import { createSnapshot } from "../services/sheet-snapshot.js";
 import { PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_WORDS, disposablePlatformDatabase, type PlanAsker, type PlanAskerName, type PlantedPlan } from "./helpers/plan-readers.js";
 import { asSent, composeSave, copyOf, nudged, savingBench, withPieces, type Answered, type DeviceCopy, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
@@ -425,6 +426,27 @@ describe.skipIf(target === undefined)("sending a plan kept as one document, on t
     // With sending closed nobody is told anything of the plan's review first.
     await refusedWith(sent, () => press(sent, { ...send, key: randomUUID() }), 409, NOT_OPEN);
     await setSending(bench.pool, "open");
+    // Saving closed does not close it: a plan that can no longer be changed still goes as it stands.
+    await setPlanSwitches(bench.db as never, { saveRoute: "closed" }, "TEST ONLY sending suite");
+    expect(sentAnswer(await press(unsent, late)).replayed).toBe(false);
+  }));
+
+  it("the switches cannot be read: refused as not open, which the log says once, and a key already answered is still answered", async () => whileSending(bench, async () => {
+    const [sent, unsent] = [await ofTheOwner(), await ofTheOwner()];
+    const { send, data } = await sentNow(sent);
+    const late = composeSend(await seenBy(unsent));
+    const unreadable = (from: number): number => bench.lines.slice(from).filter((line) => line.includes("plan.switches_unreadable")).length;
+    await bench.pool.query("ALTER TABLE plan_save_switches RENAME COLUMN send_route TO test_only_away");
+    try {
+      const from = bench.lines.length;
+      // A failure would be taken for a lost answer, and the same press asked for again until its time was up.
+      await refusedWith(unsent, () => press(unsent, late), 409, NOT_OPEN);
+      expect(unreadable(from)).toBe(1);
+      expect(sentAnswer(await press(sent, send))).toEqual({ ...data, replayed: true });
+      expect(unreadable(from)).toBe(1);
+    } finally {
+      await bench.pool.query("ALTER TABLE plan_save_switches RENAME COLUMN test_only_away TO send_route");
+    }
     expect(sentAnswer(await press(unsent, late)).replayed).toBe(false);
   }));
 

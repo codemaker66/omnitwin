@@ -528,19 +528,47 @@ describe.skipIf(target === undefined)("a send and another writer of the same pla
     expect(sent[0]).toBe("commit");
   }));
 
+  it("a send that takes its time is of one moment: its version, its plan and its record say the same, and the venue is told", async () => whileSending(bench, async () => {
+    const { plan, headers, send } = await pressedOnce();
+    const at = new Date().toISOString();
+    mail.keys.clear();
+    // A minute goes by before the version is written, and with it all that follows.
+    mine.follow({ at: (text) => text.toLowerCase().startsWith('insert into "configuration_sheet_snapshots"'), before: () => {
+      bench.nextMinute();
+      return Promise.resolve();
+    } });
+    const data = sentAnswer(await sendPlan(sending, plan.id, send, headers));
+    mine.follow(null);
+    expect(new Date().toISOString()).not.toBe(at);
+    const { rows } = await bench.pool.query<{ submitted_at: Date }>("SELECT submitted_at FROM configurations WHERE id = $1", [plan.id]);
+    const [version] = await versionsOf(bench.pool, plan.id);
+    const [record] = await sendsOf(bench.pool, plan.id);
+    expect({ answered: [data.snapshot.frozenAt, data.sentAt], frozen: PlanSnapshotV1Schema.parse(version?.payload["plan"]).frozenAt, plan: rows[0]?.submitted_at.toISOString(), record: new Date(record?.sent_at ?? 0).toISOString() })
+      .toEqual({ answered: [at, at], frozen: at, plan: at, record: at });
+    // Its emails go only while the plan is with the venue by this very send, which the two times say.
+    await announced(version?.id ?? "", at);
+  }));
+
   /** The tables a send writes, and the column of each that names the plan. */
   const TABLES = { configurations: "id", configuration_sheet_snapshots: "configuration_id", configuration_review_history: "configuration_id", plan_sends: "configuration_id" } as const;
 
-  it.each(Object.keys(TABLES) as (keyof typeof TABLES)[])("a write the database refuses in %s leaves nothing of the send behind, the name typed with it neither", async (table) => whileSending(bench, async () => {
+  /** How PostgreSQL can end a write, and what the send is then answered. */
+  const ENDED = [
+    ["refuses", "P0001", 500, "INTERNAL_ERROR"],
+    // The move is a savepoint of its own: what the send wrote before it is still there to be kept or let go.
+    ["ends for a deadlock", "40P01", 409, "RETRY"],
+  ] as const;
+
+  it.each((Object.keys(TABLES) as (keyof typeof TABLES)[]).flatMap((table) => ENDED.map((how) => [...how, table] as const)))("a write that PostgreSQL %s (%s) is answered %i %s and in %s leaves nothing of the send behind, the name typed with it neither", async (_how, sqlState, status, code, table) => whileSending(bench, async () => {
     const { plan, headers, send } = await pressedOnce();
     const before = await everythingHeldOf(bench.pool, plan.id);
     const name = `test_only_${randomUUID().replaceAll("-", "")}`;
-    await bench.pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'TEST ONLY refused'; END $$`);
+    await bench.pool.query(`CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'TEST ONLY refused' USING ERRCODE = '${sqlState}'; END $$`);
     try {
       await bench.pool.query(`CREATE TRIGGER ${name} BEFORE INSERT OR UPDATE ON ${table} FOR EACH ROW WHEN (NEW.${TABLES[table]} = '${plan.id}') EXECUTE FUNCTION ${name}()`);
       const from = said.length;
       const answer = await sendPlan(sending, plan.id, send, headers);
-      expect(answer.statusCode, answer.body).toBe(500);
+      expect([answer.statusCode, answer.json<{ code: string }>().code], answer.body).toEqual([status, code]);
       expect(await everythingHeldOf(bench.pool, plan.id)).toBe(before);
       expect(said.slice(from).join("\n") + answer.body).not.toContain("CANARY");
     } finally {
