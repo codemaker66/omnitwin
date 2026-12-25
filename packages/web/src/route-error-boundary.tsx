@@ -33,8 +33,9 @@ import { captureBoundaryError } from "./observability/sentry.js";
 //
 // What none of this can answer for is the app's own first file: the first
 // script in index.html does, by the same rules and with the same words. It
-// also has Safari let go of a broken file, or the reload would be handed the
-// same one again (T-1066).
+// also has Safari let go of a broken file (T-1066), and any browser of a "no
+// such file" that it has kept (T-1083), or the reload would be handed the same
+// answer again. The reload here waits for that.
 //
 // Vite's own preload failure (`vite:preloadError`) takes the same one reload,
 // asked for the same way, except a script's failure while optional code loads
@@ -156,6 +157,8 @@ let pendingReload: Promise<ReloadOutcome> | null = null;
 
 async function askThenReload(): Promise<ReloadOutcome> {
   const answered = leaving !== null || await originAnswers();
+  // Five seconds at the most, and nothing to wait for unless the browser had kept a refusal.
+  await window.__vvFilesMended?.();
   // A reload now would take the visitor back from where they are going.
   if (leaving !== null) {
     await leaving;

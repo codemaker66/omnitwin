@@ -1304,6 +1304,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. The case imitates what a translation does to the page's texts; no browser's own translation runs in it. It runs at one desk size, 1000 by 900, as a hallkeeper against intercepted answers with the clock held at 13:00. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "While a release switches over, the new page can be answered for one of its files by the build before, which has not got it, and that answer said to keep it for a year (T-1083). The browser then handed the page \"no such file\" out of its own store at every reload and every later visit. What a browser keeps, whether a question can be answered from its store alone, and what it hands to the next page are the browser's to show, so one browser case holds that such a page opens by itself.",
+      "sourceCommit": "de54d00f8594a537a06fd0f136ce0b94df329d51",
+      "sourceFile": "packages/web/e2e/navigation.spec.ts",
+      "sourceFileGitBlobSha256": "718e2afe4d48aaac018fb02d001f28a7c6e45b011d4eb5c3172562b780a1fe97",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/navigation.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "c8690396bac53b06f973ab98bcd926413fb90c5e046389cdf67c801716c98a7e",
+      "caseIds": [
+        "5d2868f7d23420c27cca-b0f5d2bd01c3cbd177aa"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. A route of the test's own would switch the browser's store off, so a small server on this machine plays the site: the first script out of index.html, and one file that it refuses once. It runs in Chromium over http, without the app. The built site over https in Chromium, Firefox and WebKit was played by hand on a hosted machine and is written up in the task's record; Safari on a Mac was not. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6438,6 +6452,17 @@
       "suitePath": [
         "day-board.spec.ts",
         "Day Board"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "5d2868f7d23420c27cca-b0f5d2bd01c3cbd177aa",
+      "file": "navigation.spec.ts",
+      "title": "a file that the browser was told to keep as missing is asked for anew, and the page opens by itself",
+      "suitePath": [
+        "navigation.spec.ts",
+        "Navigation"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
