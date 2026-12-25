@@ -332,6 +332,9 @@ events only, so such people do not hold the queue up night after night. The step
 checks everything of theirs, the records merged into them included: it can still keep a few the reading took up
 (what keeps them is on a merged record, or the reading counts as another person's an event the step counts as
 theirs).
+Which enquiries linked to nobody are looked at follows the step exactly: the same deals, proposals, layouts, events and
+bookings, and the same rule for whose an event is. One that a booking, a contract or a deposit keeps takes none of the
+night's looks, and one that only another live person's booking stands beside is deleted.
 A night acts on at most 100 people and 200 lone enquiries, looks at no more than 500 of each, oldest first, starts
 no step after two and a half minutes (the job stops at thirty, and the passes after this one need their time), and
 leaves the rest for the next night (the People Book's backfill falls due together in 2028, so expect a few nights of
