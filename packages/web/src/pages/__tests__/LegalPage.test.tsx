@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { cleanup, fireEvent, render as renderAlone, screen, type RenderResult } from "@testing-library/react";
 import { MEASUREMENT_DECLINED_KEY, measurementDeclined, setMeasurementDeclined } from "../../observability/measurement-choice.js";
 import {
   DIETARY_MEMORY_CONSENT,
@@ -51,6 +53,11 @@ const SUB_PROCESSORS = [
   "Anthropic",
   "Stripe",
 ] as const;
+
+/** Its links home and to the other two open inside the app, so it always stands in a router. */
+function render(page: ReactElement): RenderResult {
+  return renderAlone(page, { wrapper: MemoryRouter });
+}
 
 function textOf(type: (typeof TYPES)[number]): string {
   render(<LegalPage type={type} />);
