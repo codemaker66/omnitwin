@@ -1987,10 +1987,9 @@ function draftForLoad(config: configApi.Configuration, isAuthenticated: boolean 
   return own ?? (config.isPublicPreview ? readAnonymousPlannerDraft(config.id, expected) : null);
 }
 
-/** Whether this device, or this page, has work on the layout that opening it anywhere else would leave behind. */
+/** Whether this device keeps work on the layout that opening it anywhere else would leave behind. */
 function workStaysHere(configId: string): boolean {
-  const open = useEditorStore.getState();
-  return plannerDraftIsHere(configId, draftOwner(), !useAuthStore.getState().isLoading) || (open.configId === configId && hasUnsavedWork(open));
+  return plannerDraftIsHere(configId, draftOwner(), !useAuthStore.getState().isLoading);
 }
 
 /**
@@ -2049,9 +2048,10 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
       if (request !== configurationLoadRequest) return;
       // The plan was saved in Trades Hall Studio, and opens there. Not where
-      // work would stay behind that only this planner can show: what it kept
-      // on this device for the plan, or what this page holds unsaved. That
-      // opens here, and a save of it is refused in words that say why.
+      // this planner kept work on it on this device, which nothing else can
+      // show: that opens here, and a save of it is refused in words that say
+      // why. Nor where another layout's work was lost on the way: this page
+      // is the one that says so.
       if (config.openIn === "studio" && lostOnLeaving === null && !workStaysHere(config.id)) {
         const isOpen = await isStudioOpen();
         if (request !== configurationLoadRequest) return;

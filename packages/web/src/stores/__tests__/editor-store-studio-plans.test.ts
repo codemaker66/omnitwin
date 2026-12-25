@@ -125,31 +125,20 @@ describe("a plan at its address, saved in Studio or not", () => {
     expect(left).toEqual([STUDIO]);
   });
 
-  /** This page has a layout open with a table that was moved, no save of it lands, and the device keeps nothing. */
-  function openWithWorkNowhereElse(configId: string): void {
+  it("another layout's work was lost on the way: the plan opens here, where they are told of it", async () => {
+    // A table was moved there, no save of it lands, and the device keeps nothing.
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
     const table = placedObjectToEditor({
-      id: "00000000-0000-4000-8000-000000000001", configurationId: configId, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
+      id: "00000000-0000-4000-8000-000000000001", configurationId: ANOTHER_PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
       positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
     });
     useEditorStore.setState({
-      configId, spaceId: ROOM, venueId: VENUE, configRevision: 4, isPublicPreview: false, objects: [table], baseObjects: [table], isDirty: false, isSaving: false,
+      configId: ANOTHER_PLAN, spaceId: ROOM, venueId: VENUE, configRevision: 4, isPublicPreview: false, objects: [table], baseObjects: [table], isDirty: false, isSaving: false,
       saveError: null, saveConflict: null, leftBehind: null, history: { past: [], future: [] },
     });
     store().updateObject(table.id, { positionX: 5 });
-  }
 
-  it("work that only this page has on the plan keeps it here", async () => {
-    openWithWorkNowhereElse(PLAN);
-    await store().loadConfiguration(PLAN, true);
-    expect([left, asked.some((address) => address.startsWith("/studio/"))]).toEqual([[], false]);
-    expect(store()).toMatchObject({ configId: PLAN, isDirty: true });
-    expect(store().objects[0]?.positionX).toBe(5);
-  });
-
-  it("another layout's work was lost on the way: the plan opens here, where they are told of it", async () => {
-    openWithWorkNowhereElse(ANOTHER_PLAN);
     await store().loadConfiguration(PLAN, true);
     expect(left).toEqual([]);
     expect(store()).toMatchObject({ configId: PLAN, leftBehind: { configId: ANOTHER_PLAN, kept: false } });
