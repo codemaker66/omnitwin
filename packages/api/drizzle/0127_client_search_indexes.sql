@@ -21,10 +21,10 @@
 --   opportunities.primary_contact_id    the deals of one person.
 --   guest_leads.converted_to_user_id    the guest leads that became an account.
 --
--- Each leaves out the rows where its column is empty. Every reader asks for a
--- value (=, IN or ANY), so PostgreSQL knows that no empty row can answer; so do
--- the checks of the three foreign keys among them. A reader that compares
--- lower(guest_email), as an erasure does, is served by none of them.
+-- Each leaves out the rows where its column is empty. Every reader these are for
+-- asks for a value (=, IN or ANY), so PostgreSQL knows that no empty row can
+-- answer; so do the checks of the three foreign keys among them. A reader that
+-- compares lower(guest_email), as an erasure does, is served by none of them.
 --
 -- What it does to the rows of today: nothing. No row, column or rule changes,
 -- and no answer: an index only finds the same rows sooner. The release before

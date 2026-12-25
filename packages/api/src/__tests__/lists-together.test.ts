@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import Fastify from "fastify";
 import { sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
@@ -54,16 +55,17 @@ describe("several lists in one question", () => {
     }
   });
 
-  it("answers such a failure as the server's own, reported, and never as the reader's mistake", async () => {
+  it("answers such a failure as the server's own, reported without a word of the row, and never as the reader's mistake", async () => {
     const reported: unknown[] = [];
     const server = Fastify();
     registerErrorNormalizer(server, { onServerError: (error) => { reported.push(error); } });
-    server.get("/people", () => listsTogether(answering({ people: [{ id: "a", name: 7 }] }).db, { people: { row: Named, query: sql`SELECT 1` } }));
+    server.get("/people", () => listsTogether(answering({ people: [{ id: 7, name: { said: "Morag Henderson" } }] }).db, { people: { row: Named, query: sql`SELECT 1` } }));
     const response = await server.inject({ method: "GET", url: "/people" });
     await server.close();
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toMatch(/people|name|expected/u);
     expect(reported).toEqual([expect.objectContaining({ message: expect.stringContaining('"people"'), cause: expect.any(z.ZodError) })]);
+    expect(inspect(reported, { depth: null })).not.toContain("Morag");
   });
 
   it("reads an instant to the millisecond, as the driver does, and refuses what is not one", () => {

@@ -566,7 +566,7 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     const user = await id("INSERT INTO users (email, name, role) VALUES ($1, $2, 'client') RETURNING id", [email, name]);
     const contact = await id("INSERT INTO contacts (venue_id, name, email) VALUES ($1, $2, $3) RETURNING id", [venueId, name, email]);
     const enquiry = await id(
-      "INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, guest_email, state) VALUES ($1, $2, $3, $4, $5, $6, $6, 'submitted') RETURNING id",
+      "INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, guest_email, state) VALUES ($1, $2, $3, $4, $5, $6::text, $6::text, 'submitted') RETURNING id",
       [venueId, spaceId, user, contact, name, email],
     );
     await pool.query("INSERT INTO guest_leads (email, name, first_enquiry_id, converted_to_user_id) VALUES ($1, $2, $3, $4)", [email, name, enquiry, user]);
@@ -617,7 +617,13 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     for (const accountId of [...ids].reverse()) {
       await pool.query("INSERT INTO client_accounts (id, venue_id, name) VALUES ($1, $2, 'Twinwell Society')", [accountId, venueId]);
     }
-    expect((await search("twinwell")).accounts.map((row) => row.id)).toEqual(ids.slice(0, 20));
+    const people = Array.from({ length: 25 }, () => randomUUID()).sort();
+    for (const contactId of [...people].reverse()) {
+      await pool.query("INSERT INTO contacts (id, venue_id, name) VALUES ($1, $2, 'Morag Twinwell')", [contactId, venueId]);
+    }
+    const found = await search("twinwell");
+    expect(found.accounts.map((row) => row.id)).toEqual(ids.slice(0, 20));
+    expect(found.contacts.map((row) => row.id)).toEqual(people.slice(0, 20));
   });
 
   it("never names another venue's organisation or client through a reference that points across venues", async () => {
