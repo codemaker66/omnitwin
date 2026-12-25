@@ -1,0 +1,107 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "package-scope-script",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against-g.txt",
+    "pkg": "api",
+    "names": [
+     "an-address-stays-in-an-errors-words",
+     "a-number-stays-in-an-errors-words",
+     "an-address-in-a-url-is-missed",
+     "a-packages-version-is-taken-for-an-address",
+     "a-moment-is-taken-for-a-number",
+     "a-thrown-object-rides-along-whole",
+     "a-line-that-begins-with-at-ends-the-values",
+     "a-number-written-for-a-web-address-stays",
+     "a-number-with-a-tab-in-it-stays",
+     "the-last-group-of-a-number-stays",
+     "a-token-behind-an-address-stays",
+     "what-a-link-says-before-an-address-stays",
+     "the-place-in-front-of-an-address-goes-too"
+    ]
+   }
+  }
+ }
+}

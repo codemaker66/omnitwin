@@ -1,0 +1,2 @@
+src/__tests__/observability-redact.test.ts
+src/__tests__/jobs-alerts.test.ts
