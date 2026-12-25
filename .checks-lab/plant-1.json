@@ -1,0 +1,226 @@
+[
+ {
+  "name": "a page seen again after five seconds doubts itself",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "> POLL_PATIENCE_MS) setCatchingUp(true);",
+  "new": "> POLL_INTERVAL_MS) setCatchingUp(true);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "an event that was called off is read like a live one",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "const finished = board !== null && board.mission.status !== \"live\";",
+  "new": "const finished = board !== null && board.mission.status === \"completed\";",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "every number the slider passes is asked for",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "    }, 180);",
+  "new": "    }, 0);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "today's incidents stand under an older number",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "const displayedIncidents = shown?.state.incidents ?? board.incidents;",
+  "new": "const displayedIncidents = board.incidents;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "the chip's time is London's",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "`As at ${formatMissionTime(readAt, venueZone)}`",
+  "new": "`As at ${formatMissionTime(readAt, \"Europe/London\")}`",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "a point on its way is lost with a sleep",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "      setReplayAttempt((count) => count + 1);\n      ask();",
+  "new": "      ask();",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "the return goes to the number that was drawn",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "viewSequence(latestSequenceRef.current);",
+  "new": "viewSequence(board.latestSequence);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "a phase's failure stands over an older moment",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "{!looksBack && errors.has(\"phases\")",
+  "new": "{errors.has(\"phases\")",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "an incident's failure stands over an older moment",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "{!looksBack && errors.has(card)",
+  "new": "{errors.has(card)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "the question about the end keeps its old failure",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "    setEndConfirm(false);\n    showError(\"mission-complete\", null);\n    setSkipConfirm(null);",
+  "new": "    setEndConfirm(false);\n    setSkipConfirm(null);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "another mission's failure stands in the question",
+  "file": "packages/web/src/components/mission-control/EventMissionControl.tsx",
+  "old": "      setEndConfirm(false);\n      showError(\"mission-complete\", null);\n    }",
+  "new": "      setEndConfirm(false);\n    }",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/mission-control/__tests__/EventMissionControl.test.tsx"
+  ]
+ },
+ {
+  "name": "only the desk's own decisions count as learnt",
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "old": "    learntRef.current += 1;",
+  "new": "    if (!leaving.movedElsewhere) learntRef.current += 1;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/ReviewsView.test.tsx"
+  ]
+ },
+ {
+  "name": "the second read of the queue is shown",
+  "file": "packages/web/src/components/dashboard/ReviewsView.tsx",
+  "old": "          setReload((previous) => ({ count: previous.count + 1, quiet: true }));\n          return;",
+  "new": "          setReload((previous) => ({ count: previous.count + 1, quiet: false }));\n          return;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/ReviewsView.test.tsx"
+  ]
+ },
+ {
+  "name": "a rehearsal with a planner names the venue's hallkeepers",
+  "file": "packages/web/src/components/dashboard/reviews/ReviewPanel.tsx",
+  "old": "hasPlanner ? \"Email the planner and hallkeepers\" :",
+  "new": "hasPlanner ? `Email the planner and ${hallkeepers ?? \"hallkeepers\"}` :",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/ReviewsView.test.tsx"
+  ]
+ },
+ {
+  "name": "a venue's own reviewer is told the venue",
+  "file": "packages/web/src/components/dashboard/reviews/review-desk-format.ts",
+  "old": "return acrossVenues && name !== \"\" ? name : null;",
+  "new": "return name !== \"\" ? name : null;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/ReviewsView.test.tsx"
+  ]
+ },
+ {
+  "name": "a conversation opened out of sight is not said to have arrived",
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "old": "          && fresh.messages.some((message) => !known.has(message.id)",
+  "new": "          && !history && fresh.messages.some((message) => !known.has(message.id)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/conversations/__tests__/SlotConversation.test.tsx"
+  ]
+ }
+]

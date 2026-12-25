@@ -213,15 +213,19 @@ async function tryPage(browser: Browser, who: JourneyPerson | null, path: string
     };
     await context.exposeFunction("reportError", (error: unknown) => { list(`The app reported and went on: ${String(error)}`); });
     const page = await context.newPage();
+    // The recovery screen says nothing of what broke. The browser does: these are the errors it wrote down since the page was last seen whole.
+    let wrote: string[] = [];
     const keep = (kind: Find["kind"], words: string): void => { finds.push({ kind, words: words.slice(0, 1_500), page: path, at: page.url().replace(WEB_ORIGIN, ""), weather, steps: steps.slice(-25) }); };
     page.on("pageerror", (error) => { if (!error.message.includes(NO_CLERK)) keep("error nobody caught", `${error.name}: ${error.message}\n${error.stack ?? ""}`); });
     page.on("dialog", (dialog) => { void (roll.chance(0.5) ? dialog.accept() : dialog.dismiss()).catch(() => undefined); });
     page.on("popup", (popup) => { void popup.close().catch(() => undefined); });
     page.on("console", (message) => {
       const text = message.text();
+      if (message.type() === "error" && !text.startsWith("Failed to load resource")) wrote.push(text);
       if (message.type() === "error" && !text.startsWith("Failed to load resource") && !text.includes(NO_CLERK) && !text.includes("LoginPage")) list(text);
     });
     const open = async (): Promise<void> => {
+      wrote = [];
       await page.goto(path, { waitUntil: "domcontentloaded", timeout: 60_000 });
       await page.waitForFunction(() => (document.getElementById("root")?.textContent ?? "").trim().length > 20, null, { timeout: 15_000 }).catch(() => undefined);
       steps.push(`opened ${path}`);
@@ -236,12 +240,13 @@ async function tryPage(browser: Browser, who: JourneyPerson | null, path: string
       await page.waitForTimeout(roll.between(20, 160));
       if (page.url() === "about:blank") { await open(); continue; }
       const first = await broken(page).catch(() => null);
-      if (first === null) continue;
+      if (first === null) { wrote = []; continue; }
       // A page between two others is empty for a moment; a broken one stays so.
       await page.waitForTimeout(2_500);
       const still = await broken(page).catch(() => null);
-      if (still === null) continue;
-      if (!still.words.includes(NO_CLERK)) keep(still.kind, still.words);
+      if (still === null) { wrote = []; continue; }
+      const words = still.kind === "recovery screen" ? `${wrote.join("\n")}\n${still.words}` : still.words;
+      if (!words.includes(NO_CLERK)) keep(still.kind, words);
       await open();
     }
   } finally {

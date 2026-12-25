@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   EventMissionAcknowledgement,
@@ -7,6 +8,7 @@ import type {
   EventMissionIncident,
   EventMissionPhase,
   EventMissionPresence,
+  EventMissionReplay,
   EventMissionTask,
   EventMissionTimeline,
 } from "@omnitwin/types";
@@ -26,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   transitionTask: vi.fn(),
   updateIncident: vi.fn(),
   deletePresence: vi.fn(),
+  getVenue: vi.fn(),
 }));
 
 vi.mock("../../../api/event-mission-control.js", () => ({
@@ -47,6 +50,8 @@ vi.mock("../../../api/client.js", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, delete: mocks.deletePresence } };
 });
 
+vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
+
 const EVENT_ID = "00000000-0000-4000-8000-000000000101";
 const VENUE_ID = "00000000-0000-4000-8000-000000000102";
 const PACK_ID = "00000000-0000-4000-8000-000000000103";
@@ -59,6 +64,8 @@ const CONFIG_ID = "00000000-0000-4000-8000-000000000109";
 const SNAPSHOT_ID = "00000000-0000-4000-8000-000000000110";
 const USER_ID = "00000000-0000-4000-8000-000000000111";
 const NOW = "2026-07-10T09:00:00.000Z";
+
+const HALL = { id: VENUE_ID, name: "Trades Hall Glasgow", slug: "trades-hall-glasgow", timezone: "Europe/London" };
 
 const phase: EventMissionPhase = {
   id: MISSION_PHASE_ID,
@@ -255,12 +262,149 @@ const presence: EventMissionPresence = {
   lastSeenAt: NOW,
 };
 
+/** Halfway through the dinner, fourteen events in: one still waits for an
+ *  acknowledgement, one incident is open and one is settled. */
+const dinner: EventMissionBoard = {
+  ...board,
+  phases: [phaseAt(0, "Drinks", "completed"), phaseAt(1, "Dinner", "active"), phaseAt(2, "Speeches", "pending")],
+  incidents: [urgent, { ...urgent, id: "00000000-0000-4000-8000-000000000121", title: "Spill by the bar", status: "resolved", resolvedAt: NOW }],
+  latestSequence: BUSY_EVENING.length,
+};
+/** The same evening between two phases: Dinner is next, and nothing is live. */
+const beforeDinner: EventMissionBoard = {
+  ...dinner,
+  phases: [phaseAt(0, "Drinks", "completed"), phaseAt(1, "Dinner", "pending"), phaseAt(2, "Speeches", "pending")],
+};
+
+/** How the evening stood at `sequence`, told by the name of its one phase. */
+function replayAt(sequence: number): EventMissionReplay {
+  return {
+    missionId: MISSION_ID,
+    baselineHash: board.mission.baselineHash,
+    throughSequence: sequence,
+    state: {
+      missionId: MISSION_ID, eventId: EVENT_ID, venueId: VENUE_ID, missionStatus: "live", currentPhaseId: null,
+      phases: [phaseAt(0, `Drinks as at #${String(sequence)}`, "active")], tasks: [task], incidents: [],
+      acknowledgedEventIds: [], lastSequence: sequence,
+    },
+  };
+}
+
+interface AskedPoint {
+  readonly sequence: number | undefined;
+  readonly signal: AbortSignal | undefined;
+  readonly land: () => Promise<void>;
+  readonly fail: () => Promise<void>;
+}
+
+/** Every point of the history the page asks for, each left open until the
+ *  test lands it or lets it fail. */
+function holdReplays(): readonly AskedPoint[] {
+  const asked: AskedPoint[] = [];
+  mocks.getReplay.mockImplementation((_mission: string, sequence?: number, signal?: AbortSignal) => new Promise<EventMissionReplay>((resolve, reject) => {
+    const settle = async (settled: () => void): Promise<void> => { await act(async () => { settled(); await Promise.resolve(); }); };
+    asked.push({
+      sequence,
+      signal,
+      land: () => settle(() => { resolve(replayAt(sequence ?? 0)); }),
+      fail: () => settle(() => { reject(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")); }),
+    });
+  }));
+  return asked;
+}
+
+/** Opens Mission Control on `evening`, with its own tasks and incident form. */
+async function openEvening(evening: EventMissionBoard = dinner): Promise<void> {
+  // A new board at every read, as the server sends it.
+  mocks.getMission.mockImplementation(() => Promise.resolve({ ...evening }));
+  mocks.getTimeline.mockImplementation((_mission: string, after: number) => Promise.resolve({
+    ...timeline, events: BUSY_EVENING.filter((event) => event.sequence > after), latestSequence: evening.latestSequence,
+  }));
+  render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+  expect(await within(await screen.findByRole("region", { name: "History" })).findByText("#14")).toBeTruthy();
+}
+
+function slideTo(sequence: number): void {
+  fireEvent.change(screen.getByRole("slider"), { target: { value: String(sequence) } });
+}
+
+/** The words of the chip in the page's header. */
+const chip = (): string | undefined => document.querySelector(".mission-live-state")?.textContent?.trim();
+
+/** What a press can change in the evening itself. */
+const LIVE_ACTIONS = ["Go live", "Complete", "Skip", "Finish mission", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"] as const;
+const liveActions = (): readonly string[] => LIVE_ACTIONS.filter((name) => screen.queryAllByRole("button", { name }).length > 0);
+
+/** Presses once while the slider's own event is still being answered: the
+ *  move has been made, and the page has not been drawn again. */
+function PressWithTheMove(props: { readonly press: { current: (() => void) | null }; readonly children: ReactElement }): ReactElement {
+  return (
+    <div onChange={() => {
+      const press = props.press.current;
+      props.press.current = null;
+      press?.();
+    }}>
+      {props.children}
+    </div>
+  );
+}
+
+/** The figure over "timeline cursor", and the newest line of the History. */
+const figure = (): string | null | undefined => screen.getByText("timeline cursor").previousElementSibling?.textContent;
+const newest = (): string | null | undefined =>
+  within(screen.getByRole("region", { name: "History" })).queryAllByText(/^#\d+$/u)[0]?.textContent;
+
+/** The device's clock and the page's ticks are the test's. The 180 ms before
+ *  a point is asked for stay real. */
+function fakeClock(): void {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(Date.parse("2026-10-10T17:20:00.000Z"));
+}
+/** Lets `ms` of the faked clock go by, and then whatever it set off. */
+async function later(ms: number): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+}
+
+/** Longer than the page waits before it asks for a point, in real time. */
+async function pastTheWait(): Promise<void> {
+  await act(async () => { await new Promise((done) => { setTimeout(done, 260); }); });
+}
+
+interface AskedBoard {
+  readonly signal: AbortSignal | undefined;
+  readonly land: () => Promise<void>;
+  readonly fail: () => Promise<void>;
+}
+
+/** Every further read of the board, left open until the test lands it or lets
+ *  it fail. One that the page gives up ends there, as a real one does. */
+function holdBoards(): readonly AskedBoard[] {
+  const asked: AskedBoard[] = [];
+  mocks.getMission.mockImplementation((_event: string, signal?: AbortSignal) => new Promise<EventMissionBoard>((resolve, reject) => {
+    signal?.addEventListener("abort", () => { reject(new DOMException("The read was given up.", "AbortError")); });
+    const settle = async (settled: () => void): Promise<void> => {
+      await act(async () => {
+        settled();
+        await new Promise((done) => { setTimeout(done, 0); });
+      });
+    };
+    asked.push({
+      signal,
+      land: () => settle(() => { resolve({ ...dinner }); }),
+      fail: () => settle(() => { reject(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")); }),
+    });
+  }));
+  return asked;
+}
+
 describe("EventMissionControl", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getTimeline.mockResolvedValue(timeline);
     mocks.heartbeat.mockResolvedValue(presence);
     mocks.deletePresence.mockResolvedValue(undefined);
+    mocks.getVenue.mockResolvedValue(HALL);
   });
 
   afterEach(() => {
@@ -647,6 +791,693 @@ describe("EventMissionControl", () => {
       incident: { ...urgent, status: "resolved", revision: 2, resolvedAt: NOW },
     }, true)).title).toBe("Urgent incident resolved: Fire door propped open");
     expect(acknowledgementSummary(BLOCKED)).toEqual({ title: "Task blocked: Place reception desk", detail: "Lift out of service." });
+  });
+
+  describe("on the venue's clock", () => {
+    const AT = "2026-10-10T17:20:00.000Z";
+    const anEveningAt = (occurredAt: string): void => {
+      mocks.getMission.mockResolvedValue({ ...board, latestSequence: 2, presence: [{ ...presence, lastSeenAt: occurredAt }] });
+      mocks.getTimeline.mockResolvedValue({
+        ...timeline, latestSequence: 2, events: [{ ...missionStartedEvent, occurredAt }, { ...BLOCKED, occurredAt }],
+      });
+    };
+
+    it("prints times on the venue's clock", async () => {
+      mocks.getVenue.mockResolvedValue({ ...HALL, timezone: "Asia/Tokyo" });
+      anEveningAt(AT);
+      render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+
+      const history = await screen.findByRole("region", { name: "History" });
+      expect(await within(history).findAllByText("Duty manager · 02:20:00")).toHaveLength(2);
+      expect(within(screen.getByRole("region", { name: "Waiting for acknowledgement" })).getByText("Duty manager · 02:20:00")).toBeTruthy();
+      expect(within(screen.getByRole("region", { name: "Team presence" })).getByText("02:20:00")).toBeTruthy();
+      expect(mocks.getVenue).toHaveBeenCalledWith(VENUE_ID);
+    });
+
+    it("keeps the page when the venue's zone is no zone", async () => {
+      mocks.getVenue.mockResolvedValue({ ...HALL, timezone: "Not/AZone" });
+      anEveningAt(AT);
+      render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+
+      const history = await screen.findByRole("region", { name: "History" });
+      // The zone has been read, and the page stands on London's time.
+      await waitFor(() => { expect(mocks.getVenue).toHaveBeenCalled(); });
+      await act(async () => { await Promise.resolve(); });
+      expect(await within(history).findAllByText("Duty manager · 18:20:00")).toHaveLength(2);
+      expect(screen.getByText("Live now")).toBeTruthy();
+    });
+  });
+
+  describe("while someone looks back", () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([
+      ["a phase is live", dinner, ["Complete", "Skip", "Finish mission", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"]],
+      ["the next phase waits", beforeDinner, ["Go live", "Skip", "Finish mission", "Resolve", "Reopen", "Start", "Done", "Block", "Log incident"]],
+    ] as const)("offers nothing live from the first move back, when %s", async (_when, evening, offered) => {
+      const asked = holdReplays();
+      await openEvening(evening);
+      expect(liveActions()).toEqual(offered);
+
+      slideTo(5);
+      expect(liveActions()).toEqual([]);
+      expect(screen.queryByText("Live now")).toBeNull();
+      expect(document.querySelector(".mission-live-state")?.getAttribute("data-live")).toBe("false");
+      expect(mocks.heartbeat).toHaveBeenLastCalledWith(MISSION_ID, expect.objectContaining({ view: "replay" }));
+
+      await waitFor(() => { expect(asked).toHaveLength(1); });
+      await asked[0]?.fail();
+      expect(await within(screen.getByRole("region", { name: "History" })).findByRole("alert")).toBeTruthy();
+      expect(liveActions()).toEqual([]);
+      expect(screen.queryByText("Live now")).toBeNull();
+    });
+
+    it.each([
+      ["Finish mission", "Complete this live mission?"],
+      ["Skip", "Skip Dinner?"],
+    ])("closes an open question when the page looks back: %s", async (press, question) => {
+      holdReplays();
+      await openEvening(beforeDinner);
+      fireEvent.click(screen.getByRole("button", { name: press }));
+      expect(screen.getByText(question)).toBeTruthy();
+
+      slideTo(5);
+      expect(screen.queryByText(question)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+      expect(screen.getByRole("button", { name: press })).toBeTruthy();
+      expect(screen.queryByText(question)).toBeNull();
+    });
+
+    it.each([
+      ["Complete", mocks.transitionPhase],
+      ["Complete mission", mocks.transitionStatus],
+      ["Done", mocks.transitionTask],
+      ["Resolve", mocks.updateIncident],
+      ["Log incident", mocks.createIncident],
+    ])("sends nothing for a press in the same moment: %s", async (name, write) => {
+      holdReplays();
+      write.mockReturnValue(new Promise(() => undefined));
+      mocks.getMission.mockResolvedValue(dinner);
+      const press: { current: (() => void) | null } = { current: null };
+      render(<PressWithTheMove press={press}><EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} /></PressWithTheMove>);
+      fireEvent.click(await screen.findByRole("button", { name: "Finish mission" }));
+      fireEvent.change(screen.getByLabelText("Incident title"), { target: { value: "Glass on the dance floor" } });
+      fireEvent.change(screen.getByLabelText("Incident detail"), { target: { value: "By the band." } });
+
+      const button = screen.getByRole<HTMLButtonElement>("button", { name });
+      let pressed = false;
+      press.current = () => {
+        pressed = button.isConnected;
+        button.click();
+      };
+      act(() => { slideTo(1); });
+      expect(pressed).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it("says what went wrong with a press of now beside now alone", async () => {
+      const older = replayAt(5);
+      mocks.getReplay.mockResolvedValue({ ...older, state: { ...older.state, incidents: [urgent] } });
+      mocks.transitionPhase.mockRejectedValueOnce(new ApiError(409, "Mission state changed in another session", "REVISION_CONFLICT"));
+      mocks.updateIncident.mockRejectedValueOnce(new ApiError(409, "Mission state changed in another session", "REVISION_CONFLICT"));
+      await openEvening();
+      fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+      expect(await screen.findByText(/The phases now show the latest\.$/u)).toBeTruthy();
+      await waitFor(() => { expect(screen.getByRole("button", { name: "Resolve" }).getAttribute("aria-disabled")).toBe("false"); });
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+      expect(await screen.findByText(/It now shows the latest\.$/u)).toBeTruthy();
+
+      slideTo(5);
+      expect(await screen.findByText("Drinks as at #5")).toBeTruthy();
+      expect(screen.getByText("Fire door propped open")).toBeTruthy();
+      expect(screen.queryAllByText(/the latest\.$/u)).toHaveLength(0);
+      fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+      expect(screen.getAllByText(/the latest\.$/u)).toHaveLength(2);
+    });
+
+    it("asks about the end anew after a look back, without what went wrong before", async () => {
+      holdReplays();
+      mocks.transitionStatus.mockRejectedValueOnce(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+      await openEvening();
+      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
+      fireEvent.click(screen.getByRole("button", { name: "Complete mission" }));
+      expect(await screen.findByText(/^The mission is still live\./u)).toBeTruthy();
+
+      slideTo(5);
+      fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
+      expect(screen.getByText("Complete this live mission?")).toBeTruthy();
+      expect(screen.queryByText(/^The mission is still live\./u)).toBeNull();
+    });
+
+    it.each([
+      ["the button", (): void => { fireEvent.click(screen.getByRole("button", { name: "Return to live" })); }],
+      ["the slider", (): void => { slideTo(14); }],
+    ])("returns to the newest there is with %s, also when the page has not drawn it yet", async (_what, goBack) => {
+      fakeClock();
+      holdReplays();
+      await openEvening();
+      slideTo(5);
+      const next = held<EventMissionBoard>();
+      mocks.getMission.mockReturnValue(next.promise);
+      await later(5_000);
+      await act(async () => {
+        next.release({ ...dinner, latestSequence: 15 });
+        await next.promise;
+        for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+        // The read has landed, and the page still ends at the number before.
+        expect(screen.getByRole("slider").getAttribute("max")).toBe("14");
+        goBack();
+      });
+      expect(screen.getByText("Live now")).toBeTruthy();
+      expect(screen.getByRole("slider")).toHaveProperty("value", "15");
+      expect(screen.queryByRole("button", { name: /^Return to/u })).toBeNull();
+    });
+
+    it("acknowledges while looking back", async () => {
+      mocks.getReplay.mockResolvedValue(replayAt(5));
+      mocks.acknowledge.mockResolvedValue(acknowledgementOf(BLOCKED));
+      await openEvening();
+      slideTo(5);
+      expect(await screen.findByText("Drinks as at #5")).toBeTruthy();
+
+      const waiting = screen.getByRole("region", { name: "Waiting for acknowledgement" });
+      fireEvent.click(within(waiting).getByRole("button", { name: "Acknowledge" }));
+      expect(mocks.acknowledge).toHaveBeenCalledWith(MISSION_ID, expect.objectContaining({ eventId: BLOCKED.id }));
+      await waitFor(() => { expect(screen.queryByRole("region", { name: "Waiting for acknowledgement" })).toBeNull(); });
+      expect(screen.getByText("Drinks as at #5")).toBeTruthy();
+      expect(chip()).toBe("Replay · #5");
+    });
+
+    it("keeps a half-written incident", async () => {
+      mocks.getReplay.mockResolvedValue(replayAt(5));
+      await openEvening();
+      fireEvent.change(screen.getByLabelText("Incident title"), { target: { value: "Glass on the dance floor" } });
+      fireEvent.change(screen.getByLabelText("Incident detail"), { target: { value: "By the band." } });
+
+      slideTo(5);
+      expect(await screen.findByText("Drinks as at #5")).toBeTruthy();
+      expect(screen.queryByLabelText("Incident title")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+      expect(await screen.findByLabelText("Incident title")).toHaveProperty("value", "Glass on the dance floor");
+      expect(screen.getByLabelText("Incident detail")).toHaveProperty("value", "By the band.");
+    });
+
+    it("returns to live, with the focus on History", async () => {
+      holdReplays();
+      await openEvening();
+      expect(screen.queryByRole("button", { name: /^Return to/u })).toBeNull();
+      slideTo(5);
+      const back = screen.getByRole("button", { name: "Return to live" });
+      back.focus();
+      fireEvent.click(back);
+      expect(screen.getByText("Live now")).toBeTruthy();
+      expect(screen.getByRole("slider")).toHaveProperty("value", "14");
+      expect(screen.queryByRole("button", { name: /^Return to/u })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "History" }));
+    });
+
+    it("returns to the end of a finished mission, and offers no return where it is already", async () => {
+      holdReplays();
+      await openEvening({ ...dinner, mission: { ...dinner.mission, status: "completed", completedAt: NOW } });
+      expect(chip()).toBe("Complete");
+      expect(screen.queryByRole("button", { name: /^Return to/u })).toBeNull();
+      slideTo(5);
+      const back = screen.getByRole("button", { name: "Return to the end" });
+      back.focus();
+      fireEvent.click(back);
+      expect(chip()).toBe("Complete");
+      expect(screen.queryByRole("button", { name: /^Return to/u })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "History" }));
+    });
+
+    it("lets the old replay go when another mission is live", async () => {
+      fakeClock();
+      mocks.getReplay.mockResolvedValue(replayAt(5));
+      await openEvening();
+      slideTo(5);
+      expect(await screen.findByText("Drinks as at #5")).toBeTruthy();
+
+      const other = "00000000-0000-4000-8000-000000000204";
+      const history = held<EventMissionTimeline>();
+      mocks.getTimeline.mockReturnValue(history.promise);
+      mocks.getMission.mockImplementation(() => Promise.resolve({
+        ...board, mission: { ...board.mission, id: other }, phases: [{ ...phaseAt(0, "Ceilidh", "active"), missionId: other }], latestSequence: 6,
+      }));
+      await later(5_000);
+      expect(screen.getByText("Live now")).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Now · Ceilidh" })).toBeTruthy();
+      expect(screen.queryByText("Drinks as at #5")).toBeNull();
+      expect(screen.getByRole("slider")).toHaveProperty("value", "6");
+      expect(figure()).toBe("#6");
+      // Nothing of the evening before stands under it while its own history is read.
+      expect(newest()).toBeUndefined();
+      expect(screen.queryByRole("region", { name: "Waiting for acknowledgement" })).toBeNull();
+
+      history.release({ missionId: other, events: [{ ...missionStartedEvent, missionId: other }], latestSequence: 6, hasMore: false });
+      await later(0);
+      expect(newest()).toBe("#1");
+    });
+
+    it("does not carry the question about one mission over to another", async () => {
+      fakeClock();
+      mocks.transitionStatus.mockRejectedValueOnce(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+      await openEvening();
+      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
+      fireEvent.click(screen.getByRole("button", { name: "Complete mission" }));
+      expect(await screen.findByText(/^The mission is still live\./u)).toBeTruthy();
+      expect(screen.getByText("Complete this live mission?")).toBeTruthy();
+      mocks.getMission.mockImplementation(() => Promise.resolve({
+        ...board, mission: { ...board.mission, id: "00000000-0000-4000-8000-000000000204" },
+      }));
+      await later(5_000);
+      expect(screen.queryByText("Complete this live mission?")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Finish mission" }));
+      expect(screen.getByText("Complete this live mission?")).toBeTruthy();
+      expect(screen.queryByText(/^The mission is still live\./u)).toBeNull();
+    });
+  });
+
+  describe("the number in the history", () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("reads a point once however often the board is read", async () => {
+      fakeClock();
+      const asked = holdReplays();
+      await openEvening();
+      slideTo(5);
+      await pastTheWait();
+      expect(asked.map((one) => one.sequence)).toEqual([5]);
+
+      const reads = mocks.getMission.mock.calls.length;
+      for (let poll = 1; poll <= 3; poll += 1) {
+        await later(5_000);
+        await pastTheWait();
+        expect(mocks.getMission).toHaveBeenCalledTimes(reads + poll);
+      }
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.signal?.aborted).toBe(false);
+
+      await asked[0]?.land();
+      expect(screen.getByText("Drinks as at #5")).toBeTruthy();
+      await later(5_000);
+      await pastTheWait();
+      expect(asked).toHaveLength(1);
+      expect(screen.getByText("Drinks as at #5")).toBeTruthy();
+    });
+
+    it("never puts a new number over an old state", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      const history = screen.getByRole("region", { name: "History" });
+      const onThePage = (): unknown => ({
+        chip: chip(), figure: figure(), newest: newest(), phase: screen.getByText(/^Drinks as at/u).textContent,
+      });
+      const first = { chip: "Replay · #1", figure: "#1", newest: "#1", phase: "Drinks as at #1" };
+
+      expect(screen.getByText("Fire door propped open")).toBeTruthy();
+      slideTo(1);
+      await waitFor(() => { expect(asked).toHaveLength(1); });
+      await asked[0]?.land();
+      expect(onThePage()).toEqual(first);
+      // Nor what is open now over a moment when it had not happened yet.
+      expect(screen.queryByText("Fire door propped open")).toBeNull();
+
+      slideTo(2);
+      const line = within(history).getByRole("status");
+      expect(line.textContent).toBe("Opening #2…");
+      // Below the button, which stays where the finger is.
+      expect(screen.getByRole("button", { name: "Return to live" }).compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getByLabelText("Replay through sequence 2")).toHaveProperty("value", "2");
+      expect(onThePage()).toEqual(first);
+      await waitFor(() => { expect(asked).toHaveLength(2); });
+      expect(onThePage()).toEqual(first);
+
+      await asked[1]?.fail();
+      expect(within(history).getByRole("alert").textContent).toBe("#2 did not load, so this is still #1.");
+      expect(within(history).queryByRole("status")).toBeNull();
+      expect(onThePage()).toEqual(first);
+
+      const again = within(history).getByRole("button", { name: "Try again" });
+      again.focus();
+      fireEvent.click(again);
+      expect(within(history).queryByRole("alert")).toBeNull();
+      expect(within(history).getByRole("status").textContent).toBe("Opening #2…");
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "History" }));
+      await waitFor(() => { expect(asked).toHaveLength(3); });
+      expect(asked[2]?.sequence).toBe(2);
+      await asked[2]?.land();
+      expect(onThePage()).toEqual({ chip: "Replay · #2", figure: "#2", newest: "#2", phase: "Drinks as at #2" });
+      expect(within(history).queryByRole("status")).toBeNull();
+    });
+
+    it("says that it still shows the latest when the first point does not load", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      const history = screen.getByRole("region", { name: "History" });
+      slideTo(5);
+      expect([chip(), figure(), newest()]).toEqual(["Showing the latest", "#14", "#14"]);
+      await waitFor(() => { expect(asked).toHaveLength(1); });
+      await asked[0]?.fail();
+      expect(within(history).getByRole("alert").textContent).toBe("#5 did not load, so this is still the latest.");
+      expect([chip(), figure(), newest()]).toEqual(["Showing the latest", "#14", "#14"]);
+    });
+
+    it("lets a failure go with the next move, and with the return", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      const history = screen.getByRole("region", { name: "History" });
+      const failNext = async (sequence: number, count: number): Promise<void> => {
+        slideTo(sequence);
+        // Before any answer: what is said is about this point, not the last one.
+        expect(within(history).queryByRole("alert")).toBeNull();
+        expect(within(history).getByRole("status").textContent).toBe(`Opening #${String(sequence)}…`);
+        await waitFor(() => { expect(asked).toHaveLength(count); });
+        await asked[count - 1]?.fail();
+        expect(within(history).getByRole("alert").textContent).toContain(`#${String(sequence)} did not load`);
+      };
+      await failNext(5, 1);
+      await failNext(6, 2);
+      fireEvent.click(within(history).getByRole("button", { name: "Return to live" }));
+      expect(within(history).queryByRole("alert")).toBeNull();
+      await failNext(6, 3);
+    });
+
+    it("asks for the point where the slider rests, and for none that it passes", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      for (const passed of [12, 9, 5]) {
+        slideTo(passed);
+        await act(async () => { await new Promise((done) => { setTimeout(done, 5); }); });
+      }
+      expect(asked).toHaveLength(0);
+      await pastTheWait();
+      expect(asked.map((one) => one.sequence)).toEqual([5]);
+    });
+
+    it("asks nothing for the point that is already on the page", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      slideTo(5);
+      await waitFor(() => { expect(asked).toHaveLength(1); });
+      await asked[0]?.land();
+      slideTo(7);
+      slideTo(5);
+      expect(screen.queryByText(/^Opening/u)).toBeNull();
+      await pastTheWait();
+      expect(asked).toHaveLength(1);
+      expect(chip()).toBe("Replay · #5");
+
+      // Back at the end it is let go: the next look back starts from the latest.
+      fireEvent.click(screen.getByRole("button", { name: "Return to live" }));
+      slideTo(7);
+      expect([chip(), figure()]).toEqual(["Showing the latest", "#14"]);
+    });
+
+    it("drops an answer that comes after the slider has moved on", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      slideTo(5);
+      await waitFor(() => { expect(asked).toHaveLength(1); });
+      slideTo(7);
+      expect(asked[0]?.signal?.aborted).toBe(true);
+      await asked[0]?.land();
+      expect(chip()).toBe("Showing the latest");
+      await waitFor(() => { expect(asked).toHaveLength(2); });
+      await asked[1]?.land();
+      expect(chip()).toBe("Replay · #7");
+    });
+  });
+
+  describe("when nobody looks, and when the evening is over", () => {
+    let visibility: DocumentVisibilityState = "visible";
+    let seen: { readonly mockRestore: () => void } | null = null;
+    beforeEach(() => {
+      fakeClock();
+      visibility = "visible";
+      seen = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    });
+    afterEach(() => {
+      seen?.mockRestore();
+      vi.useRealTimers();
+    });
+
+    /** The tab is left, or looked at again. No time passes with it. */
+    const turn = async (to: DocumentVisibilityState): Promise<void> => {
+      visibility = to;
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await new Promise((done) => { setTimeout(done, 0); });
+      });
+    };
+    const reads = (): number => mocks.getMission.mock.calls.length;
+    const heartbeats = (): number => mocks.heartbeat.mock.calls.length;
+    const sentence = (): string => document.querySelector(".mission-behind")?.textContent ?? "";
+
+    it("asks nothing while hidden, and at once when it is seen", async () => {
+      await openEvening();
+      const before = [reads(), heartbeats()] as const;
+      await turn("hidden");
+      await later(60_000);
+      expect([reads(), heartbeats()]).toEqual(before);
+
+      await turn("visible");
+      expect([reads(), heartbeats()]).toEqual([before[0] + 1, before[1] + 1]);
+      // And it goes on from there.
+      await later(5_000);
+      expect(reads()).toBe(before[0] + 2);
+    });
+
+    it("says from when the page is until the first read after a long absence lands", async () => {
+      await openEvening();
+      await turn("hidden");
+      await later(600_000);
+      const asked = holdBoards();
+      await turn("visible");
+      expect(asked).toHaveLength(1);
+      expect(chip()).toBe("As at 18:20:00");
+      expect(document.querySelector(".mission-live-state")?.getAttribute("data-live")).toBe("false");
+      expect(sentence()).toBe("");
+      await later(10_000);
+      expect([chip(), sentence()]).toEqual(["As at 18:20:00", ""]);
+
+      await asked[0]?.land();
+      expect([chip(), sentence()]).toEqual(["Live now", ""]);
+    });
+
+    it.each([
+      ["fails", async (asked: readonly AskedBoard[]): Promise<void> => { await asked[0]?.fail(); }],
+      ["is not answered within fifteen seconds", async (): Promise<void> => { await later(20_000); }],
+    ])("says that it could not be read again when the first read after a long absence %s", async (_how, goWrong) => {
+      await openEvening();
+      await turn("hidden");
+      await later(600_000);
+      const asked = holdBoards();
+      await turn("visible");
+      expect(sentence()).toBe("");
+      await goWrong(asked);
+      expect(chip()).toBe("As at 18:20:00");
+      expect(sentence()).toBe("Mission Control could not be read again, so this is how it stood at 18:20:00. It keeps trying.");
+    });
+
+    it("says it on the venue's clock", async () => {
+      mocks.getVenue.mockResolvedValue({ ...HALL, timezone: "Asia/Tokyo" });
+      await openEvening();
+      await turn("hidden");
+      await later(600_000);
+      holdBoards();
+      await turn("visible");
+      expect(chip()).toBe("As at 02:20:00");
+    });
+
+    it("goes on saying Live now after a short absence", async () => {
+      await openEvening();
+      await turn("hidden");
+      await later(12_000);
+      const asked = holdBoards();
+      await turn("visible");
+      expect(asked).toHaveLength(1);
+      expect([chip(), sentence()]).toEqual(["Live now", ""]);
+      await asked[0]?.land();
+      expect([chip(), sentence()]).toEqual(["Live now", ""]);
+    });
+
+    it("counts the start of a mission as a reading", async () => {
+      mocks.getMission.mockRejectedValue(new ApiError(404, "Mission not found", "NOT_FOUND"));
+      mocks.startMission.mockResolvedValue(board);
+      render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+      const start = await screen.findByRole("button", { name: /start live mission/iu });
+      await later(600_000);
+      fireEvent.click(start);
+      expect(await screen.findByText("Live now")).toBeTruthy();
+      await turn("hidden");
+      await later(4_000);
+      holdBoards();
+      await turn("visible");
+      expect(chip()).toBe("Live now");
+    });
+
+    it("gives up a read that was under way when the page was hidden", async () => {
+      await openEvening();
+      const asked = holdBoards();
+      await later(5_000);
+      expect(asked).toHaveLength(1);
+      await turn("hidden");
+      await later(600_000);
+      expect(asked).toHaveLength(1);
+      await turn("visible");
+      expect(asked.map((one) => one.signal?.aborted)).toEqual([true, false]);
+      expect([chip(), sentence()]).toEqual(["As at 18:20:00", ""]);
+      await asked[1]?.land();
+      expect(chip()).toBe("Live now");
+    });
+
+    it("asks again for a point of the history that was on its way when the page was hidden", async () => {
+      const asked = holdReplays();
+      await openEvening();
+      slideTo(5);
+      await pastTheWait();
+      expect(asked).toHaveLength(1);
+      await turn("hidden");
+      await later(600_000);
+      await turn("visible");
+      await pastTheWait();
+      expect(asked.map((one) => [one.sequence, one.signal?.aborted])).toEqual([[5, true], [5, false]]);
+      await asked[1]?.land();
+      expect(chip()).toBe("Replay · #5");
+
+      // One that is on the page is not asked for again.
+      await turn("hidden");
+      await turn("visible");
+      await pastTheWait();
+      expect(asked).toHaveLength(2);
+    });
+
+    it("says nothing of a read that died while the page was hidden", async () => {
+      await openEvening();
+      const asked = holdBoards();
+      await later(5_000);
+      await turn("hidden");
+      await asked[0]?.fail();
+      await turn("visible");
+      expect(asked).toHaveLength(2);
+      expect([chip(), sentence()]).toEqual(["Live now", ""]);
+    });
+
+    it("gives up the read after a write too, and lets its failure say nothing", async () => {
+      await openEvening();
+      const asked = holdBoards();
+      mocks.acknowledge.mockResolvedValue(acknowledgementOf(BLOCKED));
+      fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+      await later(0);
+      expect(asked).toHaveLength(1);
+      await turn("hidden");
+      await later(4_000);
+      await turn("visible");
+      expect(asked.map((one) => one.signal?.aborted)).toEqual([true, false]);
+      expect([chip(), sentence()]).toEqual(["Live now", ""]);
+    });
+
+    it("asks nothing for a write that lands while the page is hidden", async () => {
+      await openEvening();
+      const write = held<EventMissionAcknowledgement>();
+      mocks.acknowledge.mockReturnValue(write.promise);
+      fireEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+      await turn("hidden");
+      const before = reads();
+      write.release(acknowledgementOf(BLOCKED));
+      await later(0);
+      expect(screen.queryByRole("region", { name: "Waiting for acknowledgement" })).toBeNull();
+      expect(reads()).toBe(before);
+      await turn("visible");
+      expect(reads()).toBe(before + 1);
+    });
+
+    it("has its first patience back when it is seen again", async () => {
+      await openEvening();
+      const asked = holdBoards();
+      // The first is given up after fifteen seconds; the second may take thirty.
+      await later(20_000);
+      expect(asked.map((one) => one.signal?.aborted)).toEqual([true, false]);
+      await turn("hidden");
+      await later(60_000);
+      await turn("visible");
+      expect(asked.map((one) => one.signal?.aborted)).toEqual([true, true, false]);
+      await later(20_000);
+      expect(asked.map((one) => one.signal?.aborted)).toEqual([true, true, true, false]);
+    });
+
+    it("asks once a minute after the end, and sends no heartbeat", async () => {
+      await openEvening();
+      const ended = { ...dinner.mission, status: "completed", completedAt: NOW } as const;
+      const ending = recorded(15, { kind: "mission_status_changed", fromStatus: "live", mission: ended, reason: null });
+      mocks.getMission.mockImplementation(() => Promise.resolve({ ...dinner, mission: ended, latestSequence: 15 }));
+      // The last lines of the history come after the board that says it is over.
+      const last = held<EventMissionTimeline>();
+      const signals: AbortSignal[] = [];
+      mocks.getTimeline.mockImplementation((_mission: string, _after: number, _limit: number, signal: AbortSignal) => new Promise<EventMissionTimeline>((resolve, reject) => {
+        signals.push(signal);
+        signal.addEventListener("abort", () => { reject(new DOMException("The read was given up.", "AbortError")); });
+        void last.promise.then(resolve);
+      }));
+      await later(5_000);
+      expect(chip()).toBe("Complete");
+      expect(signals.map((signal) => signal.aborted)).toEqual([false]);
+      last.release({ ...timeline, events: [ending], latestSequence: 15 });
+      await later(0);
+      expect(newest()).toBe("#15");
+      // The operator leaves the presence list as somebody who closes the page does.
+      expect(mocks.deletePresence).toHaveBeenCalledTimes(1);
+      expect(mocks.deletePresence).toHaveBeenCalledWith(expect.stringContaining(`/event-missions/${MISSION_ID}/presence/`));
+
+      const [read, beaten] = [reads(), heartbeats()];
+      await later(55_000);
+      expect(reads()).toBe(read);
+      await later(5_000);
+      expect(reads()).toBe(read + 1);
+      expect(sentence()).toBe("");
+
+      // A read that fails is asked again as in the evening itself.
+      mocks.getMission.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      await later(60_000);
+      expect(reads()).toBe(read + 2);
+      expect(sentence()).toContain("It keeps trying.");
+      await later(5_000);
+      expect(reads()).toBe(read + 3);
+      mocks.getMission.mockImplementation(() => Promise.resolve({ ...dinner, mission: ended, latestSequence: 15 }));
+      await later(5_000);
+      expect(reads()).toBe(read + 4);
+      expect(sentence()).toBe("");
+      await later(55_000);
+      expect(reads()).toBe(read + 4);
+
+      // Seen again it is read at once, and still sends no heartbeat.
+      await turn("hidden");
+      await turn("visible");
+      expect(reads()).toBe(read + 5);
+      expect(heartbeats()).toBe(beaten);
+    });
+
+    it("rests in the same way when the event was called off", async () => {
+      await openEvening({ ...dinner, mission: { ...dinner.mission, status: "cancelled", cancelledAt: NOW } });
+      expect(chip()).toBe("Cancelled");
+      const read = reads();
+      await later(55_000);
+      expect(reads()).toBe(read);
+      await later(5_000);
+      expect(reads()).toBe(read + 1);
+      expect(heartbeats()).toBe(0);
+    });
+
+    it("asks again after five seconds when the history of a finished mission did not load with it", async () => {
+      const ended: EventMissionBoard = { ...dinner, mission: { ...dinner.mission, status: "completed", completedAt: NOW } };
+      mocks.getMission.mockImplementation(() => Promise.resolve({ ...ended }));
+      mocks.getTimeline.mockRejectedValueOnce(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+      render(<EventMissionControl eventId={EVENT_ID} handoffPackId={PACK_ID} />);
+      expect(await screen.findByText("Mission Control unavailable")).toBeTruthy();
+      await later(5_000);
+      expect(chip()).toBe("Complete");
+    });
   });
 });
 

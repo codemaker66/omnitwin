@@ -13,10 +13,11 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
 // leaves a phrase its own rule still refuses, which then threw and took the
 // whole board down for every page.
 //
-// Two kinds of reader still carry that rule, and for them alone each phrase
-// the rule refuses is HELD TOGETHER (heldTogether): its spaces become no-break
-// spaces and its hyphen a no-break hyphen. The words read exactly as written,
-// keep their length, and pass the rule.
+// Two kinds of reader still carry that rule, and one field carries it for
+// every reader. For these alone each phrase the rule refuses is HELD TOGETHER
+// (heldTogether): its spaces become no-break spaces and its hyphen a no-break
+// hyphen. The words read exactly as written, keep their length, and pass the
+// rule.
 //   - A page from before staff's own words (EventDayStaffTextSchema), open all
 //     day on a tablet, which refuses a whole board over one such phrase in an
 //     issue's detail or an escalation note. The API serves the words as written
@@ -25,6 +26,11 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
 //   - The board's stored status lines ("Issue logged: <title>."), which the API
 //     as it was before reads with the rule: held together when written
 //     (statusLine), so a rollback of the API never blanks a board.
+//   - A supplier arrival's detail on the board, the room and the door in the
+//     office's words, whose schema (EventDaySupplierArrivalSchema) carries the
+//     rule: held together each time the board is read (supplierArrivalLine in
+//     event-day-ops.ts). A door called "the fire approved exit" would
+//     otherwise take the whole board down for everyone.
 // Only ever on staff-only fields. Text held together slips past the rule, so
 // it must never be used on anything a client, a supplier or the public reads.
 //
@@ -32,7 +38,8 @@ import { PUBLIC_CLAIM_PHRASES, type EventDayIssue, type EventDayOpsBoard } from 
 // and the header's check in routes/event-day-ops.ts) once no page from before
 // this release can still be open, a week at the earliest after this release's
 // web went live (follow-up of T-803). The status-line half stays while any API
-// that reads status lines with the rule may be rolled back to.
+// that reads status lines with the rule may be rolled back to, and the
+// arrival's detail while its schema carries the rule.
 // ---------------------------------------------------------------------------
 
 /** The most an escalation note or a status line holds, as the board has

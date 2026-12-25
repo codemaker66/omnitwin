@@ -325,7 +325,8 @@ async function readSheet(db: Database, day: DayListing, layout: { readonly id: s
   try {
     const result = await assembleSheetDataV2(db, layout.id, baseUrl, null, { timing: false });
     if (result === null || result.authPivot.venueId !== day.venue.id) return { state: "gone" };
-    const paperCheck = await buildSheetPaperCheck(baseUrl, layout.id, result.issue);
+    // The booking's own hours, as printed below: the payload was read without any.
+    const paperCheck = await buildSheetPaperCheck(baseUrl, layout.id, result.issue, timing);
     const { payload } = result;
     return {
       state: "printed",
