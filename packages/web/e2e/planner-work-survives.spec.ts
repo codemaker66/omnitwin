@@ -355,11 +355,14 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   expect(stored(server)).toEqual([[1], "5.000", "8.000"]);
 
   await choice.getByRole("button", { name: "Show the newer version" }).tap();
+  // The receipt goes after six seconds, and a slow machine takes longer over what follows. With the keyboard on its key it stays.
+  const undo = page.getByTestId("placement-notice").getByRole("button", { name: "Undo", exact: true });
+  await undo.focus();
   await expect.poll(() => tables(page)).toEqual([5, 8]);
   await expect(choice).toHaveCount(0);
 
-  // The receipt's Undo brings the phone's version back, and with it the choice. Going back has saved nothing either.
-  await page.getByTestId("placement-notice").getByRole("button", { name: "Undo", exact: true }).tap();
+  // Its Undo brings the phone's version back, and with it the choice. Going back has saved nothing either.
+  await undo.tap();
   await expect.poll(() => tables(page)).toEqual([7.5, 9]);
   await wellPastTheAutosave(page);
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();

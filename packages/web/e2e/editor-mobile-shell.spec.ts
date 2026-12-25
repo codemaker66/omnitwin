@@ -883,8 +883,10 @@ test.describe("Small phone canvas placement", () => {
       const bar = page.getByTestId("planner-toolbar");
       await bar.getByRole("button", { name: "Delete", exact: true }).tap();
       const line = page.getByTestId("placement-notice");
-      await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");
       const undo = line.getByRole("button", { name: "Undo", exact: true });
+      // The line goes after six seconds, and a slow machine takes longer over what follows. With the keyboard on its key it stays.
+      await undo.focus();
+      await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");
       await expect(undo).toBeVisible();
 
       const stands = await line.evaluate(async (said) => {

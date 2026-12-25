@@ -319,19 +319,31 @@ async function endlessAnimationsAtRest(page: Page): Promise<Breaths> {
 }
 
 /** What a browser's own translation does to a page: each text goes, and a
- *  <font> with other words stands in its place. */
-async function translateThePage(page: Page): Promise<void> {
-  await page.evaluate(() => {
+ *  <font> with other words stands in its place. Safari's and Firefox's take
+ *  out all the texts of a line and put in as many as they need, here one:
+ *  Safari a new one, Firefox one of the page's own with its words in it. */
+async function translateThePage(page: Page, as: "chrome" | "safari" | "firefox"): Promise<void> {
+  await page.evaluate((way) => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const texts: Text[] = [];
     while (walker.nextNode() !== null) if (walker.currentNode instanceof Text) texts.push(walker.currentNode);
+    if (way !== "chrome") {
+      for (const line of new Set(texts.map((text) => text.parentElement))) {
+        const own = texts.filter((text) => text.parentElement === line), words = own.map((text) => text.data).join("");
+        for (const text of own) text.remove();
+        const [first = document.createTextNode("")] = way === "firefox" ? own : [];
+        first.data = `(${words})`;
+        line?.append(first);
+      }
+      return;
+    }
     for (const text of texts) {
       const tag: string = "font";
       const words = document.createElement(tag);
       words.textContent = `(${text.data})`;
       text.replaceWith(words);
     }
-  });
+  }, as);
 }
 
 test.describe("Day Board", () => {
@@ -461,25 +473,28 @@ test.describe("Day Board", () => {
     page.on("pageerror", (error) => { lost.push(error.message); });
     await openBoard(page);
     await checksToTick(page);
-    await expect(page.locator(".dayboard-summary")).toHaveText("One function is live and two are getting ready.");
-    const day = page.locator(".dayboard-subtitle");
-    for (const [from, key, to] of [["Saturday 3 October", "ArrowRight", "Sunday 4 October"], ["Sunday 4 October", "ArrowLeft", "Saturday 3 October"]] as const) {
-      await expect(day).toHaveText(from);
-      await translateThePage(page);
-      await expect(day).toHaveText(`(${from})`);
-      await page.keyboard.press(key);
-      await expect(day).toHaveText(to);
+    const day = page.locator(".dayboard-subtitle"), opening = page.locator("[data-checks=opening]");
+    // A number inside a line is a text of its own: what it changes to is what
+    // the page says. Where nothing stands for that text alone, the whole line
+    // is as it was drawn.
+    for (const [as, count] of [["chrome", "( )1( of )(2)"], ["safari", "1 of 2"], ["firefox", "1 of 2"]] as const) {
+      await page.reload();
+      await expect(page.locator(".dayboard-summary")).toHaveText("One function is live and two are getting ready.");
+      for (const [from, key, to] of [["Saturday 3 October", "ArrowRight", "Sunday 4 October"], ["Sunday 4 October", "ArrowLeft", "Saturday 3 October"]] as const) {
+        await expect(day).toHaveText(from);
+        await translateThePage(page, as);
+        await expect(day).toHaveText(`(${from})`);
+        await page.keyboard.press(key);
+        await expect(day).toHaveText(to);
+      }
+      await expect(page.getByRole("region", { name: "Grand Hall" })).toBeVisible();
+      await page.locator(".dayboard-building summary").click();
+      await expect(opening.locator(".dayboard-checks-count")).toHaveText("0 of 2");
+      await translateThePage(page, as);
+      await opening.getByRole("checkbox").first().click();
+      await expect(opening.locator(".dayboard-checks-count")).toHaveText(count);
+      await expect(opening.getByRole("checkbox").first()).toBeChecked();
     }
-    await expect(page.getByRole("region", { name: "Grand Hall" })).toBeVisible();
-
-    // A number inside a line is a text of its own: what it changes to is what the page says.
-    const opening = page.locator("[data-checks=opening]");
-    await page.locator(".dayboard-building summary").click();
-    await expect(opening.locator(".dayboard-checks-count")).toHaveText("0 of 2");
-    await translateThePage(page);
-    await opening.getByRole("checkbox").first().click();
-    await expect(opening.locator(".dayboard-checks-count")).toHaveText("( )1( of )(2)");
-    await expect(opening.getByRole("checkbox").first()).toBeChecked();
     expect(lost).toEqual([]);
   });
 

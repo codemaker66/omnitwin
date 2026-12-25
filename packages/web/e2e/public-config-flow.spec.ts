@@ -519,6 +519,8 @@ placedObjectsTest.describe("Editor with placed objects", () => {
       return editor.useEditorStore.getState().objects.length;
     });
     const deck = page.getByRole("region", { name: "Planner command deck" });
+    const line = page.getByTestId("placement-notice");
+    const undo = line.getByRole("button", { name: "Undo", exact: true });
     // The table is chosen through the planner's own stores, as a click on it chooses it, and removed by the deck.
     // Named first where a name is given, as the inspector names it: a long name makes a long line.
     const removeTheTable = async (named?: string): Promise<void> => {
@@ -532,10 +534,10 @@ placedObjectsTest.describe("Editor with placed objects", () => {
         selection.useSelectionStore.getState().select(table.id);
       }, named);
       await deck.getByTestId("planner-command-action-delete").click();
+      // The line goes after six seconds, and a slow machine takes longer over what follows. With the keyboard on its key it stays.
+      await undo.focus();
       expect(await pieces()).toBe(0);
     };
-    const line = page.getByTestId("placement-notice");
-    const undo = line.getByRole("button", { name: "Undo", exact: true });
     // Where the line stands, measured in one look.
     const stands = (): Promise<Readonly<Record<string, boolean>>> => line.evaluate(async (said) => {
       await Promise.allSettled(said.getAnimations().map((animation) => animation.finished));
@@ -576,7 +578,6 @@ placedObjectsTest.describe("Editor with placed objects", () => {
 
     await removeTheTable();
     await expect(line.locator("span")).toHaveText(/^Removed \S/u);
-    // A pointer on the key holds the line for as long as it is looked at.
     await undo.hover();
     expect(await stands()).toEqual(CLEAR);
     await expectClear(line, deck, 4);
