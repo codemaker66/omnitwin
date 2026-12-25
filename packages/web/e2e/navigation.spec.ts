@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test, expect } from "@playwright/test";
 
 // ---------------------------------------------------------------------------
@@ -144,6 +147,8 @@ test.describe("Navigation", () => {
     let asked = 0;
     let lineDown = false;
     await page.route(/\/src\/main\.tsx/, async (route) => {
+      // The page's own question, not its look into the browser's store (T-1083): there is none while a route stands here.
+      if (route.request().resourceType() !== "script") { await route.abort(); return; }
       asked += 1;
       if (asked === 1 || lineDown) await route.abort("connectionreset");
       else await route.continue();
@@ -164,6 +169,34 @@ test.describe("Navigation", () => {
     lineDown = false;
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(opened).toBeVisible();
+  });
+
+  // While a release switches over, the new page can be answered for one of its files by the old build, which has not got
+  // it, and the browser was told to keep that for a year (T-1083). A route here would switch the browser's store off, so a
+  // small server plays the site: the first script out of index.html, and one file.
+  test("a file that the browser was told to keep as missing is asked for anew, and the page opens by itself", async ({ page }) => {
+    const firstScript = /<script>[\s\S]*?<\/script>/u.exec(readFileSync("index.html", "utf8"))?.[0] ?? "";
+    let asked = 0;
+    const site = createServer((request, response) => {
+      if (request.url === "/assets/piece.js") {
+        asked += 1;
+        response.writeHead(asked === 1 ? 404 : 200, { "Content-Type": "text/javascript", "Cache-Control": "public, max-age=31536000, immutable" });
+        response.end(asked === 1 ? "" : 'document.getElementById("root").textContent = "The hall is open";');
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+      response.end(`<!doctype html><title>The hall</title>${firstScript}<div id="root"><div id="vv-bootstrap">Opening…</div></div><script type="module" src="/assets/piece.js"></script>`);
+    });
+    await new Promise<void>((resolve) => { site.listen(0, "127.0.0.1", resolve); });
+    try {
+      await page.goto(`http://127.0.0.1:${String((site.address() as AddressInfo).port)}/`);
+      await expect(page.getByText("The hall is open")).toBeVisible();
+      // Refused, then had; the page after the reload takes it from the store.
+      expect(asked).toBe(2);
+    } finally {
+      site.closeAllConnections();
+      site.close();
+    }
   });
 
   test("page has correct title", async ({ page }) => {
