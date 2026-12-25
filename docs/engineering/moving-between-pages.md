@@ -104,7 +104,8 @@ Rules that keep this safe:
   browser's own glide took three quarters of a second. Back still returns to where the
   person was.
 - **No fade on arrival.** A fade holds a finished page back for as long as it lasts, on
-  every visit. The front door fades in once, as a visit begins.
+  every visit. The front door fades in once, as a visit begins, and only where its first
+  screen did not stand there already (below).
 
 `app-frame.test.tsx` fails when a piece of what stands around every page is taken out, or
 when a public page's link loads the app again; `front-door-routes.test.tsx` when a public
@@ -112,6 +113,43 @@ page links to an address whose route
 names no code, `DashboardLayout.test.tsx` when a header button does not say where it
 leads, and `GuardedPagePreload.test.tsx` when the staff pages stop bringing each other's
 code.
+
+## The front door's first screen
+
+A whole load of "/" shows the head, the hall's photograph and name and the ways in before
+any script has come: `index.html` carries them, and the page takes their place. The build
+writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib/front-door-block-plugin.ts)).
+
+- **To change that screen, change the page** (`RoomsHomePage.tsx`, and
+  `pages/front-door/first-screen.css` for the rules both use). `front-door-first-screen.test.tsx`
+  then fails and says how to write the words anew. Never edit `first-screen.html` by hand.
+  A line that only one kind of build has ends with whose it is: `walk` where the hall may be
+  drawn (development, a preview), `tour` on the live site. The measured line's rules are in
+  `walk.css`, which only the first kind carries.
+- **Every rule in `first-screen.css` is on the line before the first word is,** and at every
+  other address that `index.html` is served for: the tour, the sign-in, the staff pages. The
+  whole screen is about 2 kB there, compressed. So what only the rest of the page needs
+  belongs in `RoomsHomePage.css`. The test fails for a rule that nothing on the screen uses, and
+  for a rule about that screen in `RoomsHomePage.css`, which only the page would have.
+- **It stands at "/" alone,** though `index.html` is served for every address without a
+  document of its own. It lies in a `<template>`, which shows nothing and loads no picture;
+  a small script brings it out at "/" and takes it away everywhere else, and the titled
+  copies (`route-documents.ts`) are written without it.
+- **It stays behind the opening screen in the file.** Its script waits for the style sheets and
+  holds up whatever is below it, and the watch over a dead line (T-1066) does nothing before
+  the opening screen is there. `public-copy-sweep.test.ts` holds the built pages to it. At "/"
+  `Activity.css` keeps the opening screen unseen for its first second, so it never flashes up.
+- **It asks for no web font on a first visit.** The app does, as before: fonts asked for
+  earlier hold the app back on a weak line, and the page could be used later than without
+  the screen. The words stand in the face the page itself shows until its fonts have come.
+- **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
+  keyboard stays on its link, the photograph stays until the page's own is there, and a
+  link that somebody is pressing just then is left alone until the press has done its work.
+- **The wait and what went wrong stand below it** (`standing.css`), in the words that
+  `index.html` and the app have for them.
+
+`e2e/front-door-first-screen.spec.ts` compares every property of every element on the two
+screens in a browser, and counts the frames without the hall's name.
 
 ## Measuring it
 

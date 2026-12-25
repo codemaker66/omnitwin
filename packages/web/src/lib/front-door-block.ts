@@ -1,0 +1,59 @@
+// ---------------------------------------------------------------------------
+// The front door's first screen may stand in the document before the app is
+// there (front-door-block-plugin.ts). The page draws the same screen and takes
+// its place in one go, before the browser paints: nobody sees the change.
+// ---------------------------------------------------------------------------
+
+/** The first screen that index.html brought, while it stands. */
+export function standingFirstScreen(): HTMLElement | null {
+  return document.getElementById("vv-front-door");
+}
+
+/** Whether somebody is pressing on that screen just now. */
+export function pressedOnFirstScreen(): boolean {
+  return standingFirstScreen()?.dataset["pressed"] !== undefined;
+}
+
+/** In how many milliseconds the wait below that screen is said: 1.2 seconds after
+ *  the first paint, as for index.html's own (pages/front-door/standing.css). Less
+ *  than nothing once it stands there. */
+export function waitSaidIn(): number {
+  const painted = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+  return Math.round(painted + 1_200 - performance.now());
+}
+
+/** Where the keyboard can stand on the first screen, in the order of the page. */
+const PLACES = "a[href], main";
+
+/**
+ * Puts the page in the place of the standing first screen, with the keyboard on
+ * the link it was on and the photograph never gone. False while somebody is
+ * pressing on that screen: their press would come to nothing. Then nothing has
+ * happened yet, and `whenLetGo` says when to try again.
+ */
+export function takeOverFirstScreen(page: HTMLElement): boolean {
+  const standing = standingFirstScreen();
+  if (standing === null) return true;
+  if (pressedOnFirstScreen()) return false;
+
+  const place = [...standing.querySelectorAll(PLACES)].findIndex((element) => element === document.activeElement);
+  if (place !== -1) page.querySelectorAll<HTMLElement>(PLACES)[place]?.focus({ preventScroll: true });
+
+  // A browser may take a frame to give a new <img> even a picture it already
+  // has. Until the page's own has it, the one on the screen stays beneath.
+  const shown = standing.querySelector("img");
+  const own = page.querySelector("img");
+  if (shown !== null && own !== null && !own.complete) {
+    shown.alt = "";
+    own.before(shown);
+    own.addEventListener("load", () => { shown.remove(); }, { once: true });
+  }
+  standing.remove();
+  return true;
+}
+
+/** Calls back once the press on the standing first screen is over and has done its work. */
+export function whenLetGo(then: () => void): void {
+  if (pressedOnFirstScreen()) standingFirstScreen()?.addEventListener("vv-free", then, { once: true });
+  else then();
+}
