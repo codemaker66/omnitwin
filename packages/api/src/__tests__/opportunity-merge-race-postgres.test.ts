@@ -339,6 +339,27 @@ describe.skipIf(PLATFORM_TARGET === undefined)("deal writes during merges on the
     expect(await contactOf(c.deal)).toBe(c.l);
   }, 60_000);
 
+  it("takes the enquiries before the deals when a merge is undone, as every other writer of both does", async () => {
+    const c = await couple();
+    const made = await merge(c.l, c.s);
+    expect(made.statusCode, made.body).toBe(201);
+    const mergeId = made.json<{ data: { mergeId: string } }>().data.mergeId;
+    let undoing: Promise<LightMyRequestResponse> | undefined;
+    const { waiting, dealsFree } = await holding(async (holder, holderPid) => {
+      await holder.query("SELECT 1 FROM enquiries WHERE id = $1 FOR UPDATE", [c.enquiry]);
+      undoing = undo(mergeId);
+      const undoWaiting = await blockedBy(holder, holderPid, "the held enquiry");
+      // It has not taken the deal yet: whoever holds the enquiry may still have it.
+      const free = await holder.query("SELECT 1 FROM opportunities WHERE id = $1 FOR UPDATE SKIP LOCKED", [c.deal]);
+      return { waiting: undoWaiting, dealsFree: free.rowCount };
+    });
+    expect(waiting.query).toMatch(/^update "enquiries"/iu);
+    expect(dealsFree).toBe(1);
+    const undone = await undoing;
+    expect(undone?.statusCode, undone?.body).toBe(200);
+    expect(await contactOf(c.deal)).toBe(c.l);
+  }, 60_000);
+
   it("answers try again when a new deal meets a deadlock", async () => {
     const person = await f.addPerson({ name: "Ewan Gillies" });
     const household = await f.addOrganisation({ name: "Gillies household" });

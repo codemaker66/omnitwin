@@ -487,11 +487,22 @@ export async function opportunityRoutes(
       // Follow-ups and linked proposals are newest-first under a total order,
       // matching the list endpoints so a staff member never sees one surface
       // ordered oldest-first and another newest-first for the same records.
+      // Every follow-up still open is among them, however old: only those that
+      // are done or cancelled stop at the newest hundred.
       db.select()
         .from(followUpTasks)
-        .where(eq(followUpTasks.opportunityId, opportunity.id))
-        .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))
-        .limit(100),
+        .where(and(
+          eq(followUpTasks.opportunityId, opportunity.id),
+          or(
+            eq(followUpTasks.status, "open"),
+            inArray(followUpTasks.id, db.select({ id: followUpTasks.id })
+              .from(followUpTasks)
+              .where(and(eq(followUpTasks.opportunityId, opportunity.id), ne(followUpTasks.status, "open")))
+              .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))
+              .limit(100)),
+          ),
+        ))
+        .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id)),
       db.select()
         .from(proposals)
         .where(and(eq(proposals.opportunityId, opportunity.id), isNull(proposals.deletedAt)))
