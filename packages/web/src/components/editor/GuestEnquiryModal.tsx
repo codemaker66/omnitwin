@@ -236,8 +236,9 @@ function initialDraft(configId: string): EnquiryDraft {
 // ---------------------------------------------------------------------------
 // Whether a Send arrived
 //
-// The API has no key that tells a second enquiry from the first, so a Send
-// with no answer must never be repeated as if nothing had happened. The form
+// The same words sent again after no answer are the same enquiry to the API
+// (api/enquiry-send-key.ts, T-1050); words changed since are a second one. So a
+// Send with no answer is never repeated as if nothing had happened. The form
 // stops waiting after ANSWER_LIMIT_MS, says the enquiry may have arrived and
 // goes on listening: the request is never cancelled, and its answer, however
 // late, still shows the sent screen. The person may have put the form away by
@@ -525,9 +526,9 @@ const CARD: React.CSSProperties = {
 /** The card's side margin: a phone keeps the width for the fields. */
 const SIDE = "clamp(20px, 5vw, 36px)";
 
-/** What is said of a Send with no answer. Pressing again can send a second enquiry, so it says that too. */
+/** What is said of a Send with no answer. Pressing again sends the same enquiry unless its words changed, so it says that too. */
 const UNANSWERED_WORDS = "We have not heard back, so your layout may or may not have arrived. Nothing you typed is lost. "
-  + "Check your connection and send it again, and the team may then get it twice. Or ring the venue";
+  + "Check your connection and send it again: unchanged, it goes to the team once. Or ring the venue";
 /** Beside the refusal of the last Send, of an earlier one still waiting: it alone may have arrived. */
 const EARLIER_UNANSWERED_WORDS = "We have not heard back about an earlier enquiry from this plan, so it may or may not have arrived.";
 /** Once an enquiry from the plan has arrived, of another with no answer. The team has the one that arrived, and opens
