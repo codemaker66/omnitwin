@@ -7,9 +7,10 @@ import { PLAN_ROWS_WRITER_SETTING } from "../../lib/plan-rows-guard.js";
 // ---------------------------------------------------------------------------
 // Document plans in a disposable test database (tests only).
 //
-// The database admits a document plan (migration plan_format_two), and no route
-// makes one yet, so a test of what meets one (the row guard, the older
-// routes' refusal, the writer, the verifier) plants its own. The verifier and
+// The database admits a document plan (migration plan_format_two), and the one
+// route that makes one makes an empty one, so a test of what meets a plan with
+// pieces in it (the row guard, the older routes' refusal, the writer, the
+// verifier) plants its own. The verifier and
 // the nightly work read every document plan there is, so the plans of a case
 // are the only ones while it runs: one advisory lock keeps two files apart,
 // and each case's plans go with it.
@@ -60,7 +61,7 @@ export async function withDocumentPlans<T>(pool: Pool, work: () => Promise<T>): 
 /**
  * Plants a document plan as the writer would leave it: the configuration at
  * format 2, its stored document, its projected rows (declared to the guard),
- * no save record.
+ * no save record and no entry in the history.
  *
  * Only inside withDocumentPlans, which removes it. The plan is made at
  * revision 1, with layout style `custom` (contract 1.9: a plan made through

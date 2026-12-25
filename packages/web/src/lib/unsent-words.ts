@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { useAuthStore } from "../stores/auth-store.js";
-import { pageLetGo } from "./page-leave.js";
+import { holdPage } from "./page-leave.js";
 
 // ---------------------------------------------------------------------------
 // Words a person has typed and not yet sent, filed under whose they are and
@@ -9,7 +9,8 @@ import { pageLetGo } from "./page-leave.js";
 // the page's data read again or a send that answers late finds them where they
 // were; and a person signed in after another never reads or sends theirs. A
 // reload would take them, so the browser asks first while the person signed in
-// has any here.
+// has any here; and so does Sign Out, on the staff pages and on the client's,
+// which names them (components/dashboard/proposals/sign-out-words.tsx).
 // ---------------------------------------------------------------------------
 
 export interface UnsentWords<T> {
@@ -20,34 +21,42 @@ export interface UnsentWords<T> {
 }
 
 interface Shelf {
-  /** Whether it holds words of this person's, or of anyone's when null. */
-  readonly holds: (person: string | null) => boolean;
-  readonly clear: () => void;
+  /** How many places hold words of this person's, or of anyone's when null. */
+  readonly count: (person: string | null) => number;
+  /** What they are, for the question at Sign Out: "a message about a slot". */
+  readonly named: (count: number) => string;
+  /** Forgets this person's, or everyone's when null. */
+  readonly clear: (person: string | null) => void;
 }
 
 const shelves: Shelf[] = [];
 const listeners = new Set<() => void>();
 
+// Nobody is signed in while their access is checked, or could not be: the words
+// kept here are then still the words of whoever was, and holdPage asks for them.
 function askBeforeLeaving(event: BeforeUnloadEvent): void {
-  const person = useAuthStore.getState().user?.id;
-  if (pageLetGo() || person === undefined) return;
-  if (shelves.some((shelf) => shelf.holds(person))) event.preventDefault();
+  const person = useAuthStore.getState().user?.id ?? null;
+  if (shelves.some((shelf) => shelf.count(person) > 0)) holdPage(event);
 }
 
 function changed(): void {
-  if (shelves.some((shelf) => shelf.holds(null))) window.addEventListener("beforeunload", askBeforeLeaving);
+  if (shelves.some((shelf) => shelf.count(null) > 0)) window.addEventListener("beforeunload", askBeforeLeaving);
   else window.removeEventListener("beforeunload", askBeforeLeaving);
   for (const listener of [...listeners]) listener();
 }
 
-/** A place to keep one kind of unsent words. `isWritten` says whether what is
- *  kept holds anything a reload would lose. */
-export function unsentWords<T>(isWritten: (kept: T) => boolean): UnsentWords<T> {
+/** A place to keep one kind of unsent words. `written` says how much of what is
+ *  kept a reload would lose (none, one message or several), and `named` what
+ *  that many are called. */
+export function unsentWords<T>(written: (kept: T) => number, named: (count: number) => string): UnsentWords<T> {
   const kept = new Map<string, T>();
   const at = (person: string, place: string): string => `${person}\u0000${place}`;
+  const theirs = (person: string | null): readonly (readonly [string, T])[] =>
+    [...kept].filter(([key]) => person === null || key.startsWith(at(person, "")));
   shelves.push({
-    holds: (person) => [...kept].some(([key, words]) => (person === null || key.startsWith(at(person, ""))) && isWritten(words)),
-    clear: () => { kept.clear(); },
+    count: (person) => theirs(person).reduce((sum, [, words]) => sum + written(words), 0),
+    named,
+    clear: (person) => { for (const [key] of theirs(person)) kept.delete(key); },
   });
   return {
     recall: (person, place) => kept.get(at(person, place)) ?? null,
@@ -71,8 +80,17 @@ export function useUnsentWords<T>(words: UnsentWords<T>, person: string, place: 
   return useSyncExternalStore(subscribe, useCallback(() => words.recall(person, place), [words, person, place]));
 }
 
-/** Forgets everything; for tests, which share one page. */
-export function forgetUnsentWords(): void {
-  for (const shelf of shelves) shelf.clear();
+/** What this person has written and not sent, each kind named with how many there are. */
+export function unsentWordsNamed(person: string): readonly string[] {
+  return shelves.flatMap((shelf) => {
+    const count = shelf.count(person);
+    return count === 0 ? [] : [shelf.named(count)];
+  });
+}
+
+/** Forgets the person's words, as they sign out having chosen to leave them;
+ *  or everyone's, for tests, which share one page. */
+export function forgetUnsentWords(person: string | null = null): void {
+  for (const shelf of shelves) shelf.clear(person);
   changed();
 }

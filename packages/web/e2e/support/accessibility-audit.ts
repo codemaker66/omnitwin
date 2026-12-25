@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
+import type { Colour } from "../../src/test/in-page-colour.js";
 import { unnamedControlsInPage, type ControlNameIssue } from "../../src/test/in-page-controls.js";
+import { withColours } from "./in-page.js";
 
 export type AccessibilityViewportName = "desktop" | "tablet" | "mobile";
 
@@ -370,14 +372,7 @@ async function collectContrastOffenders(
   page: Page,
   thresholds: { readonly body: number; readonly large: number },
 ): Promise<ContrastOffender[]> {
-  return page.evaluate(({ body: bodyThreshold, large: largeThreshold }) => {
-    interface Rgba {
-      readonly r: number;
-      readonly g: number;
-      readonly b: number;
-      readonly a: number;
-    }
-
+  return withColours(page, (readColour, { body: bodyThreshold, large: largeThreshold }, coloursNamed) => {
     function isVisible(element: Element): boolean {
       const rect = element.getBoundingClientRect();
       const style = window.getComputedStyle(element);
@@ -388,105 +383,6 @@ async function collectContrastOffenders(
       const id = element.id.length > 0 ? `#${element.id}` : "";
       const className = element.classList.length > 0 ? `.${Array.from(element.classList).slice(0, 2).join(".")}` : "";
       return `${element.tagName.toLowerCase()}${id}${className}`;
-    }
-
-    function clampByte(value: number): number {
-      return Math.min(255, Math.max(0, value));
-    }
-
-    function channelToSrgb(value: number): number {
-      const clamped = Math.min(1, Math.max(0, value));
-      return clamped <= 0.0031308
-        ? 12.92 * clamped
-        : (1.055 * (clamped ** (1 / 2.4))) - 0.055;
-    }
-
-    function oklabToSrgbBytes(lightness: number, aAxis: number, bAxis: number): Pick<Rgba, "r" | "g" | "b"> {
-      const long = lightness + (0.3963377774 * aAxis) + (0.2158037573 * bAxis);
-      const medium = lightness - (0.1055613458 * aAxis) - (0.0638541728 * bAxis);
-      const short = lightness - (0.0894841775 * aAxis) - (1.2914855480 * bAxis);
-      const longCubed = long ** 3;
-      const mediumCubed = medium ** 3;
-      const shortCubed = short ** 3;
-
-      const linearR = (4.0767416621 * longCubed) - (3.3077115913 * mediumCubed) + (0.2309699292 * shortCubed);
-      const linearG = (-1.2684380046 * longCubed) + (2.6097574011 * mediumCubed) - (0.3413193965 * shortCubed);
-      const linearB = (-0.0041960863 * longCubed) - (0.7034186147 * mediumCubed) + (1.7076147010 * shortCubed);
-
-      return {
-        r: clampByte(channelToSrgb(linearR) * 255),
-        g: clampByte(channelToSrgb(linearG) * 255),
-        b: clampByte(channelToSrgb(linearB) * 255),
-      };
-    }
-
-    function parseCssNumber(part: string): number {
-      const trimmed = part.trim();
-      if (trimmed.endsWith("%")) return Number.parseFloat(trimmed) / 100;
-      return Number.parseFloat(trimmed);
-    }
-
-    function splitColorComponents(body: string): { channels: readonly string[]; alpha: number } {
-      const [channelPart = "", alphaPart] = body.split("/");
-      const channels = channelPart
-        .trim()
-        .split(/\s+|,/u)
-        .map((part) => part.trim())
-        .filter((part) => part.length > 0);
-      const alpha = alphaPart === undefined ? 1 : parseCssNumber(alphaPart);
-      return { channels, alpha: Number.isFinite(alpha) ? alpha : 1 };
-    }
-
-    function parseCssColor(value: string): Rgba | null {
-      const trimmed = value.trim().toLowerCase();
-      const rgbMatch = trimmed.match(/^rgba?\((.*)\)$/u);
-      if (rgbMatch !== null) {
-        const { channels, alpha } = splitColorComponents(rgbMatch[1] ?? "");
-        if (channels.length < 3) return null;
-        const legacyAlpha = channels.length >= 4 ? parseCssNumber(channels[3] ?? "") : alpha;
-        const rgb = channels.slice(0, 3).map((part) => {
-          const parsed = parseCssNumber(part);
-          return part.endsWith("%") ? parsed * 255 : parsed;
-        });
-        if (rgb.some((part) => !Number.isFinite(part)) || !Number.isFinite(legacyAlpha)) return null;
-        return {
-          r: clampByte(rgb[0] ?? 0),
-          g: clampByte(rgb[1] ?? 0),
-          b: clampByte(rgb[2] ?? 0),
-          a: Math.min(1, Math.max(0, legacyAlpha)),
-        };
-      }
-
-      const oklabMatch = trimmed.match(/^oklab\((.*)\)$/u);
-      if (oklabMatch !== null) {
-        const { channels, alpha } = splitColorComponents(oklabMatch[1] ?? "");
-        if (channels.length < 3) return null;
-        const lightness = parseCssNumber(channels[0] ?? "");
-        const aAxis = parseCssNumber(channels[1] ?? "");
-        const bAxis = parseCssNumber(channels[2] ?? "");
-        if (![lightness, aAxis, bAxis].every(Number.isFinite)) return null;
-        return {
-          ...oklabToSrgbBytes(lightness, aAxis, bAxis),
-          a: Math.min(1, Math.max(0, alpha)),
-        };
-      }
-
-      const oklchMatch = trimmed.match(/^oklch\((.*)\)$/u);
-      if (oklchMatch !== null) {
-        const { channels, alpha } = splitColorComponents(oklchMatch[1] ?? "");
-        if (channels.length < 3) return null;
-        const lightness = parseCssNumber(channels[0] ?? "");
-        const chroma = parseCssNumber(channels[1] ?? "");
-        const hueDegrees = Number.parseFloat(channels[2] ?? "");
-        if (![lightness, chroma, hueDegrees].every(Number.isFinite)) return null;
-        const hueRadians = (hueDegrees / 180) * Math.PI;
-        return {
-          ...oklabToSrgbBytes(lightness, chroma * Math.cos(hueRadians), chroma * Math.sin(hueRadians)),
-          a: Math.min(1, Math.max(0, alpha)),
-        };
-      }
-
-      return null;
     }
 
     function splitBackgroundLayers(value: string): string[] {
@@ -506,10 +402,8 @@ async function collectContrastOffenders(
       return layers.filter((layer) => layer.length > 0 && layer !== "none");
     }
 
-    function averageLayerColor(layer: string): Rgba | null {
-      const colors = Array.from(layer.matchAll(/(?:rgba?|oklab|oklch)\([^)]+\)/giu))
-        .map((match) => parseCssColor(match[0]))
-        .filter((color): color is Rgba => color !== null);
+    function averageLayerColor(layer: string): Colour | null {
+      const colors = coloursNamed(layer).map(readColour);
 
       if (colors.length === 0) return null;
 
@@ -521,10 +415,10 @@ async function collectContrastOffenders(
       };
     }
 
-    function parseBackgroundImageColor(value: string): Rgba | null {
+    function parseBackgroundImageColor(value: string): Colour | null {
       const layers = splitBackgroundLayers(value)
         .map(averageLayerColor)
-        .filter((color): color is Rgba => color !== null && color.a > 0);
+        .filter((color): color is Colour => color !== null && color.a > 0);
 
       if (layers.length === 0) return null;
 
@@ -533,7 +427,7 @@ async function collectContrastOffenders(
         .reduce((background, layer) => blend(layer, background), { r: 0, g: 0, b: 0, a: 0 });
     }
 
-    function blend(foreground: Rgba, background: Rgba): Rgba {
+    function blend(foreground: Colour, background: Colour): Colour {
       const alpha = foreground.a + background.a * (1 - foreground.a);
       if (alpha <= 0) return { r: 0, g: 0, b: 0, a: 0 };
       return {
@@ -547,29 +441,29 @@ async function collectContrastOffenders(
     /** A ground painted by a pseudo-element that covers its whole element
      *  (`position: absolute; inset: 0`), as the desks paint their ivory sheet
      *  and copper stage plane, so a shaped edge can be clipped. */
-    function coveringPseudoGround(element: Element): Rgba[] {
-      const grounds: Rgba[] = [];
+    function coveringPseudoGround(element: Element): Colour[] {
+      const grounds: Colour[] = [];
       for (const pseudo of ["::after", "::before"] as const) {
         const style = window.getComputedStyle(element, pseudo);
         if (style.content === "none" || style.content === "normal") continue;
         if (style.position !== "absolute" && style.position !== "fixed") continue;
         if ([style.top, style.right, style.bottom, style.left].some((edge) => edge !== "0px")) continue;
-        const color = parseCssColor(style.backgroundColor);
-        if (color !== null && color.a > 0) grounds.push(color);
+        const color = readColour(style.backgroundColor);
+        if (color.a > 0) grounds.push(color);
       }
       return grounds;
     }
 
-    function effectiveBackground(element: Element): Rgba {
-      const layers: Rgba[] = [];
+    function effectiveBackground(element: Element): Colour {
+      const layers: Colour[] = [];
       let current: Element | null = element;
       while (current !== null) {
         // Innermost first: a covering pseudo-element paints above its own
         // element's background, so it is pushed before it.
         layers.push(...coveringPseudoGround(current));
         const style = window.getComputedStyle(current);
-        const color = parseCssColor(style.backgroundColor);
-        if (color !== null && color.a > 0) {
+        const color = readColour(style.backgroundColor);
+        if (color.a > 0) {
           layers.push(color);
         }
         const imageColor = parseBackgroundImageColor(style.backgroundImage);
@@ -586,11 +480,11 @@ async function collectContrastOffenders(
       return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
     }
 
-    function luminance(color: Rgba): number {
+    function luminance(color: Colour): number {
       return (0.2126 * linear(color.r)) + (0.7152 * linear(color.g)) + (0.0722 * linear(color.b));
     }
 
-    function contrastRatio(foreground: Rgba, background: Rgba): number {
+    function contrastRatio(foreground: Colour, background: Colour): number {
       const fg = luminance(foreground);
       const bg = luminance(background);
       return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
@@ -622,8 +516,8 @@ async function collectContrastOffenders(
         const text = (element.textContent ?? "").replace(/\s+/gu, " ").trim();
         if (text.length < 2) return null;
         const style = window.getComputedStyle(element);
-        const foreground = parseCssColor(style.color);
-        if (foreground === null || foreground.a === 0) return null;
+        const foreground = readColour(style.color);
+        if (foreground.a === 0) return null;
         const background = effectiveBackground(element);
         const blendedForeground = blend(foreground, background);
         const fontSize = Number.parseFloat(style.fontSize);

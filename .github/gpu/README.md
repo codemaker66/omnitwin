@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 478 cases. Eight hosted CPU shards execute
-472 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 479 cases. Eight hosted CPU shards execute
+473 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -428,6 +428,12 @@ widening the page, while a refused one stays; a press on Send counts while a
 mistake is being named; and a jump to the form stops clear of the fixed header
 (`enquiry-letter.spec.ts`). This changes the inventory from 474 to 478
 and the CPU partition from 468 to 472.
+
+Also on 24 December 2026 one ordinary case joins `navigation.spec.ts` for a page
+whose own first file will not load (T-1066). The page opens again by itself; with
+the file still broken it says that the server could not be reached, in place of
+"Opening Venviewer…" for good; and its button opens it once the file is there.
+This changes the inventory from 478 to 479 and the CPU partition from 472 to 473.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

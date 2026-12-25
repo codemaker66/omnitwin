@@ -45,6 +45,7 @@ import {
   loadVisitorPlan,
   visitorPlanFilename,
 } from "../services/visitor-plan-pdf.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import type { RequestLimiter } from "./layouts.js";
 
 // ---------------------------------------------------------------------------
@@ -218,7 +219,8 @@ type GuestSaveOutcome =
   | { readonly status: "locked"; readonly reviewStatus: string }
   | { readonly status: "note-held" }
   | { readonly status: "held-piece-omitted" }
-  | { readonly status: "identity-taken"; readonly identities: readonly string[] };
+  | { readonly status: "identity-taken"; readonly identities: readonly string[] }
+  | { readonly status: "retry" };
 
 // Punch list #24: accepts a data URL (PNG or JPEG) as the thumbnail for a
 // public preview config. The .max() checks the data URL's length; every
@@ -466,7 +468,8 @@ export async function publicConfigRoutes(
     const configId = params.data.configId;
 
     // This save is about to be written: it draws on what its address may
-    // store (services/guest-save-budget.ts). Saves refused above cost nothing.
+    // store (services/guest-save-budget.ts). Saves refused above cost nothing;
+    // one refused or rolled back below has been charged.
     const allowance = saveBudget.charge(request.ip, saveBytes(request), Date.now());
     if (!allowance.ok) {
       reply.header("Retry-After", String(allowance.retryAfterSeconds));
@@ -554,8 +557,19 @@ export async function publicConfigRoutes(
         objects: txResults,
         revision: advanced.revision,
       };
+    }).catch((error: unknown): GuestSaveOutcome => {
+      // PostgreSQL ended the save for a deadlock or a serialisation failure
+      // and rolled it back whole. The same save may land next time, so its
+      // sender is asked to try again, as a signed-in save's is
+      // (routes/placed-objects.ts). The plan's id stays out of the log: for a
+      // guest's plan, whoever has the id can edit the plan.
+      const pgCode = lockConflictOf(error);
+      if (pgCode === null) throw error;
+      request.log.warn({ event: "public_configs.batch.retry", pgCode }, "guest layout save met a lock conflict");
+      return { status: "retry" };
     });
 
+    if (saveResult.status === "retry") return reply.status(409).send(RETRY_ANSWER);
     if (saveResult.status === "format-newer") {
       return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
     }

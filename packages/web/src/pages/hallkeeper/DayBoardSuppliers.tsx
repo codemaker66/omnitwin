@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep } from "@omnitwin/types";
 import { ActivityIndicator, ActivityStatus } from "../../components/shared/Activity.js";
 import { mintRequestKey } from "../../components/requests/requests-context.js";
@@ -440,9 +440,10 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   // A tapped button leaves with its step; if that dropped the keyboard's place
   // to the document, it goes to the control named, else the supplier's next
   // control, else "Add a supplier", else the section. A place moved elsewhere stays.
+  // Before the screen is painted, so that no key pressed in between falls on the page.
   const focusTarget = useRef<string | null>(null);
   const [focusAsked, setFocusAsked] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = focusTarget.current;
     const section = sectionRef.current;
     if (target === null || section === null) return;
@@ -521,7 +522,8 @@ export function SuppliersSection({ slot, arrivals, boardDate, dayBoundaryHour, b
   const bookingReadPending = actions.ofBooking !== null && (ofBooking === null || ofBooking.status === "loading");
   const lost = changing !== null && actions.status === "ready" && !dayReading && !bookingReadPending && !readsDisagree
     && saving !== changing.id && !heldByDay && !elsewhere.some((arrival) => arrival.id === changing.id) ? changing : null;
-  useEffect(() => {
+  // In the drawing that takes the form away, so that it never goes without a word.
+  useLayoutEffect(() => {
     if (lost === null) return;
     setEditing(null);
     actions.noteUnsaved(slot.bookingId, lost.name);

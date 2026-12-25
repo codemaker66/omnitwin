@@ -195,8 +195,16 @@ async function openReview(name = "Reception Room review pack"): Promise<void> {
   await screen.findByRole("heading", { level: 2, name });
 }
 
+/** Presses a decision once it is open: it is there, and held, while the review or its submitted plan is being read. */
+async function pressOnceOpen(name: string): Promise<void> {
+  const button = (): HTMLElement => screen.getByRole("button", { name });
+  await waitFor(() => { expect(button()).toHaveProperty("disabled", false); });
+  fireEvent.click(button());
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Answers one case left unused must not meet the next.
+  vi.resetAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
   mocks.viewers = [];
@@ -545,7 +553,7 @@ describe("the decision panel", () => {
     mocks.startReview.mockResolvedValue("under_review");
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     const approve = await screen.findByRole("button", { name: "Approve…" });
     await waitFor(() => { expect(document.activeElement).toBe(approve); });
     expect(screen.queryByRole("button", { name: "Start review" })).toBeNull();
@@ -600,7 +608,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockImplementation((id: string) => Promise.resolve(id === CONFIG_ID ? IN_REVIEW : TO_START));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     expect(screen.getByTestId("approve-consequence").textContent).toBe("Approving emails the planner and your venue's hallkeepers.");
     expect(mocks.approveLayout).not.toHaveBeenCalled();
 
@@ -623,7 +631,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     expect(screen.getByTestId("approve-consequence").textContent)
       .toBe("Approving emails your venue's hallkeepers. This layout has no planner account to email.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -639,7 +647,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.requestChanges.mockResolvedValue("changes_requested");
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    await pressOnceOpen("Ask for changes…");
     const confirm = screen.getByTestId("review-confirm-changes_requested");
     expect(confirm.textContent).toContain("Your note is emailed to the planner and kept in this review's timeline.");
     const send = within(confirm).getByRole("button", { name: "Send to the planner" });
@@ -660,7 +668,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.approveLayout.mockResolvedValue({ reviewStatus: "approved", notificationPolicy: "suppressed_demo", snapshot: snapshotEnvelope() });
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     const choice = screen.getByRole("checkbox", { name: "Email the planner and hallkeepers" });
     expect(choice).toHaveProperty("checked", true);
     expect(document.getElementById(choice.getAttribute("aria-describedby") ?? "")?.textContent)
@@ -679,7 +687,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
@@ -687,7 +695,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.withdrawReview.mockResolvedValue("withdrawn");
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Withdraw…" }));
+    await pressOnceOpen("Withdraw…");
     expect(screen.getByTestId("review-confirm-withdrawn").textContent)
       .toContain("Withdraw Reception Room review pack from review?The review ends here. The planner can change the layout and send it again. Nobody is emailed.");
     expect(mocks.withdrawReview).not.toHaveBeenCalled();
@@ -704,7 +712,7 @@ describe("decisions say who hears, and what happened", () => {
   it("closes a confirmation, then the review, with Escape", async () => {
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Withdraw…" }));
+    await pressOnceOpen("Withdraw…");
     fireEvent.keyDown(screen.getByTestId("review-confirm-withdrawn"), { key: "Escape" });
     expect(screen.queryByTestId("review-confirm-withdrawn")).toBeNull();
     fireEvent.keyDown(screen.getByRole("button", { name: "Start review" }), { key: "Escape" });
@@ -720,7 +728,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.getAvailableTransitions.mockResolvedValueOnce(IN_REVIEW).mockResolvedValue(gates("approved", []));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
 
     expect(await screen.findByText("Reception Room review pack changed while it was open here. It is now approved, so your decision was not recorded."))
@@ -740,7 +748,7 @@ describe("decisions say who hears, and what happened", () => {
       .mockReturnValueOnce(reread.promise);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
 
     expect((await screen.findByTestId("review-moved-on")).textContent)
       .toBe("Reception Room review pack changed while it was open here. It is now under review, so your decision was not recorded.");
@@ -759,7 +767,7 @@ describe("decisions say who hears, and what happened", () => {
       .mockReturnValueOnce(reread.promise);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     expect((await screen.findByTestId("review-moved-on")).textContent).toContain("It has been read again; look it over before deciding.");
     const start = screen.getByRole("button", { name: "Start review" });
     expect(start).toHaveProperty("disabled", true);
@@ -779,7 +787,7 @@ describe("decisions say who hears, and what happened", () => {
     render(<ReviewsView />);
     await openReview();
     expect(await screen.findByText(/^Version 2/u)).toBeDefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await pressOnceOpen("Reject…");
     const confirm = screen.getByTestId("review-confirm-rejected");
     fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
@@ -788,7 +796,7 @@ describe("decisions say who hears, and what happened", () => {
     expect(mocks.rejectLayout).toHaveBeenCalledWith(CONFIG_ID, "Not for this room.", SNAPSHOT_ID);
     // The plan on screen is the version the planner sent since; a decision now names it.
     expect(await screen.findByText(/^Version 3/u)).toBeDefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await pressOnceOpen("Reject…");
     const again = screen.getByTestId("review-confirm-rejected");
     fireEvent.change(within(again).getByLabelText("Why it cannot be approved"), { target: { value: "Still not for this room." } });
     fireEvent.click(within(again).getByRole("button", { name: "Reject" }));
@@ -808,7 +816,7 @@ describe("decisions say who hears, and what happened", () => {
     await openReview();
     expect(await screen.findByText(/^Version 2/u)).toBeDefined();
     const reject = async (note: string): Promise<void> => {
-      fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+      await pressOnceOpen("Reject…");
       const confirm = screen.getByTestId("review-confirm-rejected");
       fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: note } });
       fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
@@ -833,7 +841,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.approveLayout.mockRejectedValueOnce(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect((await screen.findByTestId("review-moved-on")).textContent)
       .toBe("Another change reached this review at the same moment, so your decision was not recorded. The review itself has not moved; you can make it again.");
@@ -866,7 +874,7 @@ describe("decisions say who hears, and what happened", () => {
     mocks.approveLayout.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect((await screen.findByTestId("review-action-error")).textContent)
       .toBe("Approval did not save. The layout has not been approved and nobody was emailed.");
@@ -888,7 +896,7 @@ describe("decisions say who hears, and what happened", () => {
     act(() => { useAuthStore.getState().setUser(REVIEWER); });
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
@@ -951,7 +959,7 @@ describe("a press that no answer comes to", () => {
     mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     expect((await screen.findByTestId("review-moved-on")).textContent).toBe(`Reception Room review pack is now under review. ${CANNOT_SAY}`);
     expect(screen.queryByText(/Nothing was changed/u)).toBeNull();
     expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
@@ -964,7 +972,7 @@ describe("a press that no answer comes to", () => {
     mocks.approveLayout.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect(await screen.findByText(`Reception Room review pack is now approved. ${CANNOT_SAY}`)).toBeDefined();
     expect(screen.queryByText(/nobody was emailed/u)).toBeNull();
@@ -978,7 +986,7 @@ describe("a press that no answer comes to", () => {
       .mockRejectedValueOnce(new ApiError(409, "Cannot approve from state 'approved'", "INVALID_TRANSITION"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect((await screen.findByTestId("review-action-error")).textContent)
       .toBe("No answer came. The review was read again and has not moved, so you can make the same choice again.");
@@ -996,7 +1004,7 @@ describe("a press that no answer comes to", () => {
     mocks.startReview.mockRejectedValueOnce(LOST).mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     const MAY_HAVE = "No answer came, so this may or may not have been recorded. Look at where the review stands before you choose again.";
     expect((await screen.findByTestId("review-action-error")).textContent).toBe(MAY_HAVE);
     // The queue is read again as well, and says so when it cannot be.
@@ -1031,7 +1039,7 @@ describe("a press that no answer comes to", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: open }));
+    await pressOnceOpen(open);
     fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: NOTE } });
     loseEverythingFromNowOn();
     press.mockRejectedValueOnce(LOST).mockRejectedValueOnce(LOST);
@@ -1048,7 +1056,7 @@ describe("a press that no answer comes to", () => {
     mocks.getAvailableTransitions.mockResolvedValue(gates("under_review", ["approved"], true));
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("checkbox", { name: "Email the planner and hallkeepers" }));
     loseEverythingFromNowOn();
     mocks.approveLayout.mockRejectedValueOnce(LOST);
@@ -1066,7 +1074,7 @@ describe("a press that no answer comes to", () => {
     act(() => { useAuthStore.getState().setUser(REVIEWER); });
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
@@ -1090,10 +1098,10 @@ describe("a press that no answer comes to", () => {
     mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockResolvedValue(IN_REVIEW);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     expect((await screen.findByTestId("review-moved-on")).textContent).toBe(`Reception Room review pack is now under review. ${CANNOT_SAY}`);
     // A colleague approves it; then this person's own approval is refused, which is an answer.
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     if (stands === null) mocks.getAvailableTransitions.mockRejectedValue(LOST);
     else mocks.getAvailableTransitions.mockResolvedValue(stands);
     mocks.approveLayout.mockRejectedValueOnce(new ApiError(409, "Cannot approve from state 'approved'", "INVALID_TRANSITION"));
@@ -1108,9 +1116,9 @@ describe("a press that no answer comes to", () => {
     mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]).mockResolvedValue([pendingReview({ reviewStatus: "under_review" })]);
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     // The review could not be read, but the queue read after it shows where it stands.
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     mocks.approveLayout.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     expect(await screen.findByText("Approval did not save. The layout has not been approved and nobody was emailed.")).toBeDefined();
@@ -1125,7 +1133,7 @@ describe("a press that no answer comes to", () => {
     mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
     mocks.requestChanges.mockRejectedValueOnce(new ApiError(504, "Gateway timeout", "UNKNOWN"));
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    await pressOnceOpen("Ask for changes…");
     fireEvent.change(screen.getByRole("textbox", { name: "What needs to change" }), { target: { value: NOTE } });
     fireEvent.click(screen.getByRole("button", { name: "Record the request" }));
     expect((await screen.findByTestId("review-action-error")).textContent).toBe(NOT_MOVED);
@@ -1177,7 +1185,7 @@ describe("a press that no answer comes to", () => {
     await waitFor(() => { expect(row("Reception Room review pack").textContent).toContain("To start"); });
     mocks.startReview.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     fireEvent.click(row("Reception Room review pack"));
-    fireEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await pressOnceOpen("Start review");
     expect((await screen.findByTestId("review-action-error")).textContent).not.toContain("No answer came");
     expect(screen.queryByText(/No answer came/u)).toBeNull();
   });
@@ -1243,7 +1251,7 @@ describe("a press that no answer comes to", () => {
     act(() => { useAuthStore.getState().setUser(REVIEWER); });
     const desk = render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     desk.unmount();
     act(() => { useAuthStore.getState().logout(); });
@@ -1313,7 +1321,7 @@ describe("a decision waits for the version it is made on", () => {
     render(<ReviewsView />);
     await openReview();
     expect(await screen.findByText(/^Version 2/u)).toBeDefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Reject…" }));
+    await pressOnceOpen("Reject…");
     const confirm = screen.getByTestId("review-confirm-rejected");
     fireEvent.change(within(confirm).getByLabelText("Why it cannot be approved"), { target: { value: "Not for this room." } });
     fireEvent.click(within(confirm).getByRole("button", { name: "Reject" }));
@@ -1383,7 +1391,7 @@ describe("a decision that did not go through, once the person is somewhere else"
     act(() => { useAuthStore.getState().setUser(REVIEWER); });
     const desk = render(<StrictMode><ReviewsView /></StrictMode>);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     return { desk, fail: async (error) => { await act(async () => { approval.reject(error); await approval.promise.catch(() => undefined); }); } };
   }
@@ -1502,7 +1510,7 @@ describe("a failed decision that answers after the person has gone", () => {
     const { failApproval } = approveThenOpenAnother();
     const desk = render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
@@ -1521,7 +1529,7 @@ describe("a failed decision that answers after the person has gone", () => {
     const { failApproval } = approveThenOpenAnother();
     const desk = render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });
@@ -1538,7 +1546,7 @@ describe("a failed decision that answers after the person has gone", () => {
     const { failApproval } = approveThenOpenAnother();
     render(<ReviewsView />);
     await openReview();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve…" }));
+    await pressOnceOpen("Approve…");
     fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
     fireEvent.click(row("Second review"));
     await screen.findByRole("heading", { level: 2, name: "Second review" });

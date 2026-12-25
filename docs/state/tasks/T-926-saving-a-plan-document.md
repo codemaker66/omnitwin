@@ -1,9 +1,10 @@
 # T-926: a plan is saved as one document
 
-- Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751), and
-  "Stored chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767). In review, in the
-  pull request that adds that section: the writer, shipped closed. The figures of each (the checks, their counts and their
-  times) are in its own pull request's description.
+- Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751), "Stored
+  chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767), the writer, shipped
+  closed (#789), and the making of a new plan, shipped closed too (#802). In review, in the pull request that adds its
+  section here: two safeguards that saving may not be opened without. The figures of each (the checks, their counts and
+  their times) are in its own pull request's description.
 - Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
   platform on the Studio planner), of which this is the second slice's platform side.
 - Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
@@ -277,10 +278,10 @@ stranger's answer. Where Event details or a guest count are sent for a document 
 count, then the review, and only then the missing or stale opening copy. A member of a stack is written to its row without
 a group, and has it again once it is off the stack.
 
-**Left for the next part.** `POST /plans` (making a plan), `GET /plans/new` answering open, and the adoption of a row plan
-with everything the contract asks of it: the entry that keeps the older rows, the plan whose table numbers would change,
-and the reader's word for each refusal. Until it lands, `POST /plans` answers `SAVING_NOT_OPEN` and adoption reads as closed
-whatever the row holds. With no document plan to save, opening the save route changes nothing yet.
+**Left for the parts after it.** Making a plan (the next section), and the adoption of a row plan with everything the
+contract asks of it: the entry that keeps the older rows, the plan whose table numbers would change, and the reader's word
+for each refusal. With this part alone `POST /plans` answers `SAVING_NOT_OPEN`, adoption reads as closed whatever the row
+holds, and with no document plan to save, opening the save route changes nothing.
 
 **Decisions**, 24 December 2026.
 
@@ -331,27 +332,122 @@ whatever the row holds. With no document plan to save, opening the save route ch
 the migration `plan_format_two` byte for byte and its entry in the journal. Once one has been opened: by
 closing it, and never by an earlier API ([the standing rule](../../operations/deploy-flow-current.md)).
 
+## A new plan, made by the server (a release of its own, shipped closed)
+
+**For a person: nothing.** The save route stands closed, and while it does `POST /plans` and `GET /plans/new` answer what
+they answered before. One count changes: a request to make a plan here and today's way of making a public preview draw on
+one allowance of sixty an hour, and no page calls this address yet. Once an operator opens the route, Studio can make a
+plan and save it. Taking over an older plan stays closed.
+
+**What it adds** (`services/plan-document-make.ts`; the contract's section 8.1 and its build's note say the rules).
+
+- **A plan is made whole or not at all**: its row, its empty stored document with the digest, the hash of the browser's
+  secret when nobody is signed in, and the first entry of its history, in one transaction. The answer is the revision and the
+  digest that the device composes itself, so it can save at once with no load between.
+- **The same request again is the same plan**: when no answer came, when two arrive at once, and after the plan was saved on,
+  renamed, given its Event details, sent or claimed. An id that is anything else's is `PLAN_ID_TAKEN`, in one answer that
+  does not say whose it is, or whether it was deleted.
+- **The switch decides**, read in the transaction that acts on it and once more when the new row holds the id.
+  `GET /plans/new` reads the same switch, so it says open when a plan can be made.
+- **The room** is one that Studio furnishes, in use, at the venue the request names. Every other is one answer.
+- **The question whether an earlier save landed** says `cannot-say`, and no longer `none`, when that version was stored under
+  the id of the very save that asks: a browser that has lost the plan's claim secret and sends its own save again.
+- **When the switches cannot be read**, because their table is not there, may not be read or is damaged, a plan opens to look
+  at, and a save and a new plan are refused as saving is not open. The load, the state read and the save failed with a 500
+  before. It is said in the log once a request and reported to error monitoring, as the 500 was.
+
+**Decisions**, 24 December 2026.
+
+- A plan that was made is answered as made with the route closed too. The other answer, `SAVING_NOT_OPEN`, would tell a person
+  whose first answer was lost that nothing was made, and the plan would stand in their list of plans all the same.
+- What was asked for again is found by what stands and by no record of requests: the id is the device's own, and the room and
+  the caller say the rest. A preview that the nightly sweep has removed leaves nothing to find, so the same request makes it
+  again, empty. Whatever was in it was gone with the sweep.
+- A failure that passes, such as a dropped connection, a wait that was too long or a server that is stopping, is not taken for
+  switches that cannot be read. It fails as before, so that the device sends the same request again and is not told that saving
+  is closed. This is what a rule that caught every failure of that read would have hidden.
+- A new plan announces no `layout.changed`. Open planners hear of a plan they have joined, and joining finds the plan first
+  (`ws/layout-socket.ts`), so nobody can be listening.
+- Today's way of making a public preview also stores its two addresses, its id's and its code's, as aliases. This one stores
+  none: the resolver finds a plan with no alias by its own id and its own code.
+- The planner's create form of today, and the route behind it, stay as they are but for the shared count.
+
+**How it is proven**, on a migrated PostgreSQL in the platform's own gate:
+
+- `plan-new-postgres.test.ts`: what is made, by five kinds of account and by a browser; the same request again after each thing
+  that can have happened to the plan; an id that is taken, in twelve ways with one answer; the rooms; the secret's bounds;
+  the shared count, each way round; what is in the log; and what meets a new plan next: its first save and the save's replay,
+  the state, a new name, Event details, the list, a submit, a deletion, a claim, the sweep, and the hallkeeper's sheet, board
+  and floor plan of an empty room.
+- `plan-new-races-postgres.test.ts`: a making stopped before each of its statements while another runs, and the other way
+  round: the same request, another person under the same id, a claim, the sweep and the closing of the switch. The connection
+  ended before each statement, the answer lost at each, and each of the four tables refusing the write or passing it over.
+- `plan-switches-postgres.test.ts` asks for a new plan wherever it asks for a save, and takes the table, and a column of it,
+  away. `plan-switches-unreadable.test.ts` holds which failures say that they cannot be read.
+- `plan-document-writers.inventory.test.ts` lists the new file as the one place that makes a document plan, and what it may do.
+
+**How it is taken back.** As the writer is: before the switch has been opened on production by a revert that goes forward, and
+after that by closing it.
+
+## Two safeguards before saving is opened
+
+What two of the points under Open asked for, decided and built on 24 December 2026. Nothing here opens saving, there is no
+migration, and nothing people use changes.
+
+**What it adds.**
+
+- **A swept plan's address is its own browser's for good.** A plan made with nobody signed in is opened by whoever has its id,
+  and the sweep removes it whole after three days without a change. Its id was the device's own choice, so anybody with the old
+  link could have made a plan of theirs at that address, for everyone who kept the link to open and to change. Now its id is
+  worked out from the secret that only its browser holds (`packages/types/src/plan-new-id.ts`), the server works it out again,
+  and nobody else, signed in or not, is given a plan under an id of that kind. The contract's 8.1 has the rule.
+- **The operator's command looks before it opens** (`whatStopsOpening`, `services/plan-switches.ts`). It opens saving only on
+  a database whose tables have the triggers the migrations put there, no other, and each running. What is not so is named.
+  Its list is held to a freshly migrated database, which caught it: two triggers are named by a loop in migration 0058, and
+  the first list, made by reading, did not have them.
+  To look at the switches, and to close them, are never refused.
+
+**Decisions.**
+
+- The id is worked out and nothing is stored of a plan that was swept. A list of the ids that were swept would have said the
+  same, and would have kept something about every visitor's plan for ever, where the promise is that it goes.
+- An id of the wrong kind is `PLAN_ID_TAKEN` and no new refusal: a device answers that by making a new id, which mends it.
+  Its words now say that the plan cannot be made under this id, because the id may never have been used.
+- A write that a trigger passes over stays a 500. Nothing was stored, and that is what the answer says. What could cause it is
+  now looked for before saving is opened.
+
+**How it is proven**, on a migrated PostgreSQL: another browser, three accounts and an account with a secret of its own ask for
+the id of a preview that the sweep removed, and each is refused with nothing stored, where the old link then finds no plan and
+the plan's own browser makes it again; the same browser's request sent before and after a sign-in, raced at every statement; and
+the operator's command against an unknown trigger, a guard that is switched off and one that is gone. The id itself is held to
+the standard library's hash for every length of secret, and to three values that may never change.
+
+**What the bridge does for it.** It makes the secret first and takes the id from it when nobody is signed in. That is part of
+its browser half, which is not built yet; no page asks for a plan until then.
+
 ## Open
 
 - **After the deploy of the writer.** The checks below still hold: every answer is the one before. The switches' row,
   read with the operator's command, says closed and closed.
 - **Before a switch is opened on production**: the guard on opening of 8.5 whole, a schedule for the nightly check, and
   the owner's word.
-- **When the table of the switches cannot be read**, the load, the state read and the save fail with a 500. Nothing opens by
-  it, and no case holds it. To be decided before the Studio planner opens plans through this load, which it could go on doing
-  with the switches read as closed.
 - **Two writers of a plan's row are not raced against a save**: the keeping date of an allergy note
   (`services/dietary-retention.ts`) and a public preview's picture (`routes/public-configs.ts`). Each is one change of the
   row, and safe by reading. Today's planner has to be raced for real by the part that adopts older plans, because only there
   do the two write the same plan.
 - **A piece whose note no document can hold** (too long, or not text) cannot be left out of a save by anybody, not even by
   somebody who is shown notes: the writer refuses with `HELD_PIECE_OMITTED`. The contract says that the server's rule lets it
-  be removed (4.6) and lists the question as open. No such plan can exist yet. To be settled with Studio's side before older
-  plans are adopted.
-- **The maker's own save, sent again without the claim secret**, is a conflict that says that none of theirs landed, though it
-  did. Nothing is lost: the bridge then loads the plan and compares. It should say that it cannot say.
-- **A write that a trigger passes over** is answered 500 each time, and a device repeats a 500 without end. Close to
-  impossible; to be decided before a switch is opened.
+  be removed (4.6) and lists the question as open. No save can store such a note, so only an older plan that is adopted can
+  hold one. To be settled with Studio's side before older plans are adopted.
+- **A plan made with an account, asked for again with no token.** When the first answer was lost and the sign-in ended before
+  the same request was sent again, that request comes from nobody, and the id is taken. A device that then makes a new id ends
+  with two plans, one of them empty in the account. The contract's note tells the device to ask again as it asked first; it is
+  the bridge's to keep.
+- **The random id of a swept preview from today's planner** can still be used by somebody signed in, for a plan of their own.
+  The venue's staff can open it, as they can any plan of theirs, and everybody else with the old link is told that there is no
+  such plan, or that it is not theirs. Today's planner makes its ids on the server, and they are left as they are.
+- **"Made" does not say whose the plan is.** The bridge goes by the load's `access.as` and claims a plan that is its maker's
+  when somebody has signed in since.
 - **`stands_for` under a random id** is worked out from a document that may hold a note, so it stands for up to thirty days
   after that note is removed. It is answered to nobody. The deletion of old save records needs its schedule before opening,
   and whoever writes a clean-up must not go by `notes_in_id`.
@@ -367,9 +463,10 @@ closing it, and never by an earlier API ([the standing rule](../../operations/de
   user (searched in the source, the tests and the documents), and the column is a plain reference like the others.
 - **The older planner's advice beside the refusal.** It shows the server's sentence and then says to press Retry or that
   the next change will try again, and its save line says that the last save did not reach the server. Neither can help
-  with a document plan. No such plan can exist yet; the words are to be put right before one can.
-- **Left for the next part**, each with its case: a new plan announces `layout.changed` once it is committed; the entry an
-  adoption writes; a row plan whose table numbers would change is not adopted; the other ways round the two lists.
+  with a document plan. No such plan can exist while the save route stays closed; the words are to be put right before it is
+  opened.
+- **Left for the adoption of older plans**, each with its case: the entry an adoption writes; a row plan whose table numbers
+  would change is not adopted; the other ways round the two lists.
 - **For the contract's next draft:**
   - its header still says that T-925 is not on master;
   - 3.10: the state answer has `serverNow`, and its `guests` is null only; whether `notesRemovedAt` belongs in it for a

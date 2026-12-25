@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Guest } from "../../../lib/guest-list/model.js";
+import { keyboardAsDrawn } from "../../../test/each-drawing.js";
 import { BulkPhotoMatch, type BulkOutcome, type BulkPhotoMatchProps, type BulkProgress } from "../BulkPhotoMatch.js";
 
 function uuid(n: number): string {
@@ -84,6 +85,7 @@ describe("BulkPhotoMatch", () => {
     const onClose = vi.fn();
     render(<BulkPhotoMatch guests={TWO_GUESTS} onApply={onApply} onClose={onClose} />);
     choose([picture("Sarah_Taylor.jpg"), picture("Mark_Khan.heic")]);
+    const onDone = keyboardAsDrawn(() => screen.queryByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Attach 2 photos" }));
 
     expect(await screen.findByText("1 portrait was attached.")).toBeTruthy();
@@ -91,7 +93,8 @@ describe("BulkPhotoMatch", () => {
     expect(screen.getByText("1 file is not a picture this page can read (JPEG, PNG, WebP, AVIF or GIF) and was left out.")).toBeTruthy();
     expect(screen.getByText("1 portrait could not be kept on this device, so it lasts only for this visit.")).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
-    // The outcome's Done takes the keyboard as the run ends.
+    // The outcome's Done takes the keyboard as the run ends, in the drawing that shows it.
+    expect(onDone()).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalledTimes(1);

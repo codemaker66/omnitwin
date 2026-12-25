@@ -85,13 +85,14 @@ const DECLARED_CALLERS: Readonly<Record<string, "document">> = { "services/plan-
 export interface PlanDocumentWriter {
   readonly file: string;
   readonly from: string;
-  /** What it may do: anything, or one statement on one table, and for an update these columns and no other. */
-  readonly may: "anything" | { readonly statement: Statement; readonly table: GuardedTable; readonly columns?: readonly string[] };
+  /** What it may do: anything; make a plan, which is to store its first document and set its format; or one statement on one table, and for an update these columns and no other. */
+  readonly may: "anything" | "make a plan" | { readonly statement: Statement; readonly table: GuardedTable; readonly columns?: readonly string[] };
 }
 
 /** Every file that may write a stored document, a save record, or a plan's format. */
 export const PLAN_DOCUMENT_WRITERS: readonly PlanDocumentWriter[] = [
   { file: "services/plan-document-write.ts", from: "the release that opens saving", may: "anything" },
+  { file: "services/plan-document-make.ts", from: "the release that makes plans", may: "make a plan" },
   // Its digest with it, or alone: a document this version cannot read is reworded and keeps the digest it had.
   { file: "services/people-erasure.ts", from: "the release that rewords document plans",
     may: { statement: "update", table: "plan_documents", columns: ["document", "content_digest"] } },
@@ -590,15 +591,19 @@ function migrationFindings(migrations: ReadonlyMap<string, string>, tables: Read
 /** What is wrong with the places that write a stored document, a save record or a plan's format; empty when each is on the list and does only what it may. */
 export function planDocumentFindings(tree: PlanTree, list: readonly PlanDocumentWriter[] = PLAN_DOCUMENT_WRITERS): string[] {
   const { writes, formats, unread } = planWritesIn(tree.source);
-  const anything = (file: string): boolean => list.some((entry) => entry.file === file && entry.may === "anything");
+  const mayDo = (file: string, may: PlanDocumentWriter["may"]): boolean => list.some((entry) => entry.file === file && entry.may === may);
   const findings = [...unread];
   for (const write of writes) {
-    if (!DOCUMENT_TABLES.has(write.table) || anything(write.file)) continue;
-    const allowed = list.some(({ file, may }) => file === write.file && may !== "anything" && may.statement === write.statement && may.table === write.table
+    if (!DOCUMENT_TABLES.has(write.table) || mayDo(write.file, "anything")) continue;
+    if (mayDo(write.file, "make a plan") && write.table === "plan_documents" && write.statement === "insert") continue;
+    const allowed = list.some(({ file, may }) => file === write.file && typeof may === "object" && may.statement === write.statement && may.table === write.table
       && (may.columns === undefined || (write.columns !== null && write.columns.length > 0 && write.columns.every((column) => may.columns?.includes(column) === true))));
     if (!allowed) findings.push(`${said(write)}${write.columns === null ? "" : ` (${write.columns.join(", ")})`} is not on the list`);
   }
-  findings.push(...formats.filter((place) => !anything(place.slice(0, place.indexOf(":")))));
+  findings.push(...formats.filter((place) => {
+    const file = place.slice(0, place.indexOf(":"));
+    return !mayDo(file, "anything") && !mayDo(file, "make a plan");
+  }));
   for (const [tag, sql] of inOrder(tree.migrations)) if (readMigrationWrites(tag, sql).setsFormat) findings.push(`${tag} sets a plan's format`);
   return [...findings, ...migrationFindings(tree.migrations, DOCUMENT_TABLES)];
 }
