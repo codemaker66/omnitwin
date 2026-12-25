@@ -4,6 +4,7 @@ import { Profiler, StrictMode } from "react";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { PipelineDesk } from "../PipelineDesk.js";
+import { proposalStatusWords } from "../clients/clients-desk-format.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ToastContainer } from "../../shared/ToastContainer.js";
 
@@ -307,6 +308,24 @@ describe("the open deal", () => {
     await act(async () => { answerFirst(detail()); await Promise.resolve(); });
     expect(screen.queryByRole("heading", { level: 2, name: "Henderson wedding" })).toBeNull();
     expect(shown).toHaveBeenLastCalledWith("opp2");
+  });
+
+  it("says which version the client was sent where a newer one has been saved since, and none on a draft", async () => {
+    mocks.getOpportunity.mockResolvedValue(detail({
+      proposals: [
+        proposal({ id: "prop1", title: "Wedding, reworked", status: "changes_requested", currentVersion: 3, sentVersion: 2 }),
+        proposal({ id: "prop2", title: "Wedding, as sent", status: "sent", currentVersion: 2, sentVersion: 2 }),
+        proposal({ id: "prop3", title: "Wedding, begun" }),
+      ],
+    }));
+    render(<PipelineDesk />);
+    await openDeal();
+    const said = [...document.querySelectorAll(".cl-item")].map((item) => item.querySelector(".cl-item__detail")?.textContent);
+    expect(said).toEqual([
+      `${proposalStatusWords("changes_requested")} · version 3, the client was sent version 2`,
+      `${proposalStatusWords("sent")} · version 2`,
+      proposalStatusWords("draft"),
+    ]);
   });
 
   it("shows the deal's facts, path, who it is with, its proposals and its timeline", async () => {
