@@ -50,7 +50,8 @@ These budgets are guardrails for planner and operations quality. They are not gu
 - Display copies come from `packages/web/scripts/build-image-ladders.mjs` with a
   `provenance.json` beside them, never above source resolution. An image that
   carries a statement of origin (the C2PA-marked room plans) keeps its original
-  file, and its display copy repeats the statement in its own metadata.
+  file, and its display copy repeats the statement in its own metadata; copies
+  made before this rule do not repeat it yet.
 
 ## Planner Frame Budget
 
