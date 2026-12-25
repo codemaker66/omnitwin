@@ -100,11 +100,12 @@ export function requestLogSerializer(request: LoggableRequest): SerializedReques
 /** What replaces a query-parameters block, so a reader can tell one existed. */
 export const REDACTED_PARAMS_MARKER = "params: [redacted]";
 
-// From a `params:` line to the end of its block: the next stack frame
-// ("    at ..."), a "caused by:" line, or the end of the text. Values can span
-// several lines, so the block is not just the one line. Anchored to the start
+// From a `params:` line to the end of its block: the next stack frame (a line
+// "    at ..." that ends in its place in a file), a "caused by:" line that names
+// an error, or the end of the text. Values can span several lines, so the block
+// is not just the one line, and a value may have a line that begins with "at". Anchored to the start
 // of a line so "route params: id" in prose is left alone.
-const PARAMS_BLOCK = /(^|\n)params:[\s\S]*?(?=\n[ \t]+at |\ncaused by: |$)/g;
+const PARAMS_BLOCK = /(^|\n)params:[\s\S]*?(?=\n[ \t]+at [^\n]*(?::\d+:\d+\)?|\((?:<anonymous>|native|index \d+)\))(?:\n|$)|\ncaused by: [\w$]*[Ee]rror\b|$)/g;
 
 // PostgreSQL's own messages that quote the value they refused, as
 // PostgreSQL 16.6 words them (probed 27 Nov 2026): a guest's name or email
@@ -130,16 +131,58 @@ const QUOTED_VALUE_RULES: readonly (readonly [RegExp, string])[] = [
   [/(invalid byte sequence for encoding "[^"\n]+": )0x[0-9a-f]{2}(?: 0x[0-9a-f]{2})*/g, "$1[redacted]"],
 ];
 
+// Any error's own words can quote whom it was about: a mail provider's refusal
+// names the address, a validator the number it was given. The one place that
+// says what an address or a number looks like in such a text. What the API's own
+// code writes of an error in its log, in an error report and in a failed job goes
+// through it. These do not: a crash, which Node or the error tracker prints
+// whole; the framework's own lines, two of which quote the request's address
+// with its query (an answer sent twice, a socket asked for where there is none);
+// the warning in routes/public-configs.ts,
+// whose query holds a plan's id and short code alone; and what a push that
+// failed keeps (services/push.ts).
+//
+// An address ends in a domain whose last part is letters, so the packages in a
+// stack frame's path (fastify@5.12.0/node_modules) are left whole. It may stand
+// in a URL, its @ written %40. What runs straight on from it, a URL's path, query
+// or further parameters, goes with it, up to a space, a quote, a bracket, a comma
+// or a semicolon: a link's token stands there. The lengths before it are bounded,
+// so a very long text without a space cannot hold a log line up.
+const EMAIL_ADDRESS = /[^\s@<>()[\]"',;:/?&]{1,64}(?:@|%40)[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,8}\.(?:xn--[\p{L}\p{N}-]{1,59}|\p{L}{2,63})(?![\p{L}\p{N}])(?:[^\s<>()[\]"',;:.!][^\s<>()[\]"',;]*)?/gu;
+
+// A number as people write one: from a + or a 0, ten to fifteen digits, with at
+// most two spaces, brackets or dashes between two of them, of any kind: a phone
+// copies no-break spaces, a word processor makes long dashes, a web address
+// writes %2B and %20. It may stand right behind a colon, a slash or a word's
+// full stop (tel:+44..., one number/another, Tel.0141...), and after ten digits
+// a space with a 0 or a + begins the next number. One written otherwise stays:
+// with a dot, a slash or " - " between its digits, with a letter, a dash or an
+// underscore right before or behind it (T0141..., 2418x4), or with fewer than
+// ten digits. A
+// number that starts with neither + nor 0 (5522418) looks like a count or an id
+// and stays, and so do dates, times, SQLSTATEs, versions and the digits of a
+// record's id; only a time with a date or a long number right behind it loses
+// its last two figures with them.
+const PHONE_NUMBER = /(?:(?<![\p{L}\p{N}_+-]|\p{N}\.)|(?<=%[\dA-Fa-f]{2}))(?:(?:\+|%2[Bb])[1-9]|0|\(0(?=\d{2,5}\)))(?:(?:[\p{Zs}\t\p{Pd}()]|%20){0,2}\d){9}(?:(?!(?:[\p{Zs}\t\p{Pd}()]|%20){1,2}(?:0\d{2}|\+))(?:[\p{Zs}\t\p{Pd}()]|%20){0,2}\d){0,5}(?![\p{L}\p{N}_-]|[.:]\d)/gu;
+
+/** Every email address, with what runs straight on from it, replaced with "[email address]". */
+export function withoutEmailAddresses(text: string): string {
+  return text.replace(EMAIL_ADDRESS, "[email address]");
+}
+
 /**
- * Replace a query-parameters block with a marker and drop the value
- * PostgreSQL quotes in its own refusals; keep the rest, including the SQL
- * text and the names of the types, constraints, columns and relations. A
- * message with neither is returned unchanged.
+ * Replace a query-parameters block with a marker, drop the value PostgreSQL
+ * quotes in its own refusals, and replace any email address or telephone
+ * number left; keep the rest, including the SQL text and the names of the
+ * types, constraints, columns and relations. A message with none of them is
+ * returned unchanged. A person's name, or their own words, quoted by an error
+ * cannot be told from the rest: an error must not be given them
+ * (`utils/sql-state.ts`, `observability/failure-name.ts`).
  */
 export function scrubErrorMessage(message: string): string {
   let scrubbed = message.replace(PARAMS_BLOCK, `$1${REDACTED_PARAMS_MARKER}`);
   for (const [pattern, replacement] of QUOTED_VALUE_RULES) scrubbed = scrubbed.replace(pattern, replacement);
-  return scrubbed;
+  return withoutEmailAddresses(scrubbed).replace(PHONE_NUMBER, "[phone number]");
 }
 
 /** Error properties that help diagnosis and carry schema names, never row values. */
@@ -355,8 +398,9 @@ function scrubAttributes(data: Record<string, unknown> | undefined): void {
 /**
  * `beforeSend`: strips request bodies, the query string, the cookies, the
  * credential and address headers, and the query from `request.url`; redacts
- * query parameters from every exception value (the error and its linked
- * causes).
+ * query parameters, email addresses and telephone numbers from every
+ * exception value (the error and its linked causes). A thrown object that is no
+ * error rides along whole in `extra`, and is dropped.
  */
 export function scrubErrorEvent(event: ErrorEvent): ErrorEvent {
   for (const exception of event.exception?.values ?? []) {
@@ -364,6 +408,8 @@ export function scrubErrorEvent(event: ErrorEvent): ErrorEvent {
       exception.value = scrubErrorMessage(exception.value);
     }
   }
+  // Where the SDK keeps a thrown plain object (@sentry/core utils/eventbuilder.js).
+  if (event.extra !== undefined) delete event.extra["__serialized__"];
   if (event.request !== undefined) {
     event.request.data = undefined;
     event.request.query_string = undefined;

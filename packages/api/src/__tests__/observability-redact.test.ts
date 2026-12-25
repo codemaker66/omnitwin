@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import type { Breadcrumb, ErrorEvent } from "@sentry/node";
@@ -18,6 +19,7 @@ import {
   withoutQuery,
   type ScrubbableTransaction,
 } from "../observability/redact.js";
+import { sourceUnder } from "./helpers/pool-work-after-commit.js";
 
 // ---------------------------------------------------------------------------
 // Query strings carry search terms (a client's name, email or phone), so
@@ -188,6 +190,16 @@ describe("scrubErrorEvent", () => {
     const event: ErrorEvent = { type: undefined, message: "boom" };
     expect(scrubErrorEvent(event)).toEqual({ type: undefined, message: "boom" });
   });
+
+  it("drops a thrown object that is no error, which the tracker keeps whole, and leaves what else rides along", () => {
+    const out = scrubErrorEvent({
+      type: undefined,
+      exception: { values: [{ type: "Object", value: "Object captured as exception with keys: email, words" }] },
+      extra: { __serialized__: { email: EMAIL, words: "Ring me" }, attempt: 2 },
+    });
+    expect(out.extra).toEqual({ attempt: 2 });
+    expect(JSON.stringify(out)).not.toContain(EMAIL);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -254,8 +266,17 @@ describe("scrubErrorMessage", () => {
   });
 
   it("stops the block at a following 'caused by:' line", () => {
-    const out = scrubErrorMessage(`Failed query: ${SQL}\nparams: ${EMAIL}\ncaused by: connection reset`);
-    expect(out).toBe(`Failed query: ${SQL}\nparams: [redacted]\ncaused by: connection reset`);
+    const out = scrubErrorMessage(`Failed query: ${SQL}\nparams: ${EMAIL}\ncaused by: Error: connection reset`);
+    expect(out).toBe(`Failed query: ${SQL}\nparams: [redacted]\ncaused by: Error: connection reset`);
+  });
+
+  it("goes on over a value's own lines that begin like a stack frame or a cause", () => {
+    const words = "TEST ONLY\n  at the church until two, then\n\tat 12:30 the hall\ncaused by: a late train";
+    const out = scrubErrorMessage(`Failed query: ${SQL}\nparams: c1,${words}\n    at async handler (file.js:2:2)`);
+    expect(out).toBe(`Failed query: ${SQL}\nparams: [redacted]\n    at async handler (file.js:2:2)`);
+    for (const frame of ["    at new Promise (<anonymous>)", "    at file:///app/dist/index.js:739:5", "    at async Promise.all (index 0)"]) {
+      expect(scrubErrorMessage(`params: ${words}\n${frame}`)).toBe(`params: [redacted]\n${frame}`);
+    }
   });
 
   it("leaves a message with no params unchanged", () => {
@@ -303,6 +324,81 @@ describe("scrubErrorMessage", () => {
       "invalid input syntax for type json",
     ];
     for (const message of namesOnly) expect(scrubErrorMessage(message)).toBe(message);
+  });
+
+  it("takes the email address and the telephone number an error's own words quote out of them", () => {
+    // One of the endings reserved for tests, as a mail server writes a name in another script.
+    const testEnding = "xn--zckzah";
+    const quoting: readonly (readonly [string, string])[] = [
+      ["The address jane.guest+wedding@example.test bounced", "The address [email address] bounced"],
+      ["550 <jane@mail.example.test>: no such user", "550 <[email address]>: no such user"],
+      ["refused: jane@example.test.", "refused: [email address]."],
+      ["returned to bounce+jane=example.test@mail.test", "returned to [email address]"],
+      [`Sent to jörg@exämple.test, then ada@example.${testEnding}`, "Sent to [email address], then [email address]"],
+      ["GET https://mail.example.test/send?to=jane%40example.test failed", "GET https://mail.example.test/send?[email address] failed"],
+      // What runs straight on from an address goes with it: a link's token stands there.
+      ["refused ada@example.test?token=abc, then stopped", "refused [email address], then stopped"],
+      ["GET https://mail.example.test/send?to=ada@example.test&token=abc#top failed", "GET https://mail.example.test/send?[email address] failed"],
+      ["GET /send?to=ada%40example.test%26token%3Dabc failed", "GET /send?[email address] failed"],
+      ["(https://example.test/ada@example.test/links/abc) and ada@example.test: refused!", "(https://example.test/[email address]) and [email address]: refused!"],
+      ["No answer from 0141 552 2418", "No answer from [phone number]"],
+      ["(0141) 552-2418 is not a mobile number", "[phone number] is not a mobile number"],
+      ["The number +44 (0)7700 900123: refused", "The number [phone number]: refused"],
+      ["to +447700900123.", "to [phone number]."],
+      ["phone=07700900123&retry=1", "phone=[phone number]&retry=1"],
+      // Right behind a colon or a slash.
+      ["refused tel:+441415522418", "refused tel:[phone number]"],
+      ["phone:07700900123, row 3:0141 552 2418", "phone:[phone number], row 3:[phone number]"],
+      ["07700 900123/0141 552 2418: no answer", "[phone number]/[phone number]: no answer"],
+      // With the spaces a phone copies from its contacts, and the dashes a word processor makes.
+      ["to 0141\u00a0552\u00a02418 and +33\u202f1\u202f42\u202f68\u202f53\u202f00", "to [phone number] and [phone number]"],
+      ["to 0141\u2010552\u20112418 and 0141\u2012552\u20132418", "to [phone number] and [phone number]"],
+      ["to (0141)\u2014552\u20152418", "to [phone number]"],
+      // Right behind a word's full stop, and two with a space alone between them.
+      ["Tel.0141 552 2418, Mob.07700900123", "Tel.[phone number], Mob.[phone number]"],
+      ["0141 552 2418 0131 225 1234 and 0141 552 2418 +44 7700 900123", "[phone number] [phone number] and [phone number] [phone number]"],
+      // As a web address writes them, and with a tab between the digits.
+      ["GET /send?to=%2B441415522418&or=0141%20552%202418 failed", "GET /send?to=[phone number]&or=[phone number] failed"],
+      ["row 0141\t552\t2418", "row [phone number]"],
+    ];
+    for (const [message, scrubbed] of quoting) expect(scrubErrorMessage(message), message).toBe(scrubbed);
+  });
+
+  it("knows a number by its shape alone: one written otherwise stays, as the record says", () => {
+    const written = [
+      "0141.552.2418", "030/12345678", "0141 - 552 - 2418", // other marks, or more than two, between its digits
+      "0141 552 2418x4", "T0141 552 2418", "0141 552 2418-", // a letter or a dash written on to it
+      "0800 1111", "+352 26 12 34", // fewer than ten digits
+      "5522418", // neither a + nor a 0 before it
+    ];
+    for (const number of written) expect(scrubErrorMessage(`No answer from ${number}`), number).toBe(`No answer from ${number}`);
+  });
+
+  it("leaves what only looks like one: a package's version, a record's id, a date, a time, a count, an amount", () => {
+    const harmless = [
+      "    at run (file:///app/node_modules/.pnpm/fastify@5.12.0/node_modules/fastify/lib/hooks.js:12:34)",
+      "    at async f (/app/node_modules/.pnpm/drizzle-orm@0.45.2_pg@8.16.0/node_modules/drizzle-orm/pg-core/session.js:101:9)",
+      "    at x (node_modules/.pnpm/@fastify+rate-limit@10.3.0/node_modules/@fastify/rate-limit/index.js:01:02)",
+      "Booking 00000000-0000-4000-8000-000000000001 was not found",
+      "Booking 01234567-0123-4123-8123-012345678901 was not found",
+      "GET /bookings/01234567-0123-4123-8123-012345678901/sheet failed for id:00000000-0000-4000-8000-000000000001",
+      "digest 0123456789abcdef0123456789abcdef",
+      "due 2026-12-24T09:05:04.123456+00:00, read at 09:05:04.0123456789",
+      "moved from 01-02-2026 to 03-02-2026, and from 01/02/2026 09:05 to 24/12/2026 10:15",
+      "canceling statement due to statement timeout (57014) after 0.0123456789 s",
+      "Job 1798102047000 was tried 12 times and waited 5522418 ms",
+      "SQLSTATE 42P01, 08006 and 00000",
+      "10.0.0.1:55476 and 010.020.030.040",
+      "a@b, @venue and x @ y",
+    ];
+    for (const message of harmless) expect(scrubErrorMessage(message), message).toBe(message);
+  });
+
+  it("reads a very long text without a space in it quickly", () => {
+    const startedAt = performance.now();
+    expect(scrubErrorMessage("a".repeat(400_000))).toHaveLength(400_000);
+    expect(scrubErrorMessage("0 ".repeat(200_000))).not.toBe("");
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
   });
 });
 
@@ -407,6 +503,36 @@ describe("errorLogSerializer", () => {
     // Still diagnosable: the constraint and code survive.
     expect(redacted).toContain(CONSTRAINT);
     expect(redacted).toContain("23505");
+  });
+});
+
+/** Read before the cases run: on a slow disk it takes longer than a case may. */
+const apiSource = [...sourceUnder(fileURLToPath(new URL("..", import.meta.url)))];
+
+describe("a log line about an error", () => {
+  // Given an error and no words of its own, the logger takes the error's message for the line's own, as it came:
+  // only what stands under `err` goes through the serializer.
+  it("has words of its own everywhere in the API", () => {
+    const bare = /\blog(?:ger)?\??\.(?:trace|debug|info|warn|error|fatal)\(\s*(?:\w*[Ee]rr(?:or)?|e|cause|reason|\{[^{}]*\berr\b[^{}]*\})\s*\)/gu;
+    const found = apiSource.flatMap(([file, text]) => [...text.matchAll(bare)].map(([call]) => `${file}: ${call}`));
+    expect(found).toEqual([]);
+  });
+});
+
+describe("an error whose own words quote a guest", () => {
+  const refused = (): Error => new Error(`The provider refused ${EMAIL} (${PHONE})`, { cause: new Error(`no mailbox for ${EMAIL}`) });
+
+  it("names nobody in the log: neither in its message, nor its stack, nor its cause", () => {
+    const text = JSON.stringify(errorLogSerializer(refused()));
+    expect(text).toContain("The provider refused [email address] ([phone number])");
+    expect(text).toContain("no mailbox for [email address]");
+    expect(text).not.toContain(EMAIL);
+    expect(text).not.toContain(PHONE);
+  });
+
+  it("names nobody in an error report", () => {
+    const event = scrubErrorEvent({ type: undefined, exception: { values: [{ type: "Error", value: refused().message }] } });
+    expect(event.exception?.values?.[0]?.value).toBe("The provider refused [email address] ([phone number])");
   });
 });
 

@@ -1,0 +1,72 @@
+{
+ "an-address-stays-in-an-errors-words": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "  return withoutEmailAddresses(scrubbed).replace(PHONE_NUMBER, \"[phone number]\");",
+  "to": "  return scrubbed.replace(PHONE_NUMBER, \"[phone number]\");"
+ },
+ "a-number-stays-in-an-errors-words": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "  return withoutEmailAddresses(scrubbed).replace(PHONE_NUMBER, \"[phone number]\");",
+  "to": "  void PHONE_NUMBER; return withoutEmailAddresses(scrubbed);"
+ },
+ "an-address-in-a-url-is-missed": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "{1,64}(?:@|%40)",
+  "to": "{1,64}@"
+ },
+ "a-packages-version-is-taken-for-an-address": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:xn--[\\p{L}\\p{N}-]{1,59}|\\p{L}{2,63})(?![\\p{L}\\p{N}])(?:",
+  "to": "(?:[\\p{L}\\p{N}-]{1,63})(?:"
+ },
+ "a-moment-is-taken-for-a-number": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?<![\\p{L}\\p{N}_+-]|\\p{N}\\.)",
+  "to": "(?<![\\p{L}\\p{N}_+])"
+ },
+ "a-thrown-object-rides-along-whole": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "  if (event.extra !== undefined) delete event.extra[\"__serialized__\"];\n",
+  "to": ""
+ },
+ "a-line-that-begins-with-at-ends-the-values": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "at [^\\n]*(?::\\d+:\\d+\\)?|\\((?:<anonymous>|native|index \\d+)\\))(?:\\n|$)",
+  "to": "at "
+ },
+ "a-number-written-for-a-web-address-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:\\+|%2[Bb])[1-9]",
+  "to": "(?:\\+)[1-9]"
+ },
+ "a-number-with-a-tab-in-it-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:(?:[\\p{Zs}\\t\\p{Pd}()]|%20){0,2}\\d){9}",
+  "to": "(?:(?:[\\p{Zs}\\p{Pd}()]|%20){0,2}\\d){9}"
+ },
+ "the-last-group-of-a-number-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:[\\p{Zs}\\t\\p{Pd}()]|%20){0,2}\\d){0,5}(?!",
+  "to": "(?:[\\p{Zs}\\t\\p{Pd}()]|%20){0,2}\\d){0,1}(?!"
+ },
+ "a-token-behind-an-address-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:[^\\s<>()[\\]\"',;:.!][^\\s<>()[\\]\"',;]*)?/gu;",
+  "to": "/gu;"
+ },
+ "a-reply-sent-again-tells-the-venue-again": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "            unlessToldSince: result.acknowledgement.createdAt,\n",
+  "to": ""
+ },
+ "a-venue-that-was-never-told-is-not-told": {
+  "file": "packages/api/src/services/commercial-notifications.ts",
+  "from": "    if (told !== undefined) return 0;",
+  "to": "    if (told !== undefined || input.unlessToldSince.getTime() < Date.now()) return 0;"
+ },
+ "a-second-events-notice-is-taken-for-the-first": {
+  "file": "packages/api/src/services/commercial-notifications.ts",
+  "from": "        first.actionPath === null ? isNull(eventPlanNotifications.actionPath) : eq(eventPlanNotifications.actionPath, first.actionPath),\n",
+  "to": ""
+ }
+}
