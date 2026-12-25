@@ -57,6 +57,11 @@ concurrency:
   group: event-rules-join
   cancel-in-progress: false
 
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   event-rules:
     name: Event rules (reports only; blocks nothing)

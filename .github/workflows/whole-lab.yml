@@ -1,0 +1,45 @@
+# Whole-project lab: proof only, never merged. It reads no secret, deploys nothing and changes nothing outside its own runner.
+# GitHub's own checkout action fetches from a git server on the same machine that goes silent, as GitHub's did on 25 December 2026.
+name: "Whole-project lab"
+on:
+  push:
+    branches: ["claude/whole-lab-*"]
+concurrency:
+  group: whole-lab-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  as-it-was:
+    name: "As it was: nothing comes"
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, sparse-checkout: .checks-lab }
+      - run: bash .checks-lab/serve.sh nothing
+      - uses: actions/checkout@v5
+        continue-on-error: true
+        timeout-minutes: 5
+        with: { github-server-url: "http://127.0.0.1:8099", repository: nobody/nothing, ref: refs/heads/main, token: none, path: copy, persist-credentials: false }
+      - if: always()
+        run: bash .checks-lab/read.sh
+  with-the-change:
+    name: "With the change: ${{ matrix.kind }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [nothing, halfway, slow]
+    env:
+      GIT_HTTP_LOW_SPEED_LIMIT: 1000
+      GIT_HTTP_LOW_SPEED_TIME: 180
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, sparse-checkout: .checks-lab }
+      - run: bash .checks-lab/serve.sh "${{ matrix.kind }}"
+      - uses: actions/checkout@v5
+        with: { github-server-url: "http://127.0.0.1:8099", repository: nobody/nothing, ref: refs/heads/main, token: none, path: copy, persist-credentials: false }
+      - if: always()
+        run: bash .checks-lab/read.sh whole
