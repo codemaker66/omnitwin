@@ -2043,6 +2043,9 @@ button.dayboard-rail-item { cursor: pointer; }
   font-size: 14px;
 }
 
+/* Nothing went wrong: a form closed as nothing was left to save. */
+.dayboard-supplier-problem.is-settled { color: var(--house-forest-ink-2); }
+
 /* Empty, a status line takes no room but stays in the accessibility tree, so
    the words put in it later are heard; display: none would hide them. */
 .dayboard-supplier-problem:empty {
