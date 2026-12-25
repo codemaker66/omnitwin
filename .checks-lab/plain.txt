@@ -1,0 +1,15 @@
+src/__tests__/notices-beside-the-request.test.ts
+src/__tests__/services/sheet-snapshot.test.ts
+src/__tests__/plan-send-verdict.test.ts
+src/__tests__/plan-access.test.ts
+src/__tests__/plan-save-routes.test.ts
+src/__tests__/pool-work-after-a-commit.test.ts
+src/__tests__/sheet-pdf-privacy.test.ts
+src/__tests__/routes-inventory.test.ts
+src/__tests__/platform-postgres-shards.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/plan-document-writers.inventory.test.ts
+src/__tests__/placed-object-writers.inventory.test.ts
+src/__tests__/set-plan-switches.test.ts
+src/__tests__/plan-switches-unreadable.test.ts
+src/__tests__/state-machines/config-review.test.ts

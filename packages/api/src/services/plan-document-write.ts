@@ -18,6 +18,7 @@ import { RETRY_ANSWER, lockConflictOf } from "../utils/sql-state.js";
 import { sharedGuestSaveBudget, type GuestSaveBudget } from "./guest-save-budget.js";
 import { writeOrRefuse } from "./people-records.js";
 import {
+  goingByTheSwitches,
   openPlanFor,
   planClass,
   planNotOpenedAnswer,
@@ -28,6 +29,7 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
+import { makeDocumentPlan } from "./plan-document-make.js";
 import { StoredPlanUnreadable, readHeldDocument, storedDocument } from "./plan-load.js";
 import { SAVING_NOT_OPEN, planCarriesNote, refused, type AdmittedSave, type PlanSaveOutcome, type PlanSaving } from "./plan-save-admit.js";
 import { readPlanSwitches } from "./plan-switches.js";
@@ -35,7 +37,8 @@ import { readPlanSwitches } from "./plan-switches.js";
 // ---------------------------------------------------------------------------
 // Storing a save of a plan kept as one document (T-926): steps 4 to 8 of the
 // contract's order of work (docs/engineering/studio-bridge.md, 4.3). The
-// request has passed steps 1 to 3 (services/plan-save-admit.ts).
+// request has passed steps 1 to 3 (services/plan-save-admit.ts). A new plan is
+// made in services/plan-document-make.ts; everything after that is a save.
 //
 // A save is judged twice by the same function. First in a read-only
 // transaction, so that one that will be refused holds nothing and costs its
@@ -131,9 +134,11 @@ function savedAs({ planId, reader, request }: Admitted): string {
  *
  * A save whose id was worked out from a note is spoken of to nobody who is not shown notes, whichever ids they name:
  * an answer that differed when a guessed id was right would tell them the guess was. Nor can it be said whose a save
- * was that was stored otherwise than its worked-out id says (savedAs): two people may have sent that id.
+ * was that was stored otherwise than its worked-out id says (savedAs): two people may have sent that id. And when that
+ * version was stored under the id of the save judged here, which was not answered as that one, it may be this device's:
+ * a browser that has lost the plan's claim secret since is another reader, and its save another save.
  */
-async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, request }: Admitted): Promise<PreviousSaveLanded> {
+async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, request, saveId }: Admitted): Promise<PreviousSaveLanded> {
   if (plan.revision <= request.expectedRevision) return { state: "none" };
   const revision = request.expectedRevision + 1;
   const [record] = await tx.select({ saveId: planDocumentSaves.saveId, notesInId: planDocumentSaves.notesInId, standsFor: planDocumentSaves.standsFor })
@@ -142,6 +147,7 @@ async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, r
     .limit(1);
   if (record !== undefined) {
     if (record.notesInId && withheldFor(reader).includes("notes")) return { state: "cannot-say" };
+    if (record.saveId === saveId) return { state: "cannot-say" };
     if (!request.previousSaveIds.includes(record.saveId)) return { state: "none" };
     if (planSaveIdKind(record.saveId) === "worked-out" && record.standsFor !== record.saveId) return { state: "cannot-say" };
     return { state: "landed", saveId: record.saveId, revision };
@@ -404,7 +410,11 @@ async function storeUnderTheLock(db: Database, save: Admitted, deps: PlanWriteDe
 }
 
 /** The one writer of a document plan: steps 4 to 8 for a save that was admitted. */
-export async function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
+export function writePlanDocument(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
+  return goingByTheSwitches(deps.switches, deps.log, (switches) => judgeAndStore(db, save, { ...deps, switches }));
+}
+
+async function judgeAndStore(db: Database, save: Admitted, deps: PlanWriteDeps): Promise<PlanSaveOutcome> {
   const judged = await db.transaction(async (tx): Promise<GoesOn | PlanSaveOutcome> => {
     const early = await judgeSave(tx, save, deps, { hold: false });
     return early.kind === "goes-on" ? await unfit(tx, early.plan, save.request.document) ?? early : early;
@@ -445,12 +455,17 @@ export async function writePlanDocument(db: Database, save: Admitted, deps: Plan
 }
 
 /**
- * What the plan routes are given in place of the closed release's save: a save is stored when the switches say so, and
- * the load and the state read are told the same switches.
+ * What the plan routes are given in place of the closed saving: a plan is made and a save is stored when the switches say
+ * so, and the load, the state read and the question whether a plan can be made are told the same switches.
  */
-export function documentSaving(db: Database, budget: Pick<GuestSaveBudget, "charge"> = sharedGuestSaveBudget): Pick<PlanSaving, "save" | "switches"> {
+export function documentSaving(db: Database, budget: Pick<GuestSaveBudget, "charge"> = sharedGuestSaveBudget): PlanSaving {
   return {
     save: (admitted, log) => writePlanDocument(db, admitted, { log, budget, switches: readPlanSwitches }),
+    // How often plans are made is limited by the routes, which count today's way of making one with it (index.ts).
+    make: (request, caller, _address, log) => makeDocumentPlan(db, { request, caller }, { log, switches: readPlanSwitches }),
+    open: (log) => goingByTheSwitches(readPlanSwitches, log, (switches) => db.transaction(
+      async (tx) => (await switches(tx)).saveRoute === "open", { accessMode: "read only" },
+    )),
     switches: readPlanSwitches,
   };
 }

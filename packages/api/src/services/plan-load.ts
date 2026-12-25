@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import type { z } from "zod";
 import {
   FloorPlanOutlineSchema,
   PLAN_BODY_LIMIT_BYTES,
@@ -123,12 +124,32 @@ async function readHeld(tx: Transaction, plan: PlanRecord): Promise<HeldPlan> {
   return { format: 2, ...await readHeldDocument(tx, plan) };
 }
 
-/** A stored document as its schema reads it, or the server's failure: where it cannot be read and by which rule, never what stands there. */
+/** The failure of something of a plan that its schema cannot read: where, and by which rule, never what stands there. */
+export function planUnreadable(plan: PlanRecord, what: string, error: z.ZodError): StoredPlanUnreadable {
+  const where = error.issues.slice(0, 5).map(({ path, code }) => `${path.map(String).join(".")} (${code})`);
+  return new StoredPlanUnreadable(`${planInLog(plan)} has ${what} that cannot be read, at ${where.join(", ")}`);
+}
+
+/** A stored document as its schema reads it, or the server's failure. */
 export function storedDocument(plan: PlanRecord, document: unknown): StoredPlanDocumentV1 {
   const read = StoredPlanDocumentV1Schema.safeParse(document);
   if (read.success) return read.data;
-  const where = read.error.issues.slice(0, 5).map(({ path, code }) => `${path.map(String).join(".")} (${code})`);
-  throw new StoredPlanUnreadable(`${planInLog(plan)} has a stored document that cannot be read, at ${where.join(", ")}`);
+  throw planUnreadable(plan, "a stored document", read.error);
+}
+
+/** A plan's room as an answer says it and as a version of the plan keeps it, or the server's failure. */
+export function planRoom({ space }: PlanRecord): PlanEnvelopeV1["space"] {
+  return {
+    id: space.id,
+    slug: space.slug,
+    name: space.name,
+    widthM: storedMeasure(space.widthM, `The width of room ${space.id}`),
+    lengthM: storedMeasure(space.lengthM, `The length of room ${space.id}`),
+    heightM: storedMeasure(space.heightM, `The height of room ${space.id}`),
+    // Every writer of an outline holds it to three points or more. One that
+    // is not is the room's to put right, so the room is named in the log.
+    floorPlanOutline: storedValue(FloorPlanOutlineSchema, space.floorPlanOutline, `The outline of room ${space.id}`),
+  };
 }
 
 /** The document a reader who is shown notes is given, with what it does not carry as stored. */
@@ -175,17 +196,7 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
         savedAt: planSavedAt(plan),
       },
       venue: plan.venue,
-      space: {
-        id: plan.space.id,
-        slug: plan.space.slug,
-        name: plan.space.name,
-        widthM: storedMeasure(plan.space.widthM, `The width of room ${plan.space.id}`),
-        lengthM: storedMeasure(plan.space.lengthM, `The length of room ${plan.space.id}`),
-        heightM: storedMeasure(plan.space.heightM, `The height of room ${plan.space.id}`),
-        // Every writer of an outline holds it to three points or more. One that
-        // is not is the room's to put right, so the room is named in the log.
-        floorPlanOutline: storedValue(FloorPlanOutlineSchema, plan.space.floorPlanOutline, `The outline of room ${plan.space.id}`),
-      },
+      space: planRoom(plan),
       access: {
         as: reader,
         mode: access.mode,

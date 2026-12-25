@@ -1,0 +1,240 @@
+{
+ "key-asked-after-the-state": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const before = await sentPlan(tx, ask, null);\n  if (before !== null) return before.send.sentBy === user.id && before.send.revision === request.revision ? before : SEND_KEY_REUSED;\n\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;\n",
+    "to": "notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;\n  const before = await sentPlan(tx, ask, null);\n  if (before !== null) return before.send.sentBy === user.id && before.send.revision === request.revision ? before : SEND_KEY_REUSED;\n"
+   }
+  ]
+ },
+ "key-not-asked-under-the-lock": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const { plan } = opening;\n\n  const before = await sentPlan(tx, ask, null);\n",
+    "to": "  const { plan } = opening;\n"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const { request, user } = ask;\n",
+    "to": "  const { request, user } = ask;\n  const before = await sentPlan(tx, ask, null);\n"
+   }
+  ]
+ },
+ "revision-not-compared": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "  if (seen.revision !== plan.revision) return moved;\n",
+  "to": ""
+ },
+ "digest-not-compared": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "=== seen.digest ? { kind: \"stands\", document } : moved;",
+  "to": "!== \"\" ? { kind: \"stands\", document } : moved;"
+ },
+ "digest-without-notes": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "travelFromStored(document, (id) => held.notes.get(id))",
+  "to": "travelFromStored(document, () => undefined)"
+ },
+ "moved-said-for-words-removed": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "  if (seen.removals !== plan.removals) return { kind: \"words-removed\", removals: plan.removals, notesRemovedAt: plan.notesRemovedAt };\n",
+  "to": "  if (seen.removals !== plan.removals) return moved;\n"
+ },
+ "removals-asked-only-when-the-digest-differs": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "  if (seen.removals !== plan.removals) return { kind: \"words-removed\", removals: plan.removals, notesRemovedAt: plan.notesRemovedAt };\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "=== seen.digest ? { kind: \"stands\", document } : moved;",
+    "to": "=== seen.digest ? { kind: \"stands\", document } : seen.removals !== plan.removals ? { kind: \"words-removed\", removals: plan.removals, notesRemovedAt: plan.notesRemovedAt } : moved;"
+   }
+  ]
+ },
+ "old-name-put-back": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  if (request.name !== undefined) await tx.update(configurations).set({ name: request.name }).where(eq(configurations.id, plan.id));\n",
+    "to": ""
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "  const seen = await standsAsSeen(tx, plan, request);\n",
+    "to": "  if (request.name !== undefined) await tx.update(configurations).set({ name: request.name }).where(eq(configurations.id, plan.id));\n  const seen = await standsAsSeen(tx, plan, request);\n"
+   }
+  ]
+ },
+ "freeze-outside-the-transaction": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "writeOrRefuse<SentPlan | SendRefusal>(db, (tx, refuse) => sendUnderTheLock(tx, refuse, ask, switches))",
+  "to": "sendUnderTheLock(db as never, () => { throw new Error(\"refused\"); }, ask, switches)"
+ },
+ "frozen-from-the-rows": {
+  "edits": [
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "import { getCanonicalAssetById,",
+    "to": "import { documentFromRows, getCanonicalAssetById,"
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "import { storedValue,",
+    "to": "import { readPieces, storedValue,"
+   },
+   {
+    "file": "packages/api/src/services/plan-send.ts",
+    "from": "  const travels = travelFromStored(document, () => undefined);\n",
+    "to": "  const travels = JSON.parse(JSON.stringify(documentFromRows(await readPieces(tx, plan.id), plan.id).document, (key, value) => (key === \"notes\" || key === \"noteHeld\" ? undefined : value)));\n"
+   }
+  ]
+ },
+ "draft-unchanged-not-sent": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role }, at),\n  });\n",
+  "to": "    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role }, at),\n  });\n  if (!created && reviewStatus === \"draft\") return SENDING_NOT_OPEN;\n"
+ },
+ "cloth-change-keeps-the-version": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "\n      && (input.plan === undefined || sameFrozenPlan(latest.payload, input.plan))",
+  "to": ""
+ },
+ "replay-sends-no-email": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (plan.reviewStatus === \"submitted\" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {",
+  "to": "if (movedFrom !== null && plan.reviewStatus === \"submitted\" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {"
+ },
+ "replay-emails-a-plan-taken-back": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (plan.reviewStatus === \"submitted\" && plan.submittedAt?.getTime() === send.sentAt.getTime()) {",
+  "to": "if (plan.reviewStatus !== \"draft\") {"
+ },
+ "row-plan-revision-ignored": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "    if (namesRevision) return reply.status(409).send(SENDING_NOT_OPEN.body);\n",
+  "to": ""
+ },
+ "pruner-forgets-sends": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "[...handoffs, ...evidence, ...sends]",
+  "to": "[...handoffs, ...evidence]"
+ },
+ "the-switch-is-asked-before-the-key": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "  const before = await sentPlan(tx, ask, null);\n",
+  "to": "  if ((await switches(tx)).sendRoute !== \"open\") return SENDING_NOT_OPEN;\n  const before = await sentPlan(tx, ask, null);\n"
+ },
+ "a-key-is-anybody-s": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "before.send.sentBy === user.id && ",
+  "to": ""
+ },
+ "a-key-is-any-version-s": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": " && before.send.revision === request.revision",
+  "to": ""
+ },
+ "the-older-tab-is-told-it-has-not-gone": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (canTransition(config.reviewStatus, \"submitted\", reviewRole(request.user, config.venueId))) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);",
+  "to": "return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);"
+ },
+ "whoever-has-the-link-sends-a-preview": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "    if (!canAccessResource(request.user, config.userId, config.venueId)) {\n      return reply.status(403).send({ error: \"Insufficient permissions\", code: \"FORBIDDEN\" });\n    }\n\n    const namesRevision",
+    "to": "    const namesRevision"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": " || !canAccessResource(user, opening.plan.ownerId, opening.plan.venue.id)) return SEND_FORBIDDEN;",
+    "to": ") return SEND_FORBIDDEN;"
+   }
+  ]
+ },
+ "the-stored-document-is-frozen-whole": {
+  "file": "packages/api/src/services/plan-send.ts",
+  "from": "    document: travels,\n",
+  "to": "    document: document as never,\n"
+ },
+ "a-version-is-the-same-by-the-digest-it-was-made-with": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "planContentDigest(frozen.document) === plan.contentDigest",
+  "to": "frozen.contentDigest === plan.contentDigest"
+ },
+ "a-plan-that-cannot-be-read-is-a-failure": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (!(error instanceof StoredPlanUnreadable)) throw error;",
+  "to": "throw error;"
+ },
+ "an-erasure-leaves-what-went-to-the-venue": {
+  "file": "packages/api/src/services/people-erasure-plan.ts",
+  "from": "  const plan = frozenPlanWithoutNames(frozen, names);\n",
+  "to": "  const plan = frozen;\n"
+ },
+ "a-name-from-before-is-sent-back": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "request: body.data, user: request.user, baseUrl",
+  "to": "request: { name: config.name, ...body.data }, user: request.user, baseUrl"
+ },
+ "who-sends-is-judged-only-once": {
+  "edits": [
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": "openPlanFor(tx, { id: ask.planId }, { user, claimSecret: null }, { forUpdate: true })",
+    "to": "openPlanFor(tx, { id: ask.planId }, { user: { ...user, platformRole: \"admin\" }, claimSecret: null }, { forUpdate: true })"
+   },
+   {
+    "file": "packages/api/src/routes/configuration-reviews.ts",
+    "from": " || !canAccessResource(user, opening.plan.ownerId, opening.plan.venue.id)) return SEND_FORBIDDEN;",
+    "to": ") return SEND_FORBIDDEN;"
+   }
+  ]
+ },
+ "a-lock-conflict-is-a-failure": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (pgCode !== null || error instanceof SnapshotConflictError) {",
+  "to": "if (error instanceof SnapshotConflictError) {"
+ },
+ "a-send-fails-when-the-switches-cannot-be-read": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "return await goingByTheSwitches(readPlanSwitches, log, (switches) =>",
+  "to": "return await ((work: any) => work(readPlanSwitches))((switches: any) =>"
+ },
+ "closing-saving-closes-sending": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "sendRoute: (await switches(tx)).sendRoute,",
+  "to": "sendRoute: await switches(tx).then((now) => (now.saveRoute === \"open\" ? now.sendRoute : \"closed\")),"
+ },
+ "a-move-that-postgresql-ends-is-a-failure": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (moved.kind !== \"moved\") return refuse(SEND_RETRY);",
+  "to": "if (moved.kind !== \"moved\") throw new Error(\"the move was not made\");"
+ },
+ "a-move-that-postgresql-ends-keeps-its-version": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "if (moved.kind !== \"moved\") return refuse(SEND_RETRY);",
+  "to": "if (moved.kind !== \"moved\") return SEND_RETRY;"
+ },
+ "a-send-is-recorded-at-another-moment": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": "created, sentBy: user.id, sentAt: at });",
+  "to": "created, sentBy: user.id, sentAt: new Date() });"
+ },
+ "a-layout-turned-document-goes-as-rows": {
+  "file": "packages/api/src/routes/configuration-reviews.ts",
+  "from": " || !isRowPlanFormat(current.planFormat)) throw",
+  "to": ") throw"
+ }
+}
