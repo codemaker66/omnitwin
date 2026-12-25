@@ -30,6 +30,7 @@ const passes = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
   clearClerkEmailCache();
   provider = standInProvider();
   provider.person("user_a");
@@ -40,6 +41,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 /** The question asked for one person alone has gone out, and was answered unless the provider holds it. */

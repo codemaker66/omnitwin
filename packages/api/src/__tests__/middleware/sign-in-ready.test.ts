@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Database } from "../../db/client.js";
 import type { SignInReadyOptions } from "../../middleware/sign-in-ready.js";
 import { standInProvider, settled, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
 
@@ -49,7 +50,7 @@ const teamQuery: TeamQuery = {
     return rows;
   },
 };
-const db = { select: () => teamQuery } as unknown as SignInReadyOptions["db"];
+const db = Object.assign({} as Database, { select: () => teamQuery });
 
 function start(overrides: Partial<SignInReadyOptions> = {}): () => void {
   const stop = startSignInReady({ db, log, secretKey: "sk_test_stand_in", ...overrides });
@@ -72,6 +73,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
   clearSigningKeys();
   clearClerkEmailCache();
   provider = standInProvider();
@@ -218,7 +220,6 @@ describe("the timer", () => {
   });
 
   it("is not started by building a server, only by asking for it, and stops with the server", async () => {
-    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
     vi.stubEnv("CLERK_JWT_KEY", "");
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
