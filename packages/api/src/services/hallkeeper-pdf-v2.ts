@@ -8,7 +8,7 @@ import { incrementCounter, observeHistogram } from "../observability/metrics.js"
 import { brief, facts, footers, header, martynsLaw, setupPage, signOff, type CopyMarks } from "./sheet-pdf/blocks.js";
 import { Flow, PAGE_OPTIONS } from "./sheet-pdf/flow.js";
 import { registerSheetFonts } from "./sheet-pdf/fonts.js";
-import { spacesAsPrinted } from "./sheet-pdf/style.js";
+import { spacesAsPrinted, type Doc } from "./sheet-pdf/style.js";
 
 // ---------------------------------------------------------------------------
 // The hallkeeper sheet, portrait A4: A, then D (Blake's choice of 6 November
@@ -43,16 +43,9 @@ export async function generateSheetPdfV2(sheet: HallkeeperSheetV2, options: { re
   // paper are the sheet's own (sheet-pdf/style.ts).
   const data = spacesAsPrinted(sheet);
   const approvalLabel = data.approval !== null ? "approved" : "draft";
-  const eventNotGoingAhead = options.eventNotGoingAhead ?? false;
 
   const PDFDocument = (await import("pdfkit")).default;
-  const qrTarget = sheetQrTarget(data);
-  const marks: CopyMarks = {
-    qr: qrTarget === null ? null : await qrModules(qrTarget.url),
-    caption: qrTarget?.caption ?? "",
-    copyLine: sheetCopyLine(data),
-    eventNotGoingAhead,
-  };
+  const marks = await sheetMarks(data, options.eventNotGoingAhead ?? false);
 
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -82,19 +75,47 @@ export async function generateSheetPdfV2(sheet: HallkeeperSheetV2, options: { re
 
     try {
       registerSheetFonts(doc);
-      const flow = new Flow(doc);
-      header(flow, data, marks);
-      facts(flow, data, eventNotGoingAhead);
-      const plannerNotesLeft = brief(flow, data);
-      setupPage(flow, data, marks.copyLine, plannerNotesLeft, eventNotGoingAhead);
-      signOff(flow);
-      martynsLaw(flow, data);
-      footers(doc, data, marks.copyLine);
+      drawSheet(doc, data, marks);
       doc.end();
     } catch (err) {
       fail(err);
     }
   });
+}
+
+/**
+ * The marks every page of a copy carries: its QR code, the QR's caption and
+ * the copy's version line. They read no planner words, so a sheet gives the
+ * same marks before and after spacesAsPrinted.
+ */
+export async function sheetMarks(data: HallkeeperSheetV2, eventNotGoingAhead: boolean): Promise<CopyMarks> {
+  const qrTarget = sheetQrTarget(data);
+  return {
+    qr: qrTarget === null ? null : await qrModules(qrTarget.url),
+    caption: qrTarget?.caption ?? "",
+    copyLine: sheetCopyLine(data),
+    eventNotGoingAhead,
+  };
+}
+
+/**
+ * One sheet drawn into `doc` from its current page, which must be fresh:
+ * header, facts, brief, setup, sign-off, Martyn's Law and footers. Its page
+ * numbers and "on page 2" count from that page, so the sheet prints the same
+ * after a cover or another sheet as it does on its own. The caller registers
+ * the fonts (registerSheetFonts) once per document.
+ */
+export function drawSheet(doc: Doc, sheet: HallkeeperSheetV2, marks: CopyMarks): void {
+  // The planner's words as they print (sheet-pdf/style.ts), as generateSheetPdfV2 reads them.
+  const data = spacesAsPrinted(sheet);
+  const flow = new Flow(doc);
+  header(flow, data, marks);
+  facts(flow, data, marks.eventNotGoingAhead);
+  const plannerNotesLeft = brief(flow, data);
+  setupPage(flow, data, marks.copyLine, plannerNotesLeft, marks.eventNotGoingAhead);
+  signOff(flow);
+  martynsLaw(flow, data);
+  footers(doc, data, marks.copyLine, flow.firstPage);
 }
 
 /** The QR's modules as rows of "0"/"1", or null when the encoder fails. */
