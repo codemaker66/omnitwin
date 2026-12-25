@@ -3,7 +3,6 @@ import type { Camera, Mesh, Scene, WebGLRenderer } from "three";
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import type { BatchObjectInput } from "../src/api/configurations.js";
 import { E2E_SPLAT_REFUSAL_KEY } from "../src/lib/splat-access.js";
-import { keepTheNextUndo } from "./support/placement-notice.js";
 import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 declare global {
@@ -882,7 +881,6 @@ test.describe("Small phone canvas placement", () => {
       await expect(page.getByTestId("mobile-object-sheet")).toBeVisible();
 
       const bar = page.getByTestId("planner-toolbar");
-      await keepTheNextUndo(page);
       await bar.getByRole("button", { name: "Delete", exact: true }).tap();
       const line = page.getByTestId("placement-notice");
       await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");

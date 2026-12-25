@@ -91,7 +91,8 @@ to change.
 - **What the guard costs a page that nobody translated**: over a whole page's life nothing that can be measured. 20,000 rows drawn,
   changed and taken away, five times over, in twelve rounds turn about: 5,739 and 5,758 ms without it, 5,402 ms with it. One part of that
   costs more: a word that changes takes 3.7 millionths of a second and not 2.2.
-- **Three browser cases that a slow machine could fail**, the one in `public-config-flow.spec.ts` seen to: they press the Undo beside a
+- **Browser cases that a slow machine could fail**, the one in `public-config-flow.spec.ts` seen to: they press the Undo beside a
   line that leaves after six seconds. The page now puts the keyboard on that key as it is drawn, which keeps the line
-  (`e2e/support/placement-notice.ts`), so that the machine's own speed no longer decides. With 6.5 seconds put in after the press all
-  three fail without this and pass with it, and 15 of 15 pass on a busy machine.
+  (`e2e/support/placement-notice.ts`), so that the machine's own speed no longer decides. With 6.5 seconds put in after the press they
+  fail without this and pass with it, and all pass on a busy machine, five times each. Two are mended here. The third, the removed table
+  in `editor-mobile-shell.spec.ts`, was tried with them and follows in T-1058: a change to that file needs the graphics check.
