@@ -1,0 +1,815 @@
+import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { contacts, enquiries } from "../db/schema.js";
+import type { Database } from "../db/client.js";
+import { outerColumn } from "../utils/outer-column.js";
+import { sqlStateOf } from "../utils/sql-state.js";
+import { eventsMadeFor } from "./events-made-for.js";
+import {
+  ENQUIRY_FIELDS,
+  eraseFoundPerson,
+  findEnquiryRecords,
+  findPersonRecords,
+  holdsNoAddress,
+  inTouchKind,
+  keptRecord,
+  lastInTouch,
+  phoneTailOf,
+  removeEnquiryRecords,
+  tiedToAnotherPerson,
+} from "./people-erasure.js";
+import type { PeopleTx } from "./people-records.js";
+
+// ---------------------------------------------------------------------------
+// The 24-month pass (release audit people-privacy-5). The privacy page
+// promises that an enquiry which did not become a booking is deleted 24
+// months after our last contact with the person, and their contact record on
+// the same rule. Every night this pass:
+//   - erases each person we have not been in touch with for 24 months,
+//     through the erase route's own erasure (services/people-erasure.ts), one
+//     person per transaction. "In touch" is any contact about anything of
+//     theirs: the People Book's last contact, and their enquiries, deals
+//     with the notes on them, the calls, emails and meetings kept on anything
+//     of theirs (the person, an enquiry, an event, a booking, or an
+//     organisation or household of theirs), proposals, client answers and
+//     Diary bookings (lastInTouch), so a person the team is still working
+//     with is never taken, and a staff edit to their record, or a remark
+//     kept about them anywhere but on a deal, does not hold them alone;
+//   - keeps a person with a booking or a contract the venue must keep, never
+//     half-erased, but deletes their enquiries that never became one (an
+//     event the join made from one loses the name and client name it copied
+//     while it still holds them); the result lists who was kept (ids only),
+//     for the six-year rule by hand;
+//   - deletes each enquiry linked to nobody, sent from an address (or, for a
+//     caller who gave none, a phone number) no live
+//     person at its venue holds, last in touch 24 months ago and never
+//     booked, with what hangs off it (its guest lead included).
+// The 24 months are calendar months: the run's time (the app's clock, or
+// the time a test gives) minus 24 months, counted by the database
+// (`interval '1 month'` times 24), not 730 days.
+//
+// Who is looked at is decided in one SQL query from each person's own
+// records, by the erasure's own rule of what is theirs (lapsedPeople):
+// someone in touch through those is not a candidate, and nor is someone kept
+// for a booking or a contract whose every enquiry that never became a booking
+// is kept too, read through the same links the step reads, so such people do
+// not crowd the front of the queue night after night. The step then checks
+// everything of theirs, the records merged into them included (lastInTouch,
+// keptRecord): it can still keep a few the reading took up (what keeps them
+// is on a merged record, or the reading counts as another person's an event
+// the step counts as theirs). The other way, the reading can read as kept an
+// enquiry the step would remove: such a person is not looked at, and that
+// enquiry stays until the two are made to agree in every case (T-763). The
+// reading chooses who is looked at; the step alone decides what is kept and
+// what is removed.
+//
+// One person or enquiry failing is counted (its SQLSTATE only) and the rest
+// go on; the next night tries it again. A night acts on at most
+// PEOPLE_PASS_LIMITS people and lone enquiries, oldest first, looks at no more
+// than `examined` of each, starts no step after PEOPLE_PASS_BUDGET_MS, and
+// reports what it left for the next.
+//
+// A dry run does every step in one transaction, each in its own savepoint,
+// and rolls the whole of it back: the later steps see the earlier ones, as
+// they would that night, so the counts are exactly what a real run would do
+// on the data as it stands. A step that changes nothing is rolled back at
+// once, so the people kept or in touch are not held locked; the erasures it
+// rehearses hold their rows until it finishes.
+// ---------------------------------------------------------------------------
+
+/** The privacy page's 24 months after our last contact. */
+export const PEOPLE_RETENTION_MONTHS = 24;
+
+/** At most this many people and lone enquiries acted on in one run, and
+ *  looked at, so a backlog (the People Book's backfill falls due together in
+ *  2028) finishes over several nights instead of overrunning the job. */
+export const PEOPLE_PASS_LIMITS = { people: 100, enquiries: 200, examined: 500 } as const;
+
+/** No new step starts after this long, so the nightly job (cleanup.yml stops
+ *  it at thirty minutes) keeps time for the passes after this one. Measured on
+ *  the public run 43398620096: about 6 s an erasure, 3 s a look. */
+export const PEOPLE_PASS_BUDGET_MS = 150_000;
+
+/**
+ * The 24-month pass erases nothing until the venue names its first day
+ * (Blake's decision, 18 November 2026):
+ * this variable holds that day as YYYY-MM-DD, and every real run reads it,
+ * the nightly job's and POST /admin/cleanup's alike. Unset, empty or not a
+ * date, the pass is off. A rehearsal counts what it would do either way.
+ */
+export const PEOPLE_RETENTION_START_VARIABLE = "PEOPLE_RETENTION_STARTS_ON";
+
+/** The switch as an operator reads it: unset, not a date, or the day the
+ *  pass starts (from 00:00 UTC that day; the nightly job runs at 02:00). */
+export function describePeopleRetentionStart(value: string | undefined, now: Date = new Date()): string {
+  return peopleRetentionSwitch(value, now).reason;
+}
+
+/** The switch's state at `now`: the first day (YYYY-MM-DD) or null, whether
+ *  a real run then erases, and why. */
+export function peopleRetentionSwitch(
+  value: string | undefined,
+  now: Date,
+): { readonly startsOn: string | null; readonly on: boolean; readonly reason: string } {
+  if ((value?.trim() ?? "") === "") return { startsOn: null, on: false, reason: `${PEOPLE_RETENTION_START_VARIABLE} is unset` };
+  const day = peopleRetentionStartsOn(value);
+  if (day === null) return { startsOn: null, on: false, reason: `${PEOPLE_RETENTION_START_VARIABLE} is not a real YYYY-MM-DD date` };
+  const startsOn = day.toISOString().slice(0, 10);
+  const on = Number.isFinite(now.getTime()) && now.getTime() >= day.getTime();
+  return { startsOn, on, reason: on ? `it has been on since ${startsOn} at 00:00 UTC` : `it starts on ${startsOn} at 00:00 UTC` };
+}
+
+/** The first day the 24-month pass erases (from 00:00 UTC), or null while
+ *  it is off. */
+export function peopleRetentionStartsOn(value: string | undefined): Date | null {
+  const text = value?.trim() ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(text)) return null;
+  const day = new Date(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text) ? day : null;
+}
+
+export interface PeopleRetentionLimits {
+  readonly people: number;
+  readonly enquiries: number;
+  readonly examined: number;
+}
+
+export interface PeopleRetentionOptions {
+  readonly now?: Date;
+  readonly dryRun?: boolean;
+  readonly limits?: Partial<PeopleRetentionLimits>;
+  /** Milliseconds after which no new step starts (PEOPLE_PASS_BUDGET_MS). */
+  readonly budgetMs?: number;
+  /** The first day a real run erases. Left out, PEOPLE_RETENTION_STARTS_ON
+   *  says; null keeps it off. A rehearsal is never off. */
+  readonly startsOn?: Date | null;
+}
+
+export interface KeptPerson {
+  readonly venueId: string;
+  readonly personId: string;
+}
+
+export interface PeopleRetentionResult {
+  readonly dryRun: boolean;
+  /** A real run that did nothing: no first day is set, or it is still ahead. */
+  readonly off: boolean;
+  /** People erased (or who would be). */
+  readonly people: number;
+  /** People past the 24 months who are kept for a booking or a contract. */
+  readonly keptForBooking: number;
+  /** People looked at and found in touch by the full check (lastInTouch: the
+   *  records merged into them, a deal made from their enquiry, an event of
+   *  their proposal's layout). Those in touch by their own records are never
+   *  looked at, and not counted here. */
+  readonly inTouch: number;
+  /** Enquiries deleted with a person, of a kept person, or on their own. */
+  readonly enquiries: number;
+  /** Steps that failed and were rolled back; each is tried again next night. */
+  readonly failed: number;
+  /** Their SQLSTATEs, nothing else: this result reaches the public log. */
+  readonly failedStates: readonly string[];
+  /** Due, and left for the next night by the limits or the time budget. */
+  readonly deferred: { readonly people: number; readonly enquiries: number };
+  /** The time budget ran out before every due step was looked at. */
+  readonly outOfTime: boolean;
+  /** Who was kept for a booking or a contract (ids only). */
+  readonly kept: readonly KeptPerson[];
+}
+
+/** The scheduled job's sentence for the steps that failed, or null when none
+ *  did: a count and SQLSTATEs, never a person or a database message. */
+export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
+  return result.failed > 0
+    ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
+}
+
+/** The pass failed as a whole. Carries the SQLSTATE and nothing else: the
+ *  database's own error can quote the query's parameters (the very addresses
+ *  being erased), and the nightly job's log is public with the repository. */
+export class PeopleRetentionError extends Error {
+  readonly sqlState: string | null;
+  constructor(cause: unknown) {
+    const sqlState = sqlStateOf(cause);
+    super(`The 24-month people pass failed${sqlState === null ? "" : ` (SQLSTATE ${sqlState})`}`);
+    this.name = "PeopleRetentionError";
+    this.sqlState = sqlState;
+  }
+}
+
+/** Thrown to roll a rehearsal back. */
+class Rehearsal extends Error {}
+
+/** Thrown to roll back a rehearsed step that changed nothing, with its tally. */
+class Unchanged extends Error {
+  constructor(readonly tally: Tally) {
+    super("unchanged");
+  }
+}
+
+interface Tally {
+  readonly people: number;
+  readonly keptForBooking: number;
+  readonly inTouch: number;
+  readonly enquiries: number;
+  readonly kept: KeptPerson | null;
+}
+
+const NONE: Tally = { people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, kept: null };
+
+/** A real run while the pass is off: nothing read, nothing changed. */
+const OFF: PeopleRetentionResult = {
+  dryRun: false, off: true, people: 0, keptForBooking: 0, inTouch: 0, enquiries: 0, failed: 0, failedStates: [],
+  deferred: { people: 0, enquiries: 0 }, outOfTime: false, kept: [],
+};
+
+function before(column: SQL, cutoff: Date): SQL {
+  return sql`${column} < ${cutoff.toISOString()}::timestamptz`;
+}
+
+/** A booking the venue keeps: confirmed, or provisional and still live. */
+function liveBooking(alias: string): SQL {
+  return sql.raw(`${alias}."deleted_at" is null and (${alias}."kind" = 'ink' or (${alias}."kind" = 'hold' and ${alias}."status" = 'active'))`);
+}
+
+/** A live person (not deleted, merged away or erased), by alias. */
+function livePerson(alias: string): SQL {
+  return sql.raw(`${alias}."deleted_at" is null and ${alias}."merged_into_id" is null and ${alias}."erased_at" is null`);
+}
+
+/** One row of lapsedPeople. */
+interface LapsedRow extends Record<string, unknown> {
+  readonly id: string;
+  readonly venueId: string;
+  /** Out of touch by their own records. */
+  readonly lapsed: boolean;
+  /** A booking, a contract or a deposit of theirs keeps them. */
+  readonly kept: boolean;
+  /** An enquiry of theirs that never became a booking or a contract is left. */
+  readonly spare: boolean;
+}
+
+/**
+ * Every person whose own record is past the cutoff, oldest first, with what
+ * their own records show, each set read once per person (lateral): the last
+ * contact, whether a booking or a contract keeps them, and whether an
+ * enquiry of theirs that never became one is left to remove. "Theirs" is
+ * findPersonRecords' rule (people-erasure.ts), from the person's own row:
+ *   - their addresses that no other live person at the venue holds, and their
+ *     phone numbers likewise, for an enquiry that holds no address;
+ *   - their enquiries: linked to them, or linked to nobody from one of those;
+ *   - their deals: led by them, or made from their enquiries and led by no
+ *     other live person. A deal made from their enquiries that another live
+ *     person leads is that person's ("near"): it counts only as contact;
+ *   - their accounts, the proposals of their enquiries and deals (one on a
+ *     near deal is near), and the events of their deals, accounts and
+ *     proposals' layouts and of their enquiries' holds, but never a near
+ *     deal's event, nor a booking pencilled from their enquiry onto one;
+ *   - the events their enquiries, deals and proposals (near ones included)
+ *     point at themselves (the spine's links), and those made for one of
+ *     them, by a live writer or by the join, whose link has moved since
+ *     (eventsMadeFor, as erasure's linkedEvents reads them): theirs, unless another live
+ *     person's record points at one too (tiedToAnotherPerson, the erasure's
+ *     own expression), which makes it near. A booking pencilled from their
+ *     enquiry onto an event near only for that reason is still theirs, and so
+ *     is that event for what keeps them (own_events, and an enquiry's
+ *     its_events): only a near deal's event (deal_events) makes either another
+ *     person's, as erasure's guardEventIds reads it.
+ * The records merged into them are left to the step, which follows the
+ * chain: it can only find more of theirs, so nobody this reads as kept or in
+ * touch is someone the step would take.
+ */
+function lapsedPeople(cutoff: Date): SQL {
+  const at = sql`${cutoff.toISOString()}::timestamptz`;
+  return sql`
+    select c."id", c."venue_id" as "venueId", (t."last_contact" < ${at}) as "lapsed", t."kept", t."spare"
+    from "contacts" as c
+    cross join lateral (
+      select coalesce(array_agg(own."address"), '{}'::text[]) as "list" from (
+        select lower(oc."email") as "address" from "contacts" as oc where oc."id" = c."id"
+        union select lower(op."value") from "contact_points" as op where op."contact_id" = c."id" and op."kind" = 'email'
+        union select lower(oe."email") from "enquiries" as oe where oe."contact_id" = c."id"
+        union select lower(og."guest_email") from "enquiries" as og where og."contact_id" = c."id"
+      ) as own
+      where own."address" is not null
+        and not exists (select 1 from "contacts" as rc where rc."venue_id" = c."venue_id" and rc."id" <> c."id"
+          and ${livePerson("rc")} and lower(rc."email") = own."address")
+        and not exists (select 1 from "contact_points" as rp join "contacts" as rpc on rpc."id" = rp."contact_id"
+          where rp."venue_id" = c."venue_id" and rp."kind" = 'email' and rp."contact_id" <> c."id" and ${livePerson("rpc")}
+            and lower(rp."value") = own."address")
+    ) as addr
+    cross join lateral (
+      select array(
+        select e."id" from "enquiries" as e where e."contact_id" = c."id"
+        union
+        select u."id" from "enquiries" as u
+        where cardinality(addr."list") > 0 and u."venue_id" = c."venue_id" and u."contact_id" is null
+          and (lower(u."email") = any(addr."list") or lower(u."guest_email") = any(addr."list"))
+        union
+        select n."id" from "enquiries" as n
+        where n."venue_id" = c."venue_id" and n."contact_id" is null
+          and ${holdsNoAddress(sql`n."email"`, sql`n."guest_email"`)}
+          and ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" = c."id"`)}
+          and not ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" <> c."id" and ${livePerson("nh")}`)}
+      ) as "ids"
+    ) as linked
+    cross join lateral (
+      select coalesce(array_agg(d."id") filter (where not d."near"), '{}'::uuid[]) as "own",
+             coalesce(array_agg(d."id") filter (where d."near"), '{}'::uuid[]) as "near"
+      from (
+        select o."id", (o."primary_contact_id" is not null and o."primary_contact_id" <> c."id" and exists (
+          select 1 from "contacts" as ol where ol."id" = o."primary_contact_id" and ${livePerson("ol")})) as "near"
+        from "opportunities" as o
+        where o."venue_id" = c."venue_id" and (o."primary_contact_id" = c."id" or o."source_enquiry_id" = any(linked."ids"))
+      ) as d
+    ) as deals
+    cross join lateral (
+      select array(
+        select ca."id" from "client_accounts" as ca where ca."venue_id" = c."venue_id" and ca."primary_contact_id" = c."id"
+        union
+        select m."client_account_id" from "account_memberships" as m
+          join "client_accounts" as hh on hh."id" = m."client_account_id"
+          where m."contact_id" = c."id" and hh."kind" = 'household'
+      ) as "ids"
+    ) as accounts
+    cross join lateral (
+      select coalesce(array_agg(p."id") filter (where p."opportunity_id" is null or p."opportunity_id" = any(deals."own")), '{}'::uuid[]) as "own",
+             coalesce(array_agg(p."id"), '{}'::uuid[]) as "all",
+             coalesce(array_agg(p."configuration_id") filter (
+               where p."opportunity_id" is not null and not (p."opportunity_id" = any(deals."own")) and p."configuration_id" is not null
+             ), '{}'::uuid[]) as "near_layouts"
+      from "proposals" as p
+      where p."venue_id" = c."venue_id" and (p."enquiry_id" = any(linked."ids") or p."opportunity_id" = any(deals."own" || deals."near"))
+    ) as props
+    cross join lateral (
+      select array(
+        select ol."layout" from (
+          select op."configuration_id" as "layout" from "proposals" as op where op."id" = any(props."own")
+          union select oe2."configuration_id" from "enquiries" as oe2 where oe2."id" = any(linked."ids")
+        ) as ol
+        where ol."layout" is not null and not (ol."layout" = any(props."near_layouts"))
+      ) as "own"
+    ) as layouts
+    cross join lateral (
+      select array(
+        select le."event_id" from "enquiries" as le where le."id" = any(linked."ids") and le."event_id" is not null
+        union
+        select lo."event_id" from "opportunities" as lo where lo."id" = any(deals."own" || deals."near") and lo."event_id" is not null
+        union
+        select lp."event_id" from "proposals" as lp where lp."id" = any(props."all") and lp."event_id" is not null
+        union
+        select lm."event_id" from (${eventsMadeFor({
+          venueId: sql`c."venue_id"`,
+          records: {
+            enquiry: (id) => sql`${id} = any(linked."ids")`,
+            opportunity: (id) => sql`${id} = any(deals."own" || deals."near")`,
+            proposal: (id) => sql`${id} = any(props."all")`,
+          },
+        })}) as lm
+      ) as "ids"
+    ) as links
+    cross join lateral (
+      select array(
+        (select ne."id" from "events" as ne
+          where ne."opportunity_id" = any(deals."near") and not coalesce(ne."client_account_id" = any(accounts."ids"), false)
+        union
+        select nl."event_id" from "event_configuration_links" as nl where nl."configuration_id" = any(props."near_layouts"))
+        except
+        select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own")
+      ) as "ids"
+    ) as deal_events
+    cross join lateral (
+      select array(
+        select de."id" from unnest(deal_events."ids") as de("id")
+        union
+        (select te."id" from "events" as te
+          where te."id" = any(links."ids") and ${tiedToAnotherPerson(sql`te."id"`, sql`array[c."id"]`)}
+            and not coalesce(te."opportunity_id" = any(deals."own"), false)
+            and not coalesce(te."client_account_id" = any(accounts."ids"), false)
+        except
+        select oll."event_id" from "event_configuration_links" as oll where oll."configuration_id" = any(layouts."own"))
+      ) as "ids"
+    ) as near_events
+    cross join lateral (
+      select array(
+        select ev."id" from "events" as ev
+        where ev."venue_id" = c."venue_id" and (ev."opportunity_id" = any(deals."own") or ev."client_account_id" = any(accounts."ids"))
+        union
+        select ecl."event_id" from "event_configuration_links" as ecl join "events" as le on le."id" = ecl."event_id"
+        where le."venue_id" = c."venue_id" and ecl."configuration_id" = any(layouts."own")
+        union
+        select bk."event_id" from "bookings" as bk
+        where bk."enquiry_id" = any(linked."ids") and bk."event_id" is not null and not (bk."event_id" = any(deal_events."ids"))
+        union
+        select lk."id" from unnest(links."ids") as lk("id") where not (lk."id" = any(near_events."ids"))
+      ) as "ids"
+    ) as own_events
+    cross join lateral (
+      select
+        greatest(
+          coalesce(c."last_contact_at", c."created_at"),
+          (select max(greatest(e2."created_at", e2."updated_at")) from "enquiries" as e2 where e2."id" = any(linked."ids")),
+          (select max(greatest(o2."created_at", o2."updated_at")) from "opportunities" as o2 where o2."id" = any(deals."own" || deals."near")),
+          -- The calls and notes, by each thing one can be on (theirNotes,
+          -- people-erasure.ts), each through its own index: every one on a
+          -- deal, and on anything else those that are contact (inTouchKind).
+          (select max(a1."created_at") from "activities" as a1 where a1."opportunity_id" = any(deals."own" || deals."near")),
+          (select max(a2."created_at") from "activities" as a2 where a2."contact_id" = c."id" and ${inTouchKind(sql`a2."type"`)}),
+          (select max(a3."created_at") from "activities" as a3 where a3."enquiry_id" = any(linked."ids") and ${inTouchKind(sql`a3."type"`)}),
+          (select max(a4."created_at") from "activities" as a4 where a4."event_id" = any(own_events."ids" || near_events."ids") and ${inTouchKind(sql`a4."type"`)}),
+          (select max(a5."created_at") from "bookings" as b5 join "activities" as a5 on a5."booking_id" = b5."id"
+            where (b5."enquiry_id" = any(linked."ids") or b5."event_id" = any(own_events."ids" || near_events."ids")) and ${inTouchKind(sql`a5."type"`)}),
+          (select max(a6."created_at") from "activities" as a6 where a6."client_account_id" = any(accounts."ids") and ${inTouchKind(sql`a6."type"`)}),
+          (select max(greatest(p2."created_at", p2."updated_at", p2."sent_at")) from "proposals" as p2 where p2."id" = any(props."all")),
+          (select max(pc."created_at") from "proposal_comments" as pc where pc."proposal_id" = any(props."all")),
+          (select max(greatest(b2."created_at", b2."updated_at")) from "bookings" as b2
+            where b2."enquiry_id" = any(linked."ids") or b2."event_id" = any(own_events."ids" || near_events."ids"))
+        ) as "last_contact",
+        (
+          exists (select 1 from "bookings" as kb
+            where (kb."event_id" = any(own_events."ids")
+                or (kb."enquiry_id" = any(linked."ids") and (kb."event_id" is null or not (kb."event_id" = any(deal_events."ids")))))
+              and ${liveBooking("kb")})
+          or exists (select 1 from "proposal_contract_versions" as cv where cv."proposal_id" = any(props."own"))
+          or exists (select 1 from "proposal_deposit_requests" as dr
+            where dr."proposal_id" = any(props."own") or dr."event_id" = any(own_events."ids"))
+        ) as "kept",
+        -- An enquiry of theirs the step would remove: what keeps it is what
+        -- keeps the step's records of that enquiry alone (keptRecord): a live
+        -- booking pencilled out of it or on its events (those of its bookings, of the
+        -- layouts of its proposals and its own, of deals made out of it, and the
+        -- events its own records point at: its link, its deals' and proposals'
+        -- links, and the events made for any of them, by a live writer or by
+        -- the join of old records, as eventsMadeFor reads them), and a contract
+        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- events its deals and layouts reach, are the person's venue's only, as
+        -- the step reads them (around()): a row of another venue tied to it, which
+        -- the API never writes, keeps nothing here because it keeps nothing there.
+        -- A linked event is counted only
+        -- when no near deal's event, no near layout's event and no event another
+        -- live person's record points at: the reading leaves out at least what the
+        -- step leaves out. So it may still read as spare an enquiry the step keeps:
+        -- such a person is looked at and nothing of theirs is removed. It can also
+        -- read as kept an enquiry the step would remove (the header above says what
+        -- follows); making the two agree in every case is its own task (T-763).
+        exists (
+          select 1 from unnest(linked."ids") as se("id")
+          cross join lateral (
+            select array(
+              select sp."id" from "proposals" as sp
+              where sp."venue_id" = c."venue_id"
+                and (sp."enquiry_id" = se."id"
+                  or sp."opportunity_id" in (select sd."id" from "opportunities" as sd
+                    where sd."source_enquiry_id" = se."id" and sd."venue_id" = c."venue_id"))
+                and not coalesce(sp."opportunity_id" = any(deals."near"), false)
+            ) as "ids"
+          ) as its_proposals
+          cross join lateral (
+            select array(
+              select sb0."event_id" from "bookings" as sb0
+              where sb0."enquiry_id" = se."id" and sb0."event_id" is not null and not (sb0."event_id" = any(deal_events."ids"))
+              union
+              select sl."event_id" from "event_configuration_links" as sl join "events" as sle on sle."id" = sl."event_id"
+              where sle."venue_id" = c."venue_id"
+                and not (sl."event_id" = any(deal_events."ids")) and sl."configuration_id" in (
+                select spl."configuration_id" from "proposals" as spl where spl."id" = any(its_proposals."ids")
+                union select sel."configuration_id" from "enquiries" as sel where sel."id" = se."id")
+              union
+              select sev."id" from "events" as sev
+              where sev."venue_id" = c."venue_id" and sev."opportunity_id" = any(deals."own")
+                and sev."opportunity_id" in (select sd2."id" from "opportunities" as sd2 where sd2."source_enquiry_id" = se."id")
+              union
+              select lk."id" from (
+                select sq."event_id" as "id" from "enquiries" as sq where sq."id" = se."id"
+                union
+                select so."event_id" from "opportunities" as so where so."source_enquiry_id" = se."id" and so."venue_id" = c."venue_id"
+                union
+                select spe."event_id" from "proposals" as spe
+                where spe."venue_id" = c."venue_id"
+                  and (spe."enquiry_id" = se."id"
+                    or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3
+                      where sd3."source_enquiry_id" = se."id" and sd3."venue_id" = c."venue_id"))
+                union
+                select sm."event_id" from (${eventsMadeFor({
+                  venueId: sql`c."venue_id"`,
+                  records: {
+                    enquiry: (id) => sql`${id} = se."id"`,
+                    opportunity: (id) => sql`${id} in (select sd4."id" from "opportunities" as sd4
+                      where sd4."source_enquiry_id" = se."id" and sd4."venue_id" = c."venue_id")`,
+                    proposal: (id) => sql`${id} in (select sp4."id" from "proposals" as sp4
+                      where sp4."venue_id" = c."venue_id"
+                        and (sp4."enquiry_id" = se."id"
+                          or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5
+                            where sd5."source_enquiry_id" = se."id" and sd5."venue_id" = c."venue_id")))`,
+                  },
+                })}) as sm
+              ) as lk
+              where lk."id" is not null
+                and not exists (select 1 from "events" as nde where nde."id" = lk."id" and nde."opportunity_id" = any(deals."near"))
+                and not exists (select 1 from "event_configuration_links" as ndl
+                  where ndl."event_id" = lk."id" and ndl."configuration_id" = any(props."near_layouts"))
+                and not ${tiedToAnotherPerson(sql`lk."id"`, sql`array[c."id"]`)}
+            ) as "ids"
+          ) as its_events
+          where not exists (select 1 from "bookings" as sb where sb."enquiry_id" = se."id" and ${liveBooking("sb")}
+              and (sb."event_id" is null or not (sb."event_id" = any(deal_events."ids"))))
+            and not exists (select 1 from "bookings" as sb1 where sb1."event_id" = any(its_events."ids") and ${liveBooking("sb1")})
+            and not exists (select 1 from "proposal_contract_versions" as scv where scv."proposal_id" = any(its_proposals."ids"))
+            and not exists (select 1 from "proposal_deposit_requests" as sdr
+              where sdr."proposal_id" = any(its_proposals."ids") or sdr."event_id" = any(its_events."ids"))
+        ) as "spare"
+    ) as t
+    where c."erased_at" is null and c."merged_into_id" is null and coalesce(c."last_contact_at", c."created_at") < ${at}
+    order by coalesce(c."last_contact_at", c."created_at"), c."id"`;
+}
+
+/** A person whose own record is older than the cutoff: the cheap test, before
+ *  the full one (lastInTouch) inside their step. */
+function personDue(cutoff: Date): SQL {
+  return and(
+    isNull(contacts.erasedAt),
+    isNull(contacts.mergedIntoId),
+    before(sql`coalesce(${outerColumn(contacts.lastContactAt)}, ${outerColumn(contacts.createdAt)})`, cutoff),
+  ) ?? sql`false`;
+}
+
+/** Whether one of the people `who` picks (`nh`, a person at the venue) holds
+ *  the phone number, on their record or among their points: compared as the
+ *  erasure compares two numbers (phoneTailOf). Few enquiries ask: only those
+ *  linked to nobody that hold no address. */
+function phoneHeld(phone: SQL, venueId: SQL, who: SQL): SQL {
+  return sql`exists (
+    select 1 from "contacts" as nh
+    where nh."venue_id" = ${venueId} and ${who}
+      and (${phoneTailOf(sql`nh."phone"`)} = ${phoneTailOf(phone)}
+        or exists (select 1 from "contact_points" as np
+          where np."contact_id" = nh."id" and np."kind" = 'phone' and ${phoneTailOf(sql`np."value"`)} = ${phoneTailOf(phone)}))
+  )`;
+}
+
+/** An enquiry linked to nobody, untouched since the cutoff (nor its bookings,
+ *  proposals or the client's answers on them, nor a call, an email or a
+ *  meeting (inTouchKind) kept on it, on one of those bookings or on an event it
+ *  reaches: a booking's, or one that it, a deal made from it or a proposal of
+ *  either points at or that was made for one, as erasure's linkedEvents reads
+ *  them), never booked or contracted, from an address no live person at its
+ *  venue holds, nor, when it holds no address, the phone number it gave (such
+ *  an enquiry goes with that person). */
+function loneEnquiryDue(cutoff: Date): SQL {
+  const id = outerColumn(enquiries.id);
+  const venueId = outerColumn(enquiries.venueId);
+  const asked = sql`(lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)}))`;
+  const itsProposals = sql`select lp."id" from "proposals" as lp where lp."enquiry_id" = ${id}`;
+  const itsDeals = sql`select lde."id" from "opportunities" as lde where lde."venue_id" = ${venueId} and lde."source_enquiry_id" = ${id}`;
+  const theirOffers = sql`select lpe."id" from "proposals" as lpe
+    where lpe."venue_id" = ${venueId} and (lpe."enquiry_id" = ${id} or lpe."opportunity_id" in (${itsDeals}))`;
+  const itsEvents = sql`
+    select le1."event_id" from "bookings" as le1 where le1."enquiry_id" = ${id}
+    union all select le2."event_id" from "enquiries" as le2 where le2."id" = ${id}
+    union all select le3."event_id" from "opportunities" as le3 where le3."id" in (${itsDeals})
+    union all select le4."event_id" from "proposals" as le4 where le4."id" in (${theirOffers})
+    union all select le5."event_id" from (${eventsMadeFor({
+      venueId,
+      records: {
+        enquiry: (madeFor) => sql`${madeFor} = ${id}`,
+        opportunity: (madeFor) => sql`${madeFor} in (${itsDeals})`,
+        proposal: (madeFor) => sql`${madeFor} in (${theirOffers})`,
+      },
+    })}) as le5`;
+  return and(
+    isNull(enquiries.contactId),
+    before(sql`greatest(
+      ${outerColumn(enquiries.createdAt)}, ${outerColumn(enquiries.updatedAt)},
+      (select max(greatest(lb."created_at", lb."updated_at")) from "bookings" as lb where lb."enquiry_id" = ${id}),
+      (select max(greatest(lq."created_at", lq."updated_at", lq."sent_at")) from "proposals" as lq where lq."enquiry_id" = ${id}),
+      (select max(lc."created_at") from "proposal_comments" as lc where lc."proposal_id" in (${itsProposals})),
+      (select max(ln."created_at") from "activities" as ln where ln."enquiry_id" = ${id} and ${inTouchKind(sql`ln."type"`)}),
+      (select max(lbn."created_at") from "bookings" as lbk join "activities" as lbn on lbn."booking_id" = lbk."id" where lbk."enquiry_id" = ${id} and ${inTouchKind(sql`lbn."type"`)}),
+      (select max(len."created_at") from "activities" as len where len."event_id" in (${itsEvents}) and ${inTouchKind(sql`len."type"`)})
+    )`, cutoff),
+    sql`not exists (
+      select 1 from "bookings" as kb
+      where (kb."enquiry_id" = ${id} or kb."event_id" in (select ob."event_id" from "bookings" as ob where ob."enquiry_id" = ${id}))
+        and ${liveBooking("kb")}
+    )`,
+    sql`not exists (select 1 from "proposal_contract_versions" as lcv where lcv."proposal_id" in (${itsProposals}))`,
+    sql`not exists (select 1 from "proposal_deposit_requests" as ldr where ldr."proposal_id" in (${itsProposals}))`,
+    sql`not exists (
+      select 1 from "contacts" as holder
+      where holder."venue_id" = ${venueId} and ${livePerson("holder")}
+        and lower(holder."email") in ${asked}
+    )`,
+    sql`not exists (
+      select 1 from "contact_points" as point join "contacts" as holder on holder."id" = point."contact_id"
+      where point."venue_id" = ${venueId} and point."kind" = 'email'
+        and ${livePerson("holder")} and lower(point."value") in ${asked}
+    )`,
+    sql`not (${holdsNoAddress(outerColumn(enquiries.email), outerColumn(enquiries.guestEmail))}
+      and ${phoneHeld(outerColumn(enquiries.guestPhone), outerColumn(enquiries.venueId), livePerson("nh"))})`,
+  ) ?? sql`false`;
+}
+
+/**
+ * A transaction of the pass, with PostgreSQL's just-in-time compiler off for
+ * as long as it lasts. The pass's read of people is a very large statement
+ * that finds few of them: once a venue holds a few thousand enquiries its
+ * estimated cost passes the mark at which PostgreSQL compiles and optimises
+ * the whole of it on every run, about 1,400 functions in 6 to 8 seconds, for
+ * a read that takes milliseconds. Every statement of the pass that reads or
+ * writes a table runs inside one of these: outside a transaction SET LOCAL
+ * does nothing, and a plain SET would stay on a pooled connection for whoever
+ * is given it next. Only the cutoff's sum, which reads none, is asked plainly.
+ */
+async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local jit = off`);
+    return work(tx);
+  });
+}
+
+/** now minus 24 calendar months, as the database counts them. */
+async function cutoffFor(db: Database, now: Date): Promise<Date> {
+  const result = await db.execute<{ ms: number | string }>(sql`
+    select (extract(epoch from (${now.toISOString()}::timestamptz - ${PEOPLE_RETENTION_MONTHS}::int * interval '1 month')) * 1000)::float8 as ms`);
+  const ms = Number(result.rows[0]?.ms);
+  if (!Number.isFinite(ms)) throw new Error("The database gave no cutoff");
+  return new Date(ms);
+}
+
+export async function eraseLapsedPeople(db: Database, options: PeopleRetentionOptions = {}): Promise<PeopleRetentionResult> {
+  try {
+    return await runPass(db, options);
+  } catch (error) {
+    throw error instanceof PeopleRetentionError ? error : new PeopleRetentionError(error);
+  }
+}
+
+async function runPass(db: Database, options: PeopleRetentionOptions): Promise<PeopleRetentionResult> {
+  const now = options.now ?? new Date();
+  const dryRun = options.dryRun ?? false;
+  const startsOn = options.startsOn === undefined
+    ? peopleRetentionStartsOn(process.env[PEOPLE_RETENTION_START_VARIABLE])
+    : options.startsOn;
+  // Off unless both instants are real and the first day has come: an
+  // invalid date can only ever keep it off, the reversible direction.
+  if (!dryRun && (startsOn === null || !Number.isFinite(startsOn.getTime()) || !Number.isFinite(now.getTime())
+    || now.getTime() < startsOn.getTime())) return OFF;
+  const limits: PeopleRetentionLimits = { ...PEOPLE_PASS_LIMITS, ...options.limits };
+  const cutoff = await cutoffFor(db, now);
+  const deadline = Date.now() + (options.budgetMs ?? PEOPLE_PASS_BUDGET_MS);
+  if (!dryRun) return runSteps({ db, outer: null, cutoff, now, limits, dryRun, deadline });
+
+  const rehearsed: { result: PeopleRetentionResult | null } = { result: null };
+  try {
+    await uncompiled(db, async (outer) => {
+      rehearsed.result = await runSteps({ db, outer, cutoff, now, limits, dryRun, deadline });
+      throw new Rehearsal();
+    });
+  } catch (error) {
+    if (!(error instanceof Rehearsal)) throw error;
+  }
+  if (rehearsed.result === null) throw new Error("The rehearsal returned no result");
+  return rehearsed.result;
+}
+
+async function runSteps(input: {
+  readonly db: Database;
+  /** The rehearsal's transaction, or null for a real run. */
+  readonly outer: PeopleTx | null;
+  readonly cutoff: Date;
+  readonly now: Date;
+  readonly limits: PeopleRetentionLimits;
+  readonly dryRun: boolean;
+  /** Date.now() after which no new step starts. */
+  readonly deadline: number;
+}): Promise<PeopleRetentionResult> {
+  const { db, outer, cutoff, now, limits, deadline } = input;
+  let outOfTime = false;
+  /** Whether another step may start: within the limits and the time. */
+  const mayGoOn = (actedOn: number, actLimit: number, looked: number): boolean => {
+    if (actedOn >= actLimit || looked >= limits.examined) return false;
+    if (Date.now() >= deadline) {
+      outOfTime = true;
+      return false;
+    }
+    return true;
+  };
+  let people = 0;
+  let keptForBooking = 0;
+  let inTouch = 0;
+  let enquiryCount = 0;
+  const failedStates: string[] = [];
+  const kept: KeptPerson[] = [];
+
+  /** One step in its own transaction (a savepoint in a rehearsal, rolled back
+   *  at once when it changed nothing). A failure rolls the step back, is
+   *  counted by its SQLSTATE, and the pass goes on. Returns whether the step
+   *  acted (erased or deleted something). */
+  async function step(work: (tx: PeopleTx) => Promise<Tally>): Promise<boolean> {
+    const run = async (tx: PeopleTx): Promise<Tally> => {
+      const tally = await work(tx);
+      if (outer !== null && tally.people === 0 && tally.enquiries === 0) throw new Unchanged(tally);
+      return tally;
+    };
+    let tally: Tally;
+    try {
+      tally = outer === null ? await uncompiled(db, run) : await outer.transaction(run);
+    } catch (error) {
+      if (!(error instanceof Unchanged)) {
+        failedStates.push(sqlStateOf(error) ?? "unknown");
+        return false;
+      }
+      tally = error.tally;
+    }
+    people += tally.people;
+    keptForBooking += tally.keptForBooking;
+    inTouch += tally.inTouch;
+    enquiryCount += tally.enquiries;
+    if (tally.kept !== null) kept.push(tally.kept);
+    return tally.people > 0 || tally.enquiries > 0;
+  }
+
+  /** Reads the candidates where the steps run, so a rehearsal sees its own; on
+   *  a real night in a transaction that ends with the read, before any step. */
+  async function candidates<T>(read: (reader: PeopleTx) => Promise<T>): Promise<T> {
+    return outer === null ? uncompiled(db, read) : read(outer);
+  }
+
+  // Out of touch by their own records. Kept with nothing left to remove:
+  // listed for the six-year rule, not looked at. The rest are tonight's queue.
+  const lapsed = (await candidates((reader) => reader.execute<LapsedRow>(lapsedPeople(cutoff))))
+    .rows.filter((row) => row.lapsed);
+  const keptAlready: KeptPerson[] = lapsed.filter((row) => row.kept && !row.spare)
+    .map((row) => ({ venueId: row.venueId, personId: row.id }));
+  const duePeople = lapsed.filter((row) => !(row.kept && !row.spare));
+  let peopleActedOn = 0;
+  let peopleLooked = 0;
+  for (const candidate of duePeople) {
+    if (!mayGoOn(peopleActedOn, limits.people, peopleLooked)) break;
+    peopleLooked += 1;
+    const acted = await step(async (tx) => {
+      // Locked and read again: someone may have written to them meanwhile.
+      const [person] = await tx.select().from(contacts)
+        .where(and(eq(contacts.id, candidate.id), personDue(cutoff))).for("update");
+      if (person === undefined) return NONE;
+      const records = await findPersonRecords(tx, person);
+      const last = await lastInTouch(tx, records);
+      if (last !== null && last >= cutoff) return { ...NONE, inTouch: 1 };
+      const erased = await eraseFoundPerson(tx, person, records, { actorUserId: null, now });
+      if (erased.ok) return { ...NONE, people: 1, enquiries: erased.counts.enquiries };
+      // Kept for a booking or a contract: what never became one still goes.
+      let removed = 0;
+      for (const enquiry of records.enquiries) {
+        const one = await findEnquiryRecords(tx, enquiry, { reword: false, writers: records.ids, lock: false });
+        if ((await keptRecord(tx, one)) !== null) continue;
+        removed += (await removeEnquiryRecords(tx, one)).enquiries;
+      }
+      return { ...NONE, keptForBooking: 1, enquiries: removed, kept: { venueId: person.venueId, personId: person.id } };
+    });
+    if (acted) peopleActedOn += 1;
+  }
+
+  const dueEnquiries = await candidates((reader) => reader.select({ id: enquiries.id }).from(enquiries)
+    .where(loneEnquiryDue(cutoff))
+    .orderBy(asc(sql`greatest(${outerColumn(enquiries.createdAt)}, ${outerColumn(enquiries.updatedAt)})`), asc(enquiries.id)));
+  let enquiriesActedOn = 0;
+  let enquiriesLooked = 0;
+  for (const candidate of dueEnquiries) {
+    if (!mayGoOn(enquiriesActedOn, limits.enquiries, enquiriesLooked)) break;
+    enquiriesLooked += 1;
+    const acted = await step(async (tx) => {
+      // Read, then locked by findEnquiryRecords in the other writers' order
+      // (bookings before their enquiry), then checked again under the lock:
+      // someone may have linked or booked it meanwhile.
+      const [enquiry] = await tx.select(ENQUIRY_FIELDS).from(enquiries)
+        .where(and(eq(enquiries.id, candidate.id), loneEnquiryDue(cutoff)));
+      if (enquiry === undefined) return NONE;
+      const records = await findEnquiryRecords(tx, enquiry, { reword: true });
+      const [still] = await tx.select({ id: enquiries.id }).from(enquiries)
+        .where(and(eq(enquiries.id, candidate.id), loneEnquiryDue(cutoff)));
+      if (still === undefined) return NONE;
+      const last = await lastInTouch(tx, records);
+      if (last !== null && last >= cutoff) return NONE;
+      if ((await keptRecord(tx, records)) !== null) return NONE;
+      return { ...NONE, enquiries: (await removeEnquiryRecords(tx, records)).enquiries };
+    });
+    if (acted) enquiriesActedOn += 1;
+  }
+
+  return {
+    dryRun: input.dryRun,
+    off: false,
+    people,
+    keptForBooking: keptForBooking + keptAlready.length,
+    inTouch,
+    enquiries: enquiryCount,
+    failed: failedStates.length,
+    failedStates,
+    deferred: {
+      people: duePeople.length - peopleLooked,
+      enquiries: dueEnquiries.length - enquiriesLooked,
+    },
+    outOfTime,
+    kept: [...kept, ...keptAlready],
+  };
+}
