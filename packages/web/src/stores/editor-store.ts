@@ -13,6 +13,7 @@ import {
   forgetPlannerDraft,
   persistAnonymousPlannerDraft,
   plannerDraftBaseObjects,
+  plannerDraftIsHere,
   plannerDraftKeptFrom,
   plannerDraftKeyFor,
   plannerDraftNotesRead,
@@ -96,6 +97,7 @@ import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } fr
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
 import { holdsDocument, unsavedFields } from "../lib/saved-layout-content.js";
+import { isStudioOpen, studioPlanAddress } from "../lib/studio-open.js";
 import {
   DERIVED_REPLACEMENTS,
   UnheardSaves,
@@ -113,6 +115,7 @@ import {
   type PutBack,
   type UnheardSave,
 } from "../lib/unheard-save.js";
+import { senderNotChecked } from "../lib/may-have-landed.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
 import { cutToLength } from "../lib/whole-characters.js";
 
@@ -1932,8 +1935,9 @@ function usesSignedInRoutes(
 /**
  * The read that opens a layout. A signed-in person's goes through the
  * signed-in route, which refuses a public preview to anyone off its venue's
- * floor. A guest could open that preview, so a refused read tries the public
- * route before giving up, and gives the refusal when that has nothing either.
+ * floor, and everybody while the sign-in service does not say who they are. A
+ * guest could open that preview, so a refused read tries the public route
+ * before giving up, and gives the refusal when that has nothing either.
  */
 async function readLayoutToOpen(
   configId: string,
@@ -1944,7 +1948,7 @@ async function readLayoutToOpen(
   try {
     return await configApi.getConfig(configId);
   } catch (refusal) {
-    if (!(refusal instanceof ApiError) || refusal.status !== 403) throw refusal;
+    if (!(refusal instanceof ApiError) || (refusal.status !== 403 && !senderNotChecked(refusal))) throw refusal;
     try {
       return handedOff ?? await configApi.getPublicConfig(configId);
     } catch {
@@ -1983,6 +1987,11 @@ function draftForLoad(config: configApi.Configuration, isAuthenticated: boolean 
   const owner = isAuthenticated === true ? draftOwner() : null;
   const own = owner === null ? null : readAnonymousPlannerDraft(config.id, { ...expected, ownerUserId: owner });
   return own ?? (config.isPublicPreview ? readAnonymousPlannerDraft(config.id, expected) : null);
+}
+
+/** Whether this device keeps work on the layout that opening it anywhere else would leave behind. */
+function workStaysHere(configId: string): boolean {
+  return plannerDraftIsHere(configId, draftOwner(), !useAuthStore.getState().isLoading);
 }
 
 /**
@@ -2040,6 +2049,21 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // Unsaved work this device kept (another open page's stays that page's).
       const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
       if (request !== configurationLoadRequest) return;
+      // The plan was saved in Trades Hall Studio, and opens there. Not where
+      // this planner kept work on it on this device, which nothing else can
+      // show: that opens here, and a save of it is refused in words that say
+      // why. Nor where another layout's work was lost on the way: this page
+      // is the one that says so.
+      if (config.openIn === "studio" && lostOnLeaving === null && !workStaysHere(config.id)) {
+        const isOpen = await isStudioOpen();
+        if (request !== configurationLoadRequest) return;
+        // The screen goes on saying that the plan opens until Studio's page is there.
+        if (isOpen) {
+          // In this page's place, so that Back does not come to one that leads on again.
+          window.location.replace(studioPlanAddress(config.id));
+          return;
+        }
+      }
       // A GET may have captured its row before a concurrent save was accepted.
       // Reloading cannot roll an acknowledged revision (or newer local edits)
       // backwards, even when this is the newest load request for the same ID.

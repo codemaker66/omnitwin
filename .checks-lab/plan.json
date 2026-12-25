@@ -1,0 +1,57 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "e2e-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "e2e-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 e2e/planner-opens-in-studio.spec.ts e2e/support/planner-save-server.ts"
+    },
+    {
+     "name": "cases-of-both-changes",
+     "tests": "joined.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "api-cases-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-the-app-for-the-cases",
+     "run": "pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-cases-on-the-built-app",
+     "run": "PART=1 E2E_WEB_SERVER=built SPECS=\"planner-opens-in-studio\" bash .checks-lab/e2e.sh browser-cases-built --repeat-each=3"
+    },
+    {
+     "name": "browser-cases",
+     "run": "PART=1 SPECS=\"planner-opens-in-studio\" bash .checks-lab/e2e.sh browser-cases"
+    },
+    {
+     "name": "browser-fault-back-leads-on-again",
+     "run": "bash .checks-lab/browser-fault.sh back-leads-on-again \"Back goes to where\""
+    },
+    {
+     "name": "browser-fault-led-on-with-work",
+     "run": "bash .checks-lab/browser-fault.sh led-on-with-work-on-the-device \"the way back arrives\""
+    }
+   ]
+  }
+ }
+}

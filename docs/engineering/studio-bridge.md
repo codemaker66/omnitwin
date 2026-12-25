@@ -316,6 +316,12 @@ The venue's floor is admin, manager, staff and hallkeeper, at the plan's venue.
 
 A reader's class, `as`, is the first of these that fits: `venue` or `platform`, `owner`, `maker` (a public preview, with its claim secret), `link` (a public preview, for anybody else, signed in or not).
 
+**The address's note (T-1089, 25 December 2026).** Every link to a plan, in mails, on the desks and in bookmarks, names the older planner's address, `/plan/<id>`. That one address decides where the plan opens, so no link is ever rewritten:
+
+- **The older load answers carry `openIn: "studio"`** for a document plan, and no such key for a row plan. It is a word for what to do and not the plan's format. A page loaded before it passes over it.
+- **The older planner's page then leads to Studio**, in its own place in the browser's history and before it draws anything, when `/studio/state.json` says that Studio is open. No answer to that within three seconds is a no, and the plan opens where it always did.
+- **It leads nobody on whose unsent work the older planner keeps on this device for that plan** (rows 15 and 76). Studio's own link to that work is this address, and it has to arrive. A save from there is refused with 4.5's sentence, which now has a button to the plan in Studio beside it and no "Try again".
+
 ### 3.3 What each reader receives
 
 | Section | maker | link | owner | venue | platform |
@@ -1214,7 +1220,7 @@ The platform, at `eb49e9138`; rows E42 and E45 to E47 at `a973ecb5f`. READ unles
 | E31 | Health words are blanked from logs and error reports by field name | `packages/types/src/event-requirements.ts:146-200` |
 | E32 | What the privacy page says now about allergy notes | `packages/web/src/pages/LegalPage.tsx:138-141, 316-319, 583-587` |
 | E40 | The web application's token getter gives null for every cause: nobody signed in, or any error the sign-in library throws. A request then goes with no token. The library itself waits until it has loaded, however long, and then gives null when it holds no session (READ). With the browser offline and its token, good for a minute, run out, it throws its offline error after about 15 seconds of its own tries (its documentation; not run) | `packages/web/src/api/client.ts:41-49, 123-139`; `packages/web/src/components/auth/ClerkAuthBridge.tsx:31-60`; `@clerk/react` 6.11.0, `createGetToken`, `clerkLoaded` and `ClerkOfflineError` |
-| E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts:100-125` |
+| E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here. A 503 `SIGN_IN_UNAVAILABLE` is no refusal of the sign-in: the sign-in provider could not be asked, and the request is tried again like any that had no answer | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts` (`resolutionFromUser`) |
 | E42 | The older planner labels a dining table it places with the lowest free "Table N" only while its `tableNumbers` feature is on; it is off by default, and only the newer frame (`?chrome=hud`, kept on the device that asked) turns it on. Otherwise a table is stored with no label, and the number shown on it is worked out from the floor each time and not stored. The sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/planner-features.ts` (`tableNumbers`); `packages/web/src/stores/placement-store.ts` (`withTableNumbers`); `packages/web/src/components/planner-hud/HudFrame.tsx`; `packages/web/src/lib/floor-names.ts:8-23, 69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
 | E43 | What an error answer carries: `error`, `code` and `details`, and nothing else | `middleware/error-normalizer.ts:73-78, 152-190`; `index.ts:276-284`; `routes/public-configs.ts:452-459` |
 | E45 | A piece placed in the older planner's 3D room reaches the save at sort order 0, and the save and the batch writer store it as sent. How many stored plans tie is INFERRED: no stored plan was read. | `packages/web/src/components/editor/EditorBridge.tsx`: `placedItemToEditor`; `packages/web/src/stores/editor-store.ts`: `editorToBatch`; `lib/placed-object-batch.ts` |

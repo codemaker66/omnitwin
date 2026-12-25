@@ -1,0 +1,92 @@
+{
+ "led-on-with-work-on-the-device": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (config.openIn === \"studio\" && lostOnLeaving === null && !workStaysHere(config.id)) {",
+  "to": "if (config.openIn === \"studio\" && lostOnLeaving === null) {"
+ },
+ "led-on-though-work-was-lost-on-the-way": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (config.openIn === \"studio\" && lostOnLeaving === null && ",
+  "to": "if (config.openIn === \"studio\" && "
+ },
+ "a-late-answer-leads-them-away": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const isOpen = await isStudioOpen();\n        if (request !== configurationLoadRequest) return;",
+  "to": "const isOpen = await isStudioOpen();"
+ },
+ "led-on-while-it-is-closed": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (isOpen) {",
+  "to": "if (isOpen || config.id !== \"\") {"
+ },
+ "back-leads-on-again": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "window.location.replace(studioPlanAddress(config.id));",
+  "to": "window.location.assign(studioPlanAddress(config.id));"
+ },
+ "the-hall-is-drawn-first": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "window.location.replace(studioPlanAddress(config.id));\n          return;",
+  "to": "window.location.replace(studioPlanAddress(config.id));"
+ },
+ "every-plan-asks-after-studio": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (config.openIn === \"studio\" && lostOnLeaving",
+  "to": "if (lostOnLeaving"
+ },
+ "a-word-it-does-not-know-closes-the-plan": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "openIn: z.literal(\"studio\").optional().catch(undefined),",
+  "to": "openIn: z.literal(\"studio\").optional(),"
+ },
+ "the-word-is-dropped": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "  openIn: z.literal(\"studio\").optional().catch(undefined),\n",
+  "to": ""
+ },
+ "nobodys-work-is-not-looked-for": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (storage.getItem(anonymousPlannerDraftKey(configId)) !== null) return true;",
+  "to": "void anonymousPlannerDraftKey;"
+ },
+ "their-own-work-is-not-looked-for": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (whoIsKnown) return ownerUserId !== null && storage.getItem(signedInPlannerDraftKey(ownerUserId, configId)) !== null;",
+  "to": "if (whoIsKnown) return false;"
+ },
+ "another-accounts-work-holds-them-back": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (whoIsKnown) return ownerUserId !== null && ",
+  "to": "if (whoIsKnown && configId === \"\") return ownerUserId !== null && "
+ },
+ "while-nobody-is-known-nothing-is-kept": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": ".some((key) => key.startsWith(start) && key.endsWith(end));",
+  "to": ".some((key) => key.startsWith(start) && key.endsWith(end) && configId === \"\");"
+ },
+ "the-refusal-is-a-save-to-make-again": {
+  "file": "packages/web/src/lib/guest-plan-notes.ts",
+  "from": " || code === PLAN_FORMAT_NEWER_CODE;",
+  "to": ";"
+ },
+ "the-slate-does-not-lead-there": {
+  "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+  "from": "opensInStudio: facts.saveErrorCode === PLAN_FORMAT_NEWER_CODE,",
+  "to": "opensInStudio: facts.saveErrorCode === \"\","
+ },
+ "the-slates-button-does-nothing": {
+  "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+  "from": "if (facts.configId !== null) window.location.assign(studioPlanAddress(facts.configId));\n",
+  "to": "void studioPlanAddress;\n"
+ },
+ "the-notice-does-not-say-where-the-work-is": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "savedInStudioLine(message, keptOnDevice)",
+  "to": "message"
+ },
+ "a-note-refused-leads-to-studio": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "(s.saveErrorCode === PLAN_FORMAT_NEWER_CODE ? s.configId : null)",
+  "to": "(s.saveErrorCode !== null ? s.configId : null)"
+ }
+}
