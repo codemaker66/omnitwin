@@ -211,7 +211,7 @@ export class PlannerSaveServer {
   /** Every batch save that reached the server: which layout, at what revision. */
   readonly saves: { readonly configId: string; readonly expectedRevision: number; readonly objectCount: number }[] = [];
   /** The layouts that were saved in Trades Hall Studio: every read says that they open there, and a save from here is refused. */
-  readonly savedInStudio = new Set<string>();
+  private readonly savedInStudio = new Set<string>();
   /** While true, a batch save never arrives (the connection drops it). */
   dropSaves = false;
   /**
@@ -252,6 +252,15 @@ export class PlannerSaveServer {
 
   layout(id: string): StoredLayout | undefined {
     return this.layouts.get(id);
+  }
+
+  /** Somebody saves the layout in Trades Hall Studio: a version more, which only Studio can change from here on. */
+  saveInStudio(id: string): void {
+    const layout = this.layouts.get(id);
+    if (layout === undefined) throw new Error(`No layout to save in Studio: ${id}`);
+    layout.revision += 1;
+    layout.updatedAt = new Date().toISOString();
+    this.savedInStudio.add(id);
   }
 
   /**

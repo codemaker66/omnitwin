@@ -37,6 +37,10 @@ async function atTheMail(context: BrowserContext, server: PlannerSaveServer): Pr
   server.seedLayout({ id: PLAN, spaceId: SAVE_GRAND_HALL.id, userId: PLANNER.id, name: "Wedding breakfast", tablesAtX: [5, 9] });
   await server.attach(context);
   await signInAs(context, PLANNER);
+  // What the API says of a draft to the person it belongs to. The panel that asks has a "Try again" of its own for when no answer comes.
+  const configurationId = "00000000-0000-4000-8000-000000007002";
+  await context.route(/\/review\/available-transitions/u, (route) => route.fulfill({ json: { data: { configurationId, currentStatus: "draft", availableTransitions: ["submitted"] } } }));
+  await context.route(/\/review\/history/u, (route) => route.fulfill({ json: { data: { configurationId, entries: [] } } }));
   const link = `<a href="/plan/${PLAN}">Open the plan</a>`;
   await context.route((url) => url.pathname === MAIL, (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html><title>A mail</title>${link}` }));
   await context.route((url) => url.pathname === "/studio/state.json", (route) => route.fulfill({ json: { studio: "open" } }));
@@ -63,7 +67,7 @@ async function tableX(page: Page): Promise<number | null> {
 test("a link to a plan that Studio saved opens Studio, and Back goes to where the link was", async ({ context }) => {
   const server = new PlannerSaveServer();
   const page = await atTheMail(context, server);
-  server.savedInStudio.add(PLAN);
+  server.saveInStudio(PLAN);
 
   await page.getByRole("link", { name: "Open the plan" }).click();
   await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible({ timeout: 60_000 });
@@ -81,7 +85,7 @@ test("work kept here on a plan that Studio has saved since: the refused save lea
   await expect.poll(() => tableX(page), { timeout: 60_000 }).toBe(5);
 
   // Somebody saves it in Studio, and then a table is moved here: one gesture, released.
-  server.savedInStudio.add(PLAN);
+  server.saveInStudio(PLAN);
   await page.evaluate(async (table) => {
     const { useEditorStore } = await import("/src/stores/editor-store.ts") as EditorModule;
     const token = useEditorStore.getState().beginHistoryGesture();
@@ -103,9 +107,10 @@ test("work kept here on a plan that Studio has saved since: the refused save lea
   await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible({ timeout: 30_000 });
   expect(placeOf(page)).toBe(STUDIO);
 
-  // Studio's own link to that work is this very address.
+  // Studio's own link to that work is this very address. The work is on screen, beside the version that Studio saved.
   await page.getByRole("link", { name: "Open the plan" }).click();
   await expect.poll(() => tableX(page), { timeout: 60_000 }).toBe(7);
   expect(placeOf(page)).toBe(`/plan/${PLAN}`);
+  await testInfo.attach("back-with-the-work", { body: await page.screenshot(), contentType: "image/png" });
   expect(server.saves).toEqual([]);
 });
