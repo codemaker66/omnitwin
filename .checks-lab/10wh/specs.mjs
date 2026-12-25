@@ -1,0 +1,3 @@
+// What the tour's own performance test counted: node specs.mjs <report of the json reporter>
+import fs from "node:fs"; const r = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); const all = (s) => [...(s.specs ?? []), ...(s.suites ?? []).flatMap(all)];
+for (const s of (r.suites ?? []).flatMap(all)) for (const t of s.tests) for (const x of t.results) console.log(x.status, "|", s.title, "|", (x.attachments ?? []).filter((a) => a.contentType === "application/json" && a.body && !/frames/u.test(a.name)).map((a) => Buffer.from(a.body, "base64").toString("utf8").replace(/\s+/gu, " ").slice(0, 600)).join(" "), x.status === "passed" ? "" : (x.errors ?? []).map((e) => String(e.message).slice(0, 500)).join("\n"));
