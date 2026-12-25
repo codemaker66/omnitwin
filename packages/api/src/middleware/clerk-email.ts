@@ -3,6 +3,7 @@ import {
   resolveVerifiedClerkEmail,
   type VerifiedEmailResolution,
 } from "./auth-email.js";
+import { scrubErrorMessage } from "../observability/redact.js";
 
 // ---------------------------------------------------------------------------
 // Verified-email resolution with a Backend-API fallback (Slice 4, T-518).
@@ -75,7 +76,7 @@ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
     // eslint-disable-next-line no-console -- observability for a claims-fallback failure outside request scope
     console.error(
       "[clerk-email] Backend-API fallback unavailable:",
-      error instanceof Error ? error.message : String(error),
+      scrubErrorMessage(error instanceof Error ? error.message : String(error)),
     );
     return "unavailable";
   }

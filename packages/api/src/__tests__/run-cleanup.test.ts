@@ -53,7 +53,8 @@ vi.mock("../services/supplier-arrival-retention.js", async (importOriginal) => (
   clearLapsedSupplierContacts: supplierMock,
 }));
 
-const { describeFailure, runScheduledCleanup, storageEnvFrom } = await import("../scripts/run-cleanup.js");
+const { runScheduledCleanup, storageEnvFrom } = await import("../scripts/run-cleanup.js");
+const { describeFailure } = await import("../observability/failure-name.js");
 const { DietaryMemoryWriteError } = await import("../services/dietary-memory.js");
 const { DietaryRetentionError } = await import("../services/dietary-retention.js");
 const { SupplierContactRetentionError } = await import("../services/supplier-arrival-retention.js");
