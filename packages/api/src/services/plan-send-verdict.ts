@@ -1,7 +1,8 @@
 import type { ConfigurationReviewStatus } from "@omnitwin/types";
 import type { JwtUser } from "../middleware/auth.js";
 import { canTransition } from "../state-machines/config-review.js";
-import { canManageVenue } from "../utils/query.js";
+import { canAccessResource, canManageVenue } from "../utils/query.js";
+import type { PlanRecord, PlanSwitches } from "./plan-access.js";
 
 // ---------------------------------------------------------------------------
 // Whether a plan kept as one document may be sent to its venue now, by this
@@ -33,6 +34,19 @@ export interface PlanSendFacts {
   /** Their part in this plan's review: reviewRole. */
   readonly role: string;
   readonly reviewStatus: ConfigurationReviewStatus;
+}
+
+/** Those facts, and the only place they are built: the load and the send each ask here in their own transaction, so that neither can leave out what the other goes by. */
+export function planSendFactsOf(
+  plan: Pick<PlanRecord, "planFormat" | "ownerId" | "venue">, user: JwtUser | null, switches: Pick<PlanSwitches, "sendRoute">, reviewStatus: ConfigurationReviewStatus,
+): PlanSendFacts {
+  return {
+    format: plan.planFormat,
+    sendRoute: switches.sendRoute,
+    mayAct: user !== null && canAccessResource(user, plan.ownerId, plan.venue.id),
+    role: user === null ? "client" : reviewRole(user, plan.venue.id),
+    reviewStatus,
+  };
 }
 
 export type PlanSendVerdict =

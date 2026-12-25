@@ -39,7 +39,9 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
-import { sentAtOf, venueNoteOf } from "./plan-review-facts.js";
+import { venueNoteOf } from "./plan-review-facts.js";
+import { planSendFactsOf, planSendVerdict } from "./plan-send-verdict.js";
+import { approvedVersionOf, planSentOf, type PlanSent } from "./plan-sent.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -83,6 +85,10 @@ interface PlanRead {
   readonly held: HeldPlan;
   readonly access: PlanAccessNow;
   readonly reviewStatus: ConfigurationReviewStatus;
+  /** Whether a send from this caller would be taken now: the rule the send itself refuses by. */
+  readonly maySend: boolean;
+  readonly sent: PlanSent;
+  readonly approvedVersion: number | null;
 }
 
 /** A room's measure as stored, or the server's failure, as storedValue's is: a numeric column also holds NaN, which no
@@ -173,7 +179,7 @@ function documentOf(plan: PlanRecord, held: HeldPlan): PlanDocumentRead {
   };
 }
 
-function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
+function envelopeFor({ plan, reader, held, access, reviewStatus, maySend, sent, approvedVersion }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
   const byLink = reader === "link";
   const read = documentOf(plan, held);
   const document = byLink ? withNotesWithheld(read.document) : read.document;
@@ -202,20 +208,16 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
         mode: access.mode,
         viewReason: access.viewReason,
         withheld: [...access.withheld],
-        // Claiming and sending from the Studio planner come with their own
-        // releases; until then it offers neither.
-        can: { claim: false, send: null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
+        // Claiming from the Studio planner comes with its own release, and so
+        // does sending a public preview with an enquiry; until then neither
+        // is offered.
+        can: { claim: false, send: maySend ? "review" : null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
       },
       review: {
         status: reviewStatus,
         note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
-        sentAt: byLink ? null : sentAtOf(reviewStatus, plan.submittedAt),
-        // No send records which version went yet.
-        savedSinceSent: null,
-        // The versions a planner can open are kept from the first send that
-        // freezes a document; none has been.
-        sentVersion: null,
-        approvedVersion: null,
+        ...sent,
+        approvedVersion,
       },
       basis: "live",
       limits: {
@@ -232,15 +234,21 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
   };
 }
 
-/** Opens a plan for a caller, or says why not. Changes no plan. `readSwitches` says what saving is open to, in the same snapshot. */
+/** Opens a plan for a caller, or says why not. Changes no plan. `readSwitches` says what saving and sending are open to, in the same snapshot. */
 export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, readSwitches: ReadPlanSwitches): Promise<PlanLoad> {
   const read = await db.transaction(async (tx): Promise<PlanRead | Exclude<PlanOpening, { readonly kind: "open" }>> => {
     const opening = await openPlanFor(tx, ref, caller);
     if (opening.kind !== "open") return opening;
     const { plan, reader } = opening;
     const held = await readHeld(tx, plan);
-    const now = await planAccessOf(tx, plan, caller, reader, await readSwitches(tx), held.format === 1 ? held.rows : undefined);
-    return { kind: "open", plan, reader, held, ...now };
+    const switches = await readSwitches(tx);
+    const now = await planAccessOf(tx, plan, caller, reader, switches, held.format === 1 ? held.rows : undefined);
+    return {
+      kind: "open", plan, reader, held, ...now,
+      maySend: planSendVerdict(planSendFactsOf(plan, caller.user, switches, now.reviewStatus)).accept,
+      sent: await planSentOf(tx, plan, reader, now.reviewStatus),
+      approvedVersion: await approvedVersionOf(tx, plan, reader),
+    };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 
   return read.kind === "open" ? envelopeFor(read, caller) : read;

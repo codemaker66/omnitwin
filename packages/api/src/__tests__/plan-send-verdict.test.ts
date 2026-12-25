@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CONFIGURATION_REVIEW_STATUSES, USER_ROLES, type ConfigurationReviewStatus } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
 import type { JwtUser } from "../middleware/auth.js";
-import { planSendVerdict, reviewRole, type PlanSendFacts, type PlanSendVerdict } from "../services/plan-send-verdict.js";
-import { canAccessResource } from "../utils/query.js";
+import { planSendFactsOf, planSendVerdict, reviewRole, type PlanSendFacts, type PlanSendVerdict } from "../services/plan-send-verdict.js";
 
 // ---------------------------------------------------------------------------
 // Whether a plan may be sent to its venue, over every state, role, format and
@@ -75,9 +74,22 @@ describe("who may send which plan", () => {
   const elsewhere = randomUUID();
   const person = (role: string, at: string | null = null, platformRole: JwtUser["platformRole"] = "none"): JwtUser =>
     ({ id: randomUUID(), email: "somebody@example.test", name: "TEST ONLY somebody", role, venueId: at, platformRole });
-  /** As the load and the send ask it: with the person's access to the plan, and their part in its review. */
-  const asked = (user: JwtUser, ownerId: string | null): PlanSendVerdict =>
-    planSendVerdict({ ...FACTS, mayAct: canAccessResource(user, ownerId, venueId), role: reviewRole(user, venueId) });
+  const venue = { id: venueId, slug: "test-only", name: "TEST ONLY" };
+  /** As the load and the send ask it, of a plan kept as a document, a draft, with sending open. */
+  const asked = (user: JwtUser | null, ownerId: string | null): PlanSendVerdict =>
+    planSendVerdict(planSendFactsOf({ planFormat: 2, ownerId, venue }, user, { sendRoute: "open" }, "draft"));
+
+  it("goes by the plan's own format and state and by the switch, whoever asks", () => {
+    const owner = person("client");
+    for (const planFormat of [1, 2] as const) {
+      for (const sendRoute of ["closed", "open"] as const) {
+        for (const reviewStatus of CONFIGURATION_REVIEW_STATUSES) {
+          expect(planSendFactsOf({ planFormat, ownerId: owner.id, venue }, owner, { sendRoute }, reviewStatus))
+            .toEqual({ format: planFormat, sendRoute, mayAct: true, role: "client", reviewStatus });
+        }
+      }
+    }
+  });
 
   it("its owner, whatever their role elsewhere, and the venue's floor less the hallkeeper", () => {
     for (const role of USER_ROLES) {
@@ -106,6 +118,7 @@ describe("who may send which plan", () => {
   it("nobody sends a plan with no owner by having made it, or by holding its link: signed in or not, it is not theirs yet", () => {
     // A public preview has no owner until its maker claims it, and having no owner lets nobody act for a plan.
     for (const role of ["client", "planner", "sales", "caterer"]) expect(asked(person(role), null), role).toEqual(NOT_THEIRS);
+    for (const ownerId of [null, randomUUID()]) expect(asked(null, ownerId)).toEqual(NOT_THEIRS);
   });
 
   it("a platform administrator sends in the role they have, and never as a stranger", () => {

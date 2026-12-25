@@ -16,8 +16,8 @@ import {
   type PlanOpening,
   type ReadPlanSwitches,
 } from "../services/plan-access.js";
-import { sentAtOf } from "../services/plan-review-facts.js";
 import { SAVING_NOT_OPEN, admitNewPlan, admitPlanSave, type PlanSaving } from "../services/plan-save-admit.js";
+import { planSentOf } from "../services/plan-sent.js";
 import type { RequestLimiter } from "./layouts.js";
 
 // ---------------------------------------------------------------------------
@@ -99,6 +99,8 @@ async function readPlanState(db: Database, planId: string, caller: PlanCaller, r
     if (opening.kind !== "open") return opening;
     const { plan, reader } = opening;
     const { access, reviewStatus } = await planAccessOf(tx, plan, caller, reader, await readSwitches(tx));
+    // As the load says both (services/plan-load.ts).
+    const { sentAt, savedSinceSent } = await planSentOf(tx, plan, reader, reviewStatus);
     return {
       kind: "open",
       data: {
@@ -106,9 +108,8 @@ async function readPlanState(db: Database, planId: string, caller: PlanCaller, r
         removals: plan.removals,
         notesRemovedAt: plan.notesRemovedAt,
         reviewStatus,
-        // As the load answers both (services/plan-load.ts).
-        sentAt: reader === "link" ? null : sentAtOf(reviewStatus, plan.submittedAt),
-        savedSinceSent: null,
+        sentAt,
+        savedSinceSent,
         access: { mode: access.mode, viewReason: access.viewReason, withheld: [...access.withheld] },
         savedAt: planSavedAt(plan),
         // The guest list has no revision of its own until it is kept on the platform.

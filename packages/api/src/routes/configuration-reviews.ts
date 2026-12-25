@@ -47,7 +47,7 @@ import { goingByTheSwitches, openPlanFor, storedValue, type ReadPlanSwitches, ty
 import { StoredPlanUnreadable } from "../services/plan-load.js";
 import { sentAtOf } from "../services/plan-review-facts.js";
 import { frozenPlanOf, keptSend, recordSend, standsAsSeen, type KeptSend } from "../services/plan-send.js";
-import { planSendVerdict, reviewRole } from "../services/plan-send-verdict.js";
+import { planSendFactsOf, planSendVerdict, reviewRole } from "../services/plan-send-verdict.js";
 import { readPlanSwitches } from "../services/plan-switches.js";
 import { internalDemoReviewScope, InternalDemoReviewForbiddenError, recordSuppressedReviewNotifications } from "../services/internal-demo-review.js";
 import { incrementCounter } from "../observability/metrics.js";
@@ -632,8 +632,8 @@ async function sendUnderTheLock(
   if (before !== null) return before.send.sentBy === user.id && before.send.revision === request.revision ? before : SEND_KEY_REUSED;
 
   const reviewStatus = storedValue(ConfigurationReviewStatusSchema, plan.reviewStatus, "A plan's review status");
-  const role = reviewRole(user, plan.venue.id);
-  const verdict = planSendVerdict({ format: plan.planFormat, sendRoute: (await switches(tx)).sendRoute, mayAct: true, role, reviewStatus });
+  const facts = planSendFactsOf(plan, user, await switches(tx), reviewStatus);
+  const verdict = planSendVerdict(facts);
   if (!verdict.accept) return verdict.code === "INVALID_TRANSITION" ? notFromThisState(reviewStatus, plan.submittedAt) : SENDING_NOT_OPEN;
 
   const seen = await standsAsSeen(tx, plan, request);
@@ -651,7 +651,7 @@ async function sendUnderTheLock(
   const at = new Date();
   const { snapshot, created } = await createSnapshot(tx, {
     configId: plan.id, createdBy: user.id, baseUrl: ask.baseUrl,
-    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role }, at),
+    plan: await frozenPlanOf(tx, plan, seen.document, { userId: user.id, role: facts.role }, at),
   });
   const moved = await executeTransition({
     db: tx, config: { id: plan.id, reviewStatus }, toStatus: "submitted", changedBy: user.id, note: null, extraColumns: { submittedAt: at }, deferCounter: true,
