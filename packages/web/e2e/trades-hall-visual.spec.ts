@@ -179,6 +179,29 @@ test.describe("Trades Hall internal visual layer route", () => {
       await expect(page.getByText(/Black Label/i)).toHaveCount(0);
       await expect(page.getByText(/production ready/i)).toHaveCount(0);
       await expect(page.getByText(/photoreal/i)).toHaveCount(0);
+
+      // Where the bar is only just wide enough, each cell still holds its own words, whole.
+      await page.setViewportSize({ width: 1121, height: 900 });
+      await expect(page.locator(".visual-runtime-status")).toHaveText("No real asset loaded yet");
+      // The hall's longest room name, where the Grand Hall's stands.
+      await page.getByText("Grand Hall / Dinner", { exact: true }).evaluate((words) => { words.textContent = "Lady Convenor's Room / Dinner"; });
+      await expect.poll(() => page.locator(".visual-topbar-cell .visual-field-value, .visual-review-pill, .visual-runtime-status").evaluateAll((all) => all.map((words) => {
+        const box = words.getBoundingClientRect(), cell = words.parentElement?.getBoundingClientRect();
+        return cell !== undefined && box.left >= cell.left && box.right <= cell.right
+          && words.scrollWidth <= words.clientWidth && words.scrollHeight <= words.clientHeight;
+      }))).toEqual([true, true, true, true]);
+
+      // On a phone the overlay controls and the evidence panel were not to be had at all.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.locator(".visual-evidence-line")).toContainText("Grand Hall");
+      await expect(page.locator(".visual-evidence-line")).toContainText("No real asset loaded yet");
+      await page.getByRole("button", { name: "Expand Overlay controls" }).click();
+      const play = page.getByRole("button", { name: "Play", exact: true });
+      await play.scrollIntoViewIfNeeded();
+      await expect(play).toBeInViewport();
+      const evidence = page.getByRole("heading", { name: "Truth Mode", exact: true });
+      await evidence.scrollIntoViewIfNeeded();
+      await expect(evidence).toBeInViewport();
     });
 
     test("rejects manual splatUrl overrides in production builds", async ({ page }) => {

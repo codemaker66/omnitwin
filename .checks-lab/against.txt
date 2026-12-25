@@ -1,0 +1,2 @@
+src/__tests__/TradesHallVisualPage.test.tsx
+src/__tests__/TradesHallVisualPage.draft.test.tsx
