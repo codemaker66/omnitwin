@@ -4,6 +4,10 @@
   z-index: 10000;
   left: 50%;
   bottom: max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
   max-width: calc(100vw - 32px);
   padding: 10px 20px 10px 14px;
   border: 1px solid color-mix(in srgb, var(--vv-forest) 18%, transparent);
@@ -15,6 +19,21 @@
   font-size: 14px;
   pointer-events: none;
   transform: translateX(-50%);
+}
+
+/* Drawn as the opening screen's own (index.html), when the app's first file is long in coming. */
+.vv-page-opening button {
+  flex: none;
+  min-height: 44px;
+  margin-right: -10px;
+  padding: 8px 18px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: 600 14px/1.4 var(--house-sans);
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 @media print {

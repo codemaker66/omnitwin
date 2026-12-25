@@ -20,13 +20,15 @@ import {
 //
 // The tags are the ones Clerk's server-side packages write: its loader looks
 // for them before adding its own, and replaces one that failed. Its own carry
-// no such mark, and a second copy of a script that has run would put a new,
-// signed-out Clerk in the place of the one in use, so a script this document
-// has already asked for is left alone. Running them signs nobody in and sends
-// nothing: that starts with ClerkProvider, on the page itself.
+// no such mark, and it takes them away once they have run: what a script leaves
+// on the window then says that it has been here. A second copy changes nothing,
+// but a phone's processor would be busy with it just as the form is to appear.
+// Running them signs nobody in and sends nothing: that starts with
+// ClerkProvider, on the page itself.
 // ---------------------------------------------------------------------------
 
-function addScript(marker: string, src: string, attributes: Readonly<Record<string, string>>): void {
+function addScript(marker: string, leaves: string, src: string, attributes: Readonly<Record<string, string>>): void {
+  if (leaves in window) return;
   if (Array.from(document.scripts).some((present) => present.src === src || present.hasAttribute(marker))) return;
   const script = document.createElement("script");
   script.async = true;
@@ -64,6 +66,6 @@ export function requestClerkScripts(publishableKey: string): void {
     link.crossOrigin = "use-credentials";
     document.head.append(link);
   }
-  addScript("data-clerk-js-script", clerk, buildClerkJSScriptAttributes(options));
-  addScript("data-clerk-ui-script", form, buildClerkUIScriptAttributes(options));
+  addScript("data-clerk-js-script", "Clerk", clerk, buildClerkJSScriptAttributes(options));
+  addScript("data-clerk-ui-script", "__internal_ClerkUICtor", form, buildClerkUIScriptAttributes(options));
 }

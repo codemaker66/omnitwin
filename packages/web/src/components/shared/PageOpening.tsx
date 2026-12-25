@@ -10,31 +10,66 @@ type AppRouter = Pick<ReturnType<typeof createBrowserRouter>, "subscribe">;
  *  are meant to be there sooner than this, and then it never shows. */
 export const PAGE_LATE_MS = 500;
 
+/** When a line that may have died is tried: soon, in case it died while the
+ *  page in use was being read, and again for one that has died since. */
+export const LINE_TRIED_AFTER_MS = [2_000, 12_000, 24_000] as const;
+/** When whoever still waits is offered a way on, by the rules, and in the
+ *  words, of the app's own first file (index.html's first script, T-1066). */
+export const PAGE_SLOW_MS = 25_000;
+
+/** A line can die without a word, and Chrome and Edge never notice by
+ *  themselves. A new question, more than ten seconds after the last byte, makes
+ *  them look, for ten seconds: a file that will not come then fails, and is
+ *  asked for again or handed to the route's error boundary. The answer says
+ *  nothing here. */
+function tryTheLine(): void {
+  void fetch(window.location.pathname, { method: "HEAD", cache: "no-store" }).catch(() => undefined);
+}
+
+/** Loads the page that was asked for whole: its address is in the bar already.
+ *  Past the browser's store, which only Firefox still tells apart: it gives up
+ *  a dead line for nothing less. */
+function loadWhole(): void {
+  const page: { readonly reload: (pastStore: boolean) => void } = window.location;
+  page.reload(true);
+}
+
 /**
  * Says that the next page is on its way. A move inside the app keeps the page
  * in use on the screen until the next one's code has come, so on a slow line a
  * press seemed to do nothing. The page in use stays usable underneath. If the
  * code cannot be had at all, the route's error boundary takes over
- * (route-error-boundary.tsx). The planner has an arrival of its own.
+ * (route-error-boundary.tsx); if it neither comes nor fails, as when the device
+ * went from one network to another while a file was under way, this offers to
+ * load the page whole. The planner has an arrival of its own.
  */
 export function PageOpening({ router }: { readonly router: AppRouter }): ReactElement | null {
   // The router knows where the press leads at once; the address this renders
   // with changes only as the next page is shown.
   const { pathname: shown } = useLocation();
   const [asked, setAsked] = useState(shown);
-  const [late, setLate] = useState(false);
+  const [wait, setWait] = useState<"short" | "late" | "slow">("short");
   useEffect(() => router.subscribe((state) => { setAsked(state.location.pathname); }), [router]);
 
   const waiting = asked !== shown && !isPlannerArrivalPath(asked);
   useEffect(() => {
     if (!waiting) return;
-    const timer = window.setTimeout(() => { setLate(true); }, PAGE_LATE_MS);
+    const timers = [
+      window.setTimeout(() => { setWait("late"); }, PAGE_LATE_MS),
+      ...LINE_TRIED_AFTER_MS.map((ms) => window.setTimeout(tryTheLine, ms)),
+      window.setTimeout(() => { setWait("slow"); }, PAGE_SLOW_MS),
+    ];
     return () => {
-      window.clearTimeout(timer);
-      setLate(false);
+      for (const timer of timers) window.clearTimeout(timer);
+      setWait("short");
     };
   }, [asked, waiting]);
 
-  if (!waiting || !late) return null;
-  return <div className="vv-page-opening"><ActivityStatus>Opening the page…</ActivityStatus></div>;
+  if (!waiting || wait === "short") return null;
+  return (
+    <div className="vv-page-opening">
+      <ActivityStatus>{wait === "slow" ? "This is taking longer than usual." : "Opening the page…"}</ActivityStatus>
+      {wait === "slow" && <button type="button" onClick={loadWhole}>Try again</button>}
+    </div>
+  );
 }

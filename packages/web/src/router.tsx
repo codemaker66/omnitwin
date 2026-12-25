@@ -18,6 +18,7 @@ import { pictureAhead } from "./lib/picture-ahead.js";
 import { installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
 import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
 import { installShortGlides } from "./lib/use-hash-target.js";
+import { VisitContext, visitOf } from "./lib/visit.js";
 import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
@@ -544,9 +545,17 @@ if (typeof window !== "undefined") installStaleChunkReload(window);
 /** What stands around every page. While it does, reaching for a link to any
  *  page in the table below asks for that page's code (lib/route-ahead.ts). */
 function AppFrame(): ReactElement {
+  const visit = visitOf(useLocation());
   useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
   useEffect(() => installShortGlides(), []);
-  return <><NewPageTop /><PlannerArrivalShell /><NewPageTitle /><PageOpening router={router} /></>;
+  return (
+    <VisitContext.Provider value={visit}>
+      <NewPageTop router={router} />
+      <PlannerArrivalShell />
+      <NewPageTitle />
+      <PageOpening router={router} />
+    </VisitContext.Provider>
+  );
 }
 
 // Every route under one root whose error boundary shows the recovery screen

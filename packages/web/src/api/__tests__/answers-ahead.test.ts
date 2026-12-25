@@ -76,6 +76,16 @@ describe("an answer asked for at the press", () => {
     expect(await api.get(PATH, Words)).toBe("answer 6");
   });
 
+  // The answer has come, and the page opens while the change is still on its way.
+  it("is let go as a change is sent, not only once it has been made", async () => {
+    askPageAhead([PATH]);
+    await vi.waitFor(() => { expect(asks()).toBe(1); });
+    fetchMock.mockImplementationOnce(() => new Promise(() => undefined));
+    void api.post("/bookings", {}, undefined, Words);
+    await vi.waitFor(() => { expect(asks()).toBe(2); });
+    expect(await api.get(PATH, Words)).toBe("answer 3");
+  });
+
   it("is as good as new when the page gets it, or not given at all: the page says it read at that moment", async () => {
     vi.useFakeTimers();
     askPageAhead([PATH]);
@@ -134,6 +144,13 @@ describe("an answer asked for at the press", () => {
     fetchMock.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
     askPageAhead([PATH]);
     await expect(api.get(PATH, Words)).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+  });
+
+  it("is handed over as it is when the API says that too much is asked: asking again at once would make it worse", async () => {
+    fetchMock.mockImplementationOnce(() => Promise.resolve(answers("slow down", 429)));
+    askPageAhead([PATH]);
+    await expect(api.get(PATH, Words)).rejects.toMatchObject({ status: 429 });
+    expect(asks()).toBe(1);
   });
 
   it("stops being waited for when its page has gone", async () => {

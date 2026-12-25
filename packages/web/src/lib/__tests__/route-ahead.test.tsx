@@ -3,10 +3,10 @@ import type { ReactElement } from "react";
 import type { RouteObject } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AheadLoadable } from "../lazy-with-preload.js";
-import { codeForAddress, installRouteIntent, ROUTE_IDLE_MS, ROUTE_REST_MS, useCodeWhenIdle, type RouteCodeHandle } from "../route-ahead.js";
+import { codeForAddress, installRouteIntent, ROUTE_IDLE_MS, ROUTE_REST_MS, SCROLLING_MS, useCodeWhenIdle, type RouteCodeHandle } from "../route-ahead.js";
 
-function pageCode(): AheadLoadable & { readonly preloadAhead: ReturnType<typeof vi.fn<() => Promise<void>>> } {
-  return { preload: vi.fn(), preloadAhead: vi.fn<() => Promise<void>>(() => Promise.resolve()) };
+function pageCode(): AheadLoadable & { readonly preloadAhead: ReturnType<typeof vi.fn<AheadLoadable["preloadAhead"]>> } {
+  return { preload: vi.fn(), preloadAhead: vi.fn<AheadLoadable["preloadAhead"]>(() => Promise.resolve()) };
 }
 const handle = (...code: readonly AheadLoadable[]): RouteCodeHandle => ({ code });
 
@@ -181,6 +181,45 @@ describe("reaching for a link", () => {
     expect(pressed).toHaveBeenCalledTimes(2);
     click(link);
     expect(pressed).toHaveBeenCalledTimes(3);
+  });
+
+  // The sign-in form's scripts come from another company, which then knows the address of the visitor's device.
+  it("tells the page's code of a press only when there is one: at a mouse's, and at a finger's click, not at its landing", () => {
+    const link = control('<a href="/diary">Diary</a>');
+    over(link);
+    vi.advanceTimersByTime(ROUTE_REST_MS);
+    down(link, "touch");
+    expect(diary.preloadAhead.mock.calls).toEqual([[false], [false]]);
+    click(link);
+    expect(diary.preloadAhead).toHaveBeenLastCalledWith(true);
+    diary.preloadAhead.mockClear();
+    down(link, "mouse");
+    expect(diary.preloadAhead.mock.calls).toEqual([[true]]);
+  });
+
+  it("asks a page's questions once for a finger that turns out to scroll, and from then on at the click for a while", () => {
+    const link = control('<a href="/diary">Diary</a>');
+    const other = control('<a href="/hallkeeper/today">Hallkeeper</a>');
+    const flick = (target: Element): void => {
+      down(target, "touch");
+      target.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerType: "touch" }));
+    };
+    flick(link);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    flick(other);
+    flick(link);
+    down(other, "touch");
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // The code still comes at the landing, and the questions with the click.
+    expect(today.preloadAhead).toHaveBeenCalledTimes(2);
+    click(other);
+    expect(pressed).toHaveBeenCalledTimes(2);
+    // A mouse scrolls nothing by pressing.
+    down(link, "mouse");
+    expect(pressed).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(SCROLLING_MS);
+    down(link, "touch");
+    expect(pressed).toHaveBeenCalledTimes(4);
   });
 
   it("asks before the link's own handler leaves for the page", () => {

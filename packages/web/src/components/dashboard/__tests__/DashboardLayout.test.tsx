@@ -828,6 +828,15 @@ describe("DashboardLayout orientation", () => {
     await waitFor(() => { expect(document.title).toBe("The Day Board · Trades Hall — Venviewer"); });
   });
 
+  // The planner has no title of its own. With "Sign in" put back on the tab, a screen reader would say it for the planner.
+  it("leaves the app's own name on the tab as it goes, and not the title of the page before it", async () => {
+    document.title = "Sign in - Venviewer";
+    const { unmount } = renderView("proposals");
+    await waitFor(() => { expect(document.title).toBe("Proposals · Trades Hall — Venviewer"); });
+    unmount();
+    expect(document.title).toBe("Venviewer");
+  });
+
   it("moves focus to the workspace, named after the new view, when the view changes, not on arrival", async () => {
     const { rerender } = renderView("proposals");
     await screen.findByText("Trades Hall");

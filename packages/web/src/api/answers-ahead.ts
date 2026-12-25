@@ -8,18 +8,19 @@
 // the same thing (api/client.ts).
 //
 // Nothing here is a cache. An answer is handed over once, to the same signed-in
-// person, within ANSWER_KEEPS_MS of its coming: the page writes down the time
-// it was handed over as the time it read ("Updated 14:02"), so it must be as
-// good as new. Everything a press left is let go at the next press, at any
+// person, within ANSWER_KEEPS_MS of its coming: long enough for the page's code
+// to follow it on a slow line, and short, because the page writes down the time
+// it was handed over as the time it read ("Updated 14:02"). Everything a press left is let go at the next press, at any
 // change made here (through the client or over the Diary's own line), and
 // whenever that line comes up or tells of a colleague's change: a page that
 // listens takes its reading from then on as everything there is. A question
 // that failed ahead is asked again by the page, which then says what went
-// wrong itself.
+// wrong itself. Only "too many requests" is handed over as it is: asking again
+// at once would make it worse.
 // ---------------------------------------------------------------------------
 
 /** How long after it came an answer may still be handed over. */
-export const ANSWER_KEEPS_MS = 1_000;
+export const ANSWER_KEEPS_MS = 4_000;
 /** How long after the press its questions are still waited for. */
 export const ANSWER_AHEAD_MS = 5_000;
 
@@ -32,6 +33,8 @@ interface Kept extends Answered { readonly cameAtMs: number }
 
 /** Asks more of the page being opened, once an answer has said what to ask. */
 export type AskMore = (paths: readonly string[]) => void;
+
+const isAnAnswer = ({ ok, status }: Response): boolean => ok || status === 429;
 
 let ahead = new Map<string, Promise<Kept | null>>();
 let lettingGo: ReturnType<typeof setTimeout> | undefined;
@@ -50,7 +53,7 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   const ask: AskMore = (more) => {
     if (ahead !== forThisPress) return;
     for (const path of more) {
-      forThisPress.set(path, send(path).then((answered) => (answered.response.ok ? { ...answered, cameAtMs: Date.now() } : null), () => null));
+      forThisPress.set(path, send(path).then((answered) => (isAnAnswer(answered.response) ? { ...answered, cameAtMs: Date.now() } : null), () => null));
     }
   };
   ask(paths);
@@ -58,12 +61,12 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   return ask;
 }
 
-/** A look at an answer that leaves it for the page: its body, or undefined,
- *  also when the answers have been let go in the meantime. */
+/** A look at an answer that leaves it for the page: its body, or undefined for
+ *  a refusal and when the answers have been let go in the meantime. */
 export async function peekAhead(path: string): Promise<unknown> {
   const forThisPress = ahead;
   const answered = await forThisPress.get(path);
-  if (ahead !== forThisPress || answered === undefined || answered === null || answered.response.bodyUsed) return undefined;
+  if (ahead !== forThisPress || answered === undefined || answered === null || !answered.response.ok || answered.response.bodyUsed) return undefined;
   return answered.response.clone().json().catch(() => undefined);
 }
 

@@ -73,7 +73,10 @@ function diaryQuestions(venueId: string): readonly string[] {
   ];
 }
 
-/** By the desk's name in the address (?view=). */
+/** The desk that an address of the dashboard opens, by its name there (?view=). */
+const deskAt = (query: URLSearchParams): string => query.get("view") ?? "enquiries";
+
+/** By that name. */
 const DESK_QUESTIONS: Readonly<Record<string, (venueId: string) => readonly string[]>> = {
   enquiries: () => [enquiryListPath({ order: "created_desc", ...firstPageWindow() }), ...countPaths()],
   search: () => ["/clients/upcoming", "/clients/recent"],
@@ -92,6 +95,9 @@ export function askStaffPageAhead(address: URL): void {
     if (address.pathname === "/diary") askPageAhead(diaryQuestions(venueId));
   }
   if (address.pathname !== "/dashboard" || query.some((key) => key !== "view")) return;
-  const questions = DESK_QUESTIONS[address.searchParams.get("view") ?? "enquiries"];
+  const desk = deskAt(address.searchParams);
+  // The one on the screen stays as it is, and asks nothing: the header's own name leads to it, and so does putting a record away.
+  if (window.location.pathname === "/dashboard" && deskAt(new URLSearchParams(window.location.search)) === desk) return;
+  const questions = DESK_QUESTIONS[desk];
   if (questions !== undefined) askPageAhead(questions(venueId));
 }

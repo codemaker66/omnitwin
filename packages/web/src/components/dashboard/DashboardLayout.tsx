@@ -436,11 +436,12 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
   const viewLabel = activeView === undefined ? undefined : NAV_ITEMS.find((item) => item.view === activeView)?.label;
   const workspaceName = mainLabel ?? viewLabel ?? "Dashboard workspace";
   useEffect(() => {
-    const previous = document.title;
     document.title = venueKnown
       ? `${workspaceName} · ${venueName} — Venviewer`
       : `${workspaceName} — Venviewer`;
-    return () => { document.title = previous; };
+    // A page without a title of its own that comes next, as the planner, stands under the app's name: the title from
+    // before this frame was another page's ("Sign in"), and a screen reader would say it (lib/new-page.tsx).
+    return () => { document.title = "Venviewer"; };
   }, [venueKnown, venueName, workspaceName]);
 
   // Choosing another view, or another page under the persistent shell, moves
