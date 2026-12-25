@@ -1,0 +1,128 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/people-erasure-postgres.test.ts src/services/people-retention.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "only": "which lone enquiries a night looks at",
+        "names": [
+          "the-list-as-it-was",
+          "left-out-an-event-laid-out-for-another",
+          "left-out-by-a-layout-of-anothers-proposal",
+          "left-out-by-anothers-deposit",
+          "left-out-by-a-deposit-on-anothers-event",
+          "left-out-everyone-elses-deal-is-its-own",
+          "listed-though-its-deals-event-is-booked",
+          "listed-though-its-own-booking-stands",
+          "listed-though-its-event-was-made-for-it",
+          "listed-though-its-deal-points-at-the-event",
+          "listed-though-its-own-layout-is-the-events",
+          "listed-though-a-deposit-stands",
+          "listed-though-its-deals-proposals-are-asked-for",
+          "listed-though-anothers-deal-from-it-was-worked-on",
+          "listed-though-somebody-rang-about-it",
+          "listed-though-somebody-rang-about-the-booking",
+          "listed-though-the-client-wrote"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "only": "which lone enquiries a night looks at",
+        "names": [
+          "left-out-a-booking-in-anothers-deal",
+          "left-out-an-event-another-points-at",
+          "left-out-by-anothers-contract",
+          "left-out-by-a-booking-that-keeps-another",
+          "left-out-by-a-remark-on-an-event",
+          "listed-though-a-deleted-persons-deal-is-its-own",
+          "listed-though-its-layouts-event-is-booked",
+          "listed-though-an-event-it-points-at-is-booked",
+          "listed-though-its-event-was-made-for-its-deal",
+          "listed-though-its-proposal-points-at-the-event",
+          "listed-though-a-contract-stands",
+          "listed-though-a-deposit-stands-on-the-event",
+          "listed-though-its-deal-was-worked-on",
+          "listed-though-a-remark-is-on-its-deal",
+          "listed-though-somebody-rang-about-the-event",
+          "listed-though-its-proposal-was-sent",
+          "listed-though-its-booking-was-let-go-last-week"
+        ]
+      }
+    }
+  }
+}

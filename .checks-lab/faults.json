@@ -1,0 +1,172 @@
+{
+ "the-list-as-it-was": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "export function loneEnquiryDue(cutoff: Date): SQL {",
+  "to": "export function loneEnquiryDue(cutoff: Date): SQL {\n  const id = outerColumn(enquiries.id);\n  const venueId = outerColumn(enquiries.venueId);\n  const asked = sql`(lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)}))`;\n  const itsProposals = sql`select lp.\"id\" from \"proposals\" as lp where lp.\"enquiry_id\" = ${id}`;\n  const itsDeals = sql`select lde.\"id\" from \"opportunities\" as lde where lde.\"venue_id\" = ${venueId} and lde.\"source_enquiry_id\" = ${id}`;\n  const theirOffers = sql`select lpe.\"id\" from \"proposals\" as lpe\n    where lpe.\"venue_id\" = ${venueId} and (lpe.\"enquiry_id\" = ${id} or lpe.\"opportunity_id\" in (${itsDeals}))`;\n  const itsEvents = sql`\n    select le1.\"event_id\" from \"bookings\" as le1 where le1.\"enquiry_id\" = ${id}\n    union all select le2.\"event_id\" from \"enquiries\" as le2 where le2.\"id\" = ${id}\n    union all select le3.\"event_id\" from \"opportunities\" as le3 where le3.\"id\" in (${itsDeals})\n    union all select le4.\"event_id\" from \"proposals\" as le4 where le4.\"id\" in (${theirOffers})\n    union all select le5.\"event_id\" from (${eventsMadeFor({\n      venueId,\n      records: {\n        enquiry: (madeFor) => sql`${madeFor} = ${id}`,\n        opportunity: (madeFor) => sql`${madeFor} in (${itsDeals})`,\n        proposal: (madeFor) => sql`${madeFor} in (${theirOffers})`,\n      },\n    })}) as le5`;\n  return and(\n    isNull(enquiries.contactId),\n    before(sql`greatest(\n      ${outerColumn(enquiries.createdAt)}, ${outerColumn(enquiries.updatedAt)},\n      (select max(greatest(lb.\"created_at\", lb.\"updated_at\")) from \"bookings\" as lb where lb.\"enquiry_id\" = ${id}),\n      (select max(greatest(lq.\"created_at\", lq.\"updated_at\", lq.\"sent_at\")) from \"proposals\" as lq where lq.\"enquiry_id\" = ${id}),\n      (select max(lc.\"created_at\") from \"proposal_comments\" as lc where lc.\"proposal_id\" in (${itsProposals})),\n      (select max(ln.\"created_at\") from \"activities\" as ln where ln.\"enquiry_id\" = ${id} and ${inTouchKind(sql`ln.\"type\"`)}),\n      (select max(lbn.\"created_at\") from \"bookings\" as lbk join \"activities\" as lbn on lbn.\"booking_id\" = lbk.\"id\" where lbk.\"enquiry_id\" = ${id} and ${inTouchKind(sql`lbn.\"type\"`)}),\n      (select max(len.\"created_at\") from \"activities\" as len where len.\"event_id\" in (${itsEvents}) and ${inTouchKind(sql`len.\"type\"`)})\n    )`, cutoff),\n    sql`not exists (\n      select 1 from \"bookings\" as kb\n      where (kb.\"enquiry_id\" = ${id} or kb.\"event_id\" in (select ob.\"event_id\" from \"bookings\" as ob where ob.\"enquiry_id\" = ${id}))\n        and ${liveBooking(\"kb\")}\n    )`,\n    sql`not exists (select 1 from \"proposal_contract_versions\" as lcv where lcv.\"proposal_id\" in (${itsProposals}))`,\n    sql`not exists (select 1 from \"proposal_deposit_requests\" as ldr where ldr.\"proposal_id\" in (${itsProposals}))`,\n    sql`not exists (\n      select 1 from \"contacts\" as holder\n      where holder.\"venue_id\" = ${venueId} and ${livePerson(\"holder\")}\n        and lower(holder.\"email\") in ${asked}\n    )`,\n    sql`not exists (\n      select 1 from \"contact_points\" as point join \"contacts\" as holder on holder.\"id\" = point.\"contact_id\"\n      where point.\"venue_id\" = ${venueId} and point.\"kind\" = 'email'\n        and ${livePerson(\"holder\")} and lower(point.\"value\") in ${asked}\n    )`,\n    sql`not (${holdsNoAddress(outerColumn(enquiries.email), outerColumn(enquiries.guestEmail))}\n      and ${phoneHeld(outerColumn(enquiries.guestPhone), outerColumn(enquiries.venueId), livePerson(\"nh\"))})`,\n  ) ?? sql`false`;\n}\n\nexport function asWritten(cutoff: Date): SQL {"
+ },
+ "left-out-an-event-laid-out-for-another": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "where not (k.\"id\" = any(deal_events.\"ids\")) and not ${",
+  "to": "where not ${"
+ },
+ "left-out-by-a-layout-of-anothers-proposal": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "array_agg(ll.\"event_id\") filter (where not (ll.\"configuration_id\" = any(props.\"near_layouts\")))",
+  "to": "array_agg(ll.\"event_id\") filter (where ll.\"event_id\" is not null)"
+ },
+ "left-out-by-anothers-deposit": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          where dr.\"proposal_id\" = any(props.\"own\") or dr.\"event_id\" = any(its_events.\"keeping\"))\n    )`,\n",
+  "to": "          where dr.\"proposal_id\" = any(props.\"all\") or dr.\"event_id\" = any(its_events.\"keeping\"))\n    )`,\n"
+ },
+ "left-out-by-a-deposit-on-anothers-event": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          where dr.\"proposal_id\" = any(props.\"own\") or dr.\"event_id\" = any(its_events.\"keeping\"))\n    )`,\n",
+  "to": "          where dr.\"proposal_id\" = any(props.\"own\") or dr.\"event_id\" = any(its_events.\"all\"))\n    )`,\n"
+ },
+ "left-out-everyone-elses-deal-is-its-own": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(o.\"primary_contact_id\" is not null and exists (\n            select 1 from \"contacts\" as ol where ol.\"id\" = o.\"primary_contact_id\" and ${livePerson(\"ol\")})) as \"near\"",
+  "to": "false as \"near\""
+ },
+ "listed-though-its-deals-event-is-booked": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          held.\"own\" || laid.\"own\"\n",
+  "to": "          laid.\"own\"\n"
+ },
+ "listed-though-its-own-booking-stands": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          || array(select g.\"id\" from unnest(booked.\"ids\") as g(\"id\") where not (g.\"id\" = any(deal_events.\"ids\")))\n",
+  "to": ""
+ },
+ "listed-though-its-event-was-made-for-it": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "enquiry: (madeFor) => sql`${madeFor} = ${id}`,\n              opportunity: (madeFor) => sql`${madeFor} = any(deals.\"own\" || deals.\"near\")`",
+  "to": "enquiry: (madeFor) => sql`${madeFor} is null`,\n              opportunity: (madeFor) => sql`${madeFor} = any(deals.\"own\" || deals.\"near\")`"
+ },
+ "listed-though-its-deal-points-at-the-event": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          select lo.\"event_id\" from \"opportunities\" as lo where lo.\"id\" = any(deals.\"own\" || deals.\"near\") and",
+  "to": "          select lo.\"event_id\" from \"opportunities\" as lo where false and"
+ },
+ "listed-though-its-own-layout-is-the-events": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": " or ll.\"configuration_id\" = ${outerColumn(enquiries.configurationId)})",
+  "to": ")"
+ },
+ "listed-though-a-deposit-stands": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          where dr.\"proposal_id\" = any(props.\"own\") or dr.\"event_id\" = any(its_events.\"keeping\"))\n    )`,\n",
+  "to": "          where dr.\"event_id\" = any(its_events.\"keeping\"))\n    )`,\n"
+ },
+ "listed-though-its-deals-proposals-are-asked-for": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(p.\"enquiry_id\" = ${id} or p.\"opportunity_id\" = any(deals.\"own\" || deals.\"near\"))",
+  "to": "p.\"enquiry_id\" = ${id}"
+ },
+ "listed-though-anothers-deal-from-it-was-worked-on": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          ${itsOwnTimes},\n          (select max(greatest(o2.\"created_at\", o2.\"updated_at\")) from \"opportunities\" as o2 where o2.\"id\" = any(deals.\"own\" || deals.\"near\")",
+  "to": "          ${itsOwnTimes},\n          (select max(greatest(o2.\"created_at\", o2.\"updated_at\")) from \"opportunities\" as o2 where o2.\"id\" = any(deals.\"own\")"
+ },
+ "listed-though-somebody-rang-about-it": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "a2.\"enquiry_id\" = ${id} and",
+  "to": "false and"
+ },
+ "listed-though-somebody-rang-about-the-booking": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(b4.\"enquiry_id\" = ${id} or b4.\"event_id\" = any(its_events.\"all\")) and",
+  "to": "b4.\"enquiry_id\" = ${id} and"
+ },
+ "listed-though-the-client-wrote": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "            where (b4.\"enquiry_id\" = ${id} or b4.\"event_id\" = any(its_events.\"all\")) and ${inTouchKind(sql`a4.\"type\"`)}),\n          (select max(greatest(p2.\"created_at\", p2.\"updated_at\", p2.\"sent_at\")) from \"proposals\" as p2 where p2.\"id\" = any(props.\"all\")),\n          (select max(pc.\"created_at\") from \"proposal_comments\" as pc where pc.\"proposal_id\" = any(props.\"all\")",
+  "to": "            where (b4.\"enquiry_id\" = ${id} or b4.\"event_id\" = any(its_events.\"all\")) and ${inTouchKind(sql`a4.\"type\"`)}),\n          (select max(greatest(p2.\"created_at\", p2.\"updated_at\", p2.\"sent_at\")) from \"proposals\" as p2 where p2.\"id\" = any(props.\"all\")),\n          (select max(pc.\"created_at\") from \"proposal_comments\" as pc where false"
+ },
+ "left-out-a-booking-in-anothers-deal": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(select g.\"id\" from unnest(booked.\"ids\") as g(\"id\") where not (g.\"id\" = any(deal_events.\"ids\")))",
+  "to": "(select g.\"id\" from unnest(booked.\"ids\") as g(\"id\"))"
+ },
+ "left-out-an-event-another-points-at": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "and not ${tiedToAnotherPerson(sql`k.\"id\"`, sql`'{}'::uuid[]`)}) as \"keeping\"",
+  "to": ") as \"keeping\""
+ },
+ "left-out-by-anothers-contract": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "        and not exists (select 1 from \"proposal_contract_versions\" as cv where cv.\"proposal_id\" = any(props.\"own\"))\n",
+  "to": "        and not exists (select 1 from \"proposal_contract_versions\" as cv where cv.\"proposal_id\" = any(props.\"all\"))\n"
+ },
+ "left-out-by-a-booking-that-keeps-another": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "kb.\"event_id\" = any(its_events.\"keeping\")",
+  "to": "kb.\"event_id\" = any(its_events.\"all\")"
+ },
+ "left-out-by-a-remark-on-an-event": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "a3.\"event_id\" = any(its_events.\"all\") and ${inTouchKind(sql`a3.\"type\"`)}",
+  "to": "a3.\"event_id\" = any(its_events.\"all\")"
+ },
+ "listed-though-a-deleted-persons-deal-is-its-own": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "(o.\"primary_contact_id\" is not null and exists (\n            select 1 from \"contacts\" as ol where ol.\"id\" = o.\"primary_contact_id\" and ${livePerson(\"ol\")})) as \"near\"",
+  "to": "(o.\"primary_contact_id\" is not null) as \"near\""
+ },
+ "listed-though-its-layouts-event-is-booked": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          held.\"own\" || laid.\"own\"\n",
+  "to": "          held.\"own\"\n"
+ },
+ "listed-though-an-event-it-points-at-is-booked": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "from unnest(links.\"ids\") as k(\"id\")",
+  "to": "from unnest('{}'::uuid[]) as k(\"id\")"
+ },
+ "listed-though-its-event-was-made-for-its-deal": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "opportunity: (madeFor) => sql`${madeFor} = any(deals.\"own\" || deals.\"near\")`",
+  "to": "opportunity: (madeFor) => sql`${madeFor} is null`"
+ },
+ "listed-though-its-proposal-points-at-the-event": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          select lp.\"event_id\" from \"proposals\" as lp where lp.\"id\" = any(props.\"all\") and",
+  "to": "          select lp.\"event_id\" from \"proposals\" as lp where false and"
+ },
+ "listed-though-a-contract-stands": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "        and not exists (select 1 from \"proposal_contract_versions\" as cv where cv.\"proposal_id\" = any(props.\"own\"))\n",
+  "to": ""
+ },
+ "listed-though-a-deposit-stands-on-the-event": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          where dr.\"proposal_id\" = any(props.\"own\") or dr.\"event_id\" = any(its_events.\"keeping\"))\n    )`,\n",
+  "to": "          where dr.\"proposal_id\" = any(props.\"own\"))\n    )`,\n"
+ },
+ "listed-though-its-deal-was-worked-on": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          ${itsOwnTimes},\n          (select max(greatest(o2.\"created_at\", o2.\"updated_at\")) from \"opportunities\" as o2 where o2.\"id\" = any(deals.\"own\" || deals.\"near\")",
+  "to": "          ${itsOwnTimes},\n          (select max(greatest(o2.\"created_at\", o2.\"updated_at\")) from \"opportunities\" as o2 where o2.\"id\" = any(deals.\"near\")"
+ },
+ "listed-though-a-remark-is-on-its-deal": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          (select max(greatest(o2.\"created_at\", o2.\"updated_at\")) from \"opportunities\" as o2 where o2.\"id\" = any(deals.\"own\" || deals.\"near\")),\n          (select max(a1.\"created_at\") from \"activities\" as a1 where a1.\"opportunity_id\" = any(deals.\"own\" || deals.\"near\")",
+  "to": "          (select max(greatest(o2.\"created_at\", o2.\"updated_at\")) from \"opportunities\" as o2 where o2.\"id\" = any(deals.\"own\" || deals.\"near\")),\n          (select max(a1.\"created_at\") from \"activities\" as a1 where false"
+ },
+ "listed-though-somebody-rang-about-the-event": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "a3.\"event_id\" = any(its_events.\"all\") and",
+  "to": "false and"
+ },
+ "listed-though-its-proposal-was-sent": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "            where (b4.\"enquiry_id\" = ${id} or b4.\"event_id\" = any(its_events.\"all\")) and ${inTouchKind(sql`a4.\"type\"`)}),\n          (select max(greatest(p2.\"created_at\", p2.\"updated_at\", p2.\"sent_at\")) from \"proposals\" as p2 where p2.\"id\" = any(props.\"all\")",
+  "to": "            where (b4.\"enquiry_id\" = ${id} or b4.\"event_id\" = any(its_events.\"all\")) and ${inTouchKind(sql`a4.\"type\"`)}),\n          (select max(greatest(p2.\"created_at\", p2.\"updated_at\", p2.\"sent_at\")) from \"proposals\" as p2 where false"
+ },
+ "listed-though-its-booking-was-let-go-last-week": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "b2.\"enquiry_id\" = ${id} or b2.\"event_id\" = any(its_events.\"all\")",
+  "to": "false"
+ }
+}

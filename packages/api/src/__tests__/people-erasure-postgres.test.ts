@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
@@ -20,9 +20,9 @@ import { guestLeadLockKey } from "../services/guest-lead-lock.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { createEventDayIssue, updateOpsTaskStatus } from "../services/event-day-ops.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
-import { eraseLockedPerson, findPersonRecords, lastInTouch } from "../services/people-erasure.js";
+import { ENQUIRY_FIELDS, eraseLockedPerson, findEnquiryRecords, findPersonRecords, keptRecord, lastInTouch } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
-import { eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE } from "../services/people-retention.js";
+import { eraseLapsedPeople, loneEnquiryDue, PEOPLE_RETENTION_START_VARIABLE } from "../services/people-retention.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
 
 // ---------------------------------------------------------------------------
@@ -2625,9 +2625,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     const capped = await eraseLapsedPeople(f.db, { now, dryRun: true, limits: { people: 0, enquiries: 0 } });
     expect(capped).toMatchObject({ people: 0, enquiries: 0, failed: 0, outOfTime: false });
     // Those in touch through their own records are never candidates; the
-    // lapsed, the pair, the chained, the booked two with something to remove, and the lone ones wait.
+    // lapsed, the pair, the chained, the booked two with something to remove, and the two lone ones that go wait.
     expect(capped.deferred.people).toBeGreaterThanOrEqual(6);
-    expect(capped.deferred.enquiries).toBeGreaterThanOrEqual(3);
+    expect(capped.deferred.enquiries).toBeGreaterThanOrEqual(2);
     expect(capped.kept).toContainEqual({ venueId: f.venueId, personId: longKept.person });
     expect(capped.kept).toContainEqual({ venueId: f.venueId, personId: layoutKept.person });
     expect(capped.kept).not.toContainEqual({ venueId: f.venueId, personId: keptUnlinked.person });
@@ -2758,6 +2758,237 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
         await f.pool.query("DELETE FROM activities WHERE id = $1", [kept]);
       }
     }
+  });
+
+  // The list of lone enquiries (loneEnquiryDue) and the step that deletes one.
+  // The step asks the list again before it acts, so an enquiry the list leaves
+  // out without need is never deleted and counted nowhere, and one it takes in
+  // without need takes one of the night's looks from a newer one, every night.
+  describe("which lone enquiries a night looks at", () => {
+    const now = new Date("2028-03-01T12:00:00Z");
+    const cutoff = new Date("2026-03-01T12:00:00Z");
+    const longAgo = new Date("2026-02-01T12:00:00Z");
+    const lastWeek = new Date("2028-02-23T12:00:00Z");
+    const night = { now, startsOn: new Date("2028-03-01T00:00:00Z") };
+    const contracted: string[] = [];
+    let later = 0;
+    afterAll(async () => {
+      // A contract can never be removed (migration 0104), nor an event link once made, and the file's own clean-up takes
+      // the events before the enquiries that point at them; this throwaway database lets the file take its own away.
+      await f.db.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        for (const id of contracted) await tx.execute(sql`delete from "proposal_contract_versions" where "proposal_id" = ${id}`);
+        await tx.execute(sql`update "enquiries" set "event_id" = null where "venue_id" = ${f.venueId}`);
+      });
+    });
+
+    const asks = (at: Date = longAgo): Promise<string> => enquiry({ email: `behind-${randomUUID().slice(0, 8)}@example.test`, createdAt: at });
+    async function someoneLive(): Promise<{ person: string; email: string }> {
+      const email = `leads-${randomUUID().slice(0, 8)}@example.test`;
+      leadEmails.push(email);
+      const person = await f.addPerson({ name: "Lena Leads", emails: [email] });
+      peopleIds.push(person);
+      return { person, email };
+    }
+    /** An event of long ago with one booking on it, confirmed unless told otherwise, in years no other case books. */
+    async function event(input: { opportunityId?: string | null; enquiryId?: string; kind?: "ink" | "hold"; status?: "active" | "released" | "expired"; at?: Date } = {}):
+    Promise<{ eventId: string; bookingId: string }> {
+      later += 1;
+      const eventId = randomUUID(), bookingId = randomUUID();
+      const startsAt = new Date(Date.UTC(2031, 0, later, 18)), endsAt = new Date(Date.UTC(2031, 0, later, 23));
+      await f.db.insert(schema.events).values({ id: eventId, venueId: f.venueId, name: "TEST ONLY event", startsAt, endsAt, opportunityId: input.opportunityId ?? null });
+      await f.db.insert(schema.bookings).values({ id: bookingId, venueId: f.venueId, spaceId, eventId, enquiryId: input.enquiryId ?? null,
+        kind: input.kind ?? "ink", status: input.status ?? "active", title: "TEST ONLY booking", startsAt, endsAt, createdAt: longAgo, updatedAt: input.at ?? longAgo,
+        ...(input.kind === "hold" ? { rank: 1, decisionAt: endsAt, nextAction: "TEST ONLY follow up", nextActionDueAt: startsAt, ownerUserId: f.users.staff } : {}) });
+      return { eventId, bookingId };
+    }
+    async function depositOn(proposalId: string, eventId: string | null = null): Promise<void> {
+      await f.db.insert(schema.proposalDepositRequests).values({ venueId: f.venueId, proposalId, eventId, proposalVersion: 1,
+        proposalVersionHash: "a".repeat(64), basis: "amount", quoteTotalMinor: 100_000, amountMinor: 25_000, currency: "GBP" });
+    }
+    async function contractOn(proposalId: string): Promise<void> {
+      contracted.push(proposalId);
+      await f.db.insert(schema.proposalContractVersions).values({ venueId: f.venueId, proposalId, version: 1, proposalVersion: 1,
+        proposalVersionHash: "b".repeat(64), document: { client: { name: "TEST ONLY guest" } }, documentHash: "c".repeat(64) });
+    }
+    /** Points a record at something, without touching when it was last changed. */
+    async function point(table: "enquiries" | "opportunities" | "proposals", id: string, column: "event_id" | "configuration_id", to: string): Promise<void> {
+      await f.pool.query(`UPDATE ${table} SET ${column} = $2 WHERE id = $1`, [id, to]);
+    }
+    async function madeFor(eventId: string, kind: "enquiry" | "opportunity" | "proposal", id: string): Promise<void> {
+      await f.pool.query("UPDATE events SET made_for_kind = $2, made_for_id = $3 WHERE id = $1", [eventId, kind, id]);
+    }
+
+    /** How an enquiry comes to an event: `deal` is the one the event is made of, when it is somebody's. */
+    const ROADS: Readonly<Record<string, (asked: string, eventId: string, deal: string | null) => Promise<void>>> = {
+      "its own link": (asked, eventId) => point("enquiries", asked, "event_id", eventId),
+      "its deal": async (asked, eventId, ofDeal) => {
+        if (ofDeal === null) await f.pool.query("UPDATE events SET opportunity_id = $2 WHERE id = $1", [eventId, await deal({ sourceEnquiryId: asked, at: longAgo })]);
+      },
+      "its deal's link": async (asked, eventId) => point("opportunities", await deal({ sourceEnquiryId: asked, at: longAgo }), "event_id", eventId),
+      "being made for it": (asked, eventId) => madeFor(eventId, "enquiry", asked),
+      "being made for its deal": async (asked, eventId) => madeFor(eventId, "opportunity", await deal({ sourceEnquiryId: asked, at: longAgo })),
+      "its proposal's link": async (asked, eventId) => point("proposals", await proposal({ enquiryId: asked, madeAt: longAgo }), "event_id", eventId),
+      "its proposal's layout": async (asked, eventId) => {
+        const from = await layout("TEST ONLY proposed layout");
+        await proposal({ enquiryId: asked, layoutId: from, madeAt: longAgo });
+        await laidOutFrom(eventId, from);
+      },
+      "its own layout": async (asked, eventId) => {
+        const from = await layout("TEST ONLY their layout");
+        await point("enquiries", asked, "configuration_id", from);
+        await laidOutFrom(eventId, from);
+      },
+      "a booking of its own": async (asked, eventId) => {
+        const { bookingId } = await event({ enquiryId: asked, kind: "hold", status: "released" });
+        await f.pool.query("UPDATE bookings SET event_id = $2 WHERE id = $1", [bookingId, eventId]);
+      },
+    };
+    interface Standing { readonly asked: string; readonly eventId: string; readonly bookingId: string; readonly deal: string | null }
+    /** What stands on the event, or on a proposal of the deal it is made of. */
+    const STANDS: Readonly<Record<string, { readonly booking?: Parameters<typeof event>[0]; readonly own?: true; readonly then?: (on: Standing) => Promise<unknown> }>> = {
+      "nothing": { then: (on) => f.pool.query("DELETE FROM bookings WHERE id = $1", [on.bookingId]) },
+      "a confirmed booking": {},
+      "a live hold": { booking: { kind: "hold" } },
+      "a hold that ran out": { booking: { kind: "hold", status: "expired" } },
+      "a booking since deleted": { then: (on) => f.pool.query("UPDATE bookings SET deleted_at = $2 WHERE id = $1", [on.bookingId, longAgo]) },
+      "a confirmed booking of its own": { own: true },
+      "a hold of its own, let go": { own: true, booking: { kind: "hold", status: "released" } },
+      "a contract on its proposal": { booking: { kind: "hold", status: "released" },
+        then: async (on) => contractOn(await proposal({ enquiryId: on.asked, opportunityId: on.deal, madeAt: longAgo })) },
+      "a deposit on its proposal": { booking: { kind: "hold", status: "released" },
+        then: async (on) => depositOn(await proposal({ enquiryId: on.asked, opportunityId: on.deal, madeAt: longAgo })) },
+      "a deposit on the event": { booking: { kind: "hold", status: "released" }, then: async (on) => depositOn(await proposal({ madeAt: longAgo }), on.eventId) },
+      "a hold let go last week": { booking: { kind: "hold", status: "released", at: lastWeek } },
+      "a call of last week": { booking: { kind: "hold", status: "released" }, then: (on) => noted({ eventId: on.eventId }, "TEST ONLY rang", { at: lastWeek, kind: "call" }) },
+      "a call of last week on its booking": { booking: { kind: "hold", status: "released" },
+        then: (on) => noted({ bookingId: on.bookingId }, "TEST ONLY rang", { at: lastWeek, kind: "call" }) },
+      "a remark of last week": { booking: { kind: "hold", status: "released" }, then: (on) => noted({ eventId: on.eventId }, "TEST ONLY side door", { at: lastWeek, kind: "note" }) },
+    };
+    /** Whose the event is besides: the deal it is made of, and whatever else points at it. */
+    const WHOSE: Readonly<Record<string, (asked: string) => Promise<{ readonly deal: string | null; readonly tie?: (eventId: string) => Promise<void> }>>> = {
+      "nobody else's": () => Promise.resolve({ deal: null }),
+      "of a deal another live person leads": async (asked) => ({ deal: await deal({ primaryContactId: (await someoneLive()).person, sourceEnquiryId: asked, at: longAgo }) }),
+      "of a deal a deleted person led": async (asked) => {
+        const { person } = await someoneLive();
+        await f.pool.query("UPDATE contacts SET deleted_at = now() WHERE id = $1", [person]);
+        return { deal: await deal({ primaryContactId: person, sourceEnquiryId: asked, at: longAgo }) };
+      },
+      "pointed at by another live person's enquiry too": async () => {
+        const { person, email } = await someoneLive();
+        const theirs = await enquiry({ email, contactId: person, createdAt: longAgo });
+        return { deal: null, tie: (eventId) => point("enquiries", theirs, "event_id", eventId) };
+      },
+      "laid out from another live person's proposal": async (asked) => {
+        const from = await layout("TEST ONLY layout for somebody else");
+        const theirs = await deal({ primaryContactId: (await someoneLive()).person, sourceEnquiryId: asked, at: longAgo });
+        await proposal({ enquiryId: asked, opportunityId: theirs, layoutId: from, madeAt: longAgo });
+        return { deal: null, tie: (eventId) => laidOutFrom(eventId, from) };
+      },
+    };
+
+    it("puts one on the list exactly when the step would delete it: by every road to an event, whatever stands there and whoever's it is", async () => {
+      const cells: { readonly id: string; readonly road: string; readonly stands: string; readonly whose: string; readonly goes: boolean }[] = [];
+      for (const [whose, whoseIs] of Object.entries(WHOSE)) {
+        for (const [road, leads] of Object.entries(ROADS)) {
+          for (const [stands, what] of Object.entries(STANDS)) {
+            const id = await asks();
+            const besides = await whoseIs(id);
+            const at = await event({ ...what.booking, opportunityId: besides.deal, ...(what.own === true ? { enquiryId: id } : {}) });
+            await leads(id, at.eventId, besides.deal);
+            await besides.tie?.(at.eventId);
+            await what.then?.({ asked: id, ...at, deal: besides.deal });
+            // The step's own reading of it (the night's list not asked).
+            const goes = await f.db.transaction(async (tx) => {
+              const row = only(await tx.select(ENQUIRY_FIELDS).from(schema.enquiries).where(sql`${schema.enquiries.id} = ${id}::uuid`), "enquiry");
+              const records = await findEnquiryRecords(tx, row, { reword: true, lock: false });
+              const last = await lastInTouch(tx, records);
+              return last !== null && last < cutoff && (await keptRecord(tx, records)) === null;
+            });
+            cells.push({ id, road, stands, whose, goes });
+          }
+        }
+      }
+      const ids = cells.map((cell) => cell.id);
+      const listed = new Set((await f.db.transaction(async (tx) => {
+        await tx.execute(sql`set local jit = off`); // as the pass reads it
+        return tx.select({ id: schema.enquiries.id }).from(schema.enquiries).where(and(inArray(schema.enquiries.id, ids), loneEnquiryDue(cutoff)));
+      })).map((row) => row.id));
+      // Out of the way of the nights below, which count what is due.
+      await f.pool.query("UPDATE enquiries SET updated_at = $2 WHERE id = ANY($1::uuid[])", [ids, lastWeek]);
+      expect(cells.filter((cell) => cell.goes !== listed.has(cell.id))
+        .map((cell) => `${cell.goes ? "left out, and the step would delete it" : "on the list, and the step keeps it"}: by ${cell.road}, ${cell.stands}, ${cell.whose}`)).toEqual([]);
+
+      // What the two agree on, said once by hand, so that they cannot be wrong together.
+      const goes = (stands: string, whose: string, road?: string): readonly boolean[] => [...new Set(cells
+        .filter((cell) => cell.stands === stands && cell.whose === whose && (road === undefined || cell.road === road)).map((cell) => cell.goes))];
+      for (const whose of Object.keys(WHOSE)) {
+        for (const none of ["nothing", "a hold that ran out", "a booking since deleted", "a hold of its own, let go", "a remark of last week"]) expect(goes(none, whose), `${none}, ${whose}`).toEqual([true]);
+        for (const contact of ["a hold let go last week", "a call of last week", "a call of last week on its booking"]) expect(goes(contact, whose), `${contact}, ${whose}`).toEqual([false]);
+      }
+      const holds = ["a confirmed booking", "a live hold", "a confirmed booking of its own", "a contract on its proposal", "a deposit on its proposal", "a deposit on the event"];
+      for (const held of holds) {
+        expect(goes(held, "nobody else's"), held).toEqual([false]);
+        expect(goes(held, "of a deal a deleted person led"), held).toEqual([false]);
+        // Another live person's booking, contract and deposit are that person's, a booking made from this enquiry among them.
+        expect(goes(held, "of a deal another live person leads", "its own link"), held).toEqual([true]);
+      }
+      expect(goes("a confirmed booking", "laid out from another live person's proposal", "its own link")).toEqual([true]);
+      expect(goes("a contract on its proposal", "laid out from another live person's proposal", "its own link")).toEqual([false]);
+      // Where only a record of somebody else's points at it too, a booking of its own, or its own deal, still keeps it.
+      expect(goes("a confirmed booking", "pointed at by another live person's enquiry too", "its own link")).toEqual([true]);
+      expect(goes("a confirmed booking of its own", "pointed at by another live person's enquiry too", "its own link")).toEqual([false]);
+      expect(goes("a confirmed booking", "pointed at by another live person's enquiry too", "its deal")).toEqual([false]);
+    }, 600_000);
+
+    it("spends no night's look on one the step keeps, so the newer one behind them goes that night", async () => {
+      const due = async (): Promise<number> => (await eraseLapsedPeople(f.db, { now, dryRun: true, limits: { people: 0, enquiries: 0 } })).deferred.enquiries;
+      const dealFrom = (asked: string, at: Date = longAgo): Promise<string> => deal({ sourceEnquiryId: asked, at });
+      const keeps: Readonly<Record<string, (asked: string) => Promise<unknown>>> = {
+        "its deal's event is booked": async (asked) => event({ opportunityId: await dealFrom(asked) }),
+        "a deposit was asked for on its deal's proposal": async (asked) => depositOn(await proposal({ opportunityId: await dealFrom(asked), madeAt: longAgo })),
+        "a contract was prepared on its deal's proposal": async (asked) => contractOn(await proposal({ opportunityId: await dealFrom(asked), madeAt: longAgo })),
+        "its deal was worked on last week": (asked) => dealFrom(asked, lastWeek),
+        "a remark was kept on its deal last week": async (asked) =>
+          noted({ opportunityId: await dealFrom(asked) }, "TEST ONLY still deciding", { at: lastWeek, kind: "note" }),
+        "its deal's proposal was sent last week": async (asked) => proposal({ opportunityId: await dealFrom(asked), madeAt: longAgo, sentAt: lastWeek }),
+        "the client wrote on its deal's proposal last week": async (asked) =>
+          comment(await proposal({ opportunityId: await dealFrom(asked), madeAt: longAgo }), { body: "TEST ONLY our menu", createdAt: lastWeek }),
+        "another live person's deal made from it was worked on last week": async (asked) =>
+          deal({ primaryContactId: (await someoneLive()).person, sourceEnquiryId: asked, at: lastWeek }),
+        "a proposal on such a deal was sent last week": async (asked) => proposal({ madeAt: longAgo, sentAt: lastWeek,
+          opportunityId: await deal({ primaryContactId: (await someoneLive()).person, sourceEnquiryId: asked, at: longAgo }) }),
+        "somebody rang about it last week": (asked) => noted({ enquiryId: asked }, "TEST ONLY rang", { at: lastWeek, kind: "call" }),
+      };
+      // Full nights first: nothing that should go is left over from the cases above.
+      expect((await eraseLapsedPeople(f.db, { ...night, limits: { people: 0, enquiries: 10_000, examined: 10_000 }, budgetMs: 600_000 })).failed).toBe(0);
+      expect(await due()).toBe(0);
+      const stay: string[] = [];
+      for (const [why, keep] of Object.entries(keeps)) {
+        const asked = await asks();
+        expect(await due(), `before ${why}`).toBe(1);
+        await keep(asked);
+        expect(await due(), why).toBe(0);
+        stay.push(asked);
+      }
+      // The night's one look goes to the newer enquiry, though every one of those is older.
+      const newer = await asks(new Date("2026-02-20T12:00:00Z"));
+      expect(await eraseLapsedPeople(f.db, { ...night, limits: { people: 0, examined: 1 } })).toMatchObject({ enquiries: 1, failed: 0, deferred: { enquiries: 0 } });
+      expect(await count("enquiries WHERE id = $1", [newer])).toBe(0);
+      expect(await count("enquiries WHERE id = ANY($1::uuid[])", [stay])).toBe(stay.length);
+    }, 600_000);
+
+    it("deletes one whose own booking stands in an event of another live person's deal, and leaves them the deal, the event and the booking", async () => {
+      const { person } = await someoneLive();
+      const asked = await asks();
+      const theirDeal = await deal({ primaryContactId: person, sourceEnquiryId: asked, at: longAgo });
+      const { eventId, bookingId } = await event({ opportunityId: theirDeal, enquiryId: asked });
+      expect(await eraseLapsedPeople(f.db, { ...night, limits: { people: 0, examined: 1 } })).toMatchObject({ enquiries: 1, failed: 0, deferred: { enquiries: 0 } });
+      expect(await count("enquiries WHERE id = $1", [asked])).toBe(0);
+      expect(await count("opportunities WHERE id = $1", [theirDeal])).toBe(1);
+      expect(await count("events WHERE id = $1", [eventId])).toBe(1);
+      expect(await count("bookings WHERE id = $1 AND deleted_at IS NULL", [bookingId])).toBe(1);
+    }, 120_000);
   });
 
   // T-1024. After the cases above, whose counts are exact.
