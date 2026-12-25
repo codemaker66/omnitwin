@@ -381,6 +381,126 @@ const ROWS: readonly Row[] = [
   { sentence: "It's Mrs Jones' daughter about a dinner", occasion: "dinner", notUnderstood: ["Mrs Jones' daughter"] },
   { sentence: "Mr Smith's daughter rang, her name is Anna Smith, wedding",
     name: "Anna Smith", occasion: "wedding", notUnderstood: ["Mr Smith's daughter"] },
+  // When somebody rings next is not the event's day, and comes back as not used.
+  { sentence: "Ring Tom Reid back tomorrow, 07700 900123, dinner for 40",
+    name: "Tom Reid", phone: "07700900123", occasion: "dinner", guests: 40, notUnderstood: ["back tomorrow"] },
+  { sentence: "Sarah Jones rang about a wedding for 80, will ring again on Monday",
+    name: "Sarah Jones", occasion: "wedding", guests: 80, notUnderstood: ["will ring again on Monday"] },
+  { sentence: "Dinner for 40, she will email us tomorrow or on Friday",
+    occasion: "dinner", guests: 40, notUnderstood: ["will email us tomorrow or on Friday"] },
+  { sentence: "Ring back tomorrow, dinner on Saturday for 40", occasion: "dinner", date: "2026-12-26", guests: 40, notUnderstood: ["back tomorrow"] },
+  { sentence: "Call her back about the dinner on Saturday", occasion: "dinner", date: "2026-12-26", notUnderstood: ["back"] },
+  { sentence: "Call back Sarah Jones on Friday, dinner for 40", occasion: "dinner", guests: 40, notUnderstood: ["back Sarah Jones on Friday"] },
+  { sentence: "Please ring Sarah Jones back on Friday about a dinner for 40",
+    name: "Sarah Jones", occasion: "dinner", guests: 40, notUnderstood: ["back on Friday"] },
+  { sentence: "Dinner for 40, will let us know the day on Monday", occasion: "dinner", guests: 40, notUnderstood: ["will let us know the day on Monday"] },
+  { sentence: "Wants to confirm the dinner on Saturday for 30", occasion: "dinner", date: "2026-12-26", guests: 30, notUnderstood: ["confirm"] },
+  // With its own month it may still be the day they asked for.
+  { sentence: "Ring back on 4 January, dinner for 40", occasion: "dinner", date: "2027-01-04", guests: 40, guessed: ["date"], notUnderstood: ["back"] },
+  // A day that has gone by is not the coming one.
+  { sentence: "Was here on Saturday for the Reid wedding, wants a quote for 90", occasion: "wedding", guests: 90 },
+  { sentence: "Engaged on Saturday, wants the Grand Hall for about 100", room: GRAND_HALL, guests: 100, notUnderstood: ["Engaged on Saturday"] },
+  { sentence: "Came in today, a dinner for 40 on 5 June", occasion: "dinner", guests: 40, date: "2027-06-05", notUnderstood: ["Came in today"] },
+  { sentence: "Was at a dinner here on 14 November, wants one for 60", occasion: "dinner", guests: 60, date: "2027-11-14", guessed: ["date"] },
+  { sentence: "Was hoping for a dinner on Saturday, 30 guests", occasion: "dinner", date: "2026-12-26", guests: 30, notUnderstood: ["hoping"] },
+  { sentence: "Came in about a dinner on Saturday, 30 guests", occasion: "dinner", date: "2026-12-26", guests: 30, notUnderstood: ["Came"] },
+  // A visit's day, with a time beside it.
+  { sentence: "Coming in on Thursday at 2 to see the Saloon, wedding for 90",
+    date: "2026-12-24", room: SALOON, occasion: "wedding", guests: 90, guessed: ["date"] },
+  { sentence: "On Thursday at 2.30pm for a viewing, wedding for 90", date: "2026-12-24", occasion: "wedding", guests: 90, guessed: ["date"] },
+  // A company of two words is not a person's name, and one that may be is a guess.
+  { sentence: "Scottish Opera rang about a dinner", occasion: "dinner", notUnderstood: ["Scottish Opera"] },
+  { sentence: "Glasgow City Chambers, 0141 496 0000, a dinner",
+    name: "Glasgow City Chambers", phone: "01414960000", occasion: "dinner", guessed: ["name"], notUnderstood: [] },
+  { sentence: "Sarah Hall rang about a dinner", name: "Sarah Hall", occasion: "dinner", notUnderstood: [] },
+  { sentence: "Sarah Chambers rang about a dinner", name: "Sarah Chambers", occasion: "dinner", guessed: ["name"], notUnderstood: [] },
+  // "And later" goes on with the day; at the end of its words it moves it.
+  { sentence: "Ceremony on 14 June and later a ceilidh for 100",
+    occasion: "ceremony", date: "2027-06-14", guests: 100, guessed: ["occasion"], notUnderstood: ["later"] },
+  { sentence: "Dinner on 14 June and after that drinks", occasion: "dinner", date: "2027-06-14", guessed: ["occasion"], notUnderstood: [] },
+  { sentence: "Dinner, 14 June and later", occasion: "dinner", notUnderstood: ["14 June and later"] },
+  { sentence: "Dinner, 14 June and after is fine", occasion: "dinner", notUnderstood: ["14 June and after is fine"] },
+  // Everybody who needs a seat.
+  { sentence: "Wedding for 80 adults and 12 children", occasion: "wedding", guests: 92, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Wedding, 80 adults plus 12 kids", occasion: "wedding", guests: 92, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Dinner, 12 tables of 10", occasion: "dinner", guests: 120, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Dinner for ten round tables of ten guests", occasion: "dinner", guests: 100, guessed: ["guests"], notUnderstood: [] },
+  // A local number is a number to ring, and never a guest count.
+  { sentence: "Sarah Jones, 496 0123, dinner", name: "Sarah Jones", phone: "4960123", occasion: "dinner", guessed: ["phone"], notUnderstood: [] },
+  { sentence: "Dinner, 120 1500", occasion: "dinner", notUnderstood: ["120 1500"] },
+  { sentence: "Concert on row 204 1200 people", occasion: "concert", guests: 1200 },
+  { sentence: "Wedding, 300 2027", occasion: "wedding", guests: 300, guessed: ["guests"], notUnderstood: ["2027"] },
+  // Lengths of stay, sessions and money are not guests; the count said later is kept, and plainly.
+  { sentence: "Dinner for 2-3 hours, 60 guests", occasion: "dinner", guests: 60, notUnderstood: ["2-3 hours"] },
+  { sentence: "Conference for 3 or 4 nights for 200", occasion: "conference", guests: 200, notUnderstood: ["3 or 4 nights"] },
+  { sentence: "Conference for two or three days", occasion: "conference", notUnderstood: ["two or three days"] },
+  { sentence: "Concert for two evenings, 300 people", occasion: "concert", guests: 300, notUnderstood: ["two evenings"] },
+  { sentence: "Concert for one evening", occasion: "concert", notUnderstood: ["one evening"] },
+  { sentence: "Conference for 2 full days for 80", occasion: "conference", guests: 80, notUnderstood: ["2 full days"] },
+  { sentence: "Ringing for one of her clients, a dinner for 60", occasion: "dinner", guests: 60 },
+  { sentence: "Looking for one of the smaller rooms, a dinner", occasion: "dinner", notUnderstood: ["one of the smaller rooms"] },
+  { sentence: "Budget about 5000, dinner for 60", occasion: "dinner", guests: 60, notUnderstood: ["Budget about 5000"] },
+  { sentence: "Dinner, budget 1200", occasion: "dinner", notUnderstood: ["budget 1200"] },
+  { sentence: "Dinner for 10-12 hours", occasion: "dinner", notUnderstood: ["10-12 hours"] },
+  // A range on its own keeps the larger, as every other does.
+  { sentence: "Wedding, 250-300", occasion: "wedding", guests: 300, guessed: ["guests"], notUnderstood: [] },
+  // A year of two figures, soon enough to be one.
+  { sentence: "Dinner 7 Oct 28 for 60", occasion: "dinner", date: "2028-10-07", guests: 60, guessed: ["date"], notUnderstood: [] },
+  { sentence: "Dinner 7 Oct 28", occasion: "dinner", date: "2028-10-07", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Dinner 7 Oct 60", occasion: "dinner", date: "2027-10-07", guests: 60, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Dinner 7 Oct 28 guests", occasion: "dinner", date: "2027-10-07", guests: 28, notUnderstood: [] },
+  { sentence: "Dinner 7 Oct, 28 in the Saloon", occasion: "dinner", date: "2027-10-07", guests: 28, room: SALOON, guessed: ["guests"], notUnderstood: [] },
+  // A golden wedding is fifty years on, and a graduation ball is no ceremony.
+  { sentence: "Golden wedding party for 60", occasion: "private", guests: 60, notUnderstood: [] },
+  { sentence: "Graduation ball for 300", occasion: "private", guests: 300, guessed: ["occasion"], notUnderstood: [] },
+  { sentence: "Graduation dinner for 90", occasion: "dinner", guests: 90, notUnderstood: [] },
+  // Whoever rings for somebody else is not that person.
+  { sentence: "PA to Mr Donnelly rang, a dinner for 40", name: "Mr Donnelly", occasion: "dinner", guests: 40, guessed: ["name"] },
+  { sentence: "Spoke to Mr Donnelly, a dinner for 40", name: "Mr Donnelly", occasion: "dinner", guests: 40, notUnderstood: [] },
+  { sentence: "Mum rang, wedding for 90, the bride's name is Kirsty Bain",
+    name: "Kirsty Bain", occasion: "wedding", guests: 90, guessed: ["name"] },
+  { sentence: "The caller's name is Kirsty Bain, wedding", name: "Kirsty Bain", occasion: "wedding" },
+  // A season or a month they ask for is nobody's name.
+  { sentence: "It's Easter weekend they want, a dinner for 40", occasion: "dinner", guests: 40 },
+  { sentence: "It's May they want, a dinner for 40", name: "May", occasion: "dinner", guests: 40, guessed: ["name"] },
+  // The hours after a day are not more days of its month.
+  { sentence: "AGM Tues 9 Feb 10-12, 35 people", occasion: "conference", date: "2027-02-09", guests: 35, notUnderstood: ["10-12"] },
+  // Nor, with no count said, its guests.
+  { sentence: "AGM Tues 9 Feb, 10-12", occasion: "conference", date: "2027-02-09", notUnderstood: ["10-12"] },
+  { sentence: "Dinner on the 14th or else the 21st of March for 40", occasion: "dinner", date: "2027-03-14", guests: 40, guessed: ["date"], notUnderstood: [] },
+  { sentence: "From Glasgow Museums, a dinner for 60", occasion: "dinner", guests: 60, notUnderstood: ["Glasgow Museums"] },
+  // A count taken back or put right is not said plainly, and both numbers are named.
+  { sentence: "Wedding for 100, no, 120, 14 June 2027", occasion: "wedding", date: "2027-06-14", guests: 100, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Wedding for 100, sorry 120, 14 June 2027", occasion: "wedding", date: "2027-06-14", guests: 100, guessed: ["guests"], notUnderstood: ["sorry"] },
+  { sentence: "Was 100 guests now 120, 14 June 2027", date: "2027-06-14", guests: 100, guessed: ["guests"], notUnderstood: ["now"] },
+  { sentence: "Dinner for 100 people in the Saloon, actually make that 120",
+    occasion: "dinner", guests: 100, room: SALOON, guessed: ["guests"], notUnderstood: ["actually make"] },
+  { sentence: "Dinner for 100, no 14 June, sorry", occasion: "dinner", date: "2027-06-14", guests: 100, notUnderstood: ["sorry"] },
+  { sentence: "Dinner for 100, now 2 rooms", occasion: "dinner", guests: 100, notUnderstood: ["now 2 rooms"] },
+  { sentence: "Dinner for 100, actually 2028", occasion: "dinner", guests: 100, notUnderstood: ["actually 2028"] },
+  { sentence: "Dinner for 100, no 7 Glassford Street", occasion: "dinner", guests: 100, notUnderstood: ["7 Glassford Street"] },
+  { sentence: "Dinner for 60, booking no 1234", occasion: "dinner", guests: 60, notUnderstood: ["booking no 1234"] },
+  // An hour written as four figures may be one.
+  { sentence: "Arriving for 1800, dinner, 8 May 2027", occasion: "dinner", date: "2027-05-08", guests: 1800, guessed: ["guests"], notUnderstood: ["Arriving"] },
+  { sentence: "Drinks for 1830 then dinner, 8 May 2027", occasion: "reception", date: "2027-05-08", guests: 1830, guessed: ["guests", "occasion"], notUnderstood: [] },
+  { sentence: "around 1830 start, 90 for dinner, 8 May 2027",
+    occasion: "dinner", date: "2027-05-08", guests: 1830, guessed: ["guests"], notUnderstood: ["start", "90"] },
+  { sentence: "Concert for 1,800, 8 May 2027", occasion: "concert", date: "2027-05-08", guests: 1800, notUnderstood: [] },
+  { sentence: "Concert for 1800 people, 8 May 2027", occasion: "concert", date: "2027-05-08", guests: 1800, notUnderstood: [] },
+  { sentence: "Concert for up to 1500, 8 May 2027", occasion: "concert", date: "2027-05-08", guests: 1500, notUnderstood: [] },
+  // Figures, then the word that multiplies them.
+  { sentence: "Dinner for 12 hundred", occasion: "dinner", guests: 1200, notUnderstood: [] },
+  { sentence: "Dinner for 12 hundred and fifty", occasion: "dinner", guests: 1250, notUnderstood: [] },
+  { sentence: "Dinner for 3 dozen", occasion: "dinner", guests: 36, notUnderstood: [] },
+  { sentence: "Concert for 3 thousand people", occasion: "concert", guests: 3000, notUnderstood: [] },
+  { sentence: "Concert for three thousand", occasion: "concert", guests: 3000, notUnderstood: [] },
+  // Round the clock is not the 24th of July.
+  { sentence: "24/7 access, dinner for 40", occasion: "dinner", guests: 40, notUnderstood: ["24/7 access"] },
+  { sentence: "Access for 24/7, dinner", occasion: "dinner", notUnderstood: ["Access for 24/7"] },
+  { sentence: "Dinner on 24/7 for 40", occasion: "dinner", date: "2027-07-24", guests: 40, notUnderstood: [] },
+  { sentence: "Dinner, Sat 24/7", occasion: "dinner", date: "2027-07-24", notUnderstood: [] },
+  // Said shortly.
+  { sentence: "Weds 18 Nov, dinner for 40", occasion: "dinner", date: "2027-11-18", guests: 40, guessed: ["date"], notUnderstood: [] },
 ];
 
 const FIELDS: readonly Field[] = ["name", "phone", "email", "date", "guests", "occasion", "room"];
@@ -455,6 +575,124 @@ describe("one sentence read into an enquiry's fields", () => {
     expect(read("Hogmanay dinner this Saturday").date?.why).toBe("The sentence says \"this Saturday\" too, which was not used.");
     expect(read("Burns Night").date?.why).toBe("\"Burns Night\" read as 25 January 2027; the event may be on a day near it.");
     expect(read("drinks for 12ish").guests?.why).toBe("\"12ish\" may be a time.");
+    expect(read("Dinner for 100, no, 120").guests?.why).toBe("The sentence says 120 too.");
+    expect(read("Dinner for 80 to 100, sorry, 120").guests?.why).toBe("A range, 80 to 100: the larger is kept, so the room fits. The sentence says 120 too.");
+    expect(read("Arriving for 1800").guests?.why).toBe("\"1800\" may be a time.");
+    expect(read("Ring back on 4 January, dinner").date?.why).toBe("It may be the day of the call.");
+    expect(read("Was at a dinner here on 14 November").date?.why).toBe("It may be a day that has gone by.");
+    expect(read("80 adults and 12 children").guests?.why).toBe("\"80 adults and 12 children\" read as 92 people.");
+    expect(read("12 tables of 10").guests?.why).toBe("\"12 tables of 10\" read as 120 people.");
+    expect(read("Sarah Jones, 496 0123").phone?.why).toBe("No area code was said.");
+    expect(read("wedding, 250-300").guests?.why).toBe("A range, 250 to 300: the larger is kept, so the room fits. Numbers on their own: read as the guest count.");
+    expect(read("Dinner 7 Oct 28").date?.why).toBe("\"28\" read as the year 2028; it may be the number of guests.");
+    expect(read("Graduation ball").occasion?.why).toBe("A graduation ball may be a school's event or a private party.");
+    expect(read("PA to Mr Donnelly rang").name?.why).toBe("The caller may be somebody who rings for them.");
+    expect(read("the bride's name is Kirsty Bain").name?.why).toBe("Said as the bride's name: the caller may be somebody else.");
+    expect(read("It's May they want").name?.why).toBe("\"May\" may be the month.");
+    expect(read("Sarah Chambers rang").name?.why).toBe("It may be a company or a place.");
+    expect(read("Weds 18 Nov").date?.why).toBe("18 November 2027 is a Thursday, not a Wednesday.");
+    expect(read("12 March or failing that the 19th").date?.why).toBe("The sentence names 19 March 2027 too.");
+    expect(read("30 March, or else the 3rd").date?.why).toBe("The sentence names 3 April 2027 too.");
+  });
+
+  it.each([
+    ["phone her on Tuesday", "2026-12-29"], ["wants rung back on Tuesday", "2026-12-29"], ["speak to her on Tuesday", "2026-12-29"],
+    ["send brochure on Monday", "2026-12-28"], ["send her the wedding menus and the price list on Monday", "2026-12-28"],
+    ["email her 12 January", "2027-01-12"], ["ring 12 January", "2027-01-12"], ["ring Mrs Jones on 12 January", "2027-01-12"],
+    ["chase 12 January", "2027-01-12"], ["follow up 12 January", "2027-01-12"], ["follow-up on the 12th of January", "2027-01-12"],
+    ["callback 12 January", "2027-01-12"], ["text her on 12 January", "2027-01-12"], ["contact her on 12 January", "2027-01-12"],
+    ["reply on 12 January", "2027-01-12"], ["let her mother know on 12 January", "2027-01-12"], ["would like a call on 12 January", "2027-01-12"],
+  ])("gives a day to get in touch as a guess, and says why: %s", (words, day) => {
+    const { date } = read(`Sarah Jones, 0141 496 0123, wedding, no date yet, 120 guests, ${words}`, "2026-12-24");
+    expect(date).toMatchObject({ value: day, confidence: "guessed", why: "The note speaks of getting in touch, and this may be the day for that and not the event's." });
+  });
+
+  it.each([
+    "Ring her about 14 June", "Send her a quote for 14 June", "Let her know if 14 June is free", "Email from Sarah Jones 14 June wedding",
+    "Enquiry by phone 14 June wedding", "Sarah Jones phone 0141 496 0123 14 June wedding", "Sarah Jones email sarah@example.test 14 June wedding",
+    "Phone enquiry 14 June wedding", "Call her, wedding 14 June", "Send menus wedding 14 June", "Send menus and the price of the dinner on 14 June",
+  ])("reads the event's day plainly beside words about getting in touch: %s", (sentence) => {
+    expect(read(sentence).date).toMatchObject({ value: "2027-06-14", confidence: "read" });
+  });
+
+  const WHY_OF_ITS_DAY = {
+    notTheEvents: "The words before it do not say that it is the event's day.",
+    goneBy: "It may be a day that has gone by.",
+    visit: "The note speaks of a visit, and this may be its day and not the event's.",
+    inTouch: "The note speaks of getting in touch, and this may be the day for that and not the event's.",
+  } as const;
+
+  it.each([
+    ["Call from Tom Reid on 12 January, wedding", "2027-01-12", "notTheEvents"],
+    ["ringing her back on Tuesday", "2026-12-29", "notTheEvents"], ["brochure to be sent on Monday", "2026-12-28", "notTheEvents"],
+    ["she is calling us back on 12 January", "2027-01-12", "notTheEvents"], ["back in the office on Friday", "2026-12-25", "notTheEvents"],
+    ["he sees another venue on Tuesday", "2026-12-29", "notTheEvents"], ["she decides on Friday", "2026-12-25", "notTheEvents"],
+    ["deposit 12 January", "2027-01-12", "notTheEvents"], ["menu tasting 12 January", "2027-01-12", "notTheEvents"],
+    ["he is on holiday 12 January", "2027-01-12", "notTheEvents"], ["booked the Marriott on 12 January but it fell through", "2027-01-12", "notTheEvents"],
+    ["dinner with her boss on Friday, then she will decide", "2026-12-25", "notTheEvents"], ["was here 28 November", "2027-11-28", "notTheEvents"],
+    ["the wedding on Saturday was lovely, wants one like it", "2026-12-26", "goneBy"], ["came to a dinner on 28 November and loved it", "2027-11-28", "goneBy"],
+    ["viewing 12 January", "2027-01-12", "visit"], ["coming in on 12 January", "2027-01-12", "visit"],
+    ["free on Friday for a chat", "2026-12-25", "inTouch"], ["available on 12 January for a call", "2027-01-12", "inTouch"],
+    ["meeting on 12 January to talk it over", "2027-01-12", "inTouch"], ["on 12 January she can talk", "2027-01-12", "inTouch"],
+  ] as const)("gives a day whose words are not the event's as a guess, and says why: %s", (words, day, why) => {
+    const { date } = read(`Tom Reid, 80 guests, ${words}`, "2026-12-24");
+    expect(date).toMatchObject({ value: day, confidence: "guessed", why: WHY_OF_ITS_DAY[why] });
+  });
+
+  it.each([
+    "Mrs Bain on 14 June for 80", "Tom Reid, 14 June, 80 guests", "dinner, 80 guests, 14 June", "80 guests on 14 June in the Saloon", "Date: 14 June",
+    "They would like 14 June", "Could we do 14 June", "Can you do 14 June for 80", "keen on 14 June", "considering 14 June", "prefers 14 June",
+    "Hoping for 14 June", "planned for 14 June", "The Saloon on 14 June", "It's 14 June", "wedding will be 14 June", "mum is 80 on 14 June, party",
+    "Is the Grand Hall free on 14 June", "Ringing about 14 June, wedding", "Speaking at a dinner on 14 June", "Sending his team for lunch on 14 June",
+    "Getting married on 14 June", "07700 900123 14 June dinner", "Tom Reid, 80 guests, dinner for Tom Reid on 14 June",
+  ])("reads the event's own day plainly: %s", (sentence) => {
+    expect(read(sentence, "2026-12-24").date).toMatchObject({ value: "2027-06-14", confidence: "read", why: null });
+  });
+
+  it.each([
+    ["for 100, no it's 120", 100, 120], ["for 100, sorry it's 120", 100, 120], ["for 100, no, more like 120", 100, 120], ["for 100, no, 120 now", 100, 120],
+    ["for 100, changed to 120", 100, 120], ["not 100 guests but 120", 100, 120], ["100 guests, no make that 120", 100, 120],
+    ["for 100, no 110-120", 100, 120], ["Dinner for 100, it was 120 last year", 100, 120], ["for 80 with 12 at the top table", 80, 12],
+    ["6 of us coming to look, wedding is 100", 6, 100],
+  ])("keeps a count beside another number as a guess, and names the other: %s", (sentence, count, other) => {
+    expect(read(sentence).guests).toMatchObject({ value: count, confidence: "guessed", why: `The sentence says ${String(other)} too.` });
+  });
+
+  it.each([
+    ["June 31, 90 guests", 90], ["10-12, 35 people", 35], ["for 80, table 12", 80], ["Dinner for 80 at 1900", 80], ["120 guests, 07700 900123", 120],
+    ["for 120, 40 minutes of speeches", 120], ["80 guests, 12 Glassford Street", 80], ["80 guests, 20 of them children", 80], ["for 80, 45 a head", 80],
+    ["for 80, 15 vegetarians", 80], ["for 80 plus 12 staff", 80], ["80 guests, 24 bottles of wine", 80], ["80 guests, 40th birthday", 80], ["for 12 hundred", 1200],
+  ])("reads a count plainly beside a number that is no count of guests: %s", (sentence, count) => {
+    expect(read(sentence).guests).toMatchObject({ value: count, confidence: "read", why: null });
+  });
+
+  it("reads hundreds and dozens as what they come to, and only as a guess when nothing says they are guests", () => {
+    for (const [sentence, count] of [["12 hundred", 1200], ["wedding, 3 dozen", 36]] as const) {
+      expect(read(sentence).guests).toMatchObject({ value: count, confidence: "guessed", why: "A number on its own: read as the guest count." });
+    }
+    expect(read("wedding, 3 thousand").guests).toBeNull();
+  });
+
+  it("gives back both of two numbers when nothing says which is the count", () => {
+    const { guests, notUnderstood } = read("Wedding, 100, no, 120");
+    expect(guests).toBeNull();
+    expect(notUnderstood.join(" ")).toMatch(/100.*120/u);
+  });
+
+  it.each([
+    ["This is Barclays", "Barclays"], ["Caller: Barclays", "Barclays"], ["It's Priya", "Priya"], ["My name is Sarah", "Sarah"],
+  ])("takes a name of one word as a guess: %s", (sentence, name) => {
+    expect(read(sentence).name).toMatchObject({ value: name, confidence: "guessed", why: "One word on its own may be a person, a company or a place." });
+  });
+
+  it.each([
+    ["Solicitor for Mr Donnelly rang", "Mr Donnelly"], ["Driver for Mr Donnelly rang", "Mr Donnelly"], ["Enquiring for Mrs Bain", "Mrs Bain"], ["Organising for Mrs Bain", "Mrs Bain"],
+  ])("says that somebody may be ringing for the person named: %s", (sentence, name) => {
+    expect(read(sentence).name).toMatchObject({ value: name, confidence: "guessed", why: "The caller may be somebody who rings for them." });
+  });
+
+  it.each([["Mrs J. Moir rang", "Mrs J. Moir"], ["Mrs J.R. Moir rang", "Mrs J.R. Moir"], ["This is Sarah Jones", "Sarah Jones"], ["Dinner for Mrs Bain", "Mrs Bain"]])("reads a whole name plainly: %s", (sentence, name) => {
+    expect(read(sentence).name).toMatchObject({ value: name, confidence: "read", why: null });
   });
 
   it("says why no day was read from words that are about one", () => {
@@ -525,6 +763,11 @@ describe("one sentence read into an enquiry's fields", () => {
     read("1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-".repeat(50));
     read("any date except not before on or after the 14th or 21 June onwards, ".repeat(28));
     read("on Thursday, Hogmanay or New Year's Eve ".repeat(50));
+    read("let her know and send her the menus ".repeat(55));
+    read(`for 100 ${"now sorry actually ".repeat(100)}`);
+    read(`for 100${" ".repeat(1900)}no`);
+    read("for 100, no it's 120, 3 dozen, row 12, 45 a head, ".repeat(38));
+    read("back in the office on Friday for a quick chat, was here 28 November, ".repeat(27));
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });

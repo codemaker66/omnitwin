@@ -283,6 +283,7 @@ export function DashboardPage(): React.ReactElement {
     if (newView !== "proposals") nextParams.delete("proposal");
     if (newView !== "search") { nextParams.delete("q"); nextParams.delete("client"); }
     nextParams.delete("enquiry");
+    nextParams.delete("call");
     setSearchParams(nextParams);
   };
 
@@ -359,6 +360,15 @@ export function DashboardPage(): React.ReactElement {
     }, { replace: true });
   }, [setSearchParams]);
 
+  const logCallAsked = searchParams.get("call") === "new";
+  const handleLogCallShown = useCallback((): void => {
+    setSearchParams((previous) => {
+      const nextParams = new URLSearchParams(previous);
+      nextParams.delete("call");
+      return nextParams;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   const handleOpenDefaultView = (): void => {
     handleViewChange(defaultDashboardViewForRole(userRole));
   };
@@ -418,6 +428,9 @@ export function DashboardPage(): React.ReactElement {
             canDraftWithAI={canDraft}
             // The first-response report's and the reply alarm's own rule.
             replyVenueId={replyVenueId}
+            // Find's "Log a call": /dashboard?view=enquiries&call=new.
+            logCallAsked={logCallAsked}
+            onLogCallShown={handleLogCallShown}
           />
         );
       case "pipeline":

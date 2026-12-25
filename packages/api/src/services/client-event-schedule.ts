@@ -8,6 +8,7 @@ import type { Database } from "../db/client.js";
 import {
   bookings,
   configurations,
+  enquiries,
   eventConfigurationLinks,
   eventPhases,
   events,
@@ -17,6 +18,7 @@ import {
   venues,
 } from "../db/schema.js";
 import { canManageVenue } from "../utils/query.js";
+import { bookingNameForTheClient } from "./enquiry-event.js";
 
 type Reader = Pick<Database, "select">;
 
@@ -147,8 +149,13 @@ export async function loadClientEventSchedule(
       space: { id: spaces.id, name: spaces.name },
       startsAt: bookings.startsAt,
       endsAt: bookings.endsAt,
+      // Side by side, not as one object: an outer join's object is read as
+      // absent when its first column is empty, and a caller has no address.
+      askedByEmail: enquiries.email,
+      askedByPhone: enquiries.guestPhone,
     }).from(bookings)
       .innerJoin(spaces, and(eq(spaces.id, bookings.spaceId), eq(spaces.venueId, context.venue.id), isNull(spaces.deletedAt)))
+      .leftJoin(enquiries, and(eq(enquiries.id, bookings.enquiryId), eq(enquiries.venueId, context.venue.id)))
       .where(and(
         eq(bookings.eventId, context.event.id),
         eq(bookings.venueId, context.venue.id),
@@ -168,7 +175,12 @@ export async function loadClientEventSchedule(
       scheduleState: "working",
       phases: phases.map((phase) => ({ ...phase, startsAt: phase.startsAt?.toISOString() ?? null })),
       layouts: [...new Map(links.map((layout) => [layout.id, layout])).values()],
-      slots: slots.map((slot) => ({ ...slot, startsAt: slot.startsAt.toISOString(), endsAt: slot.endsAt.toISOString() })),
+      slots: slots.map(({ askedByEmail, askedByPhone, ...slot }) => ({
+        ...slot,
+        title: bookingNameForTheClient(slot.title, { email: askedByEmail, guestPhone: askedByPhone }, context.event, context.venue.timezone),
+        startsAt: slot.startsAt.toISOString(),
+        endsAt: slot.endsAt.toISOString(),
+      })),
     });
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
