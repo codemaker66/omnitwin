@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, type FocusEvent, type PointerEvent } from "react";
+import { connectionIsSlow, dataSaverOn } from "./connection.js";
 import { currentDeviceContext, deviceFormFactor, type DeviceContext } from "./device-tier.js";
+import { codeAheadSince } from "./route-ahead.js";
 
 // ---------------------------------------------------------------------------
 // Fetches the planner's code for the next page when someone reaches for a Plan
@@ -8,9 +10,11 @@ import { currentDeviceContext, deviceFormFactor, type DeviceContext } from "./de
 // mouse or pen press; a link that merely scrolls under a still pointer does
 // not, because only a moving pointer starts the wait. A finger landing on the
 // link does not either: it may be the start of a scroll, and a real tap
-// navigates at once, to a page whose own HTML starts the same files. The Plan
-// links are whole-page loads, so the files go to the browser's cache for the
-// planner page to find.
+// navigates at once, to a page whose own HTML starts the same files. The public
+// Plan links are whole-page loads, so the files go to the browser's cache for
+// the planner page to find; the staff header's opens inside the app. On a slow
+// line only the press counts: 1.3 MB for a link somebody only tabbed past would
+// keep it busy for ten seconds.
 //
 // index.html defines the fetch (home-route-preload-plugin.ts). In development
 // it does not exist, and this does nothing.
@@ -36,6 +40,7 @@ export function usePlannerIntent(): PlannerIntentHandlers {
     if (rest.current !== null) window.clearTimeout(rest.current);
   }, []);
   return useMemo(() => {
+    const reach = (): void => { if (!connectionIsSlow()) prefetchPlanner(); };
     const cancel = (): void => {
       if (rest.current !== null) window.clearTimeout(rest.current);
       rest.current = null;
@@ -48,7 +53,7 @@ export function usePlannerIntent(): PlannerIntentHandlers {
         cancel();
         rest.current = window.setTimeout(() => {
           rest.current = null;
-          prefetchPlanner();
+          reach();
         }, PLANNER_INTENT_REST_MS);
       },
       onPointerLeave: cancel,
@@ -56,7 +61,7 @@ export function usePlannerIntent(): PlannerIntentHandlers {
         cancel();
         if (event.pointerType !== "touch") prefetchPlanner();
       },
-      onFocus: () => { prefetchPlanner(); },
+      onFocus: reach,
     };
   }, []);
 }
@@ -68,7 +73,8 @@ export function usePlannerIntent(): PlannerIntentHandlers {
 // "Finished" means all of these:
 // - the hero has settled (the front door passes it in);
 // - the page's load event has fired;
-// - no file has finished for PLANNER_IDLE_QUIET_MS;
+// - no file has finished for PLANNER_IDLE_QUIET_MS, other than what is brought
+//   for the pages people go to from here (route-ahead.ts);
 // - nothing the page started is still arriving: an image begun but not complete
 //   (the room posters wait for the hero), or a font still loading. A file in
 //   flight shows up only when it ends, so quiet alone cannot tell.
@@ -83,12 +89,6 @@ export const PLANNER_IDLE_CAP_MS = 15_000;
 /** Whether this visit may spend data on the planner unasked: a phone, with Data Saver off. */
 export function plannerIdlePrefetchAllowed(context: DeviceContext, saveData: boolean): boolean {
   return deviceFormFactor(context) === "phone" && !saveData;
-}
-
-/** Whether the browser says Data Saver is on (Chrome's navigator.connection); false where it cannot say. */
-function dataSaverOn(): boolean {
-  const connection: unknown = (navigator as { readonly connection?: unknown }).connection;
-  return typeof connection === "object" && connection !== null && "saveData" in connection && connection.saveData === true;
 }
 
 /**
@@ -174,7 +174,9 @@ export function usePlannerIdlePrefetch(ready: boolean): void {
       cap = window.setTimeout(fetchNow, PLANNER_IDLE_CAP_MS);
       // Each file that finishes starts the quiet wait again.
       try {
-        observer = new PerformanceObserver(waitForQuiet);
+        observer = new PerformanceObserver((files) => {
+          if (files.getEntries().some((file) => file.startTime < codeAheadSince())) waitForQuiet();
+        });
         observer.observe({ type: "resource" });
       } catch {
         observer = null;

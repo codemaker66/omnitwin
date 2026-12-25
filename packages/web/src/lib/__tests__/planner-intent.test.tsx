@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
+import type { AheadLoadable } from "../lazy-with-preload.js";
+import { ROUTE_IDLE_MS, useCodeWhenIdle } from "../route-ahead.js";
 import {
   PLANNER_IDLE_CAP_MS, PLANNER_IDLE_QUIET_MS, PLANNER_INTENT_REST_MS, plannerIdlePrefetchAllowed, usePlannerIdlePrefetch, usePlannerIntent,
 } from "../planner-intent.js";
@@ -50,6 +52,21 @@ describe("planner intent", () => {
     expect(prefetch).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a slow line fetches for the press alone, not for a link that is only reached for", () => {
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { effectiveType: "3g" } });
+    try {
+      const plan = link();
+      fireEvent.pointerMove(plan, { pointerType: "mouse" });
+      vi.advanceTimersByTime(PLANNER_INTENT_REST_MS);
+      fireEvent.focus(plan);
+      expect(prefetch).not.toHaveBeenCalled();
+      fireEvent.pointerDown(plan, { pointerType: "mouse" });
+      expect(prefetch).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(navigator, "connection");
+    }
   });
 
   it("waits again while the pointer keeps moving, and not at all once it leaves", () => {
@@ -113,7 +130,7 @@ describe("planner idle fetch on phones", () => {
   const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
   const ANDROID_TABLET = "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
   const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-  let fileFinished: (() => void) | null = null;
+  let fileFinished: ((askedForAt?: number) => void) | null = null;
 
   function FrontDoor({ ready }: { readonly ready: boolean }): ReactElement {
     usePlannerIdlePrefetch(ready);
@@ -167,7 +184,9 @@ describe("planner idle fetch on phones", () => {
   beforeEach(() => {
     fileFinished = null;
     vi.stubGlobal("PerformanceObserver", class {
-      constructor(callback: () => void) { fileFinished = callback; }
+      constructor(callback: (files: { readonly getEntries: () => readonly { readonly startTime: number }[] }) => void) {
+        fileFinished = (askedForAt = 0) => { callback({ getEntries: () => [{ startTime: askedForAt }] }); };
+      }
       observe(): void { /* each finished file is reported through fileFinished */ }
       disconnect(): void { fileFinished = null; }
     });
@@ -307,6 +326,19 @@ describe("planner idle fetch on phones", () => {
     vi.advanceTimersByTime(PLANNER_IDLE_CAP_MS - 1);
     expect(prefetch).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  // The about page's and the sign-in page's, a second after the front door has loaded.
+  it("does not wait for the files that are brought for other pages", () => {
+    const about: AheadLoadable = { preload: () => undefined, preloadAhead: () => new Promise(() => undefined) };
+    const code = [about];
+    function Ahead(): null { useCodeWhenIdle(code); return null; }
+    render(<Ahead />);
+    visit(PHONE);
+    vi.advanceTimersByTime(ROUTE_IDLE_MS + 100);
+    fileFinished?.(performance.now());
+    vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS - ROUTE_IDLE_MS - 100);
     expect(prefetch).toHaveBeenCalledTimes(1);
   });
 

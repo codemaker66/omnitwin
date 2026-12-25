@@ -21,6 +21,7 @@ const {
   RouteErrorFallback,
   installStaleChunkReload,
   isChunkLoadError,
+  loadAhead,
   loadOptional,
   stalePage,
   underRouteErrorBoundary,
@@ -292,6 +293,40 @@ describe("Vite's preload failure", () => {
     await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
     settle();
     await load;
+  });
+
+  // Resting a pointer on a link after a deploy asks for a file that is gone. The
+  // page someone is typing on must not reload for that.
+  it.each([
+    ["script", "Failed to fetch dynamically imported module: https://venviewer.com/assets/DiaryBoardPage-3f9a1c.js"],
+    ["stylesheet", "Unable to preload CSS for /assets/DiaryBoardPage-3f9a1c.css"],
+  ])("never reloads the page in use for a %s of a page nobody has opened yet", async (_what, message) => {
+    const target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    const gone = new Error(message);
+    await expect(loadAhead(() => {
+      target.dispatchEvent(preloadError(gone));
+      return Promise.reject(gone);
+    })).rejects.toBe(gone);
+    await settled();
+    expect(origin).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // The failure of a page that has been opened still does.
+    target.dispatchEvent(preloadError(new Error(message)));
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+  });
+
+  // The device goes from one network to another while a page loads ahead: its file neither comes nor fails.
+  it("still reloads for a page that was opened and will not load while another's early load hangs", async () => {
+    const target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    let letGo: () => void = () => undefined;
+    const hanging = loadAhead(() => new Promise<void>((resolve) => { letGo = resolve; }));
+    target.dispatchEvent(preloadError(new TypeError("Importing a module script failed.")));
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+    letGo();
+    await hanging;
   });
 });
 

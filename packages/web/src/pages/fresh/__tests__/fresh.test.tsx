@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { cleanup, fireEvent, render as renderAlone, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -31,6 +33,11 @@ import {
 // string through the claim guard.
 // ---------------------------------------------------------------------------
 
+/** The page's own links open inside the app, so it always stands in a router. */
+function render(page: ReactElement): RenderResult {
+  return renderAlone(page, { wrapper: MemoryRouter });
+}
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
@@ -40,7 +47,7 @@ describe("the hero", () => {
   // T-616 gate line 2: Dashboard, Diary and Hallkeeper each bounced an
   // anonymous visitor into a Clerk login wall, so this page advertised three
   // doors its readers cannot open. Rooms, planning and Log in are what remains.
-  it("links to planning, the rooms and login without an auth or router provider", () => {
+  it("links to planning, the rooms and login without an auth provider", () => {
     render(<FreshPage />);
     const nav = within(screen.getByRole("navigation", { name: "Primary" }));
     for (const [name, destination] of [

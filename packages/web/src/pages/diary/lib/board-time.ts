@@ -144,7 +144,8 @@ export type WallReading =
  *  clocks skip was booked an hour later than the field said. */
 export function readWallInput(input: string, timeZone: string = VENUE_TIME_ZONE): WallReading {
   const match = WALL_INPUT_PATTERN.exec(input);
-  if (match === null) return { kind: "unreadable" };
+  // A year still being typed reads as 0002, 0020, 0202: no date yet.
+  if (match === null || input.startsWith("0")) return { kind: "unreadable" };
   // A day or an hour that rolls over into the next is no date and time.
   const onCalendar = new Date(Date.UTC(
     Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5]),

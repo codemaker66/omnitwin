@@ -31,14 +31,17 @@ import { sendCommandViaChannelOrRest, sendViaChannelOrRest } from "../pages/diar
 // schemas — the same objects the server parsed on its way out.
 // ---------------------------------------------------------------------------
 
+export function calendarPath(venueId: string, fromIso: string, toIso: string): string {
+  return `/calendar?${new URLSearchParams({ venueId, from: fromIso, to: toIso }).toString()}`;
+}
+
 export async function getCalendar(
   venueId: string,
   fromIso: string,
   toIso: string,
   signal?: AbortSignal,
 ): Promise<CalendarResponse> {
-  const params = new URLSearchParams({ venueId, from: fromIso, to: toIso });
-  return api.get(`/calendar?${params.toString()}`, CalendarResponseSchema, signal);
+  return api.get(calendarPath(venueId, fromIso, toIso), CalendarResponseSchema, signal);
 }
 
 const EnquiryBookingsSchema = z.array(BookingSchema);
