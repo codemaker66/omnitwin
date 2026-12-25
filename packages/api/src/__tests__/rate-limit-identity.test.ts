@@ -33,21 +33,21 @@ function jwtExpiringAt(expSeconds: number, subject = "user_fixture"): string {
 }
 
 describe("createRateLimitIdentity", () => {
-  it("keys requests by IP until authenticate() has accepted their exact token", () => {
+  it("keys requests by IP until authenticate() has accepted their exact token", async () => {
     const identity = createRateLimitIdentity();
     const request = { ip: "203.0.113.1", headers: { authorization: bearer("u1") } };
-    expect(identity.keyFor({ ip: "203.0.113.1", headers: {} })).toBe("ip:203.0.113.1");
-    expect(identity.keyFor(request)).toBe("ip:203.0.113.1");
+    expect(await identity.keyFor({ ip: "203.0.113.1", headers: {} })).toBe("ip:203.0.113.1");
+    expect(await identity.keyFor(request)).toBe("ip:203.0.113.1");
     identity.learn({ headers: request.headers });
-    expect(identity.keyFor(request)).toBe("ip:203.0.113.1");
+    expect(await identity.keyFor(request)).toBe("ip:203.0.113.1");
     identity.learn({ headers: request.headers, user: user("u1") });
-    expect(identity.keyFor(request)).toBe("user:u1");
-    expect(identity.keyFor({ ...request, ip: "198.51.100.9" })).toBe("user:u1");
-    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } })).toBe("ip:203.0.113.1");
-    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } })).toBe("ip:203.0.113.1");
+    expect(await identity.keyFor(request)).toBe("user:u1");
+    expect(await identity.keyFor({ ...request, ip: "198.51.100.9" })).toBe("user:u1");
+    expect(await identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } })).toBe("ip:203.0.113.1");
+    expect(await identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } })).toBe("ip:203.0.113.1");
   });
 
-  it("forgets a token when its exp passes and never remembers one longer than ten minutes", () => {
+  it("forgets a token when its exp passes and never remembers one longer than ten minutes", async () => {
     let nowMs = Date.parse("2026-09-24T12:00:00.000Z");
     const identity = createRateLimitIdentity(() => nowMs);
     const shortLived = `Bearer ${jwtExpiringAt(nowMs / 1000 + 60)}`;
@@ -56,25 +56,25 @@ describe("createRateLimitIdentity", () => {
     for (const [authorization, id] of [[shortLived, "short"], [longLived, "long"], [expired, "old"]] as const) {
       identity.learn({ headers: { authorization }, user: user(id) });
     }
-    const key = (authorization: string): string => identity.keyFor({ ip: "192.0.2.1", headers: { authorization } });
-    expect([key(shortLived), key(longLived), key(expired)]).toEqual(["user:short", "user:long", "ip:192.0.2.1"]);
+    const key = (authorization: string): Promise<string> => identity.keyFor({ ip: "192.0.2.1", headers: { authorization } });
+    expect(await Promise.all([key(shortLived), key(longLived), key(expired)])).toEqual(["user:short", "user:long", "ip:192.0.2.1"]);
     nowMs += 60_000;
-    expect(key(shortLived)).toBe("ip:192.0.2.1");
-    expect(key(longLived)).toBe("user:long");
+    expect(await key(shortLived)).toBe("ip:192.0.2.1");
+    expect(await key(longLived)).toBe("user:long");
     nowMs += 9 * 60_000;
-    expect(key(longLived)).toBe("ip:192.0.2.1");
+    expect(await key(longLived)).toBe("ip:192.0.2.1");
   });
 
-  it("bounds remembered tokens, dropping the oldest first", () => {
+  it("bounds remembered tokens, dropping the oldest first", async () => {
     const identity = createRateLimitIdentity();
-    const key = (index: number): string =>
+    const key = (index: number): Promise<string> =>
       identity.keyFor({ ip: "192.0.2.2", headers: { authorization: `Bearer token-${String(index)}` } });
     for (let index = 0; index <= 10_000; index += 1) {
       identity.learn({ headers: { authorization: `Bearer token-${String(index)}` }, user: user(`u${String(index)}`) });
     }
-    expect(key(0)).toBe("ip:192.0.2.2");
-    expect(key(1)).toBe("user:u1");
-    expect(key(10_000)).toBe("user:u10000");
+    expect(await key(0)).toBe("ip:192.0.2.2");
+    expect(await key(1)).toBe("user:u1");
+    expect(await key(10_000)).toBe("user:u10000");
   });
 });
 

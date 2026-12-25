@@ -11,9 +11,48 @@ The API may create or link a local `users` row only when one of these is true:
 - A pending `user_invitations` record matches the verified email or email domain.
 - An approved-domain policy is explicitly configured in environment variables.
 
-Missing email, invalid email, and unverified email fail closed. The Clerk JWT
-template must include an explicit verified-email claim, such as
-`email_verified=true` or a supported `*_verification_status=verified` claim.
+Missing email, invalid email, and unverified email fail closed. A session
+token may carry the email with an explicit verified claim, such as
+`email_verified=true` or a supported `*_verification_status=verified` claim. For
+a token without one, which is what Clerk sends by default, the API asks Clerk for
+the account and refuses it when it is banned or locked, or when its primary
+address is not verified.
+
+## What the check holds in memory, and for how long
+
+Nothing here is written down: it lives in the API's memory and ends with the
+process (`packages/api/src/middleware/clerk-email.ts`, `clerk-keys.ts` and
+`sign-in-ready.ts`).
+
+- Clerk's signing keys, and each person's verdict (their verified address, or the
+  refusal), for five minutes at most from the moment they were asked for; a
+  refusal for one minute.
+- The keys and the team's verdicts are asked for again every half minute, so that
+  nobody on the team waits for Clerk. The team is whoever holds a venue role or a
+  platform role; it is read from the database again within a minute of any
+  request, and whoever left it is no longer asked for. A day after the last
+  request nobody is. Clients and planners are asked for as they come.
+- The request limiter reads the same keys and the same list of the team, asks
+  nobody, and counts somebody on the team as themselves from their first request
+  (`middleware/rate-limit-identity.ts`, `team-token.ts`). That lets nobody in:
+  the check that follows is the same with it or without it.
+- Clerk's webhook ends a person's verdict at once, and an answer asked for before
+  the notice is not kept after it. For five minutes from then on only an answer
+  about that person alone counts, not what the question about the team says.
+- Somebody back after five minutes of silence is asked for anew. A verdict less
+  than a minute old lets them in meanwhile; with an older one they wait.
+- A live line (the Diary's, a layout's) stays open for hours once it is let in. It
+  opens on an answer about that person alone, asked for within the last five
+  minutes, or waits for a new one.
+- When Clerk cannot be reached, nobody is let in who is not covered by an answer
+  still held. The refusal is a 503 with the code `SIGN_IN_UNAVAILABLE`: it says
+  that Clerk did not answer, not that the sign-in has ended. Nobody waits longer
+  than five seconds. The question itself stays open for 25 at most, whoever comes
+  meanwhile waits for the same one, and an answer that comes late counts for the
+  next request. One that was lost on the way is put a second time.
+- A token is judged by Clerk's library with every option of
+  `clerkTokenVerificationOptions`. When Clerk's answer about its keys cannot be
+  read here, the library reads them for itself, as it does by default.
 
 ## Invitation records
 

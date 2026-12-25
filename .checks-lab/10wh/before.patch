@@ -1,0 +1,1226 @@
+diff --git a/packages/api/src/__tests__/rate-limit-identity.test.ts b/packages/api/src/__tests__/rate-limit-identity.test.ts
+index 6f2bedad270..1ecac9d278b 100644
+--- a/packages/api/src/__tests__/rate-limit-identity.test.ts
++++ b/packages/api/src/__tests__/rate-limit-identity.test.ts
+@@ -33,21 +33,21 @@ function jwtExpiringAt(expSeconds: number, subject = "user_fixture"): string {
+ }
+ 
+ describe("createRateLimitIdentity", () => {
+-  it("keys requests by IP until authenticate() has accepted their exact token", async () => {
++  it("keys requests by IP until authenticate() has accepted their exact token", () => {
+     const identity = createRateLimitIdentity();
+     const request = { ip: "203.0.113.1", headers: { authorization: bearer("u1") } };
+-    expect(await identity.keyFor({ ip: "203.0.113.1", headers: {} })).toBe("ip:203.0.113.1");
+-    expect(await identity.keyFor(request)).toBe("ip:203.0.113.1");
++    expect(identity.keyFor({ ip: "203.0.113.1", headers: {} })).toBe("ip:203.0.113.1");
++    expect(identity.keyFor(request)).toBe("ip:203.0.113.1");
+     identity.learn({ headers: request.headers });
+-    expect(await identity.keyFor(request)).toBe("ip:203.0.113.1");
++    expect(identity.keyFor(request)).toBe("ip:203.0.113.1");
+     identity.learn({ headers: request.headers, user: user("u1") });
+-    expect(await identity.keyFor(request)).toBe("user:u1");
+-    expect(await identity.keyFor({ ...request, ip: "198.51.100.9" })).toBe("user:u1");
+-    expect(await identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } })).toBe("ip:203.0.113.1");
+-    expect(await identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } })).toBe("ip:203.0.113.1");
++    expect(identity.keyFor(request)).toBe("user:u1");
++    expect(identity.keyFor({ ...request, ip: "198.51.100.9" })).toBe("user:u1");
++    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: bearer("u2") } })).toBe("ip:203.0.113.1");
++    expect(identity.keyFor({ ip: "203.0.113.1", headers: { authorization: "Basic dTE6cGFzcw==" } })).toBe("ip:203.0.113.1");
+   });
+ 
+-  it("forgets a token when its exp passes and never remembers one longer than ten minutes", async () => {
++  it("forgets a token when its exp passes and never remembers one longer than ten minutes", () => {
+     let nowMs = Date.parse("2026-09-24T12:00:00.000Z");
+     const identity = createRateLimitIdentity(() => nowMs);
+     const shortLived = `Bearer ${jwtExpiringAt(nowMs / 1000 + 60)}`;
+@@ -56,25 +56,25 @@ describe("createRateLimitIdentity", () => {
+     for (const [authorization, id] of [[shortLived, "short"], [longLived, "long"], [expired, "old"]] as const) {
+       identity.learn({ headers: { authorization }, user: user(id) });
+     }
+-    const key = (authorization: string): Promise<string> => identity.keyFor({ ip: "192.0.2.1", headers: { authorization } });
+-    expect(await Promise.all([key(shortLived), key(longLived), key(expired)])).toEqual(["user:short", "user:long", "ip:192.0.2.1"]);
++    const key = (authorization: string): string => identity.keyFor({ ip: "192.0.2.1", headers: { authorization } });
++    expect([key(shortLived), key(longLived), key(expired)]).toEqual(["user:short", "user:long", "ip:192.0.2.1"]);
+     nowMs += 60_000;
+-    expect(await key(shortLived)).toBe("ip:192.0.2.1");
+-    expect(await key(longLived)).toBe("user:long");
++    expect(key(shortLived)).toBe("ip:192.0.2.1");
++    expect(key(longLived)).toBe("user:long");
+     nowMs += 9 * 60_000;
+-    expect(await key(longLived)).toBe("ip:192.0.2.1");
++    expect(key(longLived)).toBe("ip:192.0.2.1");
+   });
+ 
+-  it("bounds remembered tokens, dropping the oldest first", async () => {
++  it("bounds remembered tokens, dropping the oldest first", () => {
+     const identity = createRateLimitIdentity();
+-    const key = (index: number): Promise<string> =>
++    const key = (index: number): string =>
+       identity.keyFor({ ip: "192.0.2.2", headers: { authorization: `Bearer token-${String(index)}` } });
+     for (let index = 0; index <= 10_000; index += 1) {
+       identity.learn({ headers: { authorization: `Bearer token-${String(index)}` }, user: user(`u${String(index)}`) });
+     }
+-    expect(await key(0)).toBe("ip:192.0.2.2");
+-    expect(await key(1)).toBe("user:u1");
+-    expect(await key(10_000)).toBe("user:u10000");
++    expect(key(0)).toBe("ip:192.0.2.2");
++    expect(key(1)).toBe("user:u1");
++    expect(key(10_000)).toBe("user:u10000");
+   });
+ });
+ 
+diff --git a/packages/api/src/__tests__/rate-limit-team-postgres.test.ts b/packages/api/src/__tests__/rate-limit-team-postgres.test.ts
+deleted file mode 100644
+index 9acb64c3928..00000000000
+--- a/packages/api/src/__tests__/rate-limit-team-postgres.test.ts
++++ /dev/null
+@@ -1,108 +0,0 @@
+-import { randomUUID } from "node:crypto";
+-import Fastify, { type FastifyInstance } from "fastify";
+-import { drizzle } from "drizzle-orm/node-postgres";
+-import { Pool } from "pg";
+-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+-import type { Database } from "../db/client.js";
+-import * as schema from "../db/schema.js";
+-import { authenticate, setAuthDb } from "../middleware/auth.js";
+-import { clearClerkEmailCache, peopleHeld } from "../middleware/clerk-email.js";
+-import { clearSigningKeys, heldSigningKey } from "../middleware/clerk-keys.js";
+-import { registerRateLimits } from "../middleware/rate-limits.js";
+-import { startSignInReady } from "../middleware/sign-in-ready.js";
+-import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// The limiter names somebody on the team before the sign-in check does, from
+-// the team as the database gave it. Here both read the real accounts, on the
+-// migrated disposable platform database: they must name a person alike, or one
+-// person would have two counts. The provider is a stand-in, the tokens are
+-// really signed. The other rules are in rate-limit-team.test.ts.
+-//
+-// The accounts live in a temporary table of this suite's one connection, laid
+-// over the shared one. Never reads DATABASE_URL or an env file.
+-// ---------------------------------------------------------------------------
+-
+-process.env["NODE_ENV"] = "test";
+-const target = process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"];
+-if (target !== undefined) {
+-  const parsed = new URL(target);
+-  if (parsed.protocol !== "postgresql:" || parsed.hostname !== "127.0.0.1" || parsed.port !== "55477"
+-    || parsed.pathname !== "/venviewer_platform_test" || parsed.search || parsed.hash) {
+-    throw new Error("The limiter's team tests require the explicit disposable platform database");
+-  }
+-}
+-
+-describe.skipIf(target === undefined)("a request's count, for the team and for everybody else", () => {
+-  let pool: Pool;
+-  let db: Database;
+-  let server: FastifyInstance;
+-  let provider: StandInProvider;
+-  let stop: () => void = () => undefined;
+-
+-  beforeAll(async () => {
+-    if (target === undefined) throw new Error("Explicit test database required");
+-    // One connection, kept: a temporary table is seen by the connection that made it.
+-    pool = new Pool({ connectionString: target, max: 1, idleTimeoutMillis: 0, application_name: `rate_limit_team_${randomUUID()}`,
+-      options: "-c statement_timeout=15000 -c lock_timeout=12000" });
+-    expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name)
+-      .toBe("venviewer_platform_test");
+-    await pool.query("CREATE TEMPORARY TABLE users (LIKE public.users INCLUDING ALL)");
+-    db = drizzle(pool, { schema });
+-  }, 60_000);
+-
+-  afterAll(async () => { await pool?.end(); });
+-
+-  beforeEach(async () => {
+-    vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+-    vi.stubEnv("CLERK_JWT_KEY", "");
+-    await pool.query("TRUNCATE pg_temp.users");
+-    clearSigningKeys();
+-    clearClerkEmailCache();
+-    provider = standInProvider();
+-    setAuthDb(db);
+-    server = Fastify({ trustProxy: true });
+-    await registerRateLimits(server);
+-    server.get("/me", { preHandler: [authenticate] }, (request) => request.user);
+-    await server.ready();
+-  });
+-
+-  afterEach(async () => {
+-    await server.close();
+-    stop();
+-    vi.unstubAllGlobals();
+-    vi.unstubAllEnvs();
+-  });
+-
+-  async function person(role: string, platformRole = "none"): Promise<string> {
+-    const clerkId = `user_${randomUUID()}`;
+-    const { email } = provider.person(clerkId);
+-    await db.insert(schema.users).values({ name: `TEST ONLY ${role}`, email, role, platformRole, clerkId });
+-    return clerkId;
+-  }
+-
+-  /** The answer, and what its count has left after it. */
+-  async function asks(token?: string): Promise<[number, number]> {
+-    const headers = { "x-forwarded-for": "203.0.113.1", ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) };
+-    const answer = await server.inject({ method: "GET", url: "/me", headers });
+-    return [answer.statusCode, Number(answer.headers["x-ratelimit-remaining"])];
+-  }
+-
+-  it("is one and the same for a colleague before and after their token is accepted, and the address's for a client until it is", async () => {
+-    const team = await Promise.all([person("staff"), person("hallkeeper"), person("admin"), person("planner", "admin")]);
+-    const clients = await Promise.all([person("client"), person("planner")]);
+-    stop = startSignInReady({ db, secretKey: "sk_test_stand_in", log: { info: vi.fn(), warn: vi.fn() } });
+-    await until(() => peopleHeld().length === team.length && heldSigningKey("key_1") !== undefined, "the team and the key are held");
+-
+-    for (const clerkId of team) {
+-      const token = provider.token(clerkId);
+-      expect([await asks(token), await asks(token)]).toEqual([[200, 99], [200, 98]]);
+-    }
+-    // Nothing of that was the address's.
+-    expect(await asks()).toEqual([401, 99]);
+-    for (const [index, clerkId] of clients.entries()) {
+-      const token = provider.token(clerkId);
+-      expect([await asks(token), await asks(token)]).toEqual([[200, 98 - index], [200, 99]]);
+-    }
+-  });
+-});
+diff --git a/packages/api/src/__tests__/rate-limit-team.test.ts b/packages/api/src/__tests__/rate-limit-team.test.ts
+deleted file mode 100644
+index 4fb204d58d3..00000000000
+--- a/packages/api/src/__tests__/rate-limit-team.test.ts
++++ /dev/null
+@@ -1,410 +0,0 @@
+-import { randomUUID, webcrypto } from "node:crypto";
+-import { get } from "node:http";
+-import type { Socket } from "node:net";
+-import websocket from "@fastify/websocket";
+-import Fastify, { type FastifyInstance } from "fastify";
+-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import type { Database } from "../db/client.js";
+-import type { JwtUser } from "../middleware/auth.js";
+-import { EscalationScheduler } from "../services/escalation-scheduler.js";
+-import { currentClaims, sessionKeys, sessionToken, tokenPart } from "./helpers/clerk-session-token.js";
+-import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
+-
+-// ---------------------------------------------------------------------------
+-// Somebody on the team is counted as themselves from their first request, on a
+-// server that has never seen their token; everybody else on their address. The
+-// provider is a counting stand-in, the tokens are really signed and the real
+-// library judges them. That the team list and the sign-in check name a person
+-// by one id is shown on a real database in rate-limit-team-postgres.test.ts.
+-//
+-// What is sent "at once" goes over real connections: inject() starts all of
+-// them in one turn, and the limiter then reads the same last count for each.
+-// ---------------------------------------------------------------------------
+-
+-process.env["DATABASE_URL"] = "postgresql://mock:mock@127.0.0.1:1/mock";
+-process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
+-
+-const { clearClerkEmailCache, peopleHeld, resolveVerifiedClerkEmailWithFallback } = await import("../middleware/clerk-email.js");
+-const { clearSigningKeys, heldSigningKey } = await import("../middleware/clerk-keys.js");
+-const { startSignInReady } = await import("../middleware/sign-in-ready.js");
+-const { createRateLimitIdentity, LINE_SIGN_INS_A_MINUTE, TOKEN_CHECKS_A_MINUTE } = await import("../middleware/rate-limit-identity.js");
+-const { LIVE_LINES_A_MINUTE, registerRateLimits } = await import("../middleware/rate-limits.js");
+-const { registerLayoutSocket } = await import("../ws/layout-socket.js");
+-const { registerDiaryLive } = await import("../ws/diary-live.js");
+-const { buildServer } = await import("../index.js");
+-
+-const GLOBAL_MAX = 100;
+-const OFFICE = "203.0.113.1";
+-const ELSEWHERE = "198.51.100.1";
+-
+-/** Our own id and the provider's are never the same. */
+-const TEAM = Array.from({ length: 40 }, (_, index) => ({ id: `our-${String(index)}`, clerkId: `user_${String(index)}` }));
+-interface TeamQuery {
+-  readonly from: () => TeamQuery;
+-  readonly where: () => TeamQuery;
+-  readonly orderBy: () => TeamQuery;
+-  readonly limit: () => Promise<typeof TEAM>;
+-}
+-const teamQuery: TeamQuery = {
+-  from: () => teamQuery,
+-  where: () => teamQuery,
+-  orderBy: () => teamQuery,
+-  limit: () => Promise.resolve(TEAM),
+-};
+-const teamDb = Object.assign({} as Database, { select: () => teamQuery });
+-
+-let provider: StandInProvider;
+-let stop: () => void;
+-
+-beforeEach(async () => {
+-  vi.stubEnv("CLERK_SECRET_KEY", "sk_test_stand_in");
+-  vi.stubEnv("CLERK_JWT_KEY", "");
+-  clearSigningKeys();
+-  clearClerkEmailCache();
+-  provider = standInProvider();
+-  for (const { clerkId } of TEAM) provider.person(clerkId);
+-  stop = startSignInReady({ db: teamDb, secretKey: "sk_test_stand_in", log: { info: vi.fn(), warn: vi.fn() } });
+-  await until(() => peopleHeld().length === TEAM.length && heldSigningKey("key_1") !== undefined, "the team and the key are held");
+-  provider.asked.length = 0;
+-});
+-
+-afterEach(() => {
+-  stop();
+-  vi.useRealTimers();
+-  vi.unstubAllGlobals();
+-  vi.unstubAllEnvs();
+-  vi.restoreAllMocks();
+-});
+-
+-const inSeconds = (seconds: number): number => Math.floor(Date.now() / 1000) + seconds;
+-let made = 0;
+-/** A token of this person's that nothing here has seen. */
+-function fresh(clerkId: string, claims: Readonly<Record<string, unknown>> = {}): string {
+-  made += 1;
+-  return provider.token(clerkId, { claims: { jti: String(made), exp: inSeconds(600), ...claims } });
+-}
+-/** A stranger's own good token, altered to name somebody on the team. */
+-function altered(clerkId: string): string {
+-  const [header, , signature] = fresh("user_stranger").split(".");
+-  return [header, tokenPart(currentClaims({ sub: clerkId, exp: inSeconds(600) })), signature].join(".");
+-}
+-const bearer = (token: string): { authorization: string } => ({ authorization: `Bearer ${token}` });
+-const accepted = (id: string): JwtUser =>
+-  ({ id, email: `${id}@stand-in.test`, name: "TEST ONLY", role: "staff", platformRole: "none", venueId: null });
+-
+-describe("whom a request is counted for", () => {
+-  it("is the person themselves, for somebody on the team, from the first request on and on the same count once they are let in", async () => {
+-    const identity = createRateLimitIdentity();
+-    const first = fresh("user_1");
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(first) })).toBe("user:our-1");
+-    identity.learn({ headers: bearer(first), user: accepted("our-1") });
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(first) })).toBe("user:our-1");
+-    // One person on two addresses is one; two on one address are two.
+-    expect(await identity.keyFor({ ip: ELSEWHERE, headers: bearer(fresh("user_1")) })).toBe("user:our-1");
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(fresh("user_2")) })).toBe("user:our-2");
+-    expect(provider.asked).toEqual([]);
+-  });
+-
+-  it("is the person themselves too where the key is given in the settings, and none is held", async () => {
+-    const keys = sessionKeys();
+-    vi.stubEnv("CLERK_JWT_KEY", keys.publicPem);
+-    clearSigningKeys();
+-    const identity = createRateLimitIdentity();
+-    const signedWith = (privatePem: string): string => sessionToken(privatePem, currentClaims({ sub: "user_1" }));
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(signedWith(sessionKeys().privatePem)) })).toBe(`ip:${OFFICE}`);
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(signedWith(keys.privatePem)) })).toBe("user:our-1");
+-    expect(provider.asked).toEqual([]);
+-  });
+-
+-  const nothing = Buffer.from("null").toString("base64url");
+-  it.each([
+-    ["somebody who is not on the team", () => fresh("user_stranger")],
+-    ["one whose time is over", () => fresh("user_1", { exp: inSeconds(-1) })],
+-    ["one whose end is no time", () => fresh("user_1", { exp: "never" })],
+-    ["one that is not good yet", () => fresh("user_1", { nbf: inSeconds(600) })],
+-    ["one altered to name a colleague", () => altered("user_1")],
+-    ["one of another sign-in service, whose key is not held", () => provider.token("user_1", { key: "key_of_another" })],
+-    ["one that says nothing", () => `${nothing}.${nothing}.${nothing}`],
+-    ["one that says something else", () => `${tokenPart({ kid: 7 })}.${tokenPart({ sub: ["user_1"] })}.x`],
+-    ["words that are no token", () => "a.b.c"],
+-    ["one word", () => "word"],
+-  ])("is the address, with nobody asked, for the token of %s", async (_whose, token) => {
+-    const identity = createRateLimitIdentity();
+-    const sent = token();
+-    for (let time = 0; time < 2; time += 1) {
+-      expect(await identity.keyFor({ ip: OFFICE, headers: bearer(sent) })).toBe(`ip:${OFFICE}`);
+-    }
+-    expect(provider.asked).toEqual([]);
+-  });
+-
+-  it("is the address for a client whose sign-in has just been judged and is held", async () => {
+-    provider.person("user_client");
+-    await resolveVerifiedClerkEmailWithFallback({ sub: "user_client" }, "user_client");
+-    expect(peopleHeld()).toContain("user_client");
+-    expect(await createRateLimitIdentity().keyFor({ ip: OFFICE, headers: bearer(fresh("user_client")) })).toBe(`ip:${OFFICE}`);
+-  });
+-
+-  it("is the address while the provider's keys or the team are not held, with nobody asked", async () => {
+-    const identity = createRateLimitIdentity();
+-    vi.useFakeTimers({ toFake: ["Date"] });
+-    vi.setSystemTime(Date.now() + 5 * 60_000);
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(fresh("user_1")) })).toBe(`ip:${OFFICE}`);
+-    vi.useRealTimers();
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(fresh("user_1")) })).toBe("user:our-1");
+-    stop();
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(fresh("user_1")) })).toBe(`ip:${OFFICE}`);
+-    expect(provider.asked).toEqual([]);
+-  });
+-});
+-
+-describe("the check in front of the limit", () => {
+-  it("is made for so many forged tokens of an address in a minute and no more, all sent at once", async () => {
+-    let ahead = 0;
+-    const identity = createRateLimitIdentity(() => Date.now() + ahead);
+-    const keyOf = (token: string, ip = OFFICE): Promise<string> => identity.keyFor({ ip, headers: bearer(token) });
+-    const checks = vi.spyOn(webcrypto.subtle, "verify");
+-    const forged = Array.from({ length: 1_000 }, () => altered("user_1"));
+-    expect(new Set(await Promise.all(forged.map((token) => keyOf(token))))).toEqual(new Set([`ip:${OFFICE}`]));
+-    expect(checks).toHaveBeenCalledTimes(TOKEN_CHECKS_A_MINUTE);
+-
+-    // Until the minute is over the address is as it was before there was a check; nobody elsewhere is.
+-    expect(await keyOf(fresh("user_2"))).toBe(`ip:${OFFICE}`);
+-    expect(await keyOf(fresh("user_2"), ELSEWHERE)).toBe("user:our-2");
+-    ahead = 60_000;
+-    expect(await keyOf(fresh("user_2"))).toBe("user:our-2");
+-  });
+-
+-  it("is made only for a token that names a colleague and a key that is held", async () => {
+-    const identity = createRateLimitIdentity();
+-    const checks = vi.spyOn(webcrypto.subtle, "verify");
+-    const cheap = [
+-      () => fresh("user_stranger"), () => fresh("user_1", { exp: inSeconds(-1) }),
+-      () => provider.token("user_1", { key: "key_of_another" }), () => "a.b.c",
+-    ];
+-    for (let index = 0; index < 2 * TOKEN_CHECKS_A_MINUTE; index += 1) {
+-      await identity.keyFor({ ip: OFFICE, headers: bearer(cheap[index % cheap.length]?.() ?? "") });
+-    }
+-    expect(checks).not.toHaveBeenCalled();
+-    // So none of that takes the address's colleagues anything.
+-    expect(await identity.keyFor({ ip: OFFICE, headers: bearer(fresh("user_1")) })).toBe("user:our-1");
+-  });
+-
+-  it("holds nobody of an office of fifty computers back, however often they all come back within a minute", async () => {
+-    const identity = createRateLimitIdentity();
+-    for (let time = 0; time < 3; time += 1) {
+-      const keys = await Promise.all(Array.from({ length: 250 }, (_, index) =>
+-        identity.keyFor({ ip: OFFICE, headers: bearer(fresh(`user_${String(index % TEAM.length)}`)) })));
+-      expect(keys).toEqual(keys.map((_, index) => `user:our-${String(index % TEAM.length)}`));
+-    }
+-  });
+-});
+-
+-interface Answer {
+-  readonly status: number;
+-  readonly limit: unknown;
+-  readonly left: number;
+-}
+-
+-describe("a server that has only just started", () => {
+-  let server: FastifyInstance;
+-  let port: number;
+-  let arrived: number;
+-
+-  beforeEach(async () => {
+-    arrived = 0;
+-    server = Fastify({ trustProxy: true });
+-    server.addHook("onRequest", (_request, _reply, done) => { arrived += 1; done(); });
+-    await registerRateLimits(server);
+-    server.get("/read", () => ({ data: "read" }));
+-    server.get("/health", () => ({ status: "ok" }));
+-    await server.listen({ port: 0, host: "127.0.0.1" });
+-    const address = server.server.address();
+-    if (address === null || typeof address === "string") throw new Error("no port");
+-    ({ port } = address);
+-  });
+-
+-  afterEach(async () => { await server.close(); });
+-
+-  /** One request on a connection of its own. */
+-  const send = (path: string, token?: string, from = OFFICE): Promise<Answer> => new Promise((resolve, reject) => {
+-    const headers = { "x-forwarded-for": from, ...(token === undefined ? {} : bearer(token)) };
+-    get({ host: "127.0.0.1", port, path, headers, agent: false }, (answer) => {
+-      answer.resume();
+-      answer.once("end", () => {
+-        resolve({ status: answer.statusCode ?? 0, limit: answer.headers["x-ratelimit-limit"], left: Number(answer.headers["x-ratelimit-remaining"]) });
+-      });
+-    }).once("error", reject);
+-  });
+-
+-  it("answers an office of twenty that comes back all at once, and leaves the address's own count to its guests", async () => {
+-    const tokens = Array.from({ length: 20 }, (_, index) => fresh(`user_${String(index)}`));
+-    const back = await Promise.all(Array.from({ length: 280 }, (_, index) => send("/read", tokens[index % 20])));
+-    expect(back.filter((answer) => answer.status !== 200)).toEqual([]);
+-    expect(await send("/read")).toEqual({ status: 200, limit: String(GLOBAL_MAX), left: GLOBAL_MAX - 1 });
+-  });
+-
+-  it("gives one person a hundred a minute, not one more and not one less, with a token it has never seen and all at once", async () => {
+-    const verify = webcrypto.subtle.verify.bind(webcrypto.subtle);
+-    let begin!: () => void;
+-    const begun = new Promise<void>((resolve) => { begin = resolve; });
+-    vi.spyOn(webcrypto.subtle, "verify").mockImplementation(async (...asked) => {
+-      await begun;
+-      return verify(...asked);
+-    });
+-    const token = fresh("user_1");
+-    const sent = Array.from({ length: 150 }, () => send("/read", token));
+-    // Every one of them is here, and none has been counted yet.
+-    await until(() => arrived === sent.length, "all of them have arrived");
+-    begin();
+-    const answers = await Promise.all(sent);
+-    expect([200, 429].map((status) => answers.filter((answer) => answer.status === status).length)).toEqual([GLOBAL_MAX, 50]);
+-  });
+-
+-  it("looks at no token that comes with a health probe, which is never counted", async () => {
+-    const checks = vi.spyOn(webcrypto.subtle, "verify");
+-    for (let index = 0; index < GLOBAL_MAX + 1; index += 1) expect((await send("/health", altered("user_1"))).status).toBe(200);
+-    expect(checks).not.toHaveBeenCalled();
+-  });
+-});
+-
+-describe("the live lines of an address", () => {
+-  const LINES = ["/ws/diary", `/ws/configurations/${randomUUID()}`] as const;
+-  let server: FastifyInstance;
+-  /** How often the database was asked for anything. */
+-  let lookedUp: number;
+-
+-  beforeEach(async () => {
+-    // The sweep of waiting requests starts with the Diary's line; it has its own cases.
+-    vi.spyOn(EscalationScheduler.prototype, "start").mockImplementation(() => undefined);
+-    lookedUp = 0;
+-    const none = (): never => {
+-      lookedUp += 1;
+-      throw new Error("TEST ONLY: no database");
+-    };
+-    const db = Object.assign({} as Database, { select: none, transaction: none });
+-    server = Fastify({ trustProxy: true });
+-    const limits = await registerRateLimits(server);
+-    await server.register(websocket);
+-    await registerLayoutSocket(server, db, { limits });
+-    await registerDiaryLive(server, db, { limits });
+-    server.get("/read", () => ({ data: "read" }));
+-    await server.ready();
+-  });
+-
+-  afterEach(async () => { await server.close(); });
+-
+-  /** Opens a line, signs in and waits until the server closes it: with the code it was told. */
+-  async function signIn(path: string, token: string, from = OFFICE): Promise<unknown> {
+-    const line = await server.injectWS(path, { socket: { remoteAddress: "127.0.0.1" } as Socket, headers: { "x-forwarded-for": from } });
+-    let code: unknown;
+-    line.on("message", (raw: Buffer) => { code = (JSON.parse(raw.toString("utf-8")) as Record<string, unknown>)["code"]; });
+-    const closed = new Promise<void>((resolve) => { line.once("close", () => { resolve(); }); });
+-    line.send(JSON.stringify({ type: "auth", token }));
+-    await closed;
+-    return code;
+-  }
+-
+-  it("have a hundred sign-ins a minute judged, and the next refused before anybody is asked, but every one of the team's", async () => {
+-    provider.person("user_stranger");
+-    for (let index = 0; index < LINE_SIGN_INS_A_MINUTE; index += 1) {
+-      expect(await signIn(LINES[index % 2] ?? "", fresh("user_stranger"))).not.toBe("RATE_LIMITED");
+-    }
+-    const [asked, before] = [provider.asked.length, lookedUp];
+-    expect(before).toBeGreaterThan(0);
+-    for (const line of LINES) {
+-      expect(await signIn(line, fresh("user_stranger"))).toBe("RATE_LIMITED");
+-      expect(await signIn(line, altered("user_1"))).toBe("RATE_LIMITED");
+-      expect(await signIn(line, "a.b.c")).toBe("RATE_LIMITED");
+-    }
+-    expect([provider.asked.length, lookedUp]).toEqual([asked, before]);
+-
+-    expect(await signIn(LINES[0], fresh("user_stranger"), ELSEWHERE)).not.toBe("RATE_LIMITED");
+-    for (let index = 0; index < LINE_SIGN_INS_A_MINUTE + 1; index += 1) {
+-      const judged = lookedUp;
+-      expect(await signIn(LINES[index % 2] ?? "", fresh("user_1"))).not.toBe("RATE_LIMITED");
+-      expect(lookedUp).toBeGreaterThan(judged);
+-    }
+-  }, 30_000);
+-
+-  it("open on one number of their own, which their address's requests neither use nor feel", async () => {
+-    const ask = async (url: string): Promise<Answer> => {
+-      const { statusCode, headers } = await server.inject({ method: "GET", url, headers: { "x-forwarded-for": OFFICE } });
+-      return { status: statusCode, limit: headers["x-ratelimit-limit"], left: Number(headers["x-ratelimit-remaining"]) };
+-    };
+-    for (let index = 0; index < LIVE_LINES_A_MINUTE; index += 1) {
+-      // Asked for without opening a line there is nothing at either address, and it counts all the same.
+-      expect(await ask(LINES[index % 2] ?? "")).toEqual({ status: 404, limit: String(LIVE_LINES_A_MINUTE), left: LIVE_LINES_A_MINUTE - 1 - index });
+-    }
+-    for (const line of LINES) expect((await ask(line)).status).toBe(429);
+-    expect(await ask("/read")).toEqual({ status: 200, limit: String(GLOBAL_MAX), left: GLOBAL_MAX - 1 });
+-  });
+-});
+-
+-describe("every route's own number", () => {
+-  // Every route that sets a limit of its own, then four that share the ordinary one, then the two lines.
+-  const ROUTES = [
+-    ["POST", "/configurations/not-a-plan/actions", 100],
+-    ["GET", "/assets/runtime-profiles/none/members/0/none", 24],
+-    ["GET", "/configurations/not-a-plan", 180],
+-    ["POST", "/configurations/not-a-plan/objects/batch", 120],
+-    ["POST", "/decisions/booking-time-moves", 30],
+-    ["POST", "/event-architect/brief-drafts", 12],
+-    ["POST", "/plans", 60],
+-    ["PUT", "/plans/not-a-plan/document", 60],
+-    ["GET", "/plans/ABC234", 30],
+-    ["GET", "/hallkeeper/venues/not-a-venue/days/2026-12-24/sheet", 7],
+-    ["GET", "/layouts/resolve", 30],
+-    ["POST", "/proposal-share/none/contract/sign", 20],
+-    ["POST", "/proposal-share/none/deposit/checkout", 20],
+-    ["POST", "/proposal-share/none/engagement", 30],
+-    ["POST", "/proposal-share/none/comment", 60],
+-    ["POST", "/proposal-share/none/approve", 30],
+-    ["POST", "/public/configurations", 60],
+-    ["POST", "/public/configurations/not-a-plan/objects/batch", 60],
+-    ["POST", "/public/configurations/not-a-plan/thumbnail", 20],
+-    ["GET", "/public/configurations/not-a-plan/plan.pdf", 30],
+-    ["POST", "/public/configurations/not-a-plan/view-tokens", 10],
+-    ["GET", "/public/configurations/not-a-plan/view-tokens", 120],
+-    ["POST", "/public/configurations/not-a-plan/view-tokens/none/revoke", 30],
+-    ["GET", "/public/plan-views/not-a-link", 120],
+-    ["GET", "/public/plan-views/not-a-link/plan.pdf", 30],
+-    ["POST", "/public/enquiries", 100, "the address"],
+-    ["POST", "/public/web-vitals", 60, "the address"],
+-    ["POST", "/public/quiz-runs", 300],
+-    ["GET", "/public/sheet-check", 30],
+-    ["POST", "/mcp", 120],
+-    ["POST", "/supplier-share/none/acknowledge", 20],
+-    ["POST", "/venues/not-a-venue/team/invitations", 30],
+-    ["POST", "/webhooks/stripe", 600],
+-    ["POST", "/bookings", GLOBAL_MAX],
+-    ["GET", "/venues", GLOBAL_MAX],
+-    ["GET", "/plans/11111111-1111-4111-8111-111111111111", GLOBAL_MAX],
+-    ["GET", "/no-such-path", GLOBAL_MAX],
+-    ["GET", "/ws/diary", LIVE_LINES_A_MINUTE, "the address"],
+-    ["GET", "/ws/configurations/11111111-1111-4111-8111-111111111111", LIVE_LINES_A_MINUTE, "the address"],
+-  ] as const;
+-
+-  it("stays as it is for everybody, and is counted by person for the team alone", async () => {
+-    // There is no database here, so most of them fail once they have been counted.
+-    const server = await buildServer();
+-    try {
+-      for (const [index, [method, url, max, counted]] of ROUTES.entries()) {
+-        const ask = async (token?: string): Promise<unknown[]> => {
+-          const { headers } = await server.inject({
+-            method, url, headers: { "x-forwarded-for": `198.18.0.${String(index)}`, ...(token === undefined ? {} : bearer(token)) },
+-            ...(method === "GET" ? {} : { payload: {} }),
+-          });
+-          return [headers["x-ratelimit-limit"], Number(headers["x-ratelimit-remaining"])];
+-        };
+-        const colleague = `user_${String(index)}`;
+-        const own = await ask(fresh(colleague));
+-        const others = [await ask(), await ask(altered(colleague)), await ask(fresh("user_stranger"))];
+-        const taken = counted === "the address" ? 1 : 0;
+-        expect([own, ...others], `${method} ${url}`).toEqual(
+-          [max - 1, max - 1 - taken, max - 2 - taken, max - 3 - taken].map((left) => [String(max), left]));
+-      }
+-    } finally {
+-      await server.close();
+-    }
+-  }, 60_000);
+-});
+diff --git a/packages/api/src/__tests__/ws/diary-live.test.ts b/packages/api/src/__tests__/ws/diary-live.test.ts
+index fca141ad779..a1de3b4bc5a 100644
+--- a/packages/api/src/__tests__/ws/diary-live.test.ts
++++ b/packages/api/src/__tests__/ws/diary-live.test.ts
+@@ -498,7 +498,7 @@ describe("registerDiaryLive — source contract", () => {
+     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
+     expect(source).toContain("resolveWsUser");
+     expect(source).toContain('"/ws/diary"');
+-    expect(source).toMatch(/server\.get\("\/ws\/diary", \{ websocket: true\b/u);
++    expect(source).toContain("{ websocket: true }");
+     // Read roles: staff/admin/hallkeeper (hallkeeper is read-facing but sees the diary).
+     expect(source).toMatch(/hallkeeper/);
+     // Presence is advisory, never a correctness mechanism.
+diff --git a/packages/api/src/index.ts b/packages/api/src/index.ts
+index 69b7e86582f..0163b0c3773 100644
+--- a/packages/api/src/index.ts
++++ b/packages/api/src/index.ts
+@@ -270,7 +270,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
+ 
+   // Rate limiting: per user where signed in, per address otherwise, with each
+   // route's own limits (middleware/rate-limits.ts).
+-  const liveLineLimits = await registerRateLimits(server);
++  await registerRateLimits(server);
+ 
+   // Response compression. Railway's edge forwards an encoded body as-is but
+   // does not compress API responses itself, so layouts (130 KB for 300
+@@ -730,8 +730,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
+     // 1 MiB per message: a live-op frame is capped at 128 KB; ws's own default
+     // is 100 MiB.
+     await websocketScope.register(websocket, { options: { maxPayload: 1024 * 1024 } });
+-    await registerLayoutSocket(websocketScope, db, { limits: liveLineLimits });
+-    await registerDiaryLive(websocketScope, db, { limits: liveLineLimits });
++    await registerLayoutSocket(websocketScope, db);
++    await registerDiaryLive(websocketScope, db);
+   });
+ 
+   // Register default event-bus subscribers (structured-logging /
+diff --git a/packages/api/src/middleware/clerk-keys.ts b/packages/api/src/middleware/clerk-keys.ts
+index 348c6cdeb87..6fc4215baed 100644
+--- a/packages/api/src/middleware/clerk-keys.ts
++++ b/packages/api/src/middleware/clerk-keys.ts
+@@ -62,15 +62,12 @@ export function readSigningKeys(secretKey: string): Promise<HeldKeys> {
+   return reading;
+ }
+ 
+-/** The key of that name if it is held and still counts. Asks nobody. */
+-export function heldSigningKey(name: string): SigningKey | undefined {
+-  return held !== null && Date.now() - held.askedAt < PROVIDER_ANSWER_HELD_MS ? held.byName.get(name) : undefined;
+-}
+-
+ /** The key of that name, or undefined when the provider knows none. */
+ async function signingKey(name: string, secretKey: string): Promise<SigningKey | undefined> {
+-  const known = heldSigningKey(name);
+-  if (known !== undefined) return known;
++  if (held !== null && Date.now() - held.askedAt < PROVIDER_ANSWER_HELD_MS) {
++    const known = held.byName.get(name);
++    if (known !== undefined) return known;
++  }
+   // None held, held too long, or a name not heard of yet: a key can be new.
+   return (await waitForAnswer(readSigningKeys(secretKey))).byName.get(name);
+ }
+diff --git a/packages/api/src/middleware/rate-limit-identity.ts b/packages/api/src/middleware/rate-limit-identity.ts
+index aae7c64032c..91de90e3e35 100644
+--- a/packages/api/src/middleware/rate-limit-identity.ts
++++ b/packages/api/src/middleware/rate-limit-identity.ts
+@@ -1,7 +1,6 @@
+ import { createHash } from "node:crypto";
+ import type { FastifyRequest } from "fastify";
+ import type { JwtUser } from "./auth.js";
+-import { readTeamToken } from "./team-token.js";
+ 
+ // ---------------------------------------------------------------------------
+ // Rate-limit identity — which bucket a request draws from.
+@@ -13,46 +12,25 @@ import { readTeamToken } from "./team-token.js";
+ // requests a minute.
+ //
+ // Keying on an unverified token claim would let a forged token mint a fresh
+-// bucket. So a request draws from `user:<id>`, whichever IP it arrives from,
+-// only with a token that is known to stand, in one of two ways:
++// bucket, and verifying tokens before the limiter would put that work in
++// front of the flood gate. Instead the server remembers each bearer token that
++// `authenticate` has already accepted (learned when its response completes)
++// and keys later requests carrying that exact token by the verified user id:
+ //
+-//   - `authenticate` has accepted this very token before. The server remembers
+-//     each one when its response completes, so for a client, say, the first
+-//     request with a token is charged to the IP and the later ones to them.
+-//   - It belongs to somebody on the team. That is checked here before the
+-//     first request is counted, signature included, with what is in hand
+-//     (team-token.ts): a whole office comes back in the same seconds after a
+-//     release, with tokens that this server has not seen, and is counted by
+-//     person even so.
++//   - a known token draws from `user:<id>`, whichever IP it arrives from;
++//   - anything else — no token, a new token, a forged or expired one, or one
++//     that failed authentication — draws from `ip:<address>`, as before, so
++//     unverified requests stay limited before any token verification runs.
+ //
+-// Anything else — no token, a new token of anybody else's, a forged or expired
+-// one, or one that failed authentication — draws from `ip:<address>`.
+-//
+-// The check stands in front of the flood gate, so it is held to a number: only
+-// a token that names a key held and somebody on the team has its signature
+-// checked, and an address with 300 checks in a minute that have failed or are
+-// still under way gets no more. It asks nobody, and one request never waits
+-// for another: requests let go together would all read the last count, and the
+-// limiter would refuse every one of them instead of the surplus.
+-//
+-// Tokens are held only as SHA-256 digests, for no longer than their own `exp`
+-// claim or ten minutes, and at most 10,000 at once (oldest dropped first).
++// A token's first request is therefore charged to its IP; every later request
++// with it is charged to the user. Tokens are held only as SHA-256 digests,
++// for no longer than their own `exp` claim or ten minutes, and at most
++// 10,000 at once (oldest dropped first).
+ // ---------------------------------------------------------------------------
+ 
+ const MAX_REMEMBERED_TOKENS = 10_000;
+ const MAX_REMEMBER_MS = 10 * 60_000;
+ 
+-const MINUTE_MS = 60_000;
+-/** As many addresses as the limiter's own store counts at once. */
+-const MAX_COUNTED_ADDRESSES = 5_000;
+-/** The most checks of one address in a minute that have not come out well. Its
+- *  checks under way count too, or a thousand forged tokens sent at once would
+- *  all be checked; fifty computers of an office have 250 under way at once. */
+-export const TOKEN_CHECKS_A_MINUTE = 300;
+-/** The most sign-ins on live lines that are judged for one address in a minute,
+- *  whoever is on the team not counted. As many as it has requests. */
+-export const LINE_SIGN_INS_A_MINUTE = 100;
+-
+ interface RememberedToken {
+   readonly userId: string;
+   readonly expiresAtMs: number;
+@@ -63,38 +41,10 @@ type KeyedRequest = Pick<FastifyRequest, "headers" | "ip">;
+ type AnsweredRequest = Pick<FastifyRequest, "headers"> & { readonly user?: JwtUser };
+ 
+ export interface RateLimitIdentity {
+-  /** keyGenerator for @fastify/rate-limit (runs at onRequest). It never fails:
+-   *  the limiter would answer 500 and count nothing. */
+-  readonly keyFor: (request: KeyedRequest) => Promise<string>;
++  /** keyGenerator for @fastify/rate-limit (runs at onRequest). */
++  readonly keyFor: (request: KeyedRequest) => string;
+   /** onResponse hook body: remember a token that authenticate() accepted. */
+   readonly learn: (request: AnsweredRequest) => void;
+-  /** Whether a sign-in on a live line may be judged. The token comes with the
+-   *  line's first message, long after the limiter has seen its opening. */
+-  readonly mayJudgeLineSignIn: (address: string, token: string) => Promise<boolean>;
+-}
+-
+-/** What one address has done in the minute that is running. */
+-interface Minute {
+-  count: number;
+-  readonly endsAtMs: number;
+-}
+-
+-function dropOldest(entries: Map<string, unknown>, most: number): void {
+-  while (entries.size > most) {
+-    const oldest = entries.keys().next();
+-    if (oldest.done === true) break;
+-    entries.delete(oldest.value);
+-  }
+-}
+-
+-function minuteOf(address: string, minutes: Map<string, Minute>, nowMs: number): Minute {
+-  const running = minutes.get(address);
+-  if (running !== undefined && running.endsAtMs > nowMs) return running;
+-  const minute: Minute = { count: 0, endsAtMs: nowMs + MINUTE_MS };
+-  minutes.delete(address);
+-  minutes.set(address, minute);
+-  dropOldest(minutes, MAX_COUNTED_ADDRESSES);
+-  return minute;
+ }
+ 
+ /** The bucket of the network address a request came from, whoever is signed in. */
+@@ -114,8 +64,8 @@ function digest(token: string): string {
+   return createHash("sha256").update(token).digest("base64url");
+ }
+ 
+-/** Read `exp` from a token that has just been verified; test-mode JSON tokens
+- *  and anything unparseable fall back to the ten-minute ceiling. */
++/** Read `exp` from a token authenticate() has just verified; test-mode JSON
++ *  tokens and anything unparseable fall back to the ten-minute ceiling. */
+ function rememberUntil(token: string, nowMs: number): number {
+   const ceiling = nowMs + MAX_REMEMBER_MS;
+   const payload = token.split(".")[1];
+@@ -131,50 +81,19 @@ function rememberUntil(token: string, nowMs: number): number {
+ 
+ export function createRateLimitIdentity(now: () => number = Date.now): RateLimitIdentity {
+   const verified = new Map<string, RememberedToken>();
+-  const tokenChecks = new Map<string, Minute>();
+-  const lineSignIns = new Map<string, Minute>();
+-
+-  function remember(key: string, userId: string, token: string): void {
+-    const nowMs = now();
+-    const expiresAtMs = rememberUntil(token, nowMs);
+-    if (expiresAtMs <= nowMs) return;
+-    verified.delete(key);
+-    verified.set(key, { userId, expiresAtMs });
+-    dropOldest(verified, MAX_REMEMBERED_TOKENS);
+-  }
+-
+-  /** Our id of the person on the team whose token this is; null for anybody
+-   *  else's, for one that does not stand and for one that is not checked. */
+-  async function colleague(address: string, token: string): Promise<string | null> {
+-    try {
+-      const named = readTeamToken(token, now());
+-      if (named === null) return null;
+-      const minute = minuteOf(address, tokenChecks, now());
+-      if (minute.count >= TOKEN_CHECKS_A_MINUTE) return null;
+-      minute.count += 1;
+-      if (!await named.stands()) return null;
+-      minute.count -= 1;
+-      return named.userId;
+-    } catch {
+-      // Words that are no token, or whatever else goes wrong: nobody known.
+-      return null;
+-    }
+-  }
+ 
+   return {
+-    async keyFor(request) {
++    keyFor(request) {
+       const token = bearerToken(request);
+-      if (token === null) return networkAddressKey(request);
+-      const key = digest(token);
+-      const remembered = verified.get(key);
+-      if (remembered !== undefined) {
+-        if (remembered.expiresAtMs > now()) return `user:${remembered.userId}`;
+-        verified.delete(key);
++      if (token !== null) {
++        const key = digest(token);
++        const remembered = verified.get(key);
++        if (remembered !== undefined) {
++          if (remembered.expiresAtMs > now()) return `user:${remembered.userId}`;
++          verified.delete(key);
++        }
+       }
+-      const userId = await colleague(request.ip, token);
+-      if (userId === null) return networkAddressKey(request);
+-      remember(key, userId, token);
+-      return `user:${userId}`;
++      return networkAddressKey(request);
+     },
+ 
+     learn(request) {
+@@ -183,17 +102,18 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
+       const token = bearerToken(request);
+       if (token === null) return;
+       const key = digest(token);
++      const nowMs = now();
+       const remembered = verified.get(key);
+-      if (remembered?.userId === user.id && remembered.expiresAtMs > now()) return;
+-      remember(key, user.id, token);
+-    },
+-
+-    async mayJudgeLineSignIn(address, token) {
+-      if (await colleague(address, token) !== null) return true;
+-      const minute = minuteOf(address, lineSignIns, now());
+-      if (minute.count >= LINE_SIGN_INS_A_MINUTE) return false;
+-      minute.count += 1;
+-      return true;
++      if (remembered?.userId === user.id && remembered.expiresAtMs > nowMs) return;
++      const expiresAtMs = rememberUntil(token, nowMs);
++      if (expiresAtMs <= nowMs) return;
++      verified.delete(key);
++      verified.set(key, { userId: user.id, expiresAtMs });
++      while (verified.size > MAX_REMEMBERED_TOKENS) {
++        const oldest = verified.keys().next();
++        if (oldest.done === true) break;
++        verified.delete(oldest.value);
++      }
+     },
+   };
+ }
+diff --git a/packages/api/src/middleware/rate-limits.ts b/packages/api/src/middleware/rate-limits.ts
+index 799bec421cf..04d83f573eb 100644
+--- a/packages/api/src/middleware/rate-limits.ts
++++ b/packages/api/src/middleware/rate-limits.ts
+@@ -1,35 +1,6 @@
+ import rateLimit from "@fastify/rate-limit";
+-import type { FastifyInstance, onRequestAsyncHookHandler } from "fastify";
+-import { createRateLimitIdentity, networkAddressKey } from "./rate-limit-identity.js";
+-
+-/** Lines that may be opened from one address in a minute: fifty computers of
+- *  an office with five each are 250. */
+-export const LIVE_LINES_A_MINUTE = 300;
+-
+-/** What the live lines (ws/diary-live.ts, ws/layout-socket.ts) are held to. */
+-export interface LiveLineLimits {
+-  /** For the options of a line's route: its opening draws on the lines' own number. */
+-  readonly opening: {
+-    readonly config: { readonly rateLimit: false };
+-    readonly onRequest: onRequestAsyncHookHandler;
+-  };
+-  /** Whether the sign-in that came with a line's first message may be judged.
+-   *  To be asked before anything is looked up for it. */
+-  readonly mayJudgeSignIn: (address: string, token: string) => Promise<boolean>;
+-}
+-
+-/** Never rate-limit the health / readiness / liveness probes — they're how
+- *  orchestrators (Railway, K8s) decide whether the instance is alive and
+- *  ready. Rate-limiting them risks recursive outages. */
+-const PROBES: ReadonlySet<string> = new Set([
+-  "/health",
+-  "/health/live",
+-  "/health/ready",
+-  "/health/db",
+-  "/health/version",
+-  "/health/observability",
+-  "/health/worker",
+-]);
++import type { FastifyInstance } from "fastify";
++import { createRateLimitIdentity } from "./rate-limit-identity.js";
+ 
+ /**
+  * Rate limiting — per-user where authenticated, per-IP otherwise.
+@@ -40,21 +11,16 @@ const PROBES: ReadonlySet<string> = new Set([
+  *
+  * The limiter keys each request at onRequest, before any route's
+  * `authenticate` preHandler runs, so it cannot read `request.user`.
+- * Somebody on the team is keyed by their user from their first request,
+- * anybody else once authenticate() has accepted their token (one budget
+- * across IPs; colleagues behind one office IP share no bucket). Every
+- * other token and anonymous requests stay per IP. See
+- * middleware/rate-limit-identity.ts.
+- *
+- * A live line is opened without a token and signs in with its first
+- * message. Openings have a number of their own per address, so that an
+- * office's lines and its reads do not push each other out, and the
+- * sign-ins, which cost far more, are held to another one.
++ * A bearer token that authenticate() has already accepted is keyed by
++ * its user (one budget across IPs; colleagues behind one office IP no
++ * longer share a bucket). New, forged, expired or rejected tokens and
++ * anonymous requests stay per IP and are limited before any token
++ * verification work. See middleware/rate-limit-identity.ts.
+  *
+  * Registered by buildServer (index.ts) before any route, and by the tests
+  * that need the whole app's limiter on a route of their own.
+  */
+-export async function registerRateLimits(server: FastifyInstance): Promise<LiveLineLimits> {
++export async function registerRateLimits(server: FastifyInstance): Promise<void> {
+   const rateLimitIdentity = createRateLimitIdentity();
+   server.addHook("onResponse", (request, _reply, done) => {
+     rateLimitIdentity.learn(request);
+@@ -63,10 +29,23 @@ export async function registerRateLimits(server: FastifyInstance): Promise<LiveL
+   await server.register(rateLimit, {
+     max: 100,
+     timeWindow: "1 minute",
+-    // Asked before the allow list is: a probe is not counted, so no token that
+-    // comes with one is looked at.
+-    keyGenerator: (request) => PROBES.has(request.url) ? networkAddressKey(request) : rateLimitIdentity.keyFor(request),
+-    allowList: (request) => PROBES.has(request.url),
++    keyGenerator: rateLimitIdentity.keyFor,
++    // Never rate-limit the health / readiness / liveness probes —
++    // they're how orchestrators (Railway, K8s) decide whether the
++    // instance is alive and ready. Rate-limiting them risks
++    // recursive outages.
++    allowList: (request) => {
++      const u = request.url;
++      return (
++        u === "/health" ||
++        u === "/health/live" ||
++        u === "/health/ready" ||
++        u === "/health/db" ||
++        u === "/health/version" ||
++        u === "/health/observability" ||
++        u === "/health/worker"
++      );
++    },
+     // The plugin throws this object; without `statusCode` the error
+     // normaliser answered every limited request as a 500 (and reported
+     // it as a server error). The body stays `{ error, code }`.
+@@ -85,12 +64,4 @@ export async function registerRateLimits(server: FastifyInstance): Promise<LiveL
+   server.addHook("onRequest", async function limitUnmatchedPaths(request, reply) {
+     if (request.is404) await limitUnmatched.call(this, request, reply);
+   });
+-  // One number for both lines, so the limiter is not to put another on each.
+-  return {
+-    opening: {
+-      config: { rateLimit: false },
+-      onRequest: server.rateLimit({ max: LIVE_LINES_A_MINUTE, keyGenerator: networkAddressKey }),
+-    },
+-    mayJudgeSignIn: rateLimitIdentity.mayJudgeLineSignIn,
+-  };
+ }
+diff --git a/packages/api/src/middleware/sign-in-ready.ts b/packages/api/src/middleware/sign-in-ready.ts
+index 9e6e32a5ef6..151d364353c 100644
+--- a/packages/api/src/middleware/sign-in-ready.ts
++++ b/packages/api/src/middleware/sign-in-ready.ts
+@@ -36,20 +36,15 @@ const DATABASE_LIMIT_MS = 5_000;
+ /** Past this many, whoever is not among them is asked for as they come. */
+ export const TEAM_LIMIT = 500;
+ 
+-/** Our own ids of the people on the team, by the provider's. */
+-type Team = ReadonlyMap<string, string>;
+-
+-async function readTeam(db: Pick<Database, "select">): Promise<Team> {
+-  const rows = await db.select({ id: users.id, clerkId: users.clerkId }).from(users)
++async function readTeam(db: Pick<Database, "select">): Promise<readonly string[]> {
++  const rows = await db.select({ clerkId: users.clerkId }).from(users)
+     .where(and(
+       isNotNull(users.clerkId),
+       or(notInArray(users.role, [...CLIENT_SIDE_ROLES]), ne(users.platformRole, "none")),
+     ))
+     .orderBy(users.id)
+     .limit(TEAM_LIMIT);
+-  const named = new Map<string, string>();
+-  for (const row of rows) if (row.clerkId !== null) named.set(row.clerkId, row.id);
+-  return named;
++  return rows.flatMap((row) => row.clerkId === null ? [] : [row.clerkId]);
+ }
+ 
+ export interface SignInReadyOptions {
+@@ -61,29 +56,23 @@ export interface SignInReadyOptions {
+ }
+ 
+ let stopRunning: (() => void) | null = null;
+-/** The team as it was last read; nobody before that, and a day after the last request. */
+-let team: Team = new Map();
+-
+-/** Our own id of somebody on the team, or undefined for anybody else. Asks nobody. */
+-export function teamUserId(clerkId: string): string | undefined {
+-  return team.get(clerkId);
+-}
+ 
+ /** Starts it, in place of one that still runs, and returns what stops it. */
+ export function startSignInReady(options: SignInReadyOptions): () => void {
+   stopRunning?.();
+   const startedAt = Date.now();
++  let team: readonly string[] = [];
+   let failing = false;
+   let stopped = false;
+ 
+   const lookAtTeam = async (): Promise<void> => {
+     const quietFor = Date.now() - Math.max(startedAt, lastStir());
+-    if (quietFor >= TEAM_KEPT_FOR_MS) team = new Map();
++    if (quietFor >= TEAM_KEPT_FOR_MS) team = [];
+     try {
+       if (quietFor < TEAM_READ_FOR_MS) team = await withinLimit(DATABASE_LIMIT_MS, () => readTeam(options.db));
+     } finally {
+       // Also when the database did not answer: the list is then as it was.
+-      await refreshTeamVerdicts([...team.keys()]);
++      await refreshTeamVerdicts(team);
+     }
+   };
+ 
+@@ -114,9 +103,7 @@ export function startSignInReady(options: SignInReadyOptions): () => void {
+   const stop = (): void => {
+     stopped = true;
+     clearInterval(timer);
+-    if (stopRunning !== stop) return;
+-    stopRunning = null;
+-    team = new Map();
++    if (stopRunning === stop) stopRunning = null;
+   };
+   stopRunning = stop;
+   return stop;
+diff --git a/packages/api/src/middleware/team-token.ts b/packages/api/src/middleware/team-token.ts
+deleted file mode 100644
+index a52333c9ed7..00000000000
+--- a/packages/api/src/middleware/team-token.ts
++++ /dev/null
+@@ -1,44 +0,0 @@
+-import { verifyToken } from "@clerk/backend";
+-import { decodeJwt, verifyJwt } from "@clerk/backend/jwt";
+-import { clerkTokenVerificationOptions } from "./auth.js";
+-import { heldSigningKey } from "./clerk-keys.js";
+-import { teamUserId } from "./sign-in-ready.js";
+-
+-// ---------------------------------------------------------------------------
+-// Whether a token belongs to somebody on the team, judged with what is in hand.
+-//
+-// The rate limiter needs to know before it counts (rate-limit-identity.ts), so
+-// nobody is asked here, neither the sign-in provider nor the database: the
+-// signing keys are those held (clerk-keys.ts) and the team is as it was last
+-// read (sign-in-ready.ts). Where either is missing nobody is found. It lets
+-// nobody in: the sign-in check judges the token afterwards, as it always does.
+-// ---------------------------------------------------------------------------
+-
+-export interface TeamToken {
+-  /** Our own id of the person, the one that the sign-in check finds too. */
+-  readonly userId: string;
+-  /** Whether the token stands, by the very rules of the sign-in check. */
+-  readonly stands: () => Promise<boolean>;
+-}
+-
+-/**
+- * Whom on the team a token names, or null when it names nobody there, its key
+- * is not held or its time is over. Only what the token says of itself is read,
+- * which costs next to nothing and proves nothing: `stands` checks the
+- * signature. Throws for words that are no token.
+- */
+-export function readTeamToken(token: string, nowMs: number): TeamToken | null {
+-  const secretKey = process.env["CLERK_SECRET_KEY"];
+-  if (secretKey === undefined || secretKey === "") return null;
+-  const { header, payload } = decodeJwt(token);
+-  const userId = teamUserId(payload.sub);
+-  if (userId === undefined || payload.exp * 1000 <= nowMs) return null;
+-
+-  const options = clerkTokenVerificationOptions(secretKey);
+-  const judged = (verdict: Promise<unknown>): Promise<boolean> => verdict.then(() => true, () => false);
+-  // With a key given in the settings (CLERK_JWT_KEY) none is held, and the
+-  // library asks nobody.
+-  if (options.jwtKey !== undefined) return { userId, stands: () => judged(verifyToken(token, options)) };
+-  const key = heldSigningKey(header.kid);
+-  return key === undefined ? null : { userId, stands: () => judged(verifyJwt(token, { ...options, key })) };
+-}
+diff --git a/packages/api/src/scripts/run-platform-postgres-tests.ts b/packages/api/src/scripts/run-platform-postgres-tests.ts
+index 5dccae476c5..1e3be01626b 100644
+--- a/packages/api/src/scripts/run-platform-postgres-tests.ts
++++ b/packages/api/src/scripts/run-platform-postgres-tests.ts
+@@ -157,8 +157,6 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
+   "src/__tests__/venue-team-removal-postgres.test.ts",
+   // What the sign-in check needs from Clerk is ready before a request comes: for whom, until when, and what a request then finds.
+   "src/__tests__/sign-in-ready-postgres.test.ts",
+-  // The request limiter and that check name a colleague alike, so nobody has two counts.
+-  "src/__tests__/rate-limit-team-postgres.test.ts",
+   // A socket that never signs in is closed at a deadline, on both socket routes.
+   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
+   "src/__tests__/public-mcp-postgres.test.ts",
+diff --git a/packages/api/src/ws/diary-live.ts b/packages/api/src/ws/diary-live.ts
+index 51fac42a1cc..1719ce3421b 100644
+--- a/packages/api/src/ws/diary-live.ts
++++ b/packages/api/src/ws/diary-live.ts
+@@ -28,7 +28,6 @@ import {
+   readCurrentSocketUser,
+   readCurrentSocketUsers,
+   startSignInDeadline,
+-  TOO_MANY_SIGN_INS,
+   type CurrentSocketUser,
+   type SocketSignInOptions,
+ } from "./socket-identity.js";
+@@ -674,8 +673,7 @@ export async function registerDiaryLive(
+     unsubscribeConversationFrames();
+   });
+ 
+-  server.get("/ws/diary", { websocket: true, ...options.limits?.opening }, (socket, request) => {
+-    const address = request.ip;
++  server.get("/ws/diary", { websocket: true }, (socket, _request) => {
+     let connection: DiaryLiveConnection | null = null;
+     let venueId: string | null = null;
+     let actor: MutationActor | null = null;
+@@ -722,11 +720,6 @@ export async function registerDiaryLive(
+           // Any failure in here must end in a closed socket, never a
+           // stranded connection or an unhandled rejection (review P1).
+           try {
+-            if (await options.limits?.mayJudgeSignIn(address, auth.data.token) === false) {
+-              send(TOO_MANY_SIGN_INS);
+-              socket.close();
+-              return;
+-            }
+             const user = await resolveWsUser(db, auth.data.token);
+             if (
+               user === null ||
+diff --git a/packages/api/src/ws/layout-socket.ts b/packages/api/src/ws/layout-socket.ts
+index bc0b7ff49c3..6f87484d61c 100644
+--- a/packages/api/src/ws/layout-socket.ts
++++ b/packages/api/src/ws/layout-socket.ts
+@@ -13,7 +13,6 @@ import {
+   currentAuthority,
+   readCurrentSocketUsers,
+   startSignInDeadline,
+-  TOO_MANY_SIGN_INS,
+   type SocketSignInOptions,
+ } from "./socket-identity.js";
+ 
+@@ -192,8 +191,7 @@ export async function registerLayoutSocket(
+     unsubscribeLayoutChanged();
+   });
+ 
+-  server.get("/ws/configurations/:configId", { websocket: true, ...options.limits?.opening }, async (socket, request) => {
+-    const address = request.ip;
++  server.get("/ws/configurations/:configId", { websocket: true }, async (socket, request) => {
+     const parsedParams = z.object({ configId: z.uuid() }).safeParse(request.params);
+     if (!parsedParams.success) {
+       socket.send(JSON.stringify({ type: "error", code: "VALIDATION_ERROR", message: "Invalid configId" }));
+@@ -243,16 +241,9 @@ export async function registerLayoutSocket(
+           return;
+         }
+ 
+-        const { token } = parsedAuth.data;
+         authenticationInFlight = true;
+-        void (options.limits?.mayJudgeSignIn(address, token) ?? Promise.resolve(true)).then(async (mayJudge) => {
+-          const resolved = mayJudge ? await resolveWsUser(db, token) : null;
++        void resolveWsUser(db, parsedAuth.data.token).then((resolved) => {
+           authenticationInFlight = false;
+-          if (!mayJudge) {
+-            send(TOO_MANY_SIGN_INS);
+-            socket.close();
+-            return;
+-          }
+           if (resolved === null) {
+             send({ type: "error", code: "UNAUTHORIZED", message: "Invalid token" });
+             socket.close();
+diff --git a/packages/api/src/ws/socket-identity.ts b/packages/api/src/ws/socket-identity.ts
+index 8f5ce4f8e46..6fb7c9c9e47 100644
+--- a/packages/api/src/ws/socket-identity.ts
++++ b/packages/api/src/ws/socket-identity.ts
+@@ -2,7 +2,6 @@ import { eq, inArray } from "drizzle-orm";
+ import { PlatformRoleSchema, type PlatformRole } from "@omnitwin/types";
+ import type { Database } from "../db/client.js";
+ import { users } from "../db/schema.js";
+-import type { LiveLineLimits } from "../middleware/rate-limits.js";
+ 
+ // ---------------------------------------------------------------------------
+ // A socket's user, as the database holds them now (release audit configs-4
+@@ -93,19 +92,8 @@ export const SOCKET_SIGN_IN_DEADLINE_MS = 10_000;
+ export interface SocketSignInOptions {
+   /** In place of SOCKET_SIGN_IN_DEADLINE_MS, for tests. */
+   readonly signInDeadlineMs?: number;
+-  /** What the server holds its lines to; a suite about something else gives none. */
+-  readonly limits?: LiveLineLimits;
+ }
+ 
+-/** Said, before it is closed, on a line whose sign-in is one too many for its
+- *  address: the words and the code of any refused request. The page tries
+- *  again as it does when a line cannot be opened. */
+-export const TOO_MANY_SIGN_INS = {
+-  type: "error",
+-  code: "RATE_LIMITED",
+-  message: "Too many requests — please slow down.",
+-} as const;
+-
+ /**
+  * Calls `onExpired` once if the socket has not begun to sign in by the
+  * deadline. A sign-in already under way is left to finish: it ends in a

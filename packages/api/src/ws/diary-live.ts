@@ -28,6 +28,7 @@ import {
   readCurrentSocketUser,
   readCurrentSocketUsers,
   startSignInDeadline,
+  TOO_MANY_SIGN_INS,
   type CurrentSocketUser,
   type SocketSignInOptions,
 } from "./socket-identity.js";
@@ -673,7 +674,8 @@ export async function registerDiaryLive(
     unsubscribeConversationFrames();
   });
 
-  server.get("/ws/diary", { websocket: true }, (socket, _request) => {
+  server.get("/ws/diary", { websocket: true, ...options.limits?.opening }, (socket, request) => {
+    const address = request.ip;
     let connection: DiaryLiveConnection | null = null;
     let venueId: string | null = null;
     let actor: MutationActor | null = null;
@@ -720,6 +722,11 @@ export async function registerDiaryLive(
           // Any failure in here must end in a closed socket, never a
           // stranded connection or an unhandled rejection (review P1).
           try {
+            if (await options.limits?.mayJudgeSignIn(address, auth.data.token) === false) {
+              send(TOO_MANY_SIGN_INS);
+              socket.close();
+              return;
+            }
             const user = await resolveWsUser(db, auth.data.token);
             if (
               user === null ||

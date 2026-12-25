@@ -155,6 +155,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/clerk-offboarding-postgres.test.ts",
   // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
   "src/__tests__/venue-team-removal-postgres.test.ts",
+  // What the sign-in check needs from Clerk is ready before a request comes: for whom, until when, and what a request then finds.
+  "src/__tests__/sign-in-ready-postgres.test.ts",
+  // The request limiter and that check name a colleague alike, so nobody has two counts.
+  "src/__tests__/rate-limit-team-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",

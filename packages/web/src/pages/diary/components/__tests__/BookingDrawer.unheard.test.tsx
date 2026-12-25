@@ -296,9 +296,11 @@ describe("BookingDrawer — a change the Diary never said the outcome of", () =>
     [401, "Session expired — please sign in again", "UNAUTHORIZED"],
     [403, "Forbidden", "FORBIDDEN"],
     [429, "Too many requests", "TOO_MANY_REQUESTS"],
+    [503, "The sign-in service is slow or not answering, so we could not check who is asking. Try again in a moment", "SIGN_IN_UNAVAILABLE"],
   ])("does not take a signed-out answer, or a limit, for what became of the first one (%i)", async (status, message, code) => {
     createMock.mockRejectedValueOnce(lost())
-      .mockRejectedValueOnce(new ApiError(status, message, code))
+      // The API ends some of its sentences with a full stop, and some not.
+      .mockRejectedValueOnce(new ApiError(status, status === 503 ? `${message}.` : message, code))
       .mockResolvedValueOnce({ title: "MacLeod wedding" });
     const view = drawer();
     fillHold();

@@ -1,0 +1,80 @@
+diff --git a/packages/api/src/middleware/rate-limit-identity.ts b/packages/api/src/middleware/rate-limit-identity.ts
+index aae7c64..c2ee9ab 100644
+--- a/packages/api/src/middleware/rate-limit-identity.ts
++++ b/packages/api/src/middleware/rate-limit-identity.ts
+@@ -1,6 +1,7 @@
+ import { createHash } from "node:crypto";
+ import type { FastifyRequest } from "fastify";
+ import type { JwtUser } from "./auth.js";
++import { isOnTeam } from "./sign-in-ready.js";
+ import { readTeamToken } from "./team-token.js";
+ 
+ // ---------------------------------------------------------------------------
+@@ -58,7 +59,13 @@ interface RememberedToken {
+   readonly expiresAtMs: number;
+ }
+ 
+-type KeyedRequest = Pick<FastifyRequest, "headers" | "ip">;
++type KeyedRequest = Pick<FastifyRequest, "headers" | "ip"> & { readonly method?: string };
++
++export const TEAM_READS = "team-reads:";
++/** The reads of somebody on the team have a wider number of their own; what they change is counted as anybody's. */
++function personKey(request: KeyedRequest, userId: string): string {
++  return (request.method === "GET" || request.method === "HEAD") && isOnTeam(userId) ? `${TEAM_READS}${userId}` : `user:${userId}`;
++}
+ /** `user` is declared on every request, but only authenticate() assigns it. */
+ type AnsweredRequest = Pick<FastifyRequest, "headers"> & { readonly user?: JwtUser };
+ 
+@@ -168,13 +175,13 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
+       const key = digest(token);
+       const remembered = verified.get(key);
+       if (remembered !== undefined) {
+-        if (remembered.expiresAtMs > now()) return `user:${remembered.userId}`;
++        if (remembered.expiresAtMs > now()) return personKey(request, remembered.userId);
+         verified.delete(key);
+       }
+       const userId = await colleague(request.ip, token);
+       if (userId === null) return networkAddressKey(request);
+       remember(key, userId, token);
+-      return `user:${userId}`;
++      return personKey(request, userId);
+     },
+ 
+     learn(request) {
+diff --git a/packages/api/src/middleware/rate-limits.ts b/packages/api/src/middleware/rate-limits.ts
+index 799bec4..08d37d0 100644
+--- a/packages/api/src/middleware/rate-limits.ts
++++ b/packages/api/src/middleware/rate-limits.ts
+@@ -1,6 +1,6 @@
+ import rateLimit from "@fastify/rate-limit";
+ import type { FastifyInstance, onRequestAsyncHookHandler } from "fastify";
+-import { createRateLimitIdentity, networkAddressKey } from "./rate-limit-identity.js";
++import { createRateLimitIdentity, networkAddressKey, TEAM_READS } from "./rate-limit-identity.js";
+ 
+ /** Lines that may be opened from one address in a minute: fifty computers of
+  *  an office with five each are 250. */
+@@ -61,7 +61,7 @@ export async function registerRateLimits(server: FastifyInstance): Promise<LiveL
+     done();
+   });
+   await server.register(rateLimit, {
+-    max: 100,
++    max: (_request, key) => String(key).startsWith(TEAM_READS) ? 300 : 100,
+     timeWindow: "1 minute",
+     // Asked before the allow list is: a probe is not counted, so no token that
+     // comes with one is looked at.
+diff --git a/packages/api/src/middleware/sign-in-ready.ts b/packages/api/src/middleware/sign-in-ready.ts
+index 38c09f0..a643682 100644
+--- a/packages/api/src/middleware/sign-in-ready.ts
++++ b/packages/api/src/middleware/sign-in-ready.ts
+@@ -67,6 +67,11 @@ export function teamUserId(clerkId: string): string | undefined {
+   return team.get(clerkId);
+ }
+ 
++/** Whether this is our id of somebody on the team. Asks nobody. */
++export function isOnTeam(userId: string): boolean {
++  return [...team.values()].includes(userId);
++}
++
+ /** Starts it, in place of one that still runs, and returns what stops it. */
+ export function startSignInReady(options: SignInReadyOptions): () => void {
+   stopRunning?.();
