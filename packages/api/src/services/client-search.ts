@@ -1,7 +1,9 @@
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import type { Database } from "../db/client.js";
 import type { PeopleConn } from "./people-records.js";
+import { instantInJson, listsTogether, named } from "../utils/lists-together.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { normalisePhone } from "@omnitwin/types";
 import { dealWasWonSql } from "./commercial-pipeline.js";
@@ -25,7 +27,11 @@ import {
 // (migration 0081) reaches 0.6: "Mcdonald" finds "Fiona MacDonald" (0.67),
 // "Hendersen" finds "Ailsa Henderson" (0.70), and "Robertson" finds neither
 // (0). Shorter queries match by substring alone, where trigrams cannot tell
-// a name from noise. The closest come first.
+// a name from noise. The closest come first, and of two that are equally close
+// and of one name always the same one (its id is the last key of every order).
+//
+// The seven lists are one question to the database (listsTogether): whoever
+// searches waits for one journey there and back, not for seven.
 //
 // The venue floor (hallkeepers included) finds people, leads and layouts, as
 // before. Contacts, accounts, deals and proposals are the commercial record,
@@ -176,35 +182,46 @@ function phoneHolds(digits: string | null, column: AnyPgColumn | SQL): SQL {
   return digits === null ? sql`FALSE` : sql`(strpos(${nationalPhoneDigits(column)}, ${digits}) > 0)`;
 }
 
+// What a row of each list is. An id is any text: a row made by hand need not have an id of the kind the app makes.
+const UserFound = z.object({
+  id: z.string(), displayName: z.string().nullable(), organizationName: z.string().nullable(), email: z.string(), phone: z.string().nullable(),
+  /** The name the account goes by: its display name, else its name. */
+  name: z.string().nullable(),
+  configurationCount: z.number(), enquiryCount: z.number(),
+  /** How well the row matched, 0 to 1 (a phone or a substring is 1). */
+  rank: z.number(),
+});
+const GuestLeadFound = z.object({
+  id: z.string(), email: z.string(), phone: z.string().nullable(), name: z.string().nullable(), enquiryCount: z.number(),
+  convertedToUserId: z.string().nullable(), rank: z.number(),
+});
+const ConfigurationFound = z.object({
+  id: z.string(), name: z.string(), spaceName: z.string().nullable(), userName: z.string().nullable(), createdAt: instantInJson,
+  /** Whether the planner opens it for whoever searched. */
+  opens: z.boolean(),
+});
+const ContactFound = z.object({
+  id: z.string(), name: z.string(), email: z.string().nullable(), phone: z.string().nullable(), accountName: z.string().nullable(),
+  rank: z.number(),
+});
+const AccountFound = z.object({ id: z.string(), name: z.string(), accountType: z.string(), primaryContactId: z.string().nullable() });
+const DealFound = z.object({
+  id: z.string(), title: z.string(), stage: z.string(), preferredDate: z.string().nullable(), guestCount: z.number().nullable(),
+  contactName: z.string().nullable(),
+});
+const ProposalFound = z.object({
+  id: z.string(), title: z.string(), status: z.string(), currentVersion: z.number(), opportunityId: z.string().nullable(),
+  sentAt: instantInJson.nullable(),
+});
+
 export interface ClientSearchResults {
-  readonly users: readonly {
-    id: string; displayName: string | null; organizationName: string | null; email: string; phone: string | null;
-    /** The name the account goes by: its display name, else its name. */
-    name: string | null;
-    configurationCount: number; enquiryCount: number;
-    /** How well the row matched, 0 to 1 (a phone or a substring is 1). */
-    rank: number;
-  }[];
-  readonly guestLeads: readonly {
-    id: string; email: string; phone: string | null; name: string | null; enquiryCount: number; convertedToUserId: string | null;
-    rank: number;
-  }[];
-  readonly configurations: readonly {
-    id: string; name: string; spaceName: string | null; userName: string | null; createdAt: Date;
-    /** Whether the planner opens it for whoever searched. */
-    opens: boolean;
-  }[];
-  readonly contacts: readonly {
-    id: string; name: string; email: string | null; phone: string | null; accountName: string | null;
-    rank: number;
-  }[];
-  readonly accounts: readonly { id: string; name: string; accountType: string; primaryContactId: string | null }[];
-  readonly deals: readonly {
-    id: string; title: string; stage: string; preferredDate: string | null; guestCount: number | null; contactName: string | null;
-  }[];
-  readonly proposals: readonly {
-    id: string; title: string; status: string; currentVersion: number; opportunityId: string | null; sentAt: Date | null;
-  }[];
+  readonly users: readonly z.infer<typeof UserFound>[];
+  readonly guestLeads: readonly z.infer<typeof GuestLeadFound>[];
+  readonly configurations: readonly z.infer<typeof ConfigurationFound>[];
+  readonly contacts: readonly z.infer<typeof ContactFound>[];
+  readonly accounts: readonly z.infer<typeof AccountFound>[];
+  readonly deals: readonly z.infer<typeof DealFound>[];
+  readonly proposals: readonly z.infer<typeof ProposalFound>[];
 }
 
 export async function searchClients(db: PeopleConn, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
@@ -222,7 +239,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
   )`;
   const userPhone = phoneHolds(digits, users.phone);
   const userRank = sql<number>`GREATEST(${match.rank(userName, users.organizationName, users.email)}, CASE WHEN ${userPhone} THEN 1 ELSE 0 END)`;
-  const usersQuery = db.select({
+  const usersQuery = db.select(named({
     id: users.id,
     displayName: users.displayName,
     organizationName: users.organizationName,
@@ -236,10 +253,10 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
       ? sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)})`
       : sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)} AND e.venue_id = ${venueId})`,
     rank: userRank,
-  })
+  }))
     .from(users)
     .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), venueUsers))
-    .orderBy(desc(userRank), users.email)
+    .orderBy(desc(userRank), users.email, users.id)
     .limit(LIMIT);
 
   // A lead is found only by the venue its name and phone were given to (see
@@ -248,7 +265,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
   const venueLeads = venueId === null ? undefined : leadGivenToVenue(OUTER_GUEST_LEAD, venueId);
   const leadPhone = phoneHolds(digits, guestLeads.phone);
   const leadRank = sql<number>`GREATEST(${match.rank(guestLeads.name, guestLeads.email)}, CASE WHEN ${leadPhone} THEN 1 ELSE 0 END)`;
-  const leadsQuery = db.select({
+  const leadsQuery = db.select(named({
     id: guestLeads.id,
     email: guestLeads.email,
     phone: guestLeads.phone,
@@ -263,13 +280,13 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
       : sql<string | null>`(CASE WHEN ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)}
           THEN ${outerColumn(guestLeads.convertedToUserId)} END)`,
     rank: leadRank,
-  })
+  }))
     .from(guestLeads)
     .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), venueLeads))
-    .orderBy(desc(leadRank), guestLeads.email)
+    .orderBy(desc(leadRank), guestLeads.email, guestLeads.id)
     .limit(LIMIT);
 
-  const configurationsQuery = db.select({
+  const configurationsQuery = db.select(named({
     id: configurations.id,
     name: configurations.name,
     spaceName: spaces.name,
@@ -280,24 +297,12 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     opens: scope.reader.opensEveryLayout
       ? sql<boolean>`TRUE`
       : sql<boolean>`(${configurations.isPublicPreview} OR ${configurations.userId} IS NOT DISTINCT FROM ${scope.reader.id}::uuid)`,
-  })
+  }))
     .from(configurations)
     .leftJoin(spaces, eq(spaces.id, configurations.spaceId))
     .where(and(match.where(configurations.name), isNull(configurations.deletedAt), inVenue(configurations.venueId)))
-    .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt))
+    .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt), configurations.id)
     .limit(LIMIT);
-
-  // One after another: the route reads them in one transaction, on one
-  // connection, which runs one statement at a time.
-  const foundUsers = await usersQuery;
-  const foundLeads = await leadsQuery;
-  const foundConfigurations = await configurationsQuery;
-  if (!scope.commercial) {
-    return {
-      users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
-      contacts: [], accounts: [], deals: [], proposals: [],
-    };
-  }
 
   // A person holds a phone as a point of theirs, stored normalised (0098).
   const contactPhone = digits === null ? sql`FALSE` : sql`EXISTS (
@@ -306,43 +311,43 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
       AND p.kind = 'phone' AND strpos(p.value, ${digits}) > 0
   )`;
   const contactRank = sql<number>`GREATEST(${match.rank(contacts.name, contacts.email)}, CASE WHEN ${contactPhone} THEN 1 ELSE 0 END)`;
-  const contactsQuery = db.select({
+  const contactsQuery = db.select(named({
     id: contacts.id,
     name: contacts.name,
     email: contacts.email,
     phone: contacts.phone,
     accountName: clientAccounts.name,
     rank: contactRank,
-  })
+  }))
     .from(contacts)
     // The organisation at the person's own venue: its key checks the id alone.
     .leftJoin(clientAccounts, and(
       eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
     ))
     .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
-    .orderBy(desc(contactRank), contacts.name)
+    .orderBy(desc(contactRank), contacts.name, contacts.id)
     .limit(LIMIT);
 
-  const accountsQuery = db.select({
+  const accountsQuery = db.select(named({
     id: clientAccounts.id,
     name: clientAccounts.name,
     accountType: clientAccounts.accountType,
     primaryContactId: clientAccounts.primaryContactId,
-  })
+  }))
     .from(clientAccounts)
     .where(and(match.where(clientAccounts.name), isNull(clientAccounts.deletedAt), inVenue(clientAccounts.venueId)))
-    .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name)
+    .orderBy(desc(match.rank(clientAccounts.name)), clientAccounts.name, clientAccounts.id)
     .limit(LIMIT);
 
   // A deal is found by its title, or by the name of its client.
-  const dealsQuery = db.select({
+  const dealsQuery = db.select(named({
     id: opportunities.id,
     title: opportunities.title,
     stage: opportunities.stage,
     preferredDate: opportunities.preferredDate,
     guestCount: opportunities.guestCount,
     contactName: contacts.name,
-  })
+  }))
     .from(opportunities)
     // The client at the deal's own venue: its key checks the id alone.
     .leftJoin(contacts, and(
@@ -353,30 +358,31 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
       isNull(opportunities.deletedAt),
       inVenue(opportunities.venueId),
     ))
-    .orderBy(desc(match.rank(opportunities.title, sql`COALESCE(${contacts.name}, '')`)), desc(opportunities.updatedAt))
+    .orderBy(desc(match.rank(opportunities.title, sql`COALESCE(${contacts.name}, '')`)), desc(opportunities.updatedAt), opportunities.id)
     .limit(LIMIT);
 
-  const proposalsQuery = db.select({
+  const proposalsQuery = db.select(named({
     id: proposals.id,
     title: proposals.title,
     status: proposals.status,
     currentVersion: proposals.currentVersion,
     opportunityId: proposals.opportunityId,
     sentAt: proposals.sentAt,
-  })
+  }))
     .from(proposals)
     .where(and(match.where(proposals.title), isNull(proposals.deletedAt), inVenue(proposals.venueId)))
-    .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt))
+    .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt), proposals.id)
     .limit(LIMIT);
 
-  const foundContacts = await contactsQuery;
-  const foundAccounts = await accountsQuery;
-  const foundDeals = await dealsQuery;
-  const foundProposals = await proposalsQuery;
-  return {
-    users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
-    contacts: foundContacts, accounts: foundAccounts, deals: foundDeals, proposals: foundProposals,
-  };
+  return listsTogether(db, {
+    users: { row: UserFound, query: usersQuery },
+    guestLeads: { row: GuestLeadFound, query: leadsQuery },
+    configurations: { row: ConfigurationFound, query: configurationsQuery },
+    contacts: { row: ContactFound, query: scope.commercial ? contactsQuery : null },
+    accounts: { row: AccountFound, query: scope.commercial ? accountsQuery : null },
+    deals: { row: DealFound, query: scope.commercial ? dealsQuery : null },
+    proposals: { row: ProposalFound, query: scope.commercial ? proposalsQuery : null },
+  });
 }
 
 // ---------------------------------------------------------------------------

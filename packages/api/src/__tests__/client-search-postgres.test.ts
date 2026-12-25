@@ -16,7 +16,8 @@ import { publicConfigRoutes } from "../routes/public-configs.js";
 // (migration 0081) show which of them the search finds, that "henderson"
 // brings back the contact, the account, the deal and the proposal, that a
 // hallkeeper finds none of the commercial record, and that another venue's
-// clients stay out of it.
+// clients stay out of it. Each question to the database waits for the one before
+// it, so how many a search asks is counted here, never timed.
 //
 // Opt-in, disposable PostgreSQL only. Never consults DATABASE_URL or .env.
 // ---------------------------------------------------------------------------
@@ -35,12 +36,13 @@ const CHAIR = "7f1fb7a2-5210-57b1-9108-11255c059520";
 
 interface Found {
   readonly contacts: readonly { readonly id: string; readonly name: string; readonly accountName: string | null }[];
-  readonly accounts: readonly { readonly name: string }[];
+  readonly accounts: readonly { readonly id: string; readonly name: string }[];
   readonly deals: readonly { readonly title: string; readonly contactName: string | null }[];
   readonly proposals: readonly { readonly title: string }[];
   readonly users: readonly unknown[];
   readonly guestLeads: readonly unknown[];
   readonly configurations: readonly unknown[];
+  readonly people: readonly { readonly records: readonly { readonly kind: string }[] }[];
 }
 
 describe.skipIf(target === undefined)("client search on the migrated disposable database", () => {
@@ -48,6 +50,8 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
   let server: FastifyInstance;
   const venueId = randomUUID();
   const otherVenueId = randomUUID();
+  /** Each statement the routes have sent, in order. */
+  const sent: string[] = [];
 
   function bearer(role: string, venue: string | null = venueId, platformRole: "none" | "admin" = "none"): { authorization: string } {
     return { authorization: `Bearer ${JSON.stringify({ id: randomUUID(), email: "search@clients.invalid", role, platformRole, venueId: venue })}` };
@@ -65,7 +69,7 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     if (target === undefined) throw new Error("Explicit test database required");
     pool = new Pool({ connectionString: target, application_name: `client_search_${randomUUID()}` });
     expect((await pool.query<{ name: string }>("SELECT current_database() AS name")).rows[0]?.name).toBe("venviewer_platform_test");
-    const db = drizzle(pool, { schema });
+    const db = drizzle(pool, { schema, logger: { logQuery: (query) => { sent.push(query); } } });
     server = Fastify();
     await server.register(clientRoutes, { db, prefix: "/clients" });
     await server.ready();
@@ -545,6 +549,81 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     expect(response.statusCode).toBe(200);
     const people = response.json<{ data: { people: { ref: { kind: string; id: string }; name: string | null }[] } }>().data.people;
     expect(people).toEqual([expect.objectContaining({ ref: { kind: "contact", id: person?.id }, name: "Morven Phonecall" })]);
+  });
+
+  /** One client in full: an account, the enquiry it sent, the lead of that enquiry and the person it is filed under. */
+  async function client(name: string): Promise<{ readonly spaceId: string; readonly user: string; readonly contact: string }> {
+    const id = async (text: string, values: readonly unknown[]): Promise<string> => {
+      const [row] = (await pool.query<{ id: string }>(text, [...values])).rows;
+      if (row === undefined) throw new Error("The fixture wrote no row");
+      return row.id;
+    };
+    const email = `${randomUUID()}@search.invalid`;
+    const spaceId = await id(
+      "INSERT INTO spaces (venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, 'TEST ONLY room', $2, 10, 10, 3, '[]') RETURNING id",
+      [venueId, randomUUID()],
+    );
+    const user = await id("INSERT INTO users (email, name, role) VALUES ($1, $2, 'client') RETURNING id", [email, name]);
+    const contact = await id("INSERT INTO contacts (venue_id, name, email) VALUES ($1, $2, $3) RETURNING id", [venueId, name, email]);
+    const enquiry = await id(
+      "INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, guest_email, state) VALUES ($1, $2, $3, $4, $5, $6::text, $6::text, 'submitted') RETURNING id",
+      [venueId, spaceId, user, contact, name, email],
+    );
+    await pool.query("INSERT INTO guest_leads (email, name, first_enquiry_id, converted_to_user_id) VALUES ($1, $2, $3, $4)", [email, name, enquiry, user]);
+    return { spaceId, user, contact };
+  }
+
+  async function counted(q: string): Promise<{ readonly found: Found; readonly questions: readonly string[] }> {
+    sent.length = 0;
+    const found = await search(q);
+    return { found, questions: [...sent] };
+  }
+
+  it("asks the database as many questions for twelve people as for one, and two fewer when nobody is found", async () => {
+    await client("Ishbel Quernstone");
+    for (let n = 0; n < 12; n += 1) await client(`Marsaili Thornquist ${String(n)}`);
+
+    const nobody = await counted("zzqxv");
+    expect(nobody.found.people).toEqual([]);
+    // Begin, the seven lists, commit.
+    expect(nobody.questions).toEqual([expect.stringMatching(/^begin /u), expect.stringMatching(/ AS "users", .* AS "proposals"$/su), "commit"]);
+
+    const one = await counted("quernstone");
+    expect(one.found.people.map((person) => person.records.length)).toEqual([3]);
+    const twelve = await counted("thornquist");
+    expect(twelve.found.people.map((person) => person.records.length)).toEqual(Array.from({ length: 12 }, () => 3));
+    // And between them: what those found stand on, and the enquiries that name them, which lead to nobody else.
+    expect([one.questions.length, twelve.questions.length]).toEqual([5, 5]);
+  });
+
+  it("asks one question more for each step further along a person's links", async () => {
+    // The lead carries the name. Its account goes by another, and enquired again, signed in, which the office filed under a person.
+    const { spaceId, user, contact } = await client("Eilidh Farquarson");
+    await pool.query("UPDATE users SET name = 'E. F.' WHERE id = $1", [user]);
+    await pool.query("UPDATE contacts SET name = 'Nobody Yet' WHERE id = $1", [contact]);
+    await pool.query("UPDATE enquiries SET user_id = NULL, contact_id = NULL WHERE user_id = $1", [user]);
+    await pool.query(
+      "INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, state) VALUES ($1, $2, $3, $4, 'E. F.', 'ef@search.invalid', 'submitted')",
+      [venueId, spaceId, user, contact],
+    );
+    const { found, questions } = await counted("farquarson");
+    expect(found.people.map((person) => person.records.map((record) => record.kind))).toEqual([["contact", "user", "lead"]]);
+    // The lead's enquiry, whose lead became the account; the account's, filed under the person; the person's, and nobody new.
+    expect(questions).toHaveLength(7);
+  });
+
+  it("shows the same twenty, in the same order, of more that share one name", async () => {
+    const ids = Array.from({ length: 25 }, () => randomUUID()).sort();
+    for (const accountId of [...ids].reverse()) {
+      await pool.query("INSERT INTO client_accounts (id, venue_id, name) VALUES ($1, $2, 'Twinwell Society')", [accountId, venueId]);
+    }
+    const people = Array.from({ length: 25 }, () => randomUUID()).sort();
+    for (const contactId of [...people].reverse()) {
+      await pool.query("INSERT INTO contacts (id, venue_id, name) VALUES ($1, $2, 'Morag Twinwell')", [contactId, venueId]);
+    }
+    const found = await search("twinwell");
+    expect(found.accounts.map((row) => row.id)).toEqual(ids.slice(0, 20));
+    expect(found.contacts.map((row) => row.id)).toEqual(people.slice(0, 20));
   });
 
   it("never names another venue's organisation or client through a reference that points across venues", async () => {
