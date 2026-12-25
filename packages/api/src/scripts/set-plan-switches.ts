@@ -19,10 +19,10 @@ import { ReverseRefused, checkTarget, type OperatorOutput } from "./reverse-data
 //   - Adoption can only be closed here. This version turns no row plan into a
 //     document plan, so opening it would say of a plan that it can be changed
 //     while every save of it is refused.
-//   - Saving is opened only on a database whose tables have the triggers that
-//     this version's migrations put there, no other, and each of them running.
-//     What is not so is named, with --apply and without it. Closing asks
-//     nothing.
+//   - Saving, and sending, is opened only on a database whose tables that it
+//     writes have the triggers that this version's migrations put there, no
+//     other, and each of them running. What is not so is named, with --apply
+//     and without it, and then neither is turned. Closing asks nothing.
 //   - Opening a switch on production is the owner's decision, given for that
 //     run. Once one has been opened the API is never rolled back past the
 //     release that brought this file (docs/operations/deploy-flow-current.md).
@@ -103,14 +103,16 @@ type SwitchReport =
   | { readonly status: "nothing changed: add --apply to make the change"; readonly switches: StoredPlanSwitches | null; readonly change: PlanSwitchesChange }
   | { readonly status: "changed"; readonly before: StoredPlanSwitches | null; readonly switches: StoredPlanSwitches };
 
-/** Reads the row and, with --apply, makes the change. Refuses to open saving on a database that would not keep a save as this version writes it. */
+/** Reads the row and, with --apply, makes the change. Refuses to open saving or sending on a database that would not keep what it writes as this version writes it. */
 export async function runSwitches(db: DatabaseConnection["db"], args: SwitchArguments): Promise<SwitchReport> {
   const before = await storedPlanSwitches(db);
   if (args.by === null) return { status: "as they stand", switches: before };
-  if (args.change.saveRoute === "open") {
-    const stops = await whatStopsOpening(db);
-    if (stops.length > 0) throw new ReverseRefused(`Saving is not opened. ${stops.join(". ")}.`);
+  const refused: string[] = [];
+  for (const [act, word, said] of [["saving", args.change.saveRoute, "Saving"], ["sending", args.change.sendRoute, "Sending"]] as const) {
+    const stops = word === "open" ? await whatStopsOpening(db, act) : [];
+    if (stops.length > 0) refused.push(`${said} is not opened. ${stops.join(". ")}.`);
   }
+  if (refused.length > 0) throw new ReverseRefused(refused.join(" "));
   if (!args.apply) return { status: "nothing changed: add --apply to make the change", switches: before, change: args.change };
   return { status: "changed", before, switches: await setPlanSwitches(db, args.change, args.by) };
 }

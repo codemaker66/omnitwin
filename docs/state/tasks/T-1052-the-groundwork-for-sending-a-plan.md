@@ -74,7 +74,7 @@ It can go live at any time, and it goes before the first page of the new planner
 - **One rule for who may send** (`services/plan-send-verdict.ts`): the load says `can.send` by it and the send refuses by it.
 - **What the venue has** (`services/plan-sent.ts`): both reads say when the plan went and whether it was saved since, and the load says which version went and which was approved. Somebody who opens the plan by its link alone is told none of it.
 - **The pruner of old versions** keeps every version a send names.
-- **The switch** is turned by the operator's command, `--send open` or `--send closed`, apart from saving ([how](../../PRODUCTION.md)). A release opens nothing.
+- **The switch** is turned by the operator's command, `--send open` or `--send closed`, apart from saving ([how](../../PRODUCTION.md)). A release opens nothing. As for saving, the command first looks at the tables that a send writes: it opens nothing while one of them has a trigger this version does not know, or has lost one of its own, and names which.
 
 **What an erasure and the nightly passes do with a plan that was sent.** Each was tried on a plan really sent through the route, but for those marked with the file that shows why it need not be.
 
@@ -111,7 +111,6 @@ It can go live at any time, and it goes before the first page of the new planner
 ## Open
 
 - Nobody can send from the new planner yet: the bridge's half, Studio's button and the opening of the switch come after this.
-- The operator's command opens sending without looking at the tables a send writes. Saving is opened only on tables whose triggers are the ones this version put there (#806); the same question belongs before sending is opened.
 - The public preview's send with an enquiry, and a version opened again to look at, are not built. So nobody can yet be shown what exactly was sent, and `can.send` is never `"enquiry"`.
 - Whether a plan was changed since it was sent goes by its saves and compares no content.
 - The email of a submission carries the plan's name in its subject, and its receipt keeps the subject, as it did before: an erasure does not reach the subject of an email to somebody else.

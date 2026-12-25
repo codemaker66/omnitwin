@@ -192,31 +192,43 @@ describe.skipIf(target === undefined)("the switches that open saving and sending
   });
 
   const PASSES_OVER = "CREATE FUNCTION test_only_passes_over() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$";
+  const TRIGGER = "TRIGGER test_only_unknown BEFORE INSERT ON";
   it.each([
-    ["one that nobody here put there, which would pass over a save's rows", `${PASSES_OVER}; CREATE TRIGGER test_only_unknown BEFORE INSERT ON plan_document_saves FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+    ["save", "one that nobody here put there, which would pass over a save's rows", `${PASSES_OVER}; CREATE TRIGGER test_only_unknown BEFORE INSERT ON plan_document_saves FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
       "DROP FUNCTION test_only_passes_over() CASCADE", "plan_document_saves has a trigger this version does not know: test_only_unknown"],
-    ["the guard of a document plan's rows, switched off", "ALTER TABLE placed_objects DISABLE TRIGGER placed_objects_plan_rows_guard_update",
+    ["save", "the guard of a document plan's rows, switched off", "ALTER TABLE placed_objects DISABLE TRIGGER placed_objects_plan_rows_guard_update",
       "ALTER TABLE placed_objects ENABLE TRIGGER placed_objects_plan_rows_guard_update", "placed_objects has its trigger placed_objects_plan_rows_guard_update switched off"],
-    ["one of its own gone", "ALTER TRIGGER placed_objects_plan_rows_guard_delete ON placed_objects RENAME TO test_only_away",
+    ["save", "one of its own gone", "ALTER TRIGGER placed_objects_plan_rows_guard_delete ON placed_objects RENAME TO test_only_away",
       "ALTER TRIGGER test_only_away ON placed_objects RENAME TO placed_objects_plan_rows_guard_delete", "placed_objects has lost its trigger placed_objects_plan_rows_guard_delete"],
-  ] as const)("the command does not open saving on a database whose triggers are not the migrations' own: %s", async (_what, spoil, mend, words) => {
-    // As the migrations leave it, nothing stops it.
-    expect(await whatStopsOpening(bench.db as never)).toEqual([]);
+    ["send", "one on the record of the sends, which would pass over it", `${PASSES_OVER}; CREATE ${TRIGGER} plan_sends FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+      "DROP FUNCTION test_only_passes_over() CASCADE", "plan_sends has a trigger this version does not know: test_only_unknown"],
+    ["send", "one on the review's history", `${PASSES_OVER}; CREATE ${TRIGGER} configuration_review_history FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+      "DROP FUNCTION test_only_passes_over() CASCADE", "configuration_review_history has a trigger this version does not know: test_only_unknown"],
+    ["send", "one of a version's own, switched off", "ALTER TABLE configuration_sheet_snapshots DISABLE TRIGGER fdv1_root_44",
+      "ALTER TABLE configuration_sheet_snapshots ENABLE TRIGGER fdv1_root_44", "configuration_sheet_snapshots has its trigger fdv1_root_44 switched off"],
+  ] as const)("the command does not open what it is asked to (--%s) on a database whose triggers are not the migrations' own: %s", async (option, _what, spoil, mend, words) => {
+    const [act, other, stands, refusal] = option === "save"
+      ? ["saving", "sending", "saveRoute", "Saving is not opened."] as const : ["sending", "saving", "sendRoute", "Sending is not opened."] as const;
+    const asked = [`--${option}`, "open", "--by", "TEST ONLY operator"];
+    // As the migrations leave it, nothing stops either.
+    expect([await whatStopsOpening(bench.db as never, act), await whatStopsOpening(bench.db as never, other)]).toEqual([[], []]);
     await bench.pool.query(spoil);
     try {
-      for (const argv of [open, [...open, "--apply"]]) {
+      const both = ["--save", "open", "--send", "open", "--by", "TEST ONLY operator", "--apply"];
+      for (const argv of [asked, [...asked, "--apply"], both]) {
         const { code, said } = await run(...argv);
         expect([code, said["status"]]).toEqual([1, "failed"]);
-        expect(said["reason"]).toContain("Saving is not opened.");
-        expect(said["reason"]).toContain(words);
-        expect((await read()).saveRoute).toBe("closed");
+        expect(said["reason"]).toBe(`${refusal} ${words}.`);
+        // Asked for both at once, the one that nothing stops is not turned either.
+        expect(await read()).toEqual(SWITCHES_CLOSED);
       }
-      // To look, and to close, are never refused.
+      // What stops the one is not in the way of the other, and to look, and to close, are never refused.
+      expect(await whatStopsOpening(bench.db as never, other)).toEqual([]);
       expect(await run()).toMatchObject({ code: 0, said: { status: "as they stand" } });
-      expect(await run("--save", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { saveRoute: "closed" } } });
+      expect(await run(`--${option}`, "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { [stands]: "closed" } } });
     } finally {
       await bench.pool.query(mend);
     }
-    expect(await whatStopsOpening(bench.db as never)).toEqual([]);
+    expect(await whatStopsOpening(bench.db as never, act)).toEqual([]);
   });
 });
