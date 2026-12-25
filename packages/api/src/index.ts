@@ -1,12 +1,15 @@
 import "dotenv/config";
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import compress from "@fastify/compress";
 import cors from "@fastify/cors";
 import rawBody from "fastify-raw-body";
 import { constants as zlibConstants } from "node:zlib";
 import { getImageDecoderRuntime } from "@omnitwin/reconstruction-foundry";
 import { validateEnv, type Env } from "./env.js";
-import { createDbConnection, HEALTH_PROBE_MS } from "./db/client.js";
+import { createDbConnection, HEALTH_PROBE_MS, type ProbeOutcome } from "./db/client.js";
+import { unreachableWords } from "./db/unreachable-reason.js";
+import { describeFailure } from "./observability/failure-name.js";
+import { reportFailureAfterWrite } from "./observability/report-failure.js";
 import { readBuildTimestamp } from "./lib/build-stamp.js";
 import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
 import { setAuthDb } from "./middleware/auth.js";
@@ -139,7 +142,9 @@ const JOB_WORKER_STOP_GRACE_MS = 18_000;
 /** Fastify's connectionTimeout, Node's socket idle timeout: a request that
  *  says nothing this long has its socket dropped, and the person meets the
  *  proxy's error. A request's budget for database waits ends a whole wait
- *  before it (middleware/connection-budget.ts). */
+ *  before it (middleware/connection-budget.ts). A pass over every venue and
+ *  a draft from the AI provider lift it for their own request
+ *  (middleware/long-request.ts). */
 const SOCKET_IDLE_TIMEOUT_MS = 30_000;
 
 // ---------------------------------------------------------------------------
@@ -180,12 +185,15 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   //                       objects; 2 MiB is comfortably above that
   //                       while still stopping an attacker from
   //                       pumping 1 GiB at us.
-  //   connectionTimeout — 30s. TCP conns idle longer than this are
-  //                       reaped; prevents slow-loris keepalives
-  //                       from exhausting sockets.
-  //   requestTimeout    — 60s. PDF rendering and snapshot assembly
-  //                       are the heaviest handlers; 60s is their
-  //                       safe ceiling plus headroom.
+  //   connectionTimeout — 30s. A socket silent for longer is dropped,
+  //                       also one whose request is still being worked
+  //                       on; prevents slow-loris keepalives from
+  //                       exhausting sockets. A route that works for
+  //                       longer lifts it for its own request
+  //                       (middleware/long-request.ts).
+  //   requestTimeout    — 60s for a client to send its whole request.
+  //                       It is no limit on a handler: nothing here
+  //                       ends one that is slow to answer.
   //   keepAliveTimeout  —  5s. Faster LB cycle, lower chance of
   //                       dropped requests mid-roll.
   //
@@ -436,19 +444,28 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // second more when a connection came only at the end (T-889): 503
   // DB_POOL_FULL when every connection is in use and none came free, 503
   // DB_UNREACHABLE when no connection could be made or SELECT 1 did not
-  // answer. Asked however often while the pool is full, they add at most one
-  // waiter each to its queue (db/client.ts, prober). The messages are fixed
-  // words: a driver's message can name the database's user or host.
-  type Degraded = { status: "degraded"; code: "DB_UNREACHABLE" | "DB_POOL_FULL"; message: string };
-  const degraded = (outcome: "pool-full" | "unreachable"): Degraded => (outcome === "pool-full"
-    ? { status: "degraded", code: "DB_POOL_FULL", message: `Every database connection is in use and none came free within ${String(HEALTH_PROBE_MS / 1000)} s.` }
-    : { status: "degraded", code: "DB_UNREACHABLE", message: `The database could not be reached within ${String(HEALTH_PROBE_MS / 1000)} s.` });
+  // answer. Asked however often, each path holds one connection at most, and
+  // adds at most one waiter to a full pool's queue (db/client.ts, prober).
+  // The messages say what kind of failure it was, in fixed words and the
+  // driver's code (db/unreachable-reason.ts): a driver's own message can name
+  // the database's user or host.
+  type Degraded = { status: "degraded"; code: "DB_UNREACHABLE" | "DB_POOL_FULL" | "MIGRATIONS_UNREADABLE"; message: string };
+  type Failed = Exclude<ProbeOutcome<unknown>, { status: "ok" }>;
+  const degraded = (outcome: Failed): Degraded => {
+    if (outcome.status === "pool-full") {
+      return { status: "degraded", code: "DB_POOL_FULL", message: `Every database connection is in use and none came free within ${String(HEALTH_PROBE_MS / 1000)} s.` };
+    }
+    if (outcome.status === "read-failed") {
+      return { status: "degraded", code: "MIGRATIONS_UNREADABLE", message: `The database answers, but its record of applied migrations could not be read: ${describeFailure(outcome.error)}.` };
+    }
+    return { status: "degraded", code: "DB_UNREACHABLE", message: unreachableWords(outcome.error, HEALTH_PROBE_MS / 1000) };
+  };
   const reachability = connection.prober(() => Promise.resolve(null));
   const dbProbe = async (_request: unknown, reply: { status: (n: number) => void }): Promise<{ status: "ok" } | Degraded> => {
     const outcome = await reachability();
     if (outcome.status === "ok") return { status: "ok" as const };
     reply.status(503);
-    return degraded(outcome.status === "pool-full" ? "pool-full" : "unreachable");
+    return degraded(outcome);
   };
   server.get("/health/db", dbProbe);
 
@@ -463,17 +480,25 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // SELECT 1 and the migrations read share one connection and one limit.
   const bundledJournal = await loadBundledJournal();
   const readiness = connection.prober((session) => readMigrationReadiness(session, bundledJournal));
-  const readinessProbe = async (_request: unknown, reply: { status: (n: number) => void }): Promise<
+  const readinessProbe = async (request: FastifyRequest, reply: { status: (n: number) => void }): Promise<
     | { status: "ok"; migrations: { applied: number; local: number } }
     | Degraded
     | { status: "degraded"; code: "MIGRATIONS_PENDING"; message: string; pendingTags: readonly string[]; migrations: { applied: number; local: number } }
   > => {
     const outcome = await readiness();
-    // The migrations read failed after SELECT 1 answered: the error handler answers it, as before.
-    if (outcome.status === "read-failed") throw outcome.error;
+    // The migrations read failed after SELECT 1 answered. A server that cannot
+    // tell whether it is migrated is not ready, and the failure is reported.
+    if (outcome.status === "read-failed") {
+      reportFailureAfterWrite(request.log, outcome.error, {
+        event: "health.migrations_unreadable",
+        message: "The record of applied migrations could not be read",
+        fields: {},
+        tags: { "health.probe": "ready" },
+      });
+    }
     if (outcome.status !== "ok") {
       reply.status(503);
-      return degraded(outcome.status);
+      return degraded(outcome);
     }
     const migrations = { applied: outcome.value.applied, local: outcome.value.local };
     if (outcome.value.pendingTags.length > 0) {
@@ -718,7 +743,7 @@ if (isDirectRun) {
       runtime: getImageDecoderRuntime() }, "Loaded image decoder runtime");
     server.log.info(`VenViewer API listening on port ${String(env.PORT)}`);
   } catch (err) {
-    server.log.error(err);
+    server.log.error({ err }, "the server could not start");
     process.exit(1);
   }
 

@@ -1,0 +1,8 @@
+src/__tests__/health-readiness-postgres.test.ts
+src/__tests__/public-enquiry-open-evening-postgres.test.ts
+src/__tests__/requests-postgres.test.ts
+src/__tests__/supplier-pass-scope-postgres.test.ts
+src/__tests__/supplier-response-notification-postgres.test.ts
+src/__tests__/enquiries-acknowledgement-postgres.test.ts
+src/__tests__/db-client-connection-wait-postgres.test.ts
+src/__tests__/db-client-refused-begin-postgres.test.ts

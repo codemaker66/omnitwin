@@ -1,0 +1,387 @@
+{
+ "every-send-has-a-new-key": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "  const key = earlier?.key ?? newOperationId();",
+  "to": "  const key = newOperationId();"
+ },
+ "the-minutes-the-form-was-open-make-it-another": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "new Set([\"trap\", \"openMs\", \"attribution\", \"engagement\"])",
+  "to": "new Set([\"trap\", \"attribution\", \"engagement\"])"
+ },
+ "other-words-keep-the-key": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "  const earlier = remembered().find((send) => send.of === of);",
+  "to": "  const earlier = remembered()[0];"
+ },
+ "a-refusal-forgets-the-send-before-it": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "    refused: earlier === undefined ? forget : keep,",
+  "to": "    refused: forget,"
+ },
+ "a-refused-send-keeps-its-key": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "    refused: earlier === undefined ? forget : keep,",
+  "to": "    refused: keep,"
+ },
+ "a-send-on-its-way-is-not-remembered": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "  // Before the answer: a page closed and opened now knows no more than that it may have arrived.\n  keep();\n",
+  "to": ""
+ },
+ "the-browser-keeps-the-persons-words": {
+  "file": "packages/web/src/api/enquiry-send-key.ts",
+  "from": "  return `${(one >>> 0).toString(16).padStart(8, \"0\")}${(two >>> 0).toString(16).padStart(8, \"0\")}`;",
+  "to": "  return `${words}${String(one >>> 0)}${String(two >>> 0)}`;"
+ },
+ "an-arrived-send-is-not-forgotten": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "    send.arrived();\n",
+  "to": ""
+ },
+ "the-key-is-not-sent": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "{ ...maker, idempotencyKey: send.key, signal: wait.signal }",
+  "to": "{ ...maker, signal: wait.signal }"
+ },
+ "a-lost-reply-reads-as-refused": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "        setNotSent(leavesUnknown(err, notSent === \"unheard\") ? \"unheard\" : \"refused\");",
+  "to": "        setNotSent(\"refused\"); void leavesUnknown;"
+ },
+ "a-refused-reply-reads-as-lost": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "        setNotSent(leavesUnknown(err, notSent === \"unheard\") ? \"unheard\" : \"refused\");",
+  "to": "        setNotSent(\"unheard\"); void leavesUnknown;"
+ },
+ "a-refusal-after-a-lost-reply-says-it-did-not-arrive": {
+  "file": "packages/web/src/pages/SupplierPortalPage.tsx",
+  "from": "leavesUnknown(err, notSent === \"unheard\")",
+  "to": "leavesUnknown(err, false)"
+ },
+ "a-timed-out-send-reads-as-refused": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": " && error.status !== 408;",
+  "to": ";"
+ },
+ "a-send-is-waited-for-without-end": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "setTimeout(() => { wait.abort(); }, stopAfterMs)",
+  "to": "setTimeout(() => undefined, stopAfterMs)"
+ },
+ "an-access-request-nobody-answered-reads-as-not-sent": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "if (!enquiryWasRefused(error)) return \"unconfirmed\";",
+  "to": "if (!enquiryWasRefused(error)) return \"error\";"
+ },
+ "the-limit-on-silence-is-never-lifted": {
+  "file": "packages/api/src/middleware/long-request.ts",
+  "from": "    request.raw.setTimeout(forMs);",
+  "to": "    void forMs;"
+ },
+ "a-lifted-limit-is-lifted-for-good": {
+  "file": "packages/api/src/middleware/long-request.ts",
+  "from": "    request.raw.setTimeout(forMs);",
+  "to": "    request.raw.socket.server?.setTimeout(0); request.raw.socket.setTimeout(0);"
+ },
+ "the-clean-up-is-cut-off-again": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "}, (request, reply) => longPass(request, async () => {",
+  "to": "}, (request, reply) => longPass({ ...request, raw: { setTimeout: () => undefined } } as unknown as typeof request, async () => {"
+ },
+ "the-supplier-rehearsal-is-cut-off-again": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "}, (request) => longPass(request, async () => ({ data: await clearLapsedSupplierContacts(db, { dryRun: true }) })));",
+  "to": "}, async () => ({ data: await clearLapsedSupplierContacts(db, { dryRun: true }) }));"
+ },
+ "the-pruning-is-cut-off-again": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "    const result = await longPass(request, () => (configId !== undefined\n      ? pruneSnapshotsForConfig(db, configId, keep)\n      : pruneArchivedConfigSnapshots(db, keep)));",
+  "to": "    const result = await (configId !== undefined\n      ? pruneSnapshotsForConfig(db, configId, keep)\n      : pruneArchivedConfigSnapshots(db, keep));"
+ },
+ "the-hold-reminders-are-cut-off-again": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "await longPass(request, () => runHoldReminderPass({ db, dryRun, logger: request.log }))",
+  "to": "await runHoldReminderPass({ db, dryRun, logger: request.log })"
+ },
+ "the-page-checks-are-cut-off-again": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "    const run = await longPass(request, () => runPageChecks(db, {",
+  "to": "    const run = await ((_: unknown, go: () => ReturnType<typeof runPageChecks>) => go())(request, () => runPageChecks(db, {"
+ },
+ "an-assistants-draft-is-cut-off-again": {
+  "file": "packages/api/src/routes/ai-assistant.ts",
+  "from": "    allowSilence(request, AI_ANSWER_TIMEOUT_MS);",
+  "to": "    void allowSilence; void AI_ANSWER_TIMEOUT_MS;"
+ },
+ "a-brief-is-cut-off-again": {
+  "file": "packages/api/src/routes/event-architect.ts",
+  "from": "    allowSilence(request, AI_ANSWER_TIMEOUT_MS);",
+  "to": "    void allowSilence; void AI_ANSWER_TIMEOUT_MS;"
+ },
+ "an-enquirys-summary-is-cut-off-again": {
+  "file": "packages/api/src/routes/enquiry-summary-draft.ts",
+  "from": "    allowSilence(request, AI_ANSWER_TIMEOUT_MS);",
+  "to": "    void allowSilence; void AI_ANSWER_TIMEOUT_MS;"
+ },
+ "the-first-pass-that-fails-stops-the-rest": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "        failures.push({ pass: name, why: describeFailure(error) });",
+  "to": "        failures.push({ pass: name, why: describeFailure(error) });\n        if (failures.length > 0) throw error;"
+ },
+ "a-half-done-clean-up-answers-as-done": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "    if (failures.length === 0) return",
+  "to": "    if (did.length > 0) return"
+ },
+ "a-failed-pass-is-reported-to-nobody": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "        reportFailureAfterWrite(request.log, error, {\n          event: \"cleanup.pass_failed\",",
+  "to": "        if (did.length < 0) reportFailureAfterWrite(request.log, error, {\n          event: \"cleanup.pass_failed\","
+ },
+ "the-clean-up-quotes-the-drivers-own-words": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "why: describeFailure(error) });",
+  "to": "why: `${describeFailure(error)} ${String(error)}` });"
+ },
+ "an-address-stays-in-an-errors-words": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "  return withoutEmailAddresses(scrubbed).replace(PHONE_NUMBER, \"[phone number]\");",
+  "to": "  return scrubbed.replace(PHONE_NUMBER, \"[phone number]\");"
+ },
+ "a-number-stays-in-an-errors-words": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "  return withoutEmailAddresses(scrubbed).replace(PHONE_NUMBER, \"[phone number]\");",
+  "to": "  void PHONE_NUMBER; return withoutEmailAddresses(scrubbed);"
+ },
+ "an-address-in-a-url-is-missed": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "{1,64}(?:@|%40)",
+  "to": "{1,64}@"
+ },
+ "a-packages-version-is-taken-for-an-address": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:xn--[\\p{L}\\p{N}-]{1,59}|\\p{L}{2,63})(?![\\p{L}\\p{N}])/gu",
+  "to": "(?:[\\p{L}\\p{N}-]{1,63})/gu"
+ },
+ "a-moment-is-taken-for-a-number": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?<![\\p{L}\\p{N}_+-]|\\p{N}\\.)",
+  "to": "(?<![\\p{L}\\p{N}_+])"
+ },
+ "a-refused-sign-in-is-not-named": {
+  "file": "packages/api/src/db/unreachable-reason.ts",
+  "from": "  [/^28...$/u, \"it refused the sign-in\"],\n",
+  "to": ""
+ },
+ "the-code-behind-the-drivers-error-is-missed": {
+  "file": "packages/api/src/db/unreachable-reason.ts",
+  "from": "  for (const inner of behind(error)) {",
+  "to": "  for (const inner of behind(error).slice(3)) {"
+ },
+ "any-text-passes-for-a-code": {
+  "file": "packages/api/src/db/unreachable-reason.ts",
+  "from": "/^(?:[0-9A-Z]{5}|E[0-9A-Z_]{2,31})$/u",
+  "to": "/^.+$/u"
+ },
+ "any-failure-reads-as-never-migrated": {
+  "file": "packages/api/src/db/migration-readiness.ts",
+  "from": "    if (sqlStateOf(error) !== UNDEFINED_TABLE) throw error;",
+  "to": "    void sqlStateOf; void UNDEFINED_TABLE;"
+ },
+ "a-wrapped-missing-table-is-not-known": {
+  "file": "packages/api/src/db/migration-readiness.ts",
+  "from": "    if (sqlStateOf(error) !== UNDEFINED_TABLE) throw error;",
+  "to": "    void sqlStateOf; if ((error as { code?: unknown }).code !== UNDEFINED_TABLE) throw error;"
+ },
+ "a-made-up-session-buys-a-budget": {
+  "file": "packages/api/src/services/public-mcp-budget.ts",
+  "from": "    return { kind: \"caller\", id: input.ip };",
+  "to": "    return { kind: \"caller\", id: `${input.ip} ${input.sessionId ?? \"\"}` };"
+ },
+ "one-budget-for-every-address": {
+  "file": "packages/api/src/services/public-mcp-budget.ts",
+  "from": "    return { kind: \"caller\", id: input.ip };",
+  "to": "    return { kind: \"caller\", id: \"caller\" };"
+ },
+ "anybody-at-the-venue-sees-its-connections": {
+  "file": "packages/api/src/routes/integrations.ts",
+  "from": " || !canAdministerVenue(user, user.venueId)) {",
+  "to": ") {"
+ },
+ "a-setting-is-checked-that-nothing-reads": {
+  "file": "packages/api/src/env.ts",
+  "from": "  CLERK_SECRET_KEY: z.string().min(1).optional(),",
+  "to": "  CLERK_SECRET_KEY: z.string().min(1).optional(),\n  CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),"
+ },
+ "the-duty-email-reads-a-setting-of-its-own": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "(deps.appUrl ?? process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\")",
+  "to": "(deps.appUrl ?? process.env[\"APP_URL\"] ?? \"http://localhost:5173\")"
+ },
+ "a-thrown-object-rides-along-whole": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "  if (event.extra !== undefined) delete event.extra[\"__serialized__\"];\n",
+  "to": ""
+ },
+ "a-line-that-begins-with-at-ends-the-values": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "at [^\\n]*(?::\\d+:\\d+\\)?|\\((?:<anonymous>|native|index \\d+)\\))(?:\\n|$)",
+  "to": "at "
+ },
+ "a-number-written-for-a-web-address-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:\\+|%2[Bb])[1-9]",
+  "to": "(?:\\+)[1-9]"
+ },
+ "a-number-with-a-tab-in-it-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:(?:[\\p{Zs}\\t\\p{Pd}()]|%20){0,2}\\d){9}",
+  "to": "(?:(?:[\\p{Zs}\\p{Pd}()]|%20){0,2}\\d){9}"
+ },
+ "the-last-group-of-a-number-stays": {
+  "file": "packages/api/src/observability/redact.ts",
+  "from": "(?:[\\p{Zs}\\t\\p{Pd}()]|%20){0,2}\\d){0,5}(?!",
+  "to": "(?:[\\p{Zs}\\t\\p{Pd}()]|%20){0,2}\\d){0,1}(?!"
+ },
+ "a-reply-sent-again-is-a-second-reply": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "      if (last !== undefined\n        && pack.status === packStatus",
+  "to": "      if (last !== undefined && last.packId === \"\"\n        && pack.status === packStatus"
+ },
+ "replies-are-not-written-one-at-a-time": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "        .for(\"no key update\");\n      if (pack === undefined || pack.revokedAt !== null",
+  "to": "        ;\n      if (pack === undefined || pack.revokedAt !== null"
+ },
+ "the-same-question-next-day-is-kept-quiet": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "const SAME_SUPPLIER_REPLY_MS = 60 * 60_000;",
+  "to": "const SAME_SUPPLIER_REPLY_MS = 24 * 60 * 60_000;"
+ },
+ "another-question-is-taken-for-the-first": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "        && last.note === sent.note) {",
+  "to": "        ) {"
+ },
+ "another-persons-reply-is-taken-for-the-first": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "        && last.acknowledgedByName === sent.acknowledgedByName\n",
+  "to": ""
+ },
+ "a-pass-issued-anew-hears-no-reply": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "        && pack.status === packStatus\n",
+  "to": ""
+ },
+ "a-withdrawn-pass-takes-a-reply": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "      if (pack === undefined || pack.revokedAt !== null || pack.status === \"revoked\") return null;",
+  "to": "      if (pack === undefined) return null;"
+ },
+ "a-send-repeated-counts-against-the-hour": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "    const taken = limits === null || before?.same === true ? null : limits.take(sender, request.ip);",
+  "to": "    const taken = limits === null ? null : limits.take(sender, request.ip);"
+ },
+ "a-send-repeated-is-refused-when-the-hour-is-full": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "    const before = sendKey === null ? null : await keptEnquiry(db, anchor.venueId, sendKey, sent);",
+  "to": "    const before = sendKey === null || sendKey !== \"\" ? null : await keptEnquiry(db, anchor.venueId, sendKey, sent);"
+ },
+ "a-reply-through-a-new-link-is-taken-for-the-first": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "        && last.shareTokenId === sent.shareTokenId\n",
+  "to": ""
+ },
+ "a-pass-is-withdrawn-from-its-links-first": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "      await tx.select({ id: supplierCoordinationPacks.id }).from(supplierCoordinationPacks)\n        .where(eq(supplierCoordinationPacks.id, pack.id)).for(\"update\");\n      await tx.update(supplierCoordinationShareTokens)\n        .set({ revokedAt: now })",
+  "to": "      await tx.update(supplierCoordinationShareTokens)\n        .set({ revokedAt: now })"
+ },
+ "a-reply-sent-again-tells-the-venue-again": {
+  "file": "packages/api/src/routes/supplier-coordination.ts",
+  "from": "            unlessToldSince: result.acknowledgement.createdAt,\n",
+  "to": ""
+ },
+ "a-venue-that-was-never-told-is-not-told": {
+  "file": "packages/api/src/services/commercial-notifications.ts",
+  "from": "    if (told !== undefined) return 0;",
+  "to": "    if (told !== undefined || input.unlessToldSince.getTime() < Date.now()) return 0;"
+ },
+ "the-duty-emails-link-goes-elsewhere": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "(deps.appUrl ?? process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\")",
+  "to": "(deps.appUrl ?? process.env[\"APP_URL\"] ?? \"http://localhost:5173\")"
+ },
+ "the-duty-emails-link-has-two-slashes": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": ".replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "to": ";\n  const dayBoardUrl"
+ },
+ "every-check-takes-a-connection-of-its-own": {
+  "file": "packages/api/src/db/client.ts",
+  "from": "    if (shared !== null) return shared;\n    const waits = saturated(pool);",
+  "to": "    const waits = saturated(pool);\n    if (waits && shared !== null) return shared;"
+ },
+ "the-first-answer-is-given-for-ever": {
+  "file": "packages/api/src/db/client.ts",
+  "from": "      if (shared === check) shared = null;",
+  "to": "      void check;"
+ },
+ "an-unreadable-record-is-a-bare-failure": {
+  "file": "packages/api/src/index.ts",
+  "from": "    if (outcome.status === \"read-failed\") {\n      reportFailureAfterWrite(",
+  "to": "    if (outcome.status === \"read-failed\") {\n      if (outcome.status.length > 0) throw outcome.error;\n      reportFailureAfterWrite("
+ },
+ "the-health-answer-says-only-that-it-failed": {
+  "file": "packages/api/src/index.ts",
+  "from": "message: unreachableWords(outcome.error, HEALTH_PROBE_MS / 1000) };",
+  "to": "message: unreachableWords(undefined, HEALTH_PROBE_MS / 1000) };"
+ },
+ "why-the-database-did-not-answer-is-lost": {
+  "file": "packages/api/src/db/client.ts",
+  "from": "    return refusal === null ? { status: \"unreachable\", error } : { status: \"unreachable\" };",
+  "to": "    return { status: \"unreachable\" };"
+ },
+ "every-check-reads-the-record-itself": {
+  "file": "packages/api/src/db/client.ts",
+  "from": "    if (shared !== null) return shared;\n    const waits = saturated(pool);",
+  "to": "    const waits = saturated(pool);\n    if (waits && shared !== null) return shared;"
+ },
+ "the-key-alone-is-taken-for-the-enquiry": {
+  "file": "packages/api/src/services/enquiry-send-key.ts",
+  "from": "  return { enquiry, same };",
+  "to": "  return { enquiry, same: same || true };"
+ },
+ "other-words-under-a-known-key-are-lost": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "      if (enquiry === undefined) [enquiry] = await insert.values(row).returning();",
+  "to": "      if (enquiry === undefined && sendKey === null) [enquiry] = await insert.values(row).returning();"
+ },
+ "a-changed-message-is-not-noticed": {
+  "file": "packages/api/src/services/enquiry-send-key.ts",
+  "from": "    && enquiry.message === sent.message\n",
+  "to": ""
+ },
+ "a-changed-day-is-not-noticed": {
+  "file": "packages/api/src/services/enquiry-send-key.ts",
+  "from": "    && enquiry.preferredDate === sent.preferredDate\n",
+  "to": ""
+ },
+ "another-venues-enquiry-answers": {
+  "file": "packages/api/src/services/enquiry-send-key.ts",
+  "from": "    .where(and(eq(enquiries.venueId, venueId), eq(enquiries.idempotencyKey, key)))",
+  "to": "    .where(eq(enquiries.idempotencyKey, key))"
+ },
+ "a-key-that-cannot-be-read-refuses-the-guest": {
+  "file": "packages/api/src/services/enquiry-send-key.ts",
+  "from": "  return key.success ? key.data.toLowerCase() : null;",
+  "to": "  return key.success ? key.data.toLowerCase() : String(headers[\"idempotency-key\"] ?? \"\") || null;"
+ },
+ "the-team-is-told-twice-of-one-enquiry": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "      if (!replay) try {",
+  "to": "      try {"
+ }
+}

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import {
   CreateSupplierAcknowledgementInputSchema,
@@ -72,6 +72,14 @@ import {
  * section shows who has opened and read each pass.
  */
 export const SUPPLIER_RESPONSE_AUDIENCE: readonly EventPlanAudienceRole[] = STAFF_AUDIENCE_ROLES;
+
+/**
+ * How long a supplier's reply stands for the same one sent again. An answer
+ * lost on a poor signal is asked for again within minutes, and the venue then
+ * has one reply and one notice, not two. The same question asked again the
+ * next day is a supplier still waiting, and is told as a new one.
+ */
+const SAME_SUPPLIER_REPLY_MS = 60 * 60_000;
 
 const IdParam = z.object({ id: z.uuid() });
 const EventParam = z.object({ eventId: z.uuid() });
@@ -637,6 +645,9 @@ export async function supplierCoordinationRoutes(
 
     const now = new Date();
     const updated = await db.transaction(async (tx) => {
+      // The pass before its links, as a new link and a reply take them: pressed at the same moment, one waits for the other.
+      await tx.select({ id: supplierCoordinationPacks.id }).from(supplierCoordinationPacks)
+        .where(eq(supplierCoordinationPacks.id, pack.id)).for("update");
       await tx.update(supplierCoordinationShareTokens)
         .set({ revokedAt: now })
         .where(and(eq(supplierCoordinationShareTokens.packId, pack.id), isNull(supplierCoordinationShareTokens.revokedAt)));
@@ -889,21 +900,50 @@ export async function supplierShareRoutes(
       .from(supplierCoordinationPackItems)
       .where(eq(supplierCoordinationPackItems.packId, resolved.pack.id))
       .orderBy(supplierCoordinationPackItems.sortOrder);
+    const sent = {
+      packId: resolved.pack.id,
+      shareTokenId: resolved.shareToken.id,
+      status: parsed.data.status,
+      acknowledgedByName: parsed.data.acknowledgedByName ?? null,
+      acknowledgedByEmail: parsed.data.acknowledgedByEmail ?? null,
+      note: parsed.data.note ?? null,
+    };
+    const packStatus = sent.status === "acknowledged" ? "acknowledged" : "changes_requested";
     const result = await db.transaction(async (tx) => {
-      const [acknowledgement] = await tx.insert(supplierAcknowledgements).values({
-        packId: resolved.pack.id,
-        shareTokenId: resolved.shareToken.id,
-        status: parsed.data.status,
-        acknowledgedByName: parsed.data.acknowledgedByName ?? null,
-        acknowledgedByEmail: parsed.data.acknowledgedByEmail ?? null,
-        note: parsed.data.note ?? null,
-      }).returning();
+      // Replies to one pass are written one at a time, so of the same one sent
+      // twice at once the second finds the first. The pass is read again under
+      // the lock: one withdrawn meanwhile takes no reply and stays withdrawn.
+      const [pack] = await tx.select({
+        status: supplierCoordinationPacks.status,
+        acknowledgedAt: supplierCoordinationPacks.acknowledgedAt,
+        revokedAt: supplierCoordinationPacks.revokedAt,
+      }).from(supplierCoordinationPacks)
+        .where(eq(supplierCoordinationPacks.id, resolved.pack.id))
+        .for("no key update");
+      if (pack === undefined || pack.revokedAt !== null || pack.status === "revoked") return null;
+
+      const [last] = await tx.select().from(supplierAcknowledgements)
+        .where(eq(supplierAcknowledgements.packId, resolved.pack.id))
+        .orderBy(desc(supplierAcknowledgements.createdAt))
+        .limit(1);
+      if (last !== undefined
+        && pack.status === packStatus
+        && now.getTime() - last.createdAt.getTime() < SAME_SUPPLIER_REPLY_MS
+        && last.shareTokenId === sent.shareTokenId
+        && last.status === sent.status
+        && last.acknowledgedByName === sent.acknowledgedByName
+        && last.acknowledgedByEmail === sent.acknowledgedByEmail
+        && last.note === sent.note) {
+        return { acknowledgement: last, replay: true };
+      }
+
+      const [acknowledgement] = await tx.insert(supplierAcknowledgements).values(sent).returning();
       if (acknowledgement === undefined) throw new Error("supplier acknowledgement insert returned no row");
 
       await tx.update(supplierCoordinationPacks)
         .set({
-          status: parsed.data.status === "acknowledged" ? "acknowledged" : "changes_requested",
-          acknowledgedAt: parsed.data.status === "acknowledged" ? (resolved.pack.acknowledgedAt ?? now) : resolved.pack.acknowledgedAt,
+          status: packStatus,
+          acknowledgedAt: sent.status === "acknowledged" ? (pack.acknowledgedAt ?? now) : pack.acknowledgedAt,
           updatedAt: now,
         })
         .where(eq(supplierCoordinationPacks.id, resolved.pack.id));
@@ -936,13 +976,20 @@ export async function supplierShareRoutes(
         },
       });
 
-      return acknowledgement;
+      return { acknowledgement, replay: false };
     });
+    if (result === null) {
+      return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
+    }
+    reply.header("idempotency-replay", String(result.replay));
 
     // The response is saved whatever happens here: a notification that
     // cannot be written is logged, never turned into a failed response. A
     // busy minute delays it rather than dropping it, and it never holds the
     // answer past the request's own time (db/connection-wait.ts).
+    // One sent again asks whether the venue was told of it when it first came,
+    // and tells it when that failed; the pass is held, so of two at once one
+    // looks after the other has written.
     // The name is whatever the holder of the link typed, so it is reported as
     // given, never as a verified identity.
     const supplier = resolved.supplierName ?? resolved.pack.title;
@@ -953,21 +1000,26 @@ export async function supplierShareRoutes(
     const note = parsed.data.note ?? null;
     await besideTheRequest(async () => {
       try {
-        await notifyVenueRoles(db, {
-          venueId: resolved.pack.venueId,
-          audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,
-          title: parsed.data.status === "needs_clarification"
-            ? `${supplier} has a question`
-            : `${supplier} has read their brief`,
-          body: `${resolved.pack.title}. ${who.length > 0 ? `Name given on the link: ${who}. ` : ""}${note === null ? "No note." : `"${note}"`}`,
-          severity: parsed.data.status === "needs_clarification" ? "attention" : "info",
-          actionPath: resolved.pack.eventId === null ? null : `/ops/events/${resolved.pack.eventId}`,
+        await db.transaction(async (tx) => {
+          await tx.select({ id: supplierCoordinationPacks.id }).from(supplierCoordinationPacks)
+            .where(eq(supplierCoordinationPacks.id, resolved.pack.id)).for("no key update");
+          await notifyVenueRoles(tx, {
+            venueId: resolved.pack.venueId,
+            audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,
+            title: parsed.data.status === "needs_clarification"
+              ? `${supplier} has a question`
+              : `${supplier} has read their brief`,
+            body: `${resolved.pack.title}. ${who.length > 0 ? `Name given on the link: ${who}. ` : ""}${note === null ? "No note." : `"${note}"`}`,
+            severity: parsed.data.status === "needs_clarification" ? "attention" : "info",
+            actionPath: resolved.pack.eventId === null ? null : `/ops/events/${resolved.pack.eventId}`,
+            unlessToldSince: result.acknowledgement.createdAt,
+          });
         });
       } catch (error: unknown) {
         request.log.warn({ err: error, packId: resolved.pack.id }, "supplier response notification failed");
       }
     });
 
-    return reply.status(201).send({ data: serializeAcknowledgement(result) });
+    return reply.status(201).send({ data: serializeAcknowledgement(result.acknowledgement) });
   });
 }

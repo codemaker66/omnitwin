@@ -73,8 +73,17 @@ describe("readMigrationReadiness", () => {
     expect(readiness).toEqual({ applied: 0, local: 3, pendingTags: journal.map((entry) => entry.tag) });
   });
 
+  it("knows the missing table behind the error drizzle wraps round the driver's own", async () => {
+    const driver = Object.assign(new Error('relation "drizzle.__drizzle_migrations" does not exist'), { code: "42P01" });
+    const missing = { execute: () => Promise.reject(new Error("Failed query: SELECT created_at\nparams: ", { cause: driver })) };
+    expect(await readMigrationReadiness(missing, journal)).toEqual({ applied: 0, local: 3, pendingTags: journal.map((entry) => entry.tag) });
+  });
+
   it("lets any other database error through, so the probe reports it rather than guessing", async () => {
-    const broken = { execute: () => Promise.reject(Object.assign(new Error("terminating connection"), { code: "57P01" })) };
+    const ended = Object.assign(new Error("terminating connection"), { code: "57P01" });
+    const broken = { execute: () => Promise.reject(ended) };
     await expect(readMigrationReadiness(broken, journal)).rejects.toThrow("terminating connection");
+    const wrapped = { execute: () => Promise.reject(new Error("Failed query", { cause: ended })) };
+    await expect(readMigrationReadiness(wrapped, journal)).rejects.toThrow("Failed query");
   });
 });
