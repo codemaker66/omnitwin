@@ -579,6 +579,9 @@ export interface EditorSaveConflict extends RevisionConflict {
    *  working from (`baseObjects`); null when that version could not be read
    *  or the server had moved on again by the time it was. */
   readonly theirChange: LayoutChangeSummary | null;
+  /** The newer version was saved in Trades Hall Studio, and the plan can be
+   *  changed only there: no save of this planner's goes over it any more. */
+  readonly savedInStudio?: true;
 }
 
 export type EditorLockReason = "phase-preview" | "in-review";
@@ -1749,6 +1752,11 @@ function noteStepsTaken(before: EditorHistory<EditorObject>, after: EditorHistor
   if (aside !== null && before.past.some((entry, index) => after.past[index] !== entry)) aside.stepsGone = true;
 }
 
+/** What a clash says of a newer version that Trades Hall Studio saved. */
+function whereSaved(newer: Pick<configApi.Configuration, "openIn">): Pick<EditorSaveConflict, "savedInStudio"> {
+  return newer.openIn === "studio" ? { savedInStudio: true } : {};
+}
+
 /**
  * The same conflict, now against a version the server moved on to while the
  * person was choosing. Who made it and when belonged to the earlier version,
@@ -1759,9 +1767,11 @@ function againstNewerVersion(
   revision: number,
   base: readonly EditorObject[],
   theirs: readonly EditorObject[],
+  read: Pick<configApi.Configuration, "openIn"> = {},
 ): EditorSaveConflict {
   return {
     ...conflict,
+    ...whereSaved(read),
     currentRevision: revision,
     changedBy: null,
     changedAt: null,
@@ -2147,6 +2157,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         theirChange: restoredDraft.baseRevision < config.revision
           ? summariseLayoutChange(staleDraftBase, serverObjects)
           : null,
+        ...whereSaved(config),
       };
       // G4: capture the outgoing timeline at the LAST moment before the
       // reset — a gesture landing during the awaits above advances the live
@@ -2577,7 +2588,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         added: [], removed: [], updated: [], label: SHOW_THEIRS_LABEL, epoch: interactionEpoch, seq: 1, selectionBefore: [], selectionAfter: [],
       };
       const { objects, baseObjects, configRevision, isDirty, history, noteClearsRefused } = mine;
-      const conflict = newer.revision === asked.currentRevision ? asked : againstNewerVersion(asked, newer.revision, baseObjects, asRead);
+      const conflict = newer.revision === asked.currentRevision ? asked : againstNewerVersion(asked, newer.revision, baseObjects, asRead, newer);
       // The copy here goes on being of the person's version, which is now the one set aside.
       const copyIsOfMine = mine.keptOnDevice && copyHereIsOf === null;
       setAside = {
@@ -2655,7 +2666,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         conflictServerCopy = { session, configId, revision: read.revision, objects, config: read };
         if (read.revision > pending.currentRevision) {
           // The server moved on again: the person sees that version first.
-          set({ saveConflict: againstNewerVersion(pending, read.revision, get().baseObjects, objects) });
+          set({ saveConflict: againstNewerVersion(pending, read.revision, get().baseObjects, objects, read) });
           return false;
         }
         if (pending.theirChange === null) {
@@ -2814,7 +2825,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (config.revision > pending.currentRevision) {
         conflictServerCopy = { session: configurationSession, configId: config.id, revision: config.revision, objects: server, config };
         set({
-          saveConflict: againstNewerVersion(pending, config.revision, s.baseObjects, server),
+          saveConflict: againstNewerVersion(pending, config.revision, s.baseObjects, server, config),
           configName: config.name,
           ...reviewFacts,
           ...lockLifted(s, config.reviewStatus),

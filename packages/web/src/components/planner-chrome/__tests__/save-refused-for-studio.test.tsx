@@ -7,6 +7,7 @@ import { deriveEditorSaveStatus } from "../../../lib/editor-save-status.js";
 import { refusedOverHeldNote } from "../../../lib/guest-plan-notes.js";
 import { SaveErrorToast } from "../../../pages/EditorPage.js";
 import { headerSaveLabel } from "../../editor/cockpit/ReferenceRoomHeader.js";
+import { SaveClashNotice } from "../../editor/SaveClashNotice.js";
 import { Slate } from "../Slate.js";
 
 // ---------------------------------------------------------------------------
@@ -89,6 +90,40 @@ describe("a save refused because the plan is Studio's", () => {
     expect(within(notice).queryByRole("button", { name: "Try again" })).toBeNull();
     fireEvent.click(within(notice).getByRole("button", { name: "Open it there" }));
     expect(went).toEqual([STUDIO]);
+  });
+
+  // Their work was kept here, and Studio has saved the plan since: it opens with both versions to choose from.
+  describe.each([
+    ["the planner's notice", (): HTMLElement => { render(<SaveClashNotice />); return screen.getByRole("region"); }],
+    ["the slate", (): HTMLElement => { render(<MemoryRouter initialEntries={[`/plan/${PLAN}`]}><Slate /></MemoryRouter>); return screen.getByRole("alert"); }],
+  ] as const)("a choice between their version and one that Studio saved, in %s", (_where, draw) => {
+    beforeEach(() => {
+      audience.value = { ...audience.value, signedIn: true };
+      useEditorStore.setState({
+        isPublicPreview: false, saveError: null, saveErrorCode: null,
+        saveConflict: {
+          expectedRevision: 1, currentRevision: 2, message: "Layout changed on the server.", changedBy: null, changedAt: null, byYou: false,
+          theirChange: { moved: [{ noun: "table", label: "Table 3" }], added: [], removed: [], restyled: [] }, savedInStudio: true,
+        },
+      });
+      useEditorStore.setState({ keptOnDevice: true });
+    });
+
+    it("does not offer to keep theirs, which every save would be refused, and says where the plan can be changed", () => {
+      const notice = draw();
+      expect(notice.textContent).toContain("This plan was last saved in the new planner.");
+      expect(notice.textContent).toContain("The newer version moved Table 3. The plan can only be changed there now. Your changes are kept on this device. You can see them only here.");
+      expect(notice.textContent).not.toMatch(/[Kk]eep(ing)? (mine|yours)|replaces/u);
+      expect(within(notice).queryByRole("button", { name: "Keep mine" })).toBeNull();
+      expect(within(notice).getByRole("button", { name: "Show the newer version" })).toBeTruthy();
+      fireEvent.click(within(notice).getByRole("button", { name: "Open it there" }));
+      expect(went).toEqual([STUDIO]);
+    });
+
+    it("says when only this tab has their version", () => {
+      useEditorStore.setState({ keptOnDevice: false });
+      expect(draw().textContent).toContain("Your changes are kept in this tab until it closes.");
+    });
   });
 
   it("no save line calls it a save to make again", () => {

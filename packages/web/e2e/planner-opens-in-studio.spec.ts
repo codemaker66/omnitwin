@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 import { PlannerSaveServer, SAVED_IN_STUDIO_SENTENCE, SAVE_GRAND_HALL, SAVE_VENUE, signInAs, type SeedUser } from "./support/planner-save-server.js";
 
 // ---------------------------------------------------------------------------
@@ -93,6 +94,8 @@ test("work kept here on a plan that Studio has saved since: the refused save lea
     if (token !== null) useEditorStore.getState().endHistoryGesture(token);
   }, TABLE);
 
+  // From here on it is about what a person sees, so the opening's curtain has to be gone.
+  await waitForCurtainGone(page);
   const leadsThere = page.getByRole("button", { name: "Open it there" }).first();
   await expect(leadsThere).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(SAVED_IN_STUDIO_SENTENCE).first()).toBeVisible();
@@ -107,10 +110,20 @@ test("work kept here on a plan that Studio has saved since: the refused save lea
   await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible({ timeout: 30_000 });
   expect(placeOf(page)).toBe(STUDIO);
 
-  // Studio's own link to that work is this very address. The work is on screen, beside the version that Studio saved.
+  // Studio's own link to that work is this very address. It opens with the work, says that Studio has a newer version,
+  // and does not offer to put this one over it: every save of it would be refused.
   await page.getByRole("link", { name: "Open the plan" }).click();
   await expect.poll(() => tableX(page), { timeout: 60_000 }).toBe(7);
   expect(placeOf(page)).toBe(`/plan/${PLAN}`);
+  await waitForCurtainGone(page);
+  await expect(leadsThere).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Show the newer version" }).first()).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Keep mine" })).toHaveCount(0);
   await testInfo.attach("back-with-the-work", { body: await page.screenshot(), contentType: "image/png" });
+
+  // From here too the way to it works.
+  await leadsThere.click();
+  await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible({ timeout: 30_000 });
+  expect(placeOf(page)).toBe(STUDIO);
   expect(server.saves).toEqual([]);
 });

@@ -118,6 +118,38 @@ describe("a plan at its address, saved in Studio or not", () => {
     expect(store()).toMatchObject({ configId: PLAN, isLoading: false, isDirty: true, objects: [{ id: table.id }] });
   });
 
+  describe("work kept here from before the newest version", () => {
+    const mine = placedObjectToEditor({
+      id: "00000000-0000-4000-8000-000000000001", configurationId: PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
+      positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
+    });
+    beforeEach(() => {
+      expect(persistAnonymousPlannerDraft({
+        configId: PLAN, spaceId: ROOM, venueId: VENUE, configRevision: 3, isPublicPreview: false, objects: [mine], baseObjects: [], isDirty: true, ownerUserId: ME.id,
+      })).toBe(true);
+    });
+
+    it("Studio saved that version: the choice says so, as theirs can no longer go over it", async () => {
+      await store().loadConfiguration(PLAN, true);
+      expect(left).toEqual([]);
+      expect(store()).toMatchObject({ configId: PLAN, objects: [{ id: mine.id }], saveConflict: { currentRevision: 4, savedInStudio: true } });
+    });
+
+    it("this planner saved it: the choice is between two that can both be kept, until Studio saves one", async () => {
+      openIn = undefined;
+      await store().loadConfiguration(PLAN, true);
+      expect(store().saveConflict).toMatchObject({ currentRevision: 4 });
+      expect(store().saveConflict?.savedInStudio).toBeUndefined();
+
+      const newest = { id: PLAN, spaceId: ROOM, venueId: VENUE, userId: ME.id, name: "A dinner", isPublicPreview: false, revision: 5, objects: [], openIn: "studio" } as const;
+      expect(store().adoptServerConfiguration(newest)).toEqual({ status: "held" });
+      expect(store().saveConflict).toMatchObject({ currentRevision: 5, savedInStudio: true });
+      // What moves it on again keeps what is known: no plan comes back from there.
+      expect(store().adoptServerConfiguration({ ...newest, revision: 6, openIn: undefined })).toEqual({ status: "held" });
+      expect(store().saveConflict).toMatchObject({ currentRevision: 6, savedInStudio: true });
+    });
+  });
+
   it("what stood in its place and cannot be read is taken away, as before, and holds nobody here", async () => {
     localStorage.setItem(plannerDraftKeyFor(PLAN, ME.id), "{}");
     await store().loadConfiguration(PLAN, true);

@@ -114,6 +114,10 @@ export interface SlateConflict {
   readonly theirChange: LayoutChangeSummary | null;
   /** Where the person asked to go ("the Saloon"), which this choice has to come before; null when nothing waits on it. */
   readonly switchWaits?: string | null;
+  /** The newer version was saved in Trades Hall Studio, which alone can change the plan now. */
+  readonly savedInStudio?: boolean | undefined;
+  /** This device holds the person's own version. */
+  readonly keptOnDevice?: boolean;
 }
 
 export interface SlateSaveInput {
@@ -237,6 +241,7 @@ function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | 
  * looking lasts as long as the layout is open on this page (editor-store
  * SetAsideVersion), which is said before the press.
  */
+const LOOK_AT_THEIRS = "Look at that version here if you like: until you leave this layout, Undo brings yours back.";
 const LOOK_FIRST = "Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.";
 const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you leave this layout, Undo brings this one back. Keeping this one replaces that version.";
 
@@ -244,6 +249,14 @@ const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you
 export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAULT_VENUE_TIME_ZONE): SlateNotice {
   const at = conflict.changedAt === null ? "" : ` at ${clockTime(conflict.changedAt, timeZone)}`;
   const change = conflict.theirChange === null ? null : describeLayoutChange(conflict.theirChange);
+  if (conflict.savedInStudio === true) {
+    // No "Keep mine": the API refuses every save of this planner's for such a plan (409 PLAN_FORMAT_NEWER).
+    return {
+      heading: "This plan was last saved in the new planner.",
+      body: `${change === null ? "" : `The newer version ${change}. `}The plan can only be changed there now. ${keptSentence(conflict.keptOnDevice === true)} You can see them only here. ${LOOK_AT_THEIRS}`,
+      actions: [{ id: "open-there", label: OPEN_THERE }, { id: "show-theirs", label: "Show the newer version" }],
+    };
+  }
   if (conflict.byYou) {
     return {
       heading: `You changed this layout in another tab or on another device${at}.`,
@@ -305,7 +318,7 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
   }
   if (input.conflict !== null) {
     const waits = input.conflict.switchWaits ?? null;
-    const asked = conflictNotice(input.conflict, timeZone);
+    const asked = conflictNotice({ ...input.conflict, keptOnDevice: input.keptOnDevice }, timeZone);
     const choice = waits === null ? asked : { ...asked, body: `Choose a version first, then open ${waits}. ${asked.body}` };
     return state({
       kind: "changed-elsewhere",

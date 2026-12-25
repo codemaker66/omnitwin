@@ -373,6 +373,7 @@ export function Slate(): ReactElement {
       byYou: conflict.byYou,
       changedAt: conflict.changedAt,
       theirChange: conflict.theirChange,
+      savedInStudio: conflict.savedInStudio,
       switchWaits: waits?.destination ?? null,
     },
     lockReason: facts.lockReason,
