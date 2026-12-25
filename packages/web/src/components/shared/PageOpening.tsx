@@ -12,7 +12,7 @@ export const PAGE_LATE_MS = 500;
 
 /** When a line that may have died is tried: soon, in case it died while the
  *  page in use was being read, and again for one that has died since. */
-export const LINE_TRIED_AFTER_MS = [2_000, 12_000, 24_000] as const;
+const LINE_TRIED_AFTER_MS = [2_000, 12_000, 24_000] as const;
 /** When whoever still waits is offered a way on, by the rules, and in the
  *  words, of the app's own first file (index.html's first script, T-1066). */
 export const PAGE_SLOW_MS = 25_000;

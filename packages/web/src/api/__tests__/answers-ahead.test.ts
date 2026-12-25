@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ANSWER_AHEAD_MS, ANSWER_KEEPS_MS, forgetAnswersAhead } from "../answers-ahead.js";
+import { ANSWER_AHEAD_MS, ANSWER_KEEPS_MS, forgetAnswersAhead, peekAhead } from "../answers-ahead.js";
 import { _resetTokenGetterForTests, setTokenGetter } from "../auth-bridge.js";
 import { api, askPageAhead } from "../client.js";
 
@@ -151,6 +151,17 @@ describe("an answer asked for at the press", () => {
     askPageAhead([PATH]);
     await expect(api.get(PATH, Words)).rejects.toMatchObject({ status: 429 });
     expect(asks()).toBe(1);
+  });
+
+  it("may be looked at and is still the page's, and a refusal tells whoever looks nothing", async () => {
+    askPageAhead([PATH]);
+    expect(await peekAhead(PATH)).toEqual({ data: "answer 1" });
+    expect(await api.get(PATH, Words)).toBe("answer 1");
+    fetchMock.mockImplementationOnce(() => Promise.resolve(answers("slow down", 429)));
+    askPageAhead([PATH]);
+    expect(await peekAhead(PATH)).toBeUndefined();
+    await expect(api.get(PATH, Words)).rejects.toMatchObject({ status: 429 });
+    expect(asks()).toBe(2);
   });
 
   it("stops being waited for when its page has gone", async () => {
