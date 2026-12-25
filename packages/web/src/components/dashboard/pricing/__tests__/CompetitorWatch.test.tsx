@@ -47,7 +47,9 @@ vi.mock("../../../../api/pricing-desk.js", () => ({
   restorePricingAdvice: vi.fn(),
 }));
 
-vi.mock("../../../../api/pricing.js", () => ({
+vi.mock("../../../../api/pricing.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  rateChangedSinceSeen: (await importOriginal<typeof import("../../../../api/pricing.js")>()).rateChangedSinceSeen,
   createPricingRule: vi.fn(), updatePricingRule: vi.fn(), deletePricingRule: vi.fn(), restorePricingRule: vi.fn(),
 }));
 
