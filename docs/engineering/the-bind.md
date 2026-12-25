@@ -58,7 +58,11 @@ Postgres tests.
 | no booking at all | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back
-(`EVENT_STATUS_FOLLOWS_DIARY`). The Diary calendar no longer paints or checks
+(`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
+(`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
+confirmed booking's start to the last one's end, or across the live options
+before anything is confirmed. With nothing live the event's hours are its own.
+The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
 plan leaves the room.
 

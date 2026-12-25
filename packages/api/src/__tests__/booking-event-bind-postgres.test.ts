@@ -590,6 +590,40 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     expect((await eventRow(event.id)).status).toBe("confirmed");
   });
 
+  it("refuses hours for an event that its bookings contradict, takes the Diary's own, and leaves them free once nothing is booked", async () => {
+    const v = await venue("event hours");
+    const hold = await holdFromEnquiry(v.admin, {
+      enquiryId: await v.enquiry("Muir"), spaceId: v.rooms.hall, startsAt: at("18:00"), endsAt: at("23:00"), ...hygiene(v.admin.id),
+    });
+    const event = await eventRow(hold.eventId);
+    const hours = async (): Promise<readonly (string | undefined)[]> => {
+      const now = await eventRow(event.id);
+      return [now.startsAt?.toISOString(), now.endsAt?.toISOString()];
+    };
+    const diary = [at("18:00"), at("23:00")];
+    expect(await hours()).toEqual(diary);
+    // Neither one end of it, whichever, nor both, nor none at all, and nothing sent with it is kept.
+    for (const patch of [
+      { startsAt: at("17:00") },
+      { endsAt: at("22:00") },
+      { startsAt: at("17:00"), endsAt: at("22:00"), notes: "TEST ONLY two hours earlier" },
+      { startsAt: null, endsAt: null },
+    ]) {
+      expect(await updateEventCore(db, officeActor(v.admin), event.id, patch)).toMatchObject({
+        ok: false, status: 409, code: "EVENT_TIMES_FOLLOW_DIARY", details: { diaryStartsAt: diary[0], diaryEndsAt: diary[1] },
+      });
+      expect(await hours()).toEqual(diary);
+      expect((await eventRow(event.id)).notes).toBe(event.notes);
+    }
+    // The Diary's own hours are no contradiction, whatever else is changed with them.
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: diary[0], endsAt: diary[1], guestCount: 90 }))
+      .toMatchObject({ ok: true, changed: true });
+    // Released: nothing holds the hours any more, and they can be set.
+    expect(await transitionBookingCore(db, v.admin, hold.id, { toState: "released", note: "TEST ONLY the couple chose another venue." })).toMatchObject({ ok: true });
+    expect(await updateEventCore(db, officeActor(v.admin), event.id, { startsAt: at("17:00") })).toMatchObject({ ok: true, changed: true });
+    expect(await hours()).toEqual([at("17:00"), diary[1]]);
+  });
+
   it("prints the time the coordinator set on the Diary on the hallkeeper's sheet", async () => {
     const v = await venue("one time");
     const hold = await holdFromEnquiry(v.admin, {
