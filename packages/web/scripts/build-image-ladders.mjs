@@ -30,9 +30,10 @@ const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CRESTS = ['bakers', 'barbers', 'coopers', 'cordiners', 'dyers', 'fleshers', 'gardeners', 'hammermen',
   'maltmen', 'masons', 'skinners', 'tailors', 'weavers', 'wrights'];
 
-// libwebp's near_lossless preprocessing at level 60, which moves a channel by
-// at most a few levels.
 const ENCODINGS = {
+  // For pictures that never stand beside their source: at the size they are drawn the difference is not seen.
+  'quality-86': { options: { quality: 86, alphaQuality: 95, smartSubsample: true, effort: 6 }, label: 'WebP quality 86 (alpha 95), smart chroma subsampling, effort 6' },
+  // libwebp's near_lossless preprocessing at level 60, which moves a channel by at most a few levels.
   'near-lossless': { options: { nearLossless: true, quality: 60, effort: 6 }, label: 'WebP near-lossless (libwebp near_lossless 60), effort 6' },
   // Colour is stored at half the size, so the colour of a line's edge is what moves most.
   'quality-96': { options: { quality: 96, smartSubsample: true, effort: 6 }, label: 'WebP quality 96, smart chroma subsampling, effort 6' },
@@ -52,6 +53,24 @@ const SETS = [
     sources: ['public/trades-house-media/assets/achievement.png', 'public/trades-house-media/assets/crest-sm.png'],
     widths: [216, 432, 648],
     encoding: 'near-lossless',
+  },
+  {
+    directory: 'public/trades-house-media/assets/leaflet',
+    purpose: 'Printable leaflet, two copies of each picture. The small one is what a phone draws first: the A4 sheet stands there at about 0.3 of its size, so about one pixel for each CSS pixel of the picture\'s box fills a 3x screen (the cover has 0.88). The large one is for computers, a closer look and paper: 300 dots an inch at the printed size, or the whole source where that has fewer.',
+    sources: [
+      ...CRESTS.map((crest) => ({ path: `public/trades-house-media/assets/crests/${crest}.png`, widths: [96, 'source'] })),
+      { path: 'public/trades-house-media/assets/crest-sm.png', widths: [96, 288] },
+      { path: 'public/trades-house-media/assets/building-gold.png', widths: [160, 480] },
+      { path: 'public/trades-house-media/assets/aerial-dome.jpg', widths: [560, 'source'] },
+      { path: 'public/trades-house-media/assets/tartan.jpg', widths: [360, 'source'] },
+      { path: 'public/trades-house-media/assets/engraving.jpg', widths: [340, 'source'] },
+      { path: 'public/trades-house-media/assets/aerial-city.jpg', widths: [340, 960] },
+      { path: 'public/trades-house-media/assets/staircase.jpg', widths: [340, 960] },
+      { path: 'public/trades-house-media/assets/grand-hall.jpeg', widths: [340, 960] },
+      { path: 'public/trades-house-media/assets/saloon.jpg', widths: [160, 480] },
+      { path: 'public/trades-house-media/assets/ceremony-stained-glass.jpeg', widths: [160, 480] },
+    ],
+    encoding: 'quality-86',
   },
   {
     directory: 'src/assets/inventory-style/ladder',
@@ -126,10 +145,13 @@ for (const set of SETS) {
     const sourceType = set.repeatsOrigin === true ? digitalSourceType(input, source) : undefined;
     const base = path.basename(source, path.extname(source));
     const variants = [];
+    // Every pixel of the source first. Asked to resize a JPEG, sharp lets the JPEG decoder shrink it by 2, 4 or 8 before
+    // the resample; its fastShrinkOnLoad option only makes that rarer.
+    const pixels = await sharp(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     for (const requested of widths) {
       const width = requested === 'source' ? metadata.width : requested;
       if (width > metadata.width) throw new Error(`${source} is ${metadata.width} px wide; a ${width} px copy would upscale it.`);
-      const pipeline = sharp(input).ensureAlpha();
+      const pipeline = sharp(pixels.data, { raw: pixels.info });
       const resampled = width === metadata.width ? pipeline : pipeline.resize({ width, kernel: 'lanczos3' });
       const reference = await resampled.raw().toBuffer({ resolveWithObject: true });
       const { width: outWidth, height: outHeight } = reference.info;
