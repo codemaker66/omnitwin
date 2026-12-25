@@ -8,6 +8,7 @@ import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.j
 import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
 import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
 import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
+import { isVenueUnsaved, type VenueWords } from "./venue-settings-form.js";
 
 // ---------------------------------------------------------------------------
 // Words a person has typed in a desk's form stay theirs until they are saved
@@ -59,6 +60,8 @@ export interface DeskWords {
   readonly billing: SetupWords<BillingFields>;
   /** A caption for a photo on a reference loadout, by the photo's id. */
   readonly caption: CaptionWords;
+  /** The venue's own details as their form stands, by the venue's id. */
+  readonly venue: VenueWords;
 }
 export type DeskForm = keyof DeskWords;
 
@@ -100,8 +103,9 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   review: kept(({ changes }) => changes.length > 0, counted("a client's setup review", "clients' setup reviews")),
   billing: kept(({ changes }) => changes.length > 0, counted("a client's billing record", "clients' billing records")),
   caption: kept(() => true, counted("a photo's caption", "photos' captions")),
+  venue: kept(isVenueUnsaved, counted("the venue's details", "venues' details")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue"];
 
 const listeners = new Set<() => void>();
 
