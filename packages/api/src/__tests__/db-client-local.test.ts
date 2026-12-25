@@ -46,9 +46,12 @@ describe("database pool ownership", () => {
     if (!(pool instanceof PgPool || pool instanceof NeonPool)) throw new Error("Pool listener was not installed");
     expect(pool).toBeInstanceOf(PoolClass);
     expect(listen.mock.calls[0]?.[0]).toBe("error");
-    const failure = new Error("Idle connection dropped");
+    const failure = new Error("Idle connection dropped while writing jane.guest@example.test, 0141 552 2418");
     expect(() => { pool.emit("error", failure); }).not.toThrow();
-    expect(log).toHaveBeenCalledWith("[db] idle client error:", failure.message);
+    // Its words, without the address and the number they quote (observability/redact.ts).
+    expect(log).toHaveBeenCalledWith("[db] idle client error:", "Idle connection dropped while writing [email address], [phone number]");
+    // The Neon driver may hand over an event with no message: a throw in this listener would end the process.
+    expect(() => { pool.emit("error", {} as Error); }).not.toThrow();
     const closing = connection.close();
     expect(connection.close()).toBe(closing);
     await closing;
