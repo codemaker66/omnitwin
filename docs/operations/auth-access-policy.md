@@ -39,7 +39,10 @@ process (`packages/api/src/middleware/clerk-email.ts`, `clerk-keys.ts` and
 - When Clerk cannot be reached, nobody is let in who is not covered by an answer
   still held. The refusal is a 503 with the code `SIGN_IN_UNAVAILABLE`: it says
   that Clerk did not answer, not that the sign-in has ended. One question takes
-  five seconds at most.
+  five seconds at most; within them, one that was lost is put a second time.
+- A token is judged by Clerk's library with every option of
+  `clerkTokenVerificationOptions`. When Clerk's answer about its keys cannot be
+  read here, the library reads them for itself, as it does by default.
 
 ## Invitation records
 

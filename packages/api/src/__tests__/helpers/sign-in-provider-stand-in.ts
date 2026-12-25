@@ -23,6 +23,10 @@ export interface StandInPerson {
 
 export interface StandInProvider {
   mood: Mood;
+  /** How many of the next answers are lost on the way back. */
+  lost: number;
+  /** How the keys are put into an answer. */
+  keysAnswer: (keys: readonly object[]) => Response;
   /** The questions so far, in order; one about a list of people counts once. */
   readonly asked: Question[];
   /** Whom each question about a list named. */
@@ -66,8 +70,8 @@ export function standInProvider(): StandInProvider {
 
   const answer = (url: URL): Response => {
     if (url.pathname === "/v1/jwks") {
-      return Response.json({ keys: [...provider.keysPublished].map((name) =>
-        ({ ...pair(name).publicKey.export({ format: "jwk" }), kid: name, alg: "RS256", use: "sig" })) });
+      return provider.keysAnswer([...provider.keysPublished].map((name) =>
+        ({ ...pair(name).publicKey.export({ format: "jwk" }), kid: name, alg: "RS256", use: "sig" })));
     }
     if (url.pathname === "/v1/users/count") return Response.json({ object: "total_count", total_count: provider.people.size });
     if (url.pathname === "/v1/users") {
@@ -79,6 +83,8 @@ export function standInProvider(): StandInProvider {
 
   const provider: StandInProvider = {
     mood: "well",
+    lost: 0,
+    keysAnswer: (keys) => Response.json({ keys }),
     asked: [],
     teamAsked: [],
     people: new Map(),
@@ -110,6 +116,10 @@ export function standInProvider(): StandInProvider {
     if (provider.mood !== "well") return Response.json({ errors: [] }, { status: provider.mood.refuses });
     const said = answer(url);
     await gates.get(kind);
+    if (provider.lost > 0) {
+      provider.lost -= 1;
+      throw new TypeError("fetch failed");
+    }
     return said;
   });
   return provider;

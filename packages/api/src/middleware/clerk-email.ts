@@ -4,7 +4,7 @@ import {
   type VerifiedEmailResolution,
 } from "./auth-email.js";
 import { scrubErrorMessage } from "../observability/redact.js";
-import { PROVIDER_ANSWER_HELD_MS, providerFailure, SIGN_IN_UNAVAILABLE, withinLimit } from "./sign-in-provider.js";
+import { askProvider, PROVIDER_ANSWER_HELD_MS, providerFailure, SIGN_IN_UNAVAILABLE, withinLimit } from "./sign-in-provider.js";
 
 // ---------------------------------------------------------------------------
 // Verified-email resolution with a Backend-API fallback (Slice 4, T-518).
@@ -90,7 +90,7 @@ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
   try {
     const { createClerkClient } = await import("@clerk/backend");
     const client = createClerkClient({ secretKey });
-    return await withinLimit(() => client.users.getUser(clerkId));
+    return await askProvider(() => client.users.getUser(clerkId));
   } catch (error) {
     const status = (error as { status?: number }).status;
     // 404 is Clerk CONFIRMING the user does not exist — a cacheable verdict.

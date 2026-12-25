@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearSigningKeys, readSigningKeys, verifySessionToken } from "../../middleware/clerk-keys.js";
-import { PROVIDER_ANSWER_HELD_MS, PROVIDER_LIMIT_MS, SignInProviderUnreachable } from "../../middleware/sign-in-provider.js";
+import { ASKED_AGAIN_AFTER_MS, PROVIDER_ANSWER_HELD_MS, PROVIDER_LIMIT_MS, SignInProviderUnreachable } from "../../middleware/sign-in-provider.js";
 import { sessionKeys, sessionToken, currentClaims } from "../helpers/clerk-session-token.js";
-import { settled, standInProvider, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
+import { settled, standInProvider, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
 
 // ---------------------------------------------------------------------------
 // The sign-in provider's signing keys. The provider is a counting stand-in and
@@ -57,7 +57,7 @@ describe("the provider's signing keys", () => {
     await vi.advanceTimersByTimeAsync(3_000);
     letIn();
     await reading;
-    provider.mood = { refuses: 503 };
+    provider.mood = { refuses: 429 };
 
     await vi.advanceTimersByTimeAsync(PROVIDER_ANSWER_HELD_MS - 3_000 - 1);
     expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
@@ -84,7 +84,8 @@ describe("the provider's signing keys", () => {
   it("stay as they were when a reading fails or answers with something else", async () => {
     await readSigningKeys(SECRET.secretKey);
     provider.mood = { refuses: 429 };
-    await expect(readSigningKeys(SECRET.secretKey)).rejects.toMatchObject({ status: 429 });
+    await expect(readSigningKeys(SECRET.secretKey)).rejects.toMatchObject({ cause: { status: 429 } });
+    expect(provider.asked).toHaveLength(2); // a refusal is an answer: not asked again
     provider.mood = "well";
     provider.keysPublished.clear();
     await expect(readSigningKeys(SECRET.secretKey)).rejects.toThrow();
@@ -107,6 +108,61 @@ describe("the provider's signing keys", () => {
 
     provider.mood = "well";
     expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+  });
+
+  it("are asked for a second time when the first answer was lost, or was a fault of the provider's own", async () => {
+    const trouble = [() => { provider.lost = 1; }, () => { provider.mood = { refuses: 502 }; }];
+    for (const [n, begins] of trouble.entries()) {
+      clearSigningKeys();
+      begins();
+      const comes = verifySessionToken(provider.token("user_a"), SECRET);
+      await until(() => provider.asked.length === 2 * n + 1, "the keys are asked for");
+      provider.mood = "well";
+      await vi.advanceTimersByTimeAsync(ASKED_AGAIN_AFTER_MS);
+      expect((await comes).sub).toBe("user_a");
+      expect(provider.asked).toHaveLength(2 * n + 2);
+    }
+  });
+
+  it("are asked for twice at most, and never after the five seconds", async () => {
+    provider.lost = 2;
+    const twice = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+    await until(() => provider.lost === 1, "the first is lost");
+    await vi.advanceTimersByTimeAsync(ASKED_AGAIN_AFTER_MS);
+    expect(await twice).toBeInstanceOf(SignInProviderUnreachable);
+    expect(provider.asked).toHaveLength(2);
+
+    const lose = provider.hold("keys");
+    provider.lost = 1;
+    const late = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+    await until(() => provider.asked.length === 3, "the keys are asked for");
+    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS - 1);
+    lose();
+    await settled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await late).toBeInstanceOf(SignInProviderUnreachable);
+    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS);
+    await settled();
+    expect(provider.asked).toHaveLength(3);
+  });
+
+  it("are read from an answer marked as JSON in other words, and past a key without a name", async () => {
+    provider.keysAnswer = (keys) => new Response(JSON.stringify({ keys: [{ kty: "RSA" }, null, ...keys] }),
+      { headers: { "Content-Type": "application/json; charset=utf-8" } });
+    await readSigningKeys(SECRET.secretKey);
+    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+    expect(provider.asked).toEqual(["keys"]);
+  });
+
+  it("are read by the library's own check when the answer cannot be read here, and it is as strict", async () => {
+    // With a list called "data" in it, the library's client hands on that list alone.
+    provider.keysAnswer = (keys) => Response.json({ data: [], keys });
+    await expect(readSigningKeys(SECRET.secretKey)).rejects.not.toBeInstanceOf(SignInProviderUnreachable);
+    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+    const forged = sessionToken(sessionKeys().privatePem, currentClaims({ sub: "user_a" }), { alg: "RS256", typ: "JWT", kid: "key_1" });
+    await expect(verifySessionToken(forged, SECRET)).rejects.toThrow("signature");
+    const elsewhere = provider.token("user_a", { claims: { azp: "https://elsewhere.test" } });
+    await expect(verifySessionToken(elsewhere, { ...SECRET, authorizedParties: ["https://here.test"] })).rejects.toThrow("azp");
   });
 });
 
@@ -133,6 +189,14 @@ describe("a token judged with the keys held", () => {
     }
     // Not one of them was a reason to ask the provider.
     expect(provider.asked).toEqual(["keys"]);
+  });
+
+  it("is held to every condition that the library is given: the site it was made for, and whom it is meant for", async () => {
+    const options = { ...SECRET, authorizedParties: ["https://here.test"], audience: "venviewer" };
+    const made = (claims: { azp: string; aud: string }): Promise<{ sub: string }> => verifySessionToken(provider.token("user_a", { claims }), options);
+    expect((await made({ azp: "https://here.test", aud: "venviewer" })).sub).toBe("user_a");
+    await expect(made({ azp: "https://elsewhere.test", aud: "venviewer" })).rejects.toThrow("azp");
+    await expect(made({ azp: "https://here.test", aud: "another" })).rejects.toThrow("audience");
   });
 
   it("is judged with the key given in the settings, when there is one, and the provider is never asked", async () => {
