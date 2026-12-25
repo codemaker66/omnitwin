@@ -273,12 +273,50 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect(await billingRow(entitlement)).toEqual({ ...before, customer: "cus_theirs" });
     });
 
+    it("refuses a record with a reference left out, from a page that does not say what it saw, and clears nothing", async () => {
+      const { entitlement } = await setup();
+      const whole = { billingProvider: "stripe", providerVerificationStatus: "provider_verified", providerCustomerRef: "cus_1", providerEntitlementRef: null, providerEvidenceRef: "invoice-1", accessEnforced: true };
+      expect((await patchBilling(entitlement, whole)).statusCode).toBe(200);
+      const before = await billingRow(entitlement);
+      for (const left of ["providerCustomerRef", "providerEntitlementRef", "providerEvidenceRef", "accessEnforced"]) {
+        const partial = await patchBilling(entitlement, Object.fromEntries(Object.entries(whole).filter(([field]) => field !== left)));
+        expect([left, partial.statusCode]).toEqual([left, 400]);
+      }
+      expect(await billingRow(entitlement)).toEqual(before);
+    });
+
     it("still takes the whole record from a page that does not say what it saw", async () => {
       const { entitlement } = await setup();
-      const whole = await patchBilling(entitlement, { billingProvider: "manual_invoice", providerVerificationStatus: "provider_verified", providerEvidenceRef: "invoice-1", accessEnforced: true });
+      const whole = await patchBilling(entitlement, { billingProvider: "manual_invoice", providerVerificationStatus: "provider_verified",
+        providerCustomerRef: null, providerEntitlementRef: null, providerEvidenceRef: "invoice-1", accessEnforced: true });
       expect(whole.statusCode, whole.body).toBe(200);
       expect(await billingRow(entitlement)).toMatchObject({ provider: "manual_invoice", state: "provider_verified", customer: null, evidence: "invoice-1", enforced: true, status: "active" });
     });
+  });
+
+  it("lists every person of every client, in the order they were added, however many there are", async () => {
+    const Summary = z.object({ data: z.object({
+      workspaces: z.array(z.object({ id: z.string() })), memberships: z.array(z.object({ workspaceId: z.string(), email: z.string() })), auditEvents: z.array(z.unknown()),
+    }) });
+    const { workspace } = await createWorkspace();
+    // 520 people at the first client and two at a later one, stored so that neither order is the table's own.
+    const later = randomUUID();
+    await pool.query("INSERT INTO workspaces(id, organisation_id, name, primary_venue_id, created_at) SELECT $1, organisation_id, 'Later client', $2, now() + interval '1 day' FROM workspaces WHERE id = $3",
+      [later, OTHER_VENUE, workspace.id]);
+    await pool.query(`INSERT INTO workspace_memberships(workspace_id, email, role, venue_role, created_at)
+      SELECT $1::uuid, 'person-' || n || '@example.test', 'staff', 'staff', now() + n * interval '1 minute' FROM generate_series(520, 1, -1) AS n`, [workspace.id]);
+    await pool.query(`INSERT INTO workspace_memberships(workspace_id, email, role, venue_role, created_at)
+      SELECT $1::uuid, 'later-' || n || '@example.test', 'staff', 'staff', now() + interval '1 day' + n * interval '1 minute' FROM generate_series(2, 1, -1) AS n`, [later]);
+    // An update moves a row to the end of the table; the first client stays first on the page.
+    await pool.query("UPDATE workspaces SET updated_at = now() WHERE id = $1", [workspace.id]);
+
+    const response = await server.inject({ method: "GET", url: "/onboarding/summary", headers: headers() });
+    expect(response.statusCode, response.body).toBe(200);
+    const { workspaces, memberships, auditEvents } = Summary.parse(response.json()).data;
+    expect(workspaces.map(({ id }) => id)).toEqual([workspace.id, later]);
+    expect(memberships.map(({ email }) => email)).toEqual([EMAIL, ...Array.from({ length: 520 }, (_, n) => `person-${String(n + 1)}@example.test`),
+      "later-1@example.test", "later-2@example.test"]);
+    expect(auditEvents).toEqual([]);
   });
 
   it("creates a fresh client venue through the same managed onboarding workflow", async () => {
