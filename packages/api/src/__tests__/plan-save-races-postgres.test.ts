@@ -53,6 +53,13 @@ vi.mock("@clerk/backend", async (importOriginal) => ({
   verifyToken: () => Promise.reject(new Error("not a token of this suite")),
 }));
 
+// A submit writes its emails down after it has answered. Those statements would be counted, and stopped, as the next
+// writer's own, which then runs on unheld.
+vi.mock("../services/email.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  sendEmailAsync: () => undefined,
+}));
+
 const { "the venue's staff": STAFF, "the venue's admin": ADMIN, "the venue's manager": MANAGER, "the owner": OWNER, "a link": LINK } = PLAN_ASKERS;
 /** The maker's own account: the one that takes the plan over. */
 const MAKER_SIGNED_IN = PLAN_ASKERS["its maker, signed in"];

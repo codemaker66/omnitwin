@@ -6,9 +6,10 @@ import {
   eventArchitectOpsReviews, eventArchitectRuns, eventConfigurationLinks, eventPlanChanges, evidenceItems,
   evidencePacks, files, guestFlowReplays, guestFlowScenarios, hallkeeperProgress, handoffPacks, layoutVariants,
   navmeshVersions, phaseLayoutSnapshots, photoReferences, placedObjects, proposals, referencePhotos,
-  revenueScenarios, reviewGates, staleEvidenceEvents,
+  revenueScenarios, reviewGates, staleEvidenceEvents, venueNightItemPhotos,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { NIGHT_PHOTO_CONTEXT, releaseLapsedNightPhotos } from "./night-photos.js";
 
 // ---------------------------------------------------------------------------
 // Cleanup — removes stale public preview configurations
@@ -182,7 +183,10 @@ export const ORPHANED_FILE_BATCH = 200;
  * reference_photos entry, object first, then row. These are abandoned
  * presigned-URL uploads, where the user received a presigned URL but never
  * attached the file to a loadout, and photos since taken off their loadout
- * (the Remove Photo dialog says that the file goes). Scoped to context='loadout' to avoid touching
+ * (the Remove Photo dialog says that the file goes). A photograph of a night
+ * (context night_close) goes the same way once no item of its night names it;
+ * the ones past their year are taken off their items first, so that they go
+ * in the same pass. Scoped to these two contexts to avoid touching
  * venue/space/asset files which are referenced differently (direct URL
  * columns, not reference_photos). See F17 in audit findings.
  *
@@ -201,17 +205,23 @@ export async function cleanupOrphanedFiles(
   now: Date = new Date(),
 ): Promise<OrphanedFileCleanup> {
   const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  await releaseLapsedNightPhotos(db, now);
 
   return db.transaction(async (tx) => {
     const stale = await tx.select({ id: files.id, fileKey: files.fileKey, visibility: files.visibility })
       .from(files)
       .where(and(
-        eq(files.context, "loadout"),
+        inArray(files.context, ["loadout", NIGHT_PHOTO_CONTEXT]),
         lt(files.uploadedAt, cutoff),
         notExists(
           tx.select({ one: sql`1` })
             .from(referencePhotos)
             .where(eq(referencePhotos.fileId, files.id)),
+        ),
+        notExists(
+          tx.select({ one: sql`1` })
+            .from(venueNightItemPhotos)
+            .where(eq(venueNightItemPhotos.fileId, files.id)),
         ),
       ))
       .orderBy(files.uploadedAt)
@@ -221,9 +231,11 @@ export async function cleanupOrphanedFiles(
 
     // Read again under the locks: a photo committed while this pass waited
     // keeps its file.
-    const attached = new Set((await tx.select({ fileId: referencePhotos.fileId })
-      .from(referencePhotos)
-      .where(inArray(referencePhotos.fileId, stale.map((row) => row.id)))).map((row) => row.fileId));
+    const ids = stale.map((row) => row.id);
+    const attached = new Set([
+      ...await tx.select({ fileId: referencePhotos.fileId }).from(referencePhotos).where(inArray(referencePhotos.fileId, ids)),
+      ...await tx.select({ fileId: venueNightItemPhotos.fileId }).from(venueNightItemPhotos).where(inArray(venueNightItemPhotos.fileId, ids)),
+    ].map((row) => row.fileId));
 
     const gone: string[] = [];
     let kept = 0;

@@ -28,6 +28,7 @@ import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.j
 import { networkAddressKey } from "../middleware/rate-limit-identity.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { claimSecretMatches, presentedClaimSecret } from "../services/configuration-claim-secrets.js";
+import { keptEnquiry, sendKeyOf } from "../services/enquiry-send-key.js";
 import { ENQUIRY_LIMITS, createEnquiryLimits, enquiryRefusalBody, type EnquirySender } from "../services/enquiry-limits.js";
 
 // ---------------------------------------------------------------------------
@@ -124,6 +125,9 @@ function oneAcknowledgementADay(recipient: string): SendLimit {
  * 12 November 2026: "a minimum fill of about 3 s").
  */
 const TRAP_LEAST_OPEN_MS = 3000;
+
+/** What there is to say of an enquiry answered with the one it already made. */
+const NOTHING_NEW = { replay: true, link: null, linkFailure: null, engagementFailure: null } as const;
 
 /** Which of the public forms' hidden traps an enquiry hit. */
 type TrapHit = "field" | "time" | "field and time";
@@ -420,13 +424,31 @@ export async function publicEnquiryRoutes(
     // People Book's backfill (0098) leaves those out.
     const displayName = parsed.data.name ?? parsed.data.email;
     const engagement = browserSignals ? parsed.data.engagement ?? [] : [];
+    // The same Send again, after an answer that was lost on its way: the form
+    // gives it the key it had (services/enquiry-send-key.ts), and it is
+    // answered with the enquiry it made. Asked before the hourly limits, which
+    // count enquiries kept and have counted this one.
+    const sent = {
+      guestEmail: parsed.data.email,
+      guestPhone: parsed.data.phone ?? null,
+      guestName: parsed.data.name ?? null,
+      preferredDate: parsed.data.eventDate ?? null,
+      eventType: parsed.data.eventType ?? null,
+      estimatedGuests: parsed.data.guestCount ?? null,
+      message: parsed.data.message ?? null,
+      configurationId: anchor.configurationId,
+      spaceId: anchor.spaceId,
+      roomChosen: anchor.roomName !== null,
+    };
+    const sendKey = sendKeyOf(request.headers);
+    const before = sendKey === null ? null : await keptEnquiry(db, anchor.venueId, sendKey, sent);
     // The sender's and the network's hourly limits, before anything is
     // stored. A refusal keeps nothing and counts nothing. It says which limit
     // was met and when the guest can send again, in its sentence and in its
     // details, from which a form can say it in its own words. Nothing is
     // awaited between taking an enquiry and writing it, and one that cannot
     // be written gives its counts back: only enquiries kept are counted.
-    const taken = limits === null ? null : limits.take(sender, request.ip);
+    const taken = limits === null || before?.same === true ? null : limits.take(sender, request.ip);
     if (taken !== null && !taken.allowed) {
       request.log.info({ event: "enquiry.limited", limit: taken.limit }, "enquiry refused: an hourly limit is full");
       return reply.status(429)
@@ -434,27 +456,19 @@ export async function publicEnquiryRoutes(
         .send(enquiryRefusalBody(taken.limit, taken.retryAfterSeconds));
     }
     const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };
-    const stored = await db.transaction(async (tx) => {
-      const [enquiry] = await tx.insert(enquiries).values({
-        configurationId: anchor.configurationId,
+    const stored = before?.same === true ? { ...NOTHING_NEW, enquiry: before.enquiry } : await db.transaction(async (tx) => {
+      const insert = tx.insert(enquiries);
+      const row = {
+        ...sent,
         venueId: anchor.venueId,
-        spaceId: anchor.spaceId,
         userId: null,
-        guestEmail: parsed.data.email,
-        guestPhone: parsed.data.phone ?? null,
-        guestName: parsed.data.name ?? null,
-        state: "submitted",
+        state: "submitted" as const,
         // enquiries.name holds 200 characters and an email may be 255: a guest
         // who gives no name is filed under their email cut to the column, as
         // the person made from it is (people-link.ts), never refused for it.
         name: cutToCharacters(displayName, ENQUIRY_NAME_MAX),
         email: parsed.data.email,
-        preferredDate: parsed.data.eventDate ?? null,
-        eventType: parsed.data.eventType ?? null,
-        estimatedGuests: parsed.data.guestCount ?? null,
-        message: parsed.data.message ?? null,
         source,
-        roomChosen: anchor.roomName !== null,
         ...(attribution === null ? {} : {
           referrerHost: attribution.referrerHost,
           utmSource: attribution.utmSource,
@@ -462,7 +476,21 @@ export async function publicEnquiryRoutes(
           utmCampaign: attribution.utmCampaign,
           acquisitionChannel: attribution.acquisitionChannel,
         }),
-      }).returning();
+      };
+      let enquiry: typeof enquiries.$inferSelect | undefined;
+      if (sendKey !== null && before === null) {
+        [enquiry] = await insert.values({ ...row, idempotencyKey: sendKey })
+          .onConflictDoNothing({ target: [enquiries.venueId, enquiries.idempotencyKey] }).returning();
+        if (enquiry === undefined) {
+          // The same Send landed twice at once: this one waited for the other
+          // to be kept, and is answered with it.
+          const first = await keptEnquiry(tx, anchor.venueId, sendKey, sent);
+          if (first?.same === true) return { ...NOTHING_NEW, enquiry: first.enquiry };
+        }
+      }
+      // It came with no key; or with one that other words came with, which is
+      // no reason to lose it: it is kept as its own, without the key.
+      if (enquiry === undefined) [enquiry] = await insert.values(row).returning();
       if (enquiry === undefined) return null;
 
       // A guest submission is attributed to nobody (changedBy is null).
@@ -523,7 +551,7 @@ export async function publicEnquiryRoutes(
           engagementFailure = linkFailureOf(error);
         }
       }
-      return { enquiry, link, linkFailure, engagementFailure };
+      return { enquiry, replay: false, link, linkFailure, engagementFailure };
     }).catch((error: unknown) => {
       giveBack();
       throw error;
@@ -533,7 +561,14 @@ export async function publicEnquiryRoutes(
       giveBack();
       return reply.status(500).send({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" });
     }
-    const { enquiry, link, linkFailure, engagementFailure } = stored;
+    const { enquiry, replay, link, linkFailure, engagementFailure } = stored;
+    if (replay) {
+      giveBack();
+      request.log.info(
+        { event: "enquiry.sent_again", enquiryId: enquiry.id, venueId: anchor.venueId },
+        "an enquiry sent again after a lost answer was answered with the one it made",
+      );
+    }
     // Ids, the outcome and a failure's class and SQLSTATE only: never the
     // guest's email, name or phone, nor an error's message.
     if (link !== null) {
@@ -559,7 +594,7 @@ export async function publicEnquiryRoutes(
     // enquiry, the trap and the time the form says it was open; never the
     // guest, their address or their words, nor what the field held.
     const trapped = trapHit(parsed.data);
-    if (trapped !== null) {
+    if (trapped !== null && !replay) {
       request.log.warn(
         { event: "enquiry.trapped", enquiryId: enquiry.id, venueId: anchor.venueId, trap: trapped, openMs: parsed.data.openMs ?? null },
         "enquiry kept and its emails held back: it hit the public form's hidden trap",
@@ -603,7 +638,10 @@ export async function publicEnquiryRoutes(
       // list route already supports. A failure here must not fail the guest's
       // submission — the enquiry row is already committed and is the record of
       // truth — so it is reported and logged loudly instead.
-      try {
+      // An enquiry sent again was announced when it first came. Its emails
+      // below are asked for again all the same: each is kept to one by its own
+      // key, so one that a restart cut off before it was recorded still goes.
+      if (!replay) try {
         const notified = await notifyCommercialTeam(db, {
           venueId: anchor.venueId,
           ...(accessRequest ? {
@@ -753,7 +791,7 @@ export async function publicEnquiryRoutes(
       }
     });
 
-    return reply.status(201).send({
+    return reply.status(201).header("idempotency-replay", String(replay)).send({
       data: {
         enquiryId: enquiry.id,
         message: "Your enquiry has been sent to the events team",

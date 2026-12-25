@@ -113,7 +113,6 @@ validates `env.ts` on startup, exits with a clear error).
 | `NODE_ENV`              | Set to `production`                                        |
 | `DATABASE_URL`          | Neon console → branch `production` → Pooled connection     |
 | `JWT_SECRET`            | `openssl rand -hex 32`                                     |
-| `CLERK_PUBLISHABLE_KEY` | Clerk dashboard → API Keys (`pk_live_...`)                 |
 | `CLERK_SECRET_KEY`      | Clerk dashboard → API Keys (`sk_live_...`)                 |
 | `CLERK_WEBHOOK_SECRET`  | Clerk dashboard → Webhooks → endpoint → Signing Secret (`whsec_...`) |
 | `CORS_ORIGINS`          | Comma-separated, no trailing slash. Production value: `https://omnitwin-web.vercel.app` |
@@ -227,14 +226,14 @@ that note describes April, not now. This section was corrected on 11 November
 
 ## "API is returning 500s"
 
-1. Check `/health/ready` — if that's 500, the issue is startup/env/DB.
+1. Check `/health/ready` — if that's 503, the issue is startup/env/DB.
 2. Check `mcp__railway__get_logs log_type=deploy lines=50` for the actual
    error.
 3. Common culprits:
    - **Missing env var** — crashed with `Environment validation failed: XYZ`. Fix: Blake sets it on Railway's site.
    - **Missing table/column** — `relation "..." does not exist` or `column "..." does not exist`. The deploy applies migrations (see above): read the Railway deployment log for the pre-deploy line and why it failed. Do not apply the SQL by hand.
    - **DB connection** — `ECONNREFUSED`, `password authentication failed`. Fix: check Neon dashboard → project suspended? Password rotated? `DATABASE_URL` still valid?
-   - **Clerk auth** — `Invalid publishable key`. Fix: confirm `CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` match the active Clerk instance.
+   - **Clerk auth** — `Invalid publishable key`. Fix: confirm that the API's `CLERK_SECRET_KEY` and the web app's `VITE_CLERK_PUBLISHABLE_KEY` belong to the same, active Clerk instance.
 
 ---
 

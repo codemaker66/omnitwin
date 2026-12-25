@@ -253,10 +253,11 @@ export const FRESH_ENQUIRY_CHANGED_SINCE = "Your later changes were not sent.";
  *  and when to send again, instead (api/enquiry-limit-words.ts). */
 export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
 /** Said when no answer came back to say how the enquiry went: the API stores
- *  one before it answers, so this one may have reached the hall, and a second
- *  Send would make another. */
+ *  one before it answers, so this one may have reached the hall. The same words
+ *  sent again are the same enquiry (api/enquiry-send-key.ts); the phone number
+ *  sits on screen beside this line. */
 export const FRESH_ENQUIRY_UNANSWERED =
-  "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
+  "No answer came back to say whether this enquiry reached the hall. Send it again: unchanged, it goes once.";
 
 /** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
  *  message so an introduction request does not reach the team looking like an
