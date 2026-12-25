@@ -1,0 +1,190 @@
+/* The guest numbers' form (GuestNumbers.tsx). It opens in place on ivory
+   sheets and on the forest panel alike, so every line is mixed from the ink
+   around it. */
+
+.guest-numbers {
+  display: grid;
+  gap: 18px;
+  width: 100%;
+  max-width: 640px;
+  padding: 18px 0 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+
+/* Named under the place: the pages it opens on have rules of their own for a
+   paragraph and a box, and the form reads the same on all of them. */
+.guest-numbers-place .guest-numbers p,
+.guest-numbers-place .guest-numbers ul,
+.guest-numbers-place .guest-numbers dl,
+.guest-numbers-place .guest-numbers dd {
+  margin: 0;
+}
+
+.guest-numbers ul {
+  padding: 0;
+  list-style: none;
+}
+
+.guest-numbers__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.guest-numbers__boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 16px 20px;
+  align-items: start;
+}
+
+.guest-numbers__box {
+  display: grid;
+  gap: 6px;
+}
+
+.guest-numbers__box label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.guest-numbers-place .guest-numbers__box input {
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, currentColor 58%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 26px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.guest-numbers-place .guest-numbers__box input:focus-visible,
+.guest-numbers button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+.guest-numbers-place .guest-numbers__box input[aria-invalid="true"] {
+  border-width: 2px;
+  border-color: currentColor;
+}
+
+.guest-numbers__hint {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.guest-numbers-place .guest-numbers__fault {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.guest-numbers__what {
+  display: grid;
+  gap: 14px;
+}
+
+.guest-numbers__heading {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The numbers stand under each other, so a wrong one is seen at a glance. */
+.guest-numbers__follow {
+  display: grid;
+  gap: 6px;
+}
+
+.guest-numbers__follow > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  align-items: baseline;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.guest-numbers__follow dt {
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.guest-numbers__follow dd {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.guest-numbers__follow dd strong {
+  font-weight: 600;
+}
+
+.guest-numbers__keep {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.guest-numbers-place .guest-numbers__note {
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.guest-numbers__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.guest-numbers__actions button,
+.guest-numbers__open {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guest-numbers__actions button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.guest-numbers__open:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+.guest-numbers-place {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 2px 0 16px;
+  justify-items: start;
+}
+
+.guest-numbers-place .guest-numbers-place__said {
+  margin: 0;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}

@@ -7,6 +7,8 @@ import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
 import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
+import { giveExpected, numbersReading, numbersWritten } from "../../../test/event-numbers.js";
+import { forgetUnsentWords } from "../../../lib/unsent-words.js";
 
 // ---------------------------------------------------------------------------
 // The staff Enquiries desk: pipeline counts that filter, a newest-first list
@@ -54,6 +56,14 @@ vi.mock("../../../api/spaces.js", () => ({
 
 vi.mock("../../../api/crm.js", () => ({
   createOpportunityFromEnquiry: mocks.createOpportunityFromEnquiry,
+}));
+
+// What a page does with an event's guest numbers, changed on it (T-1081).
+const eventNumbers = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
+vi.mock("../../../api/events.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/events.js")>(),
+  getEventNumbers: eventNumbers.get,
+  setEventNumbers: eventNumbers.set,
 }));
 
 vi.mock("../../../stores/toast-store.js", () => ({
@@ -260,6 +270,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   forgetAllDeskWords();
+  forgetUnsentWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -1529,5 +1540,44 @@ describe("EnquiriesView keyboard triage", () => {
     mocks.countEnquiryStages.mockResolvedValue(stageCounts({ approved: 3 }));
     render(<EnquiriesView />);
     expect(await screen.findByRole("heading", { name: "All caught up" })).toBeDefined();
+  });
+});
+
+describe("the guest numbers of an enquiry's event", () => {
+  const withEvent = (state = "under_review"): Enquiry => ({ ...enquiry(1, state), estimatedGuests: 120, eventId: "event-1" });
+  const guests = (): string => screen.getByText("guests", { selector: "dt" }).nextElementSibling?.textContent ?? "";
+  const show = async (shown: Enquiry): Promise<void> => {
+    mocks.listEnquiryPage.mockResolvedValue(page([shown], {}));
+    mocks.getEnquiry.mockResolvedValue(shown);
+    wideDesk();
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 1,/u }));
+    await screen.findByText("guests", { selector: "dt" });
+  };
+  beforeEach(() => {
+    eventNumbers.get.mockReset().mockResolvedValue(numbersReading(120));
+    eventNumbers.set.mockReset().mockResolvedValue(numbersWritten(130));
+  });
+
+  it("shows the number just given on the enquiry and its row, though the enquiry cannot be read again", async () => {
+    await show(withEvent());
+    expect(guests()).toBe("120");
+    mocks.getEnquiry.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("130"); });
+    expect(eventNumbers.set).toHaveBeenCalledWith("event-1", { given: { headcountExpected: 130 }, seen: { headcountExpected: 120 } });
+    expect(row("Client 1").getAttribute("aria-label") ?? row("Client 1").textContent).toContain("130 guests");
+  });
+
+  it("shows the enquiry as it stands once it has been read again", async () => {
+    await show(withEvent());
+    mocks.getEnquiry.mockResolvedValue({ ...withEvent(), estimatedGuests: 140, updatedAt: "2026-09-24T14:00:00.000Z" });
+    await giveExpected("130");
+    await waitFor(() => { expect(guests()).toBe("140"); });
+  });
+
+  it("is not offered on an enquiry that was declined", async () => {
+    await show(withEvent("rejected"));
+    expect(screen.queryByRole("button", { name: "Change the guest numbers" })).toBeNull();
   });
 });

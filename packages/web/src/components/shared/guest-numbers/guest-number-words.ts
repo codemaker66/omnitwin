@@ -1,0 +1,158 @@
+import {
+  EVENT_NUMBER_FIELDS, MOST_EVENT_GUESTS,
+  type EventNumberField, type EventNumbers, type EventNumbersReading, type EventNumbersSeen, type EventNumbersWritten,
+} from "@omnitwin/types";
+
+// ---------------------------------------------------------------------------
+// What the guest numbers' form reads out of its boxes, and what it says: which
+// records will take a new number and which keep the one they have, before
+// anybody presses Save, and what became of them after.
+// ---------------------------------------------------------------------------
+
+/** The three numbers in the order they are asked for. */
+export const NUMBERS_IN_ORDER = ["headcountExpected", "headcountGuaranteed", "headcountSetFor"] as const satisfies readonly EventNumberField[];
+
+export const NUMBER_LABELS: Readonly<Record<EventNumberField, string>> = {
+  headcountExpected: "Expected",
+  headcountGuaranteed: "Guaranteed",
+  headcountSetFor: "Room set for",
+};
+
+export const NUMBER_HINTS: Readonly<Record<EventNumberField, string>> = {
+  headcountExpected: "The number every desk works with",
+  headcountGuaranteed: "What the client pays for at least",
+  headcountSetFor: "How many places are laid",
+};
+
+/** The three boxes as they are typed. */
+export type TypedNumbers = Readonly<Record<EventNumberField, string>>;
+
+export function typedAs(numbers: EventNumbers): TypedNumbers {
+  const text = (count: number | null): string => (count === null ? "" : String(count));
+  return {
+    headcountExpected: text(numbers.headcountExpected),
+    headcountGuaranteed: text(numbers.headcountGuaranteed),
+    headcountSetFor: text(numbers.headcountSetFor),
+  };
+}
+
+/** A count in figures, "1200" or as people write it, "1,200" and "1 200"; null for an empty box and for anything else. */
+export function countTyped(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^(?:\d+|\d{1,3}(?:[, ]\d{3})+)$/u.test(trimmed)) return null;
+  const count = Number(trimmed.replace(/[, ]/gu, ""));
+  return count >= 1 && count <= MOST_EVENT_GUESTS ? count : null;
+}
+
+export function countRefusal(text: string): string {
+  const figures = /^[\d, ]+$/u.test(text.trim()) ? Number(text.replace(/[, ]/gu, "")) : null;
+  if (figures === 0) return "Leave this empty while nobody has said.";
+  if (figures !== null && figures > MOST_EVENT_GUESTS) return `The most this can be is ${MOST_EVENT_GUESTS.toLocaleString("en-GB")}.`;
+  return "Write whole guests in figures, such as 120.";
+}
+
+/** Whether a box holds something that is no count. An empty one says that nobody knows. */
+export function unreadable(text: string): boolean {
+  return text.trim() !== "" && countTyped(text) === null;
+}
+
+/** Whether two boxes say the same number, however it is written. */
+export function sameCount(one: string, other: string): boolean {
+  if (unreadable(one) || unreadable(other)) return one.trim() === other.trim();
+  return countTyped(one) === countTyped(other);
+}
+
+/** The numbers the boxes change, and what was shown of exactly those; null when they change none. */
+export function changeIn(typed: TypedNumbers, shown: EventNumbers): { readonly given: EventNumbersSeen; readonly seen: EventNumbersSeen } | null {
+  const moved = EVENT_NUMBER_FIELDS.filter((field) => countTyped(typed[field]) !== shown[field]);
+  if (moved.length === 0) return null;
+  return {
+    given: Object.fromEntries(moved.map((field) => [field, countTyped(typed[field])])),
+    seen: Object.fromEntries(moved.map((field) => [field, shown[field]])),
+  };
+}
+
+const guests = (count: number): string => count.toLocaleString("en-GB");
+
+/** "The deal", "The deal and the enquiry", "The deal, the enquiry and Dinner". */
+function listed(names: readonly string[]): string {
+  const last = names.at(-1) ?? "";
+  return names.length < 2 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
+}
+
+const startingLarge = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
+export interface NumberFollowing {
+  readonly id: string;
+  /** "The deal", "The enquiry from Anna Sinclair", "Dinner". */
+  readonly name: string;
+  readonly was: number | null;
+  readonly now: number | null;
+}
+
+export interface NumberConsequences {
+  /** The records that take the new expected number, each with what it says now. */
+  readonly follow: readonly NumberFollowing[];
+  /** What keeps a number other than the new one, each in a sentence. */
+  readonly keep: readonly { readonly id: string; readonly words: string }[];
+  /** Fewer places laid than guests expected, or null. */
+  readonly short: string | null;
+}
+
+/** What a Save of `given` will do beside the three numbers themselves. */
+export function consequencesOf(reading: EventNumbersReading, given: EventNumbersSeen): NumberConsequences {
+  const numbers = { ...reading.numbers, ...given };
+  const now = given.headcountExpected;
+  const was = reading.numbers.headcountExpected;
+  const short = numbers.headcountSetFor !== null && numbers.headcountExpected !== null && numbers.headcountSetFor < numbers.headcountExpected
+    ? `The room is set for ${guests(numbers.headcountExpected - numbers.headcountSetFor)} fewer than are expected.` : null;
+  if (now === undefined) return { follow: [], keep: [], short };
+  const { follows, keeps } = reading;
+  // A number taken away takes nothing from the deal or the client's enquiry; a
+  // part of the day that held it is left with none.
+  const copies: NumberFollowing[] = now === null ? [] : [
+    ...(follows.deal === null ? [] : [{ id: follows.deal.id, name: "The deal", was: follows.deal.guests, now }]),
+    ...follows.enquiries.map((enquiry) => ({ id: enquiry.id, name: `The enquiry from ${enquiry.name}`, was: enquiry.guests, now })),
+  ];
+  return {
+    follow: [
+      ...copies.filter((copy) => copy.was !== now),
+      ...follows.phases.map((part) => ({ id: part.id, name: part.name, was, now })),
+    ],
+    keep: [
+      ...keeps.phases.flatMap((part) => (part.guests === null || part.guests === now ? [] : [{ id: part.id, words: `${part.name} has a number of its own, ${guests(part.guests)}.` }])),
+      ...keeps.proposals.flatMap((sent) => (sent.guests === null || sent.guests === now ? []
+        : [{ id: sent.id, words: `The proposal “${sent.name}” was sent with ${guests(sent.guests)}. The client goes on seeing that until you send another version.` }])),
+      ...keeps.layouts.flatMap((layout) => (layout.guests === null || layout.guests === now ? []
+        : [{ id: layout.id, words: `The layout “${layout.name}” was approved with ${guests(layout.guests)}. Its sheet goes on saying that.` }])),
+    ],
+    short,
+  };
+}
+
+/** The three as they stand, in one line; what nobody has given is left out. */
+export function standingWords(numbers: EventNumbers): string {
+  const said = [
+    ...(numbers.headcountExpected === null ? [] : [`${guests(numbers.headcountExpected)} expected`]),
+    ...(numbers.headcountGuaranteed === null ? [] : [`${guests(numbers.headcountGuaranteed)} guaranteed`]),
+    ...(numbers.headcountSetFor === null ? [] : [`room set for ${guests(numbers.headcountSetFor)}`]),
+  ];
+  return said.length === 0 ? "no number given" : listed(said);
+}
+
+/** After a Save: how the three stand, what took the new one, and who is asked. */
+export function savedWords(written: EventNumbersWritten): string {
+  const { carried } = written;
+  const took = [
+    ...(carried.deal === null ? [] : ["the deal"]),
+    ...(carried.enquiries.length === 0 ? [] : [carried.enquiries.length === 1 ? "the enquiry" : "the enquiries"]),
+    ...(carried.phases.length > 3 ? [`${String(carried.phases.length)} parts of the day`] : carried.phases.map((part) => part.name)),
+  ];
+  const now = written.headcountExpected;
+  const verb = took.length === 1 && carried.enquiries.length < 2 && carried.phases.length < 2 ? "says" : "say";
+  return [
+    `Saved: ${standingWords(written)}.`,
+    ...(took.length === 0 || now === null ? [] : [`${startingLarge(listed(took))} now ${verb} ${guests(now)}.`]),
+    "The floor is asked to acknowledge it.",
+  ].join(" ");
+}

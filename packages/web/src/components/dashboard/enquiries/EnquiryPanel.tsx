@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
-import { occasionLabel } from "@omnitwin/types";
+import { CLOSED_ENQUIRY_STATES, occasionLabel } from "@omnitwin/types";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { RecordFirstResponseResult } from "@omnitwin/types";
 import type { Enquiry, StatusHistoryEntry } from "../../../api/enquiries.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
+import { GuestNumbers } from "../../shared/guest-numbers/GuestNumbers.js";
 import { AIDraftPanel } from "../../ai/AIDraftPanel.js";
 import { draftEnquirySummary } from "../../../api/ai-assistant.js";
 import { useAIDraftsAvailable } from "../../../hooks/use-ai-drafts-available.js";
@@ -128,6 +129,8 @@ interface EnquiryPanelProps {
   readonly onCancel: () => void;
   readonly onLetNoteGo: (to: ConfirmTarget) => void;
   readonly onCreateOpportunity: () => void;
+  /** The guest numbers of this enquiry's event were changed, or found changed: the enquiry is read again. `followed` is the number it took. */
+  readonly onGuestNumbers: (enquiryId: string, followed: number | null) => void;
 }
 
 function isEditable(target: EventTarget): boolean {
@@ -197,6 +200,11 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         {request === null
           ? <EnquiryFacts enquiry={enquiry} roomName={room === undefined ? undefined : room?.name ?? null} nowMs={nowMs} diary={props.diary} />
           : <p className="enq-request">{requestWords(request).ask}</p>}
+        {/* An enquiry that is over keeps the number it ended with. */}
+        {request === null && (
+          <GuestNumbers eventId={isOver(enquiry) ? null : enquiry.eventId} venueId={enquiry.venueId} eventName={enquiryName(enquiry)}
+            guests={enquiry.estimatedGuests} onNumbers={(_numbers, followed) => { props.onGuestNumbers(enquiry.id, followed); }} />
+        )}
 
         <section className="enq-section">
           <h3>Next step</h3>
@@ -282,6 +290,11 @@ export function RoomPhotoBand({ photo }: { readonly photo: RoomPhoto }): ReactEl
 // ---------------------------------------------------------------------------
 // Facts
 // ---------------------------------------------------------------------------
+
+/** Declined, withdrawn or put away: nothing of it changes any more. */
+function isOver(enquiry: Enquiry): boolean {
+  return (CLOSED_ENQUIRY_STATES as readonly string[]).includes(enquiry.state);
+}
 
 function EnquiryFacts({ enquiry, roomName, nowMs, diary }: {
   readonly enquiry: Enquiry;

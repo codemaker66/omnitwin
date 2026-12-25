@@ -1,10 +1,10 @@
 import type { CompetitorCapture, CompetitorWatch } from "@omnitwin/types";
 import type { DeskRule, PricingDesk } from "../../../api/pricing-desk.js";
-import type { PricingRule } from "../../../api/pricing.js";
-import { LEFT_BLANK } from "../changed-elsewhere.js";
+import type { PricingRule, RateAsItStands, RateChangedSinceSeen, UpdatePricingRuleInput } from "../../../api/pricing.js";
+import { LEFT_BLANK, notSavedNowWords, notSavedWords } from "../changed-elsewhere.js";
 import { changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
 import type { CaptureDraft, CompetitorDraft } from "./CompetitorPanels.js";
-import { amountMinor, draftOf, moneyWords, roomName, type RateDraft } from "./pricing-desk-format.js";
+import { amountMinor, dateWords, draftOf, moneyWords, priceWords, roomName, type RateDraft } from "./pricing-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // What a person has typed on the Pricing desk and not saved: a rate, a venue
@@ -118,6 +118,43 @@ export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: 
   if (field === "isActive") return draft.isActive ? "offered" : "not offered";
   const value = draft[field];
   return typeof value === "string" && value.trim() !== "" ? value : LEFT_BLANK;
+}
+
+/** How a rate now stands in a field a colleague changed and this person did
+ *  not type in, where what they typed is read with it: a price means another
+ *  thing by the head than for the booking, and a first date is held to the last. */
+function standsNow(field: RateChangedSinceSeen["fields"][number], rule: RateAsItStands): string | null {
+  switch (field) {
+    case "type":
+      return rule.type === "tiered" ? "It now goes by guest numbers, so no price can be set for it here."
+        : `It is now charged ${CHARGED[rule.type]}: look again at what you typed before you save it.`;
+    case "amount":
+      return `Its price is now ${priceWords(rule)}.`;
+    case "validFrom":
+    case "validTo": {
+      const date = rule[field];
+      const which = field === "validFrom" ? "first" : "last";
+      return date === null ? `It now has no ${which} date.` : `Its ${which} date is now ${dateWords(date)}.`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** A change to a rate refused for a colleague's. A field both changed shows
+ *  what was saved beside the person's words; one that only the colleague
+ *  changed is said here, since nothing in the form marks it. A rate by guest
+ *  numbers has no price in the form for the saved one to stand beside. */
+export function rateNotSavedWords(refused: Pick<RateChangedSinceSeen, "fields">, rule: RateAsItStands, sent: UpdatePricingRuleInput, nowMs: number, zone: string): string {
+  const theirs = refused.fields.filter((field) => sent[field] === undefined).map((field) => standsNow(field, rule)).filter((words) => words !== null);
+  if (theirs.length === 0) return notSavedWords("rate", rule.updatedAt, nowMs, zone);
+  const beside = rule.type !== "tiered" && refused.fields.some((field) => sent[field] !== undefined) ? ["The saved version of the rest is shown beside yours."] : [];
+  return notSavedNowWords("rate", rule.updatedAt, nowMs, [...new Set(theirs), ...beside].join(" "), zone);
+}
+
+/** The price list with a rate as a colleague left it, until it is read again. */
+export function withRateAsItStands(desk: PricingDesk, rule: RateAsItStands): PricingDesk {
+  return { ...desk, rules: desk.rules.map((one) => one.id === rule.id ? { ...one, ...rule } : one) };
 }
 
 /** The price list with a rate just saved on it, until it is read again: the
