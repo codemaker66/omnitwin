@@ -8,18 +8,20 @@ import {
   type RoomDaySpan,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
-import { bookings, events, spaces, turnaroundRules, venues } from "../db/schema.js";
+import { bookings, enquiries, events, spaces, turnaroundRules, venues } from "../db/schema.js";
 import { canReadRoomDay, isClientSideRole } from "../utils/query.js";
 import { resolveTurnaroundRule } from "./calendar-conflicts.js";
 import { clientHoldsEventLink } from "./conversations.js";
+import { bookingNameForTheClient } from "./enquiry-event.js";
 import { isCalendarDate, venueDayWindow } from "./public-discovery.js";
 
 // ---------------------------------------------------------------------------
 // The room's day for the When ribbon (goal 19 S6; D6).
 //
 // Before the client's side proposes a time they see where the room is already
-// spoken for, never who by: their own event's slots by name, every other
-// booking in the room as an anonymous span, held or busy, decided by the same
+// spoken for, never who by: their own event's slots by name (the event's, when
+// a slot is titled by somebody's address or number), every other booking in
+// the room as an anonymous span, held or busy, decided by the same
 // bookingRoomStatus the public discovery door uses. The day is the venue's
 // own: 04:00 to 04:00 the next morning on the venue's clock, as the Diary
 // counts it. The venue's turnaround for the room and this event's type comes
@@ -58,6 +60,8 @@ export async function loadRoomDay(
 
   const [context] = await db.select({
     venueId: events.venueId,
+    name: events.name,
+    startsAt: events.startsAt,
     eventType: events.eventType,
     timezone: venues.timezone,
   }).from(events)
@@ -88,7 +92,10 @@ export async function loadRoomDay(
     title: bookings.title,
     startsAt: bookings.startsAt,
     endsAt: bookings.endsAt,
+    askedByEmail: enquiries.email,
+    askedByPhone: enquiries.guestPhone,
   }).from(bookings)
+    .leftJoin(enquiries, and(eq(enquiries.id, bookings.enquiryId), eq(enquiries.venueId, context.venueId)))
     .where(and(
       eq(bookings.venueId, context.venueId),
       eq(bookings.spaceId, space.id),
@@ -116,7 +123,8 @@ export async function loadRoomDay(
   for (const row of rows) {
     const instants = { startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() };
     if (row.eventId === eventId) {
-      spans.push({ kind: "yours", bookingId: row.id, title: row.title, ...instants });
+      const title = bookingNameForTheClient(row.title, { email: row.askedByEmail, guestPhone: row.askedByPhone }, context, timeZone);
+      spans.push({ kind: "yours", bookingId: row.id, title, ...instants });
       continue;
     }
     const effect = bookingRoomStatus(row);
