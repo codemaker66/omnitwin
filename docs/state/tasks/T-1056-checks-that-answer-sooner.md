@@ -79,6 +79,36 @@ Three desktop cases press Send too (`public-config-flow.spec.ts`) and stand as t
 while the room still loads. In four of six runs of one of them no picture was sent at all, in the old arrangement as in the new; the
 cases ask only for the form, so none of them had ever said so. That is the product's own matter and not this change's.
 
+## The first case of a machine
+
+The last check before this change went up had one failure: on a hosted machine whose first case was a phone case of the planner, the
+furniture list had not settled five seconds after the press. Mesa keeps each shader it has built on the disk, and a hosted machine starts
+with none, so the first case that opens the planner builds all of the hall's inside its own limits. In both whole runs of this change that
+case had taken five to seven seconds longer than the same case did elsewhere, and passed. The old arrangement opened the planner once
+before the first case; this one had only read the graphics libraries.
+
+So the furnished hall is now opened before the first case, as the cases open it: on a small phone and a larger one with the furniture
+list, and on a desk with a click on the floor (`e2e/support/warm-the-graphics.ts`). One phone alone is not enough: the screen decides what
+of the hall is drawn, and more is built after the first press. The browser then stays open for two more seconds, because Mesa writes a
+shader down a little after it has built it: closed at once, the store held 373 files, closed three seconds later 428. Measured on one
+hosted machine (AMD EPYC 9V45), each time on a store that held only what is named, and before those two seconds were added:
+
+| Mesa's store held | phone, 320 wide: press of Add, whole case | phone, 430 wide: the same | desk: first click, whole case |
+|---|---|---|---|
+| nothing | 8.1 s, 14.3 s | not measured | 8.8 s, 10.9 s |
+| what the same case had left | 3.4 s, 9.4 s | not measured | 4.2 s, 6.8 s |
+| what one phone and a glance on a desk had left | 3.6 s, 10.7 s | 3.9 s, 10.5 s | 4.6 s, 7.2 s |
+| what the three visits had left | 1.6 s, 8.3 s | 1.8 s, 8.8 s | 3.7 s, 6.1 s |
+
+The three visits took 24 seconds there, on each of the eight browser machines, about three machine minutes of a whole run. Should the
+drawing fail, the run goes on and says so on its own page: a planner that does not open is for the cases to report.
+
+## The lint line may name files too
+
+`lint-in-parts.mjs` reads what to lint from the web app's own `lint` script. T-1048 lets that script name the settings files beside the
+folders (`*.config.ts`), which this one refused: each of the two changes was right alone, and together they would have failed. It takes
+files by their ending now, a test holds it to that, and lint, every type and all of `.github`'s own tests were run on one tree with both.
+
 ## What it does not do
 
 It does not bring the slowest tenth under five minutes. Last week's real runs, played again in a model with the job lengths of run
