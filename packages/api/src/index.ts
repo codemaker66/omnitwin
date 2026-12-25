@@ -78,6 +78,7 @@ import { venueObservationRoutes } from "./routes/observations.js";
 import { supplierArrivalRoutes } from "./routes/supplier-arrivals.js";
 import { noteRoutes } from "./routes/notes.js";
 import { buildingCheckRoutes } from "./routes/building-checks.js";
+import { nightCloseRoutes } from "./routes/night-close.js";
 import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
 import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "./routes/event-day-ops.js";
@@ -639,6 +640,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(noteRoutes, { db, prefix: "/venues" });
   // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
   await server.register(buildingCheckRoutes, { db, prefix: "/venues" });
+  await server.register(nightCloseRoutes, { db, env, prefix: "/venues" });
   await server.register(venueThreadRoutes, { db, prefix: "/venues" });
   await server.register(aiUsageRoutes, { db, env, prefix: "/venues" });
   await server.register(threadRoutes, { db, prefix: "/threads" });
