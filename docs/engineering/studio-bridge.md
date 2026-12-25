@@ -288,12 +288,19 @@ No other query is taken. A request that holds any other key, or `view` with any 
 Route names here are proposals; the behaviour is the contract. One route serves row plans and document plans, before and after a claim. The bridge never chooses between a public and a signed-in route.
 
 - **A token that is sent and not valid** answers 401 `SIGN_IN_ENDED`. It is never read as no token. The bridge asks the sign-in library for a fresh one once.
-- **Every refusal of the sign-in itself has the same two ways on**: "Sign in", and "Open without signing in", which sends the same request with no token, under the scope of no account (3.6). These are that 401 and the three 403s of today's sign-in check, `EMAIL_REQUIRED`, `EMAIL_UNVERIFIED` and `INVITATION_REQUIRED` (E41). Only `PLAN_NOT_YOURS` speaks of the plan, so the bridge reads any other 403 as a refusal of the sign-in.
+- **Every refusal of the sign-in itself has the same two ways on**: "Sign in", and "Open without signing in", which sends the same request with no token, under the scope of no account (3.6). These are that 401 and the three 403s of today's sign-in check, `EMAIL_REQUIRED`, `EMAIL_UNVERIFIED` and `INVITATION_REQUIRED` (E41). Only `PLAN_NOT_YOURS` speaks of the plan, so the bridge reads any other 403 as a refusal of the sign-in. A page opened without signing in stays so while the sign-in library goes on naming the person whose sign-in was refused, also through a reload that the bridge makes itself. Once the library says that they are signed out, or names somebody else, that counts as on any page.
 - **A person's scope never sends without a token.** What is kept under a signed-in person's scope goes with that person's token or not at all: the load, the state read, a save, a send, the cards. Without a token the request would be answered as a stranger's, and the answer would say nothing about the person's own plan.
 - **No token is not yet signed out.** The bridge asks the sign-in library itself, because the web application's getter answers null for every cause (E40). Signed out means one thing: the library is ready and holds no session. Sending then stops, `signed-out`, until a sign-in, and the library is asked again when the connection or the page comes back. In every other case the request has had no answer, and is tried again like any other: the library throws an error, its offline error or another; it has not loaded, works only in part or cannot load; it holds a session and gives no token. The wait for a token counts in the request's own time limit.
 - **A code** draws on the code resolver's own allowance (E4): thirty a minute, counted as the resolver counts it, whoever is signed in, and one allowance for the two routes together. The limiter counts each route apart even when two name one group, so both are given the same limiter object. It runs at `onRequest`, ahead of the general limiter, and only when the reference is a code: the limiter lets through any request that another has already counted, so one attached as a pre-handler is never applied (E5). A request by id has the general limit. A test sends thirty-one codes in a minute, spread over both routes, and the last is refused.
 - **The claim secret** is kept by plan id, so a load by code cannot present one (E28). The bridge keeps the code beside the id for plans it makes. For an earlier plan, when the answer is `as: "link"` and this browser holds a secret for `plan.id`, the bridge asks once more, by id, before Studio starts.
 - The answer is sent `private, no-store`, because one address answers two readers differently.
+
+**The build's note (T-1044, 24 December 2026).** What the bridge's browser half (`packages/studio-bridge/src/browser/`) settles:
+
+- **How the sign-in library reaches Studio's pages.** Studio loads no script for it. The bridge brings in the script that the web application's own provider loads, from the host that the public sign-in key names; the build writes that key and the API's address into the module, and neither is a secret. It is brought in only where it may have something to say: the cookie that stands beside a session hints at one, or this browser remembers a person who worked here. Everybody else is signed out from the first moment, and their plan does not wait for it.
+- **A token has ten seconds of its own**, because the library goes on trying for some minutes when its server does not answer. What the wait takes of a request's ten seconds is gone from them.
+- **A library that did not come is failing, and nobody is signed out by it.** The next request tries it again, at a new address each time: Safari keeps a script that broke off half way for as long as the tab lives.
+- **No request takes a cookie along or names the page it came from**, and a redirect is no answer.
 
 ### 3.2 Who may open a plan
 
@@ -408,13 +415,25 @@ Studio's builder chose **Option K** (21 December 2026): Studio's own device reco
 | Start-up reads stay immediate | Yes. | Yes, if it is filled first. |
 | A reload, a crash, a start with no network | The work is still there. | Lost, unless the bridge writes a journal at each commit, which is a device record again. |
 | The 3D page and the 2D page | Share the records, as today. | Each page load is filled again. |
-| Two tabs on one plan | One working copy. Studio's own checks for another tab keep working. One tab sends, under a browser lock. | Each tab is a client of its own. The second meets "Changed elsewhere". |
+| Two tabs on one plan | One working copy. Studio's own checks for another tab keep working. One tab sends, under a browser lock: the one that is looked at (below). | Each tab is a client of its own. The second meets "Changed elsewhere". |
 | A shared computer | Records stay under that person's scope until sign-out or their age. Nothing of them is read under another scope, the no-account scope included, before or after sign-out. | Nothing stays. |
 | The device refuses to store | Falls back to memory for this tab only, and says so. | The same. |
 
 The scope has four parts: the person (the signed-in user's id, or a fixed word for no account), the venue, the event and the layout. In version 1 the event is the plan that holds the brief, so one person and one plan have one working copy.
 
-Under K the records are reached only through one synchronous store that the bridge hands Studio before its entry loads (A2). It reads, writes and removes one record, lists the records present, and commits a change to several records whole or not at all. A write the store refuses throws; it refuses one while the plan is view only (A7), and one made against held pieces that a later load has replaced (3.7). Another tab's change is announced. The store tells the bridge of each committed change, once (A5). Nothing stands in front of the browser's storage. Undo records are kept in the tab, under the scope, and are never sent.
+Under K the records are reached only through one synchronous store that the bridge hands Studio before its entry loads (A2). It reads, writes and removes one record, lists the records present, and commits a change to several records whole or not at all. A write the store refuses throws; it refuses one while the plan is view only (A7), one made against held pieces that a later load has replaced (3.7), and one that writes a record which another tab has changed since this page was last told of it, because Studio writes the whole room from its screen. Another tab's change is announced: when the browser tells of it, when the page is looked at again or restored, because a browser may tell a sleeping page nothing, and at such a refusal, before it is thrown. The store tells the bridge of each committed change, once (A5). Nothing stands in front of the browser's storage. Undo records are kept in the tab, under the scope, and are never sent.
+
+**Which of two tabs sends.** The one that is looked at. A tab left in the background keeps a browser lock for as long as its browser lets it, on clocks that slow down: in Safari on a Mac it still had it after five minutes (RUN). On a phone, and in an older Safari, a page can sleep with the lock in its hand. So:
+
+- A hidden tab with nothing unsent, nothing on its way and no press in hand gives the lock back. One that owes a save sends it first.
+- A tab on screen that waits for the lock asks the sender when it opens, when it is looked at again, at each change and press, and once a minute. A hidden sender with nothing on its way hands over when it is asked, also with work unsent or a choice standing: both are on the device, and the next sender judges them there.
+- When nobody has answered for three seconds, the tab on screen takes the lock. A hidden tab never takes it.
+- A tab that has lost the lock stops there. It drops what it had out, settles nothing and sends nothing until it has the lock again. A save it sent stands in the device's record as unanswered, and the next sender settles it by its id (4.3, 4.4), so nothing is saved twice.
+- Where the browser gives no locks, each tab sends for itself, and the revision keeps the two apart.
+
+A press made in a tab in the first three seconds after the other one fell asleep chooses nothing, and has to be made again. "Keep it as a new plan", pressed in the tab that does not send, is carried out by the one that does, and both go to the new plan.
+
+A plan that the room cannot show as it is stored (3.9) opens view only in every tab, also in one that has it from the device with no answer from the platform.
 
 No bridged Studio is shown to anyone outside the team before A1 to A4, A6 to A8, A21 and A22 stand on the build Studio's builder names as current. Without A7 a plan that cannot be saved would still offer its tools. Without A8 the bundled 2D editor could put `local-` ids into the room, which the document refuses, and saving would stop.
 
@@ -456,6 +475,7 @@ A copy is clean when no save of it is unanswered and the digest of the document 
 | Nothing | no answer | Studio is not started. |
 | Studio's own records outside the scope: its present, unscoped keys and each local event of its own | any | Never read as this plan, altered or deleted. Offered as a choice: open this plan, or open the draft kept on this device, which is Studio with no bridge. From S3 a third choice saves the draft as a new plan. |
 | A draft the older planner kept for this plan | any | Left where it is. "This device holds changes made in the earlier planner", with a link that opens them there. While the plan is still a row plan, the first change here asks first, because after it those changes can no longer be saved there. |
+| Work of nobody's, made here before this person signed in | 200, or no answer where they have a copy of their own | Row 60. |
 | Work in another person's scope | any | Never shown to this person, never touched. |
 
 ### 3.9 An empty plan, and what the room cannot show
@@ -579,7 +599,9 @@ In every row the work stays in the working copy, and the words say where it is: 
 | Any other 400, 422 `PLAN_DOCUMENT_INVALID`, `FIELD_HELD`, `ASSET_NOT_FOUND`; or a field this contract does not name | Should not occur: the device checks first. Stops. Reports the failing paths, never their values. | Not saved: kept on this device. "This plan could not be saved as it is. Nothing is lost." |
 | 409 `PLAN_FORMAT_NEWER`, on the older routes only | n/a | In the older planner, the server's own sentence, which its pages show as it stands (E29): "This plan was last saved in the new planner. Open it there to change it." |
 
-"Keep it as a new plan" arrives with saving, in S2. Wherever this contract names it, it is offered only when it would work: in a room Studio furnishes, and when `GET /plans/new` has just said that a new plan can be made and saved. Otherwise the words say only that the work is kept on this device. The device writes the copy under a new plan's scope first, with every id renewed, then makes the plan, then saves. The original plan's working copy is left as it was until the server has confirmed the new plan and its first save.
+"Keep it as a new plan" arrives with saving, in S2. Wherever this contract names it, it is offered only when it would work: in a room Studio furnishes, and when `GET /plans/new` has just said that a new plan can be made and saved. Otherwise the words say only that the work is kept on this device. The device writes the copy under a new plan's scope first, with every id renewed, then makes the plan, then saves. The original plan's working copy is left as it was, also once the new plan is saved: it is still that plan's unsent work, so the page of the original goes on offering to keep it, and a sign-out goes on naming it.
+
+A making that nobody answers is asked for again under the same id, three times in all. Then the page says that it is not known whether the new plan was made, and offers the button again; pressed again on that page, it asks for the same plan, so that one is made however often it is asked for. After a refusal that is known to be one, the copy under the new plan's scope goes.
 
 ### 4.6 Words a reader is not shown, and words removed
 
@@ -852,6 +874,7 @@ Before the first save of a card in a plan, the bridge says four things: what is 
   - with a token, an id of version 8 is `PLAN_ID_TAKEN` too, unless the request carries the secret that gives it. So a request that began signed out and never arrived can be sent again as it was after a sign-in, and makes the account's plan;
   - the answer is the same whether a plan ever stood there or not, and it is judged where the id is, last in the order below.
 - **The secret is random, of 128 bits at the least**, because whoever has the link can now try guesses at it on their own machine. Today's have 256. It is made for one plan and never used for another, so a device with nobody signed in that is told `PLAN_ID_TAKEN` makes a new secret, and with it the new id.
+- **An answer the bridge cannot read says nothing (T-1044).** Only a refusal in the platform's own shape, from 400 to 499, means that no plan was made. An answer cut short, a redirect, somebody else's page, `RETRY` and 429 are asked again under the same id, 429 after the seconds it names. A refusal that follows an asking nobody answered is told as "It is not known whether the new plan was made". A withdrawal is judged by the same rule, and the plan is then read to find out.
 - **What the rule leaves.** A preview of today's planner has a random id. Once it is swept, somebody signed in can make a plan of their own under that id. It is an account's plan like any other: its own venue's staff can open it as that person's, and everybody else with the old link is told that there is no such plan, or that it is not theirs.
 - **A device that asked with a token asks again with one.** Without it the plan it made reads as taken, and a new id would make a second.
 - **"Made" does not say whose the plan is.** A plan begun signed out, whose answer was lost, is still a public preview when the same request comes again with a token: in no account's list, and swept like any preview. The device goes by the load's `access.as`. When that is `maker` and somebody is signed in, it claims the plan before it speaks of their account, as today's planner does.
@@ -991,7 +1014,7 @@ status             // observable: { state, cause, since, keptOn, deviceOnly, act
 choose(action)     // "mine" | "theirs" | "restore" | "open-device-draft" | "keep-as-new-plan" | "words-stay" | "words-go" | ...
 flush()            -> outcome                                                // before a send or leaving
 send(kind, input)  -> outcome
-onRestart(callback)                                                          // before a reload
+onRestart(callback)                                                          // once this page is over, never where the person may still stay on it
 ```
 
 ## 9. The failure matrix
@@ -1032,7 +1055,7 @@ A row's number is its name: a row added later takes the next free number and sta
 | 21 | The tab dies between Studio's write and the bridge's bookkeeping, or during a save | Found at the next opening, by digest or by the save still unanswered (4.4). Sent, or settled. | As row 17 |
 | 22 | Site data is cleared while the planner is open | The bridge's own record is missing, so nothing is sent from a guess. The plan is loaded again. | Saved, with one line |
 | 23 | Site data is cleared while the planner is closed, with unsent work | **The unsent changes are lost.** Made rare by sending within seconds and asking the browser to keep this site's storage. | The last saved plan. The person had been told the changes were on that device. |
-| 24 | The device cannot keep work | Editing goes on. Saves go from memory while there is a connection. | The same state, "kept in this tab". Leaving asks first. |
+| 24 | The device cannot keep work | Editing goes on. Saves go from memory while there is a connection. | The same state, "kept in this tab". Leaving asks first, and whoever answers that they stay goes on: the page and its store are as they were. What is never sent, such as the guest list, is in the tab alone from its next change on. Its line then says so, "Guest names stay in this tab", and leaving asks first although the plan is Saved. |
 | 25 | A page comes back from the back-forward cache | Compared on `pageshow`, and reloaded if the plan has moved. | The current plan |
 | 26 | The device's clock is wrong | No decision about saving uses it. Order is by revision. | A wrong time in a line of text |
 
@@ -1068,7 +1091,7 @@ A row's number is its name: a row added later takes the next free number and sta
 
 | # | Scenario | What happens | State |
 |---|---|---|---|
-| 48 | Two tabs, one plan | One working copy and one sender. Studio's own check, or the store's, refuses the stale tab's write. | Both show the same state. In the stale tab the piece returns, with a reason. |
+| 48 | Two tabs, one plan | One working copy and one sender, the tab that is looked at, also when the browser has put the other to sleep with the lock in its hand. The store refuses the stale tab's write (3.6). | Both show the same state. In the stale tab the piece returns, with a reason. |
 | 49 | Two tabs, two plans | The scope keeps them apart. | Saved in both |
 | 50 | Two people, one plan | The second save is refused. The person chooses. | Changed elsewhere |
 | 51 | "Keep mine" while the server moves again | The newest is shown first. | Changed elsewhere |
@@ -1079,8 +1102,8 @@ A row's number is its name: a row added later takes the next free number and sta
 | 56 | The same, with nothing unsent | The tools go quiet. | View only: sent to the venue |
 | 57 | The plan was swept or deleted, and the device has work | The copy is never deleted on a 404. To a request with no token the words also say that the plan may need a sign-in. | Not saved: kept on this device. Keep it as a new plan |
 | 58 | Access is lost | Kept, not sent. | Not saved: kept on this device. Keep it as a new plan |
-| 59 | A session ends mid-edit, at an owned plan | The library says that nobody is signed in. Nothing is sent without the person's token, so no 404 can be read as a missing plan. The work stays under the person's scope and is sent after sign-in. | Not saved: kept on this device. Sign in |
-| 60 | An organiser signs in halfway, in the browser that made the plan (S3) | Records are copied to the person's scope, verified, then removed from the old one. The plan is claimed. A lost answer is settled by the next load. | Saving, then Saved |
+| 59 | A session ends mid-edit, at an owned plan | The library says that nobody is signed in. Nothing is sent without the person's token, so no 404 can be read as a missing plan. The work stays under the person's scope and is sent after sign-in. A page that alone has guest names or another record that is never sent stays open for them, whoever signs in next. | Not saved: kept on this device. Sign in. With nothing unsent: Saved, that the sign-in has ended, and Sign in |
+| 60 | An organiser signs in halfway, in the browser that made the plan (S3) | What was made with nobody signed in, and is not on the platform, comes along at the next opening that is given the plan: the plan's records, the bridge's own, the versions set aside, and each record that is never sent and that the person has none of. It is written under the person's scope, read back, then removed from the old one. Where the person has unsent work of their own at this plan, that comes first, and the other waits where it is until an opening after that is saved. Somebody who is not given the plan is given nothing of it. Claiming the plan is S3's. A lost answer is settled by the next load. | Saving, then Saved. Where somebody has saved the plan meanwhile, Changed elsewhere, with the choice |
 | 100 | A plan is made in Studio, or work is kept as a new plan, while adoption is closed | It is a document plan from the start, so its first save is accepted. With the save route closed, or in a room Studio does not furnish, making one is not offered. | Saving, then Saved |
 | 61 | Another person opens the same plan on the same device | They see the server's plan. The first person's work is neither shown nor sent. | Saved |
 | 62 | Signing out | A clean copy is removed. Unsent work is sent first; if it cannot be, the person is told before the act, and it stays under their scope. | "Changes to this plan have not reached Venviewer." Stay signed in. Sign out |

@@ -1318,6 +1318,23 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. A route of the test's own would switch the browser's store off, so a small server on this machine plays the site: the first script out of index.html, and one file that it refuses once. It runs in Chromium over http, without the app. The built site over https in Chromium, Firefox and WebKit was played by hand on a hosted machine and is written up in the task's record; Safari on a Mac was not. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "The package between Trades Hall Studio and the platform gets its first cases in a real browser (T-1044). Whether the one file a release builds keeps a move on the device and saves it once the connection is back, whether two tabs hold one room and one of them saves it, whether a choice made in the tab that does not save is carried out by the one that does, and whether somebody else's plan stays closed are the browser's own to show: its storage, its tabs and its lock between them.",
+      "sourceCommit": "4e6947e65cc40655c84d42543745c4a5346178ed",
+      "sourceFile": "packages/web/e2e/studio-bridge.spec.ts",
+      "sourceFileGitBlobSha256": "cc5637f9d794e9cd8adad6b992ec97b6ab96d59140bf5997e22769f3d65a4185",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/studio-bridge.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "89ae1233052d377930133fe2568f7091cbcb835ffe4ae7eef4fa58f1a007dfb4",
+      "caseIds": [
+        "d6b8fc1a7ed91b570d3e-555a4fcc56446f288302",
+        "d6b8fc1a7ed91b570d3e-5682985869fe5078ea85",
+        "d6b8fc1a7ed91b570d3e-58227eae7f7fbde19e6e",
+        "d6b8fc1a7ed91b570d3e-b4dbc2b6a67d1a290656"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size, over a made-up platform and a made-up sign-in library that answer inside the browser, on a page made for them: no page of the site loads the package yet. They do not cover the platform's own routes, a real sign-in, a full device or a phone, which the package's own cases hold as far as they can be made up. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
     }
   ],
   "cases": [
@@ -6463,6 +6480,46 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-b4dbc2b6a67d1a290656",
+      "file": "studio-bridge.spec.ts",
+      "title": "a move is saved, and with no connection the plan opens again from this device and saves later",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-555a4fcc56446f288302",
+      "file": "studio-bridge.spec.ts",
+      "title": "two tabs of one plan hold the same room, and one of them saves it",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-5682985869fe5078ea85",
+      "file": "studio-bridge.spec.ts",
+      "title": "a choice made in the tab that does not save is carried out by the one that does",
+      "suitePath": [
+        "studio-bridge.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "d6b8fc1a7ed91b570d3e-58227eae7f7fbde19e6e",
+      "file": "studio-bridge.spec.ts",
+      "title": "somebody else's plan is not opened, and nothing of it is given to the page",
+      "suitePath": [
+        "studio-bridge.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
