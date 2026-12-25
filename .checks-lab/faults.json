@@ -1,0 +1,12 @@
+{
+ "plain-the-state-says-nothing-of-a-save-since": {
+  "file": "packages/api/src/routes/plan-save-routes.ts",
+  "from": "        savedSinceSent,\n",
+  "to": "        savedSinceSent: null,\n"
+ },
+ "plain-the-state-says-when-a-plan-taken-back-went": {
+  "file": "packages/api/src/services/plan-sent.ts",
+  "from": "const sentAt = reader === \"link\" ? null : sentAtOf(reviewStatus, plan.submittedAt);",
+  "to": "const sentAt = reader === \"link\" ? null : plan.submittedAt?.toISOString() ?? null;"
+ }
+}

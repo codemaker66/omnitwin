@@ -29,7 +29,8 @@ import { requestUrlOf, scrubBreadcrumb, scrubErrorEvent, scrubTransaction, type 
 //      check-in. captureBackgroundError also takes what a request answers
 //      below 500 that the 5xx hook therefore never sees, so it is never
 //      reported twice: Event Architect's off-floor candidate (T-773), a bug
-//      answered 422; and a failure after a write that stood, answered 200 or
+//      answered 422; the switches of saving a plan when their table cannot
+//      be read, answered as closed (T-926); and a failure after a write that stood, answered 200 or
 //      201, through `observability/report-failure.ts`: an enquiry, decision
 //      or review email that could not be prepared, the venue's name an
 //      enquiry's emails need, or the team's in-app notice of a new enquiry
