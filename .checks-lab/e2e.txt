@@ -1,0 +1,7 @@
+e2e/day-board.spec.ts
+e2e/hallkeeper.spec.ts
+e2e/event-day-offline.spec.ts
+e2e/staff-shell.spec.ts
+e2e/navigation.spec.ts
+e2e/enquiries-diary-answer.spec.ts
+e2e/front-door-responsive.spec.ts
