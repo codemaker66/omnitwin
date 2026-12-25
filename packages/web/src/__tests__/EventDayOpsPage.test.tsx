@@ -140,6 +140,11 @@ const PACK_ID = "00000000-0000-4000-8000-000000003003";
 // Two people on shift with one tablet.
 const FIRST_PERSON = { id: "00000000-0000-4000-8000-0000000000b1", email: "first@hall.test", name: "First Hallkeeper" };
 const SECOND_PERSON = { id: "00000000-0000-4000-8000-0000000000b2", email: "second@hall.test", name: "Second Hallkeeper" };
+/** The first person, signed in here unless a case says otherwise, as a queued
+ *  row names them: only their rows are sent (lib/kept-work.ts). */
+const FIRST = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+/** The same with the venue, as the page itself writes it. */
+const FIRST_HERE = { ...FIRST, venueId: "00000000-0000-4000-8000-000000003004" };
 
 function signInAs(person: Pick<AuthUser, "id" | "email" | "name">): void {
   useAuthStore.setState({
@@ -376,6 +381,7 @@ function heroLine(): string {
 }
 
 beforeEach(() => {
+  signInAs(FIRST_PERSON);
   mockGetEventDayOpsBoard.mockReset();
   mockUpdateOpsTaskStatus.mockReset();
   mockCreateEventDayIssue.mockReset();
@@ -420,6 +426,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  signOut();
   vi.restoreAllMocks();
 });
 
@@ -955,6 +962,8 @@ describe("EventDayOpsPage", () => {
   it("says the failure aloud once, on the venue's own clock, waiting for the venue to be read", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      // Nobody is signed in, so the board alone asks for its venue, once.
+      signOut();
       // A venue in New York: 13:05Z is 09:05 on its walls. The venue answers late.
       let venueLands: ((venue: Awaited<ReturnType<typeof getVenue>>) => void) | undefined;
       vi.mocked(getVenue).mockImplementationOnce(() => new Promise((resolve) => { venueLands = resolve; }));
@@ -1128,7 +1137,7 @@ describe("EventDayOpsPage", () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
     const issue = {
-      kind: "issue_create" as const, queueKey: "issue:issue-a", eventId: "event-1", queuedAt: "2026-10-29T18:39:00.000Z",
+      kind: "issue_create" as const, queueKey: "issue:issue-a", eventId: "event-1", queuedAt: "2026-10-29T18:39:00.000Z", ...FIRST,
       input: { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" as const },
     };
     mockListPendingEventDayOps.mockResolvedValue([
@@ -1186,7 +1195,7 @@ describe("EventDayOpsPage", () => {
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(unread());
       mockListPendingEventDayOps.mockResolvedValue([{
-        kind: "issue_create", queueKey: "issue:issue-u", eventId: EVENT_ID, queuedAt: "2026-10-29T18:39:00.000Z",
+        kind: "issue_create", queueKey: "issue:issue-u", eventId: EVENT_ID, queuedAt: "2026-10-29T18:39:00.000Z", ...FIRST,
         input: { title: "Lift unavailable", detail: "Use the north stair.", severity: "urgent" },
       }]);
       renderPage();
@@ -1475,7 +1484,7 @@ describe("EventDayOpsPage", () => {
       fireEvent.change(screen.getByLabelText("Detail"), { target: { value: "Ten minutes behind the planning window." } });
       fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
 
-      const author = { authorUserId: person.id, authorName: "Morag Hallkeeper" };
+      const author = { authorUserId: person.id, authorName: "Morag Hallkeeper", venueId: person.venueId };
       await waitFor(() => {
         // A status's row also keeps when it was pressed.
         expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(
@@ -1537,8 +1546,7 @@ describe("EventDayOpsPage", () => {
       expect(mockEnqueueEventDayTaskStatus).toHaveBeenCalledWith(
         TASK_ID,
         expect.objectContaining({ status: "done" }),
-        // Nobody is signed in here, so the row names nobody.
-        null,
+        FIRST_HERE,
         // When it was pressed.
         expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
       );
@@ -1578,7 +1586,7 @@ describe("EventDayOpsPage", () => {
 
     expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
     expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), null);
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), FIRST_HERE);
     expect(screen.getByText("Issue saved on this device. Sign in again to send it.")).toBeTruthy();
     expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
     expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
@@ -1604,7 +1612,7 @@ describe("EventDayOpsPage", () => {
       expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(
         EVENT_ID,
         expect.objectContaining({ title: "Supplier late" }),
-        { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name },
+        FIRST_HERE,
       );
     } finally {
       signOut();
@@ -3925,7 +3933,7 @@ describe("EventDayOpsPage", () => {
 
     it("replays a row queued before replays carried a status, without one", async () => {
       const queue = await realQueue();
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-an-older-page" });
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-an-older-page" }, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
       renderPage();
@@ -3955,7 +3963,7 @@ describe("EventDayOpsPage", () => {
         const actual = await vi.importActual<typeof import("../lib/event-day-offline-queue.js")>("../lib/event-day-offline-queue.js");
         const handle = withBackend<QueuedEventDayOp>(memoryBackend());
         const queue = actual.createEventDayQueue(handle);
-        mockEnqueueEventDayTaskStatus.mockImplementation((opsTaskId: string, input: UpdateOpsTaskStatusInput) => queue.enqueueTaskStatus(opsTaskId, input));
+        mockEnqueueEventDayTaskStatus.mockImplementation((...pressed: Parameters<typeof queue.enqueueTaskStatus>) => queue.enqueueTaskStatus(...pressed));
         mockListPendingEventDayOps.mockImplementation(queue.list);
         mockAckEventDayOp.mockImplementation(queue.ack);
         mockAckEventDayOpIf.mockImplementation(queue.ackIf);
@@ -3990,7 +3998,7 @@ describe("EventDayOpsPage", () => {
         expect(statusesSent()).toEqual(["done"]);
         expect(await queuedStatuses(queue)).toEqual(["in_progress"]);
         // The other tab's press takes the task's one row.
-        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "pressed-in-the-other-tab" });
+        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "pressed-in-the-other-tab" }, FIRST);
 
         // Done is answered, which sends what waited: the other tab's row.
         await refuseWaiting(refusal);
@@ -4084,7 +4092,7 @@ describe("EventDayOpsPage", () => {
       it("tries a held press its own schema refuses once, and starts no other sync", async () => {
         const { queue, otherTab } = await twoTabsOverOneStore();
         const tooLong = "k".repeat(161);
-        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: tooLong });
+        await otherTab.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: tooLong }, FIRST);
         // Each request is parsed as the client parses it before sending. A
         // request past the fortieth means the board is spinning; it is never
         // answered, so the test ends rather than spin with it.
@@ -4132,7 +4140,7 @@ describe("EventDayOpsPage", () => {
       it("finishes a sync under way after the board is left: every queued issue is sent once and nothing stays queued", async () => {
         const queue = await realQueue();
         for (const title of ["First", "Second", "Third"]) {
-          await queue.enqueueIssueCreate(EVENT_ID, { title, detail: "Logged with no signal.", severity: "attention" });
+          await queue.enqueueIssueCreate(EVENT_ID, { title, detail: "Logged with no signal.", severity: "attention" }, undefined, FIRST);
         }
         const landing: ((issue: EventDayIssue) => void)[] = [];
         mockCreateEventDayIssue.mockImplementation(() => new Promise<EventDayIssue>((resolve) => { landing.push(resolve); }));
@@ -4205,7 +4213,7 @@ describe("EventDayOpsPage", () => {
           // sync passes the take-back, still held behind Done, and waits on
           // the issue.
           vi.setSystemTime(new Date("2026-06-12T09:01:00.000Z"));
-          await queue.enqueueIssueCreate(EVENT_ID, { title: "Logged after", detail: "Queued behind the take-back.", severity: "attention" });
+          await queue.enqueueIssueCreate(EVENT_ID, { title: "Logged after", detail: "Queued behind the take-back.", severity: "attention" }, undefined, FIRST);
           act(() => { window.dispatchEvent(new Event("online")); });
           await settle();
           expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
@@ -4411,8 +4419,8 @@ describe("EventDayOpsPage", () => {
 
     it("keeps a queued issue and task status the server answers 401, and sends both at the next sync the server takes", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" });
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-the-session-ended" }, FIRST);
       const expired = new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED");
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(expired);
@@ -4447,7 +4455,7 @@ describe("EventDayOpsPage", () => {
 
     it("asks nobody to sign in when a sync fails for want of a connection", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
       renderPage();
@@ -4463,7 +4471,7 @@ describe("EventDayOpsPage", () => {
     // out: the board keeps one in place, empty, and gives it the sentence.
     it("keeps the sign-in line's status region in place, empty, and gives it the sentence when a sync is refused", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
       renderPage();
@@ -4488,7 +4496,7 @@ describe("EventDayOpsPage", () => {
 
     it("stops asking for a sign-in once a later sync gets any other answer, while the change still waits", async () => {
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
       renderPage();
@@ -4507,10 +4515,10 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("1 pending sync")).toBeTruthy();
     });
 
-    // Who a kept change is sent as, through the page's real requests: under
-    // whoever is signed in when it is sent, carrying only what was queued to
-    // be sent. Who queued it stays on the device.
-    it("sends a kept change under whoever signs in next, with nothing but what was queued to be sent", async () => {
+    // Who a kept change is sent as, through the page's real requests: the
+    // person who made it, and only while they are signed in, carrying only
+    // what was queued to be sent. Who queued it stays on the device.
+    it("sends a kept change only as the person who made it, once they are back, with nothing but what was queued to be sent", async () => {
       const queue = await deviceQueue();
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
@@ -4546,7 +4554,7 @@ describe("EventDayOpsPage", () => {
         fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
         await screen.findByText("Issue saved on this device and will sync when the connection returns.");
         const stored = await queue.list();
-        const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
+        const author = FIRST_HERE;
         const storedTask = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "task_status" }> => op.kind === "task_status");
         const storedIssue = stored.find((op): op is Extract<QueuedEventDayOp, { readonly kind: "issue_create" }> => op.kind === "issue_create");
         expect(storedTask).toEqual(expect.objectContaining(author));
@@ -4563,7 +4571,7 @@ describe("EventDayOpsPage", () => {
         expect(sent.filter((request) => request.method !== "GET").map((request) => request.authorization)).toEqual([null, null]);
         expect(await queue.list()).toEqual(stored);
 
-        // Someone else signs in and opens the board; their sync sends both.
+        // Someone else signs in and opens the board; their sync sends neither.
         token = "second-person-token";
         signInAs(SECOND_PERSON);
         cleanup();
@@ -4571,9 +4579,16 @@ describe("EventDayOpsPage", () => {
         renderPage();
         await screen.findByText("Set 12 x Round Table");
         await comeBackOnline();
+        expect(sent.filter((request) => request.method !== "GET")).toEqual([]);
+        expect(await queue.list()).toEqual(stored);
+
+        // The first person signs in again, and both go as theirs.
+        token = "first-person-token";
+        signInAs(FIRST_PERSON);
+        await comeBackOnline();
         expect(sent.filter((request) => request.method !== "GET")).toEqual([
-          { method: "PATCH", path: `/ops-tasks/${TASK_ID}/status`, authorization: "Bearer second-person-token", body: storedTask?.input },
-          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer second-person-token", body: { ...storedIssue?.input, id: storedIssue?.issueId } },
+          { method: "PATCH", path: `/ops-tasks/${TASK_ID}/status`, authorization: "Bearer first-person-token", body: storedTask?.input },
+          { method: "POST", path: `/events/${EVENT_ID}/issues`, authorization: "Bearer first-person-token", body: { ...storedIssue?.input, id: storedIssue?.issueId } },
         ]);
         expect(await queue.list()).toEqual([]);
       } finally {
@@ -4695,7 +4710,7 @@ describe("EventDayOpsPage", () => {
       // Queued by a page that took the browser's own refusal of these words
       // for no signal, and kept since for a page that can send them.
       const queue = await deviceQueue();
-      await queue.enqueueIssueCreate(EVENT_ID, staffWordsIssue);
+      await queue.enqueueIssueCreate(EVENT_ID, staffWordsIssue, undefined, FIRST);
       const sent = await standInApi((request) => answer(201, { data: loggedIssue(request.body) }));
       mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
       try {
@@ -4718,7 +4733,7 @@ describe("EventDayOpsPage", () => {
       const { queue, handle } = await deviceQueueWithStore();
       const fromNewerPage = { ...queuedIssue, handedOverAt: NOW };
       await handle.put("issue:from-a-newer-page", {
-        kind: "issue_create", queueKey: "issue:from-a-newer-page", eventId: EVENT_ID, queuedAt: NOW, input: fromNewerPage,
+        kind: "issue_create", queueKey: "issue:from-a-newer-page", eventId: EVENT_ID, queuedAt: NOW, input: fromNewerPage, ...FIRST,
       });
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockCreateEventDayIssue.mockImplementation(actual.createEventDayIssue);
@@ -4734,63 +4749,49 @@ describe("EventDayOpsPage", () => {
       expect(screen.getByText("1 pending sync")).toBeTruthy();
     });
 
-    // A tablet goes round the team. What one person queued is sent under the
-    // next person on purpose; a refusal of that person (403: not of this
-    // event's venue team, or not on the floor) says nothing of the change, so
-    // the row waits for someone who may send it.
-    it("keeps a queued issue and task status the server refuses for the next person signed in, and sends both once someone it takes is", async () => {
+    // A tablet goes round the team. What one person queued waits for them: the
+    // next person's sync sends none of it, and counts none of it as theirs.
+    it("sends nothing of the last person's under the next one, says whose it is, and sends both once they are back", async () => {
       const queue = await deviceQueue();
-      const lastPerson = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
-      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, lastPerson);
-      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }, lastPerson);
+      await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
+      await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }, FIRST);
       signInAs(SECOND_PERSON);
-      try {
-        const forbidden = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        mockCreateEventDayIssue.mockRejectedValue(forbidden);
-        mockUpdateOpsTaskStatus.mockRejectedValue(forbidden);
-        renderPage();
-        await screen.findByText("Issue report");
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
+      mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
+      renderPage();
+      await screen.findByText("Issue report");
 
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
-        expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
-        expect(screen.getByText("2 pending sync")).toBeTruthy();
-        // Not a session that ended: nobody is asked to sign in again.
-        expect(screen.queryByText(SIGN_IN_AGAIN)).toBeNull();
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue).not.toHaveBeenCalled();
+      expect(mockUpdateOpsTaskStatus).not.toHaveBeenCalled();
+      expect((await queue.list()).map((op) => op.kind).sort()).toEqual(["issue_create", "task_status"]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+      expect(screen.getAllByText(/It is sent when First Hallkeeper signs in here\./u)).toHaveLength(2);
 
-        mockCreateEventDayIssue.mockResolvedValue(openIssueFixture());
-        mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue).toHaveBeenLastCalledWith(EVENT_ID, queuedIssue);
-        expect(mockUpdateOpsTaskStatus).toHaveBeenLastCalledWith(TASK_ID, expect.objectContaining({ idempotencyKey: "queued-by-the-last-person" }));
-        expect(await queue.list()).toEqual([]);
-      } finally {
-        signOut();
-      }
+      signInAs(FIRST_PERSON);
+      expect(await screen.findByText("2 pending sync")).toBeTruthy();
+      await comeBackOnline();
+      expect(mockCreateEventDayIssue.mock.calls).toEqual([[EVENT_ID, queuedIssue]]);
+      expect(mockUpdateOpsTaskStatus.mock.calls).toEqual([[TASK_ID, { status: "done", idempotencyKey: "queued-by-the-last-person" }]]);
+      expect(await queue.list()).toEqual([]);
     });
 
-    // A row with no author was queued before rows carried one: it cannot be
-    // shown to be the refused person's own, so it is kept for the next. While
-    // a sign-in is still being checked the page knows nobody yet, though its
-    // requests already go as that person.
-    it.each(["the person signed in", "someone whose sign-in is still being checked"])("keeps a queued task status with no author that the server refuses for %s", async (who) => {
+    // A row with no author was queued before rows carried one: nobody can say
+    // whose it is, so it is sent only on a press. While a sign-in is still
+    // being checked the page knows nobody yet, and sends nothing at all.
+    it.each(["the person signed in", "someone whose sign-in is still being checked"])("never sends a queued task status with no author by itself for %s", async (who) => {
       const queue = await deviceQueue();
       await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-before-authors" });
-      if (who === "the person signed in") signInAs(SECOND_PERSON);
-      try {
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
-        renderPage();
-        await screen.findByText("Issue report");
+      if (who !== "the person signed in") signOut();
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockUpdateOpsTaskStatus.mockResolvedValue(task("done"));
+      renderPage();
+      await screen.findByText("Issue report");
 
-        await comeBackOnline();
-        expect(mockUpdateOpsTaskStatus).toHaveBeenCalledTimes(1);
-        expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
-      } finally {
-        signOut();
-      }
+      await comeBackOnline();
+      expect(mockUpdateOpsTaskStatus).not.toHaveBeenCalled();
+      expect((await queue.list()).map((op) => op.kind)).toEqual(["task_status"]);
     });
 
     it.each([
@@ -4820,43 +4821,8 @@ describe("EventDayOpsPage", () => {
       }
     });
 
-    // The other way round: a row goes under the next person, and the very
-    // person who made it signs in while it is on its way. The refusal is of
-    // whoever it went under, not of them, so the row waits. Each kind alone:
-    // once the first row's author is signed in, the next row would go under
-    // them.
-    it.each([
-      ["issue", "issue_create"],
-      ["task status", "task_status"],
-    ])("keeps a queued %s the server refuses for the person it went under when the one who made it signs in on its way", async (_kind, kind) => {
-      const queue = await deviceQueue();
-      const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
-      if (kind === "issue_create") await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, author);
-      else await queue.enqueueTaskStatus(TASK_ID, { status: "done", idempotencyKey: "queued-by-the-first-person" }, author);
-      signInAs(SECOND_PERSON);
-      try {
-        mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
-        const refuse = (): Promise<never> => {
-          signInAs(FIRST_PERSON);
-          return Promise.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
-        };
-        mockCreateEventDayIssue.mockImplementation(refuse);
-        mockUpdateOpsTaskStatus.mockImplementation(refuse);
-        renderPage();
-        await screen.findByText("Issue report");
-
-        await comeBackOnline();
-        expect(mockCreateEventDayIssue.mock.calls.length + mockUpdateOpsTaskStatus.mock.calls.length).toBe(1);
-        expect((await queue.list()).map((op) => op.kind)).toEqual([kind]);
-        expect(screen.getByText("1 pending sync")).toBeTruthy();
-      } finally {
-        signOut();
-      }
-    });
-
     // The refusal of the very person who made a change is the server's answer
-    // to the change: kept, it would be sent again under the next person, who
-    // never made it.
+    // to the change: kept, it would be sent and refused at every sync.
     it("lets go of a queued issue and task status the server refuses for the very person who made them", async () => {
       const queue = await deviceQueue();
       const author = { authorUserId: FIRST_PERSON.id, authorName: FIRST_PERSON.name };
@@ -5083,7 +5049,7 @@ describe("EventDayOpsPage", () => {
     describe("an API from before staff's own words and an issue's own id", () => {
       it("keeps a queued issue in staff's own words that it refuses, and sends it once the API takes them", async () => {
         const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" });
+        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003060" }, undefined, FIRST);
         let apiIsNew = false;
         const sent = await standInApi((request) => (apiIsNew ? answer(201, { data: loggedIssue(request.body) }) : olderApi(request.body)));
         mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
@@ -5113,7 +5079,7 @@ describe("EventDayOpsPage", () => {
         // The first step's API knows the id but still refuses the words: the
         // second step rolled back alone, or its web live before its API.
         const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003061" });
+        await queue.enqueueIssueCreate(EVENT_ID, { ...staffWordsIssue, id: "00000000-0000-4000-8000-000000003061" }, undefined, FIRST);
         const FirstStepInput = CreateEventDayIssueInputSchema.extend({ detail: EventDaySafeTextSchema }).strict();
         const sent = await standInApi((request) => {
           const parsed = FirstStepInput.safeParse(request.body);
@@ -5142,7 +5108,7 @@ describe("EventDayOpsPage", () => {
         ["an escalation note the public-wording rule refuses", { code: "custom", path: ["escalationNote"], message: "Unsafe public/client claim phrase \"certified safe\" is not allowed." }],
       ])("lets go of a queued issue the API refuses for good: %s", async (_why, refusal) => {
         const queue = await deviceQueue();
-        await queue.enqueueIssueCreate(EVENT_ID, queuedIssue);
+        await queue.enqueueIssueCreate(EVENT_ID, queuedIssue, undefined, FIRST);
         mockCreateEventDayIssue.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [refusal]));
         mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
         renderPage();
@@ -5159,7 +5125,7 @@ describe("EventDayOpsPage", () => {
       it("keeps a queued task status whose note in staff's own words the API refuses, and sends it once the API takes it", async () => {
         const queue = await deviceQueue();
         const note = "Drapes not fire approved yet; waiting on the supplier.";
-        await queue.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-a-note", note });
+        await queue.enqueueTaskStatus(TASK_ID, { status: "blocked", idempotencyKey: "blocked-with-a-note", note }, FIRST);
         mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR", [
           { code: "custom", path: ["note"], message: "Unsafe public/client claim phrase \"fire approved\" is not allowed." },
         ]));
@@ -5207,7 +5173,7 @@ describe("EventDayOpsPage", () => {
       const { queue, handle } = await deviceQueueWithStore();
       const fromNewerPage = { status: "done" as const, idempotencyKey: "pressed-on-a-newer-page", handedOverAt: NOW };
       await handle.put(`task:${TASK_ID}`, {
-        kind: "task_status", queueKey: `task:${TASK_ID}`, opsTaskId: TASK_ID, input: fromNewerPage, queuedAt: NOW,
+        kind: "task_status", queueKey: `task:${TASK_ID}`, opsTaskId: TASK_ID, input: fromNewerPage, queuedAt: NOW, ...FIRST,
       });
       const actual = await vi.importActual<typeof import("../api/event-day-ops.js")>("../api/event-day-ops.js");
       mockUpdateOpsTaskStatus.mockImplementation(actual.updateOpsTaskStatus);
@@ -5318,7 +5284,7 @@ describe("EventDayOpsPage", () => {
   // beside "Issue saved on this device" the page used to say "No open issues".
   it("never says no issue is open while this event's report waits on the device, and counts no other event's", async () => {
     const held = (eventId: string, queueKey: string) => ({
-      kind: "issue_create" as const, queueKey, eventId, queuedAt: NOW,
+      kind: "issue_create" as const, queueKey, eventId, queuedAt: NOW, ...FIRST,
       input: { title: "Fire door propped open", detail: "North stair.", severity: "urgent" as const },
     });
     mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
@@ -5450,7 +5416,7 @@ describe("EventDayOpsPage", () => {
       const sent: EventDayIssue = { ...openIssueFixture(), title: "Lift unavailable", updatedAt: minutesOn(1) };
       const { land } = await openWithAReadingOut(reading());
       let waiting: unknown[] = [{
-        kind: "issue_create", queueKey: "issue:waited", eventId: EVENT_ID, queuedAt: NOW,
+        kind: "issue_create", queueKey: "issue:waited", eventId: EVENT_ID, queuedAt: NOW, ...FIRST,
         input: { title: sent.title, detail: sent.detail, severity: "attention" },
       }];
       mockListPendingEventDayOps.mockImplementation(() => Promise.resolve(waiting));

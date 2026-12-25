@@ -26,6 +26,7 @@ import {
   readDraft,
   recordsWords,
   retireWords,
+  seenOf,
   settersWords,
   timeTile,
   timeWords,
@@ -177,7 +178,7 @@ describe("the form", () => {
     expect(readDraft({ ...draft, until: "" })).toMatchObject({ ok: false, field: "time", problem: "Enter both times, or neither." });
     expect(readDraft({ ...draft, validFrom: "2027-02-30" })).toMatchObject({ ok: false, field: "dates" });
     expect(readDraft({ ...draft, validFrom: "2027-06-13", validTo: "2027-06-12" })).toMatchObject({ ok: false, field: "dates", problem: "The first date comes on or before the last." });
-    expect(readDraft({ ...draft, type: "per_head", minimum: "ten" })).toMatchObject({ ok: false, field: "minimum" });
+    expect(readDraft({ ...draft, type: "per_head", minGuests: "ten" })).toMatchObject({ ok: false, field: "minimum" });
   });
 
   it("sends only what changed", () => {
@@ -657,6 +658,15 @@ describe("suggestions", () => {
     const editReading = readDraft(edit.draft);
     if (!editReading.ok) throw new Error(editReading.problem);
     expect(changeOf(draftOf(everyday), editReading.body, edit.draft)).toEqual({ amount: 3150 });
+  });
+
+  it("say what the list held of what a change is to, and of nothing else", () => {
+    const everyday = rule({ type: "per_hour", amount: "250.00", minHours: 4, minGuests: 20 });
+    expect(seenOf(everyday, { amount: 275 })).toEqual({ type: "per_hour", amount: 250 });
+    // The minimum the form does not show for this way of charging is said as it is held.
+    expect(seenOf(everyday, { minGuests: null })).toEqual({ type: "per_hour", minGuests: 20 });
+    expect(seenOf(rule({ validTo: "2027-05-31" }), { validFrom: "2027-05-01" })).toEqual({ validFrom: null, validTo: "2027-05-31" });
+    expect(seenOf(everyday, { adviceKey: "a" })).toEqual({});
   });
 
   it("say what the record holds, and that competitors' prices are not used", () => {

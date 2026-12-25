@@ -1,0 +1,287 @@
+{
+ "nobodys-row-is-mine": {
+  "file": "packages/web/src/lib/kept-work.ts",
+  "from": "  return personId !== null && row.authorUserId === personId;",
+  "to": "  return personId !== null && (row.authorUserId === personId || row.authorUserId === undefined);"
+ },
+ "nobody-signed-in-sends": {
+  "file": "packages/web/src/lib/kept-work.ts",
+  "from": "  return personId !== null && row.authorUserId === personId;",
+  "to": "  return row.authorUserId === (personId ?? row.authorUserId);"
+ },
+ "nobodys-tick-as-a-colleagues": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "    else if (whose === \"nobody\") sorted.nobodys.push(op);\n",
+  "to": ""
+ },
+ "another-venue-reads-it": {
+  "file": "packages/web/src/lib/kept-work.ts",
+  "from": "  if (!mayRead) return \"elsewhere\";\n",
+  "to": ""
+ },
+ "keys-of-a-colleague-carried": {
+  "file": "packages/web/src/lib/event-day-offline-queue.ts",
+  "from": "replaced?.kind === \"task_status\" && replaced.authorUserId === author?.authorUserId",
+  "to": "replaced?.kind === \"task_status\""
+ },
+ "old-tick-sent": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "  return nowMs - tapped > ASK_AFTER_MS ? \"ask\" : \"send\";",
+  "to": "  return \"send\";"
+ },
+ "clearing-over-a-later-check": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "    if (after > CLOCKS_APART_MS) return \"overtaken\";\n",
+  "to": ""
+ },
+ "clocks-taken-as-one": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "    if (after >= -CLOCKS_APART_MS) return \"ask\";\n",
+  "to": ""
+ },
+ "removable-at-once": {
+  "file": "packages/web/src/lib/kept-work.ts",
+  "from": "nowMs - ms > REMOVABLE_AFTER_MS",
+  "to": "nowMs - ms > 0"
+ },
+ "email-for-a-name": {
+  "file": "packages/web/src/lib/kept-work.ts",
+  "from": "    ...(user.name.trim() === \"\" ? {} : { authorName: user.name }),",
+  "to": "    authorName: user.name.trim() === \"\" ? user.email : user.name,"
+ },
+ "removed-without-asking": {
+  "file": "packages/web/src/components/shared/WaitingWorkLines.tsx",
+  "from": "if (action.ask === undefined) press(",
+  "to": "if (action.ask !== \"\") press("
+ },
+ "step-unreadable-is-refused": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "  if (cause.code === \"NETWORK_ERROR\" || cause.code === \"RESPONSE_VALIDATION_ERROR\") return \"connection\";",
+  "to": "  if (cause.code === \"NETWORK_ERROR\") return \"connection\";"
+ },
+ "try-sends-a-colleagues": {
+  "file": "packages/web/src/lib/send-kept-work.ts",
+  "from": "if (!isTheirs(op, personId) || sentHere.includes(op.kind) || (op.kind",
+  "to": "if (sentHere.includes(op.kind) || (op.kind"
+ },
+ "try-sends-an-old-check": {
+  "file": "packages/web/src/lib/send-kept-work.ts",
+  "from": "      if (verdict === \"ask\" || verdict === \"overtaken\") return;\n",
+  "to": ""
+ },
+ "try-goes-on-with-no-way-through": {
+  "file": "packages/web/src/lib/send-kept-work.ts",
+  "from": "      if (noWayThrough(cause)) return false;\n",
+  "to": ""
+ },
+ "try-overtakes-a-refused-step": {
+  "file": "packages/web/src/lib/send-kept-work.ts",
+  "from": "      if (op.kind === \"request_step\") heldUp.add(op.requestId);\n",
+  "to": ""
+ },
+ "sign-out-says-nothing": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "      if (kept === null || kept.changes === 0) signOut();",
+  "to": "      if (kept === null || kept.changes >= 0) signOut();"
+ },
+ "sign-out-counts-everybodys": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "  return { changes: ops.filter((op) => isTheirs(op, person)).length + checks,",
+  "to": "  return { changes: ops.length + checks,"
+ },
+ "sign-out-waits-for-the-device": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "    void answeredWithin(keptWorkOf(person).catch(() => null), DEVICE_WAIT_BEFORE_SENDING_MS)",
+  "to": "    void answeredWithin(keptWorkOf(person).catch(() => null), 60_000)"
+ },
+ "sign-out-held-by-the-try": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "      onConfirm={() => { setAsking(null); asking.signOut(); }}",
+  "to": "      onConfirm={() => { if (asking.trying) return; setAsking(null); asking.signOut(); }}"
+ },
+ "all-sent-leaves-the-keyboard-behind": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "key={noneWaits ? \"none\" : \"waiting\"}",
+  "to": "key=\"waiting\""
+ },
+ "try-button-loses-the-keyboard": {
+  "file": "packages/web/src/components/shared/ConfirmModal.tsx",
+  "from": "            onClick={alternative.onPress}\n            disabled={inFlight}",
+  "to": "            onClick={alternative.onPress}\n            disabled={inFlight || alternative.busy}"
+ },
+ "sign-out-asks-late": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "    askKeptWork(() => { requestExit(() => { askWords(() => { askLayouts(signOut); }); }); });",
+  "to": "    requestExit(() => { askWords(() => { askLayouts(signOut); }); });"
+ },
+ "fact-sent-under-anybody": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "      if (!isTheirs(op)) return Promise.resolve(\"left\" as const);\n",
+  "to": ""
+ },
+ "colleagues-fact-counted": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "          if (!isTheirs(op, personId)) {",
+  "to": "          if (op.authorUserId === undefined) {"
+ },
+ "another-venues-fact-listed": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "          if (op.kind !== \"observation_record\" || op.venueId !== venueId) continue;\n          if (!isTheirs",
+  "to": "          if (op.kind !== \"observation_record\") continue;\n          if (!isTheirs"
+ },
+ "fact-unreadable-is-refused": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "  if (err.code === \"RESPONSE_VALIDATION_ERROR\") return \"connection\";\n",
+  "to": ""
+ },
+ "fact-refused-under-a-colleague": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "          if (!isTheirs(op)) return \"left\" as const;\n",
+  "to": ""
+ },
+ "refused-fact-lost": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "          return refusedStore.setAside(op.queueKey, op, err instanceof ApiError ? err.status : 0)\n            .then(() => \"refused\" as const);",
+  "to": "          return \"refused\" as const;"
+ },
+ "board-asks-nobody": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      if (!isTheirs(op)) return;\n      // Text no API will store",
+  "to": "      // Text no API will store"
+ },
+ "refusal-under-a-colleague-ends-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (isTheirs(op) && !keepsQueuedRow(err, true)) {",
+  "to": "        if (!keepsQueuedRow(err, true)) {"
+ },
+ "board-counts-everybodys": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "(op.kind === \"task_status\" || op.kind === \"issue_create\") && isTheirs(op, currentUserId)).length), [device",
+  "to": "(op.kind === \"task_status\" || op.kind === \"issue_create\")).length), [device"
+ },
+ "landed-press-drops-hers": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    return [replaced ? setAsideReplaced(op, landed.author, ack) : ack()];",
+  "to": "    return [replaced && op.queueKey === \"\" ? setAsideReplaced(op, landed.author, ack) : ack()];"
+ },
+ "written-over-in-silence": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "standing.authorUserId !== press.author?.authorUserId && !saysTheSame(standing, press.input.status)",
+  "to": "standing.authorUserId === \"\" && !saysTheSame(standing, press.input.status)"
+ },
+ "taken-issue-untold": {
+  "file": "packages/web/src/lib/taken-issues.ts",
+  "from": "    await toldStore.setAside(op.queueKey, { op, loggedBy: keptBy(by ?? {}) }, 0);\n",
+  "to": ""
+ },
+ "taken-issue-stays": {
+  "file": "packages/web/src/lib/taken-issues.ts",
+  "from": "    if (!(await removeKeptRow(op))) await toldStore.discard(op.queueKey);\n",
+  "to": "    void removeKeptRow;\n"
+ },
+ "a-colleagues-waiting-press-is-drawn-as-done": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "(standing.heldBack === true && isTheirs(standing.author ?? {}))",
+  "to": "(standing.heldBack === true)"
+ },
+ "a-colleagues-press-is-drawn-again-after-a-refusal": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "again === undefined || !isTheirs(again.author ?? {}) || writtenElsewhereSince",
+  "to": "again === undefined || writtenElsewhereSince"
+ },
+ "an-unread-answer-leaves-the-colleagues-issue-waiting": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          onDevice = letGo;\n          if (report.standsFor !== undefined) void settleTaken(report.standsFor, author);\n          return;",
+  "to": "          onDevice = letGo;\n          return;"
+ },
+ "an-unread-answer-in-a-sync-leaves-the-colleagues-issue-waiting": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          if (op.kind === \"issue_create\" && op.standsFor !== undefined) await settleTaken(op.standsFor, op);\n",
+  "to": ""
+ },
+ "what-waits-is-not-tried-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "const theirsWaits = pendingCount > 0;",
+  "to": "const theirsWaits = pendingCount < 0;"
+ },
+ "sheet-lists-everybodys": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "        if (!isTheirs(op)) continue;\n",
+  "to": ""
+ },
+ "sheet-asks-nobody": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "            if (!isTheirs(op)) return;\n            const verdict",
+  "to": "            const verdict"
+ },
+ "sheet-refusal-under-a-colleague": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "                if (!isTheirs(op)) return;\n                if (await setAsideThenClear(op, result.status ?? 0))",
+  "to": "                if (await setAsideThenClear(op, result.status ?? 0))"
+ },
+ "colleagues-tick-drawn-done": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "onSheet(op, sheetId, sheetEventId) && isTheirs(op)\n",
+  "to": "onSheet(op, sheetId, sheetEventId)\n"
+ },
+ "said-already-stays": {
+  "file": "packages/web/src/lib/kept-ticks.ts",
+  "from": "judgeKeptTick(op, here.checkedAt[op.rowKey], here.nowMs) === \"same\") sorted.said.push(op);",
+  "to": "judgeKeptTick(op, here.checkedAt[op.rowKey], here.nowMs) === \"same\") sorted.colleagues.push(op);"
+ },
+ "tick-written-over-in-silence": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "          await setAsideReplaced(op, author);\n",
+  "to": ""
+ },
+ "sheet-asks-then-sends": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "            if (verdict === \"ask\") {\n",
+  "to": "            if (verdict === \"ask\" && op.rowKey === \"\") {\n"
+ },
+ "an-old-check-is-said-to-go": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "if (verdict === \"ask\") return",
+  "to": "if (verdict === \"same\") return"
+ },
+ "an-overtaken-clearing-is-asked-for": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "=== \"overtaken\" ? \"\" :",
+  "to": "=== \"same\" ? \"\" :"
+ },
+ "one-word-for-changes-that-differ": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "ops.every((op) =>",
+  "to": "ops.some((op) =>"
+ },
+ "unread-checks-promise-a-send": {
+  "file": "packages/web/src/pages/hallkeeper/SheetKeptTicks.tsx",
+  "from": "return `It waits for ${name === \"\" ? \"them\" : name} to sign in here.`;",
+  "to": "return `It is sent if ${signs(op)} in here.`;"
+ },
+ "a-discarded-fact-is-recorded": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-slot-observations.ts",
+  "from": "=== key) ? \"refused\" : null;",
+  "to": "=== key) ? \"refused\" : \"sent\";"
+ },
+ "a-refused-fact-of-the-kind-answers": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "whereTapStands(observations, seen.key)",
+  "to": "(observations.refused.some((row) => row.work.input.kind === seen.kind) ? \"refused\" : whereTapStands(observations, seen.key))"
+ },
+ "the-slot-says-queued-for-ever": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "whereTapStands(observations, seen.key)",
+  "to": "seen.outcome"
+ },
+ "signing-in-reloads-the-page": {
+  "file": "packages/web/src/components/auth/kept-work-at-sign-in.ts",
+  "from": "loadOptional(() => import(\"../../lib/send-kept-work.js\"))",
+  "to": "import(\"../../lib/send-kept-work.js\")"
+ },
+ "a-try-at-sign-out-reloads-the-page": {
+  "file": "packages/web/src/components/auth/sign-out-kept-work.tsx",
+  "from": "loadOptional(() => import(\"../../lib/send-kept-work.js\"))",
+  "to": "import(\"../../lib/send-kept-work.js\")"
+ }
+}
