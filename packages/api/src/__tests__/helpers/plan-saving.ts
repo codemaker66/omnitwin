@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PlanEnvelopeV1Schema, planDocumentDigest, type PlanDocumentV1, type PlanEnvelopeV1, type PlanWithheldSection } from "@omnitwin/types";
+import { planIdOfSecret } from "@omnitwin/types/plan-new-id";
 import type { PlanNewRequest, PlanSaveRequest, PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
 import { planSaveId } from "@omnitwin/types/plan-save-id";
 import { eq } from "drizzle-orm";
@@ -70,6 +71,12 @@ export const nudged = (document: PlanSentDocumentV1, by = 0.25): PlanSentDocumen
 
 /** A request for a new plan in the hall that Studio furnishes, under an id of its own unless one is given. */
 export const newPlan = (change: Partial<PlanNewRequest> = {}): PlanNewRequest => ({ id: randomUUID(), venueSlug: "trades-hall-glasgow", spaceSlug: "grand-hall", ...change });
+
+/** The same as a device composes it for whoever these headers speak for: with nobody signed in, the plan's id is the one the browser's secret gives. */
+export function newPlanFor(headers: Readonly<Record<string, string>>, change: Partial<PlanNewRequest> = {}): PlanNewRequest {
+  const secret = headers["x-plan-claim-secret"];
+  return newPlan({ ...(headers["authorization"] === undefined && secret !== undefined ? { id: planIdOfSecret(secret) } : {}), ...change });
+}
 
 export type Answered = Awaited<ReturnType<FastifyInstance["inject"]>>;
 

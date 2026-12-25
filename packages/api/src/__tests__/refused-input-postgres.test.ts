@@ -90,18 +90,6 @@ describe.skipIf(target === undefined)("input that cannot be kept, through the wh
     });
   });
 
-  describe("a signed-in enquiry", () => {
-    const enquiry = (over: object): object => ({ configurationId: randomUUID(), venueId, spaceId, name: "Refused input", email: "refused@example.test", eventType: "Dinner", ...over });
-    it.each([
-      ["preferredDate", { preferredDate: "2027-02-30" }],
-      ["preferredDate", { preferredDate: "0000-01-01" }],
-      ["estimatedGuests", { estimatedGuests: 2_147_483_648 }],
-    ])("names the field that cannot be: %s %j", async (field, over) => {
-      await refused(send(admin, "POST", "/enquiries", enquiry(over)), 400,
-        { code: "VALIDATION_ERROR", details: [expect.objectContaining({ path: [field] })] });
-    });
-  });
-
   describe("a new event", () => {
     it.each([["before", "2031-05-01T10:00:00.000Z"], ["the moment", "2031-05-01T18:00:00.000Z"]])("does not end %s it starts", async (_when, endsAt) => {
       await refused(send(admin, "POST", "/events", event({ startsAt: "2031-05-01T18:00:00.000Z", endsAt })), 400,

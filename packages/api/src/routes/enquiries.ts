@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { eq, and, desc, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import {
   CLOSED_ENQUIRY_STATES,
   ENQUIRY_FUNNEL_FIELDS,
@@ -44,10 +44,10 @@ import { outerColumn } from "../utils/outer-column.js";
 
 const IdParam = z.object({ id: z.uuid() });
 
-/** As on the guest's own form (GuestEnquirySchema): a day there is, and no more guests than it takes. */
-const PreferredDate = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
-const EstimatedGuests = z.number().int().nonnegative().max(GUEST_ENQUIRY_LIMITS.guestCount);
-
+// The day and the guest count of an enquiry somebody signed in writes are held
+// to what the public form takes (GuestEnquirySchema): a day the calendar has,
+// and no larger party. A draft may have neither yet, and an edit is judged by
+// what it sends, not by what the draft already holds.
 const CreateEnquiryBody = z.object({
   configurationId: z.uuid(),
   venueId: z.uuid(),
@@ -55,8 +55,8 @@ const CreateEnquiryBody = z.object({
   name: z.string().trim().min(1).max(200),
   email: z.string().trim().check(z.email()).max(255),
   eventType: z.string().trim().max(100).nullable().optional(),
-  preferredDate: PreferredDate.nullable().optional(),
-  estimatedGuests: EstimatedGuests.nullable().optional(),
+  preferredDate: z.string().refine(isCalendarDate, "Not a calendar date").nullable().optional(),
+  estimatedGuests: z.number().int().nonnegative().max(GUEST_ENQUIRY_LIMITS.guestCount).nullable().optional(),
   message: z.string().max(2000).nullable().optional(),
 });
 
@@ -64,8 +64,8 @@ const UpdateEnquiryBody = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   email: z.string().trim().check(z.email()).max(255).optional(),
   eventType: z.string().trim().max(100).nullable().optional(),
-  preferredDate: PreferredDate.nullable().optional(),
-  estimatedGuests: EstimatedGuests.nullable().optional(),
+  preferredDate: z.string().refine(isCalendarDate, "Not a calendar date").nullable().optional(),
+  estimatedGuests: z.number().int().nonnegative().max(GUEST_ENQUIRY_LIMITS.guestCount).nullable().optional(),
   message: z.string().max(2000).nullable().optional(),
 });
 
@@ -172,18 +172,22 @@ export type EnquiryEdit = Record<string, unknown> & { name?: string };
  * under that lock; once the row is written, the events named from the old
  * name (by a live writer or by the join of old records) follow the new one
  * while they still hold a copy of the old one (followEnquiryName). The name is read from the changes it writes, so no
- * caller writes a name without the lock and the copies. Exported for the cases
- * that hold an edit open beside the join or another edit.
+ * caller writes a name without the lock and the copies. `onlyWhile` is what must
+ * still be true of the enquiry for the edit to be written, and stands in the
+ * write itself because the enquiry can be sent after the caller read it: when it
+ * no longer holds, nothing is written and nothing is returned. Exported for the
+ * cases that hold an edit open beside the join or another edit.
  */
 export async function writeEnquiryEdit(
   tx: PeopleTx,
   enquiryId: string,
   changes: EnquiryEdit,
+  onlyWhile?: SQL,
 ): Promise<EnquiryRow | undefined> {
   const name = changes.name;
   const [held] = name === undefined ? [] : await tx.select({ name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone }).from(enquiries)
     .where(eq(enquiries.id, enquiryId)).for("no key update");
-  const [row] = await tx.update(enquiries).set(changes).where(eq(enquiries.id, enquiryId)).returning();
+  const [row] = await tx.update(enquiries).set(changes).where(and(eq(enquiries.id, enquiryId), onlyWhile)).returning();
   if (held !== undefined && row !== undefined && held.name !== row.name) {
     await followEnquiryName(tx, { enquiryId: row.id, venueId: row.venueId, from: held, to: row });
   }
@@ -395,9 +399,21 @@ export async function enquiryRoutes(
     if (parsed.data.estimatedGuests !== undefined) updateData["estimatedGuests"] = parsed.data.estimatedGuests;
     if (parsed.data.message !== undefined) updateData["message"] = parsed.data.message;
 
-    const updated = await db.transaction((tx) => writeEnquiryEdit(tx, params.data.id, updateData));
+    // The owner may have sent it, or stopped being its owner, since it was read
+    // above: their edit is written only while it is still their own draft.
+    const stillTheirDraft = isPlatformAdmin(request.user)
+      ? undefined
+      : and(eq(enquiries.userId, request.user.id), eq(enquiries.state, "draft"));
+    const updated = await db.transaction((tx) => writeEnquiryEdit(tx, params.data.id, updateData, stillTheirDraft));
+    if (updated === undefined) {
+      const [remaining] = await db.select({ id: enquiries.id }).from(enquiries)
+        .where(eq(enquiries.id, params.data.id))
+        .limit(1);
+      if (remaining === undefined) return reply.status(404).send({ error: "Enquiry not found", code: "NOT_FOUND" });
+      return reply.status(409).send(ENQUIRY_STATUS_CHANGED);
+    }
 
-    return { data: updated === undefined ? updated : asSeenBy(request.user, updated) };
+    return { data: asSeenBy(request.user, updated) };
   });
 
   // POST /enquiries/:id/transition — state machine transition

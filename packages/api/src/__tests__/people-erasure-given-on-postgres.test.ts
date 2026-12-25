@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { isBookingEnquiry } from "@omnitwin/types";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -83,9 +84,19 @@ describe.skipIf(target === undefined)("an erasure reaches the records a person h
     return { personId, enquiryId };
   }
 
-  /** The "Create opportunity" press: a deal titled from the enquiry. */
+  /** A deal titled from the enquiry. One that asks to book is given it by the "Create opportunity" press. The press
+   *  makes no deal of a request, so a request's is written by hand and names it, with the title the press used to
+   *  give: such a deal has an event of its own, not its enquiry's, and the cases look for the name in both. */
   async function dealFrom(v: SpineVenue, enquiryId: string): Promise<{ readonly dealId: string; readonly eventId: string }> {
-    const { opportunity } = await done(v, "POST", `/crm/from-enquiry/${enquiryId}`);
+    const [enquiry] = (await pool.query<{ event_type: string | null; name: string; contact_id: string | null }>(
+      "SELECT event_type, name, contact_id FROM enquiries WHERE id = $1", [enquiryId])).rows;
+    if (enquiry === undefined) throw new Error("No enquiry");
+    const { event_type: eventType, name, contact_id: contactId } = enquiry;
+    const { opportunity } = isBookingEnquiry(eventType)
+      ? await done(v, "POST", `/crm/from-enquiry/${enquiryId}`)
+      : await done(v, "POST", "/opportunities", {
+        venueId: v.venueId, title: `${String(eventType)} — ${name}`, sourceEnquiryId: enquiryId, primaryContactId: contactId,
+      });
     return { dealId: idOf(opportunity), eventId: idOf(opportunity, "eventId") };
   }
 

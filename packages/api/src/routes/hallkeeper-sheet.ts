@@ -11,12 +11,12 @@ import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, eventsGoingAhead
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { authenticate } from "../middleware/auth.js";
 import type { JwtUser } from "../middleware/auth.js";
-import { canAccessResource, canManageVenue } from "../utils/query.js";
+import { canAccessInternalEvent, canAccessResource, canManageVenue } from "../utils/query.js";
 import { resolveProgressMutation, checkedStateAfter, progressEventFor } from "../lib/hallkeeper-progress.js";
 import { summarizeSheet } from "../lib/hallkeeper-summary.js";
 import { buildSheetPaperCheck } from "../services/sheet-paper-check.js";
 import { changeoverBetween } from "../lib/changeover.js";
-import { ChangeoverQuerySchema } from "@omnitwin/types";
+import { ChangeoverQuerySchema, EVENT_ENDED_STATUSES } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Hallkeeper sheet routes — v2 end-to-end
@@ -130,6 +130,31 @@ async function progressEventOf(
   };
 }
 
+/** Whether the event a sheet was opened for is cancelled or lost, for the PDF
+ *  to say what the page says of it. Any event of the layout's venue counts,
+ *  linked to the layout or not, as on the page. False, with nothing read, when
+ *  no event was named or the reader may not read the venue's events: the page
+ *  reads none for them either (web useHallkeeperContext.ts), so a customer who
+ *  owns the layout is not told by the paper what the screen does not say. */
+async function openedForEndedEvent(
+  db: Database,
+  eventId: string | null,
+  user: JwtUser,
+  venueId: string,
+): Promise<boolean> {
+  if (eventId === null || !canAccessInternalEvent(user, venueId)) return false;
+  const [ended] = await db.select({ id: events.id })
+    .from(events)
+    .where(and(
+      eq(events.id, eventId),
+      eq(events.venueId, venueId),
+      isNull(events.deletedAt),
+      inArray(events.status, [...EVENT_ENDED_STATUSES]),
+    ))
+    .limit(1);
+  return ended !== undefined;
+}
+
 /** One event's ticks on a layout, or the layout's eventless ticks — never
  *  another event's. */
 function progressScope(configId: string, eventId: string | null) {
@@ -237,7 +262,8 @@ export async function hallkeeperSheetRoutes(
 
     const paperCheck = await buildSheetPaperCheck(baseUrl, params.data.configId, result.issue);
     const payload = paperCheck === null ? result.payload : { ...result.payload, paperCheck };
-    const pdfBuffer = await generateSheetPdfV2(payload);
+    const eventNotGoingAhead = await openedForEndedEvent(db, requestedEventId(request.query), request.user, result.authPivot.venueId);
+    const pdfBuffer = await generateSheetPdfV2(payload, { eventNotGoingAhead });
     const filename = `hallkeeper-sheet-${payload.config.name.replace(/[^a-zA-Z0-9-_ ]/g, "").replace(/\s+/g, "-")}.pdf`;
 
     void reply

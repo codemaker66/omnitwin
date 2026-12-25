@@ -15,8 +15,6 @@ answers go wrong. What they found and what was then read beside it is below. "Fa
 **Text, dates and numbers that cannot be kept**
 - A character that cannot be saved, half an emoji in some fields, the year 0 or a number beyond what a field holds: some 45 addresses
   failed. All of them now say so, and the log names the address, so that its own form can be made to say which field it was.
-- An enquiry typed in by staff took a day that does not exist and any number of guests, and then failed. It has the limits of the
-  guest's own form, and names the field.
 - A guest called '-Bob lost the apostrophe when a downloaded guest list was pasted back.
 - In a date and time field, a year that is still being typed was told that the clocks skip that hour.
 
@@ -49,6 +47,7 @@ answers go wrong. What they found and what was then read beside it is below. "Fa
 
 - A hold with a place among the options fails when an administrator's override puts it back to interest only. T-1033 mends it. The
   server's tool knows this one, names it at the end of a run and does not count it as new.
+- An enquiry typed in by staff took a day that does not exist and any number of guests, and then failed. T-1047 has mended it.
 
 ## The two tools
 

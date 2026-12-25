@@ -183,6 +183,34 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     expect(asManagerDesk.json<{ data: { canSetPrices: boolean } }>().data.canSetPrices).toBe(true);
   });
 
+  it("shows each rate its own last five changes, newest first, however often another rate has changed since", async () => {
+    // One rate changed 5,001 times, every one of them after the others last did.
+    await pool.query(`INSERT INTO general_audit_log (actor_user_id, action, target_type, target_id, summary, created_at)
+      SELECT $1::uuid, 'pricing_rule.updated', 'pricing_rule', $2, 'Evening, change ' || n, timestamptz '2026-06-01T09:00:00Z' + n * interval '1 second'
+      FROM generate_series(1, 5001) AS n`, [MANAGER, EVENING]);
+    // Another changed seven times before that, the last two at one moment, which their ids put in order.
+    await pool.query(`INSERT INTO general_audit_log (id, actor_user_id, action, target_type, target_id, summary, created_at)
+      SELECT ('51515151-5151-4151-8151-51515151510' || n)::uuid, $1::uuid, 'pricing_rule.updated', 'pricing_rule', $2, 'Late licence, change ' || n,
+        timestamptz '2026-02-01T09:00:00Z' + least(n, 6) * interval '1 day'
+      FROM generate_series(1, 7) AS n`, [ADMIN, PAUSED]);
+    // A newer record of a kind the desk has no word for takes none of its five places.
+    const record = "INSERT INTO general_audit_log (action, target_type, target_id, summary, created_at) VALUES ($1, 'pricing_rule', $2, $3, $4)";
+    await pool.query(record, ["pricing_rule.counted", PAUSED, "Counted", new Date("2026-03-01T09:00:00Z")]);
+    await pool.query(record, ["pricing_rule.deleted", RETIRED, "Deleted the old evening.", new Date("2026-03-01T09:00:00Z")]);
+    await pool.query(record, ["pricing_rule.updated", OTHER_RULE, "Another venue's change", new Date("2026-07-01T09:00:00Z")]);
+
+    const res = await server.inject({ method: "GET", url: `/venues/${VENUE}/pricing-desk`, headers: asSales });
+    expect(res.statusCode).toBe(200);
+    interface Rate { id: string; history: { action: string; at: string; by: string | null; summary: string }[] }
+    const { rules, retired } = res.json<{ data: { rules: Rate[]; retired: Rate[] } }>().data;
+    const historyOf = (rates: readonly Rate[], id: string) => rates.find((rate) => rate.id === id)?.history;
+    expect(historyOf(rules, EVENING)?.map((entry) => entry.summary)).toEqual([5001, 5000, 4999, 4998, 4997].map((n) => `Evening, change ${String(n)}`));
+    expect(historyOf(rules, PAUSED)).toEqual([[7, 7], [6, 7], [5, 6], [4, 5], [3, 4]].map(([n, day]) => (
+      { action: "updated", at: `2026-02-0${String(day)}T09:00:00.000Z`, by: "Moira Stewart", summary: `Late licence, change ${String(n)}` })));
+    expect(historyOf(retired, RETIRED)).toEqual([{ action: "deleted", at: "2026-03-01T09:00:00.000Z", by: null, summary: "Deleted the old evening." }]);
+    expect(res.body).not.toContain("Another venue's change");
+  });
+
   it("never shows another venue's rates or people", async () => {
     const res = await server.inject({ method: "GET", url: `/venues/${OTHER_VENUE}/pricing-desk`, headers: headers("manager", OTHER_MANAGER, OTHER_VENUE) });
     const desk = res.json<{ data: { rules: { id: string }[]; setters: string[] } }>().data;

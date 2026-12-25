@@ -19,6 +19,16 @@ export function sqlStateOf(error: unknown): string | null {
   return codeOn(error) ?? (error instanceof Error ? codeOn(error.cause) : null);
 }
 
+/**
+ * Whether an error is PostgreSQL refusing a row that a unique index already
+ * has. It does not say which index. Where a write can meet more than one and
+ * the answer is true of only one of them, ask for that constraint by its name
+ * as well (violatesPhaseTemplateUnique in routes/events.ts).
+ */
+export function isUniqueViolation(error: unknown): boolean {
+  return sqlStateOf(error) === "23505";
+}
+
 /** The lock conflicts PostgreSQL ends by rolling one transaction back whole:
  *  a deadlock, or a serialisation failure. The same write may then succeed. */
 export type LockConflictCode = "40P01" | "40001";

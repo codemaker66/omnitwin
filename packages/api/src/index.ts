@@ -5,7 +5,7 @@ import cors from "@fastify/cors";
 import rawBody from "fastify-raw-body";
 import { constants as zlibConstants } from "node:zlib";
 import { getImageDecoderRuntime } from "@omnitwin/reconstruction-foundry";
-import { validateEnv, type Env } from "./env.js";
+import { environmentWarnings, validateEnv, type Env } from "./env.js";
 import { createDbConnection, HEALTH_PROBE_MS } from "./db/client.js";
 import { readBuildTimestamp } from "./lib/build-stamp.js";
 import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
@@ -663,6 +663,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   if (missingAiLists.length > 0) {
     server.log.warn({ missing: missingAiLists }, `AI_ASSISTANT_ENABLED is true but ${missingAiLists.join(" and ")} ${missingAiLists.length === 1 ? "is" : "are"} unset: AI drafts are off for every venue until set (docs/operations/ai-pilot-switch-on.md)`);
   }
+  // Said at boot, not refused, so a mistyped variable never blocks a deploy.
+  for (const warning of environmentWarnings(env)) server.log.warn(warning);
   await server.register(aiAssistantRoutes, { env, db, aiUsage, prefix: "/ai" });
   await server.register(proposalRoutes, { db, prefix: "/proposals" });
   await server.register(proposalMessageDraftRoutes, { db, env, aiUsage, prefix: "/proposals" });
