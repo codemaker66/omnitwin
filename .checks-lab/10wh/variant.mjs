@@ -55,6 +55,25 @@ const sets = {
     };
   }, [queue, assetBase, gl, begun, ownViewRef]);
 ${s.slice(b + end.length)}`); },
+  // The building's model is fetched ahead at low priority, which a step's pictures overtake, and put up out of the browser's store.
+  quiet: () => { edit("TwinViewer.tsx", `  useEffect(() => {
+    if (line === "free" && walkMeshMisses.current < WALK_MESH_TRIES) setMeshTurn(true);
+  }, [line]);
+`, ""); edit("TwinViewer.tsx", `  // "In motion" holds true through the sub-frame gaps BETWEEN chained hops, so`, `  const meshAhead = useRef<AbortController | null>(null);
+  useEffect(() => () => { meshAhead.current?.abort(); }, []);
+  useEffect(() => {
+    if (line !== "free" || !parallaxReady || meshTurn || meshUrl === null || meshAhead.current !== null || walkMeshMisses.current >= WALK_MESH_TRIES) return;
+    const leaving = new AbortController();
+    meshAhead.current = leaving;
+    void fetch(meshUrl, { signal: leaving.signal, priority: "low" }).then(async (response) => response.ok && (await response.blob()).size > 0).catch(() => false).then((there) => {
+      meshAhead.current = null;
+      if (leaving.signal.aborted) return;
+      if (there) setMeshTurn(true);
+      else walkMeshMisses.current += 1;
+    });
+  }, [line, parallaxReady, meshTurn, meshUrl]);
+  // "In motion" holds true through the sub-frame gaps BETWEEN chained hops, so`); },
+  both: () => { sets.goeson(); sets.quiet(); },
   // The building's model as early as on today's tour: 2.5 seconds after the page stands, whatever is on the line.
   model: () => { edit("TwinViewer.tsx", `const [meshTurn, setMeshTurn] = useState(false);`, `const [meshTurn, setMeshTurn] = useState(true);`); },
   // The nearest neighbour's large picture beside the view's own: would the first step be faster, and what does the first picture pay?

@@ -17,8 +17,12 @@ On a slow line their own view shared the line with all of those. On a computer t
   the moment they set off.
 - `pano-bytes.ts`: one request for one picture. The page fetches ahead, shows and decodes ahead in three places; they now share
   a request, and it stops when the last of them lets go. A picture that is half here when they step to its view goes on.
-- `TwinViewer.tsx`: decoding ahead on a computer rests while the visitor's own view waits for its pictures, and the model goes the first
-  time that a view has had everything it wants. A press, a hover or the focus on the dollhouse still sends for it at once.
+- `TwinViewer.tsx`: decoding ahead on a computer rests while the visitor's own view waits for its pictures. Once they set off it lets
+  no other picture out, but what has come is still made ready while they walk. The model goes the first time that a view has
+  had everything it wants. A press, a hover or the focus on the dollhouse still sends for it at once.
+- `mesh-bytes.ts`: the walk fetches the model itself, at low priority, so that the pictures of a view they step to meanwhile
+  overtake it. The model's loader cannot ask that way; it gets the file handed over, so it comes down the line once. A press on
+  the dollhouse while it is on its way waits for that file and sends no second request.
 - A model that does not come no longer takes the page with it. Its loader throws where it stands on the canvas, and nothing
   stood around it, so a line that broke during the download turned a tour that was fine into "Something went wrong". Now the
   walk goes on without it, and the dollhouse and the plan say so and offer "Try again" (`MeshErrorBoundary`, `onError`).
@@ -29,8 +33,10 @@ On a slow line their own view shared the line with all of those. On a computer t
 ## What must hold
 
 - Nothing speculative beside the visitor's own preview and sharp picture. (The 8192 picture for zooming in is asked for when
-  somebody zooms, and may share the line with a neighbour's.) Asking for the model early looks harmless and is not: once it is
-  on its way, the next step's picture waits behind it.
+  somebody zooms, and may share the line with a neighbour's.) Asking for the model early looks harmless and is not: at the
+  priority of a picture, the next step's picture waits behind it.
+- The fetched model goes to its loader by hand and not through the browser's own store: a private window may keep no file of
+  that size, and would fetch it twice.
 - What that costs: on a computer with a slow line the steps are a plain fade until the model is there, without the building's
   depth, and somebody who never pauses may not see it at all.
 - After a failure the model is not asked for until a next view has had everything: the line may be gone.
@@ -43,7 +49,8 @@ On a slow line their own view shared the line with all of those. On a computer t
 ## Held by
 
 - `TwinViewer.line.test.tsx`: what is asked for, in which order, at the opening, on a step, after a failure, on "Retry view", when
-  the page is left, and on a computer the model and the decoding ahead; and what happens when the model does not come.
+  the page is left, and on a computer the model and the decoding ahead; what happens when the model does not come, and that
+  it is asked for once when somebody presses or reaches for the dollhouse meanwhile.
 - `e2e/twin-walk.spec.ts`: the lost model on a phone, in a real browser.
 - `pano-bytes.test.ts`: one request shared, stopped by the last holder, asked afresh after a failure.
 - `useEquirectTexture.test.ts`: a stage reads on from a picture that is already coming.

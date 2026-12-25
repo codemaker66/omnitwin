@@ -56,6 +56,7 @@ import {
   type IdleDeadlineLike,
   type WarmCandidate,
 } from "./neighbour-warm.js";
+import { fetchMeshAhead, letGoOfMesh } from "./mesh-bytes.js";
 import { renewPano } from "./pano-bytes.js";
 import { ParallaxStage } from "./ParallaxStage.js";
 import { TravelControls } from "./TravelControls.js";
@@ -811,8 +812,9 @@ function cancelWarmSlice(handle: number): void {
  * registry refs are released as the walk moves on.
  *
  * It rests while the visitor's own view waits for its pictures: on a slow line
- * a neighbour's would stand beside them. Moving on gives up the picture on its
- * way, unless it is of the view they are walking to.
+ * a neighbour's would stand beside them. Setting off gives up the picture on its
+ * way, unless it is of the view they walk to, and lets no other out; what has
+ * come is still made ready while they walk.
  */
 function NeighborWarmer({
   neighbors,
@@ -841,21 +843,37 @@ function NeighborWarmer({
     return planNeighbourWarm(e57PointToThree(currentNode.pose.t), candidates);
   }, [neighbors, nodesById, currentNode]);
 
+  // The queue begins once its view has its pictures, and lasts until the next view.
+  const [begun, setBegun] = useState<readonly string[] | null>(null);
+  if (!resting && begun !== queue) setBegun(queue);
+  const hasBegun = begun === queue;
+  const restingRef = useRef(resting);
+  restingRef.current = resting;
+  const fetchingRef = useRef<{ readonly id: string; readonly line: AbortController } | null>(null);
+  const giveUpOthers = useCallback(() => {
+    const fetching = fetchingRef.current;
+    if (fetching !== null && fetching.id !== ownViewRef.current.nodeId) fetching.line.abort();
+  }, [ownViewRef]);
   useEffect(() => {
-    if (resting) return;
-    const leaving = new AbortController();
-    let fetching: string | null = null;
+    if (resting) giveUpOthers();
+  }, [resting, giveUpOthers]);
+
+  useEffect(() => {
+    if (!hasBegun) return;
     const dispose = runNeighbourWarmQueue<Texture>({
       ids: queue,
       acquire: async (id) => {
-        fetching = id;
+        if (restingRef.current && id !== ownViewRef.current.nodeId) return null;
+        const fetching = { id, line: new AbortController() };
+        fetchingRef.current = fetching;
         // warmEquirectBase hands the texture to its callback synchronously
         // once decoded; stash it rather than uploading, so the ~33.5 MB
         // upload can be spent in slices that have time for it.
         const slot: { texture: Texture | null } = { texture: null };
         const release = await warmEquirectBase(id, assetBase, (texture) => {
           slot.texture = texture;
-        }, leaving.signal);
+        }, fetching.line.signal);
+        if (fetchingRef.current === fetching) fetchingRef.current = null;
         const texture = slot.texture;
         if (texture === null) {
           release();
@@ -871,9 +889,9 @@ function NeighborWarmer({
     });
     return () => {
       dispose();
-      if (fetching !== ownViewRef.current.nodeId) leaving.abort();
+      giveUpOthers();
     };
-  }, [queue, assetBase, gl, resting, ownViewRef]);
+  }, [queue, assetBase, gl, hasBegun, ownViewRef, giveUpOthers]);
   return null;
 }
 
@@ -1376,13 +1394,9 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     assetBase,
     panoRetries[ownViewId] ?? 0,
   );
-  // Once the mesh is on its way a step would wait behind its ~7 MB, so it goes
-  // the first time that a view has had everything it wants.
-  const [meshTurn, setMeshTurn] = useState(false);
+  // Whether the walk's mesh waits for its turn, is on its way, or is its loader's.
+  const [meshTurn, setMeshTurn] = useState<"waits" | "comes" | "loads">("waits");
   const walkMeshMisses = useRef(0);
-  useEffect(() => {
-    if (line === "free" && walkMeshMisses.current < WALK_MESH_TRIES) setMeshTurn(true);
-  }, [line]);
   // A mesh that does not come leaves the walk as it is and gives its turn back:
   // it is asked for again when a next view has everything. The dollhouse and
   // the plan are nothing without it. There a first failure may be an old one,
@@ -1397,27 +1411,34 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   }
   const onMeshError = (): void => {
     // The loader keeps a failure and would throw it at whoever asks next.
-    if (meshUrl !== null) useGLTF.clear(meshUrl);
-    setMeshTurn(false);
+    if (meshUrl !== null) {
+      useGLTF.clear(meshUrl);
+      letGoOfMesh(meshUrl);
+    }
+    setMeshTurn("waits");
     setWarmMesh(false);
     if (mode === "walk") walkMeshMisses.current += 1;
     else setMeshAsk((ask) => ask === "first" ? "again" : "failed");
   };
   const onMeshThere = useCallback(() => {
     walkMeshMisses.current = 0;
+    if (meshUrl !== null) letGoOfMesh(meshUrl);
+    setMeshTurn("loads");
     setMeshAsk((ask) => ask === "again" ? "there" : ask);
-  }, []);
+  }, [meshUrl]);
 
   // Warm the dollhouse so a Surface dive never flies through an unloaded void.
   // Intent (a hover/focus on the mesh affordances) warms immediately; a capable
   // desktop also warms speculatively after a beat so its dive is always instant
   // — but a mobile / low-memory walk-only visitor never pays the 7 MB unless
   // they reach for the mesh (finding [33]). The walk's own pictures never
-  // compete with the fetch: it waits for its turn.
+  // compete with the fetch: it waits for its turn. A file on its way is waited
+  // for, by the dollhouse too: a second request would start again from nothing.
   useEffect(() => {
     // The dollhouse and the plan ask for themselves: a failure in here would be
     // kept unseen, and answer the next press on "Try again".
-    if (mode !== "walk" || meshUrl === null || !((desktopCanWarm && meshTurn) || warmMesh)) {
+    if (mode !== "walk" || meshUrl === null || meshTurn === "comes" ||
+      !((desktopCanWarm && meshTurn === "loads") || warmMesh)) {
       return;
     }
     const timer = window.setTimeout(
@@ -1472,6 +1493,29 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
       window.clearTimeout(timer);
     };
   }, [stageLive, parallaxReady]);
+  // The mesh's ~7 MB go the first time that a view has had everything it wants.
+  // Somebody who has reached for the mesh has sent its loader for it already.
+  const meshWanted = useRef(false);
+  meshWanted.current = warmMesh || mode !== "walk";
+  useEffect(() => {
+    if (line !== "free" || !parallaxReady || walkMeshMisses.current >= WALK_MESH_TRIES) return;
+    setMeshTurn((turn) => turn !== "waits" ? turn : meshWanted.current ? "loads" : "comes");
+  }, [line, parallaxReady]);
+  useEffect(() => {
+    if (meshTurn !== "comes" || meshUrl === null) return;
+    const leaving = new AbortController();
+    void fetchMeshAhead(meshUrl, leaving.signal).then((came) => {
+      if (leaving.signal.aborted) return;
+      if (!came) walkMeshMisses.current += 1;
+      setMeshTurn(came ? "loads" : "waits");
+    });
+    return () => {
+      leaving.abort();
+    };
+  }, [meshTurn, meshUrl]);
+  useEffect(() => () => {
+    if (meshUrl !== null) letGoOfMesh(meshUrl);
+  }, [meshUrl]);
   // "In motion" holds true through the sub-frame gaps BETWEEN chained hops, so
   // the arriving pano keeps deferring its heavy base upload for the whole walk —
   // not just one hop — and fires it only once you actually stop (~250 ms after
@@ -1782,7 +1826,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 ownViewRef={activePanoRef}
               />
             )}
-            {parallaxReady && meshTurn && meshUrl !== null && (
+            {parallaxReady && meshTurn === "loads" && meshUrl !== null && (
               <MeshErrorBoundary meshUrl={meshUrl} fallback={null} onError={onMeshError}>
                 <Suspense fallback={null}>
                   <ParallaxStage
@@ -1823,7 +1867,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
         ) : (
           meshUrl !== null && (
             <>
-              {meshAsk !== "failed" && (
+              {meshAsk !== "failed" && meshTurn !== "comes" && (
                 <MeshErrorBoundary
                   key={meshAsk === "first" ? "first" : "again"}
                   meshUrl={meshUrl}

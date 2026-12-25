@@ -3,6 +3,7 @@ import {
   Children, Fragment, cloneElement, isValidElement, lazy, type ComponentType, type ReactElement, type ReactNode,
 } from "react";
 import { MemoryRouter } from "react-router-dom";
+import { DefaultLoadingManager } from "three";
 import { TwinManifestSchema } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanoStageProps } from "../PanoStage.js";
@@ -43,26 +44,36 @@ const loader = vi.hoisted(() => ({
   broken: false,
   kept: false,
   tries: 0,
+  /** The address it read the file from; like a failure, kept until it is told to forget. */
+  readFrom: null as string | null,
   /** Stands in the model's place while it is on its way, and holds it back. */
   coming: null as ComponentType | null,
-  use(): void {
+  use(address: string): void {
     loader.tries += 1;
+    loader.readFrom ??= DefaultLoadingManager.resolveURL(address);
     if (loader.broken) loader.kept = true;
     if (loader.kept) throw new Error("Could not load dollhouse.glb: Failed to fetch");
   },
 }));
 vi.mock("../ParallaxStage.js", () => ({
-  ParallaxStage: () => { loader.use(); return <i data-testid="model" />; },
+  ParallaxStage: ({ meshUrl }: { meshUrl: string }) => {
+    loader.use(meshUrl);
+    const Coming = loader.coming;
+    return <>{Coming !== null && <Coming />}<i data-testid="model" /></>;
+  },
 }));
 vi.mock("../DollhouseStage.js", () => ({
   DOLLHOUSE_DOT_RADIUS_M: 0.18,
-  DollhouseStage: () => {
-    loader.use();
+  DollhouseStage: ({ meshUrl }: { meshUrl: string }) => {
+    loader.use(meshUrl);
     const Coming = loader.coming;
     return <>{Coming !== null && <Coming />}<i data-testid="model" /></>;
   },
   // Fetching ahead tells nobody when it fails, but the loader keeps the failure.
-  preloadDollhouse: () => { if (loader.broken) loader.kept = true; },
+  preloadDollhouse: (meshUrl: string) => {
+    loader.readFrom ??= DefaultLoadingManager.resolveURL(meshUrl);
+    if (loader.broken) loader.kept = true;
+  },
 }));
 
 vi.mock("@react-three/fiber", () => ({
@@ -98,10 +109,17 @@ vi.mock("@react-three/fiber", () => ({
 }));
 vi.mock("@react-three/drei", () => ({
   OrbitControls: (): null => null,
-  useGLTF: { clear: (): void => { loader.kept = false; } },
+  useGLTF: { clear: (): void => { loader.kept = false; loader.readFrom = null; } },
 }));
 vi.mock("three/examples/jsm/libs/meshopt_decoder.module.js", () => ({
   MeshoptDecoder: { ready: Promise.resolve(), supported: true },
+}));
+
+/** The pictures that the decode-ahead queue put on the graphics card. */
+const readied = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../texture-residency.js", async (original) => ({
+  ...await original<typeof import("../texture-residency.js")>(),
+  advanceTextureResidency: () => { readied.count += 1; return true; },
 }));
 
 const { TwinViewer } = await import("../TwinViewer.js");
@@ -132,9 +150,12 @@ const MANIFEST = TwinManifestSchema.parse({
 
 const small = (id: string): string => `${id} 512`;
 const large = (id: string): string => `${id} 4096`;
+const MODEL = "model";
+const MODEL_ADDRESS = "/twin/test/mesh/dollhouse.glb";
 
 interface OnTheLine { readonly answer: (response: unknown) => void; readonly drop: () => void }
 let asked: string[] = [];
+let askedLow: string[] = [];
 let stopped: string[] = [];
 const waiting = new Map<string, OnTheLine>();
 
@@ -147,7 +168,11 @@ function onTheLine(picture: string): OnTheLine {
   if (one === undefined) throw new Error(`${picture} is not on the line; there are: ${[...waiting.keys()].join(", ")}`);
   return one;
 }
-/** Lets the view they stand in, and all its neighbours, have everything. */
+/** Lets the view they stand in, and all its neighbours, have their pictures. */
+async function landThePictures(): Promise<void> {
+  const pictures = (): readonly string[] => [...waiting.keys()].filter((one) => one !== MODEL);
+  while (pictures().length > 0) await land(...pictures());
+}
 async function landEverything(): Promise<void> {
   while (waiting.size > 0) await land(...waiting.keys());
 }
@@ -195,8 +220,11 @@ beforeEach(() => {
   loader.kept = false;
   loader.coming = null;
   loader.tries = 0;
+  loader.readFrom = null;
   asked = [];
+  askedLow = [];
   stopped = [];
+  readied.count = 0;
   waiting.clear();
   canvas.travel = null;
   canvas.stages.clear();
@@ -210,8 +238,11 @@ beforeEach(() => {
   });
   vi.stubGlobal("cancelAnimationFrame", (id: number): void => { frames.delete(id); });
   vi.stubGlobal("createImageBitmap", vi.fn());
-  vi.stubGlobal("fetch", (url: string, init?: { signal?: AbortSignal }) => new Promise((resolve, reject) => {
-    const picture = url.replace(/^.*\/tiles\/(\w+)\/equirect_(\d+)\.webp$/u, "$1 $2");
+  vi.stubGlobal("fetch", (url: string, init?: { signal?: AbortSignal; priority?: string }) => new Promise((resolve, reject) => {
+    const picture = url.endsWith("/dollhouse.glb")
+      ? MODEL
+      : url.replace(/^.*\/tiles\/(\w+)\/equirect_(\d+)\.webp$/u, "$1 $2");
+    if (init?.priority === "low") askedLow.push(picture);
     let open = true;
     const close = (): void => {
       open = false;
@@ -383,11 +414,11 @@ describe("the pictures on the line", () => {
 });
 
 describe("on a computer, the building's model and the decoding ahead", () => {
-  let idle: (() => void)[] = [];
+  let idle: IdleRequestCallback[] = [];
   const runIdle = async (): Promise<void> => {
     const due = idle;
     idle = [];
-    act(() => { for (const run of due) run(); });
+    act(() => { for (const run of due) run({ didTimeout: false, timeRemaining: () => 50 }); });
     await settle();
   };
   beforeEach(() => {
@@ -395,7 +426,7 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(pointer: fine)", media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
-    vi.stubGlobal("requestIdleCallback", (run: () => void): number => idle.push(run));
+    vi.stubGlobal("requestIdleCallback", (run: IdleRequestCallback): number => idle.push(run));
     vi.stubGlobal("cancelIdleCallback", (): void => { idle = []; });
   });
 
@@ -413,8 +444,14 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     await land(large(NEAR));
     await land(large(MIDDLE));
     expect(takers()).toEqual({ model: false, decodesAhead: true });
+    expect(waiting.has(MODEL)).toBe(false);
     await land(large(FAR));
+    // The next view's pictures overtake the model, however far it has come.
+    expect(askedLow).toEqual([MODEL]);
+    expect(takers()).toEqual({ model: false, decodesAhead: true });
+    await land(MODEL);
     expect(takers()).toEqual({ model: true, decodesAhead: true });
+    expect(loader.readFrom).toMatch(/^blob:/u);
     // The next view's own pictures stop the decoding ahead again. The model stays.
     await stepTo(FAR);
     expect(takers()).toEqual({ model: true, decodesAhead: false });
@@ -442,6 +479,80 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     rerender(cloneElement(queue, { resting: true, ownViewRef: own }));
     await settle();
     expect(stopped).toEqual(givenUp);
+    // While they walk, the picture of the view they walk to is made ready, and no other goes out.
+    for (let turn = 0; turn < 4; turn += 1) await runIdle();
+    expect(newlyAsked()).toEqual(to === NEAR ? [] : [large(to)]);
+    vi.stubGlobal("createImageBitmap", () => Promise.resolve({ width: 4096, height: 2048, close: () => undefined }));
+    expect(readied.count).toBe(0);
+    await land(large(to));
+    await runIdle();
+    expect(readied.count).toBe(1);
+    expect(waiting.size).toBe(0);
+  });
+
+  it.each([
+    ["presses", (): void => { fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" })); }],
+    ["reaches for", (): void => { fireEvent.focus(screen.getByRole("radio", { name: "Dollhouse" })); }],
+  ])("go on with the model, and do not ask for it twice, when somebody %s the dollhouse while it is on its way", async (_what, reach) => {
+    await open();
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    await landThePictures();
+    newlyAsked();
+    reach();
+    // Whoever reaches for the dollhouse sends for the model in a timer of no length.
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(loader.readFrom).toBeNull();
+    await land(MODEL);
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(loader.readFrom).toMatch(/^blob:/u);
+    expect(stopped).toEqual([]);
+    expect(newlyAsked()).toEqual([]);
+  });
+
+  it("let the model go when the page is left, on its way or in its loader's hands", async () => {
+    loader.coming = lazy(() => new Promise<{ default: () => null }>(() => undefined));
+    const untilTheModel = async (): Promise<void> => {
+      await open();
+      act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+      await runIdle();
+      await landThePictures();
+    };
+    await untilTheModel();
+    cleanup();
+    await settle();
+    expect(stopped).toEqual([MODEL]);
+    await untilTheModel();
+    await land(MODEL);
+    expect(DefaultLoadingManager.resolveURL(MODEL_ADDRESS)).toMatch(/^blob:/u);
+    cleanup();
+    expect(DefaultLoadingManager.resolveURL(MODEL_ADDRESS)).toBe(MODEL_ADDRESS);
+  });
+
+  it("leave the model to its loader when it is lost under somebody who waits for the dollhouse", async () => {
+    await open();
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    await landThePictures();
+    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+    onTheLine(MODEL).drop();
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(loader.readFrom).toBe(MODEL_ADDRESS);
+  });
+
+  it("do not ask for the model again when somebody has had it in the dollhouse", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+    await settle();
+    fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
+    await settle();
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    await landEverything();
+    expect(asked).not.toContain(MODEL);
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(loader.readFrom).toBe(MODEL_ADDRESS);
   });
 
   it("do not send the model down a line that has just failed", async () => {
@@ -466,6 +577,7 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     await land(small(OWN), small(BEYOND));
     await land(large(OWN));
     await land(large(BEYOND));
+    await land(MODEL);
     expect(takers()).toEqual({ model: true, decodesAhead: true });
   });
 
@@ -483,54 +595,57 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
   });
 
-  it("leave the walk as it is when the model's download breaks, and ask for it again at a next view", async () => {
-    loader.broken = true;
+  it.each([
+    ["the line breaks under it", async (): Promise<void> => { onTheLine(MODEL).drop(); await settle(); }],
+    ["it is not there", async (): Promise<void> => {
+      onTheLine(MODEL).answer({ ok: false, blob: () => Promise.resolve(new Blob(["not here"])) });
+      await settle();
+    }],
+    ["what came cannot be read", async (): Promise<void> => { loader.broken = true; await land(MODEL); }],
+  ])("leave the walk as it is when the model does not come because %s, and ask for it again at a next view", async (_why, lose) => {
     await open();
-    await land(small(OWN));
     act(() => { stage(OWN).onTier?.(OWN, "preview"); });
     await runIdle();
-    await land(large(OWN));
-    await land(small(NEAR), small(MIDDLE), small(FAR));
-    await land(large(NEAR));
-    await land(large(MIDDLE));
-    expect(loader.tries).toBe(0);
-    await land(large(FAR));
-    // It was asked for and did not come: the tour stands there, and says nothing.
-    expect(loader.tries).toBeGreaterThan(0);
+    await landThePictures();
+    newlyAsked();
+    await lose();
+    // It was asked for and did not come: the tour stands there, says nothing, and leaves the line alone.
+    expect(waiting.size).toBe(0);
+    expect(newlyAsked()).toEqual([]);
     expect(screen.getByTestId("twin-node-label")).toBeTruthy();
     expect(canvas.model).toBe(false);
     expect(screen.queryByText("The building model could not load.")).toBeNull();
     loader.broken = false;
     await stepTo(NEAR);
+    await landThePictures();
     expect(canvas.model).toBe(false);
-    await land(small(NEAR));
-    await land(large(NEAR));
-    await land(small(OWN), small(BEYOND));
-    await land(large(OWN));
-    await land(large(BEYOND));
+    // A new file, and not the one that could not be read.
+    await land(MODEL);
     expect(screen.getByTestId("model")).toBeTruthy();
+    expect(loader.readFrom).toMatch(/^blob:/u);
+    expect(DefaultLoadingManager.resolveURL(MODEL_ADDRESS)).toBe(MODEL_ADDRESS);
   });
 
   it("stop asking for a model that three views did not bring", async () => {
-    loader.broken = true;
+    const loseTheModel = async (): Promise<void> => {
+      await landThePictures();
+      onTheLine(MODEL).drop();
+      await settle();
+    };
     await open();
     act(() => { stage(OWN).onTier?.(OWN, "preview"); });
     await runIdle();
-    await landEverything();
+    await loseTheModel();
     for (const next of [NEAR, OWN]) {
-      const before = loader.tries;
       await stepTo(next);
       await glideToTheEnd();
-      await landEverything();
-      expect(loader.tries).toBeGreaterThan(before);
+      await loseTheModel();
     }
-    const before = loader.tries;
     await stepTo(NEAR);
     await glideToTheEnd();
-    await landEverything();
-    expect(loader.tries).toBe(before);
+    await landThePictures();
+    expect(waiting.size).toBe(0);
     // Whoever asks for the dollhouse still gets it, and the walk has it then too.
-    loader.broken = false;
     fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
     await settle();
     expect(screen.getByTestId("model")).toBeTruthy();

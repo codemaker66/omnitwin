@@ -1,0 +1,561 @@
+diff --git a/packages/web/src/twin/TwinViewer.tsx b/packages/web/src/twin/TwinViewer.tsx
+index 56e946b3cb1..0acc61cd67e 100644
+--- a/packages/web/src/twin/TwinViewer.tsx
++++ b/packages/web/src/twin/TwinViewer.tsx
+@@ -56,7 +56,6 @@ import {
+   type IdleDeadlineLike,
+   type WarmCandidate,
+ } from "./neighbour-warm.js";
+-import { fetchMeshAhead, letGoOfMesh } from "./mesh-bytes.js";
+ import { renewPano } from "./pano-bytes.js";
+ import { ParallaxStage } from "./ParallaxStage.js";
+ import { TravelControls } from "./TravelControls.js";
+@@ -812,9 +811,8 @@ function cancelWarmSlice(handle: number): void {
+  * registry refs are released as the walk moves on.
+  *
+  * It rests while the visitor's own view waits for its pictures: on a slow line
+- * a neighbour's would stand beside them. Setting off gives up the picture on its
+- * way, unless it is of the view they walk to, and lets no other out; what has
+- * come is still made ready while they walk.
++ * a neighbour's would stand beside them. Moving on gives up the picture on its
++ * way, unless it is of the view they are walking to.
+  */
+ function NeighborWarmer({
+   neighbors,
+@@ -843,37 +841,21 @@ function NeighborWarmer({
+     return planNeighbourWarm(e57PointToThree(currentNode.pose.t), candidates);
+   }, [neighbors, nodesById, currentNode]);
+ 
+-  // The queue begins once its view has its pictures, and lasts until the next view.
+-  const [begun, setBegun] = useState<readonly string[] | null>(null);
+-  if (!resting && begun !== queue) setBegun(queue);
+-  const hasBegun = begun === queue;
+-  const restingRef = useRef(resting);
+-  restingRef.current = resting;
+-  const fetchingRef = useRef<{ readonly id: string; readonly line: AbortController } | null>(null);
+-  const giveUpOthers = useCallback(() => {
+-    const fetching = fetchingRef.current;
+-    if (fetching !== null && fetching.id !== ownViewRef.current.nodeId) fetching.line.abort();
+-  }, [ownViewRef]);
+   useEffect(() => {
+-    if (resting) giveUpOthers();
+-  }, [resting, giveUpOthers]);
+-
+-  useEffect(() => {
+-    if (!hasBegun) return;
++    if (resting) return;
++    const leaving = new AbortController();
++    let fetching: string | null = null;
+     const dispose = runNeighbourWarmQueue<Texture>({
+       ids: queue,
+       acquire: async (id) => {
+-        if (restingRef.current && id !== ownViewRef.current.nodeId) return null;
+-        const fetching = { id, line: new AbortController() };
+-        fetchingRef.current = fetching;
++        fetching = id;
+         // warmEquirectBase hands the texture to its callback synchronously
+         // once decoded; stash it rather than uploading, so the ~33.5 MB
+         // upload can be spent in slices that have time for it.
+         const slot: { texture: Texture | null } = { texture: null };
+         const release = await warmEquirectBase(id, assetBase, (texture) => {
+           slot.texture = texture;
+-        }, fetching.line.signal);
+-        if (fetchingRef.current === fetching) fetchingRef.current = null;
++        }, leaving.signal);
+         const texture = slot.texture;
+         if (texture === null) {
+           release();
+@@ -889,9 +871,9 @@ function NeighborWarmer({
+     });
+     return () => {
+       dispose();
+-      giveUpOthers();
++      if (fetching !== ownViewRef.current.nodeId) leaving.abort();
+     };
+-  }, [queue, assetBase, gl, hasBegun, ownViewRef, giveUpOthers]);
++  }, [queue, assetBase, gl, resting, ownViewRef]);
+   return null;
+ }
+ 
+@@ -1394,9 +1376,13 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
+     assetBase,
+     panoRetries[ownViewId] ?? 0,
+   );
+-  // Whether the walk's mesh waits for its turn, is on its way, or is its loader's.
+-  const [meshTurn, setMeshTurn] = useState<"waits" | "comes" | "loads">("waits");
++  // Once the mesh is on its way a step would wait behind its ~7 MB, so it goes
++  // the first time that a view has had everything it wants.
++  const [meshTurn, setMeshTurn] = useState(false);
+   const walkMeshMisses = useRef(0);
++  useEffect(() => {
++    if (line === "free" && walkMeshMisses.current < WALK_MESH_TRIES) setMeshTurn(true);
++  }, [line]);
+   // A mesh that does not come leaves the walk as it is and gives its turn back:
+   // it is asked for again when a next view has everything. The dollhouse and
+   // the plan are nothing without it. There a first failure may be an old one,
+@@ -1411,34 +1397,27 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
+   }
+   const onMeshError = (): void => {
+     // The loader keeps a failure and would throw it at whoever asks next.
+-    if (meshUrl !== null) {
+-      useGLTF.clear(meshUrl);
+-      letGoOfMesh(meshUrl);
+-    }
+-    setMeshTurn("waits");
++    if (meshUrl !== null) useGLTF.clear(meshUrl);
++    setMeshTurn(false);
+     setWarmMesh(false);
+     if (mode === "walk") walkMeshMisses.current += 1;
+     else setMeshAsk((ask) => ask === "first" ? "again" : "failed");
+   };
+   const onMeshThere = useCallback(() => {
+     walkMeshMisses.current = 0;
+-    if (meshUrl !== null) letGoOfMesh(meshUrl);
+-    setMeshTurn("loads");
+     setMeshAsk((ask) => ask === "again" ? "there" : ask);
+-  }, [meshUrl]);
++  }, []);
+ 
+   // Warm the dollhouse so a Surface dive never flies through an unloaded void.
+   // Intent (a hover/focus on the mesh affordances) warms immediately; a capable
+   // desktop also warms speculatively after a beat so its dive is always instant
+   // — but a mobile / low-memory walk-only visitor never pays the 7 MB unless
+   // they reach for the mesh (finding [33]). The walk's own pictures never
+-  // compete with the fetch: it waits for its turn. A file on its way is waited
+-  // for, by the dollhouse too: a second request would start again from nothing.
++  // compete with the fetch: it waits for its turn.
+   useEffect(() => {
+     // The dollhouse and the plan ask for themselves: a failure in here would be
+     // kept unseen, and answer the next press on "Try again".
+-    if (mode !== "walk" || meshUrl === null || meshTurn === "comes" ||
+-      !((desktopCanWarm && meshTurn === "loads") || warmMesh)) {
++    if (mode !== "walk" || meshUrl === null || !((desktopCanWarm && meshTurn) || warmMesh)) {
+       return;
+     }
+     const timer = window.setTimeout(
+@@ -1493,29 +1472,6 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
+       window.clearTimeout(timer);
+     };
+   }, [stageLive, parallaxReady]);
+-  // The mesh's ~7 MB go the first time that a view has had everything it wants.
+-  // Somebody who has reached for the mesh has sent its loader for it already.
+-  const meshWanted = useRef(false);
+-  meshWanted.current = warmMesh || mode !== "walk";
+-  useEffect(() => {
+-    if (line !== "free" || !parallaxReady || walkMeshMisses.current >= WALK_MESH_TRIES) return;
+-    setMeshTurn((turn) => turn !== "waits" ? turn : meshWanted.current ? "loads" : "comes");
+-  }, [line, parallaxReady]);
+-  useEffect(() => {
+-    if (meshTurn !== "comes" || meshUrl === null) return;
+-    const leaving = new AbortController();
+-    void fetchMeshAhead(meshUrl, leaving.signal).then((came) => {
+-      if (leaving.signal.aborted) return;
+-      if (!came) walkMeshMisses.current += 1;
+-      setMeshTurn(came ? "loads" : "waits");
+-    });
+-    return () => {
+-      leaving.abort();
+-    };
+-  }, [meshTurn, meshUrl]);
+-  useEffect(() => () => {
+-    if (meshUrl !== null) letGoOfMesh(meshUrl);
+-  }, [meshUrl]);
+   // "In motion" holds true through the sub-frame gaps BETWEEN chained hops, so
+   // the arriving pano keeps deferring its heavy base upload for the whole walk —
+   // not just one hop — and fires it only once you actually stop (~250 ms after
+@@ -1826,7 +1782,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
+                 ownViewRef={activePanoRef}
+               />
+             )}
+-            {parallaxReady && meshTurn === "loads" && meshUrl !== null && (
++            {parallaxReady && meshTurn && meshUrl !== null && (
+               <MeshErrorBoundary meshUrl={meshUrl} fallback={null} onError={onMeshError}>
+                 <Suspense fallback={null}>
+                   <ParallaxStage
+@@ -1867,7 +1823,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
+         ) : (
+           meshUrl !== null && (
+             <>
+-              {meshAsk !== "failed" && meshTurn !== "comes" && (
++              {meshAsk !== "failed" && (
+                 <MeshErrorBoundary
+                   key={meshAsk === "first" ? "first" : "again"}
+                   meshUrl={meshUrl}
+diff --git a/packages/web/src/twin/__tests__/TwinViewer.line.test.tsx b/packages/web/src/twin/__tests__/TwinViewer.line.test.tsx
+index 81e0552f340..4b72f933f7a 100644
+--- a/packages/web/src/twin/__tests__/TwinViewer.line.test.tsx
++++ b/packages/web/src/twin/__tests__/TwinViewer.line.test.tsx
+@@ -3,7 +3,6 @@ import {
+   Children, Fragment, cloneElement, isValidElement, lazy, type ComponentType, type ReactElement, type ReactNode,
+ } from "react";
+ import { MemoryRouter } from "react-router-dom";
+-import { DefaultLoadingManager } from "three";
+ import { TwinManifestSchema } from "@omnitwin/types";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import type { PanoStageProps } from "../PanoStage.js";
+@@ -44,36 +43,26 @@ const loader = vi.hoisted(() => ({
+   broken: false,
+   kept: false,
+   tries: 0,
+-  /** The address it read the file from; like a failure, kept until it is told to forget. */
+-  readFrom: null as string | null,
+   /** Stands in the model's place while it is on its way, and holds it back. */
+   coming: null as ComponentType | null,
+-  use(address: string): void {
++  use(): void {
+     loader.tries += 1;
+-    loader.readFrom ??= DefaultLoadingManager.resolveURL(address);
+     if (loader.broken) loader.kept = true;
+     if (loader.kept) throw new Error("Could not load dollhouse.glb: Failed to fetch");
+   },
+ }));
+ vi.mock("../ParallaxStage.js", () => ({
+-  ParallaxStage: ({ meshUrl }: { meshUrl: string }) => {
+-    loader.use(meshUrl);
+-    const Coming = loader.coming;
+-    return <>{Coming !== null && <Coming />}<i data-testid="model" /></>;
+-  },
++  ParallaxStage: () => { loader.use(); return <i data-testid="model" />; },
+ }));
+ vi.mock("../DollhouseStage.js", () => ({
+   DOLLHOUSE_DOT_RADIUS_M: 0.18,
+-  DollhouseStage: ({ meshUrl }: { meshUrl: string }) => {
+-    loader.use(meshUrl);
++  DollhouseStage: () => {
++    loader.use();
+     const Coming = loader.coming;
+     return <>{Coming !== null && <Coming />}<i data-testid="model" /></>;
+   },
+   // Fetching ahead tells nobody when it fails, but the loader keeps the failure.
+-  preloadDollhouse: (meshUrl: string) => {
+-    loader.readFrom ??= DefaultLoadingManager.resolveURL(meshUrl);
+-    if (loader.broken) loader.kept = true;
+-  },
++  preloadDollhouse: () => { if (loader.broken) loader.kept = true; },
+ }));
+ 
+ vi.mock("@react-three/fiber", () => ({
+@@ -109,19 +98,12 @@ vi.mock("@react-three/fiber", () => ({
+ }));
+ vi.mock("@react-three/drei", () => ({
+   OrbitControls: (): null => null,
+-  useGLTF: { clear: (): void => { loader.kept = false; loader.readFrom = null; } },
++  useGLTF: { clear: (): void => { loader.kept = false; } },
+ }));
+ vi.mock("three/examples/jsm/libs/meshopt_decoder.module.js", () => ({
+   MeshoptDecoder: { ready: Promise.resolve(), supported: true },
+ }));
+ 
+-/** The pictures that the decode-ahead queue put on the graphics card. */
+-const readied = vi.hoisted(() => ({ count: 0 }));
+-vi.mock("../texture-residency.js", async (original) => ({
+-  ...await original<typeof import("../texture-residency.js")>(),
+-  advanceTextureResidency: () => { readied.count += 1; return true; },
+-}));
+-
+ const { TwinViewer } = await import("../TwinViewer.js");
+ const { __resetEquirectRegistryForTests } = await import("../useEquirectTexture.js");
+ 
+@@ -150,12 +132,9 @@ const MANIFEST = TwinManifestSchema.parse({
+ 
+ const small = (id: string): string => `${id} 512`;
+ const large = (id: string): string => `${id} 4096`;
+-const MODEL = "model";
+-const MODEL_ADDRESS = "/twin/test/mesh/dollhouse.glb";
+ 
+ interface OnTheLine { readonly answer: (response: unknown) => void; readonly drop: () => void }
+ let asked: string[] = [];
+-let askedLow: string[] = [];
+ let stopped: string[] = [];
+ const waiting = new Map<string, OnTheLine>();
+ 
+@@ -168,11 +147,7 @@ function onTheLine(picture: string): OnTheLine {
+   if (one === undefined) throw new Error(`${picture} is not on the line; there are: ${[...waiting.keys()].join(", ")}`);
+   return one;
+ }
+-/** Lets the view they stand in, and all its neighbours, have their pictures. */
+-async function landThePictures(): Promise<void> {
+-  const pictures = (): readonly string[] => [...waiting.keys()].filter((one) => one !== MODEL);
+-  while (pictures().length > 0) await land(...pictures());
+-}
++/** Lets the view they stand in, and all its neighbours, have everything. */
+ async function landEverything(): Promise<void> {
+   while (waiting.size > 0) await land(...waiting.keys());
+ }
+@@ -220,11 +195,8 @@ beforeEach(() => {
+   loader.kept = false;
+   loader.coming = null;
+   loader.tries = 0;
+-  loader.readFrom = null;
+   asked = [];
+-  askedLow = [];
+   stopped = [];
+-  readied.count = 0;
+   waiting.clear();
+   canvas.travel = null;
+   canvas.stages.clear();
+@@ -238,11 +210,8 @@ beforeEach(() => {
+   });
+   vi.stubGlobal("cancelAnimationFrame", (id: number): void => { frames.delete(id); });
+   vi.stubGlobal("createImageBitmap", vi.fn());
+-  vi.stubGlobal("fetch", (url: string, init?: { signal?: AbortSignal; priority?: string }) => new Promise((resolve, reject) => {
+-    const picture = url.endsWith("/dollhouse.glb")
+-      ? MODEL
+-      : url.replace(/^.*\/tiles\/(\w+)\/equirect_(\d+)\.webp$/u, "$1 $2");
+-    if (init?.priority === "low") askedLow.push(picture);
++  vi.stubGlobal("fetch", (url: string, init?: { signal?: AbortSignal }) => new Promise((resolve, reject) => {
++    const picture = url.replace(/^.*\/tiles\/(\w+)\/equirect_(\d+)\.webp$/u, "$1 $2");
+     let open = true;
+     const close = (): void => {
+       open = false;
+@@ -414,11 +383,11 @@ describe("the pictures on the line", () => {
+ });
+ 
+ describe("on a computer, the building's model and the decoding ahead", () => {
+-  let idle: IdleRequestCallback[] = [];
++  let idle: (() => void)[] = [];
+   const runIdle = async (): Promise<void> => {
+     const due = idle;
+     idle = [];
+-    act(() => { for (const run of due) run({ didTimeout: false, timeRemaining: () => 50 }); });
++    act(() => { for (const run of due) run(); });
+     await settle();
+   };
+   beforeEach(() => {
+@@ -426,7 +395,7 @@ describe("on a computer, the building's model and the decoding ahead", () => {
+     vi.stubGlobal("matchMedia", (query: string) => ({
+       matches: query === "(pointer: fine)", media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+     }));
+-    vi.stubGlobal("requestIdleCallback", (run: IdleRequestCallback): number => idle.push(run));
++    vi.stubGlobal("requestIdleCallback", (run: () => void): number => idle.push(run));
+     vi.stubGlobal("cancelIdleCallback", (): void => { idle = []; });
+   });
+ 
+@@ -444,14 +413,8 @@ describe("on a computer, the building's model and the decoding ahead", () => {
+     await land(large(NEAR));
+     await land(large(MIDDLE));
+     expect(takers()).toEqual({ model: false, decodesAhead: true });
+-    expect(waiting.has(MODEL)).toBe(false);
+     await land(large(FAR));
+-    // The next view's pictures overtake the model, however far it has come.
+-    expect(askedLow).toEqual([MODEL]);
+-    expect(takers()).toEqual({ model: false, decodesAhead: true });
+-    await land(MODEL);
+     expect(takers()).toEqual({ model: true, decodesAhead: true });
+-    expect(loader.readFrom).toMatch(/^blob:/u);
+     // The next view's own pictures stop the decoding ahead again. The model stays.
+     await stepTo(FAR);
+     expect(takers()).toEqual({ model: true, decodesAhead: false });
+@@ -479,80 +442,6 @@ describe("on a computer, the building's model and the decoding ahead", () => {
+     rerender(cloneElement(queue, { resting: true, ownViewRef: own }));
+     await settle();
+     expect(stopped).toEqual(givenUp);
+-    // While they walk, the picture of the view they walk to is made ready, and no other goes out.
+-    for (let turn = 0; turn < 4; turn += 1) await runIdle();
+-    expect(newlyAsked()).toEqual(to === NEAR ? [] : [large(to)]);
+-    vi.stubGlobal("createImageBitmap", () => Promise.resolve({ width: 4096, height: 2048, close: () => undefined }));
+-    expect(readied.count).toBe(0);
+-    await land(large(to));
+-    await runIdle();
+-    expect(readied.count).toBe(1);
+-    expect(waiting.size).toBe(0);
+-  });
+-
+-  it.each([
+-    ["presses", (): void => { fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" })); }],
+-    ["reaches for", (): void => { fireEvent.focus(screen.getByRole("radio", { name: "Dollhouse" })); }],
+-  ])("go on with the model, and do not ask for it twice, when somebody %s the dollhouse while it is on its way", async (_what, reach) => {
+-    await open();
+-    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+-    await runIdle();
+-    await landThePictures();
+-    newlyAsked();
+-    reach();
+-    // Whoever reaches for the dollhouse sends for the model in a timer of no length.
+-    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+-    expect(loader.readFrom).toBeNull();
+-    await land(MODEL);
+-    expect(screen.getByTestId("model")).toBeTruthy();
+-    expect(loader.readFrom).toMatch(/^blob:/u);
+-    expect(stopped).toEqual([]);
+-    expect(newlyAsked()).toEqual([]);
+-  });
+-
+-  it("let the model go when the page is left, on its way or in its loader's hands", async () => {
+-    loader.coming = lazy(() => new Promise<{ default: () => null }>(() => undefined));
+-    const untilTheModel = async (): Promise<void> => {
+-      await open();
+-      act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+-      await runIdle();
+-      await landThePictures();
+-    };
+-    await untilTheModel();
+-    cleanup();
+-    await settle();
+-    expect(stopped).toEqual([MODEL]);
+-    await untilTheModel();
+-    await land(MODEL);
+-    expect(DefaultLoadingManager.resolveURL(MODEL_ADDRESS)).toMatch(/^blob:/u);
+-    cleanup();
+-    expect(DefaultLoadingManager.resolveURL(MODEL_ADDRESS)).toBe(MODEL_ADDRESS);
+-  });
+-
+-  it("leave the model to its loader when it is lost under somebody who waits for the dollhouse", async () => {
+-    await open();
+-    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+-    await runIdle();
+-    await landThePictures();
+-    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+-    onTheLine(MODEL).drop();
+-    await settle();
+-    expect(screen.getByTestId("model")).toBeTruthy();
+-    expect(loader.readFrom).toBe(MODEL_ADDRESS);
+-  });
+-
+-  it("do not ask for the model again when somebody has had it in the dollhouse", async () => {
+-    await open();
+-    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+-    await settle();
+-    fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
+-    await settle();
+-    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+-    await runIdle();
+-    await landEverything();
+-    expect(asked).not.toContain(MODEL);
+-    expect(screen.getByTestId("model")).toBeTruthy();
+-    expect(loader.readFrom).toBe(MODEL_ADDRESS);
+   });
+ 
+   it("do not send the model down a line that has just failed", async () => {
+@@ -577,7 +466,6 @@ describe("on a computer, the building's model and the decoding ahead", () => {
+     await land(small(OWN), small(BEYOND));
+     await land(large(OWN));
+     await land(large(BEYOND));
+-    await land(MODEL);
+     expect(takers()).toEqual({ model: true, decodesAhead: true });
+   });
+ 
+@@ -595,57 +483,54 @@ describe("on a computer, the building's model and the decoding ahead", () => {
+     expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
+   });
+ 
+-  it.each([
+-    ["the line breaks under it", async (): Promise<void> => { onTheLine(MODEL).drop(); await settle(); }],
+-    ["it is not there", async (): Promise<void> => {
+-      onTheLine(MODEL).answer({ ok: false, blob: () => Promise.resolve(new Blob(["not here"])) });
+-      await settle();
+-    }],
+-    ["what came cannot be read", async (): Promise<void> => { loader.broken = true; await land(MODEL); }],
+-  ])("leave the walk as it is when the model does not come because %s, and ask for it again at a next view", async (_why, lose) => {
++  it("leave the walk as it is when the model's download breaks, and ask for it again at a next view", async () => {
++    loader.broken = true;
+     await open();
++    await land(small(OWN));
+     act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+     await runIdle();
+-    await landThePictures();
+-    newlyAsked();
+-    await lose();
+-    // It was asked for and did not come: the tour stands there, says nothing, and leaves the line alone.
+-    expect(waiting.size).toBe(0);
+-    expect(newlyAsked()).toEqual([]);
++    await land(large(OWN));
++    await land(small(NEAR), small(MIDDLE), small(FAR));
++    await land(large(NEAR));
++    await land(large(MIDDLE));
++    expect(loader.tries).toBe(0);
++    await land(large(FAR));
++    // It was asked for and did not come: the tour stands there, and says nothing.
++    expect(loader.tries).toBeGreaterThan(0);
+     expect(screen.getByTestId("twin-node-label")).toBeTruthy();
+     expect(canvas.model).toBe(false);
+     expect(screen.queryByText("The building model could not load.")).toBeNull();
+     loader.broken = false;
+     await stepTo(NEAR);
+-    await landThePictures();
+     expect(canvas.model).toBe(false);
+-    // A new file, and not the one that could not be read.
+-    await land(MODEL);
++    await land(small(NEAR));
++    await land(large(NEAR));
++    await land(small(OWN), small(BEYOND));
++    await land(large(OWN));
++    await land(large(BEYOND));
+     expect(screen.getByTestId("model")).toBeTruthy();
+-    expect(loader.readFrom).toMatch(/^blob:/u);
+-    expect(DefaultLoadingManager.resolveURL(MODEL_ADDRESS)).toBe(MODEL_ADDRESS);
+   });
+ 
+   it("stop asking for a model that three views did not bring", async () => {
+-    const loseTheModel = async (): Promise<void> => {
+-      await landThePictures();
+-      onTheLine(MODEL).drop();
+-      await settle();
+-    };
++    loader.broken = true;
+     await open();
+     act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+     await runIdle();
+-    await loseTheModel();
++    await landEverything();
+     for (const next of [NEAR, OWN]) {
++      const before = loader.tries;
+       await stepTo(next);
+       await glideToTheEnd();
+-      await loseTheModel();
++      await landEverything();
++      expect(loader.tries).toBeGreaterThan(before);
+     }
++    const before = loader.tries;
+     await stepTo(NEAR);
+     await glideToTheEnd();
+-    await landThePictures();
+-    expect(waiting.size).toBe(0);
++    await landEverything();
++    expect(loader.tries).toBe(before);
+     // Whoever asks for the dollhouse still gets it, and the walk has it then too.
++    loader.broken = false;
+     fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+     await settle();
+     expect(screen.getByTestId("model")).toBeTruthy();
+diff --git a/packages/web/src/twin/mesh-bytes.ts b/packages/web/src/twin/mesh-bytes.ts
+deleted file mode 100644
+index c326af698c2..00000000000
+--- a/packages/web/src/twin/mesh-bytes.ts
++++ /dev/null
+@@ -1,35 +0,0 @@
+-import { DefaultLoadingManager } from "three";
+-
+-// -----------------------------------------------------------------------------
+-// mesh-bytes — the building's model, fetched ahead of its loader.
+-//
+-// The loader cannot ask at low priority, and a picture that somebody steps to
+-// while the ~7 MB are on their way would wait for all of them. So the walk
+-// fetches the file itself, and the loader finds it here under the address it
+-// asks for. The browser's cache would not do: a private window may keep no file
+-// of this size, and would fetch it a second time.
+-// -----------------------------------------------------------------------------
+-
+-const come = new Map<string, string>();
+-DefaultLoadingManager.setURLModifier((url) => come.get(url) ?? url);
+-
+-/** Fetch the model behind every picture. Tells whether it came, and never rejects. */
+-export async function fetchMeshAhead(url: string, signal: AbortSignal): Promise<boolean> {
+-  try {
+-    const response = await fetch(url, { signal, priority: "low" });
+-    const file = await response.blob();
+-    if (!response.ok || signal.aborted) return false;
+-    come.set(url, URL.createObjectURL(file));
+-    return true;
+-  } catch {
+-    return false;
+-  }
+-}
+-
+-/** Its loader has read the file, or could not, or nobody wants it: whoever asks next has a new one. */
+-export function letGoOfMesh(url: string): void {
+-  const here = come.get(url);
+-  if (here === undefined) return;
+-  come.delete(url);
+-  URL.revokeObjectURL(here);
+-}
