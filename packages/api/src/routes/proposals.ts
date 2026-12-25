@@ -37,6 +37,7 @@ import {
   proposalStatusHistory,
   quoteLineItems,
   enquiries,
+  events,
   configurations,
   opportunities,
   contacts,
@@ -58,7 +59,7 @@ import {
   canTransitionProposal,
   getAvailableProposalTransitions,
 } from "../state-machines/proposal.js";
-import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
+import { clientEvent, factsOfAnOlderVersion, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import {
@@ -208,6 +209,14 @@ function selectDeskProposals(db: Pick<ProposalTransaction, "select">) {
     clientName: sql<string | null>`COALESCE(${contacts.name}, ${enquiries.name})`,
     eventDate: sql<string | null>`COALESCE(${opportunities.preferredDate}, ${enquiries.preferredDate})::text`,
     guestCount: sql<number | null>`COALESCE(${opportunities.guestCount}, ${enquiries.estimatedGuests})`,
+    // How many the client guarantees: kept on the event alone, the proposal's
+    // own or, until it has taken one, its deal's or enquiry's, as clientEvent
+    // reads it.
+    guestsGuaranteed: sql<number | null>`(
+      SELECT NULLIF(${events.headcountGuaranteed}, 0) FROM ${events}
+      WHERE ${events.id} = COALESCE(${outerColumn(proposals.eventId)}, ${outerColumn(opportunities.eventId)}, ${outerColumn(enquiries.eventId)})
+        AND ${events.venueId} = ${outerColumn(proposals.venueId)}
+        AND ${events.deletedAt} IS NULL)`,
     eventType: sql<string | null>`COALESCE(${opportunities.eventType}, ${enquiries.eventType})`,
     // The room of the layout it carries.
     layoutRoomName: sql<string | null>`${liveLayout("room", proposals.configurationId)}`,
@@ -1955,7 +1964,7 @@ async function buildClientSafeProposal(
     // As the venue held them when the version was saved; a version from
     // before facts were kept reads them as they are now, naming the room of
     // the layout it carried, so a layout left out since changes nothing here.
-    facts: payload.data.facts ?? await clientFacts(db, payload.data.configurationId === null
+    facts: payload.data.facts ?? await factsOfAnOlderVersion(db, payload.data.configurationId === null
       ? proposal : { ...proposal, configurationId: payload.data.configurationId }),
     accepted: acceptance === undefined ? null : { by: proposal.acceptedName, at: acceptance.at },
     clientMessage: payload.data.clientMessage,

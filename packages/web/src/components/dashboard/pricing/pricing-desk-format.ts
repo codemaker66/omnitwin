@@ -1,4 +1,7 @@
-import { dayNumber, rateReplacements, standingRates, type PricingAdvice, type PricingAdviceItem, type RateSpecificityFields } from "@omnitwin/types";
+import {
+  dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
+  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+} from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
@@ -388,6 +391,19 @@ export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draf
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
     ...(draft.isActive !== original.isActive ? { isActive: body.isActive ?? true } : {}),
   };
+}
+
+/** What the person had in front of them of the fields a change is to, and of
+ *  what each is read with: the rate as the list holds it, never as the form
+ *  words it, so the minimum of the other way of charging is said too. */
+export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): PricingRuleSeen {
+  const held: Required<PricingRuleSeen> = {
+    name: rule.name, type: rule.type, amount: Number(rule.amount), spaceId: rule.spaceId, isActive: rule.isActive,
+    appliesFrom: rule.appliesFrom ?? null, appliesUntil: rule.appliesUntil ?? null, validFrom: rule.validFrom, validTo: rule.validTo,
+    minHours: rule.minHours, minGuests: rule.minGuests,
+  };
+  const said = pricingRuleFieldsToSay(PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined));
+  return Object.fromEntries(said.map((field) => [field, held[field]]));
 }
 
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {

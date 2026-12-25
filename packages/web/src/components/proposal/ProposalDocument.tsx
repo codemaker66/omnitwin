@@ -2,7 +2,7 @@ import { useId, useState, type ReactElement, type ReactNode } from "react";
 import type { PublicProposal } from "../../api/proposals.js";
 import { ProposalLayoutVisual } from "./ProposalLayoutVisual.js";
 import {
-  documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, standingSentence,
+  documentFacts, documentMoney, layoutCaption, preparedLine, pricedForWords, printedDecision, roomPhotograph, standingSentence,
 } from "./proposal-document-format.js";
 import "./ProposalDocument.css";
 
@@ -58,6 +58,7 @@ export function ProposalDocument({ proposal, band, conversation, decision, settl
   const facts = documentFacts(proposal.facts);
   const standing = showStanding ? standingSentence(proposal) : null;
   const currency = proposal.quote?.currency ?? "GBP";
+  const pricedFor = pricedForWords((proposal.quote?.lineItems ?? []).map((item) => item.quantity), proposal.facts.guestCount, proposal.facts.guestsGuaranteed);
   const included = proposal.packageSummary ?? [];
   const venueLine = [proposal.venueName, proposal.venueAddress]
     .filter((part): part is string => typeof part === "string" && part.trim() !== "").join(", ");
@@ -136,6 +137,7 @@ export function ProposalDocument({ proposal, band, conversation, decision, settl
               <span>Total</span>
               <strong>{documentMoney(proposal.quote.totalMinor, currency)}</strong>
             </div>
+            {pricedFor !== null && <p className="pd-aside" data-testid="priced-for">{pricedFor}</p>}
           </section>
         )}
 

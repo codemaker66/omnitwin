@@ -1,0 +1,5 @@
+src/__tests__/contracts.test.ts
+src/__tests__/event-numbers.test.ts
+src/__tests__/onboarding-seen.test.ts
+src/__tests__/pricing.test.ts
+src/__tests__/proposal.test.ts
