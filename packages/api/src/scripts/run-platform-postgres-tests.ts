@@ -171,6 +171,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/notes-postgres.test.ts",
   // Opening and lock-up (migration venue_building_checks): the venue's lists, each change from the list seen; one tick a day.
   "src/__tests__/building-checks-postgres.test.ts",
+  // The night's close (migration night_close): what was used, damaged or seen, once each; one press closes; the office's look; photographs for a year.
+  "src/__tests__/night-close-postgres.test.ts",
   "src/__tests__/ai-usage-postgres.test.ts",
   // A supplier's reply has a limit of its own: twenty an hour from one address, through the whole app.
   "src/__tests__/supplier-reply-limit-postgres.test.ts",
