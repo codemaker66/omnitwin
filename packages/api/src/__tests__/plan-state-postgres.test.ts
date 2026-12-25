@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
+import { planDocumentDigest, readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
 import { PlanStateAnswerSchema, type PlanStateAnswer } from "@omnitwin/types/plan-save";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -14,6 +14,7 @@ import {
   disposablePlatformDatabase, plantPlansAndReaders, serverOn, watchedPlanRoutes,
   type PlanAskerName, type PlanKindName, type PlansAndReaders,
 } from "./helpers/plan-readers.js";
+import { composeSend, sendPlan, sentAnswer, withSendingOpen } from "./helpers/plan-sending.js";
 import { storedPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
@@ -347,7 +348,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
   it("a document plan is saved when its document was, and not when it was sent", async () => {
     await withDocumentPlans(pool, async () => {
       const id = randomUUID();
-      const { stored, notes } = storedPlan("stack-of-ten");
+      const { stored, notes, answered } = storedPlan("stack-of-ten");
       await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored, notes });
       const saved = "2026-12-20T08:15:30.250Z";
       await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [id, saved]);
@@ -357,7 +358,10 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       await plantDocumentPlan(pool, { id: other.id, venueId: them.venueId, spaceId: them.hallId, ownerId: them.readers.owner.id, isPublicPreview: false, stored: another.stored, notes: another.notes });
       await pool.query("UPDATE plan_documents SET updated_at = $2 WHERE configuration_id = $1", [other.id, other.saved]);
       expect(await told(other.id)).toMatchObject({ reviewStatus: "draft", savedAt: other.saved });
-      const sent = await move(id, "the owner", "submit");
+      nextMinute();
+      const send = composeSend({ revision: 1, removals: 1, digest: planDocumentDigest(answered) });
+      const { sentAt: sent } = sentAnswer(await withSendingOpen(pool, () => sendPlan(server, id, send, them.headersFor(PLAN_ASKERS["the owner"]))));
+      expect(sent).toBe(new Date(clock).toISOString());
       expect(await told(id)).toMatchObject({ reviewStatus: "submitted", sentAt: sent, savedAt: saved });
       const started = await move(id, "the venue's manager", "start-review");
       expect(await told(id)).toMatchObject({ reviewStatus: "under_review", sentAt: sent, savedAt: saved });
