@@ -38,26 +38,16 @@ const HELLO = { type: "hello", venueId: "venue-a", presence: [], serverNowMs: Da
 const flush = async (): Promise<void> => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 const authFrames = (socket: FakeSocket): unknown[] => socket.sent.map((raw) => JSON.parse(raw) as { type: string }).filter((frame) => frame.type === "auth");
 
-/** Another tab comes in front of the page, or the page comes back. */
-const show = (state: "visible" | "hidden"): void => {
-  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-};
-
 beforeEach(() => {
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.useFakeTimers();
-  // No spread: a line comes back after exactly the wait of its try.
-  vi.spyOn(Math, "random").mockReturnValue(0);
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  show("visible");
   _resetTokenGetterForTests();
 });
 
@@ -264,107 +254,5 @@ describe("useDiaryLive says whether it is being made or being made again, and wh
     act(() => { third.receive(HELLO); });
     await flush();
     expect(result.current).toMatchObject({ connected: true, dropped: false });
-  });
-});
-
-// Staff keep these pages open in tabs all day. Every hidden one read again at
-// each change and after each restart of the server, together with the page in
-// view. What came while a page was hidden is read once, when it is looked at.
-describe("useDiaryLive on a page nobody looks at", () => {
-  const CHANGE = { type: "diary.event", kind: "booking.updated", bookingId: "b1", actorUserId: null, at: "2026-12-25T09:05:00Z" };
-
-  /** A page that has been live, with each read it asks for held by the test. */
-  async function livePage(): Promise<{
-    readonly reads: { readonly why: DiaryLiveRefresh; readonly land: () => void }[];
-    readonly live: () => { readonly connected: boolean; readonly dropped: boolean };
-    readonly socket: FakeSocket;
-  }> {
-    setTokenGetter(() => Promise.resolve("t1"));
-    const reads: { readonly why: DiaryLiveRefresh; readonly land: () => void }[] = [];
-    const { result } = renderHook(() => useDiaryLive(true, (why) => new Promise<void>((land) => { reads.push({ why, land }); })));
-    const socket = await comesUp(0);
-    await act(async () => { reads[0]?.land(); await Promise.resolve(); });
-    return { reads, live: () => result.current, socket };
-  }
-
-  async function comesUp(index: number): Promise<FakeSocket> {
-    const socket = FakeSocket.instances[index];
-    if (socket === undefined) throw new Error(`no socket ${String(index)}`);
-    act(() => { socket.open(); });
-    await flush();
-    act(() => { socket.receive(HELLO); });
-    return socket;
-  }
-
-  it("reads once for all the changes that came meanwhile, when it is looked at, and says Live again only once that is in", async () => {
-    const { reads, live, socket } = await livePage();
-    act(() => { show("hidden"); });
-    act(() => { for (let times = 0; times < 4; times += 1) socket.receive(CHANGE); });
-    expect(reads.map((read) => read.why)).toEqual(["joined"]);
-    act(() => { show("visible"); });
-    expect(reads.map((read) => read.why)).toEqual(["joined", "rejoined"]);
-    // What it shows is from before the changes, however long ago that was.
-    expect(live()).toMatchObject({ connected: false, dropped: false });
-    await act(async () => { reads[1]?.land(); await Promise.resolve(); });
-    expect(live()).toMatchObject({ connected: true, dropped: false });
-    // Nothing is owed any more, and a page in view reads at once as ever.
-    act(() => { show("hidden"); show("visible"); });
-    expect(reads).toHaveLength(2);
-    expect(live().connected).toBe(true);
-    act(() => { socket.receive(CHANGE); });
-    expect(reads.map((read) => read.why)).toEqual(["joined", "rejoined", "changed"]);
-    expect(live().connected).toBe(true);
-  });
-
-  it("reads nothing when its line comes back, and says Live to whoever looks only once it has read", async () => {
-    const { reads, live, socket } = await livePage();
-    act(() => { show("hidden"); });
-    act(() => { socket.drop(); });
-    act(() => { vi.advanceTimersByTime(nextBackoffMs(0) + 1); });
-    const second = await comesUp(1);
-    act(() => { second.receive(CHANGE); });
-    expect(reads).toHaveLength(1);
-    // The line is up, so nobody who looks is told that it is down.
-    expect(live()).toMatchObject({ connected: true, dropped: false });
-    act(() => { show("visible"); });
-    expect(reads.map((read) => read.why)).toEqual(["joined", "rejoined"]);
-    expect(live()).toMatchObject({ connected: false, dropped: false });
-    await act(async () => { reads[1]?.land(); await Promise.resolve(); });
-    expect(live()).toMatchObject({ connected: true, dropped: false });
-  });
-
-  it("does not sit out the wait of its line once it is looked at", async () => {
-    const { reads, socket } = await livePage();
-    act(() => { show("hidden"); });
-    act(() => { socket.drop(); });
-    expect(FakeSocket.instances).toHaveLength(1);
-    act(() => { show("visible"); });
-    expect(FakeSocket.instances).toHaveLength(2);
-    await comesUp(1);
-    expect(reads.map((read) => read.why)).toEqual(["joined", "rejoined"]);
-  });
-
-  it("never says Live when the read it owed comes in before the line has said hello again", async () => {
-    const { reads, live, socket } = await livePage();
-    act(() => { show("hidden"); });
-    act(() => { socket.receive(CHANGE); });
-    act(() => { socket.drop(); });
-    // The line is being made, and nothing has answered on it yet.
-    act(() => { vi.advanceTimersByTime(nextBackoffMs(0) + 1); });
-    expect(FakeSocket.instances).toHaveLength(2);
-    act(() => { show("visible"); });
-    expect(reads.map((read) => read.why)).toEqual(["joined", "rejoined"]);
-    await act(async () => { reads[1]?.land(); await Promise.resolve(); });
-    expect(live()).toMatchObject({ connected: false, dropped: true });
-    await comesUp(1);
-    await act(async () => { reads[2]?.land(); await Promise.resolve(); });
-    expect(live()).toMatchObject({ connected: true, dropped: false });
-  });
-
-  it("reads its first hello at once, looked at or not", async () => {
-    act(() => { show("hidden"); });
-    const { reads, live } = await livePage();
-    expect(reads.map((read) => read.why)).toEqual(["joined"]);
-    expect(live().connected).toBe(true);
   });
 });

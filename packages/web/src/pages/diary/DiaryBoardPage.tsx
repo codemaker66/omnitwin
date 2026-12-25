@@ -51,7 +51,6 @@ import { useCalendar } from "./hooks/useCalendar.js";
 import { laneAt, useBoardDrag } from "./hooks/useBoardDrag.js";
 import { useDiaryLive, type DiaryLiveRefresh } from "./hooks/useDiaryLive.js";
 import { presenceLine } from "./lib/presence-line.js";
-import { useAskAgain } from "../../lib/ask-again.js";
 import { getOperatingSettings } from "../../api/operating-settings.js";
 import { getEnquiry, type Enquiry } from "../../api/enquiries.js";
 import { readOpenEnquiries } from "./lib/open-enquiries.js";
@@ -318,7 +317,6 @@ export function DiaryBoardPage(): ReactElement {
   const readTray = useCallback((how: "asked" | "quietly") => {
     setEnquiryRead((previous) => ({ count: previous.count + 1, quiet: how === "quietly" }));
   }, []);
-  const trayAgain = useAskAgain(useCallback(() => { readTray("quietly"); }, [readTray]));
   const openEnquiries = enquiryState.venueId === venueId ? enquiryState.rows : [];
   const moreEnquiries = enquiryState.venueId === venueId && enquiryState.more;
   const enquiriesLoading = enquiryState.venueId !== venueId || enquiryState.status === "loading";
@@ -418,7 +416,6 @@ export function DiaryBoardPage(): ReactElement {
   // (`enquiryRead`). Not on `data`, which changes on every pan,
   // zoom and refetch: panning a week used to re-read the whole list (T-619).
   useEffect(() => {
-    trayAgain.callOff();
     if (venueId === null) return;
     // Aborted on a venue switch, a newer refresh or unmount, so an older
     // response can never land in the tray.
@@ -433,18 +430,16 @@ export function DiaryBoardPage(): ReactElement {
       .then(({ rows, more }) => {
         if (controller.signal.aborted) return;
         setEnquiryState({ venueId, status: "ready", error: null, rows, more });
-        trayAgain.landed();
       })
-      .catch((caught: unknown) => {
+      .catch(() => {
         if (controller.signal.aborted) return;
-        trayAgain.failed(caught, venueId);
         setEnquiryState((previous) => ({ ...previous, status: "error",
           error: "Enquiries could not be refreshed. Any previously loaded enquiries remain visible." }));
       });
     return () => {
       controller.abort();
     };
-  }, [venueId, enquiryRead, trayAgain]);
+  }, [venueId, enquiryRead]);
 
   useEffect(() => {
     let offsetUsed = clockOffsetMs();

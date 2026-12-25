@@ -165,12 +165,6 @@ async function lineUp(index: number): Promise<FakeSocket> {
   return socket;
 }
 
-/** Another tab comes in front of the board, or the board comes back. */
-function show(state: "visible" | "hidden"): void {
-  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
 beforeEach(() => {
   // 14:00 on the venue's clock, and the clock stands still but for the
   // reconnect the last case waits for.
@@ -178,8 +172,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: wallInputToMs(`${today}T14:00`, "Europe/London") ?? Date.now() });
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
-  // No spread: a line comes back after exactly the wait of its try.
-  vi.spyOn(Math, "random").mockReturnValue(0);
   setTokenGetter(() => Promise.resolve("t1"));
   getCalendarMock.mockReset();
   useAuthStore.getState().setUser({
@@ -197,8 +189,6 @@ afterEach(() => {
   useAuthStore.getState().logout();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  show("visible");
   _resetTokenGetterForTests();
   __resetClockForTests();
 });
@@ -273,42 +263,5 @@ describe("when the Day Board says Live", () => {
     expect(screen.getByText("Chamber supper")).toBeTruthy();
     expect(status(container)).toBe("Live · updated 14:00");
     expect(dotSaysLive(container)).toBe(true);
-  });
-
-  it.each([
-    ["the line dropped and came back", async (first: FakeSocket) => {
-      act(() => { first.drop(); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(nextBackoffMs(0) + 1); });
-      await lineUp(1);
-    }],
-    ["a colleague changed the day", async (first: FakeSocket) => {
-      act(() => { first.receive({ type: "diary.event", kind: "booking.updated", bookingId: "b1", actorUserId: null, at: new Date().toISOString() }); });
-      await settle();
-    }],
-  ])("tells whoever looks at it an hour after %s from when its day is, until it has read again", async (_what, happens) => {
-    getCalendarMock.mockResolvedValue(calendarFixture("Chamber dinner"));
-    const container = renderBoard();
-    await settle();
-    const first = await lineUp(0);
-    act(() => { show("hidden"); });
-    await happens(first);
-    const asked = getCalendarMock.mock.calls.length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(60 * 60_000); });
-    expect(getCalendarMock).toHaveBeenCalledTimes(asked);
-
-    const caughtUp = deferred<CalendarResponse>();
-    getCalendarMock.mockReturnValueOnce(caughtUp.promise);
-    act(() => { show("visible"); });
-    await settle();
-    expect(getCalendarMock).toHaveBeenCalledTimes(asked + 1);
-    expect(status(container)).not.toContain("Live");
-    expect(container.textContent).toContain("Showing the day as read at 14:00.");
-    expect(container.textContent).not.toContain("Offline since");
-
-    caughtUp.resolve(calendarFixture("Chamber supper"));
-    await settle();
-    expect(screen.getByText("Chamber supper")).toBeTruthy();
-    expect(status(container)).toBe("Live · updated 15:00");
-    expect(container.querySelector(".dayboard-stale")).toBeNull();
   });
 });

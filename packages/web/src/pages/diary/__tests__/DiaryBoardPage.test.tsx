@@ -3307,50 +3307,6 @@ describe("DiaryBoardPage — a live change is read once, and quietly", () => {
   });
 });
 
-describe("DiaryBoardPage — enquiries refused for coming too often", () => {
-  const refused = (): ApiError => new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED");
-  /** Runs the clock on, and lets what was answered reach the page. */
-  const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-  // The clock still runs by itself, so that the page's own waits come to an end.
-  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true }); });
-  afterEach(() => { vi.useRealTimers(); });
-
-  it("reads them once more by itself, says until then that it could not, and leaves the rest to the button", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    renderPage();
-    await screen.findByText("Fiona MacLeod");
-    listEnquiriesMock.mockRejectedValueOnce(refused()).mockResolvedValueOnce([trayEnquiry(7, "submitted")]).mockRejectedValue(refused());
-    await colleagueChangeArrives();
-    expect(screen.getByText(/Enquiries could not be refreshed/u)).toBeTruthy();
-    expect(trayEnquiryNames()).toEqual(["Fiona MacLeod"]);
-    await pass(60_000);
-    expect(trayEnquiryNames()).toEqual(["Enquiry 7"]);
-    expect(screen.queryByText(/Enquiries could not be refreshed/u)).toBeNull();
-    expect(listEnquiriesMock).toHaveBeenCalledTimes(3);
-
-    // Refused, and refused again: that is the last try nobody asked for.
-    await colleagueChangeArrives();
-    await pass(60_000);
-    expect(listEnquiriesMock).toHaveBeenCalledTimes(5);
-    await pass(180_000);
-    expect(listEnquiriesMock).toHaveBeenCalledTimes(5);
-    expect(screen.getByText(/Enquiries could not be refreshed/u)).toBeTruthy();
-  });
-
-  it("asks no more for a venue the person has left", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    listEnquiriesMock.mockRejectedValueOnce(refused()).mockResolvedValue([{ ...trayEnquiry(7, "submitted"), venueId: OTHER_VENUE }]);
-    renderPage();
-    await screen.findByText(/Enquiries could not be refreshed/u);
-    act(() => {
-      const current = useAuthStore.getState().user;
-      if (current !== null) useAuthStore.setState({ user: { ...current, venueId: OTHER_VENUE } });
-    });
-    await pass(180_000);
-    expect(listEnquiriesMock.mock.calls.map((call) => (call[0] as { venueId: string }).venueId)).toEqual([VENUE, OTHER_VENUE]);
-  });
-});
-
 describe("DiaryBoardPage — goes by the server's clock", () => {
   /** The days the board marks as today, as their buttons name them. */
   const markedToday = (): (string | null)[] => [...document.querySelectorAll(".diary-overview-day.is-today")].map((day) => day.getAttribute("aria-label"));

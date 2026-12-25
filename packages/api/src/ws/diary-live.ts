@@ -28,6 +28,7 @@ import {
   readCurrentSocketUser,
   readCurrentSocketUsers,
   startSignInDeadline,
+  TOO_MANY_SIGN_INS,
   type CurrentSocketUser,
   type SocketSignInOptions,
 } from "./socket-identity.js";
@@ -88,12 +89,6 @@ const STALE_AFTER_MS = 65_000; // three missed beats and the connection is gone
  *  reconnect briefly drops the person from presence and fails any command
  *  then in flight. */
 export const MAX_CONNECTION_AGE_MS = 12 * 60 * 60 * 1000;
-/** Lines one network address may open, with a budget of their own. A restart
- *  drops them all at once, and fifty computers with a Diary, a Day Board and a
- *  desk open are 250: on the address's ordinary budget they shut out the reads
- *  that bring those pages up to date, and each other. A line that does not
- *  sign in is closed after SOCKET_SIGN_IN_DEADLINE_MS. */
-export const LIVE_LINES_LIMIT = { max: 600, timeWindow: "1 minute" } as const;
 /** How often the request escalation sweep looks for an unanswered "now".
  *  Short against the shortest sensible venue window, cheap because the query
  *  is a partial index on exactly those rows. */
@@ -679,7 +674,8 @@ export async function registerDiaryLive(
     unsubscribeConversationFrames();
   });
 
-  server.get("/ws/diary", { websocket: true, config: { rateLimit: LIVE_LINES_LIMIT } }, (socket, _request) => {
+  server.get("/ws/diary", { websocket: true, ...options.limits?.opening }, (socket, request) => {
+    const address = request.ip;
     let connection: DiaryLiveConnection | null = null;
     let venueId: string | null = null;
     let actor: MutationActor | null = null;
@@ -726,6 +722,11 @@ export async function registerDiaryLive(
           // Any failure in here must end in a closed socket, never a
           // stranded connection or an unhandled rejection (review P1).
           try {
+            if (await options.limits?.mayJudgeSignIn(address, auth.data.token) === false) {
+              send(TOO_MANY_SIGN_INS);
+              socket.close();
+              return;
+            }
             const user = await resolveWsUser(db, auth.data.token);
             if (
               user === null ||
