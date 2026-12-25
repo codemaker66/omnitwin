@@ -3,6 +3,7 @@ import {
   type EventPlanAudienceRole,
   type EventPlanNotificationSeverity,
 } from "@omnitwin/types";
+import { and, eq, gte, isNull } from "drizzle-orm";
 import { eventPlanNotificationReads, eventPlanNotifications } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
@@ -52,6 +53,10 @@ export interface CommercialNotificationInput {
   /** The person at the venue whose own press this tells the others about:
    *  it is not news to them, so their copy is already read. */
   readonly alreadyReadBy?: string;
+  /** What the notice is about was written then. When the venue has had this
+   *  very notice since, about the same page, it is not written again. Two
+   *  callers must take turns, or each finds none. */
+  readonly unlessToldSince?: Date;
 }
 
 /** Trim to the column's limit rather than letting a long client note fail the
@@ -95,6 +100,19 @@ export async function notifyVenueRoles(
     severity: input.severity,
     actionPath: input.actionPath === null ? null : bounded(input.actionPath, 500, "/dashboard"),
   }));
+
+  const [first] = rows;
+  if (input.unlessToldSince !== undefined && first !== undefined) {
+    const [told] = await db.select({ id: eventPlanNotifications.id }).from(eventPlanNotifications)
+      .where(and(
+        eq(eventPlanNotifications.venueId, first.venueId),
+        gte(eventPlanNotifications.createdAt, input.unlessToldSince),
+        eq(eventPlanNotifications.title, first.title),
+        eq(eventPlanNotifications.body, first.body),
+        first.actionPath === null ? isNull(eventPlanNotifications.actionPath) : eq(eventPlanNotifications.actionPath, first.actionPath),
+      )).limit(1);
+    if (told !== undefined) return 0;
+  }
 
   const reader = input.alreadyReadBy;
   if (reader === undefined) {

@@ -9,6 +9,7 @@ import {
 import {
   AIBudgetReachedError,
   ANTHROPIC_PRICE_TABLE,
+  PostgresAIUsageMeter,
   RESERVATION_FRAMING_TOKENS,
   TallyAIUsageMeter,
   anthropicOutcome,
@@ -20,6 +21,7 @@ import {
   reserveForAnthropicRequest,
   reserveForUnreportedRequest,
 } from "../services/ai-usage.js";
+import type { Database } from "../db/client.js";
 import { EVENT_BRIEF_ANSWER_SCHEMA, EVENT_BRIEF_SYSTEM_PROMPT } from "../services/event-brief-draft.js";
 
 // ---------------------------------------------------------------------------
@@ -360,6 +362,24 @@ describe("the allowance", () => {
       inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0,
       outcome: "budget_blocked", costMicroUsd: 0, priceTableVersion: "anthropic-2026-10-13", attempts: [],
     }]);
+  });
+});
+
+describe("a record of a call that could not be written", () => {
+  it("is logged with the reason, without the address and the number its words quote", async () => {
+    const transaction = vi.fn()
+      .mockResolvedValueOnce({ kind: "held", reservationId: "00000000-0000-4000-8000-0000000065f3" })
+      .mockRejectedValueOnce(new Error("Failed query: insert into ai_usage_ledger\nparams: Jane Guest\ncaused by: DatabaseError: no route from jane.guest@example.test, 0141 552 2418"));
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const meter = new PostgresAIUsageMeter(Object.assign({} as Database, { transaction }), { monthlyLimitMicroUsd: 1_000_000, log });
+    const held = await meter.hold({ ...ATTRIBUTION, feature: "lead_qualification", provider: "anthropic",
+      requestedModel: "claude-opus-5-5", priceTableVersion: "anthropic-2026-10-13", reserveMicroUsd: 1 });
+    await held.settle({ ...meterAnthropicMessage(ANTHROPIC_PRICE_TABLE, "claude-opus-5-5", reply()), outcome: "ok" });
+    expect(log.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ event: "ai_usage_record_failed",
+        reason: "Failed query: insert into ai_usage_ledger\nparams: [redacted]\ncaused by: DatabaseError: no route from [email address], [phone number]" }),
+      "AI usage could not be recorded",
+    );
   });
 });
 

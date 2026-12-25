@@ -18,8 +18,10 @@ import { randomUUID } from "node:crypto";
 // process issued count: an id nobody issued is treated as no id, so making
 // one up per request buys nothing. A caller with no recognised session
 // (2026-07-28 clients have no handshake, and scripts may skip it) is budgeted
-// by its address and user agent together, with a larger allowance because
-// several people's conversations can share one assistant's address.
+// by its address alone, with a larger allowance because several people's
+// conversations can share one assistant's address. Its user agent is no part
+// of that: the caller writes it, so a new one per request would be a new
+// allowance per request.
 //
 // Limits. A determined caller can still open a new session per handshake, so
 // this is a bound on a session, not on a person; the per-IP limit stays the
@@ -40,15 +42,14 @@ const HOUR_MS = 60 * 60_000;
 /** One recognised session: an assistant's conversation. A year of dates, or
  *  four full 92-day questions, in an hour. */
 export const MCP_SESSION_BUDGET: BudgetLimits = { requests: 60, dates: 366, windowMs: HOUR_MS };
-/** A caller with no recognised session, by address and user agent. Larger,
- *  because several people's conversations can share one assistant's address. */
+/** A caller with no recognised session, by address. Larger, because several
+ *  people's conversations can share one assistant's address. */
 export const MCP_SESSIONLESS_BUDGET: BudgetLimits = { requests: 240, dates: 732, windowMs: HOUR_MS };
 
 /** How long an issued session id stays recognised after its last use. */
 export const MCP_SESSION_IDLE_MS = 24 * HOUR_MS;
 const MAX_SESSIONS = 20_000;
 const MAX_BUDGET_KEYS = 20_000;
-const USER_AGENT_KEY_LENGTH = 200;
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 /** Whose budget a request draws on. */
@@ -129,11 +130,10 @@ export class PublicMcpBudget {
 
   /** The budget a request draws on: its session when it carries an id this
    *  process issued and has seen within the idle window, otherwise its
-   *  address and user agent. */
+   *  address, whatever user agent it gives. */
   keyFor(input: {
     readonly sessionId: string | undefined;
     readonly ip: string;
-    readonly userAgent: string | undefined;
   }, nowMs: number): BudgetKey {
     const id = input.sessionId?.trim().toLowerCase();
     if (id !== undefined && SESSION_ID_PATTERN.test(id)) {
@@ -144,8 +144,7 @@ export class PublicMcpBudget {
       }
       if (lastSeen !== undefined) this.sessions.delete(id);
     }
-    const agent = (input.userAgent ?? "").slice(0, USER_AGENT_KEY_LENGTH);
-    return { kind: "caller", id: `${input.ip} ${agent}` };
+    return { kind: "caller", id: input.ip };
   }
 
   /** Spends one request, or refuses without spending it. */
