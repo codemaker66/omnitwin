@@ -198,6 +198,12 @@ export interface ProposalPanelProps {
   /** Counts each time the contract and the deposit are to be read again: a
    *  step refused for what is due on them, or a move made. */
   readonly recordsRead: number;
+  /** Opened to write a payment down: the form opens once the payments are read. */
+  readonly recordPayment: boolean;
+  /** That form has opened, or cannot. */
+  readonly onRecordPaymentOpened: () => void;
+  /** A payment was written down or taken back, or may have been. */
+  readonly onPaymentsChanged: () => void;
 }
 
 /** The statuses a client's link can be made in. An accepted proposal is signed
@@ -402,7 +408,8 @@ export function ProposalPanel(props: ProposalPanelProps): ReactElement {
           <ContractPanel key={`contract-${proposal.id}`} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onContractDue} />
         )}
         {records !== null && (
-          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue} />
+          <DepositPanel key={proposal.id} proposal={proposal} readOnly={records === "read only"} readKey={props.recordsRead} onDue={onDepositDue}
+            recordPayment={props.recordPayment} onRecordPaymentOpened={props.onRecordPaymentOpened} onPaymentsChanged={props.onPaymentsChanged} />
         )}
         {start === "closed" ? <KeptDraft {...props} holder={null} /> : <Composer {...props} start={start} report={report} onGoing={onFormGoing} onTemplateWork={setTemplateWork} />}
         <LatestQuote {...props} />

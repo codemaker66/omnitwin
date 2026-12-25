@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  DeskDepositSchema,
   ProposalCommentAuthorTypeSchema,
   ProposalLayoutSnapshotSchema,
   ProposalNextVersionSchema,
@@ -280,6 +281,9 @@ export const DeskProposalSchema = StaffProposalSchema.extend({
    *  the proposal carries it: what staff may put back once left out (A10). */
   enquiryLayoutId: z.string().nullable().optional(),
   enquiryLayoutRoomName: z.string().nullable().optional(),
+  /** Where an accepted one's deposit stands. Only the list says it: absent
+   *  from a proposal read alone, and from an API from before it. */
+  deposit: DeskDepositSchema.nullable().optional(),
 });
 
 export type DeskProposal = z.infer<typeof DeskProposalSchema>;
@@ -304,17 +308,25 @@ export interface ProposalDeskPage {
   readonly total: number;
   /** Every status's count over the whole list, never the page. */
   readonly statusCounts: Readonly<Record<string, number>>;
+  /** How many accepted ones have their deposit still to come, over the whole
+   *  list; null from an API from before it. */
+  readonly depositsToCome: number | null;
 }
 
 const ProposalDeskPageSchema = z.object({
   data: z.array(DeskProposalSchema),
   meta: z.object({ total: z.number().int().nonnegative() }),
   statusCounts: z.record(z.string(), z.number().int().nonnegative()),
-}).transform(({ data, meta, statusCounts }): ProposalDeskPage => ({ rows: data, total: meta.total, statusCounts }));
+  depositsToCome: z.number().int().nonnegative().nullable().default(null),
+}).transform(({ data, meta, statusCounts, depositsToCome }): ProposalDeskPage => ({ rows: data, total: meta.total, statusCounts, depositsToCome }));
 
-export async function listProposalDesk(query: { readonly limit: number; readonly offset: number; readonly group?: ProposalDeskGroup }): Promise<ProposalDeskPage> {
+/** `deposit`: only the accepted ones whose deposit is still to come. */
+export async function listProposalDesk(query: {
+  readonly limit: number; readonly offset: number; readonly group?: ProposalDeskGroup; readonly deposit?: "to_come";
+}): Promise<ProposalDeskPage> {
   const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
   if (query.group !== undefined) params.set("group", query.group);
+  if (query.deposit !== undefined) params.set("deposit", query.deposit);
   return api.getEnvelope(`/proposals/desk?${params.toString()}`, ProposalDeskPageSchema);
 }
 

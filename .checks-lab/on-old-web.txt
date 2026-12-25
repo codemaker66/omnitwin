@@ -1,0 +1,24 @@
+where a deposit stands once the venue has written down money of its own > names the one payment that met it, and counts them where there were several
+where a deposit stands once the venue has written down money of its own > says what is still due after a part, and why the client's card page is shut, only while the client could pay
+where a deposit stands once the venue has written down money of its own > says what went back, and is not due again for it
+where a deposit stands once the venue has written down money of its own > counts nothing taken back, and nothing recorded for another deposit or for none
+where a deposit stands once the venue has written down money of its own > keeps the two sources apart, and says when both hold money
+where a deposit stands once the venue has written down money of its own > goes by what the API made of the records when this page could not read them
+where a deposit stands once the venue has written down money of its own > cannot be withdrawn while the venue holds money for it, and can once it went back
+where a deposit stands once the venue has written down money of its own > keeps a withdrawn request in sight while money stands on it
+where an accepted proposal's deposit stands, on its row > says what is due, what came of it, and what was never asked for as no more than that
+where an accepted proposal's deposit stands, on its row > says nothing where the list does not, or in a word this page does not know
+where an accepted proposal's deposit stands, on its row > opens the form only for a payment that can be written down now
+where an accepted proposal's deposit stands, on its row > asks the list for those alone, and says so when there are none
+a payment being written down > is each person's and each proposal's own, and tells any desk
+a payment being written down > holds a reload and counts its proposal once something was typed, and not for a form only opened
+a payment being written down > goes at its writer's sign-out, and another person's stays
+the accepted proposals with no deposit on record > says on each accepted row where its deposit stands
+the accepted proposals with no deposit on record > lists them by themselves, and writes the usual payment down with the row and one more press
+the accepted proposals with no deposit on record > opens the form only from that list, and only where one can be written down
+the accepted proposals with no deposit on record > keeps what was typed for that payment before, and opens no second form
+the accepted proposals with no deposit on record > follows the address, and goes back to every proposal with the same button
+the accepted proposals with no deposit on record > claims nothing where the list does not say, and shows no button for none
+the address of the proposals with no deposit on record > opens the desk on them, and on every proposal without it or with another word
+the address of the proposals with no deposit on record > follows what the desk shows, and keeps the proposal that is open
+the address of the proposals with no deposit on record > is left behind with the desk

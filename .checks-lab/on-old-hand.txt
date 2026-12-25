@@ -1,0 +1,41 @@
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > keeps what was typed under the colleague's name, and adds it up beside the accepted total
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > shows the newest money first, whatever the order it was written down in
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > refuses what cannot be a payment, and writes nothing
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > needs a key for the press, so that a lost answer can never write money twice
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > is for the venue's own commercial team, to write and to read
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > waits for the client's yes, and goes on being possible once the accepted proposal is archived
+payments recorded by hand, through the routes on migrated PostgreSQL > writing one down > takes no day that is still to come on the venue's own calendar
+payments recorded by hand, through the routes on migrated PostgreSQL > one press, once > answers the same press again with the record it made, however things have moved on
+payments recorded by hand, through the routes on migrated PostgreSQL > one press, once > refuses the key for anything else: other words, another colleague, another proposal of the venue
+payments recorded by hand, through the routes on migrated PostgreSQL > one press, once > writes one row when the press arrives several times at once
+payments recorded by hand, through the routes on migrated PostgreSQL > asked once before it is written > asks about the same money again, naming who wrote it and when, and records it when told so
+payments recorded by hand, through the routes on migrated PostgreSQL > asked once before it is written > does not ask about one that was taken back, another way of paying or another day
+payments recorded by hand, through the routes on migrated PostgreSQL > asked once before it is written > asks when the venue would hold more than the client accepted, and again when that has changed since
+payments recorded by hand, through the routes on migrated PostgreSQL > asked once before it is written > asks about a day long gone, and never about money given back being too much for the quote
+payments recorded by hand, through the routes on migrated PostgreSQL > asked once before it is written > tells the second of two colleagues who write the same money down in the same moment
+payments recorded by hand, through the routes on migrated PostgreSQL > money given back > is never more than is recorded as held in the same place
+payments recorded by hand, through the routes on migrated PostgreSQL > taking a record back > keeps the record to be seen, says who took it back and why, and counts it for nothing
+payments recorded by hand, through the routes on migrated PostgreSQL > taking a record back > happens once: the same press again is answered alike, another is told
+payments recorded by hand, through the routes on migrated PostgreSQL > taking a record back > happens once when two colleagues press in the same moment
+payments recorded by hand, through the routes on migrated PostgreSQL > taking a record back > waits while some of the money is recorded as given back, and goes through once that is taken back
+payments recorded by hand, through the routes on migrated PostgreSQL > taking a record back > needs a reason, and finds only a payment of this proposal: not another's, nor a taking back
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > is still due after a part, paid once the whole is there, and given back when it goes back
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > is due again when the record of it is taken back
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > lets money for something else leave the deposit as it was
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > cannot be withdrawn while the money is held, and can once it went back
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > keeps another from being asked for while money stands against one withdrawn since
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > is not recorded against a request of another proposal, or one the client has paid by card
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > shuts the client's card page: none is opened, and an open one is closed
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > stands, and says what became of the page, when Stripe has it paid or cannot be reached
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > says of a bank payment that failed whether the client can pay again, or the venue's own record stands
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > is recorded where the venue's card payments are switched off, and says that an open page may stand
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > never ends beside a card page that can still be paid, when the client opens one in the same moment
+payments recorded by hand, through the routes on migrated PostgreSQL > a deposit the venue took itself > never ends withdrawn, when a colleague withdraws the request in the same moment
+payments recorded by hand, through the routes on migrated PostgreSQL > the list of proposals > says where each deposit stands as its panel does, and counts those with none on record
+payments recorded by hand, through the routes on migrated PostgreSQL > the list of proposals > counts money that was never asked for as a payment, until it is given back
+payments recorded by hand, through the routes on migrated PostgreSQL > the list of proposals > does not take other money for the deposit that was asked for, nor a withdrawn request for one
+payments recorded by hand, through the routes on migrated PostgreSQL > the list of proposals > says it of one the client paid by card, and shows no other venue's
+payments recorded by hand, through the routes on migrated PostgreSQL > what the record keeps in place > keeps the proposal: nobody deletes it while a payment stands on it
+payments recorded by hand, through the routes on migrated PostgreSQL > what the record keeps in place > keeps the proposal with its event
+payments recorded by hand, through the routes on migrated PostgreSQL > the client's link > shows the money, the way and the day, and nobody's name, words or reasons
+payments recorded by hand, through the routes on migrated PostgreSQL > the client's link > shows them where the venue takes no card payments, and nothing before the client accepted

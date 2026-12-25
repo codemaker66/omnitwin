@@ -85,9 +85,9 @@ enquiry first (the join's step 1), then the proposal (step 3).
   be anybody's, so each counts, but in an event made for this proposal. The event a proposal leaves is kept, though
   nothing may point at it any more, without the client name it was given from the
   proposal's enquiry (below).
-- Once an agreement or a deposit request in force stands on it, an edit that would
-  move its event is refused whole (409 `PROPOSAL_EVENT_FIXED`): both were given for
-  that event.
+- Once an agreement, a deposit request in force or a payment the venue recorded stands
+  on it, an edit that would move its event is refused whole (409
+  `PROPOSAL_EVENT_FIXED`): each was given for that event.
 - What is announced about a proposal is announced on its own event
   (`proposalEventContext`), never on one found through its plan. So a change staff
   make to a proposal with no plan now reaches the people who read its event, the

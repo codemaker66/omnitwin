@@ -1,5 +1,6 @@
 import type { ProposalFacts } from "@omnitwin/types";
 import { holdPage } from "../../../lib/page-leave.js";
+import type { PaymentWork } from "./payment-press.js";
 import type { ProposalFailure, ProposalPending } from "./ProposalPanel.js";
 import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 
@@ -7,8 +8,8 @@ import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 // What a booker has written on the Proposals desk this visit, per person and
 // proposal: the words in a composer not yet saved, the copies kept of words
 // that did not save, a reply to the client not yet posted, how a client gave
-// the answer not yet recorded, a new name not yet saved, and a contract's
-// terms not yet saved; and the client's link made this visit, which the API
+// the answer not yet recorded, a new name not yet saved, a contract's terms
+// not yet saved, and a payment not yet on record; and the client's link made this visit, which the API
 // keeps hashed and can never give again; and a step on its way, with what did
 // not go through. It lives as long as the page does, so moving to
 // another proposal, or to another part of the dashboard, loses nothing, and a
@@ -70,6 +71,8 @@ const typedIn: Readonly<Record<TypedField, Map<string, string>>> = { "answer-not
 const fields: readonly Map<string, string>[] = [replies, ...Object.values(typedIn)];
 // A contract's terms being written, while they differ from the version on record.
 const contractTerms = new Map<string, WrittenTerms>();
+// A payment being written down, or a record being taken back.
+const paymentWork = new Map<string, PaymentWork>();
 const listeners = new Set<() => void>();
 
 function key(person: string, proposalId: string): string {
@@ -84,7 +87,7 @@ function protect(event: BeforeUnloadEvent): void {
   holdPage(event);
 }
 function guardUnload(): void {
-  const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0
+  const unsaved = drafts.size > 0 || kept.size > 0 || contractTerms.size > 0 || [...paymentWork.values()].some((work) => work.unsaved)
     || fields.some((field) => [...field.values()].some((words) => words.trim() !== ""));
   if (unsaved === guarding) return;
   guarding = unsaved;
@@ -262,6 +265,21 @@ export function rememberTerms(person: string, proposalId: string, written: Writt
   guardUnload();
 }
 
+/** The payment form open on this proposal, with where its press stands, or null. */
+export function recallPaymentWork(person: string, proposalId: string): PaymentWork | null {
+  return paymentWork.get(key(person, proposalId)) ?? null;
+}
+
+/** Keeps the payment form as it stands, or forgets it when given null (on
+ *  record, or let go), telling any desk. It outlives the desk it was pressed
+ *  on, and with it the key that lets the same press be sent again safely. */
+export function rememberPaymentWork(person: string, proposalId: string, work: PaymentWork | null): void {
+  if (work === null) paymentWork.delete(key(person, proposalId));
+  else paymentWork.set(key(person, proposalId), work);
+  guardUnload();
+  for (const listener of listeners) listener();
+}
+
 /** Tells a desk when kept copies, replies or links change; returns how to stop. */
 export function subscribeKept(listener: () => void): () => void {
   listeners.add(listener);
@@ -269,8 +287,8 @@ export function subscribeKept(listener: () => void): () => void {
 }
 
 /** How many proposals hold words of the person's not yet saved, in a
- *  composer, kept to copy, in a reply not yet posted, or typed for an answer
- *  or a new name. */
+ *  composer, kept to copy, in a reply not yet posted, typed for an answer or
+ *  a new name, or in a payment not yet on record. */
 export function proposalsWithWords(person: string): number {
   const prefix = key(person, "");
   const ids = new Set(Object.keys(recallKept(person)));
@@ -279,6 +297,7 @@ export function proposalsWithWords(person: string): number {
     for (const [written, words] of field) if (written.startsWith(prefix) && words.trim() !== "") ids.add(written.slice(prefix.length));
   }
   for (const written of contractTerms.keys()) if (written.startsWith(prefix)) ids.add(written.slice(prefix.length));
+  for (const [written, work] of paymentWork) if (written.startsWith(prefix) && work.unsaved) ids.add(written.slice(prefix.length));
   return ids.size;
 }
 
@@ -291,6 +310,7 @@ export function forgetWords(person: string): void {
     for (const written of [...field.keys()]) if (written.startsWith(prefix)) field.delete(written);
   }
   for (const written of [...contractTerms.keys()]) if (written.startsWith(prefix)) contractTerms.delete(written);
+  for (const written of [...paymentWork.keys()]) if (written.startsWith(prefix)) paymentWork.delete(written);
   kept.delete(person);
   links.delete(person);
   failures.delete(person);
@@ -305,6 +325,7 @@ export function forgetProposalMemory(): void {
   for (const field of fields) field.clear();
   replySends.clear();
   contractTerms.clear();
+  paymentWork.clear();
   links.clear();
   steps.clear();
   failures.clear();

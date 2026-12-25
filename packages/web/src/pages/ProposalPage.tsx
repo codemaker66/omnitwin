@@ -13,7 +13,8 @@ import {
 import { saveMayHaveLanded } from "../lib/may-have-landed.js";
 import { newOperationId } from "../lib/operation-id.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
-import { ClientDeposit, type DepositReturn } from "../components/proposal/ClientDeposit.js";
+import type { DepositReturn } from "../components/proposal/ClientDeposit.js";
+import { ClientMoney } from "../components/proposal/ClientPayments.js";
 import { ClientContract } from "../components/proposal/ClientContract.js";
 import {
   commentAuthor, conversation, documentMoney, documentTitle, venueLongDate,
@@ -279,11 +280,12 @@ export function ProposalPage(): ReactElement {
           ? <Conversation proposal={state.proposal} token={token} text={message} onText={writeMessage} onSettled={settleMessage} onPosted={read} />
           : null}
         decision={<Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />}
-        // Once accepted, what the venue asks for next: the contract to sign, and the deposit.
+        // Once accepted, what the venue asks for next: the contract to sign, and the deposit;
+        // then what the venue has on record as paid.
         settle={hasToken && state.proposal.status === "accepted" ? (
           <>
             <ClientContract token={token} />
-            <ClientDeposit token={token} returned={depositReturn} />
+            <ClientMoney token={token} returned={depositReturn} />
           </>
         ) : null}
       />

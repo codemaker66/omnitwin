@@ -99,7 +99,7 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
     // open deal of the enquiry still waiting for the event is looked for, and
     // one with an open question of its own (event_link_reviews) is passed over.
     schema.venues, schema.bookings, schema.proposals, schema.events, schema.eventPhases,
-    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.payments, schema.proposalContractVersions,
     schema.eventLinkReviews,
   ];
 

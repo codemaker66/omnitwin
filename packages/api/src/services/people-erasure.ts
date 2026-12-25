@@ -26,6 +26,7 @@ import {
   guestLeads,
   opportunities,
   opportunityStatusHistory,
+  payments,
   placedObjects,
   proposalComments,
   proposalContractVersions,
@@ -50,7 +51,7 @@ import { lockGuestLead } from "./guest-lead-lock.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
-import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
+import { deepWithoutNames, ERASED_TEXT, isAddress, isNumberForAName, isOnlyName, jsonTextPatterns, mentionPatterns, namesThem, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
 
@@ -1310,6 +1311,10 @@ export async function keptRecord(tx: PeopleTx, records: ErasureRecords): Promise
   const [contract] = await tx.select({ id: proposalContractVersions.id }).from(proposalContractVersions)
     .where(among(proposalContractVersions.proposalId, records.proposalIds)).limit(1);
   if (contract !== undefined) return "has_contract";
+  // Money the venue took, taken back or not: the record is kept for its books.
+  const [payment] = await tx.select({ id: payments.id }).from(payments)
+    .where(among(payments.proposalId, records.proposalIds)).limit(1);
+  if (payment !== undefined) return "has_contract";
   const [deposit] = await tx.select({ id: proposalDepositRequests.id }).from(proposalDepositRequests)
     .where(or(among(proposalDepositRequests.proposalId, records.proposalIds), among(proposalDepositRequests.eventId, records.guardEventIds)))
     .limit(1);
@@ -1679,6 +1684,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   // another person's proposal with one keeps its versions as they are.
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
+  for (const id of await erasePaymentWords(tx, proposalIds, names)) changed.add(`payments:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const staying = await notesToKeep(tx, records);
@@ -2378,15 +2384,33 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
   return changed;
 }
 
-/** Of the proposals, those with no contract prepared and no deposit asked for. */
+/** Of the proposals, those with no contract prepared, no deposit asked for and no payment on record. */
 async function withoutAgreements(tx: PeopleTx, proposalIds: readonly string[]): Promise<readonly string[]> {
   if (proposalIds.length === 0) return [];
   const contracted = await tx.select({ id: proposalContractVersions.proposalId }).from(proposalContractVersions)
     .where(inArray(proposalContractVersions.proposalId, [...proposalIds]));
   const deposited = await tx.select({ id: proposalDepositRequests.proposalId }).from(proposalDepositRequests)
     .where(inArray(proposalDepositRequests.proposalId, [...proposalIds]));
-  const agreed = new Set([...contracted, ...deposited].map((row) => row.id));
+  const paid = await tx.select({ id: payments.proposalId }).from(payments)
+    .where(inArray(payments.proposalId, [...proposalIds]));
+  const agreed = new Set([...contracted, ...deposited, ...paid].map((row) => row.id));
   return proposalIds.filter((id) => !agreed.has(id));
+}
+
+/** The free words on another client's payment (a bank's reference, a note:
+ *  "from Jane Smith's mother") are taken out whole when they name the person
+ *  who goes, in capitals or not; the money stays on record. It is the one
+ *  change the table lets anybody make (migration 0122). Their own proposals
+ *  with a payment keep the person (keptRecord). Returns the records changed. */
+async function erasePaymentWords(tx: PeopleTx, proposalIds: readonly string[], names: readonly string[]): Promise<readonly string[]> {
+  if (proposalIds.length === 0) return [];
+  const written = await tx.select({ id: payments.id, reference: payments.reference, note: payments.note }).from(payments)
+    .where(allOf(inArray(payments.proposalId, [...proposalIds]), isNull(payments.wordsRemovedAt)));
+  const naming = written.filter((row) => [row.reference, row.note].some((words) => namesThem(words, names))).map((row) => row.id);
+  if (naming.length > 0) {
+    await tx.update(payments).set({ reference: null, note: null, wordsRemovedAt: sql`now()` }).where(inArray(payments.id, naming));
+  }
+  return naming;
 }
 
 /** A decision's reason is free text the asker gave, and can only be erased
