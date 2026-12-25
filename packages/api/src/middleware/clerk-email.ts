@@ -120,6 +120,9 @@ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
   }
 }
 
+/** Asked once: nobody waits for it, and the next look asks anew. The library
+ *  asks for the length of the list beside the list and gives up both when
+ *  either is lost; it has no way to ask for the list alone. */
 async function defaultTeamFetcher(clerkIds: readonly string[]): ReturnType<ClerkTeamFetcher> {
   const { createClerkClient } = await import("@clerk/backend");
   const client = createClerkClient({ secretKey: process.env["CLERK_SECRET_KEY"] ?? "" });

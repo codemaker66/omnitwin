@@ -120,15 +120,18 @@ describe("the team's verified details", () => {
     expect(provider.asked).toEqual(["team", "team", "team"]);
     expect(peopleHeld()).toHaveLength(250);
     expect(await comes("user_249")).toEqual(LET_IN("user_249"));
+    // They are asked for alone as well, being here for the first time: that answer is not the one to be lost.
     await theirOwnQuestion();
 
-    // One answer that is lost holds up no other.
+    // The answer about the first hundred is lost, and nobody asks a second time for it before the next look. The others are held.
     clearClerkEmailCache();
     provider.mood = "well";
+    provider.asked.length = 0;
     provider.lost = 1;
     await expect(refreshTeamVerdicts(team)).rejects.toThrow();
     await until(() => peopleHeld().length > 0, "the others are answered");
-    expect(peopleHeld()).toHaveLength(150);
+    expect([...peopleHeld()].sort()).toEqual(team.slice(100).sort());
+    expect(provider.asked).toEqual(["team", "team", "team"]);
   });
 
   it.each([6, 20])("are held also when they come after %i seconds, and given up after twenty-five", async (seconds) => {
