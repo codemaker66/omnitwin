@@ -14,7 +14,7 @@ test('the files that take more than a moment are written down, slowest first', (
 });
 
 test('a file that several reports hold counts at its mean, whichever system wrote the report', () => {
-  const windows = { name: 'D:\\work\\packages\\api\\src\\__tests__\\one.test.ts', startTime: 0, endTime: 20_000 };
+  const windows = { name: 'C:\\path\\to\\packages\\api\\src\\__tests__\\one.test.ts', startTime: 0, endTime: 20_000 };
   assert.deepEqual(slowFiles([{ testResults: [file('src/__tests__/one.test.ts', 10)] }, { testResults: [windows] }]), { 'src/__tests__/one.test.ts': 15 });
 });
 
