@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The project's own checks on the finished change (hosted.sh ... --head=<branch>). First, side by side and in some two minutes, what no machine had looked at yet: the counts of the
+# browser cases, this change's own suites, the web's types and lint of the files that changed. If one of them is red the job ends there, so that its log can be read at once.
+source "$(dirname "$0")/../lab.sh"
+timed change_alone || exit 1
+bare() { env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD "$@"; }
+early() {
+  local web="$GITHUB_WORKSPACE/packages/web" base name bad=0; local -a changed; declare -A pids
+  base=$(cat "$LAB/base.txt"); mapfile -t changed < <(cd "$web" && git diff --relative --name-only --diff-filter=d "$base" HEAD -- . | grep -E '\.(ts|tsx|mjs)$')
+  echo "EARLY lint of: ${changed[*]}"
+  one() { local n=$1 t; shift; t=$(date +%s); (cd "$web" && bare "$@") > "$LAB/logs/early-$n.log" 2>&1; local s=$?; echo "EARLY $n: exit $s after $(( $(date +%s) - t )) s"; return $s; }
+  one counts node --test ../../.github/gpu/reconcile-browser.test.mjs || bad=1
+  one suites pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx src/__tests__/first-file-fails.test.tsx src/__tests__/planner-boot-prefetch.test.ts \
+    src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/route-documents.test.tsx & pids[suites]=$!
+  one types pnpm exec tsc --noEmit & pids[types]=$!
+  one lint pnpm exec eslint "${changed[@]}" & pids[lint]=$!
+  for name in suites types lint; do wait "${pids[$name]}" || bad=1; done
+  grep -E "Test Files|Tests |^# (pass|fail)" "$LAB"/logs/early-*.log | sed 's/^.*early-/  /'
+  [ $bad = 0 ] && return 0
+  for name in counts suites types lint; do echo "==== $name"; sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/early-$name.log" | tail -150 | cut -c1-400; done
+  return 1
+}
+timed early || { echo "CHECKS FAILED in the first minutes"; exit 1; }
+failed=0
+# Without the lab's own database address in the environment: the project's tests must see what they see in CI.
+CHECK_SECONDS=${CHECK_SECONDS:-900} timed env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD bash scripts/check.sh || failed=1
+[ $failed -eq 0 ] && echo "CHECKS all passed (read the notes of check.sh above: they say what it left to CI)" || echo "CHECKS FAILED"
+exit $failed

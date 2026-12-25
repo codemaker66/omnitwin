@@ -1,0 +1,48 @@
+/* While the front door's first screen stands in the document and the app is
+ * still on its way (lib/front-door-block-plugin.ts). The build writes this
+ * sheet into that screen, so every rule here goes when the page takes over. */
+
+/* The page's own ground below the hall, so that the screen has no ivory foot;
+   and its scrollbar, so that nothing moves aside when the page takes over. */
+html { overflow-anchor: none; overflow-y: scroll; }
+body { height: auto; background: #14100c; }
+
+/* What fresh.css gives the page itself; and no space for the rooms below. */
+#vv-front-door { min-height: 0; line-height: 1.65; }
+#vv-front-door :focus-visible { border-radius: 2px; }
+#vv-front-door .rooms__stage { padding-bottom: 0; }
+
+/* The web fonts wait for the app: asked for now, they would hold its files back
+   on a weak line. The words stand in the very faces the page shows until its
+   fonts have come. A browser that has been here has them, and starts with them. */
+#vv-front-door:not(.has-faces) {
+  --fr-display: Georgia, serif;
+  --fr-body: Georgia, serif;
+  --fr-ui: system-ui, sans-serif;
+}
+
+/* Below the hall, where the rooms will be: the wait, which says nothing until
+   it has lasted a while, or what went wrong. #root has no box of its own
+   meanwhile, so nothing counts as moved when the page takes its place. */
+#root { display: contents; }
+#root > div { min-height: 0 !important; }
+#root > .vv-activity-boot {
+  gap: 16px;
+  place-items: start;
+  padding: clamp(1.25rem, 5vw, 3rem) clamp(1rem, 4vw, 3rem);
+  background: #14100c;
+  color: #f2ecdf;
+  animation: vv-front-door-wait 1ms 1.2s backwards;
+}
+@keyframes vv-front-door-wait { from { opacity: 0; } }
+#root .vv-activity-status--panel { gap: 0.65em; padding: 0; border: 0; background: none; font: inherit; }
+#root .vv-activity-indicator { width: 28px; height: 28px; }
+#root .vv-boot-failed,
+#root .vv-boot-slow { position: static; text-align: left; }
+#root > [role="alert"] { padding: 24px; }
+
+/* What somebody asked for, and what went wrong, are said where they look: at
+   the foot of the window, however low it is. The hall can still be scrolled to. */
+#vv-front-door.is-asked ~ #root > .vv-activity-boot { position: sticky; bottom: 0; animation: none; }
+#root > [role="alert"] { position: sticky; bottom: 0; }
+#root > :has([role="alert"]) { position: sticky; bottom: 0; }
