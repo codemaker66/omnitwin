@@ -179,6 +179,30 @@ export {
 } from "./event-phase-graph.js";
 
 export {
+  MOST_EVENT_GUESTS,
+  EVENT_NUMBER_FIELDS,
+  EVENT_NUMBERS_CHANGED_SINCE_SEEN,
+  EventHeadcountSchema,
+  EventNumberFieldSchema,
+  EventNumbersSchema,
+  EventNumbersSeenSchema,
+  EventNumbersChangedSinceSeenSchema,
+  EventNumbersCarriedSchema,
+  EventNumbersWrittenSchema,
+  EventNumbersReadingSchema,
+  eventNumbersOf,
+  eventNumbersChangedSinceSeen,
+  type EventNumberField,
+  type EventNumbers,
+  type EventNumbersSeen,
+  type EventNumbersChangedSinceSeen,
+  type CarriedNumber,
+  type EventNumbersCarried,
+  type EventNumbersWritten,
+  type EventNumbersReading,
+} from "./event-numbers.js";
+
+export {
   EVIDENCE_RUNTIME_SCHEMA_VERSION,
   EVIDENCE_PACK_PAYLOAD_SCHEMA_VERSION,
   EVIDENCE_PACK_DIGEST_DOMAIN_PREFIX,

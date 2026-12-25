@@ -1,0 +1,6 @@
+src/__tests__/event-mutations-postgres.test.ts
+src/__tests__/opportunity-merge-race-postgres.test.ts
+src/__tests__/refused-input-postgres.test.ts
+src/__tests__/client-file-postgres.test.ts
+src/__tests__/booking-event-bind-postgres.test.ts
+src/__tests__/people-merge-postgres.test.ts
