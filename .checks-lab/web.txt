@@ -1,0 +1,7 @@
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/dashboard/__tests__/ClientsDesk.test.tsx
+src/components/dashboard/__tests__/PipelineDesk.test.tsx
+src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx
+src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx
+src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx
+src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts
