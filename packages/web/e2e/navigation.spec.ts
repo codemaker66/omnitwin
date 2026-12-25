@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 // ---------------------------------------------------------------------------
 // E2E: Navigation — page routing and basic UI structure
@@ -101,6 +101,14 @@ async function seedScopedPlanner(page: import("@playwright/test").Page): Promise
   }, { venueId: TRADES_VENUE_ID });
 }
 
+/** The app's own first file, as the page names it: /src/main.tsx on the development server, a name of its own once the app is built. */
+async function firstFileOf(page: Page, path: string): Promise<string> {
+  const html = await (await page.request.get(path, { headers: { accept: "text/html" } })).text();
+  const named = /<script type="module"[^>]*\ssrc="(\/(?:src|assets)\/[^"?]+)/u.exec(html)?.[1];
+  if (named === undefined) throw new Error(`${path} names no first file`);
+  return named;
+}
+
 test.describe("Navigation", () => {
   test("editor route loads with a visible WebGL canvas", async ({ page }) => {
     await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
@@ -143,7 +151,8 @@ test.describe("Navigation", () => {
     const opened = page.locator("h1.lg-title");
     let asked = 0;
     let lineDown = false;
-    await page.route(/\/src\/main\.tsx/, async (route) => {
+    const first = await firstFileOf(page, "/privacy");
+    await page.route((url) => url.pathname === first, async (route) => {
       asked += 1;
       if (asked === 1 || lineDown) await route.abort("connectionreset");
       else await route.continue();
