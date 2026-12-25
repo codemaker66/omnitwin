@@ -1,0 +1,100 @@
+[
+ {
+  "name": "captures-written-anew-every-time",
+  "file": "packages/web/src/pages/RoomCapturesPage.tsx",
+  "old": "setProgress((shown) => (sameProgress(shown, next) ? shown : next));",
+  "new": "setProgress(next);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/RoomCapturesPage.test.tsx"
+  ]
+ },
+ {
+  "name": "captures-count-the-failed-tiles-in",
+  "file": "packages/web/src/pages/RoomCapturesPage.tsx",
+  "old": "(readiness.failures.has(url) ? 0 : readiness.decoded.get(url) ?? 0)",
+  "new": "(readiness.decoded.get(url) ?? 0)",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/RoomCapturesPage.test.tsx"
+  ]
+ },
+ {
+  "name": "captures-name-all-the-tiles",
+  "file": "packages/web/src/pages/RoomCapturesPage.tsx",
+  "old": "${tilesWords(total - progress.failed)}",
+  "new": "${tilesWords(total)}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/RoomCapturesPage.test.tsx"
+  ]
+ },
+ {
+  "name": "captures-told-after-the-painting",
+  "file": "packages/web/src/pages/RoomCapturesPage.tsx",
+  "old": "import { useCallback, useLayoutEffect, useMemo",
+  "new": "import { useCallback, useEffect as useLayoutEffect, useMemo",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/RoomCapturesPage.test.tsx"
+  ]
+ },
+ {
+  "name": "captures-stop-counting-when-complete",
+  "file": "packages/web/src/pages/RoomCapturesPage.tsx",
+  "old": "    const timer = setInterval(report, 400);",
+  "new": "    const timer = setInterval(() => { if (!urls.every((url) => readiness.drawn.has(url))) report(); }, 400);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/RoomCapturesPage.test.tsx"
+  ]
+ },
+ {
+  "name": "captures-a-change-is-not-seen",
+  "file": "packages/web/src/pages/RoomCapturesPage.tsx",
+  "old": "    && a.failed === b.failed\n    && a.complete === b.complete;",
+  "new": ";",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/RoomCapturesPage.test.tsx"
+  ]
+ },
+ {
+  "name": "lab-the-slider-is-set-after-the-drawing",
+  "file": "packages/web/src/pages/TradesHallVisualPage.tsx",
+  "old": "  // chose on the slider in between.\n  useLayoutEffect(() => {",
+  "new": "  // chose on the slider in between.\n  useEffect(() => {",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallVisualPage.test.tsx"
+  ]
+ }
+]
