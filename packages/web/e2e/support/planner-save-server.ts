@@ -127,6 +127,8 @@ function asBatchObject(value: unknown): BatchObject {
  * spec run against the API itself meets these same sentences.
  */
 export const NOTE_HELD_SENTENCE = "A note on this plan cannot be changed from here, and this save tried to change it. Clear the note you wrote on that piece.";
+/** What the API says when it refuses a save of a plan that was last saved in Trades Hall Studio (packages/api/src/lib/plan-format.ts). */
+export const SAVED_IN_STUDIO_SENTENCE = "This plan was last saved in the new planner. Open it there to change it.";
 export const HELD_PIECE_OMITTED_SENTENCE = "Nothing was saved: this save would remove a piece with a note that cannot be shown here. Reload the page to put it back.";
 
 /**
@@ -208,6 +210,8 @@ export class PlannerSaveServer {
   private nextId = 1;
   /** Every batch save that reached the server: which layout, at what revision. */
   readonly saves: { readonly configId: string; readonly expectedRevision: number; readonly objectCount: number }[] = [];
+  /** The layouts that were saved in Trades Hall Studio: every read says that they open there, and a save from here is refused. */
+  readonly savedInStudio = new Set<string>();
   /** While true, a batch save never arrives (the connection drops it). */
   dropSaves = false;
   /**
@@ -273,6 +277,7 @@ export class PlannerSaveServer {
       id: layout.id, spaceId: layout.spaceId, venueId: SAVE_VENUE.id, userId: layout.userId, name: layout.name,
       isPublicPreview: layout.isPublicPreview, revision: layout.revision, updatedAt: layout.updatedAt,
       objects: this.rows(layout, marked), metadata: null, reviewStatus: "draft",
+      ...(this.savedInStudio.has(layout.id) ? { openIn: "studio" } : {}),
     };
   }
 
@@ -391,6 +396,7 @@ export class PlannerSaveServer {
     if (method === "POST" && save !== null) {
       const layout = this.layouts.get(save[1] ?? "");
       if (layout === undefined) return json(404, { error: "No layout", code: "NOT_FOUND" });
+      if (this.savedInStudio.has(layout.id)) return json(409, { error: SAVED_IN_STUDIO_SENTENCE, code: "PLAN_FORMAT_NEWER" });
       // The signed-in route stores the batch as sent. The public one takes the
       // notes as sent only from the plan's maker saving a copy it says was read
       // with them, and answers only the maker with every note (#389).

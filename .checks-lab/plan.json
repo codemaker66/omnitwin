@@ -1,0 +1,121 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-the-public-code",
+     "tests": "new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "ec0a9ed473ccbd8f454a1556e03d174e208990b0",
+      "paths": [
+       "packages/web/src/api/configurations.ts",
+       "packages/web/src/components/planner-chrome/Slate.tsx",
+       "packages/web/src/lib/anonymous-planner-draft.ts",
+       "packages/web/src/lib/editor-save-status.ts",
+       "packages/web/src/lib/guest-plan-notes.ts",
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
+     "led-on-with-work-on-the-device",
+     "led-on-though-work-was-lost-on-the-way",
+     "a-late-answer-leads-them-away",
+     "led-on-while-it-is-closed",
+     "back-leads-on-again",
+     "the-hall-is-drawn-first",
+     "every-plan-asks-after-studio",
+     "a-word-it-does-not-know-closes-the-plan",
+     "the-word-is-dropped",
+     "nobodys-work-is-not-looked-for",
+     "their-own-work-is-not-looked-for",
+     "another-accounts-work-holds-them-back",
+     "while-nobody-is-known-nothing-is-kept",
+     "the-refusal-is-a-save-to-make-again",
+     "the-slate-does-not-lead-there",
+     "the-slates-button-does-nothing",
+     "the-notice-does-not-say-where-the-work-is",
+     "a-note-refused-leads-to-studio"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 e2e/planner-opens-in-studio.spec.ts e2e/support/planner-save-server.ts src/api/configurations.ts src/components/planner-chrome/Slate.tsx src/components/planner-chrome/__tests__/save-refused-for-studio.test.tsx src/lib/__tests__/studio-open.test.ts src/lib/anonymous-planner-draft.ts src/lib/editor-save-status.ts src/lib/guest-plan-notes.ts src/lib/studio-open.ts src/pages/EditorPage.tsx src/stores/__tests__/editor-store-studio-plans.test.ts src/stores/editor-store.ts"
+    },
+    {
+     "name": "e2e-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "browser-cases",
+     "run": "PART=2 SPECS=\"planner-opens-in-studio\" bash .checks-lab/e2e.sh browser-cases --repeat-each=3"
+    },
+    {
+     "name": "browser-fault-back-leads-on-again",
+     "run": "bash .checks-lab/browser-fault.sh back-leads-on-again \"Back goes to where\""
+    },
+    {
+     "name": "browser-fault-led-on-with-work",
+     "run": "bash .checks-lab/browser-fault.sh led-on-with-work-on-the-device \"the way back arrives\""
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/configuration-answer.test.ts src/__tests__/older-routes-answers-postgres.test.ts src/lib/configuration-answer.ts"
+    },
+    {
+     "name": "answers-without-a-database",
+     "dir": "packages/api",
+     "run": "node ./node_modules/vitest/vitest.mjs run src/__tests__/configuration-answer.test.ts"
+    },
+    {
+     "name": "older-routes-answers-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh older-routes-answers-postgres 1 0 src/__tests__/older-routes-answers-postgres.test.ts"
+    }
+   ]
+  }
+ }
+}
