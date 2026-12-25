@@ -1,0 +1,8 @@
+src/__tests__/onboarding-routes.test.ts
+src/__tests__/onboarding-schema.test.ts
+src/__tests__/pricing-rules.test.ts
+src/__tests__/pricing-rules-read-guard.test.ts
+src/__tests__/pricing-desk-routes.test.ts
+src/__tests__/pricing-advice.test.ts
+src/__tests__/commercial-spine-routes.test.ts
+src/__tests__/commercial-spine-schema.test.ts

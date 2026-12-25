@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
 import * as pricingApi from "../../../api/pricing.js";
-import type { CreatePricingRuleInput, PricingRule } from "../../../api/pricing.js";
+import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import {
   dismissPricingAdvice,
   getPricingAdvice,
@@ -32,7 +32,8 @@ import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
 import { RateForm } from "./RateForm.js";
 import {
-  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateRecord, rateWordsTitle, withSavedRate,
+  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateNotSavedWords, rateRecord, rateWordsTitle, withRateAsItStands,
+  withSavedRate,
   type PricingEnd, type RateOpened,
 } from "./pricing-unsaved.js";
 import {
@@ -52,6 +53,7 @@ import {
   priceWords,
   rangeWords,
   roomName,
+  seenOf,
   settersWords,
   timeTile,
   timeWords,
@@ -345,6 +347,9 @@ export function PricingDesk(): ReactElement {
     setPanelError(null);
   };
 
+  /** A change to a rate goes with what the list showed of it: one a colleague
+   *  has changed since is refused, nothing is written, and the form keeps the
+   *  person's words beside what was saved. */
   const save = (form: FormOpen, draft: RateDraft, body: CreatePricingRuleInput, standing: RateDraft | null): void => {
     if (venueId === null || busy !== null) return;
     const from = placeOf(form);
@@ -352,8 +357,11 @@ export function PricingDesk(): ReactElement {
     start("save", from);
     markSending("rate", record, true);
     const followed = form.adviceKey === null ? {} : { adviceKey: form.adviceKey };
+    const changed = changeOf(standing ?? form.initial, body, draft);
+    const shown = form.ruleId === null ? undefined : ruleById(form.ruleId);
+    const change: UpdatePricingRuleInput = { ...changed, ...(shown === undefined ? {} : { seen: seenOf(shown, changed) }), ...followed };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, { ...changeOf(standing ?? form.initial, body, draft), ...followed })
+      ? pricingApi.updatePricingRule(venueId, form.ruleId, change)
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     let end: PricingEnd = { list: "rates", from, saved: null };
     write
@@ -366,10 +374,22 @@ export function PricingDesk(): ReactElement {
         reloadAll();
       })
       .catch((error: unknown) => {
+        const about = draft.name.trim() === "" ? "The rate" : `“${draft.name.trim()}”`;
+        const refused = pricingApi.rateChangedSinceSeen(error);
+        const stands = refused?.rule ?? null;
+        if (refused !== null && stands !== null) {
+          // The form reads the rate from the list, so what was saved stands
+          // beside the person's words as soon as the list holds it.
+          setRead((current) => current.status !== "ready" ? current : { ...current, desk: withRateAsItStands(current.desk, stands) });
+          notDone(from, about, rateNotSavedWords(refused, stands, change, Date.now(), timeZone), true);
+          reloadAll();
+          return;
+        }
         const unsure = error instanceof ApiError && answerUnknown(error);
-        notDone(from, draft.name.trim() === "" ? "The rate" : `“${draft.name.trim()}”`,
-          unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
-        if (unsure) reloadAll();
+        notDone(from, about, unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
+        // Read again too when the rate was changed elsewhere in a way the
+        // answer could not show, or has gone from the list.
+        if (unsure || refused !== null || (error instanceof ApiError && error.status === 404)) reloadAll();
       })
       .finally(() => {
         markSending("rate", record, false);
