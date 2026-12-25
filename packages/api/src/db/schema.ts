@@ -141,13 +141,9 @@ export const venues = pgTable("venues", {
   // audit-timestamp rendering (approval stamp, PDF footer) in the
   // venue's operational clock rather than the server's process locale.
   timezone: varchar("timezone", { length: 100 }).notNull().default("Europe/London"),
-  // Billing state — denormalised from the subscriptions table so the
-  // require-active-subscription middleware can gate writes with a single
-  // indexed lookup instead of joining on every authenticated request.
-  // The Stripe webhook keeps these two columns in sync whenever a
-  // `customer.subscription.updated` event arrives. Values:
-  // 'none' (never subscribed), 'incomplete', 'trialing', 'active',
-  // 'past_due', 'canceled', 'unpaid'.
+  // Kept for billing by subscription, which was never built: nothing reads
+  // or writes these two columns, and nothing is allowed or refused by them.
+  // A client's plan and access stand in workspace_entitlements.
   subscriptionStatus: varchar("subscription_status", { length: 30 }).notNull().default("none"),
   planTier: varchar("plan_tier", { length: 30 }),
   // Where the venue stands (WGS84 decimal degrees, both or neither;
@@ -1513,14 +1509,12 @@ export const configurationClaimSecrets = pgTable("configuration_claim_secrets", 
 ]);
 
 // ---------------------------------------------------------------------------
-// 15. subscriptions — one row per Stripe subscription.
+// 15. subscriptions: made for one row per Stripe subscription.
 //
-// Created during Stripe Checkout (venue_id NULL until the onboarding
-// wizard attaches it). Populated by the Stripe webhook at
-// /webhooks/stripe as lifecycle events arrive. Reads on the hot path
-// are served from venues.subscription_status (denormalised above);
-// this table is the source-of-truth for billing history and
-// reconciliation with Stripe's dashboard.
+// Billing by subscription was never built: nothing reads or writes this
+// table, and the Stripe webhook (routes/stripe-webhook.ts) is about
+// clients' deposits. A client's plan and access stand in
+// workspace_entitlements.
 // ---------------------------------------------------------------------------
 
 export const subscriptions = pgTable("subscriptions", {

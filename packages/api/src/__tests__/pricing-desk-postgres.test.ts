@@ -643,4 +643,119 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     const stored = await pool.query<{ valid_from: string | null }>("SELECT valid_from::text FROM pricing_rules WHERE id = $1", [EVENING]);
     expect(stored.rows[0]?.valid_from).toBeNull();
   });
+
+  describe("a change held to what was seen of the rate", () => {
+    interface Refusal {
+      readonly error: string;
+      readonly code: string;
+      readonly details: { readonly fields: readonly string[]; readonly rule: Readonly<Record<string, unknown>> };
+    }
+    const patch = (as: { authorization: string }, payload: Record<string, unknown>, rule = EVENING) =>
+      server.inject({ method: "PATCH", url: `/venues/${VENUE}/pricing/${rule}`, headers: as, payload });
+    /** The colleague's change, saved while the rate stood open here. */
+    async function meanwhile(payload: Record<string, unknown>): Promise<void> {
+      const saved = await patch(asAdmin, payload);
+      expect(saved.statusCode, saved.body).toBe(200);
+    }
+    async function stored(): Promise<Readonly<Record<string, string | null>> | undefined> {
+      const { rows } = await pool.query<Record<string, string | null>>(`SELECT name, type, amount::text, applies_from::text, applies_until::text,
+        valid_from::text, valid_to::text FROM pricing_rules WHERE id = $1`, [EVENING]);
+      return rows[0];
+    }
+    /** How often the person who had it open is on record as having changed it. */
+    const recorded = async () => (await pool.query("SELECT 1 FROM general_audit_log WHERE actor_user_id = $1", [MANAGER])).rowCount;
+    const asOpened = { type: "flat_rate", amount: 2800 };
+
+    it("refuses a price over one a colleague has saved since, writes nothing, and answers with the rate as it stands", async () => {
+      await meanwhile({ amount: 2875 });
+      const refused = await patch(asManager, { amount: 2950, seen: asOpened });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json<Refusal>()).toMatchObject({
+        error: "This rate was changed elsewhere after it was opened here, so nothing was saved.",
+        code: "PRICING_RULE_CHANGED_SINCE_SEEN",
+        details: { fields: ["amount"], rule: { id: EVENING, name: "Grand Hall — Evening", amount: "2875.00", updatedAt: expect.any(String) as string } },
+      });
+      expect(await stored()).toMatchObject({ amount: "2875.00" });
+      expect(await recorded()).toBe(0);
+
+      // Sent again with the colleague's price in front of the person, it is saved over it.
+      const again = await patch(asManager, { amount: 2950, seen: { type: "flat_rate", amount: 2875 } });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(await stored()).toMatchObject({ amount: "2950.00" });
+      expect(await recorded()).toBe(1);
+    });
+
+    it("refuses a price whose way of charging has changed under it", async () => {
+      await meanwhile({ type: "per_hour" });
+      const refused = await patch(asManager, { amount: 2950, seen: asOpened });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json<Refusal>().details.fields).toEqual(["type"]);
+      expect(await stored()).toMatchObject({ type: "per_hour", amount: "2800.00" });
+    });
+
+    it("saves what is unchanged since, what a colleague has set to the same, and what stands beside their change to something else", async () => {
+      expect((await patch(asManager, { amount: 2900, seen: asOpened })).statusCode).toBe(200);
+      // The same press arriving again, or a colleague who had the same thought: the price is already the one asked for.
+      expect((await patch(asManager, { amount: 2900, seen: asOpened })).statusCode).toBe(200);
+      await meanwhile({ name: "Grand Hall, evenings" });
+      expect((await patch(asManager, { amount: 2950, seen: { type: "flat_rate", amount: 2900 } })).statusCode).toBe(200);
+      expect(await stored()).toMatchObject({ name: "Grand Hall, evenings", amount: "2950.00" });
+    });
+
+    it("lets one of two prices sent at the same moment through, and refuses the other", async () => {
+      const [mine, theirs] = await bothHeldThenLetGo(
+        () => patch(asManager, { amount: 2950, seen: asOpened }), () => patch(asAdmin, { amount: 2875, seen: asOpened }),
+      );
+      expect([mine.statusCode, theirs.statusCode].sort((a, b) => a - b)).toEqual([200, 409]);
+      expect(await stored()).toMatchObject({ amount: mine.statusCode === 200 ? "2950.00" : "2875.00" });
+    });
+
+    it("keeps a colleague's end of the hours beside the start set here, and refuses a start they have moved", async () => {
+      await meanwhile({ appliesUntil: "01:00" });
+      const start = await patch(asManager, { appliesFrom: "18:30", seen: { appliesFrom: "19:00:00", appliesUntil: "00:30:00" } });
+      expect(start.statusCode, start.body).toBe(200);
+      expect(await stored()).toMatchObject({ applies_from: "18:30:00", applies_until: "01:00:00" });
+
+      await meanwhile({ appliesFrom: null, appliesUntil: null });
+      const late = await patch(asManager, { appliesFrom: "18:00", seen: { appliesFrom: "18:30", appliesUntil: "01:00" } });
+      expect(late.statusCode, late.body).toBe(409);
+      expect(late.json<Refusal>().details.fields).toEqual(["appliesFrom"]);
+      expect(await stored()).toMatchObject({ applies_from: null, applies_until: null });
+    });
+
+    it("keeps a colleague's last date beside a first one it goes with, and says it is what stands in the way of one it does not", async () => {
+      await meanwhile({ validTo: "2027-05-31" });
+      const seen = { validFrom: null, validTo: null };
+      const past = await patch(asManager, { validFrom: "2027-06-01", seen });
+      expect(past.statusCode, past.body).toBe(409);
+      expect(past.json<Refusal>().details).toMatchObject({ fields: ["validTo"], rule: { validTo: "2027-05-31" } });
+      expect(await stored()).toMatchObject({ valid_from: null, valid_to: "2027-05-31" });
+      expect((await patch(asManager, { validFrom: "2027-05-01", seen })).statusCode).toBe(200);
+      expect(await stored()).toMatchObject({ valid_from: "2027-05-01", valid_to: "2027-05-31" });
+
+      // A first date past the last one as the person saw it is their own to put right.
+      const own = await patch(asManager, { validFrom: "2027-06-02", seen: { validFrom: "2027-05-01", validTo: "2027-05-31" } });
+      expect(own.statusCode, own.body).toBe(400);
+    });
+
+    it("refuses a change that says too little of what was seen, or more than it changes", async () => {
+      for (const seen of [{ amount: 2800 }, { type: "flat_rate" }, { ...asOpened, name: "Grand Hall — Evening" }, {}]) {
+        const res = await patch(asManager, { amount: 2950, seen });
+        expect(refusedFields(res, JSON.stringify(seen))).toEqual(["seen: Say what was seen of exactly the fields this changes, and of what each is read with."]);
+      }
+      expect(await stored()).toMatchObject({ amount: "2800.00" });
+    });
+
+    it("writes a change that says nothing of it as before, for a page opened before the release", async () => {
+      await meanwhile({ amount: 2875 });
+      expect((await patch(asManager, { amount: 2950 })).statusCode).toBe(200);
+      expect(await stored()).toMatchObject({ amount: "2950.00" });
+    });
+
+    it("says that a rate has left the price list when it was retired meanwhile", async () => {
+      const gone = await patch(asManager, { amount: 2950, seen: { type: "flat_rate", amount: 2500 } }, RETIRED);
+      expect(gone.statusCode).toBe(404);
+      expect(gone.json<Refusal>().error).toBe("This rate is no longer on the price list, so nothing was saved.");
+    });
+  });
 });

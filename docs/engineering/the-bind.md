@@ -59,12 +59,64 @@ Postgres tests.
 | no booking at all, and none was given away | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back
-(`EVENT_STATUS_FOLLOWS_DIARY`). The Diary calendar no longer paints or checks
+(`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
+(`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
+confirmed booking's start to the last one's end, or across the live options
+before anything is confirmed. With nothing live the event's hours are its own.
+The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
 plan leaves the room. An event that gave its last booking to another one ends the
 same way (`statusOfEmptiedEvent`): it may not stay confirmed with nothing on the
 Diary. A booking given to it later makes it live again, as `confirmed` or `draft`: a
 later step a person had recorded is not brought back.
+
+## The event's numbers
+
+How many guests an event is for is asked three ways, and each is given once, on
+the event (`PATCH /events/:id`, `updateEventCore`):
+
+| Number | Column | What it is |
+|---|---|---|
+| Guaranteed | `headcount_guaranteed` | What the client pays for at least, whoever comes |
+| Expected | `guest_count` with `headcount_expected` | The working number, the one every desk shows. The two columns are one number: `guestCount` in a body says the same as `headcountExpected` (what was seen of it stands under `seen.headcountExpected` for both), and a body in which they differ is refused |
+| Set for | `headcount_set_for` | What the room is laid for |
+
+None is worked out from another, and nothing holds them to an order: a room may
+be laid for more than are expected, and a client may guarantee more than come.
+One nobody has given is null (0 in `guest_count`).
+
+A new expected number goes, in the same transaction, to what holds a copy of it
+(`services/event-numbers.ts`):
+
+- the event's open or won deal, and its open enquiries (not a draft, nor a
+  rejected, withdrawn or archived one);
+- the parts of the day that held the event's earlier number. One with a number
+  of its own keeps it, and one with none reads the event's.
+
+From then on the enquiry's number is the venue's working number, whoever gave it:
+the enquiries desk and the summary of an enquiry read it as the guests, and what
+stood there before is kept only in the words of the change.
+
+A number taken away takes nothing from the deal or the client's enquiry; a part
+of the day that held it is left with none. A won deal follows the event's
+number. A lost or archived deal, and a rejected, withdrawn or archived enquiry,
+keep theirs. A layout's count is the layout's own. What was sent or approved is
+frozen: `GET /events/:id/numbers`, for the people who may change them, gives the
+three numbers, what will follow a new one, and what keeps its own, sent proposals
+and approved layouts among them, each with the number it holds. A layout that is
+not approved yet keeps its own count too and is not in that answer.
+
+A change may say what its page showed of the numbers it sets (`seen`). One a
+colleague has set to something else since is refused with 409
+`EVENT_NUMBERS_CHANGED_SINCE_SEEN` and all three as they stand, and nothing is
+written. A change to any of the three goes on the floor's list to acknowledge,
+with what took the same number and what a copy said when it was another. The same
+press again writes nothing. Where only a copy was apart, it is put right and
+recorded, and nobody is asked again.
+
+The enquiries (lower id first) and the deal are held before the event, all `FOR
+NO KEY UPDATE`: the [order](the-spine.md#the-lock-rules-later-stages-keep) every
+writer keeps.
 
 ## Migration 0090 on existing rows
 
@@ -110,6 +162,11 @@ out), and every existing event whose status changed, with the status it had
   before it (backfill, review list, the SQL statuses checked against
   `deriveEventStatus` over every prior status and booking mix, and a replay
   that changes nothing).
+- `packages/types/src/__tests__/event-numbers.test.ts` and
+  `packages/api/src/__tests__/event-mutations-postgres.test.ts` (platform
+  database gate): the three numbers, what follows and what does not, two people
+  at once, a deal closed and an enquiry gone while the change waits, the same
+  press twice, and that a booking being written onto the event is not waited for.
 - `packages/api/src/__tests__/booking-event-bind.test.ts`: the migration text,
   the Drizzle schema and the types agree.
 - Production (read only without `--join`):
