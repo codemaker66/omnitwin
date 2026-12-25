@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STUDIO_ANSWER_LIMIT_MS, STUDIO_STATE_ADDRESS, isStudioOpen, studioPlanAddress } from "../studio-open.js";
+import { STUDIO_ANSWER_LIMIT_MS, isStudioOpen, studioPlanAddress } from "../studio-open.js";
 
 // ---------------------------------------------------------------------------
 // Whether Studio's pages are open, as anything that would lead somebody there
@@ -33,8 +33,8 @@ describe("Studio is open", () => {
 });
 
 describe("Studio is not open", () => {
-  it("when the answer is the one that every build has unless its last step opens the pages", async () => {
-    answers(readFileSync(join(web, "public", ...STUDIO_STATE_ADDRESS.split("/").filter(Boolean)), "utf8"));
+  it("when the site says that it is closed", async () => {
+    answers("{\"studio\":\"closed\"}\n");
     expect(await isStudioOpen()).toBe(false);
   });
 

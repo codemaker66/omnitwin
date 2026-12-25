@@ -43,9 +43,11 @@ describe("a save refused because the plan is Studio's", () => {
       positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
     });
     useEditorStore.setState({
-      configId: PLAN, configRevision: 2, isPublicPreview: true, objects: [table], baseObjects: [], isDirty: true, keptOnDevice: true,
+      configId: PLAN, configRevision: 2, isPublicPreview: true, objects: [table], baseObjects: [], isDirty: true,
       saveError: SENTENCE, saveErrorCode: "PLAN_FORMAT_NEWER", saveConflict: null,
     });
+    // The store works this out anew at each change of the work: said last, it stands.
+    useEditorStore.setState({ keptOnDevice: true });
   });
   afterEach(() => {
     cleanup();
@@ -78,6 +80,7 @@ describe("a save refused because the plan is Studio's", () => {
   it.each([true, false])("the slate says it and leads there (a visitor: %s)", (visitor) => {
     audience.value = { ...audience.value, signedIn: !visitor };
     useEditorStore.setState({ isPublicPreview: visitor });
+    useEditorStore.setState({ keptOnDevice: true });
     render(<MemoryRouter initialEntries={[`/plan/${PLAN}`]}><Slate /></MemoryRouter>);
     const notice = screen.getByRole("alert");
     expect(notice.textContent).toContain(SENTENCE);

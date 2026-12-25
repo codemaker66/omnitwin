@@ -6,7 +6,7 @@ import { configurationAnswer } from "../lib/configuration-answer.js";
 // whole API are held by older-routes-answers-postgres.test.ts.
 // ---------------------------------------------------------------------------
 
-const row = { id: "plan", revision: 3, planFormat: 1, removals: 2, notesRemovedAt: null, deletedAt: null };
+const row = { id: "plan", revision: 3, planFormat: 1, removals: 2, notesRemovedAt: 0, deletedAt: null };
 
 describe("a plan's row, answered whole", () => {
   it("a plan of the older planner is answered as it was, with nothing said of the new one", () => {

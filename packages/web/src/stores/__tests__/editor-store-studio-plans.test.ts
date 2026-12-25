@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { plannerDraftKeyFor } from "../../lib/anonymous-planner-draft.js";
+import { persistAnonymousPlannerDraft, plannerDraftKeyFor } from "../../lib/anonymous-planner-draft.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { placedObjectToEditor, useEditorStore } from "../editor-store.js";
 
@@ -105,12 +105,30 @@ describe("a plan at its address, saved in Studio or not", () => {
     expect([left, store().configId]).toEqual([[], PLAN]);
   });
 
+  it("their own work that this planner kept on this device opens here, and Studio is not even asked after", async () => {
+    const table = placedObjectToEditor({
+      id: "00000000-0000-4000-8000-000000000001", configurationId: PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
+      positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
+    });
+    expect(persistAnonymousPlannerDraft({
+      configId: PLAN, spaceId: ROOM, venueId: VENUE, configRevision: 4, isPublicPreview: false, objects: [table], baseObjects: [], isDirty: true, ownerUserId: ME.id,
+    })).toBe(true);
+    await store().loadConfiguration(PLAN, true);
+    expect([left, asked.filter((address) => address.startsWith("/studio/"))]).toEqual([[], []]);
+    expect(store()).toMatchObject({ configId: PLAN, isLoading: false, isDirty: true, objects: [{ id: table.id }] });
+  });
+
+  it("what stood in its place and cannot be read is taken away, as before, and holds nobody here", async () => {
+    localStorage.setItem(plannerDraftKeyFor(PLAN, ME.id), "{}");
+    await store().loadConfiguration(PLAN, true);
+    expect([left, localStorage.getItem(plannerDraftKeyFor(PLAN, ME.id))]).toEqual([[STUDIO], null]);
+  });
+
   it.each([
-    ["their own", ME.id, true],
     ["nobody's, from before they signed in", null, true],
     ["another account's, while nobody can say yet who is here", "someone-else", false],
   ] as const)("work kept on this device keeps the plan here: %s", async (_whose, owner, known) => {
-    // As the bridge asks it: only that it is there, and not whether this planner can still read it.
+    // As the bridge asks it: only that it is there.
     localStorage.setItem(plannerDraftKeyFor(PLAN, owner), "{}");
     if (!known) useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
     await store().loadConfiguration(PLAN, known);

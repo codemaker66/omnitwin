@@ -109,7 +109,7 @@ describe.skipIf(target === undefined)("the older routes' answers of a plan's row
 
   it("a plan saved in Studio says to every reader of its row that it opens there, and nothing of how it is kept", async () => {
     await withDocumentPlans(pool, async () => {
-      const made = dataOf(await server.inject({ method: "POST", url: "/configurations", headers: signedIn, payload: { spaceId, venueId, name: "TEST ONLY Studio plan" } }), 201);
+      const made = dataOf(await server.inject({ method: "POST", url: "/configurations", headers: signedIn, payload: { spaceId, venueId, name: "TEST ONLY Studio plan", layoutStyle: "dinner-rounds" } }), 201);
       const { plan } = await makePublic("203.0.113.63");
       const [own, open] = [String(made["id"]), String(plan["id"])];
       await pool.query("UPDATE configurations SET plan_format = 2 WHERE id = ANY($1::uuid[])", [[own, open]]);
