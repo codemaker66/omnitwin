@@ -1,0 +1,59 @@
+diff --git a/packages/api/src/middleware/rate-limit-identity.ts b/packages/api/src/middleware/rate-limit-identity.ts
+index 91de90e3e35..c99f5acb405 100644
+--- a/packages/api/src/middleware/rate-limit-identity.ts
++++ b/packages/api/src/middleware/rate-limit-identity.ts
+@@ -40,6 +40,9 @@ type KeyedRequest = Pick<FastifyRequest, "headers" | "ip">;
+ /** `user` is declared on every request, but only authenticate() assigns it. */
+ type AnsweredRequest = Pick<FastifyRequest, "headers"> & { readonly user?: JwtUser };
+ 
++/** The bucket of an address's requests that carry a sign-in token this server has not accepted yet. */
++export const UNPROVEN_TOKEN = "unproven-token:";
++
+ export interface RateLimitIdentity {
+   /** keyGenerator for @fastify/rate-limit (runs at onRequest). */
+   readonly keyFor: (request: KeyedRequest) => string;
+@@ -93,7 +96,7 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
+           verified.delete(key);
+         }
+       }
+-      return networkAddressKey(request);
++      return token !== null && token.split(".").length === 3 ? `${UNPROVEN_TOKEN}${request.ip}` : networkAddressKey(request);
+     },
+ 
+     learn(request) {
+diff --git a/packages/api/src/middleware/rate-limits.ts b/packages/api/src/middleware/rate-limits.ts
+index 04d83f573eb..d1c9fe9c449 100644
+--- a/packages/api/src/middleware/rate-limits.ts
++++ b/packages/api/src/middleware/rate-limits.ts
+@@ -1,6 +1,6 @@
+ import rateLimit from "@fastify/rate-limit";
+ import type { FastifyInstance } from "fastify";
+-import { createRateLimitIdentity } from "./rate-limit-identity.js";
++import { createRateLimitIdentity, UNPROVEN_TOKEN } from "./rate-limit-identity.js";
+ 
+ /**
+  * Rate limiting — per-user where authenticated, per-IP otherwise.
+@@ -27,7 +27,9 @@ export async function registerRateLimits(server: FastifyInstance): Promise<void>
+     done();
+   });
+   await server.register(rateLimit, {
+-    max: 100,
++    // A sign-in token lives a minute, so an office's quiet pages come with new ones at every live change and all at
++    // once after a release. They share this, not the 100 a minute of whoever is not signed in.
++    max: (_request, key) => (key.startsWith(UNPROVEN_TOKEN) ? 600 : 100),
+     timeWindow: "1 minute",
+     keyGenerator: rateLimitIdentity.keyFor,
+     // Never rate-limit the health / readiness / liveness probes —
+diff --git a/packages/api/src/ws/diary-live.ts b/packages/api/src/ws/diary-live.ts
+index 1719ce3421b..8fac13bc518 100644
+--- a/packages/api/src/ws/diary-live.ts
++++ b/packages/api/src/ws/diary-live.ts
+@@ -673,7 +673,7 @@ export async function registerDiaryLive(
+     unsubscribeConversationFrames();
+   });
+ 
+-  server.get("/ws/diary", { websocket: true }, (socket, _request) => {
++  server.get("/ws/diary", { websocket: true, config: { rateLimit: { max: 600, timeWindow: "1 minute" } } }, (socket, _request) => {
+     let connection: DiaryLiveConnection | null = null;
+     let venueId: string | null = null;
+     let actor: MutationActor | null = null;

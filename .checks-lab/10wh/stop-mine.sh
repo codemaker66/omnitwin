@@ -1,0 +1,2 @@
+# Stops only the crowd runs started from this folder, and the API each of them started (found by its parent).
+powershell -NoProfile -Command "\$c = @(Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -match 'crowd\.mjs --db=tenx_background' }); foreach (\$p in \$c) { Get-CimInstance Win32_Process -Filter \"ParentProcessId=\$(\$p.ProcessId)\" | ForEach-Object { 'child ' + \$_.ProcessId; Stop-Process -Id \$_.ProcessId -Force }; 'crowd ' + \$p.ProcessId; Stop-Process -Id \$p.ProcessId -Force }"
