@@ -1,0 +1,5 @@
+05:58 UTC 25 Dec. Hosted round "price-advice" is in line (hosted.log; results in out-<run>/log.txt).
+patches/small.patch = kept money words, the venue's clock kept (types/venue-clock.ts), accepted lines by month. patches/after.patch = that, and everything a room's dates share is worked out once.
+Tried here (one small process, slow PC, direction only): 24 rates + 600 accepted quotes 1,000-1,250 -> 185 ms (small: 660); 200 rates 2,000-2,600 -> 370 ms. Same answer on 330 made-up venues (advice/fuzz.mts), clock the same in 8 zones over 50 years.
+Asked: each opening of Pricing, each saved/retired/restored rate, each dismissed suggestion and its undo (PricingDesk.tsx 206-216, 300, 422, 436); only by administrators and managers. The price list is on the page before it.
+07:38 UTC: sent again with a better after.patch (dates that are alike judged once). In line under the same name.

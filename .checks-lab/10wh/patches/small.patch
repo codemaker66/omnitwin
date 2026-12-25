@@ -1,0 +1,250 @@
+--- a/packages/api/src/services/pricing-advice.ts
++++ b/packages/api/src/services/pricing-advice.ts
+@@ -3,6 +3,7 @@
+   pricingAdviceKey,
+   standingRates,
+   SUPPORTED_CURRENCIES,
++  venueOffsetMs,
+   type PricingAdvice,
+   type PricingAdviceItem,
+   type PricingAdviceKind,
+@@ -153,18 +154,6 @@
+ // Calendar arithmetic, venue-local
+ // ---------------------------------------------------------------------------
+ 
+-const formatters = new Map<string, Intl.DateTimeFormat>();
+-
+-function formatterFor(timeZone: string): Intl.DateTimeFormat {
+-  const cached = formatters.get(timeZone);
+-  if (cached !== undefined) return cached;
+-  const made = new Intl.DateTimeFormat("en-GB", {
+-    timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+-  });
+-  formatters.set(timeZone, made);
+-  return made;
+-}
+-
+ export interface LocalStamp {
+   /** Days since 1970-01-01 of the venue-local calendar date. */
+   readonly day: number;
+@@ -174,11 +163,9 @@
+ 
+ /** An instant as the venue's clock and calendar read it. */
+ export function localStamp(instant: Date, timeZone: string): LocalStamp {
+-  const parts = formatterFor(timeZone).formatToParts(instant);
+-  const value = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? "00";
+-  const day = dayNumber(`${value("year")}-${value("month")}-${value("day")}`);
+-  if (day === null) throw new Error("Unreadable local date");
+-  return { day, minute: Number(value("hour")) * 60 + Number(value("minute")) };
++  const local = Math.floor((instant.getTime() + venueOffsetMs(instant.getTime(), timeZone)) / 60_000);
++  const day = Math.floor(local / MINUTES_PER_DAY);
++  return { day, minute: local - day * MINUTES_PER_DAY };
+ }
+ 
+ export function dateOfDay(day: number): string {
+@@ -298,11 +285,19 @@
+   return `${word}, ${rule.appliesFrom.slice(0, 5)}–${rule.appliesUntil.slice(0, 5)}`;
+ }
+ 
++const moneyFormatters = new Map<string, Intl.NumberFormat>();
++
+ export function moneyWords(minor: number, currency: string): string {
+-  const whole = minor % 100 === 0;
+-  return new Intl.NumberFormat("en-GB", {
+-    style: "currency", currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,
+-  }).format(minor / 100);
++  const digits = minor % 100 === 0 ? 0 : 2;
++  const key = `${currency}${String(digits)}`;
++  let formatter = moneyFormatters.get(key);
++  if (formatter === undefined) {
++    formatter = new Intl.NumberFormat("en-GB", {
++      style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits,
++    });
++    moneyFormatters.set(key, formatter);
++  }
++  return formatter.format(minor / 100);
+ }
+ 
+ function counted(count: number, one: string, many: string): string {
+@@ -359,7 +354,8 @@
+   readonly slots: ReadonlyMap<string, readonly AdviceBooking[]>;
+   readonly enquiriesByDay: ReadonlyMap<number, readonly AdviceEnquiry[]>;
+   readonly enquiriesByRoomMonth: ReadonlyMap<string, readonly AdviceEnquiry[]>;
+-  readonly salesByRoomParts: ReadonlyMap<string, readonly { readonly sale: AdviceSale; readonly rule: AdviceRule; readonly day: number }[]>;
++  /** By room, time of day, way of charging, currency and month. */
++  readonly salesByMonth: ReadonlyMap<string, readonly AdviceSale[]>;
+   readonly conversion: { readonly confirmed: number; readonly decided: number } | null;
+   readonly bookedEnquiries: ReadonlySet<string>;
+   /** Readings shared by every date they describe. */
+@@ -377,6 +373,10 @@
+   return `${spaceId}|${String(year)}|${String(month)}`;
+ }
+ 
++function salesKey(rule: AdviceRule, spaceId: string, parts: readonly DayPart[], year: number, month: number): string {
++  return `${spaceId}|${partsKey(parts)}|${rule.type}|${rule.currency}|${String(year)}|${String(month)}`;
++}
++
+ function earliest(current: number | null, candidate: number): number {
+   return current === null ? candidate : Math.min(current, candidate);
+ }
+@@ -423,15 +423,16 @@
+   }
+ 
+   const rulesById = new Map(input.rules.map((rule) => [rule.id, rule] as const));
+-  const salesByRoomParts = new Map<string, { sale: AdviceSale; rule: AdviceRule; day: number }[]>();
++  const salesByMonth = new Map<string, AdviceSale[]>();
+   for (const sale of input.sales) {
+     const rule = rulesById.get(sale.ruleId);
+     const day = dayNumber(sale.date);
+     if (rule === undefined || rule.spaceId === null || day === null) continue;
+-    const key = `${rule.spaceId}|${partsKey(partsOfWindow(rule.appliesFrom, rule.appliesUntil))}|${rule.type}`;
+-    const list = salesByRoomParts.get(key);
+-    if (list === undefined) salesByRoomParts.set(key, [{ sale, rule, day }]);
+-    else list.push({ sale, rule, day });
++    const { year, month } = monthOfDay(day);
++    const key = salesKey(rule, rule.spaceId, partsOfWindow(rule.appliesFrom, rule.appliesUntil), year, month);
++    const list = salesByMonth.get(key);
++    if (list === undefined) salesByMonth.set(key, [sale]);
++    else list.push(sale);
+   }
+ 
+   // The venue's own hold-to-confirmed rate over the last two years.
+@@ -447,7 +448,7 @@
+   }
+ 
+   return {
+-    today, recordsBegin, keptSince, enquiriesSince, slots, enquiriesByDay, enquiriesByRoomMonth, salesByRoomParts, bookedEnquiries,
++    today, recordsBegin, keptSince, enquiriesSince, slots, enquiriesByDay, enquiriesByRoomMonth, salesByMonth, bookedEnquiries,
+     conversion: decided >= MIN_DECIDED_HOLDS ? { confirmed, decided } : null,
+     seasonMemo: new Map(), paceMemo: new Map(), pickupMemo: new Map(), enquiryPaceMemo: new Map(),
+   };
+@@ -701,18 +702,14 @@
+ function lastYearRateSignal(record: VenueRecord, rule: AdviceRule, parts: readonly DayPart[], day: number): Signal | null {
+   if (rule.spaceId === null) return null;
+   const { year, month } = monthOfDay(day);
+-  const lines = (record.salesByRoomParts.get(`${rule.spaceId}|${partsKey(parts)}|${rule.type}`) ?? [])
+-    .filter((entry) => {
+-      const when = monthOfDay(entry.day);
+-      return when.year === year - 1 && when.month === month && entry.rule.currency === rule.currency;
+-    });
++  const lines = record.salesByMonth.get(salesKey(rule, rule.spaceId, parts, year - 1, month)) ?? [];
+   if (lines.length < 2) return null;
+-  const mean = Math.round(lines.reduce((sum, entry) => sum + entry.sale.unitMinor, 0) / lines.length);
++  const mean = Math.round(lines.reduce((sum, sale) => sum + sale.unitMinor, 0) / lines.length);
+   const above = mean >= rule.amountMinor * 1.05;
+   const said = `In ${MONTHS[month] ?? ""} last year it sold at ${moneyWords(mean, rule.currency)} on average (${counted(lines.length, "accepted quote", "accepted quotes")})`;
+   return {
+     reason: { text: above ? `${said}, above the ${moneyWords(rule.amountMinor, rule.currency)} asked now.` : `${said}.`, direction: above ? "up" : "none", records: lines.length },
+-    weight: above ? 4 : 0, ids: lines.map((entry) => entry.sale.id), baseline: true,
++    weight: above ? 4 : 0, ids: lines.map((sale) => sale.id), baseline: true,
+   };
+ }
+ 
+--- a/packages/types/src/index.ts
++++ b/packages/types/src/index.ts
+@@ -2696,6 +2696,8 @@
+ export * from "./room-layout-timeline.js";
+ // T-637 slice B: the staff rota and its working-time checks.
+ export * from "./staff-rota.js";
++// How far a venue's clock stands from UTC, read once a week of the calendar.
++export * from "./venue-clock.js";
+ export * from "./staff-rota-checks.js";
+ // Who holds a room, and the changeovers between them: the server's check and
+ // the Diary's timeline measure by the same rule.
+--- a/packages/types/src/staff-rota-checks.ts
++++ b/packages/types/src/staff-rota-checks.ts
+@@ -7,6 +7,7 @@
+   RotaWarningExtent,
+   StaffUnavailabilityReason,
+ } from "./staff-rota.js";
++import { venueOffsetMs } from "./venue-clock.js";
+ 
+ // ---------------------------------------------------------------------------
+ // Working-time checks for the staff rota (T-637 slice B). Pure.
+@@ -62,23 +63,12 @@
+   readonly minute: number;
+ }
+ 
+-const wallFormatters = new Map<string, Intl.DateTimeFormat>();
+-
+-function wallFormatter(timeZone: string): Intl.DateTimeFormat {
+-  let formatter = wallFormatters.get(timeZone);
+-  if (formatter === undefined) {
+-    formatter = new Intl.DateTimeFormat("en-GB", {
+-      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+-    });
+-    wallFormatters.set(timeZone, formatter);
+-  }
+-  return formatter;
+-}
+-
+ function wallClock(ms: number, timeZone: string): WallClock {
+-  const parts = wallFormatter(timeZone).formatToParts(new Date(ms));
+-  const read = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((part) => part.type === type)?.value ?? "0");
+-  return { year: read("year"), month: read("month"), day: read("day"), hour: read("hour") % 24, minute: read("minute") };
++  const local = new Date(ms + venueOffsetMs(ms, timeZone));
++  return {
++    year: local.getUTCFullYear(), month: local.getUTCMonth() + 1, day: local.getUTCDate(),
++    hour: local.getUTCHours(), minute: local.getUTCMinutes(),
++  };
+ }
+ 
+ function pad(value: number): string {
+--- a/packages/types/src/venue-clock.ts
++++ b/packages/types/src/venue-clock.ts
+@@ -0,0 +1,55 @@
++// ---------------------------------------------------------------------------
++// How far a venue's clock stands from UTC.
++//
++// Intl.DateTimeFormat#formatToParts costs some ten microseconds a call, and a
++// venue's book asks it for every start and end: thousands of calls to learn
++// what changes twice a year. So the offset is read at the two ends of a week
++// of UTC and kept. Where both agree it holds for the whole week (no zone
++// changes its clocks and changes them back within one); a week in which the
++// clocks do change is read instant by instant, as before.
++// ---------------------------------------------------------------------------
++
++const MINUTE_MS = 60_000;
++const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
++/** Weeks kept for each zone: some forty years. */
++const WEEKS_KEPT = 2_000;
++
++const formatters = new Map<string, Intl.DateTimeFormat>();
++
++function readOffsetMs(ms: number, timeZone: string): number {
++  let formatter = formatters.get(timeZone);
++  if (formatter === undefined) {
++    formatter = new Intl.DateTimeFormat("en-GB", {
++      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
++    });
++    formatters.set(timeZone, formatter);
++  }
++  const parts = formatter.formatToParts(ms);
++  const read = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((part) => part.type === type)?.value ?? "0");
++  return Date.UTC(read("year"), read("month") - 1, read("day"), read("hour") % 24, read("minute")) - Math.floor(ms / MINUTE_MS) * MINUTE_MS;
++}
++
++/** The offset at the start of a week, by zone and week. */
++const weekStarts = new Map<string, Map<number, number>>();
++
++/** What to add to an instant to read the venue's own clock with the UTC getters, in whole minutes. */
++export function venueOffsetMs(ms: number, timeZone: string): number {
++  let weeks = weekStarts.get(timeZone);
++  if (weeks === undefined) {
++    weeks = new Map();
++    weekStarts.set(timeZone, weeks);
++  }
++  const known = weeks;
++  const startOf = (week: number): number => {
++    let offset = known.get(week);
++    if (offset === undefined) {
++      offset = readOffsetMs(week * WEEK_MS, timeZone);
++      if (known.size >= WEEKS_KEPT) known.clear();
++      known.set(week, offset);
++    }
++    return offset;
++  };
++  const week = Math.floor(ms / WEEK_MS);
++  const offset = startOf(week);
++  return offset === startOf(week + 1) ? offset : readOffsetMs(ms, timeZone);
++}

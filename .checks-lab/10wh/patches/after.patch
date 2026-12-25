@@ -1,0 +1,689 @@
+--- a/packages/api/src/services/pricing-advice.ts
++++ b/packages/api/src/services/pricing-advice.ts
+@@ -3,6 +3,7 @@
+   pricingAdviceKey,
+   standingRates,
+   SUPPORTED_CURRENCIES,
++  venueOffsetMs,
+   type PricingAdvice,
+   type PricingAdviceItem,
+   type PricingAdviceKind,
+@@ -153,18 +154,6 @@
+ // Calendar arithmetic, venue-local
+ // ---------------------------------------------------------------------------
+ 
+-const formatters = new Map<string, Intl.DateTimeFormat>();
+-
+-function formatterFor(timeZone: string): Intl.DateTimeFormat {
+-  const cached = formatters.get(timeZone);
+-  if (cached !== undefined) return cached;
+-  const made = new Intl.DateTimeFormat("en-GB", {
+-    timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+-  });
+-  formatters.set(timeZone, made);
+-  return made;
+-}
+-
+ export interface LocalStamp {
+   /** Days since 1970-01-01 of the venue-local calendar date. */
+   readonly day: number;
+@@ -174,11 +163,9 @@
+ 
+ /** An instant as the venue's clock and calendar read it. */
+ export function localStamp(instant: Date, timeZone: string): LocalStamp {
+-  const parts = formatterFor(timeZone).formatToParts(instant);
+-  const value = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? "00";
+-  const day = dayNumber(`${value("year")}-${value("month")}-${value("day")}`);
+-  if (day === null) throw new Error("Unreadable local date");
+-  return { day, minute: Number(value("hour")) * 60 + Number(value("minute")) };
++  const local = Math.floor((instant.getTime() + venueOffsetMs(instant.getTime(), timeZone)) / 60_000);
++  const day = Math.floor(local / MINUTES_PER_DAY);
++  return { day, minute: local - day * MINUTES_PER_DAY };
+ }
+ 
+ export function dateOfDay(day: number): string {
+@@ -190,9 +177,17 @@
+   return (((day % 7) + 7) + 4) % 7;
+ }
+ 
+-function monthOfDay(day: number): { readonly year: number; readonly month: number } {
++interface YearMonth { readonly year: number; readonly month: number }
++const monthsOfDays = new Map<number, YearMonth>();
++
++function monthOfDay(day: number): YearMonth {
++  const known = monthsOfDays.get(day);
++  if (known !== undefined) return known;
++  if (monthsOfDays.size > 20_000) monthsOfDays.clear();
+   const date = new Date(day * DAY_MS);
+-  return { year: date.getUTCFullYear(), month: date.getUTCMonth() };
++  const made = { year: date.getUTCFullYear(), month: date.getUTCMonth() };
++  monthsOfDays.set(day, made);
++  return made;
+ }
+ 
+ function firstOfMonth(year: number, month: number): number | null {
+@@ -263,8 +258,14 @@
+ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
+ const SEASONS = ["winter", "spring", "summer", "autumn"] as const;
+ 
++const partsKeys = new WeakMap<readonly DayPart[], string>();
++
+ function partsKey(parts: readonly DayPart[]): string {
+-  return parts.join("+");
++  const known = partsKeys.get(parts);
++  if (known !== undefined) return known;
++  const made = parts.join("+");
++  partsKeys.set(parts, made);
++  return made;
+ }
+ 
+ /** "evenings", "daytimes"; empty for a whole date. */
+@@ -298,15 +299,23 @@
+   return `${word}, ${rule.appliesFrom.slice(0, 5)}–${rule.appliesUntil.slice(0, 5)}`;
+ }
+ 
++const moneyFormatters = new Map<string, Intl.NumberFormat>();
++
+ export function moneyWords(minor: number, currency: string): string {
+-  const whole = minor % 100 === 0;
+-  return new Intl.NumberFormat("en-GB", {
+-    style: "currency", currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,
+-  }).format(minor / 100);
++  const digits = minor % 100 === 0 ? 0 : 2;
++  const key = `${currency}${String(digits)}`;
++  let formatter = moneyFormatters.get(key);
++  if (formatter === undefined) {
++    formatter = new Intl.NumberFormat("en-GB", {
++      style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits,
++    });
++    moneyFormatters.set(key, formatter);
++  }
++  return formatter.format(minor / 100);
+ }
+ 
+ function counted(count: number, one: string, many: string): string {
+-  return `${count.toLocaleString("en-GB")} ${count === 1 ? one : many}`;
++  return `${count < 1000 ? String(count) : count.toLocaleString("en-GB")} ${count === 1 ? one : many}`;
+ }
+ 
+ function figure(value: number): string {
+@@ -335,7 +344,7 @@
+ interface SeasonReading {
+   readonly comparable: number;
+   readonly sold: number;
+-  readonly ids: readonly string[];
++  readonly ids: ReadonlySet<string>;
+   readonly phrase: string;
+ }
+ 
+@@ -343,7 +352,7 @@
+   readonly now: number;
+   readonly lastYear: number;
+   readonly lastYearFinal: number;
+-  readonly ids: readonly string[];
++  readonly ids: ReadonlySet<string>;
+   readonly monthName: string;
+   readonly year: number;
+ }
+@@ -356,10 +365,12 @@
+   readonly keptSince: number | null;
+   /** The first day an enquiry arrived through the product. */
+   readonly enquiriesSince: number | null;
+-  readonly slots: ReadonlyMap<string, readonly AdviceBooking[]>;
++  /** By room, then by day and time of day (slotOf). */
++  readonly slots: ReadonlyMap<string, ReadonlyMap<number, readonly AdviceBooking[]>>;
+   readonly enquiriesByDay: ReadonlyMap<number, readonly AdviceEnquiry[]>;
+   readonly enquiriesByRoomMonth: ReadonlyMap<string, readonly AdviceEnquiry[]>;
+-  readonly salesByRoomParts: ReadonlyMap<string, readonly { readonly sale: AdviceSale; readonly rule: AdviceRule; readonly day: number }[]>;
++  /** By room, time of day, way of charging, currency and month. */
++  readonly salesByMonth: ReadonlyMap<string, readonly AdviceSale[]>;
+   readonly conversion: { readonly confirmed: number; readonly decided: number } | null;
+   readonly bookedEnquiries: ReadonlySet<string>;
+   /** Readings shared by every date they describe. */
+@@ -367,25 +378,39 @@
+   readonly paceMemo: Map<string, PaceReading | null>;
+   readonly pickupMemo: Map<string, Signal | null>;
+   readonly enquiryPaceMemo: Map<string, Signal | null>;
++  readonly pastMemo: Map<string, PastReading>;
++  readonly soldAtMemo: Map<string, Signal | null>;
++}
++
++interface PastReading {
++  readonly signals: readonly Signal[];
++  /** How many different records those rest on. */
++  readonly records: number;
+ }
+ 
+-function slotKey(spaceId: string, day: number, part: DayPart): string {
+-  return `${spaceId}|${String(day)}|${part}`;
++const PART_INDEX: Readonly<Record<DayPart, number>> = { morning: 0, afternoon: 1, evening: 2 };
++
++function slotOf(day: number, part: DayPart): number {
++  return day * 3 + PART_INDEX[part];
+ }
+ 
+ function roomMonthKey(spaceId: string, year: number, month: number): string {
+   return `${spaceId}|${String(year)}|${String(month)}`;
+ }
+ 
++function salesKey(rule: AdviceRule, spaceId: string, parts: readonly DayPart[], year: number, month: number): string {
++  return `${spaceId}|${partsKey(parts)}|${rule.type}|${rule.currency}|${String(year)}|${String(month)}`;
++}
++
+ function earliest(current: number | null, candidate: number): number {
+   return current === null ? candidate : Math.min(current, candidate);
+ }
+ 
+ function indexRecord(input: AdviceInput): VenueRecord {
+   const today = localStamp(input.now, input.timeZone).day;
+-  const slots = new Map<string, AdviceBooking[]>();
++  const slots = new Map<string, Map<number, AdviceBooking[]>>();
+   let recordsBegin: number | null = null;
+-  let keptSince: number | null = null;
++  let firstKept: number | null = null;
+   const bookedEnquiries = new Set<string>();
+   for (const booking of input.bookings) {
+     if (booking.kind === "prospect") continue;
+@@ -393,24 +418,29 @@
+     const end = localStamp(booking.endsAt, input.timeZone);
+     if (booking.kind !== "internal_block") {
+       recordsBegin = earliest(recordsBegin, start.day);
+-      keptSince = earliest(keptSince, localStamp(booking.createdAt, input.timeZone).day);
++      firstKept = earliest(firstKept, booking.createdAt.getTime());
+     }
+     if (booking.enquiryId !== null && booking.status === "active") bookedEnquiries.add(booking.enquiryId);
++    let room = slots.get(booking.spaceId);
++    if (room === undefined) {
++      room = new Map();
++      slots.set(booking.spaceId, room);
++    }
+     for (const slot of occupiedSlots(start, end)) {
+-      const key = slotKey(booking.spaceId, slot.day, slot.part);
+-      const list = slots.get(key);
+-      if (list === undefined) slots.set(key, [booking]);
++      const key = slotOf(slot.day, slot.part);
++      const list = room.get(key);
++      if (list === undefined) room.set(key, [booking]);
+       else if (!list.includes(booking)) list.push(booking);
+     }
+   }
+ 
+   const enquiriesByDay = new Map<number, AdviceEnquiry[]>();
+   const enquiriesByRoomMonth = new Map<string, AdviceEnquiry[]>();
+-  let enquiriesSince: number | null = null;
++  let firstEnquiry: number | null = null;
+   for (const enquiry of input.enquiries) {
+     const day = dayNumber(enquiry.preferredDate);
+     if (day === null) continue;
+-    enquiriesSince = earliest(enquiriesSince, localStamp(enquiry.createdAt, input.timeZone).day);
++    firstEnquiry = earliest(firstEnquiry, enquiry.createdAt.getTime());
+     const byDay = enquiriesByDay.get(day);
+     if (byDay === undefined) enquiriesByDay.set(day, [enquiry]);
+     else byDay.push(enquiry);
+@@ -423,15 +453,16 @@
+   }
+ 
+   const rulesById = new Map(input.rules.map((rule) => [rule.id, rule] as const));
+-  const salesByRoomParts = new Map<string, { sale: AdviceSale; rule: AdviceRule; day: number }[]>();
++  const salesByMonth = new Map<string, AdviceSale[]>();
+   for (const sale of input.sales) {
+     const rule = rulesById.get(sale.ruleId);
+     const day = dayNumber(sale.date);
+     if (rule === undefined || rule.spaceId === null || day === null) continue;
+-    const key = `${rule.spaceId}|${partsKey(partsOfWindow(rule.appliesFrom, rule.appliesUntil))}|${rule.type}`;
+-    const list = salesByRoomParts.get(key);
+-    if (list === undefined) salesByRoomParts.set(key, [{ sale, rule, day }]);
+-    else list.push({ sale, rule, day });
++    const { year, month } = monthOfDay(day);
++    const key = salesKey(rule, rule.spaceId, partsOfWindow(rule.appliesFrom, rule.appliesUntil), year, month);
++    const list = salesByMonth.get(key);
++    if (list === undefined) salesByMonth.set(key, [sale]);
++    else list.push(sale);
+   }
+ 
+   // The venue's own hold-to-confirmed rate over the last two years.
+@@ -446,19 +477,26 @@
+     if (booking.kind === "ink") confirmed += 1;
+   }
+ 
++  const localDay = (at: number | null): number | null => (at === null ? null : localStamp(new Date(at), input.timeZone).day);
+   return {
+-    today, recordsBegin, keptSince, enquiriesSince, slots, enquiriesByDay, enquiriesByRoomMonth, salesByRoomParts, bookedEnquiries,
++    today, recordsBegin, keptSince: localDay(firstKept), enquiriesSince: localDay(firstEnquiry), slots, enquiriesByDay, enquiriesByRoomMonth, salesByMonth, bookedEnquiries,
+     conversion: decided >= MIN_DECIDED_HOLDS ? { confirmed, decided } : null,
+-    seasonMemo: new Map(), paceMemo: new Map(), pickupMemo: new Map(), enquiryPaceMemo: new Map(),
++    seasonMemo: new Map(), paceMemo: new Map(), pickupMemo: new Map(), enquiryPaceMemo: new Map(), pastMemo: new Map(), soldAtMemo: new Map(),
+   };
+ }
+ 
+-function bookingsOn(record: VenueRecord, spaceId: string, day: number, parts: readonly DayPart[]): AdviceBooking[] {
+-  const found = new Set<AdviceBooking>();
++const NO_BOOKINGS: readonly AdviceBooking[] = [];
++
++function bookingsOn(record: VenueRecord, spaceId: string, day: number, parts: readonly DayPart[]): readonly AdviceBooking[] {
++  const room = record.slots.get(spaceId);
++  if (room === undefined) return NO_BOOKINGS;
++  let found: readonly AdviceBooking[] = NO_BOOKINGS;
+   for (const part of parts) {
+-    for (const booking of record.slots.get(slotKey(spaceId, day, part)) ?? []) found.add(booking);
++    const here = room.get(slotOf(day, part));
++    if (here === undefined) continue;
++    found = found.length === 0 ? here : [...new Set([...found, ...here])];
+   }
+-  return [...found];
++  return found;
+ }
+ 
+ function aliveAt(booking: AdviceBooking, at: number): boolean {
+@@ -482,12 +520,23 @@
+ interface Signal {
+   readonly reason: PricingAdviceReason;
+   readonly weight: number;
+-  readonly ids: readonly string[];
++  readonly ids: ReadonlySet<string>;
+   /** A reading of the venue's own past for this kind of date, which a
+    *  figure needs before it can be sized. */
+   readonly baseline: boolean;
+ }
+ 
++const NO_RECORDS: ReadonlySet<string> = new Set();
++
++/** How many different records these signals rest on. */
++function differentRecords(signals: readonly Signal[]): number {
++  const [most, ...others] = [...signals].sort((a, b) => b.ids.size - a.ids.size);
++  if (most === undefined) return 0;
++  const more = new Set<string>();
++  for (const signal of others) for (const id of signal.ids) if (!most.ids.has(id)) more.add(id);
++  return most.ids.size + more.size;
++}
++
+ function directionOf(weight: number): PricingAdviceReason["direction"] {
+   return weight > 0 ? "up" : weight < 0 ? "down" : "none";
+ }
+@@ -501,7 +550,7 @@
+ /** A 2nd option (or a joint 1st) is demand the 1st option is displacing. */
+ function contentionSignal(record: VenueRecord, holds: readonly AdviceBooking[]): Signal | null {
+   if (holds.length === 0) return null;
+-  const ids = holds.map((hold) => hold.id);
++  const ids = new Set(holds.map((hold) => hold.id));
+   if (holds.length === 1) {
+     return { reason: { text: "A 1st option is pencilled on this date.", direction: "none", records: 1 }, weight: 0, ids, baseline: false };
+   }
+@@ -527,7 +576,7 @@
+       ? `${asks} for this date, none of them for the ${room.name}.`
+       : `${asks} for this date, ${String(forRoom)} of them for the ${room.name}.`;
+   const weight = forRoom >= 2 ? 5 : asking.length >= 3 ? 3 : 0;
+-  return { reason: { text, direction: directionOf(weight), records: asking.length }, weight, ids: asking.map((enquiry) => enquiry.id), baseline: false };
++  return { reason: { text, direction: directionOf(weight), records: asking.length }, weight, ids: new Set(asking.map((enquiry) => enquiry.id)), baseline: false };
+ }
+ 
+ /** Comparable past dates (the same weekday in the same month, else in the
+@@ -555,7 +604,7 @@
+       }
+     }
+     const where = sameMonth ? `in ${MONTHS[month] ?? ""}` : `in ${SEASONS[seasonOfMonth(month)] ?? ""}`;
+-    return comparable >= MIN_COMPARABLE_DATES ? { comparable, sold, ids, phrase: `${weekdayPhrase(weekday, parts)} ${where}` } : null;
++    return comparable >= MIN_COMPARABLE_DATES ? { comparable, sold, ids: new Set(ids), phrase: `${weekdayPhrase(weekday, parts)} ${where}` } : null;
+   };
+   const reading = read(true) ?? read(false);
+   record.seasonMemo.set(memoKey, reading);
+@@ -609,7 +658,7 @@
+     const now = count(thisYearFirst, null);
+     const lastYear = count(lastYearFirst, cutoff);
+     const lastYearFinal = count(lastYearFirst, null);
+-    reading = { now, lastYear, lastYearFinal, ids: [...ids], monthName: MONTHS[month] ?? "", year };
++    reading = { now, lastYear, lastYearFinal, ids, monthName: MONTHS[month] ?? "", year };
+   }
+   record.paceMemo.set(memoKey, reading);
+   return reading;
+@@ -628,7 +677,7 @@
+   } else {
+     weight = 3;
+   }
+-  return { reason: { text, direction: directionOf(weight), records: reading.ids.length }, weight, ids: reading.ids, baseline: true };
++  return { reason: { text, direction: directionOf(weight), records: reading.ids.size }, weight, ids: reading.ids, baseline: true };
+ }
+ 
+ /** Enquiries for this room in the date's month, against the same month a
+@@ -651,7 +700,7 @@
+           text: `Enquiries for ${MONTHS[month] ?? ""} ${String(year)} in the ${room.name}: ${String(thisYear.length)} so far, against ${String(lastYear.length)} at this point last year.`,
+           direction: directionOf(weight), records: thisYear.length + lastYear.length,
+         },
+-        weight, ids: [...thisYear, ...lastYear].map((enquiry) => enquiry.id), baseline: true,
++        weight, ids: new Set([...thisYear, ...lastYear].map((enquiry) => enquiry.id)), baseline: true,
+       };
+     }
+   }
+@@ -690,7 +739,7 @@
+         text: `Of ${String(free)} ${weekdayPhrase(weekday, parts)} still free ${counted(lead, "day", "days")} out, ${String(booked)} ${booked === 1 ? "was" : "were"} then booked.`,
+         direction: directionOf(weight), records: booked,
+       },
+-      weight, ids, baseline: true,
++      weight, ids: new Set(ids), baseline: true,
+     };
+   }
+   record.pickupMemo.set(memoKey, signal);
+@@ -701,18 +750,14 @@
+ function lastYearRateSignal(record: VenueRecord, rule: AdviceRule, parts: readonly DayPart[], day: number): Signal | null {
+   if (rule.spaceId === null) return null;
+   const { year, month } = monthOfDay(day);
+-  const lines = (record.salesByRoomParts.get(`${rule.spaceId}|${partsKey(parts)}|${rule.type}`) ?? [])
+-    .filter((entry) => {
+-      const when = monthOfDay(entry.day);
+-      return when.year === year - 1 && when.month === month && entry.rule.currency === rule.currency;
+-    });
++  const lines = record.salesByMonth.get(salesKey(rule, rule.spaceId, parts, year - 1, month)) ?? [];
+   if (lines.length < 2) return null;
+-  const mean = Math.round(lines.reduce((sum, entry) => sum + entry.sale.unitMinor, 0) / lines.length);
++  const mean = Math.round(lines.reduce((sum, sale) => sum + sale.unitMinor, 0) / lines.length);
+   const above = mean >= rule.amountMinor * 1.05;
+   const said = `In ${MONTHS[month] ?? ""} last year it sold at ${moneyWords(mean, rule.currency)} on average (${counted(lines.length, "accepted quote", "accepted quotes")})`;
+   return {
+     reason: { text: above ? `${said}, above the ${moneyWords(rule.amountMinor, rule.currency)} asked now.` : `${said}.`, direction: above ? "up" : "none", records: lines.length },
+-    weight: above ? 4 : 0, ids: lines.map((entry) => entry.sale.id), baseline: true,
++    weight: above ? 4 : 0, ids: new Set(lines.map((sale) => sale.id)), baseline: true,
+   };
+ }
+ 
+@@ -725,7 +770,7 @@
+       text: `${String(Math.round((confirmed / decided) * 10))} in 10 provisional holds here have gone on to be confirmed (${String(decided)} decided in the last two years).`,
+       direction: "none", records: decided,
+     },
+-    weight: 0, ids: [], baseline: false,
++    weight: 0, ids: NO_RECORDS, baseline: false,
+   };
+ }
+ 
+@@ -741,34 +786,78 @@
+ 
+ const PER: Readonly<Record<string, PricingAdviceItem["per"]>> = { flat_rate: "booking", per_hour: "hour", per_head: "head" };
+ 
+-function judgeCell(record: VenueRecord, input: AdviceInput, room: AdviceRoom, rule: AdviceRule, day: number): CellOutcome {
+-  const parts = partsOfWindow(rule.appliesFrom, rule.appliesUntil);
+-  const live = bookingsOn(record, room.id, day, parts).filter((booking) => booking.status === "active");
+-  if (live.some((booking) => booking.kind === "ink" || booking.kind === "internal_block")) return { kind: "sold" };
+-  const holds = live.filter((booking) => booking.kind === "hold");
+-  const lead = day - record.today;
++/** What every rate for one room, day and time of day shares: how the date
++ *  stands, the signals that do not depend on the rate, and their records. */
++interface SharedReading {
++  readonly date: string;
++  readonly parts: readonly DayPart[];
++  readonly sold: boolean;
++  readonly holds: number;
++  readonly enquiries: Signal | null;
++  readonly signals: readonly Signal[];
++  readonly records: number;
++  readonly wash: Signal | null;
++}
+ 
+-  const enquiries = enquirySignal(record, room, day);
++/** What the venue's past says of a weekday in a month: the same for each of
++ *  that month's dates, so it is worked out once for them. */
++function pastOf(record: VenueRecord, input: AdviceInput, room: AdviceRoom, parts: readonly DayPart[], day: number): PastReading {
++  const { year, month } = monthOfDay(day);
++  const key = `${room.id}|${partsKey(parts)}|${String(weekdayOfDay(day))}|${String(year)}|${String(month)}`;
++  const known = record.pastMemo.get(key);
++  if (known !== undefined) return known;
+   const signals = [
+-    contentionSignal(record, holds),
+-    enquiries,
+     seasonSignal(seasonReading(record, room.id, parts, day)),
+     paceSignal(paceReading(record, input, room.id, parts, day), room.name, parts),
+     enquiryPaceSignal(record, input, room, day),
+-    holds.length === 0 && enquiries === null ? pickupSignal(record, input, room.id, parts, day, lead) : null,
+-    lastYearRateSignal(record, rule, parts, day),
+   ].filter((signal): signal is Signal => signal !== null);
+-  if (holds.length >= 2) {
+-    const wash = conversionReason(record);
+-    if (wash !== null) signals.push(wash);
++  const made = { signals, records: differentRecords(signals) };
++  record.pastMemo.set(key, made);
++  return made;
++}
++
++function readShared(record: VenueRecord, input: AdviceInput, room: AdviceRoom, parts: readonly DayPart[], day: number, date: string, enquiries: Signal | null): SharedReading {
++  const live = bookingsOn(record, room.id, day, parts).filter((booking) => booking.status === "active");
++  if (live.some((booking) => booking.kind === "ink" || booking.kind === "internal_block")) {
++    return { date, parts, sold: true, holds: 0, enquiries: null, signals: [], records: 0, wash: null };
++  }
++  const holds = live.filter((booking) => booking.kind === "hold");
++  const lead = day - record.today;
++
++  const past = pastOf(record, input, room, parts, day);
++  const contention = contentionSignal(record, holds);
++  const pickup = holds.length === 0 && enquiries === null ? pickupSignal(record, input, room.id, parts, day, lead) : null;
++  const more = new Set<string>();
++  for (const signal of [contention, enquiries, pickup]) {
++    if (signal !== null) for (const id of signal.ids) if (!past.signals.some((other) => other.ids.has(id))) more.add(id);
+   }
++  return {
++    date, parts, sold: false, holds: holds.length, enquiries,
++    signals: [contention, enquiries, ...past.signals, pickup].filter((signal): signal is Signal => signal !== null),
++    records: past.records + more.size,
++    wash: holds.length >= 2 ? conversionReason(record) : null,
++  };
++}
+ 
+-  const records = new Set(signals.flatMap((signal) => signal.ids)).size;
++function judgeCell(record: VenueRecord, shared: SharedReading, room: AdviceRoom, rule: AdviceRule, day: number): CellOutcome {
++  if (shared.sold) return { kind: "sold" };
++  const { date, parts, enquiries, holds } = shared;
++  const lead = day - record.today;
++  const { year, month } = monthOfDay(day);
++  const soldKey = `${rule.id}|${String(year)}|${String(month)}`;
++  let soldAt = record.soldAtMemo.get(soldKey);
++  if (soldAt === undefined) {
++    soldAt = lastYearRateSignal(record, rule, parts, day);
++    record.soldAtMemo.set(soldKey, soldAt);
++  }
++  const signals = [...shared.signals, ...(soldAt === null ? [] : [soldAt]), ...(shared.wash === null ? [] : [shared.wash])];
++  // An accepted line is its own record: it is never one of the shared ones.
++  const records = shared.records + (soldAt === null ? 0 : soldAt.ids.size);
+   const hasBaseline = signals.some((signal) => signal.baseline);
+   const moved = signals.some((signal) => signal.weight !== 0);
+   const net = Math.max(-MAX_LOWER_PERCENT, Math.min(MAX_RAISE_PERCENT, signals.reduce((sum, signal) => sum + signal.weight, 0)));
+-  const demand = (holds.length >= 2 ? holds.length : 0) + (enquiries?.reason.records ?? 0);
+-  const date = dateOfDay(day);
++  if (hasBaseline && records >= MIN_RECORDS && (!moved || Math.abs(net) < NET_FLOOR_PERCENT)) return { kind: "holds" };
++  const demand = (holds >= 2 ? holds : 0) + (enquiries?.reason.records ?? 0);
+   const base = {
+     ruleId: rule.id,
+     ruleName: rule.name,
+@@ -788,15 +877,13 @@
+   if (!hasBaseline || records < MIN_RECORDS) {
+     // Facts without a figure, where a figure would have been asked for: two
+     // parties on the date, or enquiries pressing for it.
+-    const pressing = holds.length >= 2 || (enquiries !== null && enquiries.weight > 0);
++    const pressing = holds >= 2 || (enquiries !== null && enquiries.weight > 0);
+     if (!pressing) return { kind: "quiet" };
+     return {
+       kind: "item", demand,
+       item: { ...base, key: pricingAdviceKey(rule.id, date, "too_little_history"), kind: "too_little_history", lowMinor: null, highMinor: null, suggestedMinor: null },
+     };
+   }
+-  if (!moved || Math.abs(net) < NET_FLOOR_PERCENT) return { kind: "holds" };
+-
+   // The range narrows as the record grows: about ±8% on a thin record,
+   // ±2% on thirty records or more. A change inside it is no clear change.
+   const halfWidth = 2 + 6 * (1 - Math.min(1, records / 30));
+@@ -813,6 +900,14 @@
+   };
+ }
+ 
++/** The same suggestion for another date that is like the one it was judged on. */
++function onDate(item: PricingAdviceItem, rule: AdviceRule, date: string, leadDays: number): PricingAdviceItem {
++  return {
++    ...item, date, leadDays, key: pricingAdviceKey(rule.id, date, item.kind),
++    accept: rule.validFrom === date && rule.validTo === date ? "edit" : "add_dated",
++  };
++}
++
+ // ---------------------------------------------------------------------------
+ // The whole venue
+ // ---------------------------------------------------------------------------
+@@ -843,13 +938,43 @@
+   /** Facts-only items: one per room and date, the most pressed. */
+   const thin = new Map<string, { readonly item: PricingAdviceItem; readonly demand: number }>();
+ 
++  const dates = Array.from({ length: through - from + 1 }, (_, index) => {
++    const day = from + index;
++    const { year, month } = monthOfDay(day);
++    return { day, date: dateOfDay(day), kind: (year * 12 + month) * 7 + weekdayOfDay(day) };
++  });
+   for (const room of input.rooms) {
+     const roomRules = liveRules.filter((rule) => rule.spaceId === room.id);
+     if (roomRules.length === 0) continue;
+-    for (let day = from; day <= through; day += 1) {
+-      const date = dateOfDay(day);
+-      for (const rule of standingRates(roomRules.filter((candidate) => ruleValidOn(candidate, date)))) {
+-        const outcome = judgeCell(record, input, room, rule, day);
++    /** By rate, what a date with nothing on it comes to. */
++    const plain = new Map(roomRules.map((rule) => [rule, new Map<number, CellOutcome>()] as const));
++    const undated = roomRules.every((rule) => rule.validFrom === null && rule.validTo === null) ? standingRates(roomRules) : null;
++    const partsOf = new Map(roomRules.map((rule) => [rule, partsOfWindow(rule.appliesFrom, rule.appliesUntil)] as const));
++    for (const { day, date, kind } of dates) {
++      const shared = new Map<string, SharedReading>();
++      const enquiries = enquirySignal(record, room, day);
++      for (const rule of undated ?? standingRates(roomRules.filter((candidate) => ruleValidOn(candidate, date)))) {
++        const parts = partsOf.get(rule) ?? DAY_PARTS;
++        // Far enough ahead, with nobody on the date and nobody asking for it, all that speaks is the
++        // venue's past, which says the same of every such weekday in the month: judged once for them.
++        const alike = enquiries === null && day - record.today > PICKUP_LEAD_DAYS
++          && !bookingsOn(record, room.id, day, parts).some((booking) => booking.status === "active") ? plain.get(rule) : undefined;
++        const judged = alike?.get(kind);
++        if (judged !== undefined) {
++          checked += 1;
++          if (judged.kind === "holds") rateHolds += 1;
++          else if (judged.kind === "quiet") tooLittleHistory += 1;
++          else if (judged.kind === "item") found.push(onDate(judged.item, rule, date, day - record.today));
++          continue;
++        }
++        const key = partsKey(parts);
++        let reading = shared.get(key);
++        if (reading === undefined) {
++          reading = readShared(record, input, room, parts, day, date, enquiries);
++          shared.set(key, reading);
++        }
++        const outcome = judgeCell(record, reading, room, rule, day);
++        alike?.set(kind, outcome);
+         if (outcome.kind === "sold") continue;
+         checked += 1;
+         if (outcome.kind === "holds") {
+@@ -875,7 +1000,7 @@
+       dismissed += 1;
+       return false;
+     })
+-    .sort((a, b) => a.date.localeCompare(b.date)
++    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
+       || (roomOrder.get(a.spaceId) ?? 0) - (roomOrder.get(b.spaceId) ?? 0)
+       || a.dayPart.localeCompare(b.dayPart));
+ 
+--- a/packages/types/src/index.ts
++++ b/packages/types/src/index.ts
+@@ -2696,6 +2696,8 @@
+ export * from "./room-layout-timeline.js";
+ // T-637 slice B: the staff rota and its working-time checks.
+ export * from "./staff-rota.js";
++// How far a venue's clock stands from UTC, read once a week of the calendar.
++export * from "./venue-clock.js";
+ export * from "./staff-rota-checks.js";
+ // Who holds a room, and the changeovers between them: the server's check and
+ // the Diary's timeline measure by the same rule.
+--- a/packages/types/src/staff-rota-checks.ts
++++ b/packages/types/src/staff-rota-checks.ts
+@@ -7,6 +7,7 @@
+   RotaWarningExtent,
+   StaffUnavailabilityReason,
+ } from "./staff-rota.js";
++import { venueOffsetMs } from "./venue-clock.js";
+ 
+ // ---------------------------------------------------------------------------
+ // Working-time checks for the staff rota (T-637 slice B). Pure.
+@@ -62,23 +63,12 @@
+   readonly minute: number;
+ }
+ 
+-const wallFormatters = new Map<string, Intl.DateTimeFormat>();
+-
+-function wallFormatter(timeZone: string): Intl.DateTimeFormat {
+-  let formatter = wallFormatters.get(timeZone);
+-  if (formatter === undefined) {
+-    formatter = new Intl.DateTimeFormat("en-GB", {
+-      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+-    });
+-    wallFormatters.set(timeZone, formatter);
+-  }
+-  return formatter;
+-}
+-
+ function wallClock(ms: number, timeZone: string): WallClock {
+-  const parts = wallFormatter(timeZone).formatToParts(new Date(ms));
+-  const read = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((part) => part.type === type)?.value ?? "0");
+-  return { year: read("year"), month: read("month"), day: read("day"), hour: read("hour") % 24, minute: read("minute") };
++  const local = new Date(ms + venueOffsetMs(ms, timeZone));
++  return {
++    year: local.getUTCFullYear(), month: local.getUTCMonth() + 1, day: local.getUTCDate(),
++    hour: local.getUTCHours(), minute: local.getUTCMinutes(),
++  };
+ }
+ 
+ function pad(value: number): string {
+--- a/packages/types/src/venue-clock.ts
++++ b/packages/types/src/venue-clock.ts
+@@ -0,0 +1,55 @@
++// ---------------------------------------------------------------------------
++// How far a venue's clock stands from UTC.
++//
++// Intl.DateTimeFormat#formatToParts costs some ten microseconds a call, and a
++// venue's book asks it for every start and end: thousands of calls to learn
++// what changes twice a year. So the offset is read at the two ends of a week
++// of UTC and kept. Where both agree it holds for the whole week (no zone
++// changes its clocks and changes them back within one); a week in which the
++// clocks do change is read instant by instant, as before.
++// ---------------------------------------------------------------------------
++
++const MINUTE_MS = 60_000;
++const WEEK_MS = 7 * 24 * 60 * MINUTE_MS;
++/** Weeks kept for each zone: some forty years. */
++const WEEKS_KEPT = 2_000;
++
++const formatters = new Map<string, Intl.DateTimeFormat>();
++
++function readOffsetMs(ms: number, timeZone: string): number {
++  let formatter = formatters.get(timeZone);
++  if (formatter === undefined) {
++    formatter = new Intl.DateTimeFormat("en-GB", {
++      timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
++    });
++    formatters.set(timeZone, formatter);
++  }
++  const parts = formatter.formatToParts(ms);
++  const read = (type: Intl.DateTimeFormatPartTypes): number => Number(parts.find((part) => part.type === type)?.value ?? "0");
++  return Date.UTC(read("year"), read("month") - 1, read("day"), read("hour") % 24, read("minute")) - Math.floor(ms / MINUTE_MS) * MINUTE_MS;
++}
++
++/** The offset at the start of a week, by zone and week. */
++const weekStarts = new Map<string, Map<number, number>>();
++
++/** What to add to an instant to read the venue's own clock with the UTC getters, in whole minutes. */
++export function venueOffsetMs(ms: number, timeZone: string): number {
++  let weeks = weekStarts.get(timeZone);
++  if (weeks === undefined) {
++    weeks = new Map();
++    weekStarts.set(timeZone, weeks);
++  }
++  const known = weeks;
++  const startOf = (week: number): number => {
++    let offset = known.get(week);
++    if (offset === undefined) {
++      offset = readOffsetMs(week * WEEK_MS, timeZone);
++      if (known.size >= WEEKS_KEPT) known.clear();
++      known.set(week, offset);
++    }
++    return offset;
++  };
++  const week = Math.floor(ms / WEEK_MS);
++  const offset = startOf(week);
++  return offset === startOf(week + 1) ? offset : readOffsetMs(ms, timeZone);
++}

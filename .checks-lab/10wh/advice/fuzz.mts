@@ -1,0 +1,32 @@
+// The same advice, word for word and number for number?  node fuzz.mts <venues> <seed> <today: the built file> <changed: the built file>
+// Venues made up at random: zones with and without summer time, small and full books, holds, blocks, lost bookings, rates with dates, times and other currencies, dismissed advice.
+const [count = "300", seed = "1", one, other] = process.argv.slice(2);
+const today = await import(one!); const after = await import(other!);
+let s = Number(seed) >>> 0; const rnd = (): number => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const int = (a: number, b: number): number => a + Math.floor(rnd() * (b - a + 1)); const pick = <T,>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!; const chance = (p: number): boolean => rnd() < p;
+const uuid = (): string => { const h = Array.from({ length: 32 }, () => int(0, 15).toString(16)).join(""); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20)}`; };
+const DAY = 86_400_000; const zones = ["Europe/London", "Europe/London", "America/New_York", "Australia/Lord_Howe", "Asia/Kolkata", "Pacific/Apia", "Africa/Casablanca", "UTC", "America/St_Johns"];
+const clock = (minute: number): string => `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}:00`;
+let same = 0, items = 0, raises = 0, lowers = 0, thin = 0, withSales = 0, dismissedSeen = 0;
+for (let v = 0; v < Number(count); v += 1) {
+  const now = new Date(Date.UTC(int(2024, 2028), int(0, 11), int(1, 28), int(0, 23), int(0, 59), int(0, 59), int(0, 999))); const N = now.getTime(); const date = (days: number): string => new Date(N + days * DAY).toISOString().slice(0, 10);
+  const rooms = Array.from({ length: int(1, 5) }, (_, i) => ({ id: uuid(), name: `Room ${i}` })); const full = pick([0.1, 0.4, 0.9]);
+  const rules = Array.from({ length: int(1, 14) }, (_, i) => { const from = int(0, 47) * 30; const timed = chance(0.7); const dated = chance(0.25); const a = int(-40, 500); return {
+    id: uuid(), name: `Rate ${i}`, spaceId: chance(0.06) ? null : pick(rooms).id, type: pick(["flat_rate", "flat_rate", "per_hour", "per_head", "tiered"]), amountMinor: pick([0, 950, 4_500, 25_000, 90_000, 125_050, 400_000]), currency: chance(0.05) ? "EUR" : "GBP",
+    appliesFrom: timed ? clock(from) : null, appliesUntil: timed ? clock(from + int(1, 40) * 30) : null, validFrom: dated && chance(0.8) ? date(a) : null, validTo: dated && chance(0.8) ? date(a + int(0, 90)) : null, isActive: chance(0.93), retired: chance(0.06) }; });
+  const enquiries = Array.from({ length: int(0, 260) }, () => { const at = int(-1200, 540); return { id: uuid(), spaceId: chance(0.3) ? null : pick(rooms).id, preferredDate: date(at), createdAt: new Date(N - int(0, 1100) * DAY - int(0, DAY)) }; });
+  const bookings = Array.from({ length: Math.round(int(0, 900) * full) }, () => { const start = N + int(-1100, 540) * DAY + int(0, 95) * 900_000; const kind = pick(["hold", "hold", "ink", "ink", "ink", "internal_block", "prospect"]); const status = kind === "ink" ? pick(["active", "active", "active", "active", "cancelled"]) : pick(["active", "active", "released", "expired", "lost"]);
+    const created = new Date(Math.min(N, start) - int(0, 500) * DAY); const wasHold = kind === "hold" || chance(0.4); const gone = status !== "active"; return { id: uuid(), spaceId: pick(rooms).id, kind, status, jointFlag: chance(0.1), startsAt: new Date(start), endsAt: new Date(start + (chance(0.03) ? int(1, 30) * DAY : int(-2, 30) * 1_800_000)), createdAt: created, wasHold,
+      decidedAt: wasHold && (gone || kind === "ink") ? new Date(created.getTime() + int(0, 60) * DAY) : null, exitedAt: gone ? new Date(created.getTime() + int(0, 90) * DAY) : null, enquiryId: enquiries.length > 0 && chance(0.3) ? pick(enquiries).id : null }; });
+  // Half of them have a room that sells nearly every week on some days, and future dates that two or three parties want.
+  if (chance(0.5)) { const days = [pick([0, 5, 6]), 6]; const room = rooms[0]!.id; for (let d = -1050; d < 540; d += 1) { const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + d, int(9, 19)); if (!days.includes(new Date(start).getUTCDay())) continue;
+    const many = d < 0 ? (chance(0.88) ? 1 : 0) : chance(0.35) ? int(1, 4) : 0; for (let k = 0; k < many; k += 1) { const ink = d < 0 || chance(0.15); const created = new Date(Math.min(N - DAY, start - int(20, 480) * DAY)); bookings.push({ id: uuid(), spaceId: room, kind: ink ? "ink" : "hold", status: "active", jointFlag: chance(0.2), startsAt: new Date(start), endsAt: new Date(start + int(3, 14) * 3_600_000), createdAt: created, wasHold: true, decidedAt: ink ? new Date(created.getTime() + int(1, 19) * DAY) : null, exitedAt: null, enquiryId: null }); } } }
+  const sales = Array.from({ length: pick([0, 0, 20, 300]) }, () => ({ id: uuid(), ruleId: chance(0.05) ? uuid() : pick(rules).id, date: chance(0.02) ? "not a date" : date(int(-1090, 200)), unitMinor: int(500, 200_000) }));
+  const input: any = { now, timeZone: pick(zones), horizonDays: pick([7, 60, 200, 548]), rooms, rules, bookings, enquiries, sales, dismissed: new Set<string>(), limit: pick([1, 20, 150, 300]) };
+  if (chance(0.5)) { const all = today.computePricingAdvice({ ...input, limit: 100_000 }).items; input.dismissed = new Set(all.filter(() => chance(0.2)).map((i: any) => i.key)); }
+  const kept = structuredClone(input); const a = JSON.stringify(today.computePricingAdvice(input)); const b = JSON.stringify(after.computePricingAdvice(input));
+  if (a !== b) { console.log(`DIFFERENT at venue ${v} (seed ${seed})`, a.length, b.length); let i = 0; while (a[i] === b[i]) i += 1; console.log(a.slice(Math.max(0, i - 200), i + 200)); console.log(b.slice(Math.max(0, i - 200), i + 200)); process.exit(1); }
+  if (JSON.stringify(kept) !== JSON.stringify(input)) { console.log("the changed sum wrote into what it was given"); process.exit(1); }
+  const answer = JSON.parse(a); same += 1; items += answer.total; dismissedSeen += answer.dismissed; for (const i of answer.items) { if (i.kind === "raise") raises += 1; else if (i.kind === "lower") lowers += 1; else thin += 1; if (i.reasons.some((r: any) => r.text.includes("it sold at"))) withSales += 1; }
+}
+console.log(JSON.stringify({ venues: same, same, suggestions: items, looked: { raises, lowers, thin, withSales, dismissedSeen } }));
