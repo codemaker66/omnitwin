@@ -116,6 +116,7 @@ import {
   type PutBack,
   type UnheardSave,
 } from "../lib/unheard-save.js";
+import { senderNotChecked } from "../lib/may-have-landed.js";
 import { openLayoutEventKind } from "../lib/event-kind-record.js";
 import { cutToLength } from "../lib/whole-characters.js";
 
@@ -1945,8 +1946,9 @@ function usesSignedInRoutes(
 /**
  * The read that opens a layout. A signed-in person's goes through the
  * signed-in route, which refuses a public preview to anyone off its venue's
- * floor. A guest could open that preview, so a refused read tries the public
- * route before giving up, and gives the refusal when that has nothing either.
+ * floor, and everybody while the sign-in service does not say who they are. A
+ * guest could open that preview, so a refused read tries the public route
+ * before giving up, and gives the refusal when that has nothing either.
  */
 async function readLayoutToOpen(
   configId: string,
@@ -1957,7 +1959,7 @@ async function readLayoutToOpen(
   try {
     return await configApi.getConfig(configId);
   } catch (refusal) {
-    if (!(refusal instanceof ApiError) || refusal.status !== 403) throw refusal;
+    if (!(refusal instanceof ApiError) || (refusal.status !== 403 && !senderNotChecked(refusal))) throw refusal;
     try {
       return handedOff ?? await configApi.getPublicConfig(configId);
     } catch {

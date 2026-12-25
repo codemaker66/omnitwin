@@ -462,6 +462,7 @@ export async function calendarRoutes(
         eventType: row.eventType,
         startsAt: row.startsAt,
         endsAt,
+        eventBooking: phaseEventBooking(row.eventBooking),
       });
       phaseEntries.push({
         entryType: "phase",

@@ -1,6 +1,6 @@
-import { rotaInstant, rotaLocalDate, rotaWeekStartOf } from "@omnitwin/types";
+import { decisionAfterStart, rotaInstant, rotaLocalDate, rotaWeekStartOf } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
-import { dayOfTheMovedHold } from "../scripts/journeys-seed.js";
+import { dayOfTheMovedHold, decidedBy } from "../scripts/journeys-seed.js";
 
 const ZONE = "Europe/London";
 const QUARTER_HOUR_MS = 15 * 60_000;
@@ -33,6 +33,15 @@ describe("the hold the journey of job 5 moves", () => {
       const until = rotaInstant(day, 19 * 60, ZONE);
       expect(until <= now - 2 * HOUR_MS || from >= now + 6 * HOUR_MS, new Date(now).toISOString()).toBe(true);
     }
+  });
+
+  it("is decided no later than it starts, as every hold is, and on the day asked for when that is sooner", () => {
+    for (const now of fortnightFrom("2026-12-21T00:00:00Z")) {
+      const startsAt = new Date(rotaInstant(dayOfTheMovedHold(now), 12 * 60, ZONE));
+      expect(decisionAfterStart(decidedBy(startsAt, now + 5 * 24 * HOUR_MS), startsAt), new Date(now).toISOString()).toBe(false);
+    }
+    const startsAt = new Date("2026-12-24T12:00:00Z");
+    expect(decidedBy(startsAt, Date.parse("2026-12-20T12:00:00Z")).toISOString()).toBe("2026-12-20T12:00:00.000Z");
   });
 
   it.each([

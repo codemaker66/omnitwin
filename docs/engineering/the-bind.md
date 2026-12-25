@@ -55,12 +55,20 @@ Postgres tests.
 | only options or interest are live | `draft`, or `proposed` when recorded |
 | nothing live; a confirmed booking was cancelled | `cancelled` |
 | nothing live; options released, lapsed or lost | `lost` (new status) |
-| no booking at all | unchanged |
+| its last booking was given to another event | `cancelled` when it had been confirmed, `lost` when not |
+| no booking at all, and none was given away | unchanged |
 
 `PATCH /events/:id` refuses a status the Diary would change straight back
-(`EVENT_STATUS_FOLLOWS_DIARY`). The Diary calendar no longer paints or checks
+(`EVENT_STATUS_FOLLOWS_DIARY`), and hours that its live bookings contradict
+(`EVENT_TIMES_FOLLOW_DIARY`, with the Diary's own in the answer): from the first
+confirmed booking's start to the last one's end, or across the live options
+before anything is confirmed. With nothing live the event's hours are its own.
+The Diary calendar no longer paints or checks
 the phases of a `lost` or `cancelled` event, so a released competing option's
-plan leaves the room.
+plan leaves the room. An event that gave its last booking to another one ends the
+same way (`statusOfEmptiedEvent`): it may not stay confirmed with nothing on the
+Diary. A booking given to it later makes it live again, as `confirmed` or `draft`: a
+later step a person had recorded is not brought back.
 
 ## Migration 0090 on existing rows
 
@@ -100,7 +108,8 @@ out), and every existing event whose status changed, with the status it had
   enquiry at once, a release racing a confirmation and two releases at once,
   two writers adding rooms to one event at once, two bookings moved between
   two events in opposite directions at once,
-  a released option's phases leaving the calendar, the Diary's time on the
+  a released option's phases leaving the calendar, an event that gives its last
+  booking away ending with them, and living again when one comes back, the Diary's time on the
   hallkeeper's sheet, and 0090 run by the real migrator over a database written
   before it (backfill, review list, the SQL statuses checked against
   `deriveEventStatus` over every prior status and booking mix, and a replay

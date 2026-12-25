@@ -42,6 +42,7 @@ import {
   updateOrganisationFields,
 } from "../services/people-organisations.js";
 import { searchPeople } from "../services/people-search.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
 import {
   applyPersonMerge,
   isMergeFailure,
@@ -205,6 +206,7 @@ export async function peopleRoutes(
     if (!body.success) return invalidBody(reply, body.error);
     const input = body.data;
     if (!canManageCommercial(request.user, input.venueId)) return reply.status(403).send(FORBIDDEN);
+    if (!(await venueStands(db, request.user, input.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const actorId = request.user.id;
 
     const outcome = await db.transaction(async (tx) => {
@@ -351,6 +353,7 @@ export async function peopleRoutes(
     if (!body.success) return invalidBody(reply, body.error);
     const input = body.data;
     if (!canManageCommercial(request.user, input.venueId)) return reply.status(403).send(FORBIDDEN);
+    if (!(await venueStands(db, request.user, input.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
     const actorId = request.user.id;
 
     const outcome = await db.transaction(async (tx) => {

@@ -15,6 +15,7 @@ import type { Database } from "../db/client.js";
 import { bookings, events, venues } from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canWriteEvents, isEventWriteRole } from "../utils/query.js";
+import { eventSpanFromBookings } from "./event-binding.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
 import { wallRange } from "./booking-move-feed.js";
 
@@ -186,6 +187,24 @@ export async function updateEventCore(
     };
     if (next.startsAt !== null && next.endsAt !== null && next.endsAt <= next.startsAt) {
       return { ok: false, status: 400, code: "VALIDATION_ERROR", error: "Event end must be after its start" };
+    }
+    // Its hours follow the same bookings (syncEventStatus): other ones would
+    // stand only until the next change in the Diary put these back, unsaid.
+    // With no live booking the event's hours are its own.
+    if (row.startsAt?.getTime() !== next.startsAt?.getTime() || row.endsAt?.getTime() !== next.endsAt?.getTime()) {
+      const held = await tx.select({
+        kind: bookings.kind, status: bookings.status, deletedAt: bookings.deletedAt, startsAt: bookings.startsAt, endsAt: bookings.endsAt,
+      }).from(bookings).where(eq(bookings.eventId, row.id));
+      const span = eventSpanFromBookings(held);
+      if (span !== null && (next.startsAt?.getTime() !== span.startsAt.getTime() || next.endsAt?.getTime() !== span.endsAt.getTime())) {
+        return {
+          ok: false,
+          status: 409,
+          code: "EVENT_TIMES_FOLLOW_DIARY",
+          error: "This event's hours follow its bookings in the Diary, so nothing was changed. Move the booking there.",
+          details: { diaryStartsAt: span.startsAt.toISOString(), diaryEndsAt: span.endsAt.toISOString() },
+        };
+      }
     }
     const affectedSurfaces = changedSurfaces(row, next);
     if (affectedSurfaces.length === 0) {

@@ -1,4 +1,7 @@
-import { dayNumber, rateReplacements, standingRates, type PricingAdvice, type PricingAdviceItem, type RateSpecificityFields } from "@omnitwin/types";
+import {
+  dayNumber, PRICING_RULE_SEEN_FIELDS, pricingRuleFieldsToSay, rateReplacements, standingRates,
+  type PricingAdvice, type PricingAdviceItem, type PricingRuleSeen, type RateSpecificityFields,
+} from "@omnitwin/types";
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
 import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
@@ -273,14 +276,16 @@ export interface RateDraft {
   /** "YYYY-MM-DD" or "". */
   readonly validFrom: string;
   readonly validTo: string;
-  /** At least this many guests (a price a head) or hours (an hour); "" for none. */
-  readonly minimum: string;
+  /** At least this many guests, for a price a head, or hours, for a price an
+   *  hour; "" for none. Each on its own, so that one is never read as the other. */
+  readonly minGuests: string;
+  readonly minHours: string;
   readonly isActive: boolean;
 }
 
 export const EMPTY_DRAFT: RateDraft = {
   dayAdjustments: null, monthAdjustments: null,
-  name: "", type: "flat_rate", amount: "", spaceId: "", from: "", until: "", validFrom: "", validTo: "", minimum: "", isActive: true,
+  name: "", type: "flat_rate", amount: "", spaceId: "", from: "", until: "", validFrom: "", validTo: "", minGuests: "", minHours: "", isActive: true,
 };
 
 /** "2800.00" as the form shows it: "2800"; "45.50" stays. */
@@ -289,7 +294,6 @@ function poundsText(amount: string): string {
 }
 
 export function draftOf(rule: PricingRule): RateDraft {
-  const minimum = rule.type === "per_head" ? rule.minGuests : rule.type === "per_hour" ? rule.minHours : null;
   return {
     // The rule's own objects, so two drafts of one rule compare as unchanged.
     dayAdjustments: rule.dayOfWeekModifiers ?? null,
@@ -302,7 +306,8 @@ export function draftOf(rule: PricingRule): RateDraft {
     until: rule.appliesUntil === null || rule.appliesUntil === undefined ? "" : clockFace(rule.appliesUntil),
     validFrom: rule.validFrom ?? "",
     validTo: rule.validTo ?? "",
-    minimum: minimum === null ? "" : String(minimum),
+    minGuests: rule.type !== "per_head" || rule.minGuests === null ? "" : String(rule.minGuests),
+    minHours: rule.type !== "per_hour" || rule.minHours === null ? "" : String(rule.minHours),
     isActive: rule.isActive,
   };
 }
@@ -340,12 +345,11 @@ export function readDraft(draft: RateDraft): DraftReading {
   if (validFrom !== null && validTo !== null && validFrom > validTo) {
     return { ok: false, field: "dates", problem: DATES_COPY.outOfOrder };
   }
-  const minimumText = draft.minimum.trim();
-  const counted = draft.type === "per_hour" || draft.type === "per_head";
-  if (counted && minimumText !== "" && (!WHOLE.test(minimumText) || Number(minimumText) < 1)) {
+  const minimumText = (draft.type === "per_head" ? draft.minGuests : draft.type === "per_hour" ? draft.minHours : "").trim();
+  if (minimumText !== "" && (!WHOLE.test(minimumText) || Number(minimumText) < 1)) {
     return { ok: false, field: "minimum", problem: draft.type === "per_hour" ? "Enter the fewest hours as a whole number." : "Enter the fewest guests as a whole number." };
   }
-  const minimum = !counted || minimumText === "" ? null : Number(minimumText);
+  const minimum = minimumText === "" ? null : Number(minimumText);
   return {
     ok: true,
     body: {
@@ -373,7 +377,7 @@ export function readDraft(draft: RateDraft): DraftReading {
  *  will be stored, so a side a colleague has saved since the form opened is
  *  not sent back as it was. */
 export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draft: RateDraft): UpdatePricingRuleInput {
-  const minimumChanged = draft.minimum !== original.minimum || draft.type !== original.type;
+  const minimumChanged = draft.minGuests !== original.minGuests || draft.minHours !== original.minHours || draft.type !== original.type;
   return {
     ...(draft.name !== original.name ? { name: body.name } : {}),
     ...(draft.type !== original.type ? { type: body.type } : {}),
@@ -388,6 +392,19 @@ export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draf
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
     ...(draft.isActive !== original.isActive ? { isActive: body.isActive ?? true } : {}),
   };
+}
+
+/** What the person had in front of them of the fields a change is to, and of
+ *  what each is read with: the rate as the list holds it, never as the form
+ *  words it, so the minimum of the other way of charging is said too. */
+export function seenOf(rule: PricingRule, change: UpdatePricingRuleInput): PricingRuleSeen {
+  const held: Required<PricingRuleSeen> = {
+    name: rule.name, type: rule.type, amount: Number(rule.amount), spaceId: rule.spaceId, isActive: rule.isActive,
+    appliesFrom: rule.appliesFrom ?? null, appliesUntil: rule.appliesUntil ?? null, validFrom: rule.validFrom, validTo: rule.validTo,
+    minHours: rule.minHours, minGuests: rule.minGuests,
+  };
+  const said = pricingRuleFieldsToSay(PRICING_RULE_SEEN_FIELDS.filter((field) => change[field] !== undefined));
+  return Object.fromEntries(said.map((field) => [field, held[field]]));
 }
 
 export function draftChanged(original: RateDraft, draft: RateDraft): boolean {
@@ -552,6 +569,11 @@ export function consequenceWords(input: {
   if (mode === "edit" && original !== null) {
     const was = parsePoundsToMinor(original.amount);
     if (was !== null && was !== newMinor) lines.push(`${moneyWords(was, currency)} becomes ${moneyWords(newMinor, currency)}.`);
+    // Charged another way, the form has no box for the least number it had.
+    if (body.type !== original.type) {
+      if (original.minGuests !== "") lines.push(`It no longer asks for at least ${original.minGuests} ${original.minGuests === "1" ? "guest" : "guests"}.`);
+      if (original.minHours !== "") lines.push(`It no longer asks for at least ${original.minHours} ${original.minHours === "1" ? "hour" : "hours"}.`);
+    }
   }
   if (body.isActive === false) {
     lines.push("It stays on the list but is not offered: quotes and estimates do not use it until it is in use again.");
