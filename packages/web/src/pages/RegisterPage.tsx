@@ -1,19 +1,17 @@
 import { useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { ClerkFailed, ClerkLoaded, ClerkLoading, SignUp } from "@clerk/react";
 import { isClerkGoogleSignInEnabled, VENVIEWER_ACCOUNT_APPEARANCE as VENVIEWER_CLERK_APPEARANCE } from "../components/auth/clerk-appearance.js";
-import { useAuthStore } from "../stores/auth-store.js";
-import { getDefaultRoute } from "../lib/role-routing.js";
+import { OpeningThePlanner } from "../components/auth/OpeningThePlanner.js";
+import { useReturnOnceSignedIn } from "../hooks/use-return-once-signed-in.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
 import { authRouteWithReturnTo, getAuthReturnTo } from "../lib/auth-return.js";
 import "./AuthPage.css";
 
 export function RegisterPage(): React.ReactElement {
-  const navigate = useNavigate();
   const location = useLocation();
   const returnTo = getAuthReturnTo(location.search);
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const user = useAuthStore((s) => s.user);
+  const opening = useReturnOnceSignedIn(returnTo);
   const authPageClassName = isClerkGoogleSignInEnabled()
     ? "auth-page auth-page--social-enabled"
     : "auth-page auth-page--social-disabled";
@@ -21,12 +19,6 @@ export function RegisterPage(): React.ReactElement {
   useEffect(() => {
     document.title = "Create account - Venviewer";
   }, []);
-
-  useEffect(() => {
-    if (isAuthenticated && user !== null) {
-      void navigate(returnTo ?? getDefaultRoute(user.role, user.platformRole), { replace: true });
-    }
-  }, [isAuthenticated, user, navigate, returnTo]);
 
   return (
     <main className={authPageClassName} aria-label="Account access">
@@ -42,22 +34,24 @@ export function RegisterPage(): React.ReactElement {
         </p>
       </section>
       <section className="auth-page__form-shell" aria-label="Secure account creation form">
-        <ClerkLoading>
-          <div className="auth-page__loading">
-            <ActivityStatus>Loading secure account creation.</ActivityStatus>
-          </div>
-        </ClerkLoading>
-        <ClerkFailed>
-          <div className="auth-page__loading auth-page__loading--failed" role="alert">
-            <div>Secure account creation is unavailable.</div>
-            <p>Refresh the page to try again.</p>
-          </div>
-        </ClerkFailed>
-        <ClerkLoaded>
-          <SignUp appearance={VENVIEWER_CLERK_APPEARANCE} routing="hash"
-            signInUrl={returnTo === null ? "/login" : authRouteWithReturnTo("/login", returnTo)}
-            fallbackRedirectUrl={returnTo ?? "/app"} />
-        </ClerkLoaded>
+        {opening !== null ? <OpeningThePlanner address={opening} /> : <>
+          <ClerkLoading>
+            <div className="auth-page__loading">
+              <ActivityStatus>Loading secure account creation.</ActivityStatus>
+            </div>
+          </ClerkLoading>
+          <ClerkFailed>
+            <div className="auth-page__loading auth-page__loading--failed" role="alert">
+              <div>Secure account creation is unavailable.</div>
+              <p>Refresh the page to try again.</p>
+            </div>
+          </ClerkFailed>
+          <ClerkLoaded>
+            <SignUp appearance={VENVIEWER_CLERK_APPEARANCE} routing="hash"
+              signInUrl={returnTo === null ? "/login" : authRouteWithReturnTo("/login", returnTo)}
+              fallbackRedirectUrl={returnTo ?? "/app"} />
+          </ClerkLoaded>
+        </>}
       </section>
     </main>
   );
