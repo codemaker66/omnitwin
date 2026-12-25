@@ -35,25 +35,50 @@ How each is done now, and the rules that keep it safe, are in [Moving between pa
 
 ## Measurements
 
-Hosted runners (Ubuntu, 4 cores), the built site of this change and of master before it, turn about on one machine, with a stand-in API that answers in 60 ms plus the line and compresses as the real one does. Desktop: 50 Mbit/s, 20 ms. Phone: 390 by 844, processor slowed 4 times, 9 Mbit/s, 60 ms. Weak phone: the same at 1.6 Mbit/s, 150 ms; the browser still calls that line ordinary. It is a slowed desktop browser and not a phone. Milliseconds, middle / 90th of ten, before to after, first time a page is opened (five runs before where marked *).
+Hosted runners (Ubuntu, 4 cores), the built site of this change and of master before it, turn about on one machine, with a stand-in API that answers in 60 ms plus the line and compresses as the real one does. Desktop: 50 Mbit/s, 20 ms. Phone: 390 by 844, processor slowed 4 times, 9 Mbit/s, 60 ms. It is a slowed desktop browser and not a phone. Milliseconds from the press to the frame in which the page's own heading and main content are painted, middle / 90th, master to this change (six runs, then ten). What is still over half a second stands in bold.
 
-| Phone | first time | again |
+| Press, on a phone | first time | again |
 | --- | --- | --- |
-| Enquiries to the Diary | 627 / 658 to 366 / 371 | 331 / 333 to 250 / 253 |
-| Enquiries to the Day Board | 945 / 962 to 500 / 512 | 477 / 488 to 297 / 308 |
-| Enquiries to Proposals | 397 / 403 to 279 / 292 | 286 / 291 to 192 / 202 |
-| Enquiries to Clients | 355 / 358 to 242 / 249 | 265 / 295 to 166 / 167 |
-| Enquiries to the pipeline | 382 / 384 to 265 / 275 * | 274 / 278 to 179 / 183 * |
-| Enquiries to Settings | 354 / 359 to 288 / 300 * | 303 / 316 to 215 / 231 * |
-| the Diary to Enquiries | 966 / 975 to 420 / 431 * | 396 / 403 to 308 / 321 * |
-| a sheet to the Day Board | 1212 / 1252 to 566 / 572 * | 527 / 540 to 310 / 318 * |
-| the Day Board to a sheet | 764 / 764 to 643 / 654 * | 416 / 429 to 435 / 444 * |
+| the front door to "Log in" | 374 / 407 to 210 / 220 | 134 / 138 to 161 / 169 |
+| the front door to About | 1274 / 1327 to **1095 / 1145** | 152 / 158 to 174 / 181 |
+| the front door, "Ask about a date" | 472 / 489 to 138 / 142 | 473 / 475 to 113 / 114 |
+| the front door to the privacy page | 578 / 617 to 286 / 326 | 474 / 481 to 171 / 182 |
+| About to the front door's rooms | 1136 / 1151 to **619 / 643** | 988 / 1017 to 202 / 212 |
+| About to "Log in" | 596 / 645 to 273 / 281 | 495 / 498 to 201 / 212 |
+| Enquiries to the Diary | 588 / 648 to 337 / 355 | 322 / 331 to 231 / 258 |
+| Enquiries to the Day Board | 916 / 953 to 487 / **507** | 470 / 493 to 282 / 292 |
+| Enquiries to Proposals | 377 / 391 to 264 / 267 | 270 / 286 to 184 / 188 |
+| Enquiries to Clients | 339 / 354 to 223 / 240 | 258 / 293 to 164 / 165 |
+| Enquiries to the pipeline | 368 / 378 to 252 / 257 | 262 / 275 to 171 / 177 |
+| Enquiries to Settings | 329 / 365 to 271 / 280 | 293 / 309 to 205 / 211 |
+| the Diary to Enquiries | 898 / 970 to 371 / 387 | 376 / 398 to 288 / 300 |
+| the Day Board to a sheet | 720 / 736 to **618 / 636** | 396 / 401 to 428 / 434 |
+| a sheet to the Day Board | 1121 / 1148 to **550 / 597** | 491 / 505 to 282 / 311 |
 
-These were taken before the Day Board opened on the venue's own hour, which is the last step for its two rows. The public pages, the desktop and the state that is put up for review are measured together in the last round, and this table is brought up to date with it.
+- Back is under half a second everywhere; the slowest is a sheet, 416 / 449.
+- Three presses take 22 to 32 ms longer the second time than before: "Log in", About and a sheet.
+- On a desktop the staff pages take 111 to 188 the first time (before: 181 to 457), but the sheet, which takes 327 / 329 (before: 359 / 364).
+- Clerk's own sign-in form, in a browser that has been to sign-in before: desktop 609 / 672 to 211 / 220, phone 2117 / 2183 to 789 / 1021. In any other: desktop 641 / 671 to 488 / 517, phone 2163 / 2197 to 1945 / 2008.
+- On a weak phone line (1.6 Mbit/s, 150 ms), taken on an earlier state of this change: Enquiries to the Diary 1161 to 528, to the Day Board 1883 to 586; the sheet was the same, about 1480.
+- A delay of 300 ms put into the stand-in API on purpose shows as 301.
+- The live API takes 100 requests a minute from one person, so they were counted: each press asks as many as before or one fewer. Ten scrolls on a phone that begin on a staff link ask two in all; before, none.
 
 `packages/web/scripts/page-moves/measure.mjs` makes these again.
 
 ## Open
 
-- The event's sheet, opened from the Day Board on a phone, stays over: 643 / 654 the first time. It asks for the sheet and then for its checks, one after the other, about 185 ms each. Asked together it would be about 190 ms less. Its tests pin that a sheet that is refused asks for nothing more, and its checks are the floor's record of work, so that is left to whoever keeps that page.
+- **Five presses are still over half a second on a phone, the first time.**
+  - The front door to About, 1095 / 1145: its heading is there after 232 ms, but its photograph shares the line with the planner's 1.3 MB, which the front door fetches by itself on a phone once it is quiet. Pressed before that has begun, About takes 347 / 378. To do: let the planner's files step aside when somebody leaves the front door, and come again once the next page is quiet.
+  - About to the front door's rooms, 619 / 643: a phone is given the hall's photograph at 395 KB. A crop of its own for a tall screen would be about 120 KB.
+  - The Day Board to a sheet, 618 / 636: it asks for the sheet and then for its checks, one after the other, about 185 ms each. Its tests pin that a sheet that is refused asks for nothing more, and its checks are the floor's record of work, so this is left to whoever keeps that page.
+  - Into the Day Board, 550 / 597 from a sheet and 487 / 507 from Enquiries: drawing the board and the staff header on a slowed processor.
 - The sign-in form on a phone, the first time in a browser: Clerk's own scripts are the time.
+
+## Checked
+
+- `scripts/check.sh`, every check passed: 535 test files, 12,797 cases, 14 skipped.
+- 79 faults were put into the code one at a time, and a test noticed each.
+- The 26 browser specs that open these pages: 220 cases passed. Two that failed there, a planner case and the front door's frame budget, passed six times out of six each afterwards on a machine of their own, and the frame budget 36 of 36 beside master's 36 of 36.
+- Back and Forward in Chromium, Firefox and WebKit, at desktop and phone size: in all 42 journeys the page stands where it was left, and an enquiry that was begun is still there. On master 34 of the same 42 came back somewhere else or with an empty form.
+- 145 pictures of the pages, quiet, slow and failing, at both sizes, were looked at. A page as it opens and the same page six seconds later are the same to the pixel on all 22 pairs, so nothing arrives late or moves.
+- Not checked: a real phone, a real sign-in, and the live site.
