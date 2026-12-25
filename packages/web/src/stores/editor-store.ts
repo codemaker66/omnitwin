@@ -13,6 +13,7 @@ import {
   forgetPlannerDraft,
   persistAnonymousPlannerDraft,
   plannerDraftBaseObjects,
+  plannerDraftIsHere,
   plannerDraftKeptFrom,
   plannerDraftKeyFor,
   plannerDraftNotesRead,
@@ -96,6 +97,7 @@ import { isLayoutTimelineMutationLocked, onLayoutTimelineMutationLockChange } fr
 import { createOneShotHandoff } from "../lib/one-shot-handoff.js";
 import { changedBetween, locallyModifiedIds, rebaseOntoServer, sameObjectState } from "../lib/layout-live/live-document.js";
 import { holdsDocument, unsavedFields } from "../lib/saved-layout-content.js";
+import { isStudioOpen, studioPlanAddress } from "../lib/studio-open.js";
 import {
   DERIVED_REPLACEMENTS,
   UnheardSaves,
@@ -1985,6 +1987,12 @@ function draftForLoad(config: configApi.Configuration, isAuthenticated: boolean 
   return own ?? (config.isPublicPreview ? readAnonymousPlannerDraft(config.id, expected) : null);
 }
 
+/** Whether this device, or this page, has work on the layout that opening it anywhere else would leave behind. */
+function workStaysHere(configId: string): boolean {
+  const open = useEditorStore.getState();
+  return plannerDraftIsHere(configId, draftOwner(), !useAuthStore.getState().isLoading) || (open.configId === configId && hasUnsavedWork(open));
+}
+
 /**
  * The draft, unless another open page wrote it: that page's in-progress work
  * is its own to save, so this page opens the server's copy and leaves the
@@ -2040,6 +2048,20 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // Unsaved work this device kept (another open page's stays that page's).
       const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
       if (request !== configurationLoadRequest) return;
+      // The plan was saved in Trades Hall Studio, and opens there. Not where
+      // work would stay behind that only this planner can show: what it kept
+      // on this device for the plan, or what this page holds unsaved. That
+      // opens here, and a save of it is refused in words that say why.
+      if (config.openIn === "studio" && lostOnLeaving === null && !workStaysHere(config.id)) {
+        const isOpen = await isStudioOpen();
+        if (request !== configurationLoadRequest) return;
+        // The screen goes on saying that the plan opens until Studio's page is there.
+        if (isOpen) {
+          // In this page's place, so that Back does not come to one that leads on again.
+          window.location.replace(studioPlanAddress(config.id));
+          return;
+        }
+      }
       // A GET may have captured its row before a concurrent save was accepted.
       // Reloading cannot roll an acknowledged revision (or newer local edits)
       // backwards, even when this is the newest load request for the same ID.

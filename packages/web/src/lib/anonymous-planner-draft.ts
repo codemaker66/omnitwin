@@ -190,6 +190,26 @@ export function plannerDraftKeptFrom(configId: string | null, ownerUserId: strin
   return typeof revision === "number" ? revision : null;
 }
 
+/**
+ * Whether this device has kept work for the layout that this planner would
+ * open for the person: under their own account, or under nobody's. While a page
+ * does not know yet who is there, anyone's counts. Only whether it is there is
+ * asked, never what it says: Trades Hall Studio asks the same before it offers
+ * the way back to that work, and the two answers have to agree.
+ */
+export function plannerDraftIsHere(configId: string, ownerUserId: string | null, whoIsKnown: boolean): boolean {
+  const storage = storageAvailable();
+  if (storage === null) return false;
+  try {
+    if (storage.getItem(anonymousPlannerDraftKey(configId)) !== null) return true;
+    if (whoIsKnown) return ownerUserId !== null && storage.getItem(signedInPlannerDraftKey(ownerUserId, configId)) !== null;
+    const [start = "", end = ""] = signedInPlannerDraftKey("*", configId).split("*");
+    return Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? "").some((key) => key.startsWith(start) && key.endsWith(end));
+  } catch {
+    return false;
+  }
+}
+
 /** Remove this page's own copy; another page's in-progress work is left alone. */
 function removeUnlessAnotherPages(key: string, writerPageId: string | undefined): void {
   if (writerPageId !== undefined) {
