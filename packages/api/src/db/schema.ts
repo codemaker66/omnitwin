@@ -238,6 +238,10 @@ export const users = pgTable("users", {
   // @omnitwin/types is the source; a role added there without this list is
   // rejected by the database rather than stored as an unknown string.
   check("users_role_check", sql`${table.role} IN ('client', 'planner', 'staff', 'hallkeeper', 'admin', 'caterer', 'sales', 'manager')`),
+  // The name an account goes by, its organisation, its address and its phone's digits; the two expressions as the search writes them.
+  index("users_search_trgm_idx").using("gin", sql`COALESCE(${table.displayName}, ${table.name}) gin_trgm_ops`,
+    table.organizationName.op("gin_trgm_ops"), table.email.op("gin_trgm_ops"),
+    sql`regexp_replace(${table.phone}, '[^0-9]', '', 'g') gin_trgm_ops`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -605,6 +609,10 @@ export const configurations = pgTable("configurations", {
   index("configurations_space_state_idx").on(table.spaceId, table.state),
   index("configurations_venue_visibility_idx").on(table.venueId, table.visibility),
   index("configurations_venue_review_status_idx").on(table.venueId, table.reviewStatus),
+  // The layouts of one person: their own list, and whether they are a client of the venue.
+  index("configurations_user_idx").on(table.userId).where(sql`${table.userId} IS NOT NULL`),
+  // Searched by a part of its name. This and the other _trgm_ indexes are pg_trgm's, for the client search.
+  index("configurations_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
   // Vocabularies added by migration 0073. The unions live in
   // @omnitwin/types (CONFIGURATION_STATUSES, CONFIGURATION_REVIEW_STATUSES,
   // VISIBILITY_OPTIONS, LAYOUT_STYLES); these keep the column from holding
@@ -903,6 +911,8 @@ export const enquiries = pgTable("enquiries", {
   check("enquiries_state_check", sql`${table.state} IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'withdrawn', 'archived')`),
   check("enquiries_source_check", sql`${table.source} IS NULL OR ${table.source} IN ('website', 'walkthrough', 'planner', 'phone', 'email', 'listing', 'assistant')`),
   index("enquiries_contact_idx").on(table.contactId).where(sql`${table.contactId} IS NOT NULL`),
+  // The enquiries under one guest's address, asked once for each guest lead shown or searched.
+  index("enquiries_guest_email_idx").on(table.guestEmail).where(sql`${table.guestEmail} IS NOT NULL`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -967,6 +977,7 @@ export const clientAccounts = pgTable("client_accounts", {
     .where(sql`${table.sourceId} IS NOT NULL`),
   index("client_accounts_merged_into_idx").on(table.mergedIntoId).where(sql`${table.mergedIntoId} IS NOT NULL`),
   index("client_accounts_owner_idx").on(table.ownerUserId).where(sql`${table.ownerUserId} IS NOT NULL`),
+  index("client_accounts_name_trgm_idx").using("gin", table.name.op("gin_trgm_ops")),
   check("client_accounts_source_pair_check", sql`(${table.sourceSystem} IS NULL) = (${table.sourceId} IS NULL)`),
   check("client_accounts_not_merged_into_self", sql`${table.mergedIntoId} <> ${table.id}`),
   check("client_accounts_kind_check", sql`${table.kind} IN ('organisation', 'household')`),
@@ -1014,6 +1025,7 @@ export const contacts = pgTable("contacts", {
     .where(sql`${table.sourceId} IS NOT NULL`),
   index("contacts_merged_into_idx").on(table.mergedIntoId).where(sql`${table.mergedIntoId} IS NOT NULL`),
   index("contacts_owner_idx").on(table.ownerUserId).where(sql`${table.ownerUserId} IS NOT NULL`),
+  index("contacts_search_trgm_idx").using("gin", table.name.op("gin_trgm_ops"), table.email.op("gin_trgm_ops")),
   check("contacts_source_pair_check", sql`(${table.sourceSystem} IS NULL) = (${table.sourceId} IS NULL)`),
   check("contacts_not_merged_into_self", sql`${table.mergedIntoId} <> ${table.id}`),
   // A non-null email is a real one (0098). The phone has no such rule yet.
@@ -1051,6 +1063,7 @@ export const contactPoints = pgTable("contact_points", {
   unique("contact_points_contact_kind_value_unique").on(table.contactId, table.kind, table.value),
   uniqueIndex("contact_points_one_primary_unique").on(table.contactId, table.kind).where(sql`${table.isPrimary}`),
   index("contact_points_venue_kind_value_idx").on(table.venueId, table.kind, table.value),
+  index("contact_points_value_trgm_idx").using("gin", table.value.op("gin_trgm_ops")),
   check("contact_points_kind_check", sql`${table.kind} IN ('email', 'phone')`),
   check("contact_points_label_check", sql`${table.label} IN ('work', 'personal', 'mobile', 'other')`),
   check("contact_points_value_check", sql`${table.value} <> '' AND ${table.displayValue} <> ''`),
@@ -1139,6 +1152,9 @@ export const opportunities = pgTable("opportunities", {
   index("opportunities_venue_stage_idx").on(table.venueId, table.stage),
   index("opportunities_account_idx").on(table.clientAccountId),
   index("opportunities_source_enquiry_idx").on(table.sourceEnquiryId),
+  // The deals of one person.
+  index("opportunities_primary_contact_idx").on(table.primaryContactId).where(sql`${table.primaryContactId} IS NOT NULL`),
+  index("opportunities_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
   index("opportunities_next_action_idx").on(table.venueId, table.nextActionDueAt),
   unique("opportunities_id_venue_unique").on(table.id, table.venueId),
   foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "opportunities_event_venue_fk" })
@@ -1347,6 +1363,11 @@ export const guestLeads = pgTable("guest_leads", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("guest_leads_email_idx").on(table.email),
+  // The guest leads that became one account.
+  index("guest_leads_converted_user_idx").on(table.convertedToUserId).where(sql`${table.convertedToUserId} IS NOT NULL`),
+  // The digits are found by this index only while the search writes the same expression.
+  index("guest_leads_search_trgm_idx").using("gin", table.name.op("gin_trgm_ops"), table.email.op("gin_trgm_ops"),
+    sql`regexp_replace(${table.phone}, '[^0-9]', '', 'g') gin_trgm_ops`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -2668,6 +2689,7 @@ export const proposals = pgTable("proposals", {
   index("proposals_enquiry_idx").on(table.enquiryId),
   // Migration 0071: the ON DELETE SET NULL action of a configuration delete.
   index("proposals_configuration_idx").on(table.configurationId),
+  index("proposals_title_trgm_idx").using("gin", table.title.op("gin_trgm_ops")),
 ]);
 
 // ---------------------------------------------------------------------------

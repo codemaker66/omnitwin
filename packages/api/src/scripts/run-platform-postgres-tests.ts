@@ -25,6 +25,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // ...and how many questions it asks, through which indexes: counted, never timed.
+  "src/__tests__/client-search-statements-postgres.test.ts",
+  // ...and its indexes, on a database of its own: the migration's locks, and the rows each page about a person reads.
+  "src/__tests__/client-search-indexes-postgres.test.ts",
   // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
   "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).

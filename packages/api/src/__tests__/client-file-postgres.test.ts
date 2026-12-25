@@ -10,6 +10,7 @@ import {
   ClientFileSchema,
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   contractDocumentDigest,
+  normaliseEmail,
   proposalVersionPayloadDigest,
   type LiveClientFile,
   type ProposalVersionPayload,
@@ -1099,6 +1100,44 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(people).toHaveLength(4);
   });
 
+  it("keeps two people who share an inbox apart however its address was written, and follows one person's own", async () => {
+    const db = drizzle(pool, { schema });
+    // A blank that is no space at the end of an address, and a letter that JavaScript and PostgreSQL write small in two ways.
+    for (const [n, write] of [(at: string) => `${at}\u00a0`, (at: string) => `\t${at}`, (at: string) => `\u03a3\u0391\u03a3${at}`].entries()) {
+      const inbox = write(`@writeright-${String(n)}-${venueId}.invalid`);
+      const holds = async (name: string, address: string): Promise<string> => {
+        const made = only(await db.insert(schema.contacts).values({ venueId, name }).returning({ id: schema.contacts.id }), name).id;
+        await db.insert(schema.contactPoints).values({ venueId, contactId: made, kind: "email", value: normaliseEmail(address) ?? "", displayValue: address, isPrimary: true });
+        return made;
+      };
+      const enquire = async (address: string, from: { contactId?: string; userId?: string }): Promise<string> => only(await db.insert(schema.enquiries).values({
+        venueId, spaceId: id("space"), name: "Writeright", email: `${randomUUID()}@file.invalid`, guestEmail: address, guestName: "Writeright", state: "submitted", ...from,
+      }).returning({ id: schema.enquiries.id }), "an enquiry").id;
+      const moira = await holds("Moira Writeright", inbox);
+      await holds("Neil Writeright", inbox);
+      const neils = randomUUID();
+      await db.insert(schema.users).values({ id: neils, email: `${neils}@file.invalid`, name: "Neil Writeright", role: "client" });
+      const hers = await enquire(inbox, { contactId: moira });
+      const his = await enquire(inbox, { userId: neils });
+      await db.insert(schema.guestLeads).values({ email: inbox, name: "Writeright" });
+      for (const [ref, records, entries] of [[`contact/${moira}`, [{ kind: "contact", id: moira }], [hers]], [`user/${neils}`, [{ kind: "user", id: neils }], [his]]] as const) {
+        const opened = await file(ref);
+        expect(opened.person.records, `${String(n)} ${ref}`).toEqual(records);
+        expect(opened.entries.map((entry) => entry.id), `${String(n)} ${ref}`).toEqual(entries);
+      }
+    }
+    // One person's own address is followed with a blank at its end as without: from her record to the enquiry nobody filed.
+    const own = `una-${venueId}@writeright.invalid\u00a0`;
+    const una = only(await db.insert(schema.contacts).values({ venueId, name: "Una Writeright" }).returning({ id: schema.contacts.id }), "Una").id;
+    await db.insert(schema.contactPoints).values({ venueId, contactId: una, kind: "email", value: normaliseEmail(own) ?? "", displayValue: own, isPrimary: true });
+    const enquiry = { venueId, spaceId: id("space"), name: "Una Writeright", email: `${randomUUID()}@file.invalid`, guestEmail: own, guestName: "Una Writeright", state: "submitted" as const };
+    const sent = await db.insert(schema.enquiries).values([{ ...enquiry, contactId: una }, enquiry]).returning({ id: schema.enquiries.id });
+    await db.insert(schema.guestLeads).values({ email: own, name: "Una Writeright" });
+    const opened = await file(`contact/${una}`);
+    expect(opened.person.records.map((record) => record.kind)).toEqual(["contact", "lead"]);
+    expect(opened.entries.map((entry) => entry.id).sort()).toEqual(sent.map((row) => row.id).sort());
+  });
+
   it("tells of an enquiry sent signed in from an address that is a person's too, while the account is not known to be theirs", async () => {
     const db = drizzle(pool, { schema });
     // Wren is in the book. Somebody signed in with Wren's address and enquired; nobody has filed it, and nothing says the
@@ -1294,6 +1333,26 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const found = await server.inject({ method: "GET", url: "/clients/search?q=busyfield", headers: bearer("staff") });
     expect(found.statusCode).toBe(200);
     expect(found.json<{ data: { peopleComplete: boolean } }>().data.peopleComplete).toBe(false);
+  }, 60_000);
+
+  it("follows nothing from the first enquiry past what one read gathers", async () => {
+    const db = drizzle(pool, { schema });
+    const busy = randomUUID();
+    const inbox = `pastlimit-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: busy, email: `${busy}@file.invalid`, name: "Catriona Pastlimit", role: "client" });
+    const other = only(await db.insert(schema.contacts).values({ venueId, name: "Somebody Else" }).returning({ id: schema.contacts.id }), "person").id;
+    // A thousand from her account; the next one is filed under somebody, and gave an address that a lead stands for.
+    await pool.query(
+      `INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, guest_email, state, created_at)
+       SELECT $1, $2, $3, CASE WHEN n = 1001 THEN $4::uuid END, 'Catriona Pastlimit', $5, CASE WHEN n = 1001 THEN $6 END, 'submitted',
+         timestamptz '2026-01-01 00:00Z' + n * interval '1 minute' FROM generate_series(1, 1001) AS n`,
+      [venueId, id("space"), busy, other, `${busy}@file.invalid`, inbox],
+    );
+    await db.insert(schema.guestLeads).values({ email: inbox, name: "Catriona Pastlimit" });
+    const opened = await file(`user/${busy}`);
+    expect(opened.complete).toBe(false);
+    expect(opened.entries.filter((entry) => entry.kind === "enquiry")).toHaveLength(1000);
+    expect(opened.person.records).toEqual([{ kind: "user", id: busy }]);
   }, 60_000);
 
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {
