@@ -11,8 +11,9 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { MeshErrorBoundary } from "../components/MeshErrorBoundary.js";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { OrbitControls, useGLTF } from "@react-three/drei";
 import {
   Euler,
   Mesh,
@@ -83,6 +84,8 @@ import {
   TWIN_MODE_GROUP_LABEL,
   TWIN_MODE_PLAN_LABEL,
   TWIN_MODE_WALK_LABEL,
+  TWIN_MODEL_ERROR_LINE,
+  TWIN_RETRY_LABEL,
   TWIN_SURFACE_LABEL,
   TWIN_DETAIL_LOADING_LINE,
   TWIN_VIEW_RETRY_LOADING_LINE,
@@ -1368,6 +1371,18 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   useEffect(() => {
     if (line === "free") setMeshTurn(true);
   }, [line]);
+  // A mesh that does not come leaves the walk as it is and gives its turn back:
+  // it is asked for again when a next view has everything. The dollhouse and
+  // the plan are nothing without it, so there the visitor is told.
+  const [meshFailed, setMeshFailed] = useState(false);
+  useEffect(() => { setMeshFailed(false); }, [mode]);
+  const onMeshError = (): void => {
+    // The loader keeps a failure and would throw it at whoever asks next.
+    if (meshUrl !== null) useGLTF.clear(meshUrl);
+    setMeshTurn(false);
+    setWarmMesh(false);
+    setMeshFailed(true);
+  };
 
   // Warm the dollhouse so a Surface dive never flies through an unloaded void.
   // Intent (a hover/focus on the mesh affordances) warms immediately; a capable
@@ -1742,15 +1757,17 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
               />
             )}
             {parallaxReady && meshTurn && meshUrl !== null && (
-              <Suspense fallback={null}>
-                <ParallaxStage
-                  meshUrl={meshUrl}
-                  assetBase={assetBase}
-                  currentNode={currentNode}
-                  targetNode={targetNode}
-                  progress={walk.progress}
-                />
-              </Suspense>
+              <MeshErrorBoundary meshUrl={meshUrl} fallback={null} onError={onMeshError}>
+                <Suspense fallback={null}>
+                  <ParallaxStage
+                    meshUrl={meshUrl}
+                    assetBase={assetBase}
+                    currentNode={currentNode}
+                    targetNode={targetNode}
+                    progress={walk.progress}
+                  />
+                </Suspense>
+              </MeshErrorBoundary>
             )}
             {/* The building's own navigation graph, drawn on the floor it
                 describes. Mounted BEFORE the nav rings so the rings paint over
@@ -1780,37 +1797,41 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
         ) : (
           meshUrl !== null && (
             <>
-              <Suspense fallback={null}>
-                <DollhouseStage
-                  meshUrl={meshUrl}
-                  nodes={manifest.nodes}
-                  currentId={walk.currentId}
-                  cutaway={
-                    dollhouseCutawayInsetM === undefined
-                      ? undefined
-                      : {
-                          enabled: mode === "dollhouse" && !dive.diving,
-                          target: extent.center,
-                          insetM: dollhouseCutawayInsetM,
-                          ...(dollhouseCutawayMinimumY === undefined
-                            ? {}
-                            : { minimumY: dollhouseCutawayMinimumY }),
+              {!meshFailed && (
+                <MeshErrorBoundary meshUrl={meshUrl} fallback={null} onError={onMeshError}>
+                  <Suspense fallback={null}>
+                    <DollhouseStage
+                      meshUrl={meshUrl}
+                      nodes={manifest.nodes}
+                      currentId={walk.currentId}
+                      cutaway={
+                        dollhouseCutawayInsetM === undefined
+                          ? undefined
+                          : {
+                              enabled: mode === "dollhouse" && !dive.diving,
+                              target: extent.center,
+                              insetM: dollhouseCutawayInsetM,
+                              ...(dollhouseCutawayMinimumY === undefined
+                                ? {}
+                                : { minimumY: dollhouseCutawayMinimumY }),
+                            }
+                      }
+                      onDive={(id) => {
+                        // A dot press while measuring would fly the visitor into
+                        // the walk mid-measurement, taking the geometry the picks
+                        // were made against off stage with it.
+                        if (measureArmed) {
+                          return;
                         }
-                  }
-                  onDive={(id) => {
-                    // A dot press while measuring would fly the visitor into
-                    // the walk mid-measurement, taking the geometry the picks
-                    // were made against off stage with it.
-                    if (measureArmed) {
-                      return;
-                    }
-                    dive.dive(id, {
-                      position: [...orbitPosRef.current],
-                      direction: "down",
-                    });
-                  }}
-                />
-              </Suspense>
+                        dive.dive(id, {
+                          position: [...orbitPosRef.current],
+                          direction: "down",
+                        });
+                      }}
+                    />
+                  </Suspense>
+                </MeshErrorBoundary>
+              )}
               <MeshOrbitRig mode={mode} extent={extent} enabled={!dive.diving} />
               <CameraProbe position={orbitPosRef} />
               {measureArmed && (
@@ -1947,6 +1968,12 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                 ...previous, [walk.currentId]: (previous[walk.currentId] ?? 0) + 1,
               }));
             }}>Retry view</button>
+          </div>
+        )}
+        {mode !== "walk" && meshFailed && (
+          <div className="vv-twin-load-error" role="status">
+            <span>{TWIN_MODEL_ERROR_LINE}</span>
+            <button type="button" onClick={() => { setMeshFailed(false); }}>{TWIN_RETRY_LABEL}</button>
           </div>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Children, isValidElement, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { TwinManifestSchema } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,8 @@ import { TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../__fixtures__/twin-fixture.js"
 // The line is a stub: every request waits until the test lets it land, fail or
 // drop, so no clock decides anything. The canvas is not drawn; what stands on
 // it (the stages, the travel controls, the decode-ahead queue, the model) is
-// read off it. requestAnimationFrame is a hand-cranked queue, as in
+// read off it. Only the model is really put up, with all that stands around it,
+// because its loader throws where it stands. requestAnimationFrame is a hand-cranked queue, as in
 // TwinViewer.usher.test.tsx.
 // ---------------------------------------------------------------------------
 
@@ -27,11 +28,32 @@ const canvas = vi.hoisted(() => ({
   decodesAhead: false,
   model: false,
 }));
+/** The model's loader: it throws while the line is broken, and goes on throwing
+ *  the failure it has kept until it is told to forget it. */
+const loader = vi.hoisted(() => ({
+  broken: false,
+  kept: false,
+  tries: 0,
+  use(): void {
+    loader.tries += 1;
+    if (loader.broken) loader.kept = true;
+    if (loader.kept) throw new Error("Could not load dollhouse.glb: Failed to fetch");
+  },
+}));
+vi.mock("../ParallaxStage.js", () => ({
+  ParallaxStage: () => { loader.use(); return <i data-testid="model" />; },
+}));
+vi.mock("../DollhouseStage.js", () => ({
+  DOLLHOUSE_DOT_RADIUS_M: 0.18,
+  DollhouseStage: () => { loader.use(); return <i data-testid="model" />; },
+  preloadDollhouse: vi.fn(),
+}));
 
 vi.mock("@react-three/fiber", () => ({
   Canvas: ({ children }: { children?: ReactNode }) => {
     canvas.decodesAhead = false;
     canvas.model = false;
+    const models: ReactNode[] = [];
     const inspect = (nodes: ReactNode): void => {
       Children.forEach(nodes, (node) => {
         if (!isValidElement(node)) return;
@@ -43,18 +65,23 @@ vi.mock("@react-three/fiber", () => ({
         } else if (name === "NeighborWarmer") {
           canvas.decodesAhead = (node.props as { resting?: boolean }).resting !== true;
         } else if (name === "ParallaxStage" || name === "DollhouseStage") canvas.model = true;
-        else inspect((node.props as { children?: ReactNode }).children);
+        else {
+          const had = canvas.model;
+          inspect((node.props as { children?: ReactNode }).children);
+          // The outermost thing around the model that is not just a fragment.
+          if (canvas.model && !had && node.type !== Fragment) models.push(<Fragment key="model">{node}</Fragment>);
+        }
       });
     };
     inspect(children);
-    return <div data-testid="canvas" />;
+    return <div data-testid="canvas">{models.at(-1)}</div>;
   },
   useFrame: (): void => undefined,
   useThree: (): undefined => undefined,
 }));
 vi.mock("@react-three/drei", () => ({
   OrbitControls: (): null => null,
-  useGLTF: Object.assign(vi.fn(() => ({ scene: {} })), { preload: vi.fn() }),
+  useGLTF: { clear: (): void => { loader.kept = false; } },
 }));
 vi.mock("three/examples/jsm/libs/meshopt_decoder.module.js", () => ({
   MeshoptDecoder: { ready: Promise.resolve(), supported: true },
@@ -142,6 +169,9 @@ async function open(address = "/twin"): Promise<void> {
 }
 
 beforeEach(() => {
+  loader.broken = false;
+  loader.kept = false;
+  loader.tries = 0;
   asked = [];
   stopped = [];
   waiting.clear();
@@ -403,5 +433,63 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
     await settle();
     expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
+  });
+
+  it("leave the walk as it is when the model's download breaks, and ask for it again at a next view", async () => {
+    loader.broken = true;
+    await open();
+    await land(small(OWN));
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    await land(large(OWN));
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    await land(large(NEAR));
+    await land(large(MIDDLE));
+    expect(loader.tries).toBe(0);
+    await land(large(FAR));
+    // It was asked for and did not come: the tour stands there, and says nothing.
+    expect(loader.tries).toBeGreaterThan(0);
+    expect(screen.getByTestId("twin-node-label")).toBeTruthy();
+    expect(canvas.model).toBe(false);
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
+    loader.broken = false;
+    await stepTo(NEAR);
+    expect(canvas.model).toBe(false);
+    await land(small(NEAR));
+    await land(large(NEAR));
+    await land(small(OWN), small(BEYOND));
+    await land(large(OWN));
+    await land(large(BEYOND));
+    expect(screen.getByTestId("model")).toBeTruthy();
+  });
+
+  it("say so when the dollhouse does not come, and ask for it afresh", async () => {
+    loader.broken = true;
+    await open("/twin?mode=dollhouse");
+    expect(screen.getByText("The building model could not load.")).toBeTruthy();
+    expect(screen.queryByTestId("model")).toBeNull();
+    // The line is still gone: it says so again.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(screen.getByText("The building model could not load.")).toBeTruthy();
+    // It is back: now the button brings the model.
+    loader.broken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
+  });
+
+  it("ask for a dollhouse that did not come once more when somebody goes back to the walk and returns", async () => {
+    loader.broken = true;
+    await open("/twin?mode=dollhouse");
+    fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
+    await settle();
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
+    loader.broken = false;
+    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
   });
 });
