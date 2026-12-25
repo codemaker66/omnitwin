@@ -1,0 +1,266 @@
+[
+ {
+  "name": "an answer brings back somebody who is leaving",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        setRunLoadState(shownRunIdRef.current === null ? \"idle\" : \"ready\");\n        return;\n      }\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "an answer brings back somebody who is leaving, in a browser",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        setRunLoadState(shownRunIdRef.current === null ? \"idle\" : \"ready\");\n        return;\n      }\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "bash",
+   "-c",
+   "xvfb-run --auto-servernum pnpm exec playwright test e2e/look-architect.spec.ts -g \"is leaving\" --reporter=list --retries=0"
+  ]
+ },
+ {
+  "name": "an answer brings back somebody who has left",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (!onScreen.current) return;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a new comparison has no address",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      void navigate(`/event-architect/runs/${generatedRunId}`, { replace: addressRunId === undefined });\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a new comparison takes the place of the one before it",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "{ replace: addressRunId === undefined }",
+  "new": "{ replace: true }",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a new comparison leaves an empty page behind it",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "{ replace: addressRunId === undefined }",
+  "new": "{ replace: false }",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a late reading writes over the new comparison",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      readingRef.current?.abort();\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the comparison before it stands under the next address",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "    shownRunIdRef.current = null;\n    setPersisted(null);\n",
+  "new": "    shownRunIdRef.current = null;\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "every comparison shares the last choice made",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "choices.get(persisted.run.runId);",
+  "new": "[...choices.values()].at(-1);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a failed choice is told over one that was kept",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "choice?.kind === \"failed\" && !selectionLocked",
+  "new": "choice?.kind === \"failed\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "1e2 guests is one guest again",
+  "file": "packages/web/src/lib/whole-number.ts",
+  "old": "const value = Number(trimmed);",
+  "new": "const value = Number.parseInt(trimmed, 10);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/lib/__tests__/whole-number.test.ts"
+  ]
+ },
+ {
+  "name": "the client's 1e2 chairs is one chair again",
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "old": "const quantity = wholeNumber(draft.quantity);",
+  "new": "const quantity = wholeNumber(String(Number.parseInt(draft.quantity, 10)));",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/events/__tests__/ClientRequests.test.tsx"
+  ]
+ },
+ {
+  "name": "whoever turns round finds the new comparison under the old address",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        setRunLoadState(shownRunIdRef.current === null ? \"idle\" : \"ready\");\n        return;\n      }\n",
+  "new": "      if (addressRunIdRef.current !== generatedRunId && window.location.pathname !== barRef.current) {\n        shownRunIdRef.current = generatedRunId;\n        setPersisted(result);\n        setRunLoadState(\"ready\");\n        return;\n      }\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a comparison come back to with Forward stays empty",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "    shownRunIdRef.current = null;\n    setPersisted(null);",
+  "new": "    setPersisted(null);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the bare page says for ever that layouts are being made",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "      generatingRef.current = false;",
+  "new": "      generatingRef.current = true;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "the page remembers only the first address it had",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "    barRef.current = window.location.pathname;",
+  "new": "    if (barRef.current === \"\") barRef.current = window.location.pathname;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "300 guests are refused",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "guestCount > 300",
+  "new": "guestCount >= 300",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a chosen layout is said to be on its way as well",
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "old": "choice?.kind === \"saving\" && !selectionLocked",
+  "new": "choice?.kind === \"saving\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/EventArchitectPage.own-address.test.tsx"
+  ]
+ },
+ {
+  "name": "a count of 0 is sent",
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "old": "quantity !== null && quantity > 0",
+  "new": "quantity !== null && quantity >= 0",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/events/__tests__/ClientRequests.test.tsx"
+  ]
+ }
+]

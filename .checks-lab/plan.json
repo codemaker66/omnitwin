@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "pictures-as-it-was",
+     "dir": ".",
+     "run": "git apply -R --unidiff-zero .checks-lab/price-lists.patch || exit 8; cp .checks-lab/look-small.spec.ts packages/web/e2e/look-small.spec.ts; (cd packages/web && LOOK=before E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-small.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-small.spec.ts; git apply --unidiff-zero .checks-lab/price-lists.patch || exit 9; git diff --quiet -- packages || { echo not put back; exit 9; }; exit $c"
+    },
+    {
+     "name": "pictures-as-it-is",
+     "dir": ".",
+     "run": "cp .checks-lab/look-small.spec.ts packages/web/e2e/look-small.spec.ts; (cd packages/web && LOOK=after E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-small.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-small.spec.ts; exit $c"
+    },
+    {
+     "name": "the-layout-page-in-a-browser",
+     "dir": ".",
+     "run": "cp .checks-lab/look-architect.spec.ts packages/web/e2e/look-architect.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-architect.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-architect.spec.ts; exit $c"
+    },
+    {
+     "name": "the-price-lists-stand-as-they-did",
+     "dir": ".",
+     "run": "python3 .checks-lab/same.py"
+    },
+    {
+     "name": "the-tests-three-at-once",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do pnpm exec vitest run src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/fresh.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/CaptureIntakePage.test.tsx src/__tests__/house-tokens.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/__tests__/global-css-reduced-motion.test.ts src/__tests__/splat-access.test.tsx src/__tests__/EventArchitectPage.test.tsx src/__tests__/EventArchitectPage.own-address.test.tsx src/components/events/__tests__/ClientRequests.test.tsx src/lib/__tests__/whole-number.test.ts > /tmp/load-$n.txt 2>&1 & pids=\"$pids $!\"; done; bad=0; for one in $pids; do wait $one || bad=1; done; for n in 1 2 3; do tail -n 8 /tmp/load-$n.txt; done; exit $bad"
+    },
+    {
+     "name": "changed-files-linted",
+     "dir": "packages/web",
+     "run": "pnpm exec eslint src/pages/RoomsHomePage.tsx src/pages/fresh/FreshPage.tsx src/pages/TradesHallAssetStatusPage.tsx src/pages/CaptureIntakePage.tsx src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/fresh.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/CaptureIntakePage.test.tsx src/__tests__/house-tokens.test.ts src/pages/EventArchitectPage.tsx src/components/events/ClientRequests.tsx src/lib/whole-number.ts src/__tests__/EventArchitectPage.own-address.test.tsx src/components/events/__tests__/ClientRequests.test.tsx src/lib/__tests__/whole-number.test.ts"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "busy-machine-made",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/busy-machine.setup.ts src/test/busy-machine.setup.ts && sed 's#\"./src/test/vitest-setup.ts\"#\"./src/test/vitest-setup.ts\", \"./src/test/busy-machine.setup.ts\"#' vitest.config.ts > vitest.busy.config.ts && grep -c busy-machine vitest.busy.config.ts"
+    },
+    {
+     "name": "the-tests-on-a-busy-machine-first",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --config vitest.busy.config.ts --reporter=default --reporter=json --outputFile=\"$LAB_OUT/busy-first.json\" src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/fresh.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/CaptureIntakePage.test.tsx src/__tests__/house-tokens.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/__tests__/global-css-reduced-motion.test.ts src/__tests__/splat-access.test.tsx src/__tests__/EventArchitectPage.test.tsx src/__tests__/EventArchitectPage.own-address.test.tsx src/components/events/__tests__/ClientRequests.test.tsx src/lib/__tests__/whole-number.test.ts"
+    },
+    {
+     "name": "the-tests-on-a-busy-machine-second",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --config vitest.busy.config.ts --reporter=default --reporter=json --outputFile=\"$LAB_OUT/busy-second.json\" src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/fresh.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/CaptureIntakePage.test.tsx src/__tests__/house-tokens.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/__tests__/global-css-reduced-motion.test.ts src/__tests__/splat-access.test.tsx src/__tests__/EventArchitectPage.test.tsx src/__tests__/EventArchitectPage.own-address.test.tsx src/components/events/__tests__/ClientRequests.test.tsx src/lib/__tests__/whole-number.test.ts"
+    },
+    {
+     "name": "planted-mistakes",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    },
+    {
+     "name": "planted-mistakes-in-the-layout-page",
+     "dir": ".",
+     "run": "cp .checks-lab/look-architect.spec.ts packages/web/e2e/look-architect.spec.ts; python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json; c=$?; rm -f packages/web/e2e/look-architect.spec.ts; exit $c"
+    }
+   ]
+  }
+ }
+}

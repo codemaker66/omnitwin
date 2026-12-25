@@ -1,0 +1,74 @@
+diff --git a/packages/web/src/pages/RoomsHomePage.tsx b/packages/web/src/pages/RoomsHomePage.tsx
+index c0305ced9e..58d3ac3bb4 100644
+--- a/packages/web/src/pages/RoomsHomePage.tsx
++++ b/packages/web/src/pages/RoomsHomePage.tsx
+@@ -356,9 +356,11 @@ export function RoomsHomePage(): ReactElement {
+-              <dl key={season.years}>
+-                <dt>{season.years}</dt>
+-                {season.rates.map((rate) => (
+-                  <div className="fr-rate" key={rate.packageName}>
+-                    <dd>{rate.packageName}</dd>
+-                    <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
+-                  </div>
+-                ))}
+-              </dl>
++              <div className="fr-rate-card" key={season.years}>
++                <h3 id={`rooms-rates-${season.years}`}>{season.years}</h3>
++                <dl aria-labelledby={`rooms-rates-${season.years}`}>
++                  {season.rates.map((rate) => (
++                    <div className="fr-rate" key={rate.packageName}>
++                      <dt>{rate.packageName}</dt>
++                      <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
++                    </div>
++                  ))}
++                </dl>
++              </div>
+diff --git a/packages/web/src/pages/fresh/FreshPage.tsx b/packages/web/src/pages/fresh/FreshPage.tsx
+index 0aa2bc2204..2f6dbe9afd 100644
+--- a/packages/web/src/pages/fresh/FreshPage.tsx
++++ b/packages/web/src/pages/fresh/FreshPage.tsx
+@@ -536,9 +536,11 @@ export function FreshPage(): ReactElement {
+-              <dl key={season.years} ref={reveal}>
+-                <dt>{season.years}</dt>
+-                {season.rates.map((rate) => (
+-                  <div className="fr-rate" key={rate.packageName} data-rate-row>
+-                    <dd>{rate.packageName}</dd>
+-                    <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
+-                  </div>
+-                ))}
+-              </dl>
++              <div className="fr-rate-card" key={season.years} ref={reveal}>
++                <h3 id={`fr-rates-${season.years}`}>{season.years}</h3>
++                <dl aria-labelledby={`fr-rates-${season.years}`}>
++                  {season.rates.map((rate) => (
++                    <div className="fr-rate" key={rate.packageName} data-rate-row>
++                      <dt>{rate.packageName}</dt>
++                      <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
++                    </div>
++                  ))}
++                </dl>
++              </div>
+diff --git a/packages/web/src/pages/fresh/fresh.css b/packages/web/src/pages/fresh/fresh.css
+index d8b6961138..62e030abb5 100644
+--- a/packages/web/src/pages/fresh/fresh.css
++++ b/packages/web/src/pages/fresh/fresh.css
+@@ -628 +628 @@
+-.fr-rate-columns dl {
++.fr-rate-card {
+@@ -638 +638,4 @@
+-.fr-rate-columns dt {
++/* The season heads its list of prices. The browser gives a heading and a list
++   margins of their own; the line and the rows have only what stands here. */
++.fr-rate-card h3 {
++  margin: 0 0 4px;
+@@ -645 +647,0 @@
+-  margin-bottom: 4px;
+@@ -647,0 +650,3 @@
++.fr-rate-card dl {
++  margin: 0;
++}
+@@ -658,0 +664 @@
++.fr-rate dt,
+@@ -662 +668 @@
+-.fr-rate dd:first-child {
++.fr-rate dt {

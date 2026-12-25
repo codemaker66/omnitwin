@@ -1,0 +1,184 @@
+[
+ {
+  "name": "the front door gives the prices to the packages backwards",
+  "file": "packages/web/src/pages/RoomsHomePage.tsx",
+  "old": "<dd className=\"fr-price\">{formatPriceGBP(rate.priceGBP)}</dd>",
+  "new": "<dd className=\"fr-price\">{formatPriceGBP(season.rates[season.rates.length - 1 - season.rates.indexOf(rate)]?.priceGBP ?? 0)}</dd>",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/__tests__/RoomsHomePage.test.tsx"
+  ]
+ },
+ {
+  "name": "the about page gives the prices to the packages backwards",
+  "file": "packages/web/src/pages/fresh/FreshPage.tsx",
+  "old": "<dd className=\"fr-price\">{formatPriceGBP(rate.priceGBP)}</dd>",
+  "new": "<dd className=\"fr-price\">{formatPriceGBP(season.rates[season.rates.length - 1 - season.rates.indexOf(rate)]?.priceGBP ?? 0)}</dd>",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/fresh/__tests__/fresh.test.tsx"
+  ]
+ },
+ {
+  "name": "the front door's card loses its frame",
+  "file": "packages/web/src/pages/RoomsHomePage.tsx",
+  "old": "<div className=\"fr-rate-card\" key={season.years}>",
+  "new": "<div key={season.years}>",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/__tests__/RoomsHomePage.test.tsx"
+  ]
+ },
+ {
+  "name": "the season is a term again",
+  "file": "packages/web/src/pages/RoomsHomePage.tsx",
+  "old": "<h3 id={`rooms-rates-${season.years}`}>{season.years}</h3>",
+  "new": "<p id={`rooms-rates-${season.years}`}>{season.years}</p>",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/__tests__/RoomsHomePage.test.tsx"
+  ]
+ },
+ {
+  "name": "the badge asks the scan before the package",
+  "file": "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+  "old": "  if (room.runtimeStatus !== null) return statusLabel(room.runtimeStatus);\n  if (room.splatExists) return room.splatStatus;",
+  "new": "  if (room.splatExists) return room.splatStatus;\n  if (room.runtimeStatus !== null) return statusLabel(room.runtimeStatus);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallAssetStatusPage.test.tsx"
+  ]
+ },
+ {
+  "name": "an archived package is passed over",
+  "file": "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+  "old": "  if (room.runtimeStatus !== null) return",
+  "new": "  if (room.runtimeStatus !== null && room.runtimeStatus !== \"archived\") return",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallAssetStatusPage.test.tsx"
+  ]
+ },
+ {
+  "name": "the badge falls back on another column",
+  "file": "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+  "old": "  return statusLabel(room.defaultStatus);",
+  "new": "  return statusLabel(room.registryRuntimeStatus);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallAssetStatusPage.test.tsx"
+  ]
+ },
+ {
+  "name": "the link asks only whether the page is open",
+  "file": "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+  "old": "{room.internalVisualEnabled && !roomViewShutHere ? (",
+  "new": "{!roomViewShutHere ? (",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallAssetStatusPage.test.tsx"
+  ]
+ },
+ {
+  "name": "the link asks only for a visual, as before",
+  "file": "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+  "old": "{room.internalVisualEnabled && !roomViewShutHere ? (",
+  "new": "{room.internalVisualEnabled ? (",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallAssetStatusPage.test.tsx"
+  ]
+ },
+ {
+  "name": "a room without a visual is said to be shut here",
+  "file": "packages/web/src/pages/TradesHallAssetStatusPage.tsx",
+  "old": "{room.internalVisualEnabled ? \"Room view not open on this site\" : \"Internal visual disabled\"}",
+  "new": "{\"Room view not open on this site\"}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/TradesHallAssetStatusPage.test.tsx"
+  ]
+ },
+ {
+  "name": "done and not done exchanged",
+  "file": "packages/web/src/pages/CaptureIntakePage.tsx",
+  "old": "{done ? \"done\" : \"not done\"}",
+  "new": "{done ? \"not done\" : \"done\"}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/CaptureIntakePage.test.tsx"
+  ]
+ },
+ {
+  "name": "an unfinished step has a tick, as before",
+  "file": "packages/web/src/pages/CaptureIntakePage.tsx",
+  "old": "{done ? <Check aria-hidden=\"true\" /> : <ArrowRight aria-hidden=\"true\" />}",
+  "new": "<Check aria-hidden=\"true\" />",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/CaptureIntakePage.test.tsx"
+  ]
+ },
+ {
+  "name": "the name and the word run together",
+  "file": "packages/web/src/pages/CaptureIntakePage.tsx",
+  "old": "<strong>{name}</strong> <span className=\"vv-sr-only\">",
+  "new": "<strong>{name}</strong><span className=\"vv-sr-only\">",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/CaptureIntakePage.test.tsx"
+  ]
+ }
+]
