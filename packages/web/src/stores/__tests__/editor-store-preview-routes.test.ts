@@ -234,6 +234,19 @@ describe("opening a public preview while signed in", () => {
     expect(store()).toMatchObject({ configId: null, error: "Insufficient permissions", isLoading: false });
   });
 
+  it("opens the preview as a guest would while nobody can say who the person is, and gives that refusal for any other layout", async () => {
+    useAuthStore.getState().setUser(person("client", null));
+    vi.mocked(configApi.getConfig).mockRejectedValue(new ApiError(503, "The sign-in service is slow or not answering.", "SIGN_IN_UNAVAILABLE"));
+    vi.mocked(configApi.getPublicConfig).mockResolvedValueOnce(preview());
+    await store().loadConfiguration(CONFIG, true);
+    expect(store()).toMatchObject({ configId: CONFIG, isPublicPreview: true, error: null, isLoading: false });
+
+    store().reset();
+    vi.mocked(configApi.getPublicConfig).mockRejectedValueOnce(new ApiError(404, "Public preview configuration not found", "NOT_FOUND"));
+    await store().loadConfiguration(CONFIG, true);
+    expect(store()).toMatchObject({ configId: null, error: "The sign-in service is slow or not answering.", isLoading: false });
+  });
+
   it("does not try the public route when the signed-in read fails for another reason", async () => {
     useAuthStore.getState().setUser(person("client", null));
     vi.mocked(configApi.getConfig).mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
