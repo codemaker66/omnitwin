@@ -187,21 +187,13 @@ export function buildJobRegistry(kinds: readonly JobKind<unknown>[]): JobRegistr
 // An error's text, for `jobs.last_error`, a log line and an alert.
 //
 // A drizzle failure's message carries the query parameters (a recipient, a
-// name), so the text goes through `scrubErrorMessage`; a provider's refusal
-// can quote the address it refused, so any address left is replaced too. The
-// same two steps a send's error gets in `services/email.ts` (its
-// `EMAIL_ADDRESS` and `errorMessage`); that pattern is copied here, not
-// imported, because `email.ts` keeps it private.
+// name), so the text goes through `scrubErrorMessage`, which also replaces the
+// address or number a provider's refusal can quote, as for a send's error in
+// `services/email.ts`.
 // ---------------------------------------------------------------------------
 
-const EMAIL_ADDRESS = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+\.[^\s@<>()[\]"',;:]+/gu;
 const UNKNOWN_ERROR = "unknown error";
 const MAX_ERROR_TEXT = 500;
-
-/** Every email address replaced with "[email address]". */
-export function withoutEmailAddresses(text: string): string {
-  return text.replace(EMAIL_ADDRESS, "[email address]");
-}
 
 function rawErrorText(error: unknown): string {
   if (error === null || error === undefined) return UNKNOWN_ERROR;
@@ -218,12 +210,12 @@ function rawErrorText(error: unknown): string {
 
 /**
  * An error's text, safe to store, log and report: query parameters removed by
- * `scrubErrorMessage`, any email address replaced with "[email address]", and
- * at most 500 characters. Never throws.
+ * `scrubErrorMessage`, with any email address and telephone number, and at most
+ * 500 characters. Never throws.
  */
 export function jobErrorText(error: unknown): string {
   try {
-    const text = withoutEmailAddresses(scrubErrorMessage(rawErrorText(error))).trim();
+    const text = scrubErrorMessage(rawErrorText(error)).trim();
     if (text === "") return UNKNOWN_ERROR;
     if (text.length <= MAX_ERROR_TEXT) return text;
     const cut = text.slice(0, MAX_ERROR_TEXT);
