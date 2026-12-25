@@ -190,7 +190,7 @@ export function AIMessageDraft({ proposalId, canUse, onUse, onShown }: AIMessage
       )}
       {step.kind === "nothing" && (
         <p className="enq-next__hint" ref={saidRef} tabIndex={-1} data-testid="ai-draft-nothing">
-          There is nothing for AI to draft from yet: this proposal has no event details, enquiry or message from the client. The message is unchanged.
+          There is nothing for AI to draft from yet: this proposal has no event details, and nothing the client wrote. The message is unchanged.
         </p>
       )}
       {step.kind === "failed" && (

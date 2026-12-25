@@ -1,0 +1,12 @@
+{
+ "the-day-after-whoever-rang-is-doubted": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    if (span === undefined) break;\n",
+  "to": "    break;\n"
+ },
+ "an-initials-full-stop-ends-the-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const gap = word.endsWith(\".\") ? /^ ?(?=\\S)/u.exec(after) :",
+  "to": "const gap = word.endsWith(\"!\") ? /^ ?(?=\\S)/u.exec(after) :"
+ }
+}

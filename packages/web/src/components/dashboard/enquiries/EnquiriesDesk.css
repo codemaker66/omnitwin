@@ -107,6 +107,7 @@
 }
 
 .enq-head { display: grid; gap: 10px; }
+.enq-head__title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
 .enq-greeting { display: flex; flex-wrap: wrap; gap: 0 0.6em; margin: 0; color: var(--enq-ink-2); font-size: 12.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
 .enq-head h1 {
   margin: 0;
@@ -764,6 +765,7 @@
 .enq-drafts > summary::after { content: "+"; color: var(--enq-forest-ink-3); font-size: 20px; font-weight: 300; }
 .enq-drafts[open] > summary::after { content: "–"; }
 .enq-drafts__body { display: grid; gap: 12px; margin-top: 10px; }
+.enq-drafts__body .enq-next__hint { margin: 0; }
 /* The shared drafting panel, set in the forest material. */
 .enq-drafts .ai-draft-panel { border-color: var(--enq-forest-rule); border-radius: 3px; background: var(--enq-forest-deep); color: var(--enq-forest-ink); }
 .enq-drafts .ai-draft-panel h3 { color: var(--enq-forest-ink); font: 500 17px/1.3 var(--enq-serif); }

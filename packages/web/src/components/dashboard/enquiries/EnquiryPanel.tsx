@@ -806,7 +806,8 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
   const workVenueId = useAuthStore((state) => state.user?.venueId ?? null);
   const [open, setOpen] = useState(false);
   // The server builds the summary from the enquiry it holds, so only the id
-  // goes: never the guest's name, email address or message (ai-1).
+  // goes: never the guest's name, email address or message (ai-1). A
+  // colleague's note of a call it leaves out, and that is said here.
   const enquiryId = enquiry.id;
   const summarise = useCallback(() => draftEnquirySummary(enquiryId), [enquiryId]);
   if (available !== true || workVenueId !== enquiry.venueId) return null;
@@ -816,6 +817,7 @@ function EnquiryDrafts({ enquiry }: { readonly enquiry: Enquiry }): ReactElement
         <summary>Draft with AI</summary>
         {open && (
           <div className="enq-drafts__body">
+            {isLoggedCall(enquiry) && <p className="enq-next__hint">The note of the call is not sent to AI. The summary is drawn from the event details alone.</p>}
             <AIDraftPanel
               title="Enquiry summary"
               useCase="enquiry_summary"
