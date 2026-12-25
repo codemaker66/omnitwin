@@ -69,7 +69,7 @@ dependencies you own. Do not install through junctions into another task's modul
 | API unit/route tests | `pnpm --filter @omnitwin/api test` |
 | Workspace tests | `pnpm test` |
 | Shared-contract impact | `pnpm typecheck`, `pnpm lint`, `pnpm build` as affected |
-| Browser flow | `pnpm --filter @omnitwin/web e2e -- path/to/actual.spec.ts` |
+| Browser flow | `pnpm --filter @omnitwin/web e2e path/to/actual.spec.ts` |
 | Capture bytes for the planner resolve specs (once per machine; the specs never download) | `pnpm --filter @omnitwin/web e2e:stage-captures` |
 | Diff hygiene | `git diff --check -- <changed paths>` |
 

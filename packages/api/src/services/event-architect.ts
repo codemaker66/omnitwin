@@ -60,7 +60,6 @@ export interface EventArchitectActor {
 }
 
 export class EventArchitectSourceNotFoundError extends Error {}
-export class EventArchitectRunNotFoundError extends Error {}
 export class EventArchitectCandidateNotFoundError extends Error {}
 export class EventArchitectCatalogueNotReadyError extends Error {
   readonly missingAssetIds: readonly string[];

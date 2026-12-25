@@ -49,6 +49,9 @@ do not treat the opaque package as decoded evidence.
 
 ### 4. Current versioned source facts and limits
 
+The five `...-evidence-2026-07-1x.json` records named below were never added to this
+repository.
+
 Stored-ZIP SOG v2 is covered in Source Facts V1. The inspector checks the exact
 member set, stored-member layout, metadata declarations, CRC values, supported
 signed data descriptors, RIFF structure, VP8L headers, image dimensions and

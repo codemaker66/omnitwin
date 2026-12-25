@@ -1,9 +1,4 @@
-import {
-  BOOKING_STATES,
-  VALID_BOOKING_TRANSITIONS,
-  type BookingState,
-  type UserRole,
-} from "@omnitwin/types";
+import type { UserRole } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Booking state machine — role policy layer (T-488; Canon §1/§3).
@@ -29,8 +24,6 @@ import {
 // migration 0050) is the final arbiter of the joint-first race. Role policy
 // says "may attempt"; Postgres 23P01 says who actually won.
 // ---------------------------------------------------------------------------
-
-export const BOOKING_MACHINE_STATES = BOOKING_STATES;
 
 /** "planner" and "client" are the customer-facing roles (see enquiry.ts). */
 type TransitionRole = UserRole;
@@ -69,29 +62,4 @@ export function canTransitionBooking(
   const allowed = BOOKING_TRANSITION_ROLES[`${currentState}→${nextState}`];
   if (allowed === undefined) return false;
   return allowed.includes(role as TransitionRole);
-}
-
-/** All booking states `role` can reach from `currentState`. */
-export function getAvailableBookingTransitions(
-  currentState: string,
-  role: string,
-): readonly BookingState[] {
-  if (role === "admin") {
-    return BOOKING_MACHINE_STATES.filter((state) => state !== currentState);
-  }
-  const result: BookingState[] = [];
-  for (const key of Object.keys(BOOKING_TRANSITION_ROLES)) {
-    const [from, to] = key.split("→");
-    if (from !== currentState || to === undefined) continue;
-    const allowed = BOOKING_TRANSITION_ROLES[key];
-    if (allowed !== undefined && allowed.includes(role as TransitionRole)) {
-      result.push(to as BookingState);
-    }
-  }
-  return result;
-}
-
-/** Structural validity re-exported for handlers that need both layers. */
-export function isStructuralBookingTransition(from: BookingState, to: BookingState): boolean {
-  return VALID_BOOKING_TRANSITIONS[from].includes(to);
 }

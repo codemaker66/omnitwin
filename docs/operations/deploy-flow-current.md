@@ -64,20 +64,22 @@ dashboards before a release.
 - Railway builds the API container before the migration workflow runs; the
   pre-deploy command migrates before promotion (PR #63) and `/health/ready`
   refuses while the image's journal is ahead of the database (T-653), so the
-  container never serves ahead of its schema. The web deployment is not gated
-  the same way: for a release that carries a
-  migration, the new web build can talk to the previous API for the CI plus
-  Deploy duration (about 15 to 20 minutes), where before it was the new API
-  that ran ahead of its migration.
+  container never serves ahead of its schema. The web deployment waits for
+  neither: the new web build can talk to the previous API until Railway
+  promotes the new one, two and a half to three minutes after the push, and
+  for longer if the pre-deploy command or the probe refuses.
 - `deploy.yml` applies migrations after CI, but it does not poll Railway,
   Vercel, or live health checks before declaring the release usable.
 - There is no repo-level release ID shared across web, API, database migration,
   and post-deploy smoke checks.
 - Railway is configured for `numReplicas: 1`, so API deploys should be treated
   as a single-instance replacement unless the Railway dashboard says otherwise.
-- Rollback is manual: redeploy the previous provider deployment or revert and
-  push a new commit. Database rollback is not automatic and must follow
-  expand-contract discipline.
+- Rollback is manual: redeploy an earlier provider deployment, the API's only
+  back to the newest database change
+  ([deploy ordering](../engineering/deploy-ordering.md#reversing-a-data-migration-and-rolling-back-past-one)),
+  or revert through a pull request that keeps every migration's file and its
+  journal entry. No rule below may be broken either way. Database rollback is not
+  automatic and must follow expand-contract discipline.
   - Standing rule, in force from 3 December 2026: while a web build from before
     #388 (merge `4af5bc3b134fff3c1528dc189f369bb0ce23fe0c`) could still be
     served, never roll the API back past #507 (T-759's API half, merge
@@ -135,6 +137,14 @@ dashboards before a release.
     `--save closed`: every such plan is then look only, with nothing lost, until
     it is opened again. Until the switch has been turned on once, a revert that
     goes forward is safe; it keeps the migration's file and its journal entry.
+  - Standing rule, from 24 December 2026, when the 24-month pass that erases
+    people was switched on: before any way back to code from before that day,
+    empty the repository variable `PEOPLE_RETENTION_STARTS_ON`, and the API's own
+    setting of that name if it has one. The nightly clean-up runs the code on
+    `master`, and earlier code counts less as being in touch with somebody (not an
+    enquiry that gave only their phone number, for one), so it could erase a
+    person who should stay. Set the day again once the newer code is back
+    ([the pass](erasure-requests.md#the-24-month-pass)).
 - A data migration that changes pieces is a writer like any other. From migration
   `plan_format_two` on it changes the stored documents of the plans it
   touches in the same file, the digest beside each included, and declares itself
@@ -216,14 +226,14 @@ pnpm audit --audit-level=moderate
 pnpm lint
 pnpm typecheck
 pnpm test
-VITE_CLERK_PUBLISHABLE_KEY=pk_test_dummy pnpm build
+VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck pnpm build
 ```
 
 For web-visible changes, also run the affected Playwright slices. For the
 Trades Hall visual route, include:
 
 ```bash
-pnpm --filter @omnitwin/web e2e -- e2e/trades-hall-visual.spec.ts --workers=1
+pnpm --filter @omnitwin/web e2e e2e/trades-hall-visual.spec.ts --workers=1
 ```
 
 Before pushing `master`, confirm:
@@ -243,7 +253,14 @@ Before pushing `master`, confirm:
 After a push, verify the exact commit that providers deployed:
 
 1. Check the Vercel deployment for the web project and confirm the deployed git
-   SHA matches the pushed release commit.
+   SHA matches the pushed release commit. The page itself names it, in
+   `<meta name="venviewer-release">` (no script does, so that a release does not
+   rename every script):
+
+```bash
+curl -s https://venviewer.com/ | grep -o 'venviewer-release" content="[^"]*'
+```
+
 2. If API source or its deployment inputs changed, verify that Railway deployed
    the intended API revision. Otherwise verify the retained API is healthy and
    compatible; do not rebuild unchanged services solely to align SHA labels.
@@ -257,12 +274,8 @@ curl https://api.venviewer.com/health/ready
 curl https://api.venviewer.com/health/version
 ```
 
-5. Open the live web routes that changed. For the current Trades Hall visual
-   route, use:
-
-```text
-https://venviewer.com/dev/trades-hall-visual
-```
+5. Open the live web routes that changed. An address under `/dev/` exists only in
+   a development build: the live site answers it with its "not found" page.
 
 If an affected provider is on an unintended revision, or required migrations failed,
 stop treating the release as verified and investigate before making customer

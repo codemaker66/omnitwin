@@ -16,18 +16,19 @@ instructions.
 | Role | On the floor | Reads the Diary | Inks a time | Raises a request | Handles a request | Approves money or a layout |
 |---|---|---|---|---|---|---|
 | admin | yes | yes | yes | yes | yes | yes |
-| manager | yes | yes | yes | yes | yes | proposed: yes (Blake decides) |
+| manager | yes | yes | no | yes | yes | proposed: yes (Blake decides) |
 | staff | yes | yes | yes | yes | yes | no |
-| sales | no | yes | yes (books the room they sold) | no | no | no |
+| sales | no | yes | no (may own a hold) | no | no | no |
 | hallkeeper | yes | yes | never | yes | yes | never |
 | caterer | event-scoped only | no | no | goal 10 | no | no |
 | client, planner | no | own event only | proposes a window (S6) | own event only (S4) | no | no |
 
 Sources: `packages/api/src/utils/query.ts` (`canManageVenue`, `canAdministerVenue`,
-`canReadDiary`), `services/booking-mutations.ts` (`DIARY_WRITE_ROLES`: staff, admin,
-manager, sales) and `@omnitwin/types` `STAFF_AUDIENCE_ROLES` (admin, manager, staff,
-hallkeeper). Goal 19 D2 adds `canProposeWindow`, `canRaiseRequest` and
-`canHandleRequests` beside these; it never widens `canManageVenue` into an approval gate.
+`canReadDiary`), `services/booking-mutations.ts` (`DIARY_WRITE_ROLES`: staff and
+admin, since goal 19 D2) and `@omnitwin/types` `STAFF_AUDIENCE_ROLES` (admin, manager, staff,
+hallkeeper). Goal 19 D2 adds `canProposeWindow` and `canHandleRequests` beside these
+(who may raise a request is `canManageVenue` for the floor and a live event link for the
+client's side); it never widens `canManageVenue` into an approval gate.
 
 ## 1. Who receives each request kind
 
@@ -90,7 +91,7 @@ the hallkeeper who takes it sees the client's words only inside that request.
 | Decision | Who, by default | Note |
 |---|---|---|
 | Propose a window (a hold on the Diary ladder linked to a plan) | client with a live event link, planner, staff, admin | `canProposeWindow`, hold rank only (S6) |
-| Approve a time (ink, move or resize ink) | staff, admin | today's set also includes manager and sales (`DIARY_WRITE_ROLES`); Blake to say whether both keep it |
+| Approve a time (ink, move or resize ink) | staff, admin | `DIARY_WRITE_ROLES`; a manager or sales may own a hold (`HOLD_OWNER_ROLES`), not write the Diary |
 | A quantity beyond the released layout | admin; manager if Blake says so | the decision object (goal 09), never `canManageVenue` |
 | A price change | admin; manager if Blake says so | enforced on pricing-rule writes by `PRICING_WRITE_ROLES` (admin and manager until Blake decides; one line in `utils/query.ts`); each write is recorded in `general_audit_log` |
 | A layout change after release | admin, manager, staff (today's release path) | the Ops Compiler compiles only approved frozen snapshots |
