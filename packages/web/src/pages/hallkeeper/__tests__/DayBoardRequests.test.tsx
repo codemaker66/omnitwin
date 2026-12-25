@@ -641,6 +641,41 @@ describe("the keyboard's place on a narrower screen", () => {
     press(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
     expect(document.activeElement).toBe(line(dinner));
   });
+
+  it("brings the line back into sight when the person closes the booking, and moves nothing when it closes by itself", async () => {
+    const kept = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+    const intoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: function (this: HTMLElement, how: unknown) { intoView(this, how); } });
+    try {
+      const dinner = venueRequest();
+      const { draw } = renderWithRequests(requestsLane([TABLES(), dinner]));
+      await screen.findByText("Chamber dinner");
+      press(line(dinner));
+      intoView.mockClear();
+      press(within(dinnerSlot()).getByRole("button", { name: "Close, back to the rooms" }));
+      expect(document.activeElement).toBe(line(dinner));
+      expect(intoView.mock.calls).toEqual([[line(dinner), { block: "nearest" }]]);
+
+      press(line(dinner));
+      intoView.mockClear();
+      fireEvent.keyDown(dinnerSlot(), { key: "Escape" });
+      expect(intoView.mock.calls).toEqual([[line(dinner), { block: "nearest" }]]);
+
+      // A colleague finishes the one that is open in the list: the keyboard has
+      // its place, and the page stays where the person is reading.
+      const loose = LOOSE();
+      draw(requestsLane([TABLES(), loose]));
+      press(line(loose));
+      expect(document.activeElement).toBe(openedRequest(LOOSE_NAME));
+      intoView.mockClear();
+      draw(requestsLane([TABLES()]));
+      expect(document.activeElement).toBe(railHeading());
+      expect(intoView).not.toHaveBeenCalled();
+    } finally {
+      if (kept === undefined) Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      else Object.defineProperty(HTMLElement.prototype, "scrollIntoView", kept);
+    }
+  });
 });
 
 describe("the keyboard's place on a wide desk", () => {

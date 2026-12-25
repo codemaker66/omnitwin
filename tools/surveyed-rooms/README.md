@@ -522,8 +522,11 @@ geometry it also refuses, by its place in the file, a number that is no finite f
 infinity or a NaN (Python's JSON reader takes both words), or a whole number too large to be a
 float. A file that holds a whole number of more than 4,300 digits is refused unread, since
 Python reads none so long. That is all it holds of a number's size: the schema bounds few of
-them, and a finite number of no use to the geometry (a corner at 1e16) is not looked for. For a
-room that publishes its record, the build's own check also refuses a config with no revision.
+them, and a finite number of no use to the geometry (a corner at 1e16) is not looked for. It
+also refuses a file name in `survey.outputs` of more than 128 characters, two walls with one
+survey name, and a `canvas`, `patch` or `recess` edit on a wall that has no elevation, or a
+patch copied from one. For a room that publishes its record, the build's own check also refuses
+a config with no revision.
 Raise it by one whenever a room's published files are built again in place after its set has
 been listed on the web: the reader asks for every file at the revision its registry gives, so a
 browser never pairs a new record with a file it kept from the old one, and the registry's entry

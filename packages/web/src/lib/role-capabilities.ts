@@ -288,6 +288,23 @@ export function movesEnquiry(
 }
 
 /**
+ * Whether this person can invite somebody to this venue's team from the Team
+ * page (`/dashboard?view=team`). `canManageVenueTeam` (`utils/query.ts`)
+ * admits the venue's own administrators and a platform admin, and the page
+ * always works on the reader's own venue. So a platform admin at another
+ * venue is refused here, though the API would answer them: Team would open on
+ * their venue, not on this one. A caterer is event-scoped and the dashboard
+ * opens no page for them, whatever their platform role.
+ */
+export function invitesToVenue(
+  user: { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null,
+  venueId: string,
+): boolean {
+  if (user === null || user.venueId !== venueId || hasRole(EVENT_SCOPED_ROLES, user.role)) return false;
+  return user.platformRole === "admin" || hasRole(TEAM_TAB_ROLES, user.role);
+}
+
+/**
  * Who records an Event Architect Ops review at their venue: the API's
  * `requireOpsReviewAuthority` (routes/event-architect.ts) answers from this
  * one list in @omnitwin/types, so the two cannot drift. The venue's staff,

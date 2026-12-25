@@ -1048,7 +1048,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     if (opened !== null && typeof opened.scrollIntoView === "function") opened.scrollIntoView({ block: "nearest" });
   }, [openedKey, beside]);
   // A request's line gives the keyboard to what it opened, and has it back.
-  const { follow: followOpened, stop: stopFollowing } = useOpenedPlace(
+  const { follow: followOpened, stop: stopFollowing, close: closePlace } = useOpenedPlace(
     boardRef,
     { slot: selected?.slot.bookingId ?? null, request: requestShown?.id ?? null, openedBy: openRequestId },
     {
@@ -1060,10 +1060,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     },
   );
   const closeOpened = useCallback((): void => {
-    stopFollowing();
+    closePlace();
     setSelectedId(null);
     setOpenRequestId(null);
-  }, [stopFollowing]);
+  }, [closePlace]);
   // A day somebody turns to is where they are now: the keyboard does not wait
   // there for what they had asked to open.
   const showDay = useCallback((date: string | null): void => {

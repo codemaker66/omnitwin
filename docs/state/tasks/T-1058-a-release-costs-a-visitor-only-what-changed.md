@@ -24,7 +24,11 @@
   the names of the other scripts are still stand-ins that the bundler counts up, so one page more in a release gave every
   script that names another a new mark, and with it a new name. The mark is made again from the script's own code and from
   what each script holds (`steady-marks-plugin.ts`). No two scripts can share one, which would send a report to the wrong
-  source map; and neither the folder of the build nor a package installed beside another moves it.
+  source map; and neither the folder of the build nor a package installed beside another moves it. It is made after the
+  bundler has named the styles that a script opens by address, because until then the script holds their path on the machine
+  that builds.
+- The shared file brings the opening screen's style sheet with it, ahead of the typefaces' sheet that used to come first. No
+  other sheet changed places. The typefaces' sheet holds typefaces and no rule, so the order of those two decides nothing.
 - The performance profiler comes only with `?profiler=1`, or in development.
 - The dashboard no longer brings the asset registry for one list of four words (`runtime-package-status.ts`).
 
@@ -44,8 +48,9 @@ the server needs: without `user.deleted`, someone removed at the sign-in service
 
 ## Checked
 
-Compressed as the live host sends it, on a real build with Vercel's settings imitated. The first three pages were visited
-by Chromium with its cache kept, and the server counted what it sent; the last two are worked out from the built files.
+Compressed as the live host sends it, on a real build of the site as it was on 24 December with Vercel's settings imitated.
+The first three pages were visited by Chromium with its cache kept, and the server counted what it sent; the last two are
+worked out from the built files.
 
 | Page | Back after a release that changed no web code | After one that changed one desk | First visit |
 |---|---|---|---|
@@ -59,13 +64,24 @@ by Chromium with its cache kept, and the server counted what it sent; the last t
   and now downloads 2 files, 205 KiB (the first script and the dashboard's own). Back on the front page it was 19 files,
   163 KiB; on the planner 96 files, 1,321 KiB; on the hallkeeper's sheet 45 files, 206 KiB. On each it is now 1 file, 11 KiB.
   In the whole app 200 of 257 files got new names, and now 2 of 265 do.
+- Two real versions that followed each other, 6c20f24c0 and 691f1569b (the public enquiry form laid out anew), each built as it
+  was and with this change's settings: 202 of 258 files had new names, 2,221 KiB, and now 25 of 266 have, 670 KiB. With no
+  marks at all it would be the same 25 files. Somebody back downloads:
+
+  | Page | Before | Now |
+  |---|---|---|
+  | Front page | 175 KiB | 36 KiB |
+  | Planner | 1,322 KiB | 458 KiB |
+  | Staff dashboard | 505 KiB | 11 KiB |
+  | Hallkeeper's sheet | 206 KiB | 11 KiB |
+
 - 93 of the 220 releases between 10 and 24 December changed no web or shared code.
 - `shared-chunk.test.ts` builds a small site twice with the real bundler and the real reporter and compares the files' names;
-  `hud-chunk-isolation.test.ts` checks the site CI built. Seven old faults were put back, one at a time, and each turned its
+  `hud-chunk-isolation.test.ts` checks the site CI built. The old faults were put back, one at a time, and each turned its
   test red.
 - The front page, the planner and the sign-in page look the same as before, on a phone and a desktop. The signed-in pages
   open from a built site (12 browser cases).
-- `bash scripts/check.sh` passes in a fresh clone: lint, types, 158 API, 30 shared and 404 web test files. The 166 API files
+- `bash scripts/check.sh` passes in a fresh clone: lint, types and the tests that the change touches. The API's test files
   that need a database were skipped there; no query, migration or access rule is changed.
 - Not checked: the live site, a real upload of source maps, a real sign-in, a real phone. After the release: the page names
   its commit, an error report carries it, and a second release leaves the names of the unchanged files as they were.

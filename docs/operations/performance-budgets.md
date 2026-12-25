@@ -48,7 +48,7 @@ These budgets are guardrails for planner and operations quality. They are not gu
   - The schema library has a file of its own, `zod`, beside `react-vendor`.
   - The error reporter's mark in each script follows what the script holds, not
     the bundler's count of the scripts, which one page more moves for all of
-    them (`src/lib/steady-marks-plugin.ts`).
+    them, nor the folder of the build (`src/lib/steady-marks-plugin.ts`).
 - Source and built-output tests (`bundle-splitting`, `twin-chunk-budget`,
   `hud-chunk-isolation`, `shared-chunk`, `page-release`,
   `startup-guardrails`, types `module-side-effects`) fail if these regress.

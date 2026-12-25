@@ -2550,6 +2550,11 @@ button.dayboard-rail-item { cursor: pointer; }
 
 @media (max-width: 1179px) {
   .dayboard-desk { min-height: 0; }
+  /* What the keyboard comes back to stops below the staff header, which stays
+     at the top: at its tallest, with its links on a second line, 166px. */
+  .dayboard-rail-item,
+  .dayboard-rail-title,
+  .dayboard-slab { scroll-margin-top: 190px; }
 }
 
 /* --- the phone: the sentence, the next action, the counts, a room a row ----- */

@@ -3,7 +3,7 @@
 set -uo pipefail
 PART=$1; ROOT=$PWD; OUT=$ROOT/lab-out; LAB=$ROOT/.checks-lab; mkdir -p "$OUT"; export LAB_DIR=$OUT; rc=0
 # The branch of this lab grew from an older master: the change is put as one commit on the master it stands on.
-ON=4123ff5fa79b515b8a55ea98cd31cc4429a69008
+ON=2cbe9c6c377fb0981e3776d804bf24d175bdfa0b
 ONE=$(git -c user.name=lab -c user.email=lab@example.invalid commit-tree 'HEAD^{tree}' -p $ON -m "the change, on the master it stands on") && git checkout -q -B lab "$ONE"
 BASE=$(git merge-base origin/master HEAD); [ "$BASE" = $ON ] || { echo "LAB the change does not stand on $ON"; exit 9; }
 say() { echo "LAB $*"; }
@@ -45,7 +45,7 @@ case $PART in
 check)
   CHECK_SECONDS=1200 bash scripts/check.sh > "$OUT/check.log" 2>&1; rc=$?; tail -40 "$OUT/check.log" | sed 's/^/LAB /';;
 api)
-  mapfile -t t < <( (changed api | grep '__tests__/.*\.test\.ts$'; cd packages/api; for f in refused-connection-answered-503 runtime-profile-verified-byte-cache env state-machines/proposal conversations-ws; do [ -f "src/__tests__/$f.test.ts" ] && echo "src/__tests__/$f.test.ts"; done) | sort -u)
+  mapfile -t t < <( (changed api | grep '__tests__/.*\.test\.ts$'; cd packages/api; for f in refused-connection-answered-503 runtime-profile-verified-byte-cache env env-reads state-machines/proposal conversations-ws; do [ -f "src/__tests__/$f.test.ts" ] && echo "src/__tests__/$f.test.ts"; done) | sort -u)
   say "API suites: ${t[*]}"; suites api "${t[@]}"
   cp packages/api/.env.production.example "$OUT/keep.txt"; git show "$BASE:packages/api/.env.production.example" > packages/api/.env.production.example
   cd packages/api; step "PLANT the old settings template" 1 pnpm exec vitest run src/__tests__/settings-templates.test.ts; why "PLANT the old settings template"; cd "$ROOT"; cp "$OUT/keep.txt" packages/api/.env.production.example; rm "$OUT/keep.txt"
@@ -61,13 +61,15 @@ web)
     src/__tests__/error-boundary.test.tsx src/__tests__/route-error-boundary.test.tsx src/lib/__tests__/route-documents.test.tsx \
     src/lib/__tests__/home-route-preload-plugin.test.ts src/observability/__tests__/web-vitals.test.ts src/__tests__/auth-components.test.ts \
     src/__tests__/vercel-cache-headers.test.ts src/lib/__tests__/setup-cards.test.ts src/components/planner-chrome/__tests__/catalogue.test.tsx \
-    src/__tests__/house-tokens.test.ts src/__tests__/sspp-performance-budget.test.ts src/__tests__/public-claim-guard.test.ts
+    src/__tests__/house-tokens.test.ts src/__tests__/sspp-performance-budget.test.ts src/__tests__/public-claim-guard.test.ts \
+    src/__tests__/first-file-fails.test.tsx src/__tests__/planner-boot-prefetch.test.ts
   plant web src/lib/sentry-upload.ts 's/inject: false,/inject: true,/' src/lib/__tests__/shared-chunk.test.ts "the reporter writes the release into each script"
   plant web src/lib/release-meta-plugin.ts 's/\|\| name\.startsWith\("VITE_VERCEL_"\)//' src/lib/__tests__/shared-chunk.test.ts "the deployment left among the settings"
   plant web src/lib/steady-marks-plugin.ts 's/if \(mark === undefined\) return null;/if (mark !== "") return null;/' src/lib/__tests__/shared-chunk.test.ts "the reporter's own marks, which follow the count"
   plant web src/lib/steady-marks-plugin.ts 's/holds\.get\(standIn\) \?\? standIn/""/' src/lib/__tests__/shared-chunk.test.ts "the count left out, and nothing said of the file that is opened"
   plant web src/lib/steady-marks-plugin.ts 's/code: code\.replaceAll\(mark,/code: code.replace(mark,/' src/lib/__tests__/shared-chunk.test.ts "the mark in one of its two places only"
   plant web src/lib/steady-marks-plugin.ts 's/relative\(root, path\)/path/' src/lib/__tests__/shared-chunk.test.ts "the folder of the build in the mark"
+  plant web src/lib/steady-marks-plugin.ts 's/enforce: "post",//' src/lib/__tests__/shared-chunk.test.ts "the mark made before the styles have their names"
   plant web src/lib/steady-marks-plugin.ts 's/\.replace\(INSTALLED_BESIDE, "\$1"\)//' src/lib/__tests__/shared-chunk.test.ts "what a package was installed beside in the mark"
   plant web src/observability/sentry.ts 's/\Qinitialized = false;\E/initialized = false; const everySetting: Record<string, unknown> = import.meta.env; void everySetting;/' src/observability/__tests__/page-release.test.ts "the settings used whole"
   plant web src/observability/sentry.ts 's/VITE_SENTRY_RELEASE: pageRelease\(\)/VITE_SENTRY_RELEASE: undefined/' src/observability/__tests__/page-release.test.ts "error reports without the release"
@@ -90,7 +92,8 @@ browser-after)
 neighbours)
   # Real neighbouring versions of the project, each with this change's build settings laid over it, and as it was.
   git diff "$BASE" HEAD -- packages/web/src packages/web/vite.config.ts packages/types/src ':(exclude)*__tests__*' > "$OUT/settings.diff"; say "laid over: $(grep -c '^diff' "$OUT/settings.diff") files"; prev=""
-  for v in 3eb6af95ff 7a06fcd020 6c20f24c05 691f1569bf; do
+  # The last of them is the master that this change stands on: the site as it is, and as this change makes it.
+  for v in 6c20f24c05 691f1569bf 2cbe9c6c37; do
     git worktree add -q ../v-$v $v && (cd ../v-$v && pnpm install --frozen-lockfile --prefer-offline && pnpm --filter @omnitwin/types build) > "$OUT/install-$v.log" 2>&1; say "$v: $(git log -1 --format=%s $v | cut -c1-110), install exit $?"
     one "$ROOT/../v-$v/packages/web" $v-old $v
     (cd ../v-$v && git apply "$OUT/settings.diff" && pnpm --filter @omnitwin/types build) > "$OUT/laid-$v.log" 2>&1; code=$?; say "$v: settings laid over, exit $code"; [ $code = 0 ] || { rc=1; tail -5 "$OUT/laid-$v.log" | sed 's/^/LAB   /'; }
@@ -100,7 +103,20 @@ neighbours)
       for kind in old steady; do node "$LAB/routes.mjs" "$kind-$prev" "$ROOT/../dist-$prev-$kind" "$ROOT/../dist-$v-$kind" || rc=1; done
     fi; prev=$v
   done
-  node "$LAB/styles.mjs" "$ROOT/../dist-$prev-old" "$OUT/chunks-$prev-old.json" "$ROOT/../dist-$prev-steady" "$OUT/chunks-$prev-steady.json" || { rc=1; say "styles: NOT AS WANTED"; };;
+  node "$LAB/styles.mjs" "$ROOT/../dist-$prev-old" "$OUT/chunks-$prev-old.json" "$ROOT/../dist-$prev-steady" "$OUT/chunks-$prev-steady.json" || { rc=1; say "styles: NOT AS WANTED"; }
+  # That check goes by the lists of modules. In the files themselves: the page's own two sheets are in none of them.
+  for b in old steady; do for f in $(grep -oE 'assets/[A-Za-z0-9_-]+\.css' "$ROOT/../dist-$prev-$b/index.html" | awk '!s[$0]++'); do
+    t=$ROOT/../dist-$prev-$b/$f; own=$(grep -oF '#vv-bootstrap' "$t" | wc -l); say "as built, $b, $f: $(grep -oF '@font-face' "$t" | wc -l) typefaces, $(grep -oE '\.vv-arrival\{' "$t" | wc -l) times the arrival, $own of the page's own rules"; [ "$own" = 0 ] || rc=1
+  done; done
+  # Two other sheets of the entry turned round: the check must see it, beside the one move that it names.
+  node -e 'const fs = require("fs"); const [from, to] = process.argv.slice(1); const all = JSON.parse(fs.readFileSync(from, "utf8")); const e = all.find((c) => c.entry);
+    const at = e.modules.flatMap(([id], i) => (id.endsWith(".css") && !id.includes("?") ? [i] : [])).slice(-2); if (at.length < 2) throw new Error("the entry has no two sheets");
+    [e.modules[at[0]], e.modules[at[1]]] = [e.modules[at[1]], e.modules[at[0]]]; fs.writeFileSync(to, JSON.stringify(all));' "$OUT/chunks-$prev-steady.json" "$OUT/chunks-turned.json" || rc=1
+  node "$LAB/styles.mjs" "$ROOT/../dist-$prev-old" "$OUT/chunks-$prev-old.json" "$ROOT/../dist-$prev-steady" "$OUT/chunks-turned.json" > "$OUT/styles-turned.log" 2>&1; code=$?
+  say "PLANT two other sheets turned round: exit $code (want 1)"; grep -a "ANOTHER ORDER" "$OUT/styles-turned.log" | head -1 | sed 's/^LAB/LAB     red:/'; { [ $code = 1 ] && grep -qa "ANOTHER ORDER" "$OUT/styles-turned.log"; } || rc=1
+  # Why the order of the two that changed places decides nothing, read from their rules; and that this reading can say the opposite.
+  node "$LAB/cascade.mjs" packages/web src/components/shared/RouteArrival.css src/styles/fonts/site-slim.css || { rc=1; say "the order of the two sheets: NOT AS WANTED"; }
+  node "$LAB/cascade.mjs" packages/web src/components/shared/RouteArrival.css 'index.html#1' > "$OUT/cascade-own.log" 2>&1; code=$?; tail -1 "$OUT/cascade-own.log"; say "the same reading of two sheets that do share rules: exit $code (want 1)"; [ $code = 1 ] || rc=1;;
 browser-added)
   # The real site with one page more, and with one part that two older pages begin to share; then the same code in another folder; then a report.
   for kind in steady theirs no-marks; do

@@ -215,6 +215,79 @@ describe("a rate not saved yet", () => {
     await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledWith(VENUE, EVENING, { amount: 2950 }); });
   });
 
+  /** The list as it is read next: a colleague has made the rate one by guest numbers. */
+  async function openDeskWithBands(): Promise<void> {
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule({ type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] }), morning] }));
+    render(<PricingDesk />);
+    await screen.findByRole("button", { name: /^Evening hire, Tiered by guest numbers/u });
+    press("Evening hire");
+  }
+
+  it("leaves out a price typed before the rate went by guest numbers, and keeps the name", async () => {
+    const shown = await openDesk();
+    await change("Evening hire");
+    type("Price, £", "2950");
+    type("Name, as the price list shows it", "Evening hire, with stewards");
+    shown.unmount();
+
+    await openDeskWithBands();
+    expect(screen.queryByDisplayValue("2950")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/2,?950/u);
+    expect(screen.getByText(/^This rate charges by its guest bands\. Up to 50 guests: £500; up to 100 guests: £800\./u)).toBeTruthy();
+    expect(field("Name, as the price list shows it")).toBe("Evening hire, with stewards");
+    mocks.updatePricingRule.mockResolvedValue(rule({ type: "tiered", name: "Evening hire, with stewards" }));
+    press("Save change");
+    await waitFor(() => { expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1); });
+    expect(mocks.updatePricingRule.mock.calls).toEqual([[VENUE, EVENING, { name: "Evening hire, with stewards" }]]);
+  });
+
+  it("leaves out a way of charging, and its minimum, chosen before the rate went by guest numbers", async () => {
+    const shown = await openDesk();
+    await change("Evening hire");
+    fireEvent.change(screen.getByLabelText("Charged"), { target: { value: "per_head" } });
+    type("Price a head, £", "45");
+    type("At least, guests", "20");
+    shown.unmount();
+
+    await openDeskWithBands();
+    const charged = screen.getByLabelText<HTMLSelectElement>("Charged");
+    expect(charged.selectedOptions[0]?.textContent).toBe("Tiered by guest numbers");
+    expect(charged.disabled).toBe(true);
+    expect(screen.queryByDisplayValue("45")).toBeNull();
+    expect(screen.queryByText(/^Saved elsewhere/u)).toBeNull();
+    expect(screen.getByText("Nothing has changed yet.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+  });
+
+  it("leaves out a suggested price when the list, read again behind the form, has the rate by guest numbers", async () => {
+    mocks.getPricingAdvice.mockResolvedValue({ ...noAdvice, total: 1, items: [{
+      key: `${EVENING}:2027-06-12:raise`, kind: "raise", ruleId: EVENING, ruleName: "Evening hire", spaceId: HALL, roomName: "Grand Hall",
+      date: "2027-06-12", dayPart: "Evening, 19:00–00:30", per: "booking", currency: "GBP", currentMinor: 280_000,
+      lowMinor: 300_000, highMinor: 335_000, suggestedMinor: 315_000,
+      reasons: [{ text: "A 2nd option is pencilled: two parties want this date.", direction: "up", records: 2 }],
+      records: 10, leadDays: 238, accept: "edit",
+    }] } satisfies PricingAdvice);
+    const save = later<DeskRule>();
+    mocks.updatePricingRule.mockReturnValue(save.answer);
+    await openDesk();
+    await change("Morning hire");
+    type("Price, £", "950");
+    press("Save change");
+    // Its answer comes once the suggestion for the other rate is open, and has the list read again.
+    fireEvent.click(screen.getByRole("button", { name: "Suggestions, 1" }));
+    press(/^Sat 12 Jun 2027, Evening hire/u);
+    fireEvent.click(await screen.findByRole("button", { name: "Use £3,150…" }));
+    await screen.findByRole("form", { name: "Evening hire" });
+    expect(field("Price, £")).toBe("3150");
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule({ type: "tiered", amount: "500.00", tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 800 }] }), morning] }));
+    await save.come({ ...morning, amount: "950.00" });
+
+    expect(await screen.findByText(/^This rate charges by its guest bands\./u)).toBeTruthy();
+    expect(screen.queryByDisplayValue("3150")).toBeNull();
+    expect(screen.getByText("Nothing has changed yet.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save change" }).disabled).toBe(true);
+  });
+
   it("never takes a date only begun for every date when the form is opened again", async () => {
     await openDesk();
     add("Add a rate");

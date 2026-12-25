@@ -15,9 +15,10 @@ import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
 // (canManageCommercial). A hallkeeper reads and triages the inbox but cannot
 // create an opportunity, so offering them the button was an invitation to a
 // 403 and a red toast. The desk offers it in two places — the next step of an
-// approved enquiry, and the tools of any other — and both follow one flag
-// passed down from the dashboard. The control is hidden, never disabled: a
-// role that cannot take the action is not shown it.
+// approved enquiry, and the tools of any other that was sent — and both follow
+// one flag passed down from the dashboard. The control is hidden, never
+// disabled: a role that cannot take the action is not shown it. Nor is anyone
+// shown it on a draft, which the server makes no opportunity of.
 // ---------------------------------------------------------------------------
 
 const { mocks } = vi.hoisted(() => ({
@@ -108,8 +109,9 @@ afterEach(() => {
 async function openAlice(
   state: string,
   props: { readonly canCreateOpportunity?: boolean; readonly onOpenOpportunity?: (opportunityId: string) => void },
+  facts: Partial<Enquiry> = {},
 ): Promise<void> {
-  mocks.listEnquiryPage.mockResolvedValue(page([enquiry(state)]));
+  mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(state), ...facts }]));
   render(<EnquiriesView {...props} />);
   fireEvent.click(await screen.findByRole("button", { name: /^Alice,/u }));
   // The record itself is always readable: the gate removes an invitation to a
@@ -131,6 +133,25 @@ describe("Create opportunity is offered only to the commercial team", () => {
     await openAlice(state, { canCreateOpportunity: false });
     expect(screen.queryByTestId("create-opportunity-from-enquiry")).toBeNull();
     expect(screen.queryByRole("button", { name: /Create opportunity/u })).toBeNull();
+  });
+
+  it("does not offer it on a draft, which nobody has sent", async () => {
+    await openAlice("draft", { canCreateOpportunity: true });
+    expect(screen.getByText("Draft. There is no next step from here.")).toBeTruthy();
+    expect(screen.queryByTestId("create-opportunity-from-enquiry")).toBeNull();
+    // With nothing else to offer, the section is not there at all.
+    expect(screen.queryByRole("heading", { name: "Tools" })).toBeNull();
+  });
+
+  it("keeps the layout of a draft that has one", async () => {
+    await openAlice("draft", { canCreateOpportunity: true }, { configurationId: "layout-1" });
+    expect(screen.getByRole("link", { name: /^Open their layout/u }).getAttribute("href")).toBe("/plan/layout-1");
+    expect(screen.queryByTestId("create-opportunity-from-enquiry")).toBeNull();
+  });
+
+  it.each(["rejected", "withdrawn"])("still offers it on a %s enquiry", async (state) => {
+    await openAlice(state, { canCreateOpportunity: true });
+    expect(screen.getAllByTestId("create-opportunity-from-enquiry")).toHaveLength(1);
   });
 
   it("keeps the rest of an approved enquiry's next step for a reader who cannot create", async () => {

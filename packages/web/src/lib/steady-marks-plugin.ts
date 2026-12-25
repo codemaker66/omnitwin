@@ -19,6 +19,11 @@ import type { Plugin, Rollup } from "vite";
 // share a mark; a report would then be read by another script's source map,
 // which is worse than a download too many. The new mark is as long as the old
 // one, so nothing in the script moves and its own source map still fits.
+//
+// Vite has a stand-in of its own: a style that a script opens by its address
+// ("./print.css?url") is first written as the path on the machine that builds,
+// and gets its real name late. The mark is made after that, or a build in
+// another folder would rename the script.
 // ---------------------------------------------------------------------------
 
 /** Rollup's own form for a file name that is not known yet. */
@@ -58,12 +63,13 @@ export function steadyMark(fileName: string, code: string, holds: ReadonlyMap<st
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Stands behind the reporter's plugin, which marks each script first. */
+/** Stands behind the reporter's plugin, which marks each script first, and behind the step of Vite's that names the styles. */
 export function steadyMarksPlugin(): Plugin {
   let root = "";
   const known = new WeakMap<Scripts, ReadonlyMap<string, string>>();
   return {
     name: "venviewer-steady-marks",
+    enforce: "post",
     configResolved(config) { root = config.root; },
     renderChunk(code, { fileName }, _options, { chunks }) {
       const mark = MARK.exec(code)?.[1];

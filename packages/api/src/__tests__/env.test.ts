@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
-import { validateEnv, EnvSchema } from "../env.js";
+import { environmentWarnings, validateEnv, EnvSchema } from "../env.js";
 import { monthlyAllowanceMicroUsd } from "../services/ai-usage.js";
+
+process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
+
+const { buildServer } = await import("../index.js");
 
 // ---------------------------------------------------------------------------
 // env.ts — Zod environment validation tests
@@ -615,5 +619,69 @@ describe("each venue's monthly AI allowance (T-656)", () => {
     ["an infinite amount", "Infinity"],
   ])("REJECTS %s at boot rather than run unbounded", (_, value) => {
     expect(() => validateEnv({ ...base, AI_VENUE_MONTHLY_BUDGET_USD: value })).toThrow(/AI_VENUE_MONTHLY_BUDGET_USD/u);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Settings that quietly do something else when they are wrong (T-1041): the
+// server starts as it always has, and its log names them.
+// ---------------------------------------------------------------------------
+
+describe("environmentWarnings", () => {
+  const base = { DATABASE_URL: "postgresql://user:pass@host/db" };
+  const REPLY_TO = "EMAIL_REPLY_TO is set but is not an email address: the mail provider may refuse every email this server sends.";
+  const VENUES = "TWIN_PUBLIC_VENUE_SLUGS is set but names no venue: the public enquiry form is closed for every venue.";
+  const SUNSET = "LEGACY_PROPOSAL_SHARE_CODE_SUNSET is not a date: old proposal links retire on the built-in date instead.";
+
+  it("never stops a server that starts today", () => {
+    for (const name of ["EMAIL_REPLY_TO", "TWIN_PUBLIC_VENUE_SLUGS", "LEGACY_PROPOSAL_SHARE_CODE_SUNSET", "CLERK_JWT_KEY"] as const) {
+      for (const value of ["", "   ", "not what was meant"]) {
+        const env = validateEnv({ ...base, [name]: value });
+        // Handed on as it was typed: the readers trim it themselves.
+        expect(env[name], name).toBe(value);
+        expect(() => environmentWarnings(env)).not.toThrow();
+      }
+    }
+  });
+
+  it.each([
+    ["a reply address with no @", { EMAIL_REPLY_TO: "the events office" }, [REPLY_TO]],
+    ["a named reply address with no @", { EMAIL_REPLY_TO: "Trades Hall <events>" }, [REPLY_TO]],
+    ["a named reply address with words after it", { EMAIL_REPLY_TO: "Trades Hall <events@example.test> (office)" }, [REPLY_TO]],
+    ["a named reply address left open", { EMAIL_REPLY_TO: "Trades Hall <events@example.test" }, [REPLY_TO]],
+    ["a blank list of venues", { TWIN_PUBLIC_VENUE_SLUGS: "" }, [VENUES]],
+    ["a list of venues with only commas", { TWIN_PUBLIC_VENUE_SLUGS: " , ," }, [VENUES]],
+    ["a date nothing can read", { LEGACY_PROPOSAL_SHARE_CODE_SUNSET: "31/12/2026" }, [SUNSET]],
+    ["all three at once", { EMAIL_REPLY_TO: "events", TWIN_PUBLIC_VENUE_SLUGS: " ", LEGACY_PROPOSAL_SHARE_CODE_SUNSET: "soon" }, [REPLY_TO, VENUES, SUNSET]],
+    ["nothing set", {}, []],
+    ["a blank reply address", { EMAIL_REPLY_TO: "  " }, []],
+    ["a reply address", { EMAIL_REPLY_TO: " events@example.test " }, []],
+    ["a named reply address", { EMAIL_REPLY_TO: "Trades Hall <events@example.test>" }, []],
+    ["one venue", { TWIN_PUBLIC_VENUE_SLUGS: "trades-hall" }, []],
+    ["two venues", { TWIN_PUBLIC_VENUE_SLUGS: "trades-hall, other-hall" }, []],
+    ["one venue and a stray comma", { TWIN_PUBLIC_VENUE_SLUGS: "trades-hall," }, []],
+    ["a blank date", { LEGACY_PROPOSAL_SHARE_CODE_SUNSET: " " }, []],
+    ["a date", { LEGACY_PROPOSAL_SHARE_CODE_SUNSET: "2027-01-01T00:00:00.000Z" }, []],
+  ])("names each variable that will not do what it looks like: %s", (_, set, said) => {
+    expect(environmentWarnings(validateEnv({ ...base, ...set }))).toEqual(said);
+  });
+
+  it("never puts the value in the log", () => {
+    const wrong = { EMAIL_REPLY_TO: "private-inbox", TWIN_PUBLIC_VENUE_SLUGS: ",,,", LEGACY_PROPOSAL_SHARE_CODE_SUNSET: "whenever-suits" };
+    const said = environmentWarnings(validateEnv({ ...base, ...wrong }));
+    expect(said).toHaveLength(3);
+    for (const sentence of said) {
+      for (const value of Object.values(wrong)) expect(sentence).not.toContain(value);
+    }
+  });
+
+  it("says it when the server starts", async () => {
+    const lines: string[] = [];
+    const server = await buildServer(
+      validateEnv({ DATABASE_URL: "postgresql://mock:mock@localhost/mock", TWIN_PUBLIC_VENUE_SLUGS: " , " }),
+      { logStream: { write: (line) => { lines.push(line); } } },
+    );
+    await server.close();
+    expect(lines.filter((line) => line.includes("TWIN_PUBLIC_VENUE_SLUGS is set but names no venue"))).toHaveLength(1);
   });
 });

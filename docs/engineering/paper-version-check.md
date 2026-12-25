@@ -55,6 +55,11 @@ upgrade brief (`final__judge.json`,
 - Ink carries the meaning: the QR is black on white, and where the sheet uses
   the House copper or brick the words say the same thing, so a mono laser print
   loses nothing.
+- A sheet opened for an event since cancelled or lost says "The requested event
+  is no longer going ahead.": on the PDF under the event's name on page 1 and
+  on the setup's own page, and at the head of the browser's print. It is read
+  when the PDF is made or the page is opened, so paper printed before the
+  cancellation does not say it, and neither does the check behind the code.
 
 ## What the check answers
 

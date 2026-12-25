@@ -234,10 +234,31 @@ describe("the mark that leads a report to its source map", () => {
     }
   });
 
-  it("does not follow the folder of the build", async () => {
+  /** The scripts whose names differ when the same site is built in another folder. Its routes open a style by its address, as the app's do. */
+  async function renamedElsewhere(rules: Rules): Promise<readonly string[]> {
     const elsewhere = join(dirname(site), "another", "folder", "site");
-    for (const [file, text] of Object.entries(SITE)) await put(file, text, elsewhere);
-    expect(names(await buildSite("release-one", {}, elsewhere))).toEqual(names(await buildSite("release-one")));
+    const opensAStyle = {
+      ...SITE,
+      "src/print.css": "body { color: black; }\n",
+      "src/router.ts": `import printHref from "./print.css?url";\ndocument.body.title = printHref;\n${SITE["src/router.ts"] ?? ""}`,
+    };
+    for (const root of [site, elsewhere]) for (const [file, text] of Object.entries(opensAStyle)) await put(file, text, root);
+    try {
+      const here = await buildSite("release-one", rules);
+      expect(here.scripts.get("index")?.code).toMatch(/\/assets\/print-[\w-]{8}\.css/u);
+      const there = names(await buildSite("release-one", rules, elsewhere));
+      return Object.entries(names(here)).filter(([name, file]) => there[name] !== file).map(([name]) => name);
+    } finally {
+      await put("src/router.ts", SITE["src/router.ts"] ?? "");
+    }
+  }
+
+  it("does not follow the folder of the build", async () => {
+    expect(await renamedElsewhere({})).toEqual([]);
+  });
+
+  it("would follow it with the reporter's own marks, in a script that opens a style: Vite writes the style's path first", async () => {
+    expect(await renamedElsewhere({ steady: false })).toEqual(["index"]);
   });
 
   /** The mark of a page that opens a note, for a build that holds these modules. */
