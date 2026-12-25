@@ -2,7 +2,7 @@
 
 - Status: built on its branch, which stands on T-1068 (#820). API only: one statement of one service file, two notes in it and one
   case. No migration. Nothing merged.
-- Impact: 2. Effort: half a day. Dependencies: T-943, which opens the same two files and lands first.
+- Impact: 2. Effort: half a day. Dependencies: none. T-943 opens the same two files and lands after this.
 - Source: a measuring, on 24 December 2026, of the jobs that nobody sees.
 
 ## What was slow
