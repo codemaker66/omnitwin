@@ -312,17 +312,68 @@ day's Grand Hall breakfast (Setup phase 07:00, doors 08:00) printed "Room ready 
 
 - `GET` a venue day's cover as a PDF: staff of that venue only, rendered per request, `Cache-Control: private,
   no-store` (it carries allergy and access notes).
-- The venue's bookings that day on its own clock (04:00 to 04:00, as the Diary counts it); each booking's layout
+- The venue's bookings that day on its own clock (from its own boundary hour, as the Day Board counts it); each booking's layout
   assembled by `assembleSheetDataV2`. A board of rooms against time, one card per event (ready by, guests in,
   guests, layout, from the store, approved or draft), keep in view for the whole day, call on the day, on duty.
-- Unknowns are named, not invented: an end time not set; a ready time not given.
+- Unknowns are named, not invented.
+
+### As built: F (24 December 2026)
+
+One PDF for the whole day: the cover, then each event's own setup sheet, in the day's order.
+
+- **Where:** `GET /hallkeeper/venues/:venueId/days/:date/sheet`, and the button "Today’s sheets" ("This day’s sheets" on
+  another day) on the Day Board. Each sheet is the one `GET /hallkeeper/:configId/sheet` prints, page for page, with its own
+  "Page 1 of 3".
+- **Who:** the venue's floor roles and platform admins, decided before anything is read. Another venue's staff get the
+  same refusal whether or not the venue exists. Drawn for each request, never stored, `private, no-store`.
+- **The day** is the Day Board's: the venue's clock, from its own boundary hour. Prospects, released, cancelled and
+  deleted bookings are left out. An event begun on an earlier day shows on the board and has no sheet again; Keep in view, Call
+  on the day and On duty say which day's sheets have its own. A booking that begins between midnight and the boundary hour goes
+  with the night before, unless most of it comes after that hour: a hire of the whole day, from 00:00, is that day's. A booking
+  that still holds a room for a cancelled or lost event stays on the board, says "No longer going ahead", and prints no sheet.
+- **Work that no booking holds** is on the board as on the Day Board's cards: tonight's set-up for tomorrow, or drinks in a room
+  the event has not booked. "Setup · Campbell–Rao wedding", "Provisional" first when the event is only held. It has no card and no sheet.
+- **A layout prints** when it serves the booking's event (linked, a live variant, or the plan frozen onto one of the
+  event's phases) and is drawn for the booking's room. Two layouts for one room both print, and the card asks which.
+  Every read names the venue, so a stray link to another venue's layout prints nothing.
+- **The board:** a row for each room in the venue's order, then a line for each door. The hatched band runs from Setup
+  from to Ready by, the bar from when guests come in. A name its bar would cut stands whole under it when there is room.
+  The hours run to the end of whatever ends that day, a booking begun earlier included.
+- **Up to six events** have a card each. Whether the room may be set comes first, straight under the event's name: approved,
+  or, on the same wash as Keep in view, a draft or whatever is wrong with its sheets. The board marks a draft too. Then Ready by,
+  guests in, until when the room is booked, guests, layout, the setup window, and the first of what to bring from the store
+  (the tables and the chairs first).
+- **A time on another day** is led by its weekday, or by its date when that is more than five days off ("Ready 17 Oct 13:30"),
+  the doors' and the team briefing's too: an event may have moved by a week since its sheet was approved, and a weekday would
+  name the wrong one.
+- **More than six:** a number on each bar, and a list under the board with the same numbers, a line for each room an event
+  uses: room, event, set up, ready, in, until, guests, and the state of its sheet in a word or two ("Draft", "No layout",
+  "1 missing"). No event's name is cut while a smaller size or leaving out a hold's option makes room. An end after midnight keeps its weekday only past the venue's own day. A full
+  page says how many rows are on the next.
+- **Keep in view today:** each allergy, then the meals made for allergens, then each event's access needs on
+  one line of their own, all led by their room, by the time too when the room has two events, and by the event's name when both
+  hold it for the same hour (and by which option each is, when they share a name). A note typed on lines of its own keeps them
+  apart, and what a note says of two tables is said for both.
+- **What nobody entered is named:** "Nothing entered for Robert Adam Room", "No setup sheet for Saloon", "Sheet unavailable for
+  Reception Room", under Keep in view, Call on the day and On duty. An empty list never reads as "none".
+- **Ready by** is its sheet's own. With no layout linked it is when guests come in; with an unavailable sheet it is "—". A
+  card belongs to a booking, so "a ready time not given" cannot occur on it.
+- **Nothing booked:** the cover alone, saying so.
+- **Limits:** 35 sheets a day and 30 seconds, then a plain refusal that points to the sheets one by one; seven requests a
+  minute for one person. `MAX_DAY_SHEETS` says how 35 was measured.
+- **While it is drawn** the server goes on answering others: the cover and the sheets hand back between pieces. It stops when
+  the reader leaves. One day is drawn at a time, in the order asked, so the first to ask is not held up by the next.
+- **The button** waits up to a minute, can be cancelled, ignores a second press, and has words of its own for each way
+  it can end: signed out, another venue, too many sheets, too slow, no answer, no connection. The wait and the words stand on
+  a line under the tools' row, so the button never moves. The keyboard's place goes to Cancel; Enter pressed again within 0.7 s,
+  or held down, is the same press and cancels nothing.
 
 ## Not built, because the data does not hold it
 
 - Times written only inside notes (a ceremony in another room, a cash bar, door staff) are not lifted into the
   day. The day stays the structured running order.
 - Seat positions: the plan rings the table and does not guess which chair is "seat 4".
-- A phone number for the duty manager: none is stored, so On duty shows the name and role.
+- A phone number for the duty manager: none is stored, so On duty shows the name and role, on the cover too.
 - A ceremony mentioned only in a wedding's notes gets no card on the cover until it is booked as a room use.
 
 ## Checks
