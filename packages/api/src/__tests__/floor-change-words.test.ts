@@ -265,6 +265,37 @@ describe("describeEventEdit", () => {
     });
   });
 
+  it("names each of the three numbers in its own words, first given, moved and taken away", () => {
+    const none = event({ headcountGuaranteed: null, headcountExpected: 150, headcountSetFor: null });
+    const first = event({ headcountGuaranteed: 130, headcountExpected: 150, headcountSetFor: 160 });
+    const moved = event({ guestCount: 155, headcountGuaranteed: 135, headcountExpected: 155, headcountSetFor: 170 });
+    expect(describeEventEdit(none, first, LONDON)).toEqual({
+      summary: "Anderson wedding: guaranteed now 130; room set for 160.",
+      beforeSummary: "no guaranteed number · no number to set the room for",
+      afterSummary: "130 guaranteed · room set for 160",
+    });
+    expect(describeEventEdit(first, moved, LONDON).summary)
+      .toBe("Anderson wedding: guests 150 to 155; guaranteed 130 to 135; room set for 170, not 160.");
+    expect(describeEventEdit(first, none, LONDON).summary)
+      .toBe("Anderson wedding: guaranteed number no longer set; number the room is set for no longer given.");
+  });
+
+  it("says last what took the same number, and what a copy held when it was another", () => {
+    const id = "00000000-0000-4000-8000-0000000000d1";
+    const copy = (was: number | null) => ({ id, was, now: 180 });
+    const part = (name: string) => ({ ...copy(150), name });
+    const words = (carried: { deal?: number | null; enquiries?: (number | null)[]; parts?: string[] }) => describeEventEdit(event(), event({ guestCount: 180 }), LONDON, {
+      deal: carried.deal === undefined ? null : copy(carried.deal),
+      enquiries: (carried.enquiries ?? []).map(copy),
+      phases: (carried.parts ?? []).map(part),
+    }).summary.replace("Anderson wedding: guests 150 to 180.", "").trim();
+    expect(words({})).toBe("");
+    expect(words({ deal: 150 })).toBe("The same on the deal.");
+    expect(words({ deal: 120, enquiries: [null], parts: ["Dinner"] })).toBe("The same on the deal (it said 120), the enquiry (it had none) and Dinner.");
+    expect(words({ enquiries: [100, 150], parts: ["Drinks", "Dinner", "Speeches", "Dancing"] }))
+      .toBe("The same on an enquiry (it said 100), an enquiry and 4 parts of the day.");
+  });
+
   it("gives the new hours in the venue's clock", () => {
     expect(describeEventEdit(event(), event({ startsAt: at("2026-11-14T19:00:00Z") }), LONDON)).toEqual({
       summary: "Anderson wedding: hours now Sat 14 Nov, 19:00 – 23:00.",

@@ -1,0 +1,15 @@
+src/__tests__/floor-change-words.test.ts
+src/__tests__/onboarding-routes.test.ts
+src/__tests__/events.test.ts
+src/__tests__/event-authority-routes.test.ts
+src/__tests__/event-plan-lifecycle-routes.test.ts
+src/__tests__/booking-event-bind.test.ts
+src/__tests__/event-day-ops.test.ts
+src/__tests__/event-architect-authority.test.ts
+src/__tests__/enquiry-name-writers-guard.test.ts
+src/__tests__/events-made-for-guard.test.ts
+src/__tests__/outer-column-guard.test.ts
+src/__tests__/platform-postgres-shards.test.ts
+src/__tests__/required-postgres-suites-check.test.ts
+src/__tests__/pricing-rules-read-guard.test.ts
+src/__tests__/pool-work-after-a-commit.test.ts

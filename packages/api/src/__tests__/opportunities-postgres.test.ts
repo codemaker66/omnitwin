@@ -188,6 +188,34 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     ]);
   });
 
+  it("keeps every follow-up still open, however many done since, and the newest hundred of those", async () => {
+    await pool.query(
+      `INSERT INTO follow_up_tasks (opportunity_id, title, status, created_at, updated_at)
+       VALUES ($1, 'Call about the menu', 'open', '2026-01-05T12:00:00Z', '2026-01-05T12:00:00Z')`,
+      [opportunityId(1)],
+    );
+    // A hundred and one since, all done: the oldest of them is the one left out.
+    await pool.query(
+      `INSERT INTO follow_up_tasks (opportunity_id, title, status, created_at, updated_at)
+       SELECT $1, 'Done ' || n, 'done', timestamptz '2026-02-01T12:00:00Z' + n * interval '1 hour', now()
+       FROM generate_series(1, 101) AS n`,
+      [opportunityId(1)],
+    );
+    // Another deal's follow-up is never among them.
+    await pool.query(
+      "INSERT INTO follow_up_tasks (opportunity_id, title, status) VALUES ($1, 'Another deal', 'open')",
+      [opportunityId(2)],
+    );
+
+    const res = await server.inject({ method: "GET", url: `/opportunities/${opportunityId(1)}`, headers: headers() });
+    expect(res.statusCode).toBe(200);
+    const titles = (JSON.parse(res.body) as DetailBody).data.tasks.map((task) => task.title);
+    expect(titles).toHaveLength(101);
+    expect(titles[0]).toBe("Done 101");
+    expect(titles.at(-2)).toBe("Done 2");
+    expect(titles.at(-1)).toBe("Call about the menu");
+  });
+
   it("says who the deal is with, the room they asked for, and every move with who made it and why", async () => {
     const account = randomUUID();
     const contact = randomUUID();

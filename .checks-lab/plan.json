@@ -1,0 +1,200 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/pricing.ts src/api/proposals.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/ClientsDesk.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/ClientsDesk.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/changed-elsewhere.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/pricing/PricingDesk.tsx src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/pricing/pricing-unsaved.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/booking-event-bind-postgres.test.ts src/__tests__/event-mutations-postgres.test.ts src/__tests__/floor-change-words.test.ts src/__tests__/notices-after-a-move-postgres.test.ts src/__tests__/onboarding-postgres.test.ts src/__tests__/onboarding-routes.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/pricing-desk-postgres.test.ts src/db/schema.ts src/routes/events.ts src/routes/onboarding.ts src/routes/opportunities.ts src/routes/pricing-rules.ts src/services/event-binding.ts src/services/event-mutations.ts src/services/event-numbers.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-numbers.test.ts src/__tests__/onboarding-seen.test.ts src/__tests__/pricing.test.ts src/event-numbers.ts src/event-phase-graph.ts src/index.ts src/onboarding.ts src/pricing.ts"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs h"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "an-unsent-enquiry-follows",
+          "a-closed-enquiry-follows",
+          "another-events-enquiry-follows",
+          "a-closed-deal-follows",
+          "another-events-deal-follows",
+          "the-enquiries-are-not-held",
+          "the-deal-is-not-held",
+          "the-deal-stays-behind",
+          "the-enquiry-stays-behind",
+          "the-parts-of-the-day-stay-behind",
+          "a-part-with-its-own-number-follows",
+          "another-events-day-follows",
+          "a-copy-that-agrees-is-written-again",
+          "anybody-holds-the-enquiry",
+          "the-event-waits-for-a-booking",
+          "a-colleagues-number-written-over",
+          "the-refusal-does-not-say-how-they-stand",
+          "nought-kept-as-a-number",
+          "the-expected-number-kept-in-one-place-only",
+          "the-count-left-as-it-was",
+          "the-guaranteed-number-not-written",
+          "the-set-for-number-not-written",
+          "only-the-expected-number-is-told",
+          "a-copy-put-right-off-the-record",
+          "the-same-press-recorded-twice",
+          "a-copy-put-right-rings-the-floor",
+          "a-copy-put-right-asks-the-floor",
+          "the-change-does-not-say-what-went-with-it",
+          "the-newest-version-for-the-one-sent",
+          "a-withdrawn-proposal-keeps-a-number",
+          "a-reopened-layout-counts-as-approved",
+          "a-version-nobody-approved",
+          "the-first-approval-for-the-last",
+          "a-part-with-its-own-number-said-to-follow",
+          "another-venue-reads-the-numbers",
+          "the-floor-reads-the-numbers",
+          "the-answer-leaves-out-the-numbers",
+          "the-event-leaves-out-its-numbers"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "types",
+        "names": [
+          "the-expected-number-over-the-count-people-read",
+          "nought-is-a-number",
+          "a-number-of-none",
+          "no-most",
+          "no-most-on-the-count",
+          "no-most-on-a-new-event",
+          "two-numbers-for-one",
+          "seen-says-anything",
+          "seen-says-too-little",
+          "seen-says-too-much"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "api",
+        "names": [
+          "a-first-number-moved-from-none",
+          "a-number-taken-away-unsaid",
+          "what-went-with-it-unsaid",
+          "what-a-copy-said-unsaid",
+          "every-copy-says-what-it-said",
+          "every-part-of-a-long-day-named"
+        ]
+      }
+    }
+  }
+}

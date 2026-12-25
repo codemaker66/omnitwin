@@ -1,0 +1,272 @@
+{
+ "an-unsent-enquiry-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "[\"draft\", ...CLOSED_ENQUIRY_STATES]",
+  "to": "[...CLOSED_ENQUIRY_STATES]"
+ },
+ "a-closed-enquiry-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "[\"draft\", ...CLOSED_ENQUIRY_STATES]",
+  "to": "[\"draft\"]"
+ },
+ "another-events-enquiry-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "and(eq(enquiries.eventId, eventId), notInArray(",
+  "to": "and(notInArray("
+ },
+ "a-closed-deal-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "isNull(opportunities.deletedAt), inArray(opportunities.stage, [...OPEN_OPPORTUNITY_STAGES])",
+  "to": "isNull(opportunities.deletedAt)"
+ },
+ "another-events-deal-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "and(eq(opportunities.eventId, eventId), isNull(",
+  "to": "and(isNull("
+ },
+ "the-enquiries-are-not-held": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": ".from(enquiries).where(openEnquiryOf(eventId)).orderBy(enquiries.id).for(\"no key update\")",
+  "to": ".from(enquiries).where(openEnquiryOf(eventId)).orderBy(enquiries.id)"
+ },
+ "the-deal-is-not-held": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": ".from(opportunities).where(openDealOf(eventId)).orderBy(opportunities.id).limit(1).for(\"no key update\")",
+  "to": ".from(opportunities).where(openDealOf(eventId)).orderBy(opportunities.id).limit(1)"
+ },
+ "the-deal-stays-behind": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "eq(opportunities.id, deal.id)",
+  "to": "eq(opportunities.title, \"\")"
+ },
+ "the-enquiry-stays-behind": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "inArray(enquiries.id, asked.map((enquiry) => enquiry.id))",
+  "to": "eq(enquiries.name, \"\")"
+ },
+ "the-parts-of-the-day-stay-behind": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "was === null || was === now ? []",
+  "to": "was !== null ? []"
+ },
+ "a-part-with-its-own-number-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "and(eq(eventPhases.eventId, change.eventId), eq(eventPhases.guestCount, was))",
+  "to": "eq(eventPhases.eventId, change.eventId)"
+ },
+ "another-events-day-follows": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "and(eq(eventPhases.eventId, change.eventId), eq(eventPhases.guestCount, was))",
+  "to": "eq(eventPhases.guestCount, was)"
+ },
+ "a-copy-that-agrees-is-written-again": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "now === null || copy.guests === now ? []",
+  "to": "now === null ? []"
+ },
+ "anybody-holds-the-enquiry": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "known !== undefined && canWriteEvents(actor, known.venueId)",
+  "to": "known !== undefined"
+ },
+ "the-event-waits-for-a-booking": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": ".limit(1).for(\"no key update\")",
+  "to": ".limit(1).for(\"update\")"
+ },
+ "a-colleagues-number-written-over": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "if (fields.length > 0) {",
+  "to": "if (fields.length > 9) {"
+ },
+ "the-refusal-does-not-say-how-they-stand": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "details: { fields, numbers: stood }",
+  "to": "details: { fields }"
+ },
+ "nought-kept-as-a-number": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "patch.guestCount === 0 ? null : patch.guestCount",
+  "to": "patch.guestCount"
+ },
+ "the-expected-number-kept-in-one-place-only": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "headcountExpected: expectedMoved ? numbers.headcountExpected : row.headcountExpected",
+  "to": "headcountExpected: row.headcountExpected"
+ },
+ "the-count-left-as-it-was": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "guestCount: expectedMoved ? numbers.headcountExpected ?? 0 : row.guestCount",
+  "to": "guestCount: row.guestCount"
+ },
+ "the-guaranteed-number-not-written": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "headcountGuaranteed: next.headcountGuaranteed, ",
+  "to": ""
+ },
+ "the-set-for-number-not-written": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "headcountSetFor: next.headcountSetFor,",
+  "to": ""
+ },
+ "only-the-expected-number-is-told": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "return EVENT_NUMBER_FIELDS.some((field) => before[field] !== after[field]);",
+  "to": "return before.headcountExpected !== after.headcountExpected;"
+ },
+ "a-copy-put-right-off-the-record": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "if (!eventMoved && !anythingCarried(carried)) {",
+  "to": "if (!eventMoved) {"
+ },
+ "the-same-press-recorded-twice": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "if (!eventMoved && !anythingCarried(carried)) {",
+  "to": "if (affectedSurfaces.length > 9) {"
+ },
+ "a-copy-put-right-rings-the-floor": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "...(eventMoved ? {} : { noticeRoles: [] }),",
+  "to": ""
+ },
+ "a-copy-put-right-asks-the-floor": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "const requiresAcknowledgement = affectedSurfaces.some(surface => surface !== \"evidence\");",
+  "to": "const requiresAcknowledgement = true;"
+ },
+ "the-change-does-not-say-what-went-with-it": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "venue?.timezone ?? \"Europe/London\", carried);",
+  "to": "venue?.timezone ?? \"Europe/London\");"
+ },
+ "the-newest-version-for-the-one-sent": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "eq(proposalVersions.version, proposals.sentVersion)",
+  "to": "eq(proposalVersions.version, proposals.currentVersion)"
+ },
+ "a-withdrawn-proposal-keeps-a-number": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "isNull(proposals.deletedAt), inArray(proposals.status, [...SENT_PROPOSAL_STATUSES])",
+  "to": "isNull(proposals.deletedAt)"
+ },
+ "a-reopened-layout-counts-as-approved": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "eq(configurations.reviewStatus, \"approved\"),",
+  "to": ""
+ },
+ "a-version-nobody-approved": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "isNotNull(configurationSheetSnapshots.approvedAt),",
+  "to": ""
+ },
+ "the-first-approval-for-the-last": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "desc(configurationSheetSnapshots.version)",
+  "to": "configurationSheetSnapshots.version"
+ },
+ "a-part-with-its-own-number-said-to-follow": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "part.guests === null || part.guests === numbers.headcountExpected",
+  "to": "true"
+ },
+ "another-venue-reads-the-numbers": {
+  "file": "packages/api/src/routes/events.ts",
+  "from": "    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);\n    if (eventRow === null) return;\n    return { data: await readEventNumbers(db, eventRow) };",
+  "to": "    const [eventRow] = await db.select().from(events).where(eq(events.id, params.data.id));\n    if (eventRow === undefined) return;\n    return { data: await readEventNumbers(db, eventRow) };"
+ },
+ "the-floor-reads-the-numbers": {
+  "file": "packages/api/src/routes/events.ts",
+  "from": "    if (!requireEventWriteRole(request, reply)) return;\n    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);\n    if (eventRow === null) return;\n    return { data: await readEventNumbers(db, eventRow) };",
+  "to": "    const [eventRow] = await db.select().from(events).where(and(eq(events.id, params.data.id), eq(events.venueId, request.user.venueId ?? \"\")));\n    if (eventRow === undefined) return reply.status(403).send({});\n    return { data: await readEventNumbers(db, eventRow) };"
+ },
+ "the-answer-leaves-out-the-numbers": {
+  "file": "packages/api/src/routes/events.ts",
+  "from": "numbers: result.numbers }",
+  "to": "}"
+ },
+ "the-event-leaves-out-its-numbers": {
+  "file": "packages/api/src/routes/events.ts",
+  "from": "    ...eventNumbersOf(row),\n",
+  "to": ""
+ },
+ "the-expected-number-over-the-count-people-read": {
+  "file": "packages/types/src/event-numbers.ts",
+  "from": "stated(row.guestCount) ?? stated(row.headcountExpected)",
+  "to": "stated(row.headcountExpected) ?? stated(row.guestCount)"
+ },
+ "nought-is-a-number": {
+  "file": "packages/types/src/event-numbers.ts",
+  "from": "count !== null && count > 0 ? count : null",
+  "to": "count"
+ },
+ "a-number-of-none": {
+  "file": "packages/types/src/event-numbers.ts",
+  "from": "export const EventHeadcountSchema = z.number().int().positive()",
+  "to": "export const EventHeadcountSchema = z.number().int().nonnegative()"
+ },
+ "no-most": {
+  "file": "packages/types/src/event-numbers.ts",
+  "from": "z.number().int().positive().max(MOST_EVENT_GUESTS)",
+  "to": "z.number().int().positive()"
+ },
+ "no-most-on-the-count": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "guestCount: z.number().int().nonnegative().max(MOST_EVENT_GUESTS).optional()",
+  "to": "guestCount: z.number().int().nonnegative().optional()"
+ },
+ "no-most-on-a-new-event": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "guestCount: z.number().int().nonnegative().max(MOST_EVENT_GUESTS).default(0)",
+  "to": "guestCount: z.number().int().nonnegative().default(0)"
+ },
+ "two-numbers-for-one": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "value.guestCount !== (value.headcountExpected ?? 0)",
+  "to": "false"
+ },
+ "seen-says-anything": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "(seen[field] === undefined) !== (value[field] === undefined)",
+  "to": "false"
+ },
+ "seen-says-too-little": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "(seen[field] === undefined) !== (value[field] === undefined)",
+  "to": "seen[field] !== undefined && value[field] === undefined"
+ },
+ "seen-says-too-much": {
+  "file": "packages/types/src/event-phase-graph.ts",
+  "from": "(seen[field] === undefined) !== (value[field] === undefined)",
+  "to": "seen[field] === undefined && value[field] !== undefined"
+ },
+ "a-first-number-moved-from-none": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "from === null ? words.first(to) : words.moved(from, to)",
+  "to": "words.moved(from ?? 0, to)"
+ },
+ "a-number-taken-away-unsaid": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "to === null ? words.taken :",
+  "to": "to === null ? words.stands(to) :"
+ },
+ "what-went-with-it-unsaid": {
+  "file": "packages/api/src/services/event-mutations.ts",
+  "from": "${carriedWords(carried, held.headcountExpected)}",
+  "to": ""
+ },
+ "what-a-copy-said-unsaid": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "if (copy.was === eventWas) return \"\";",
+  "to": "if (copy.was !== 0) return \"\";"
+ },
+ "every-copy-says-what-it-said": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "if (copy.was === eventWas) return \"\";",
+  "to": ""
+ },
+ "every-part-of-a-long-day-named": {
+  "file": "packages/api/src/services/event-numbers.ts",
+  "from": "carried.phases.length > 3",
+  "to": "carried.phases.length > 30"
+ }
+}
