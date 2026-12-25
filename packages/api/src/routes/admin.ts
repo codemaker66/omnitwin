@@ -105,7 +105,7 @@ export async function adminRoutes(
 ): Promise<void> {
   const { db } = opts;
   const uploadObjects: UploadObjectStore = opts.uploadObjects ?? { remove: () => Promise.resolve(false) };
-  const pageFetcher = opts.pageFetcher ?? createHttpsPageFetcher();
+  const pageFetcher = opts.pageFetcher ?? createHttpsPageFetcher({ log: server.log });
 
   // POST /admin/cleanup — trigger manual cleanup of stale preview configs,
   // orphaned uploads, guests' allergy notes past their retention, remembered
@@ -368,6 +368,7 @@ export async function adminRoutes(
       venueId: null,
       now: new Date(),
       fetcher: pageFetcher,
+      log: request.log,
       runBy: scheduled ? "schedule" : "person",
       triggeredBy: scheduled ? null : request.user.id,
     }));

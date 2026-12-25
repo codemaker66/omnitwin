@@ -439,6 +439,30 @@ describe("only the public internet", () => {
     await expect(fetcher.get(new URL("http://competitor.example/x"))).resolves.toEqual({ kind: "failure", failure: "blocked_address" });
   });
 
+  it("writes what it could not read to the server's log, by the site's name and never the page's address, and answers as before", async () => {
+    const lines: unknown[] = [];
+    const log = { warn: (...line: unknown[]) => { lines.push(line); } };
+    const gone = Object.assign(new Error("getaddrinfo ENOTFOUND competitor.example"), { code: "ENOTFOUND" });
+    const answers: [Parameters<typeof createHttpsPageFetcher>[0], string, unknown][] = [
+      [{ resolver: () => Promise.reject(gone) }, "network", gone],
+      [{ resolver: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]) }, "blocked_address", expect.any(Error)],
+    ];
+    for (const [options, failure, err] of answers) {
+      lines.length = 0;
+      await expect(createHttpsPageFetcher({ ...options, log } as Parameters<typeof createHttpsPageFetcher>[0]).get(new URL("https://competitor.example/weddings?for=jane")))
+        .resolves.toEqual({ kind: "failure", failure });
+      expect(lines).toEqual([[{ event: "page_check.unread", host: "competitor.example", failure, err }, "a page check could not read a public page"]]);
+      expect(JSON.stringify(lines)).not.toContain("weddings");
+    }
+  });
+
+  it("answers though the log cannot be written", async () => {
+    const log = { warn: () => { throw new Error("TEST ONLY: the disk is full"); } };
+    const resolver = () => Promise.reject(new Error("TEST ONLY: no such host"));
+    await expect(createHttpsPageFetcher({ resolver, log } as Parameters<typeof createHttpsPageFetcher>[0]).get(new URL("https://competitor.example/weddings")))
+      .resolves.toEqual({ kind: "failure", failure: "network" });
+  });
+
   it("names itself plainly", () => {
     expect(PAGE_CHECK_USER_AGENT).toMatch(/^VenviewerPageCheck\/1\.0 \(\+https:\/\/venviewer\.com; /u);
     expect(PAGE_CHECK_USER_AGENT).toContain("keeps a hash, never the content");
@@ -457,6 +481,15 @@ describe("one check", () => {
     expect(again.outcome).toBe("unchanged");
     const changed = await checkPage({ fetcher: fakeFetcher({ ...robotsOk, [PAGE]: page(HTML("£135")) }), pageUrl: PAGE, website: SITE, previousHash: first.hash });
     expect(changed.outcome).toBe("changed");
+  });
+
+  it("logs a redirect to no address at all, and still says the page moved", async () => {
+    const lines: unknown[] = [];
+    const log = { warn: (...line: unknown[]) => { lines.push(line); } };
+    const fetcher = fakeFetcher({ ...robotsOk, [PAGE]: { kind: "response", status: 302, body: "", location: "https://[not-an-address/prices" } });
+    const input = { fetcher, pageUrl: PAGE, website: SITE, previousHash: null, log };
+    expect(await checkPage(input)).toEqual({ outcome: "moved", robots: "allowed", httpStatus: 302, hash: null });
+    expect(lines).toEqual([[{ event: "page_check.unread", host: new URL(SITE).hostname, failure: "bad_address" }, expect.any(String)]]);
   });
 
   it("does not read a page robots.txt disallows", async () => {

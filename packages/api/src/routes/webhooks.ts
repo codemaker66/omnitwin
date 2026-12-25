@@ -8,6 +8,7 @@ import {
   CLERK_ACCOUNT_DELETED, clerkAccountDeleted, getUserByClerkId, lockAuthEmail, lockClerkAccount, normalizeAuthEmail,
 } from "../middleware/auth.js";
 import { evictClerkEmailCacheEntry } from "../middleware/clerk-email.js";
+import { emit } from "../observability/event-bus.js";
 import { endRememberedNotesWithAccount } from "../services/dietary-memory.js";
 import { emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations } from "../services/offboarding.js";
 import { isClientSideRole } from "../utils/query.js";
@@ -366,6 +367,10 @@ export async function webhookRoutes(
       const result = await processClerkWebhookEvent(parsed.event, persistence);
       if (result.status === "ignored") {
         server.log.warn(result, "Clerk user event ignored by access policy");
+      } else {
+        // An account deleted here is off every team: its open screens stop
+        // hearing the venue now (ws/diary-access.ts).
+        emit(server.log, "access.changed", { userId: null, clerkId: result.clerkId, at: new Date().toISOString() });
       }
       return reply.status(200).send({ received: true });
     } catch (err) {
