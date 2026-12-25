@@ -15,27 +15,26 @@ concurrency:
 
 jobs:
   measure:
-    name: ${{ matrix.where }} on ${{ matrix.image }}
-    runs-on: ${{ matrix.image }}
+    name: Mac and iPhone, ${{ matrix.try }}
+    runs-on: macos-26
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { image: macos-26, where: mac }
-          - { image: macos-26, where: iphone }
+        # Both do the same, so that one machine is enough when they are scarce.
+        try: [first, second]
     steps:
       - uses: actions/checkout@v5
         with:
           sparse-checkout: .checks-lab
           persist-credentials: false
       - name: Measure
-        run: bash .checks-lab/quiet-line/run.sh ${{ matrix.where }} 330
+        run: bash .checks-lab/quiet-line/run.sh 330
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: quiet-line-${{ matrix.image }}-${{ matrix.where }}
+          name: quiet-line-${{ matrix.try }}
           path: |
             ${{ runner.temp }}/quiet-line/results-*.json
-            ${{ runner.temp }}/quiet-line/screen.png
+            ${{ runner.temp }}/quiet-line/screen-*.png
           retention-days: 7
