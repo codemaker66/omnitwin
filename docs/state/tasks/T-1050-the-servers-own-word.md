@@ -103,3 +103,8 @@
   `env-reads`, `env`, `public-mcp-budget`, `public-mcp`, `role-vocabulary-routes`, `run-cleanup`, `ai-usage`, `clerk-email`,
   `db-client-local`.
 - In the web app: `enquiry-send-key`, `enquiry-limit-words`, and the six pages that send an enquiry or a supplier's reply.
+- Two stored browser pictures are drawn anew by the workflow that draws them on its own runner
+  (`operational-state-visual-performance`):
+  - the supplier's page when no answer came back, for its new sentence and what stands below it;
+  - the internal room registry, which says "internal ready" for the Reception Room since
+    [T-1067](T-1067-small-pages-say-what-is-so.md).
