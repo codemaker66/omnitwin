@@ -5,10 +5,11 @@ import { Check, ChevronDown } from "lucide-react";
 import type { PublishedRoomSlug } from "@omnitwin/types";
 import { slateAside, slateSaveState, type CannotSave, type SlateAside, type SlateSaveMark, type SlateSaveState } from "../../lib/editor-save-status.js";
 import { customerEventPath } from "../../lib/event-access.js";
-import { refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
+import { PLAN_FORMAT_NEWER_CODE, refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { lastInputWasKeys, letter, usePlannerKeyBindings } from "../../lib/planner-keys.js";
 import { actsInRoom, planeFacts, slateEyebrow, venueDay, type PlaneFacts } from "../../lib/slate-facts.js";
 import { statedGuestCount } from "../../lib/stated-guest-count.js";
+import { studioPlanAddress } from "../../lib/studio-open.js";
 import { useFreezePhaseLayoutSnapshot } from "../../hooks/use-freeze-phase-layout-snapshot.js";
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
@@ -49,10 +50,10 @@ const LazyClerkRouteProvider = lazy(() => import("../auth/ClerkRouteProvider.js"
 // layout. Status is always words; dots, the tick and colour repeat them.
 // ---------------------------------------------------------------------------
 
-export type SlateActionId = "try-again" | "show-theirs" | "keep-mine" | "sign-in" | "bring-back" | "leave-anyway" | "dismiss" | "dismiss-note";
+export type SlateActionId = "try-again" | "show-theirs" | "keep-mine" | "sign-in" | "bring-back" | "leave-anyway" | "open-there" | "dismiss" | "dismiss-note";
 
 /** A way forward that runs a while (Dismiss is done at once: a refused clear's notice, or the note carrying one here). */
-type SlateBusyId = Exclude<SlateActionId, "bring-back" | "dismiss" | "dismiss-note">;
+type SlateBusyId = Exclude<SlateActionId, "bring-back" | "open-there" | "dismiss" | "dismiss-note">;
 
 /** The notice under the plane, whose keys a Dismiss takes away with it. */
 const SLATE_NOTICE_CLASS = "pc-slate__notice";
@@ -365,6 +366,7 @@ export function Slate(): ReactElement {
     keptOnDevice: facts.keptOnDevice,
     saveError: facts.saveError,
     refusedForHeldNote: refusedOverHeldNote(facts.saveErrorCode),
+    opensInStudio: facts.saveErrorCode === PLAN_FORMAT_NEWER_CODE,
     refusedClear: facts.refusedClear,
     conflict: conflict === null ? null : {
       changedByName: conflict.changedBy?.name ?? null,
@@ -453,6 +455,10 @@ export function Slate(): ReactElement {
   const onAction = (id: SlateActionId): void => {
     if (id === "sign-in") {
       setSigningIn(true);
+      return;
+    }
+    if (id === "open-there") {
+      if (facts.configId !== null) window.location.assign(studioPlanAddress(facts.configId));
       return;
     }
     if (id === "leave-anyway") {

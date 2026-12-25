@@ -20,7 +20,8 @@ import { Slate } from "../Slate.js";
 // the sentence names.
 // ---------------------------------------------------------------------------
 
-vi.mock("../slate-data.js", () => ({ useSlateAudience: () => null, useEventHold: () => null }));
+const audience = vi.hoisted(() => ({ value: { event: null, graph: null, staff: false, signedIn: true } }));
+vi.mock("../slate-data.js", () => ({ useSlateAudience: () => audience.value, useEventHold: () => null }));
 vi.mock("../../../hooks/use-planner-venue-identity.js", () => ({
   usePlannerVenueIdentity: () => ({ name: "Trades Hall", logoUrl: null, loading: false, known: true }),
 }));
@@ -75,6 +76,7 @@ describe("a save refused because the plan is Studio's", () => {
   });
 
   it.each([true, false])("the slate says it and leads there (a visitor: %s)", (visitor) => {
+    audience.value = { ...audience.value, signedIn: !visitor };
     useEditorStore.setState({ isPublicPreview: visitor });
     render(<MemoryRouter initialEntries={[`/plan/${PLAN}`]}><Slate /></MemoryRouter>);
     const notice = screen.getByRole("alert");
