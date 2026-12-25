@@ -71,13 +71,13 @@ export async function peekAhead(path: string): Promise<unknown> {
 }
 
 /** Settles as the answer does, or fails as a stopped request does. */
-function untilStopped<T>(answer: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+export function untilStopped<T>(answer: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (signal === undefined) return answer;
   return new Promise((resolve, reject) => {
     const stop = (): void => { reject(signal.reason instanceof Error ? signal.reason : new DOMException("Stopped", "AbortError")); };
-    if (signal.aborted) { stop(); return; }
     signal.addEventListener("abort", stop, { once: true });
     void answer.then(resolve, reject).finally(() => { signal.removeEventListener("abort", stop); });
+    if (signal.aborted) stop();
   });
 }
 
