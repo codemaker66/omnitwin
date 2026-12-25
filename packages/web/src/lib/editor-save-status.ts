@@ -136,6 +136,8 @@ export interface SlateSaveInput {
    * reach Venviewer, and trying again meets the same refusal.
    */
   readonly refusedForHeldNote?: boolean;
+  /** That refusal is because the plan was last saved in Trades Hall Studio, where it can still be changed. */
+  readonly opensInStudio?: boolean;
   /**
    * That refusal is of a note the person cleared after someone else had
    * rewritten it (editor-store noteClearsRefused). Nothing they can do makes
@@ -162,7 +164,7 @@ export interface SlateAction<Id extends string> {
 export interface SlateNotice {
   readonly heading: string;
   readonly body: string;
-  readonly actions: readonly SlateAction<"try-again" | "show-theirs" | "keep-mine" | "dismiss">[];
+  readonly actions: readonly SlateAction<"try-again" | "show-theirs" | "keep-mine" | "open-there" | "dismiss">[];
 }
 
 export interface SlateSaveState {
@@ -203,6 +205,14 @@ function keptWhere(keptOnDevice: boolean): string {
 /** Where unsaved work is, as a sentence of a notice. */
 function keptSentence(keptOnDevice: boolean): string {
   return keptOnDevice ? "Your changes are kept on this device." : "Your changes are kept in this tab until it closes.";
+}
+
+/** What the button beside "Open it there to change it." says. */
+export const OPEN_THERE = "Open it there";
+
+/** A save refused because the plan was last saved in Trades Hall Studio: the API's sentence, and where this work is. */
+export function savedInStudioLine(refusal: string, keptOnDevice: boolean): string {
+  return `${refusal} ${keptSentence(keptOnDevice)}`;
 }
 
 /** The API's code for a save the review lock refused. */
@@ -277,7 +287,10 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
     ? {
         heading: input.saveError,
         body: keptSentence(input.keptOnDevice),
-        actions: input.refusedClear === true ? [{ id: "dismiss", label: "Dismiss" }] : [],
+        actions: [
+          ...(input.opensInStudio === true ? [{ id: "open-there" as const, label: OPEN_THERE }] : []),
+          ...(input.refusedClear === true ? [{ id: "dismiss" as const, label: "Dismiss" }] : []),
+        ],
       }
     : null;
   if (input.guest) {

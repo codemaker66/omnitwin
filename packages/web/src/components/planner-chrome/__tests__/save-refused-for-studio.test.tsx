@@ -1,0 +1,102 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { placedObjectToEditor, useEditorStore } from "../../../stores/editor-store.js";
+import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-preview-store.js";
+import { deriveEditorSaveStatus } from "../../../lib/editor-save-status.js";
+import { refusedOverHeldNote } from "../../../lib/guest-plan-notes.js";
+import { SaveErrorToast } from "../../../pages/EditorPage.js";
+import { headerSaveLabel } from "../../editor/cockpit/ReferenceRoomHeader.js";
+import { Slate } from "../Slate.js";
+
+// ---------------------------------------------------------------------------
+// A save this planner cannot make, because the plan was last saved in Trades
+// Hall Studio (409 PLAN_FORMAT_NEWER). Whoever meets it holds work that only
+// this planner shows (editor-store loadConfiguration leads everybody else on).
+//
+// The save did reach Venviewer and every other one meets the same answer, so
+// no screen says that it did not arrive or offers it again. They read the
+// server's sentence, where their work is, and have the way to the place that
+// the sentence names.
+// ---------------------------------------------------------------------------
+
+const audience = vi.hoisted(() => ({ value: { event: null, graph: null, staff: false, signedIn: true } }));
+vi.mock("../slate-data.js", () => ({ useSlateAudience: () => audience.value, useEventHold: () => null }));
+vi.mock("../../../hooks/use-planner-venue-identity.js", () => ({
+  usePlannerVenueIdentity: () => ({ name: "Trades Hall", logoUrl: null, loading: false, known: true }),
+}));
+
+const SENTENCE = "This plan was last saved in the new planner. Open it there to change it.";
+const PLAN = "00000000-0000-4000-8000-00000000c0f1";
+const STUDIO = `/studio/index.html?plan=${PLAN}`;
+
+describe("a save refused because the plan is Studio's", () => {
+  const went: string[] = [];
+
+  beforeEach(() => {
+    went.length = 0;
+    vi.spyOn(window.location, "assign").mockImplementation((address) => { went.push(String(address)); });
+    useLayoutTimelinePreviewStore.getState().clear();
+    useEditorStore.getState().reset();
+    const table = placedObjectToEditor({
+      id: "00000000-0000-4000-8000-000000000001", configurationId: PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
+      positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
+    });
+    useEditorStore.setState({
+      configId: PLAN, configRevision: 2, isPublicPreview: true, objects: [table], baseObjects: [], isDirty: true, keptOnDevice: true,
+      saveError: SENTENCE, saveErrorCode: "PLAN_FORMAT_NEWER", saveConflict: null,
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().reset();
+    vi.restoreAllMocks();
+  });
+
+  it("the page's notice says the server's sentence and where the work is, and leads there", () => {
+    render(<SaveErrorToast message={SENTENCE} isAuthenticated />);
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain(`${SENTENCE} Your changes are kept on this device.`);
+    expect(notice.textContent).not.toMatch(/Couldn't save|Retry|try again/u);
+    fireEvent.click(within(notice).getByRole("button", { name: "Open it there" }));
+    expect(went).toEqual([STUDIO]);
+  });
+
+  it("the page's notice says when only this tab has the work", () => {
+    useEditorStore.setState({ keptOnDevice: false });
+    render(<SaveErrorToast message={SENTENCE} isAuthenticated />);
+    expect(screen.getByRole("status").textContent).toContain("Your changes are kept in this tab until it closes.");
+  });
+
+  it("put away, the notice goes, and the refusal still stands for every other line", () => {
+    const { container } = render(<SaveErrorToast message={SENTENCE} isAuthenticated />);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(container.textContent).toBe("");
+    expect(useEditorStore.getState()).toMatchObject({ saveError: SENTENCE, saveErrorCode: "PLAN_FORMAT_NEWER", isDirty: true });
+  });
+
+  it.each([true, false])("the slate says it and leads there (a visitor: %s)", (visitor) => {
+    audience.value = { ...audience.value, signedIn: !visitor };
+    useEditorStore.setState({ isPublicPreview: visitor });
+    render(<MemoryRouter initialEntries={[`/plan/${PLAN}`]}><Slate /></MemoryRouter>);
+    const notice = screen.getByRole("alert");
+    expect(notice.textContent).toContain(SENTENCE);
+    expect(notice.textContent).toContain("Your changes are kept on this device.");
+    expect(notice.textContent).not.toContain("did not reach");
+    expect(within(notice).queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(within(notice).getByRole("button", { name: "Open it there" }));
+    expect(went).toEqual([STUDIO]);
+  });
+
+  it("no save line calls it a save to make again", () => {
+    const refused = { configId: PLAN, saving: false, dirty: true, saveError: SENTENCE, conflicted: false, online: true, refusedForHeldNote: refusedOverHeldNote("PLAN_FORMAT_NEWER") };
+    expect(headerSaveLabel(refused)).toBe(SENTENCE);
+    expect(deriveEditorSaveStatus({ ...useEditorStore.getState(), refusedForHeldNote: refused.refusedForHeldNote })).toBe("unsaved");
+  });
+
+  it("a refusal over a note leads nowhere: that plan is this planner's", () => {
+    useEditorStore.setState({ saveErrorCode: "NOTE_HELD", saveError: "A note is held." });
+    render(<SaveErrorToast message="A note is held." isAuthenticated />);
+    expect(screen.queryByRole("button", { name: "Open it there" })).toBeNull();
+  });
+});
