@@ -1,0 +1,67 @@
+# Measuring only, never merged: how long the app's answers and pages take on a clean machine, with made-up data (10x win hunt).
+name: 10WH lab
+
+on:
+  push:
+    branches:
+      - "claude/10wh-checks-lab*"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: 10wh-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      jobs: ${{ steps.list.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .checks-lab
+          persist-credentials: false
+      - id: list
+        run: echo "jobs=$(cd .checks-lab/10wh/jobs && ls -- *.sh | sed 's/\.sh$//' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  measure:
+    name: ${{ matrix.job }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - name: Measure
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .checks-lab/10wh/jobs/${{ matrix.job }}.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.job }}
+          path: |
+            .checks-lab/10wh/results/
+            .checks-lab/10wh/logs/
+          if-no-files-found: warn
+          retention-days: 7
