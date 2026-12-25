@@ -1,0 +1,247 @@
+{
+ "a-lost-publish-is-said-to-have-done-nothing": {
+  "file": "packages/web/src/components/dashboard/rota/rota-publish.ts",
+  "from": "if (saveMayHaveLanded(error)) return",
+  "to": "if (saveMayHaveLanded(error) && earlierUnheard) return"
+ },
+ "a-refusal-forgets-the-press-before-it": {
+  "file": "packages/web/src/components/dashboard/rota/rota-publish.ts",
+  "from": "if (earlierUnheard && (changed || settlesNothing(error)))",
+  "to": "if (earlierUnheard && settlesNothing(error))"
+ },
+ "drafts-still-there-are-called-published": {
+  "file": "packages/web/src/components/dashboard/rota/rota-publish.ts",
+  "from": "shift.publishedAt !== null).length",
+  "to": "shift.id !== \"\").length"
+ },
+ "people-without-an-account-are-called-told": {
+  "file": "packages/web/src/components/dashboard/rota/rota-publish.ts",
+  "from": ": tried.without > 0 ? ` Whoever",
+  "to": ": tried.without < 0 ? ` Whoever"
+ },
+ "an-unanswered-press-is-not-settled-by-the-week-read": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "if (tried !== undefined && !publishing.includes(read.weekStart)) {",
+  "to": "if (tried !== undefined && publishing.includes(read.weekStart)) {"
+ },
+ "the-week-is-not-read-again-after-a-press": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "text: `${title}: ${message.text}` });\n    refresh();",
+  "to": "text: `${title}: ${message.text}` });"
+ },
+ "another-weeks-outcome-does-not-name-its-week": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "setPageMessage(weekOnScreen.current === weekStart ? message",
+  "to": "setPageMessage(weekOnScreen.current !== null ? message"
+ },
+ "a-publish-left-behind-says-nothing": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "      sayAway(title, message, false, {",
+  "to": "      if (toTell) sayAway(title, message, false, {"
+ },
+ "people-to-tell-by-hand-go-with-the-notice": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "message.tone === \"alert\" || toTell);",
+  "to": "message.tone === \"alert\");"
+ },
+ "what-is-typed-is-not-kept": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "left === null ? venueWords(data) : reopenVenueWords(left, data)",
+  "to": "left !== null && left.sending !== null ? reopenVenueWords(left, data) : venueWords(data)"
+ },
+ "a-read-older-than-the-save-is-shown": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "} while (storedFromHere() !== before);",
+  "to": "} while (storedFromHere() < before);"
+ },
+ "a-second-save-goes-out": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "    if ((recallWords(person, \"venue\", venueId)?.sending ?? null) !== null) return;\n",
+  "to": ""
+ },
+ "a-failure-after-leaving-goes-by-itself": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "What you typed is kept there.`, \"error\", { person, stay: true });",
+  "to": "What you typed is kept there.`, \"error\", { person });"
+ },
+ "a-lost-save-is-not-remembered": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "unanswered: [...held.unanswered, changes],",
+  "to": "unanswered: held.unanswered,"
+ },
+ "ones-own-save-is-called-a-colleagues": {
+  "file": "packages/web/src/components/dashboard/venue-settings-form.ts",
+  "from": "sent[field] !== undefined && sent[field] === now[field]));",
+  "to": "sent[field] === undefined && sent[field] === now[field]));"
+ },
+ "a-save-that-never-arrived-is-not-said": {
+  "file": "packages/web/src/components/dashboard/venue-settings-form.ts",
+  "from": "return missing ? { ...words, said: NOT_THERE } : words;",
+  "to": "return words;"
+ },
+ "sign-out-does-not-name-the-venues-details": {
+  "file": "packages/web/src/components/dashboard/venue-settings-form.ts",
+  "from": "return changedFields(desk).length > 0;\n}",
+  "to": "return changedFields(desk).length > 99;\n}"
+ },
+ "a-hundred-is-read-as-one": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "const quantity = Number(ask.quantity);",
+  "to": "const quantity = Number.parseInt(ask.quantity, 10);"
+ },
+ "sign-out-counts-one-request-as-many": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "(count) => count === 1 ? \"a request on a slot\"",
+  "to": "(count) => count > 99 ? \"a request on a slot\""
+ },
+ "a-request-put-away-is-gone": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "return away !== undefined && isBegun(away) ?",
+  "to": "return away !== undefined && away.sending ?"
+ },
+ "a-retry-goes-under-a-new-key": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "return [{ ...ask, sending: false, unsure: ask.unsure || answer.unsure,",
+  "to": "return [{ ...ask, key: mintRequestKey(), sending: false, unsure: ask.unsure || answer.unsure,"
+ },
+ "a-refusal-settles-the-try-before-it": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "unsure: ask.unsure || answer.unsure,",
+  "to": "unsure: answer.unsure,"
+ },
+ "a-change-made-on-the-way-is-dropped": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "&& now.detail === made.detail) return [];",
+  "to": ") return [];"
+ },
+ "a-change-goes-under-the-old-key": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "      ...ask,\n      key: mintRequestKey(),",
+  "to": "      ...ask,"
+ },
+ "a-reload-does-not-ask-about-a-lost-send": {
+  "file": "packages/web/src/components/requests/slot-asks.ts",
+  "from": "ask.sending || ask.unsure || (ask.open",
+  "to": "ask.sending || (ask.open"
+ },
+ "a-failure-behind-a-closed-form-is-not-said": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "if (answer.made !== null || formsOnScreen.has(id)) return;",
+  "to": "if (answer.made !== null || !formsOnScreen.has(id)) return;"
+ },
+ "it-is-said-to-whoever-is-signed-in": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "\"error\", { stay: true, person });",
+  "to": "\"error\", { stay: true });"
+ },
+ "the-button-does-not-go-on-with-it": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "if (waiting === null) setUntouched({ person, ask: newAsk() });",
+  "to": "if (waiting !== null) setUntouched({ person, ask: newAsk() });"
+ },
+ "a-second-press-sends-again": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "        if (sending) return;\n",
+  "to": ""
+ },
+ "the-keyboard-is-handed-on-a-drawing-late": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "  useLayoutEffect(() => {\n    const before = openBefore.current;",
+  "to": "  useEffect(() => {\n    const before = openBefore.current;"
+ },
+ "the-form-closes-a-drawing-after-its-words": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "  useLayoutEffect(() => {\n    if (newer === null",
+  "to": "  useEffect(() => {\n    if (newer === null"
+ },
+ "sign-out-counts-one-supplier-as-many": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "=== 1 ? \"a supplier's details\"",
+  "to": "> 99 ? \"a supplier's details\""
+ },
+ "a-refused-change-throws-the-words-away": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "if (outcome === \"failed\" || outcome === \"stale\") {",
+  "to": "if (outcome === \"failed\") {"
+ },
+ "the-form-goes-on-from-the-old-copy": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "form: { ...changing, revision: newer.revision, name: newer.supplierName }",
+  "to": "form: { ...changing, name: newer.supplierName }"
+ },
+ "a-form-meets-a-read-nobody-asked-for": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "&& !kept.saving && kept.sent.length > 0",
+  "to": "&& !kept.saving"
+ },
+ "a-save-goes-over-words-nobody-has-read": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    if (unsettled) {\n",
+  "to": "    if (unsettled && busy) {\n"
+ },
+ "the-question-takes-the-keyboard-while-typing": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "  const { asked } = words;\n",
+  "to": "  const asked = boxesToSettle(words);\n"
+ },
+ "the-refusal-stays-beside-a-form-that-took-it-in": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    actions.forgetRefusal(newer.id);\n",
+  "to": ""
+ },
+ "the-keyboard-is-lost-after-the-last-choice": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    saveRef.current?.focus();\n",
+  "to": ""
+ },
+ "a-second-save-of-a-supplier-goes-out": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "    if (formAt(forms, keptAt)?.saving === true) return false;\n",
+  "to": ""
+ },
+ "an-untouched-form-is-kept-with-the-board-gone": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "      if (!isWritten(kept)) keepForm(forms, key, () => null);\n",
+  "to": ""
+ },
+ "a-late-answer-closes-another-form": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx",
+  "from": "(now) => (now?.form === form ? null : now)); };",
+  "to": "() => null); };"
+ },
+ "what-changed-there-is-undone": {
+  "file": "packages/web/src/pages/hallkeeper/lib/supplier-draft.ts",
+  "from": "take.includes(field) ? now[field] : words.draft[field]",
+  "to": "words.draft[field]"
+ },
+ "ones-own-lost-save-is-asked-about": {
+  "file": "packages/web/src/pages/hallkeeper/lib/supplier-draft.ts",
+  "from": "own(field) ? now[field] : words.was[field]",
+  "to": "words.was[field]"
+ },
+ "an-open-question-is-forgotten": {
+  "file": "packages/web/src/pages/hallkeeper/lib/supplier-draft.ts",
+  "from": "ask.includes(field) || (words.asked.includes(field) && !same(field, words.draft, now))",
+  "to": "ask.includes(field)"
+ },
+ "a-lost-answer-is-called-a-refusal": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "const unsure = error instanceof ApiError && saveMayHaveLanded(error);",
+  "to": "const unsure = false;"
+ },
+ "a-failure-after-the-board-is-left-is-not-said": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "if (person !== undefined) useToastStore",
+  "to": "if (person !== undefined && dayShown) useToastStore"
+ },
+ "the-board-now-open-is-not-read-again": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "      if (showing.current === null) for (const readAgain of [...boardsOpen]) readAgain();\n",
+  "to": ""
+ },
+ "a-failed-step-on-the-next-request-goes-unsaid": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "failed: failure?.requestId === nextRequest.id ? failure.message : null,",
+  "to": "failed: null,"
+ }
+}

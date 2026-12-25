@@ -1,0 +1,3 @@
+src/components/dashboard/__tests__/VenueSettings.test.tsx
+src/components/dashboard/__tests__/venue-settings-form.test.ts
+src/components/dashboard/__tests__/desk-words.test.ts

@@ -1024,7 +1024,7 @@ describe("DayBoardPage", () => {
     working.unmount();
 
     const failed = renderWithRequests(requestsLane([request], {
-      failure: { on: "request", requestId: request.id, message: "Graham took this first." },
+      failure: { requestId: request.id, message: "Graham took this first." },
     }));
     await screen.findByText("Chamber dinner");
     const alert = within(failed.container.querySelector<HTMLElement>(".dayboard-next") as HTMLElement).getByRole("alert");

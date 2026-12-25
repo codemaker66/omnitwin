@@ -31,7 +31,6 @@ import { SlotRequests } from "./SlotRequests.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { chimeWorthy, playArrivalChime, rememberForChime, useChimeArming, type ChimeMemory } from "../../lib/sound-registry.js";
 import {
-  ASK_NOT_CONFIRMED,
   SLOT_REQUESTS_UNAVAILABLE,
   SlotRequestsContext,
   mintRequestKey,
@@ -169,7 +168,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // The venue's clock, as the board reads it, never this device's own.
   const [nowMs, setNowMs] = useState(() => correctedNowMs());
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [askingKeys, setAskingKeys] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [failure, setFailure] = useState<SlotRequestFailure | null>(null);
   // L9: this venue's steps waiting in the offline queue, by request, and
   // what the queue's replay could not do.
@@ -516,9 +514,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     input: AskForSomething,
   ): Promise<AskAnswer> => {
     if (venueId === null) return Promise.resolve({ made: null, unsure: false, why: null });
-    const key = input.idempotencyKey;
-    setAskingKeys((current) => new Set(current).add(key));
-    setFailure(null);
     const pressedAt = landedRef.current;
     return makeVenueRequest(venueId, {
       roomId: slot.roomId,
@@ -528,7 +523,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       urgency: input.urgency,
       quantity: input.quantity,
       detail: input.detail,
-      idempotencyKey: key,
+      idempotencyKey: input.idempotencyKey,
     })
       .then((made) => {
         merge(made, pressedAt, true);
@@ -536,16 +531,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       })
       .catch((cause: unknown) => {
         const unsure = saveMayHaveLanded(cause);
-        const why = unsure ? null : messageFor(cause);
-        setFailure({ on: "ask", idempotencyKey: key, message: why ?? ASK_NOT_CONFIRMED });
-        return { made: null, unsure, why };
-      })
-      .finally(() => {
-        setAskingKeys((current) => {
-          const next = new Set(current);
-          next.delete(key);
-          return next;
-        });
+        return { made: null, unsure, why: unsure ? null : messageFor(cause) };
       });
   }, [venueId, merge]);
 
@@ -579,7 +565,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     setFailure(null);
     const cannotKeep = (): void => {
       setFailure({
-        on: "request",
         requestId: request.id,
         message: "This could not be sent or kept to send later — try again when the connection is back.",
       });
@@ -617,7 +602,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         // No connection: the press waits, said beside its card, and goes
         // when the floor can be reached.
         if (failure === "connection") return keep(request, transition, commandId).catch(cannotKeep);
-        setFailure({ on: "request", requestId: request.id, message: messageFor(cause) });
+        setFailure({ requestId: request.id, message: messageFor(cause) });
         // Somebody else may have moved it — take the server's word for it.
         return refresh();
       })
@@ -642,12 +627,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const value = useMemo<SlotRequestsApi>(
     () => enabled
       ? {
-        status, asReadAtMs, nowMs, requests, requestsFor, retry: refresh, ask, move, busyId, askingKeys, failure, handlers,
+        status, asReadAtMs, nowMs, requests, requestsFor, retry: refresh, ask, move, busyId, failure, handlers,
         waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
-      enabled, status, asReadAtMs, nowMs, requests, requestsFor, refresh, ask, move, busyId, askingKeys, failure, handlers,
+      enabled, status, asReadAtMs, nowMs, requests, requestsFor, refresh, ask, move, busyId, failure, handlers,
       waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );

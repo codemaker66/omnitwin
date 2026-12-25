@@ -770,10 +770,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   // Whether the list of requests shows every one ("Show 3 more").
   const [allRequests, setAllRequests] = useState(false);
-  // The office's open supplier forms, kept above the slot's panel: a panel
-  // drawn afresh, when the day is read again once the venue's night hours
-  // arrive, opens its form as it was left.
-  const supplierForms = useSupplierForms();
+  // The office's open supplier forms, kept above the slot's panel and past the
+  // board itself: a panel drawn afresh, when the day is read again once the
+  // venue's night hours arrive or the board is come back to, opens its form as
+  // it was left.
+  const supplierForms = useSupplierForms(venueId);
   // Who the floor tapped on each board day (or whose change the office was
   // refused as stale there), kept above the slot's panel too:
   // a supplier from another day keeps their row, and its Undo, in a panel
@@ -1236,7 +1237,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       can: mayTakeRequest(nextRequest, projected.state, meId, user?.platformRole === "admin"),
       busy: requestsApi.busyId === nextRequest.id,
       waiting: steps.some((step) => step.authorUserId === meId),
-      failed: failure?.on === "request" && failure.requestId === nextRequest.id ? failure.message : null,
+      failed: failure?.requestId === nextRequest.id ? failure.message : null,
       take: () => { requestsApi.move(nextRequest, { to: "accepted" }); },
     };
   }
