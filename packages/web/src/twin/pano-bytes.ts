@@ -3,7 +3,7 @@
 //
 // Three parts of the walk want the same files: the stage that shows a view,
 // the prefetch that fetches it ahead, and the queue that decodes neighbours
-// ahead on a computer. A visitor often steps to a view whose picture is still
+// ahead on a computer. Visitors often step to a view whose picture is still
 // coming, and a second request beside the first would send the same megabyte
 // twice, while stopping the first would throw away what is already here. So
 // whoever wants a picture holds its request, and the request is stopped when
@@ -36,6 +36,17 @@ async function read(url: string, signal: AbortSignal): Promise<Blob | null> {
 
 function forget(url: string, request: PanoRequest): void {
   if (requests.get(url) === request) requests.delete(url);
+}
+
+/**
+ * Forget what has been asked for this picture, so that the next one who wants
+ * it sends a new request: for somebody who presses "Retry view". What came may
+ * be no picture at all (a hotel's sign-in page answers 200 too), and a request
+ * that hangs would hold up a new one that joined it. Whoever holds the old
+ * request keeps it until they let go, and then it stops.
+ */
+export function renewPano(url: string): void {
+  requests.delete(url);
 }
 
 /** Has somebody asked for this picture who has not let go of it yet? */

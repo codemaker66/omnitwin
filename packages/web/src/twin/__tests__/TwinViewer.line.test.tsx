@@ -10,7 +10,7 @@ import { TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../__fixtures__/twin-fixture.js"
 // ---------------------------------------------------------------------------
 // What the tour puts on the line, and in which order. On a slow line a
 // neighbour's large picture beside the visitor's own is the difference between
-// one second and ten, so the order is held here: his own view, then the
+// one second and ten, so the order is held here: their own view, then the
 // neighbours' previews, then their large pictures one at a time.
 //
 // The line is a stub: every request waits until the test lets it land, fail or
@@ -41,7 +41,7 @@ vi.mock("@react-three/fiber", () => ({
           const props = node.props as PanoStageProps;
           canvas.stages.set(props.nodeId, props);
         } else if (name === "NeighborWarmer") {
-          canvas.decodesAhead = (node.props as { ownViewServed?: boolean }).ownViewServed ?? true;
+          canvas.decodesAhead = (node.props as { resting?: boolean }).resting !== true;
         } else if (name === "ParallaxStage" || name === "DollhouseStage") canvas.model = true;
         else inspect((node.props as { children?: ReactNode }).children);
       });
@@ -158,15 +158,20 @@ beforeEach(() => {
   vi.stubGlobal("createImageBitmap", vi.fn());
   vi.stubGlobal("fetch", (url: string, init?: { signal?: AbortSignal }) => new Promise((resolve, reject) => {
     const picture = url.replace(/^.*\/tiles\/(\w+)\/equirect_(\d+)\.webp$/u, "$1 $2");
+    let open = true;
+    const close = (): void => {
+      open = false;
+      if (waiting.get(picture) === request) waiting.delete(picture);
+    };
+    const request: OnTheLine = {
+      answer: (response) => { close(); resolve(response); },
+      drop: () => { close(); reject(new TypeError("Failed to fetch")); },
+    };
     asked.push(picture);
-    const done = (): void => { waiting.delete(picture); };
-    waiting.set(picture, {
-      answer: (response) => { done(); resolve(response); },
-      drop: () => { done(); reject(new TypeError("Failed to fetch")); },
-    });
+    waiting.set(picture, request);
     init?.signal?.addEventListener("abort", () => {
-      if (!waiting.has(picture)) return;
-      done();
+      if (!open) return;
+      close();
       stopped.push(picture);
       reject(new DOMException("Aborted", "AbortError"));
     });
@@ -214,14 +219,14 @@ describe("the pictures on the line", () => {
     expect(newlyAsked()).toEqual([large(FAR)]);
   });
 
-  it("are those of the view he walks to from the moment he sets off, and the rest stops", async () => {
+  it("are those of the view they walk to from the moment they set off, and the rest stops", async () => {
     await open();
     await land(small(OWN));
     await land(large(OWN));
     await land(small(NEAR), small(MIDDLE), small(FAR));
     await land(large(NEAR));
     newlyAsked();
-    // MIDDLE's large picture is on its way when he turns to FAR.
+    // MIDDLE's large picture is on its way when they turn to FAR.
     await stepTo(FAR);
     expect(stopped).toEqual([large(MIDDLE)]);
     expect(newlyAsked()).toEqual([small(FAR)]);
@@ -236,7 +241,7 @@ describe("the pictures on the line", () => {
     expect(newlyAsked()).toEqual([small(OWN)]);
   });
 
-  it("go on with a neighbour's large picture that is half here when he steps to that neighbour", async () => {
+  it("go on with a neighbour's large picture that is half here when they step to that neighbour", async () => {
     await open();
     await land(small(OWN));
     await land(large(OWN));
@@ -250,25 +255,64 @@ describe("the pictures on the line", () => {
     expect(newlyAsked()).toEqual([small(OWN), small(BEYOND)]);
   });
 
-  it("are his own alone when he asks for a failed view again", async () => {
-    await open();
-    await land(small(OWN));
-    onTheLine(large(OWN)).drop();
-    await land(small(NEAR), small(MIDDLE), small(FAR));
+  /** The stage says that the view could not be shown sharp; they press the button. */
+  const retry = async (): Promise<void> => {
     act(() => { stage(OWN).onTier?.(OWN, "preview"); });
     act(() => { stage(OWN).onFailure?.(OWN, true); });
     newlyAsked();
     fireEvent.click(screen.getByRole("button", { name: "Retry view" }));
     await settle();
+  };
+
+  it("are their own alone when they ask for a failed view again", async () => {
+    await open();
+    await land(small(OWN));
+    onTheLine(large(OWN)).drop();
+    await settle();
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    await retry();
     expect(stopped).toEqual([large(NEAR)]);
     expect(newlyAsked()).toEqual([large(OWN)]);
     await land(large(OWN));
     expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
   });
 
-  it("leave his own to his stage in a browser that can only show pictures by themselves", async () => {
+  it("are asked for afresh on a retry, not taken from an answer that was no picture", async () => {
+    // A hotel's network answers with its sign-in page until they have signed in.
+    await open();
+    await land(small(OWN));
+    await land(large(OWN));
+    await retry();
+    expect(newlyAsked()).toEqual([large(OWN)]);
+  });
+
+  it("are asked for afresh on a retry, not joined to a request that hangs", async () => {
+    await open();
+    await land(small(OWN));
+    await retry();
+    expect(newlyAsked()).toEqual([large(OWN)]);
+    expect(stopped).toEqual([large(OWN)]);
+    await land(large(OWN));
+    expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
+  });
+
+  it("are asked for afresh when they step away from a view that hangs, and come back", async () => {
+    await open();
+    await land(small(OWN));
+    await stepTo(NEAR);
+    expect(stopped).toEqual([large(OWN)]);
+    await land(small(NEAR));
+    await glideToTheEnd();
+    newlyAsked();
+    await stepTo(OWN);
+    expect(stopped).toEqual([large(OWN), large(NEAR)]);
+    await land(small(OWN));
+    expect(newlyAsked()).toEqual([small(OWN), large(OWN)]);
+  });
+
+  it("leave their own to its stage in a browser that can only show pictures by themselves", async () => {
     // Without createImageBitmap a stage loads an <img>, which shares no request:
-    // asking here as well would send his own pictures twice.
+    // asking here as well would send their own pictures twice.
     vi.stubGlobal("createImageBitmap", undefined);
     await open();
     expect(newlyAsked()).toEqual([small(NEAR), small(MIDDLE), small(FAR)]);
@@ -303,21 +347,53 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     vi.stubGlobal("cancelIdleCallback", (): void => { idle = []; });
   });
 
-  it("wait for the visitor's own large picture", async () => {
+  const takers = (): unknown => ({ model: canvas.model, decodesAhead: canvas.decodesAhead });
+
+  it("wait their turn: the decoding for the visitor's own large picture, the model for the neighbours' too", async () => {
     await open();
     await land(small(OWN));
     act(() => { stage(OWN).onTier?.(OWN, "preview"); });
     await runIdle();
-    expect({ model: canvas.model, decodesAhead: canvas.decodesAhead }).toEqual({ model: false, decodesAhead: false });
+    expect(takers()).toEqual({ model: false, decodesAhead: false });
     await land(large(OWN));
-    await runIdle();
-    expect({ model: canvas.model, decodesAhead: canvas.decodesAhead }).toEqual({ model: true, decodesAhead: true });
-    // The next view's own picture stops the decoding ahead again, not the model.
+    expect(takers()).toEqual({ model: false, decodesAhead: true });
+    await land(small(NEAR), small(MIDDLE), small(FAR));
+    await land(large(NEAR));
+    await land(large(MIDDLE));
+    expect(takers()).toEqual({ model: false, decodesAhead: true });
+    await land(large(FAR));
+    expect(takers()).toEqual({ model: true, decodesAhead: true });
+    // The next view's own pictures stop the decoding ahead again. The model stays.
     await stepTo(FAR);
-    expect({ model: canvas.model, decodesAhead: canvas.decodesAhead }).toEqual({ model: true, decodesAhead: false });
+    expect(takers()).toEqual({ model: true, decodesAhead: false });
   });
 
-  it("have the line at once when he asks for the dollhouse before his view is sharp", async () => {
+  it("do not send the model down a line that has just failed", async () => {
+    await open();
+    await land(small(OWN));
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    onTheLine(large(OWN)).drop();
+    await settle();
+    for (const id of [NEAR, MIDDLE, FAR]) onTheLine(small(id)).drop();
+    await settle();
+    for (const id of [NEAR, MIDDLE, FAR]) {
+      onTheLine(large(id)).drop();
+      await settle();
+    }
+    expect(waiting.size).toBe(0);
+    expect(takers()).toEqual({ model: false, decodesAhead: true });
+    // The line is back, and the next view gets everything: now it goes.
+    await stepTo(NEAR);
+    await land(small(NEAR));
+    await land(large(NEAR));
+    await land(small(OWN), small(BEYOND));
+    await land(large(OWN));
+    await land(large(BEYOND));
+    expect(takers()).toEqual({ model: true, decodesAhead: true });
+  });
+
+  it("have the line at once when somebody asks for the dollhouse before their view is sharp", async () => {
     await open();
     await land(small(OWN));
     fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
@@ -325,7 +401,7 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     expect(canvas.model).toBe(true);
     expect(stopped).toEqual([large(OWN)]);
     newlyAsked();
-    // Back in the walk his own view comes first again.
+    // Back in the walk their own view comes first again.
     fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
     await settle();
     expect(newlyAsked()).toEqual([small(OWN)]);

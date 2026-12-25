@@ -111,6 +111,16 @@ suites() {
         const ok = all > 0 && n(\"passed\") === all; bad ||= !ok; console.log(\"SUITE \" + (ok ? \"passed \" : \"NOT PASSED \") + a + \": \" + n(\"passed\") + \" of \" + all + \" passed, \" + n(\"failed\") + \" failed, \" + (all - n(\"passed\") - n(\"failed\")) + \" skipped\"); }
       process.exit(bad ? 1 : 0);" "$report" "$code" "$@"' suites "$report" "$@")
 }
+# platform_gate [thirds, "1 2 3" by default]: the whole platform PostgreSQL gate of ci.yml, a third at a time as there, each on an empty database (about 4 minutes a third). Whole, it runs into its own limit of 8 minutes.
+# For a change to packages/api/drizzle or db/schema.ts: older suites list the keys and indexes of whole tables, and check.sh leaves them all to CI. Call suites_db once before it.
+platform_gate() {
+  local third bad=0
+  for third in ${1:-1 2 3}; do
+    dropdb -p 55477 --if-exists venviewer_platform_test && createdb -p 55477 venviewer_platform_test || return 1
+    if (cd "$GITHUB_WORKSPACE" && env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD pnpm --filter @omnitwin/api run test:platform-db --shard "$third/3"); then echo "GATE third $third passed"; else echo "GATE third $third NOT PASSED"; bad=1; fi
+  done
+  return $bad
+}
 chromium_in() { (cd "$TENX_TREE" && timeout 240 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium) > "$LAB/logs/chromium.log" 2>&1 || { tail -5 "$LAB/logs/chromium.log"; return 1; }; }
 # site_build <name>: the site of the checkout in TENX_TREE, as the live one is built, with the browser tests' sign-in.
 site_build() { (cd "$TENX_TREE/packages/web" && node "$LAB/bench/build-site.mjs" --out="$LAB/build/$1"); }

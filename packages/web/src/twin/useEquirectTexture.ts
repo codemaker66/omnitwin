@@ -113,7 +113,6 @@ async function loadPanoBitmap(
   if (typeof createImageBitmap !== "function" || typeof fetch !== "function") {
     return null;
   }
-  if (signal.aborted) return null;
   // Usually on its way already: the prefetch asks for a view before its stage does.
   const picture = holdPano(url);
   signal.addEventListener("abort", picture.letGo, { once: true });
