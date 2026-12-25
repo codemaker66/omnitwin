@@ -1,0 +1,349 @@
+{
+ "the-page-query-is-sent": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "await fetch(`${api}${path}`, {",
+  "to": "await fetch(`${api}${path}${(globalThis as unknown as { location?: { search: string } }).location?.search ?? \"?view=room\"}`, {"
+ },
+ "a-redirect-is-followed": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "redirect: \"manual\"",
+  "to": "redirect: \"follow\""
+ },
+ "the-secret-is-in-the-address": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "await fetch(`${api}${path}`, {",
+  "to": "await fetch(`${api}${path}${auth?.claimSecret == null ? \"\" : `?secret=${auth.claimSecret}`}`, {"
+ },
+ "a-full-store-is-swallowed": {
+  "file": "packages/studio-bridge/src/browser/device.ts",
+  "from": "      throw deviceErrorOf(error);\n    }\n    throw",
+  "to": "      if (deviceErrorOf(error).failure === \"full\") return undefined as T;\n      throw deviceErrorOf(error);\n    }\n    throw"
+ },
+ "this-tabs-write-is-reported-as-anothers": {
+  "edits": [
+   {
+    "file": "packages/studio-bridge/src/browser/device.ts",
+    "from": "  return {\n    get: (area, key)",
+    "to": "  const mine = new Set<(key: string | null) => void>();\n  return {\n    get: (area, key)"
+   },
+   {
+    "file": "packages/studio-bridge/src/browser/device.ts",
+    "from": "storage.setItem(key, text); });",
+    "to": "storage.setItem(key, text); });\n      for (const listener of mine) listener(key);"
+   },
+   {
+    "file": "packages/studio-bridge/src/browser/device.ts",
+    "from": "    onOtherTab: (listener) => {\n",
+    "to": "    onOtherTab: (listener) => {\n      mine.add(listener);\n"
+   }
+  ]
+ },
+ "the-token-wait-is-outside-the-limit": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "TIMING.requestLimitMs - (clock.monotonicNow() - begun)",
+  "to": "TIMING.requestLimitMs + 0 * (clock.monotonicNow() - begun)"
+ },
+ "a-go-keeps-the-old-reference": {
+  "file": "packages/studio-bridge/src/browser/addresses.ts",
+  "from": "if (ref !== null) address.searchParams.set(\"plan\", ref);",
+  "to": "if (ref !== null) address.searchParams.set(\"plan\", new URL(page).searchParams.get(\"plan\") ?? ref);"
+ },
+ "withdraw-sends-the-claim-secret": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "auth: { token: auth.token, claimSecret: null }",
+  "to": "auth"
+ },
+ "a-full-store-is-a-refused-one": {
+  "file": "packages/studio-bridge/src/browser/device.ts",
+  "from": "\"NS_ERROR_DOM_QUOTA_REACHED\", ",
+  "to": ""
+ },
+ "a-page-that-goes-asks-for-nothing-more": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "keepalive: text !== null && !visible() && new TextEncoder().encode(text).length < OUTLIVES_THE_PAGE_BYTES",
+  "to": "keepalive: [visible, OUTLIVES_THE_PAGE_BYTES].length === 0"
+ },
+ "a-request-has-no-limit": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": "limit.abort();",
+  "to": "void limit;"
+ },
+ "a-secret-is-kept-before-it-is-needed": {
+  "file": "packages/studio-bridge/src/browser/claims.ts",
+  "from": "      spare.set(planId, secret);",
+  "to": "      spare.set(planId, secret);\n      device.set(\"local\", keyOf(planId), secret);"
+ },
+ "an-id-is-any-id": {
+  "file": "packages/studio-bridge/src/browser/claims.ts",
+  "from": "const planId = planIdOfSecret(secret);",
+  "to": "const planId = `${secret.slice(0, 8)}-${secret.slice(8, 12)}-4${secret.slice(13, 16)}-8${secret.slice(17, 20)}-${secret.slice(20, 32)}`; void planIdOfSecret;"
+ },
+ "keep-as-new-takes-a-random-id": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "return action === \"keep-as-new-plan\" && person === NOBODY ? claims.newPlanId() : newId();",
+  "to": "void [claims, action, person]; return newId();"
+ },
+ "the-older-list-is-not-read": {
+  "file": "packages/studio-bridge/src/browser/claims.ts",
+  "from": " ?? inEarlierList(read(EARLIER_LIST), planId);",
+  "to": " ?? (inEarlierList(null, planId) ?? null);"
+ },
+ "a-library-that-failed-is-signed-out": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "kind: status === \"ready\" ? \"signed-out\" : \"failing\"",
+  "to": "kind: status === \"ready\" || status !== \"\" ? \"signed-out\" : \"failing\""
+ },
+ "a-token-has-no-limit": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "setTimeout(() => { resolve({ kind: \"none\" }); }, TIMING.requestLimitMs)",
+  "to": "setTimeout(() => undefined, TIMING.requestLimitMs)"
+ },
+ "a-refused-lock-waits-for-ever": {
+  "file": "packages/studio-bridge/src/browser/lock.ts",
+  "from": "            // sends as where there are none, and the revision keeps two apart.\n            change(true);\n",
+  "to": "            // sends as where there are none, and the revision keeps two apart.\n"
+ },
+ "a-stopped-lock-is-kept": {
+  "file": "packages/studio-bridge/src/browser/lock.ts",
+  "from": "        stop.abort();\n        giveBack();\n",
+  "to": "        stop.abort();\n"
+ },
+ "the-page-always-asks": {
+  "file": "packages/studio-bridge/src/browser/page.ts",
+  "from": "      else page.removeEventListener(\"beforeunload\", question);",
+  "to": ""
+ },
+ "a-going-page-is-not-hidden": {
+  "file": "packages/studio-bridge/src/browser/page.ts",
+  "from": ", [page, \"pagehide\", visible]",
+  "to": ""
+ },
+ "a-large-save-asks-to-outlive-the-page": {
+  "file": "packages/studio-bridge/src/browser/network.ts",
+  "from": " && new TextEncoder().encode(text).length < OUTLIVES_THE_PAGE_BYTES",
+  "to": " && text.length < OUTLIVES_THE_PAGE_BYTES"
+ },
+ "a-library-is-tried-once": {
+  "file": "packages/studio-bridge/src/browser/sign-in.ts",
+  "from": "(library === null || state === \"failing\")",
+  "to": "!failed && (library === null || state === \"failing\")"
+ },
+ "the-library-is-always-brought-in": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "const library = knowsSomebody || maybeSignedIn(given(() => page.document.cookie) ?? \"\")\n",
+  "to": "const library = knowsSomebody || maybeSignedIn(given(() => page.document.cookie) ?? \"\") || true\n"
+ },
+ "a-remembered-person-is-forgotten": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "const library = knowsSomebody || maybeSignedIn",
+  "to": "const library = maybeSignedIn"
+ },
+ "a-later-try-asks-at-the-same-address": {
+  "file": "packages/studio-bridge/src/browser/sign-in-script.ts",
+  "from": "tries === 0 ?",
+  "to": "tries >= 0 ?"
+ },
+ "a-refused-database-stops-the-page": {
+  "file": "packages/studio-bridge/src/browser/parts.ts",
+  "from": "browserLargeStore(given(() => page.indexedDB))",
+  "to": "browserLargeStore(page.indexedDB)"
+ },
+ "an-answer-nobody-can-read-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "  if (refusal === null || !saysNo(answer) || refusal.code === \"RETRY\") return",
+  "to": "  if (refusal === null && answer.kind === \"response\" && answer.status < 500) return { kind: \"refused\" };\n  if (refusal === null || !saysNo(answer) || refusal.code === \"RETRY\") return"
+ },
+ "the-same-once-more-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": " || refusal.code === \"RETRY\") return",
+  "to": ") return"
+ },
+ "too-many-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "refusal.status === 429 ? { kind: \"unsaid\", seconds: secondsOf(refusal.details) } : { kind: \"refused\" }",
+  "to": "{ kind: \"refused\" }"
+ },
+ "a-refusal-says-it-was-never-made": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "known: flight === null || flight.tries === 0",
+  "to": "known: flight === null || flight.tries >= 0"
+ },
+ "any-answer-says-it-was-not-withdrawn": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "const known = saysNo(answer);",
+  "to": "const known = answer.kind === \"response\" && answer.status < 500;"
+ },
+ "lock-lost-while-hidden-changes-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  else if (!has && sender === \"held\") {",
+  "to": "  else if (!has && sender === \"held\" && turn.state.visible) {"
+ },
+ "lock-lost-keeps-its-request": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  land(turn);\n  turn.timer(\"saving-shown\", null);\n  turn.set({ side: null,",
+  "to": "  turn.timer(\"saving-shown\", null);\n  turn.set({ side: null,"
+ },
+ "hidden-tab-keeps-the-lock": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  const wants = !started || visible ||",
+  "to": "  const wants = !ended || visible ||"
+ },
+ "asked-hidden-tab-keeps-the-lock": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (sender !== \"held\" || visible || !started",
+  "to": "  if (sender !== \"alone\" || visible || !started"
+ },
+ "asked-tab-on-screen-lets-go": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (sender !== \"held\" || visible || !started",
+  "to": "  if (sender !== \"held\" || (visible && !started) || !started"
+ },
+ "asked-in-the-middle-of-a-save-lets-go": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "pressing !== null || (flight !== null && flight.request !== null)) return;",
+  "to": "pressing !== null || (flight !== null && flight.request === -1)) return;"
+ },
+ "nobody-answers-and-nothing-is-done": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "take: true",
+  "to": "take: false"
+ },
+ "hidden-tab-takes-the-lock": {
+  "edits": [
+   {
+    "file": "packages/studio-bridge/src/core/protocol/around.ts",
+    "from": "if (turn.state.sender !== \"waiting\" || !turn.state.visible || turn.state.scope === null) return;",
+    "to": "if (turn.state.sender !== \"waiting\" || turn.state.scope === null) return;"
+   },
+   {
+    "file": "packages/studio-bridge/src/core/protocol/turn.ts",
+    "from": "  if (visible) turn.timer(\"asked\"",
+    "to": "  if (visible || started) turn.timer(\"asked\""
+   },
+   {
+    "file": "packages/studio-bridge/src/core/protocol/around.ts",
+    "from": "      turn.timer(\"asked\", null);\n      return;",
+    "to": "      return;"
+   }
+  ]
+ },
+ "an-answer-does-not-stop-the-taking": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "  turn.timer(\"asked\", null);\n",
+  "to": ""
+ },
+ "hidden-tab-leaves-a-closed-ones-work": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "pressing !== null || unchecked || hasUnsent(turn.state);\n  if (wants === queued)",
+  "to": "pressing !== null || unchecked;\n  if (wants === queued)"
+ },
+ "given-up-and-sent-all-the-same": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.state?.flight?.request !== effect.request && this.state?.side?.request !== effect.request) return;\n",
+  "to": ""
+ },
+ "restored-page-stays-hidden": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "      looksAgain(turn);\n      if (started) turn.look(\"peek\");",
+  "to": "      if (started) turn.look(\"peek\");"
+ },
+ "looked-at-again-asks-nobody": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (!sends(turn)) turn.set({ asksOnceItSends: true });\n  else if",
+  "to": "  if (!sends(turn)) return;\n  else if"
+ },
+ "lock-refused-while-asleep-reads-as-held": {
+  "file": "packages/studio-bridge/src/browser/lock.ts",
+  "from": "if (!PASSES.includes(nameOf(refusal))) {",
+  "to": "if (nameOf(refusal) !== null) {"
+ },
+ "lock-lost-is-not-told": {
+  "file": "packages/studio-bridge/src/browser/lock.ts",
+  "from": "          change(false);\n",
+  "to": ""
+ },
+ "the-store-ends-although-they-stay": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    if (this.state?.ended !== true) return;\n",
+  "to": "    if (this.state?.ended !== true) { this.store?.end(); return; }\n"
+ },
+ "a-new-plan-says-nothing-first": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "      case \"go\":\n        this.leave();\n",
+  "to": "      case \"go\":\n"
+ },
+ "the-opener-is-not-told-where": {
+  "file": "packages/studio-bridge/src/browser/page.ts",
+  "from": "page.location.assign(address); }, address);",
+  "to": "page.location.assign(address); }, null);"
+ },
+ "no-storage-is-an-error": {
+  "edits": [
+   {
+    "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+    "from": "    } catch {\n      // What was read stands.\n    }\n",
+    "to": "    } finally {\n      told = told && true;\n    }\n"
+   }
+  ]
+ },
+ "a-page-opens-twice": {
+  "file": "packages/studio-bridge/src/browser/open.ts",
+  "from": "    first = { ref: request.ref, answer };\n",
+  "to": ""
+ },
+ "nobody-asks-the-device-who-worked-here": {
+  "file": "packages/studio-bridge/src/browser/open.ts",
+  "from": "knowsSomebody: records.lastPerson() !== null",
+  "to": "knowsSomebody: false"
+ },
+ "a-long-version-is-sent-whole": {
+  "file": "packages/studio-bridge/src/browser/open.ts",
+  "from": ".slice(0, VERSION_LIMIT)",
+  "to": ""
+ },
+ "a-version-may-be-empty": {
+  "file": "packages/studio-bridge/src/browser/open.ts",
+  "from": " || NOT_SAID",
+  "to": ""
+ },
+ "the-opener-s-own-way-out-is-not-used": {
+  "file": "packages/studio-bridge/src/browser/open.ts",
+  "from": "{ studio, leave, knows",
+  "to": "{ studio, knows"
+ },
+ "the-sign-out-looks-at-this-tab-only": {
+  "file": "packages/studio-bridge/src/sign-out.ts",
+  "from": "return removeCleanCopies(browserDevice(page), personId);",
+  "to": "return removeCleanCopies(browserDevice({ ...page, localStorage: page.sessionStorage, addEventListener: () => undefined, removeEventListener: () => undefined, sessionStorage: page.sessionStorage }), personId);"
+ },
+ "the-sign-out-counts-nothing": {
+  "file": "packages/studio-bridge/src/sign-out.ts",
+  "from": "return held(browserDevice(page), personId);",
+  "to": "return held(browserDevice(page), \"\");"
+ },
+ "the-settings-are-left-out": {
+  "file": "packages/studio-bridge/scripts/build.mjs",
+  "from": "JSON.stringify({ ...settings, version })",
+  "to": "JSON.stringify({ version })"
+ },
+ "a-secret-key-is-built-in": {
+  "file": "packages/studio-bridge/scripts/build.mjs",
+  "from": "^pk_(?:test|live)_(",
+  "to": "^[ps]k_(?:test|live)_("
+ },
+ "a-plain-address-is-built-in": {
+  "file": "packages/studio-bridge/scripts/build.mjs",
+  "from": "address.protocol === \"http:\" && here",
+  "to": "address.protocol === \"http:\""
+ },
+ "a-key-that-names-no-server-is-built-in": {
+  "file": "packages/studio-bridge/scripts/build.mjs",
+  "from": "throw new Error(\"VITE_CLERK_PUBLISHABLE_KEY names no sign-in server\");",
+  "to": "void 0;"
+ },
+ "nobody-is-not-carried-without-storage": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    try {\n      this.ports.device.set(\"tab\", AS_NOBODY, \"1\");\n    } catch {\n      // The page is left as they asked, and no worse.\n    }\n",
+  "to": "    this.ports.device.set(\"tab\", AS_NOBODY, \"1\");\n"
+ }
+}

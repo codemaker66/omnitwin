@@ -1,0 +1,365 @@
+import type { Ports, RequestAuth, SignInState, TokenAnswer } from "../../ports/index.js";
+import { ACTION_IDS, type ActionId, type Issue, type Outcome, type OutcomeCode, type OutcomeKind, type Plan, type PlanStore, type Status } from "../../ports/studio-surface.js";
+import type { DeviceRecords } from "../records/types.js";
+import { BRIDGE_KEYS, NOBODY, type Scope } from "../records/scope.js";
+import type { Heard } from "./answers.js";
+import { hasUnsent } from "./phase.js";
+import { authOf, cleanCopy, cleanedAside, heard, onRecords, secretFor, spareIdFor, type Told } from "./perform.js";
+import type { BridgeEffect, BridgeState } from "./state.js";
+import { actionsFor, actionsWithoutPlan, statusOf } from "./status.js";
+import { factsFrom, factsOf, opened, step } from "./step.js";
+import { TIMING } from "./timing.js";
+import { outcomeWords } from "./words.js";
+
+// ---------------------------------------------------------------------------
+// The machine in a page: each effect is run, and what comes back is the next
+// event. This is the only code of the core that waits for anything.
+// ---------------------------------------------------------------------------
+
+type Send = Extract<BridgeEffect, { readonly type: "send" }>;
+
+/** "Open without signing in", from the page before this one. */
+const AS_NOBODY = `${BRIDGE_KEYS}as-nobody`;
+
+export interface Bridge {
+  open(request: { readonly ref: string; readonly page: "3d" | "2d" }): Promise<Outcome>;
+}
+
+export function createBridge(ports: Ports, records: DeviceRecords, options: { readonly bridgeVersion: string }): Bridge {
+  return { open: ({ ref }) => new Page(ports, records, options.bridgeVersion).open(ref) };
+}
+
+class Page {
+  private state: BridgeState | null = null;
+  private status: Status | null = null;
+  private store: { readonly store: PlanStore; readonly tab: PlanStore; end(): void } | null = null;
+  private issues: readonly Issue[] = [];
+  private said = "";
+  /** The last question of another tab's that this one has answered. What stands on the device already is no news to anybody. */
+  private askedBy = "";
+  private readonly listeners = new Set<(status: Status) => void>();
+  private readonly restarts = new Set<() => void>();
+  private outcome: (outcome: Outcome) => void = () => undefined;
+  private release: () => void = () => undefined;
+
+  constructor(private readonly ports: Ports, private readonly records: DeviceRecords, private readonly version: string) {}
+
+  async open(ref: string): Promise<Outcome> {
+    const { page, lock, clock, signIn, studio } = this.ports;
+    const person = await this.whoIsHere();
+    const answer = new Promise<Outcome>((resolve) => {
+      this.outcome = resolve;
+    });
+    clock.onTimer((id) => { this.happened({ type: "timer", id }); });
+    signIn.onChange((state) => {
+      this.remember(state);
+      this.happened({ type: "sign-in", state });
+    });
+    for (const what of ["visible", "hidden", "online", "offline", "restored"] as const) page.on(what, () => { this.happened({ type: "page", what }); });
+    const first = opened({
+      ref, person, known: this.records.known(ref), online: page.online(), visible: page.visible(), locks: lock.available,
+      client: { bridge: this.version, studio: studio.version },
+    }, this.now());
+    this.state = first.state;
+    this.run(first.effects);
+    return answer;
+  }
+
+  /**
+   * The person this page is for, once the library has said, and otherwise the last one it named here: a library that is
+   * loading or failing has not said that they are signed out (3.1, 3.5).
+   */
+  private async whoIsHere(): Promise<string> {
+    const { clock, signIn } = this.ports;
+    if (this.opensAsNobody()) return NOBODY;
+    if (signIn.state().kind === "loading") {
+      await new Promise<void>((resolve) => {
+        const stopTimer = clock.onTimer((id) => { if (id === "sign-in") finish(); });
+        const stopListening = signIn.onChange((state) => { if (state.kind !== "loading") finish(); });
+        const finish = (): void => {
+          stopTimer();
+          stopListening();
+          clock.clearTimer("sign-in");
+          resolve();
+        };
+        clock.setTimer("sign-in", TIMING.requestLimitMs);
+      });
+    }
+    const now = signIn.state();
+    this.remember(now);
+    return now.kind === "signed-in" ? now.personId : (now.kind === "signed-out" ? null : this.records.lastPerson()) ?? NOBODY;
+  }
+
+  /** A browser that gives this page no storage was told nothing by the page before it, and opens the plan all the same. */
+  private opensAsNobody(): boolean {
+    const { device } = this.ports;
+    let told = false;
+    try {
+      told = device.get("tab", AS_NOBODY) !== null;
+      if (told) device.remove("tab", AS_NOBODY);
+    } catch {
+      // What was read stands.
+    }
+    return told;
+  }
+
+  /** Where it cannot be written down, the next page asks who is here once more. */
+  private nextOpensAsNobody(): void {
+    try {
+      this.ports.device.set("tab", AS_NOBODY, "1");
+    } catch {
+      // The page is left as they asked, and no worse.
+    }
+  }
+
+  private remember(state: SignInState): void {
+    if (state.kind === "signed-in") this.records.rememberPerson(state.personId);
+    else if (state.kind === "signed-out") this.records.rememberPerson(null);
+  }
+
+  private now(): string {
+    return new Date(this.ports.clock.wallNow()).toISOString();
+  }
+
+  /** Something from outside, and then, if a reload is waiting, whether Studio is at rest. */
+  private happened(event: Told): void {
+    this.take(event);
+    if (this.state !== null && this.state.reload !== null && this.ports.studio.busy?.() === false) this.take({ type: "idle" });
+  }
+
+  private take(event: Told): void {
+    if (this.state === null || this.state.ended) return;
+    const { state, effects } = step(this.state, { ...event, at: this.now() });
+    this.state = state;
+    // What the person is told goes first: "kept in this tab" is on screen before a save leaves that no device remembers.
+    this.show();
+    this.run(effects);
+  }
+
+  /** One effect at a time, and whatever it leads to at once is finished before the next. */
+  private run(effects: readonly BridgeEffect[]): void {
+    for (const effect of effects) {
+      const told = onRecords(this.records, effect, () => this.ports.newId(), this.ports.claims);
+      if (told !== null) this.take(told);
+      else this.perform(effect);
+    }
+  }
+
+  private perform(effect: BridgeEffect): void {
+    const { clock, page, lock, device } = this.ports;
+    switch (effect.type) {
+      case "send":
+        void this.send(effect);
+        return;
+      case "timer":
+        if (effect.afterMs === null) clock.clearTimer(effect.id);
+        else clock.setTimer(effect.id, effect.afterMs);
+        return;
+      case "hold":
+        this.release();
+        this.release = lock.hold(`${BRIDGE_KEYS}${effect.scope.id}`, (has) => { this.happened({ type: "sender", has }); }, effect.take);
+        return;
+      case "release":
+        this.release();
+        return;
+      case "set-aside": {
+        const { version } = effect;
+        void this.records.setAside(effect.scope, effect.note, version === "copy" ? { kind: "copy" }
+          : { kind: "server", document: version.document, record: { v: 1, about: version.about, base: version.base, unanswered: [], dropped: { any: false, texts: [] }, setAside: [], inDoubt: [], choice: null, personDecides: false } })
+          .then((kept) => { this.happened({ type: "set-aside", id: effect.note.id, mark: kept?.mark ?? null }); });
+        return;
+      }
+      case "find-aside":
+        void this.records.versionsAside(effect.scope).then((versions) => {
+          this.happened({ type: "found-aside", record: versions.find((version) => version.id === effect.id)?.record ?? null });
+        });
+        return;
+      case "forget-aside":
+        void this.records.forgetAside(effect.scope, effect.id);
+        return;
+      case "clean":
+        void this.clean(effect);
+        return;
+      case "start":
+        this.start(effect.kind, effect.code);
+        return;
+      case "remember":
+        this.records.remember(effect.plan);
+        return;
+      case "reload":
+        if (effect.as === "nobody") this.nextOpensAsNobody();
+        this.leave();
+        page.reload();
+        return;
+      case "go":
+        this.leave();
+        page.go(effect.to);
+        return;
+      case "ask-sender":
+        if (this.state !== null && this.state.scope !== null) this.records.say(this.state.scope, "asked", JSON.stringify({ id: this.ports.newId(), action: effect.action, about: effect.about }));
+        return;
+      case "keep-storage":
+        page.askToKeepStorage();
+        return;
+      default:
+    }
+  }
+
+  private async clean(effect: Extract<BridgeEffect, { readonly type: "clean" }>): Promise<void> {
+    const versions = await this.records.versionsAside(effect.scope);
+    for (const { id, edits, record } of cleanedAside(versions, effect)) await this.records.rewriteAside(effect.scope, id, edits, record);
+    this.happened(cleanCopy(this.records, effect));
+  }
+
+  private async send(effect: Send): Promise<void> {
+    const { network, claims, studio, signIn, clock } = this.ports;
+    const person = this.state?.person ?? NOBODY;
+    const begun = clock.monotonicNow();
+    const asksForPlan = effect.what !== "new-open";
+    const token: TokenAnswer = asksForPlan && person !== NOBODY ? await signIn.token(effect.fresh) : { kind: "none" };
+    // Given up while the token was on its way: another tab sends now.
+    if (this.state?.flight?.request !== effect.request && this.state?.side?.request !== effect.request) return;
+    const auth = asksForPlan ? authOf(person, signIn.state(), token, secretFor(claims, person, effect)) : { token: null, claimSecret: null };
+    const answer: Heard = "kind" in auth ? auth : await this.ask(network, effect, auth, TIMING.requestLimitMs - (clock.monotonicNow() - begun));
+    const { told, issues, sentence } = heard({ records: this.records, studio, claims }, effect, auth, answer);
+    if (issues.length > 0) this.issues = issues.map((issue) => ({ ...issue, memberOf: null, source: "studio", field: null }));
+    if (sentence !== null) this.said = sentence;
+    this.happened(told);
+  }
+
+  /** Each request has ten seconds, and what the wait for a token took of them is gone (3.1). */
+  private ask(network: Ports["network"], effect: Send, auth: RequestAuth, leftMs: number): Promise<Heard> {
+    const { ref, save, make } = effect;
+    switch (effect.what) {
+      case "state": return network.state(ref, auth, leftMs);
+      case "new-open": return network.newOpen();
+      case "withdraw": return network.withdraw(ref, auth, leftMs);
+      case "save": return save === null ? network.load(ref, auth, leftMs) : network.save(ref, save.saveId, save.body, auth, leftMs);
+      case "make": return make === null ? network.load(ref, auth, leftMs) : network.make(make, auth, leftMs);
+      case "load": return network.load(ref, auth, leftMs);
+    }
+  }
+
+  private show(): void {
+    const { state } = this;
+    if (state === null || !state.started) return;
+    this.ports.page.askBeforeLeaving(state.keptOn === "tab" && hasUnsent(state) && !state.ended);
+    if (state.sender === "held" && state.scope !== null) {
+      const facts = JSON.stringify({ to: this.askedBy, ...factsOf(state) });
+      if (this.records.said(state.scope, "told") !== facts) this.records.say(state.scope, "told", facts);
+    }
+    const status = statusOf(state, this.ports.clock.wallNow());
+    if (JSON.stringify(status) === JSON.stringify(this.status)) return;
+    this.status = status;
+    for (const listener of [...this.listeners]) listener(status);
+  }
+
+  /** A page that is over: Studio shows that it goes, and the store takes no more. One that the person may still keep open goes on as it is. */
+  private leave(): void {
+    if (this.state?.ended !== true) return;
+    for (const restart of [...this.restarts]) restart();
+    this.store?.end();
+  }
+
+  /** `about` comes with a press made in another tab. */
+  private press(id: string, about?: string | null): void {
+    const action = ACTION_IDS.find((known) => known === id);
+    if (action === undefined) return;
+    const { ports } = this;
+    this.happened({ type: "chosen", action, spareId: spareIdFor(ports.claims, () => ports.newId(), action, this.state?.person ?? NOBODY), ...(about === undefined ? {} : { about }) });
+  }
+
+  private start(kind: OutcomeKind, code: OutcomeCode): void {
+    const { state } = this;
+    if (state === null) return;
+    const plan = state.started && state.scope !== null ? this.planFor(state, state.scope) : null;
+    if (plan !== null) this.show();
+    const actions = plan === null ? actionsFor(actionsWithoutPlan(kind, code), null) : [];
+    this.outcome({
+      kind, code, words: outcomeWords(kind, code, this.said === "" ? null : this.said, this.issues.length), actions, issues: this.issues, plan,
+      act: (id) => {
+        if (actions.some((action) => action.id === id)) this.act(id as ActionId, state);
+        return Promise.resolve();
+      },
+    });
+  }
+
+  /** What a page that could not open its plan offers. `open` is called once for each page, so to try again is to load it again. */
+  private act(id: ActionId, state: BridgeState): void {
+    const { page } = this.ports;
+    if (id === "sign-in") page.go({ kind: "sign-in" });
+    else if (id === "open-earlier-planner") page.go({ kind: "earlier-planner", planId: state.scope?.layout ?? state.ref });
+    else {
+      if (id === "open-without-sign-in") this.nextOpensAsNobody();
+      page.reload();
+    }
+  }
+
+  private planFor(state: BridgeState, scope: Scope): Plan | null {
+    const { record } = state;
+    if (record === null) return null;
+    const { about, base } = record;
+    const heldIds = base?.heldIds ?? [];
+    const token = base?.heldToken ?? "";
+    this.store = this.records.openStore({
+      scope, held: { token, ids: heldIds }, readOnly: () => this.state === null || this.state.readOnly !== null || this.state.ended,
+      onCommit: (names) => { this.happened({ type: "committed", names, present: this.records.look(scope).names }); },
+      onKeptOn: (keptOn) => { this.happened({ type: "kept-on", keptOn }); },
+      onOtherTab: (names, cleared) => { this.happened({ type: "other-tab", names, cleared }); },
+      onSaid: (what, text) => { this.heardTab(what, text); },
+    });
+    const held = new Set(heldIds);
+    const { store, tab } = this.store;
+    return {
+      ref: state.ref,
+      scope: { id: scope.id, person: scope.person === NOBODY ? "anonymous" : "account", venue: scope.venue, event: scope.event, layout: scope.layout, lockName: (name) => `${BRIDGE_KEYS}${scope.id}/${name}` },
+      store, tab,
+      about: { id: about.id, code: about.code, name: about.name, format: about.format, guestCount: about.guestCount },
+      reader: about.reader, withheld: base?.withheld ?? [],
+      room: { venueSlug: about.venue.slug, spaceSlug: about.space.slug, name: about.space.name, widthM: about.space.widthM, lengthM: about.space.lengthM, heightM: about.space.heightM, outline: about.space.outline },
+      limits: { pieces: about.limits.pieces },
+      held: {
+        token, has: (id) => held.has(id), count: (ids) => [...ids].filter((id) => held.has(id)).length, ids: () => heldIds,
+        reason: (id) => (held.has(id) ? (base?.withheld.includes("notes") === true ? "withheld" : "unreadable") : null),
+      },
+      decisions: about.decisions, olderTableNumbers: about.olderTableNumbers, tableNumbering: about.tableNumbering,
+      status: {
+        get: () => this.status ?? statusOf(state, this.ports.clock.wallNow()),
+        subscribe: (listener) => {
+          this.listeners.add(listener);
+          listener(this.status ?? statusOf(state, this.ports.clock.wallNow()));
+          return () => { this.listeners.delete(listener); };
+        },
+      },
+      choose: (id) => {
+        this.press(id);
+        return Promise.resolve();
+      },
+      registerBusy: (busy) => { this.ports.studio.busy = busy; },
+      onRestart: (callback) => {
+        this.restarts.add(callback);
+        return () => { this.restarts.delete(callback); };
+      },
+    };
+  }
+
+  /** What another tab at this plan left for this one. Text on the device can be anything: what is not ours is not taken. */
+  private heardTab(what: "told" | "asked", text: string): void {
+    let said: unknown;
+    try {
+      said = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (what === "told") {
+      const facts = factsFrom(said);
+      if (facts !== null) this.happened({ type: "told", facts });
+    } else if (this.state?.sender === "held" && typeof said === "object" && said !== null && "action" in said && typeof said.action === "string") {
+      if (said.action !== "facts") this.press(said.action, "about" in said && typeof said.about === "string" ? said.about : null);
+      else if ("id" in said && typeof said.id === "string") {
+        this.askedBy = said.id;
+        this.happened({ type: "asked" });
+      }
+    }
+  }
+}

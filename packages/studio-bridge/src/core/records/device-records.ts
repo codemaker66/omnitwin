@@ -1,0 +1,360 @@
+import type { PlanDocumentV1 } from "@omnitwin/types/plan-document";
+import type { Ports, StudioIssue, StudioPort } from "../../ports/index.js";
+import { dueIn, sweepDated } from "./dated.js";
+import { Looks } from "./looks.js";
+import { isSent, recordNamed } from "./names.js";
+import { olderPlannerDraftKeys, STUDIO_OWN_EVENTS, STUDIO_OWN_KEYS } from "./older-drafts.js";
+import { ownRecordText, readOwnRecord } from "./own-record.js";
+import { placeDocument } from "./place.js";
+import { renewIds } from "./renew.js";
+import { rewordRoom } from "./reword.js";
+import { BRIDGE_KEYS, deviceKey, type Scope } from "./scope.js";
+import { PlanShelf, UndoShelf } from "./shelves.js";
+import { RecordStore } from "./store.js";
+import { isFields, parsed, readRoom, type StudioTexts } from "./studio-texts.js";
+import { Together, type Changes } from "./together.js";
+import type { BridgeRecordV1, ComposeResult, DeviceLook, DeviceRecords, KnownPlan, Placing, Said, SetAsideNote, Shown, StoreOptions, TextEdit, VersionAside } from "./types.js";
+import { Undo } from "./undo.js";
+import { VersionsAside } from "./versions-aside.js";
+import { BASE, PLACED, STUDIO, withChanges, WorkingCopy, type PageMemory } from "./working-copy.js";
+
+// ---------------------------------------------------------------------------
+// The device's records: types.ts says what each call promises. Each reads the
+// device afresh. That something was put there earlier is no reason to take it
+// that it is there still: another tab, the person and the browser itself can
+// each have taken it away.
+// ---------------------------------------------------------------------------
+
+const ROOM = `${STUDIO}room`;
+const GROUPS = `${STUDIO}groups`;
+const COUNT = `${STUDIO}count`;
+const SEED = `${STUDIO}seed`;
+
+type Texts = ReadonlyMap<string, string>;
+type Parts = Pick<Ports, "device" | "large" | "clock">;
+/** A store that Studio has: what this page knows of the records it is over, and where they are kept as far as it was told. */
+interface Open { readonly options: StoreOptions; readonly store: RecordStore; known: Texts; keptOn: "device" | "tab" }
+
+/** `memory` and `looks` are a page's own, and end with it. */
+export function createDeviceRecords(parts: Parts, memory: PageMemory = new Map(), looks: Looks = new Looks()): DeviceRecords {
+  return new Records(parts, memory, looks);
+}
+
+class Records implements DeviceRecords {
+  /** What stands beside the plans: who was named here last, and which plan a reference names. */
+  private readonly beyond: Together;
+  private readonly undo: Undo;
+  private readonly versions: VersionsAside;
+  private readonly copies = new Map<string, WorkingCopy>();
+  private readonly open = new Set<Open>();
+  /** The server's time as this page last heard it, and when that was by the clock that never goes back. */
+  private server: { readonly time: number; readonly at: number } | null = null;
+
+  constructor(private readonly parts: Parts, private readonly memory: PageMemory, private readonly looks: Looks) {
+    this.beyond = new Together(parts.device, BRIDGE_KEYS, "journal");
+    this.undo = new Undo(parts.device);
+    this.versions = new VersionsAside(parts.large);
+  }
+
+  // --- Which plans and which person are known here ----------------------------
+
+  known(ref: string): KnownPlan | null {
+    const plan = parsed(this.beyondText(`known/${ref}`) ?? "");
+    if (!isFields(plan)) return null;
+    const { planId, code, venueId } = plan;
+    return typeof planId === "string" && typeof venueId === "string" && (code === null || typeof code === "string") ? { planId, code, venueId } : null;
+  }
+
+  remember({ planId, code, venueId }: KnownPlan): void {
+    const text = JSON.stringify({ planId, code, venueId });
+    this.beyond.change(new Map([planId, ...(code === null ? [] : [code])].map((ref) => [`known/${ref}`, text])));
+  }
+
+  lastPerson(): string | null {
+    return this.beyondText("person");
+  }
+
+  rememberPerson(person: string | null): void {
+    if (this.lastPerson() !== person) this.beyond.change(new Map([["person", person]]));
+    this.undo.onlyOfPerson(person);
+  }
+
+  private beyondText(name: string): string | null {
+    try {
+      return this.beyond.read(name);
+    } catch {
+      return null;
+    }
+  }
+
+  // --- The working copy -------------------------------------------------------
+
+  shows(document: PlanDocumentV1, studio: Pick<StudioPort, "decode">): Shown {
+    const issues: StudioIssue[] = [];
+    try {
+      const room: unknown = JSON.parse(placeDocument(document, new Date(0).toISOString(), null).room);
+      // A room it reads with something to say of it is not shown as it is stored either.
+      if (studio.decode(room, issues) !== null && issues.length === 0) return { ok: true };
+    } catch {
+      // Its reader failed, so it has not shown the room.
+    }
+    return { ok: false, issues };
+  }
+
+  look(scope: Scope): DeviceLook {
+    const copy = this.copy(scope);
+    const texts = copy.texts();
+    const cannotSay = copy.unreadable() !== null;
+    const bridge: DeviceLook["bridge"] = cannotSay ? { kind: "unreadable" } : readOwnRecord(texts.get(BASE) ?? null);
+    const room = readRoom(texts.get(ROOM) ?? null);
+    return {
+      mark: this.mark(copy),
+      bridge: bridge.kind === "record" ? { kind: "record", record: withoutPast(bridge.record) } : bridge,
+      copy: cannotSay ? { kind: "fault", fault: "room-unreadable" } : texts.has(ROOM) || texts.has(BASE) ? this.composed(texts) : null,
+      writtenAt: typeof room === "string" ? null : room.when,
+      names: shortNames(texts.keys()).filter((name) => !isSent(name) && recordNamed(name)?.use !== "marker").sort(),
+      keptOn: copy.keptOn,
+    };
+  }
+
+  write(scope: Scope, record: BridgeRecordV1): boolean {
+    this.hears(scope, record);
+    return this.change(scope, new Map([[BASE, ownRecordText(record)]]), true) === "device";
+  }
+
+  place({ scope, over, put, record, orInTab }: Placing): "placed" | "moved" | "refused" {
+    const copy = this.copy(scope);
+    if (this.mark(copy) !== over) return "moved";
+    const before = copy.read(ROOM);
+    const placed = put.kind === "document" ? placeDocument(put.document, put.savedAt, before) : this.versions.texts(scope, put.id, before);
+    return placed !== null && this.replace(scope, planOf(placed), record, orInTab, true) ? "placed" : "refused";
+  }
+
+  rewrite(scope: Scope, over: string, edits: readonly TextEdit[], record: (copy: ComposeResult) => BridgeRecordV1, orInTab: boolean): "placed" | "moved" | "refused" {
+    const copy = this.copy(scope);
+    if (this.mark(copy) !== over) return "moved";
+    const before = copy.read(ROOM);
+    const room = edits.length === 0 || before === null ? before : rewordRoom(before, edits);
+    if (room === null && edits.length > 0) return "refused";
+    const plan: Changes = new Map(room === before ? [] : [[ROOM, room]]);
+    return this.replace(scope, plan, record(this.composed(withChanges(copy.texts(), plan))), orInTab, false) ? "placed" : "refused";
+  }
+
+  renewInto(from: Scope, to: Scope, record: BridgeRecordV1, newId: () => string): boolean {
+    const texts = textsIn(this.copy(from).texts());
+    const renewed = renewIds(texts, "all", newId);
+    return renewed !== null && this.replace(to, planOf({ ...renewed, count: texts.count }), record, false, true);
+  }
+
+  renew(scope: Scope, ids: readonly string[], newId: () => string): boolean {
+    const renewed = renewIds(textsIn(this.copy(scope).texts()), ids, newId);
+    return renewed !== null && this.replace(scope, new Map([[ROOM, renewed.room], [GROUPS, renewed.groups]]), null, false, false);
+  }
+
+  private copy(scope: Scope): WorkingCopy {
+    const copy = this.copies.get(scope.id) ?? new WorkingCopy(this.parts.device, scope, this.memory);
+    this.copies.set(scope.id, copy);
+    return copy;
+  }
+
+  /** Of the plan's texts and the bridge's own. What stays on this device is no part of what is judged. */
+  private mark(copy: WorkingCopy): string {
+    const texts = copy.texts();
+    return this.looks.mark([...[ROOM, GROUPS, COUNT, BASE].map((name) => texts.get(name) ?? null), copy.unreadable()]);
+  }
+
+  private composed(texts: Texts): ComposeResult {
+    const bridge = readOwnRecord(texts.get(BASE) ?? null);
+    return this.looks.composed(textsIn(texts), bridge.kind === "record" ? bridge.record.base?.heldIds ?? [] : []);
+  }
+
+  /** Other records under Studio and, whole or not at all with them, the bridge's own. What a tab remembers for an undo was made under the ones before, and goes. */
+  private replace(scope: Scope, plan: Changes, record: BridgeRecordV1 | null, orInTab: boolean, afresh: boolean): boolean {
+    const before = this.copy(scope).texts();
+    if (record !== null) this.hears(scope, record);
+    const placed = `${String((Number(before.get(PLACED)?.split(" ")[0]) || 0) + 1)} ${record?.base?.digest ?? ""}`;
+    const base: Changes = record === null ? new Map() : new Map([[BASE, ownRecordText(record)]]);
+    if (this.change(scope, new Map([...plan, ...base, [PLACED, placed]]), orInTab, afresh) === "none") return false;
+    this.undo.empty(scope);
+    const names = shortNames([...plan].filter(([name, text]) => (before.get(name) ?? null) !== text).map(([name]) => name));
+    if (names.length > 0) for (const { store } of this.at(scope)) store.tell({ names, origin: "bridge", cleared: false });
+    return true;
+  }
+
+  private change(scope: Scope, changes: Changes, orInTab: boolean, afresh = false): "device" | "tab" | "none" {
+    const at = this.copy(scope).change(changes, orInTab, afresh);
+    if (at !== "none") for (const open of this.at(scope)) open.known = withChanges(open.known, changes);
+    return at;
+  }
+
+  private readonly at = (scope: Scope): readonly Open[] => [...this.open].filter(({ options }) => options.scope.id === scope.id);
+
+  // --- The versions set aside ---------------------------------------------------
+
+  async setAside(scope: Scope, note: SetAsideNote, version: { readonly kind: "copy" } | { readonly kind: "server"; readonly document: PlanDocumentV1; readonly record: BridgeRecordV1 }): Promise<{ readonly mark: string } | null> {
+    const copy = this.copy(scope);
+    const mark = this.mark(copy);
+    const change = copy.unreadable();
+    const texts = version.kind === "server" ? placeDocument(version.document, version.record.base?.savedAt ?? note.at, null) : textsIn(copy.texts());
+    if (texts.room === null && change === null) return null;
+    const bridge = readOwnRecord(copy.read(BASE));
+    const record = version.kind === "server" ? version.record : bridge.kind === "record" && change === null ? bridge.record : null;
+    return await this.versions.keep(scope, note, texts, record, version.kind === "copy" ? change : null) ? { mark } : null;
+  }
+
+  versionsAside(scope: Scope): Promise<readonly VersionAside[]> {
+    return this.versions.all(scope);
+  }
+
+  rewriteAside(scope: Scope, id: string, edits: readonly TextEdit[], record: BridgeRecordV1): Promise<boolean> {
+    return this.versions.reword(scope, id, edits, record);
+  }
+
+  forgetAside(scope: Scope, id: string): Promise<void> {
+    return this.versions.forget(scope, id);
+  }
+
+  // --- What stands beside it, and what the tabs say to each other ------------------
+
+  /** By their keys alone: neither draft is the bridge's to read. */
+  beside(planId: string, person: string): { readonly earlierPlanner: boolean; readonly studioDraft: boolean } {
+    const has = (key: string): boolean => {
+      try {
+        return this.parts.device.keys("local", key).includes(key);
+      } catch {
+        return false;
+      }
+    };
+    const hasAny = (prefix: string): boolean => {
+      try {
+        return this.parts.device.keys("local", prefix).length > 0;
+      } catch {
+        return false;
+      }
+    };
+    return { earlierPlanner: olderPlannerDraftKeys(planId, person).some(has), studioDraft: STUDIO_OWN_KEYS.some(has) || hasAny(STUDIO_OWN_EVENTS) };
+  }
+
+  /** Nothing is kept by it: a tab that did not hear asks again. A copy that only this page holds is nobody else's business. */
+  say(scope: Scope, what: Said, text: string): void {
+    if (this.copy(scope).keptOn === "tab") return;
+    try {
+      this.parts.device.set("local", deviceKey(scope, "bridge", what), text);
+    } catch {
+      // The device is full, or refuses: nobody is told.
+    }
+  }
+
+  said(scope: Scope, what: Said): string | null {
+    try {
+      return this.parts.device.get("local", deviceKey(scope, "bridge", what));
+    } catch {
+      return null;
+    }
+  }
+
+  // --- The store Studio is handed ----------------------------------------------------
+
+  openStore(options: StoreOptions): ReturnType<DeviceRecords["openStore"]> {
+    const { scope } = options;
+    const copy = this.copy(scope);
+    this.sweep(scope);
+    const shelf = new PlanShelf(copy, options, (changes, names) => {
+      if (this.change(scope, changes, true) === "none") return false;
+      this.whereItIs(open);
+      if (names.length > 0) options.onCommit(names);
+      return true;
+    }, () => { this.whereItIs(open); });
+    const open: Open = { options, store: new RecordStore(shelf), known: copy.texts(), keptOn: copy.keptOn };
+    const tab = new RecordStore(new UndoShelf(this.undo, scope, copy, options.readOnly));
+    this.open.add(open);
+    const stop = this.parts.device.onOtherTab((key) => { this.heard(open, key); });
+    return {
+      store: open.store.face, tab: tab.face,
+      end: () => {
+        stop();
+        this.open.delete(open);
+        open.store.end();
+        tab.end();
+      },
+    };
+  }
+
+  /** Told once, when it has changed: the bridge first, so that its words are right when Studio asks for them. */
+  private whereItIs(open: Open): void {
+    const { keptOn } = this.copy(open.options.scope);
+    if (keptOn === open.keptOn) return;
+    open.keptOn = keptOn;
+    open.options.onKeptOn(keptOn);
+    open.store.tellKeptOn();
+  }
+
+  /** A browser tells of one key at a time; a change of several is told once, when its first key is, because every one is read through what was written down of it. */
+  private heard(open: Open, key: string | null): void {
+    const { options, store } = open;
+    const { scope } = options;
+    const prefix = deviceKey(scope, "studio", "").slice(0, -STUDIO.length);
+    if (key !== null && !key.startsWith(prefix)) return;
+    for (const what of ["told", "asked"] as const) {
+      if (key !== deviceKey(scope, "bridge", what)) continue;
+      const text = this.said(scope, what);
+      if (text !== null) options.onSaid(what, text);
+      return;
+    }
+    const copy = this.copy(scope);
+    // What only this page holds is not touched by what another tab writes, nor by the device losing its own.
+    if (copy.keptOn === "tab") return;
+    const now = copy.texts();
+    this.whereItIs(open);
+    if (this.memory.has(scope.id)) return;
+    const before = open.known;
+    open.known = now;
+    const stands = (texts: Texts): boolean => texts.has(ROOM) || texts.has(BASE);
+    const cleared = key === null || (stands(before) && !stands(now));
+    const names = [...new Set([...before.keys(), ...now.keys()])].filter((name) => (before.get(name) ?? null) !== (now.get(name) ?? null));
+    const studio = cleared ? [] : shortNames(names).sort();
+    const all = [...studio, ...(!cleared && names.includes(BASE) ? ["bridge"] : [])];
+    if (!cleared && all.length === 0) return;
+    options.onOtherTab(all, cleared);
+    if (cleared || studio.length > 0) store.tell({ names: studio, origin: "other-tab", cleared });
+  }
+
+  // --- What goes on its day ------------------------------------------------------------
+
+  /** A record that is handed over with a later time of the server's than the one that stood came with an answer to this page. */
+  private hears(scope: Scope, record: BridgeRecordV1): void {
+    const bridge = readOwnRecord(this.copy(scope).read(BASE));
+    const before = bridge.kind === "record" ? checkedAt(bridge.record) : null;
+    const time = checkedAt(record);
+    if (time !== null && (before === null || time > before)) this.server = { time, at: this.parts.clock.monotonicNow() };
+  }
+
+  /** Only before Studio starts, when nobody has a record of these in front of them. By the server's time once this page has had an answer; until then a record goes by the device's clock, and a version set aside, which is somebody's work, does not go. */
+  private sweep(scope: Scope): void {
+    const { device, clock } = this.parts;
+    this.undo.onlyOf(scope);
+    const server = this.server === null ? null : this.server.time + clock.monotonicNow() - this.server.at;
+    const now = server ?? clock.wallNow();
+    sweepDated(device, now);
+    const copy = this.copy(scope);
+    if (copy.keptOn === "tab") copy.change(dueIn(copy.texts(), now), true);
+    if (server !== null) void this.versions.sweep(server);
+  }
+}
+
+const shortNames = (names: Iterable<string>): string[] => [...names].filter((name) => name.startsWith(STUDIO)).map((name) => name.slice(STUDIO.length));
+const textsIn = (texts: Texts): StudioTexts => ({ room: texts.get(ROOM) ?? null, groups: texts.get(GROUPS) ?? null, count: texts.get(COUNT) ?? null });
+/** A whole plan's records. With the marker there Studio makes no sample guest list. */
+const planOf = ({ room, groups, count }: StudioTexts): Changes => new Map([[ROOM, room], [GROUPS, groups], [COUNT, count], [SEED, "true"]]);
+
+function checkedAt({ base }: BridgeRecordV1): number | null {
+  const time = base === null ? NaN : Date.parse(base.checkedAt);
+  return Number.isNaN(time) ? null : time;
+}
+
+/** The record without its notes of versions whose day has passed, by the server's own time: they have gone, or go at the next opening, and count towards no limit. */
+function withoutPast(record: BridgeRecordV1): BridgeRecordV1 {
+  const time = checkedAt(record);
+  const setAside = record.setAside.filter(({ until }) => time === null || !(Date.parse(until) <= time));
+  return setAside.length === record.setAside.length ? record : { ...record, setAside };
+}
