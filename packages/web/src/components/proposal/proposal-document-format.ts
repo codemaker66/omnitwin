@@ -20,15 +20,47 @@ export interface DocumentFact {
   readonly value: string;
 }
 
+/** How many are coming: "126"; and once the client guarantees a number, which
+ *  is what a price a head is charged for at least, "126 expected, 110
+ *  guaranteed", or "110 guaranteed" where they are one number or no other is
+ *  known. Null while neither is. */
+export function guestsWords(expected: number | null, guaranteed: number | null | undefined): string | null {
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const coming = expected !== null && expected > 0 ? expected : null;
+  const least = guaranteed ?? null;
+  if (least === null) return coming === null ? null : said(coming);
+  return coming === null || coming === least ? `${said(least)} guaranteed` : `${said(coming)} expected, ${said(least)} guaranteed`;
+}
+
+/**
+ * Which of an event's two numbers a quote's lines are for, said beside the
+ * price once the client guarantees one. It is read from the lines themselves:
+ * a line for as many as are guaranteed or, in a quote written before that,
+ * for as many as are expected. A line for one, as a room's hire is, is for
+ * neither. Null when no line is for either, when lines are for both, and while
+ * no number is guaranteed.
+ */
+export function pricedForWords(quantities: readonly number[], expected: number | null, guaranteed: number | null | undefined): string | null {
+  const least = guaranteed ?? null;
+  if (least === null) return null;
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const hasLineFor = (count: number): boolean => count > 1 && quantities.includes(count);
+  const coming = expected !== null && expected > 0 && expected !== least ? expected : null;
+  const forLeast = hasLineFor(least);
+  const forComing = coming !== null && hasLineFor(coming);
+  if (forLeast === forComing) return null;
+  if (forLeast) return `Priced for the ${said(least)} guests guaranteed${coming === null ? "" : `; ${said(coming)} expected`}.`;
+  return coming === null ? null : `Priced for the ${said(coming)} guests expected; ${said(least)} guaranteed.`;
+}
+
 /** The event, as the facts row reads it, leaving out what is not known.
  *  "Other occasion" says nothing, so it is left out too. */
 export function documentFacts(facts: PublicProposal["facts"]): readonly DocumentFact[] {
   const out: DocumentFact[] = [];
   const date = eventDateLong(facts.eventDate);
   if (date !== null) out.push({ label: "Date", value: date });
-  if (facts.guestCount !== null && facts.guestCount > 0) {
-    out.push({ label: "Guests", value: facts.guestCount.toLocaleString("en-GB") });
-  }
+  const guests = guestsWords(facts.guestCount, facts.guestsGuaranteed);
+  if (guests !== null) out.push({ label: "Guests", value: guests });
   const occasion = facts.occasion === null || facts.occasion.trim().toLowerCase() === "other" ? null : occasionLabel(facts.occasion);
   if (occasion !== null) out.push({ label: "Occasion", value: occasion });
   if (facts.roomName !== null && facts.roomName.trim() !== "") out.push({ label: "Room", value: facts.roomName });

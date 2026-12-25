@@ -426,12 +426,24 @@ export type ProposalLayoutSnapshot = z.infer<typeof ProposalLayoutSnapshotSchema
  */
 export const ProposalFactsSchema = z.object({
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
+  /** How many are expected. */
   guestCount: z.number().int().nonnegative().nullable(),
+  /** How many the client guarantees, which is what they pay for at least,
+   *  whoever comes. Left out while nobody has said, and by every version saved
+   *  before it was kept. */
+  guestsGuaranteed: z.number().int().positive().optional(),
   occasion: z.string().max(200).nullable(),
   roomName: z.string().max(200).nullable(),
   roomSlug: z.string().max(200).nullable(),
 });
 export type ProposalFacts = z.infer<typeof ProposalFactsSchema>;
+
+/** The guests a price goes by: those the client guarantees once their event
+ *  says so, else those expected. Null while neither is known. Whether a room
+ *  holds them is another question, and goes by those expected. */
+export function guestsPricedFor(facts: Pick<ProposalFacts, "guestCount" | "guestsGuaranteed">): number | null {
+  return facts.guestsGuaranteed ?? facts.guestCount;
+}
 
 export const ProposalVersionPayloadSchema = z
   .object({
