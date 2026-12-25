@@ -1,0 +1,161 @@
+name: "Fuzz: lab"
+# A measuring run of T-1057's own branch: nothing to merge, no secret read, nothing sent anywhere. The fuzzers run
+# against a database and a server inside the runner. What they find is uploaded only encrypted.
+on:
+  push:
+    branches: ["claude/t1057-fuzz-lab*"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suites:
+    name: The new tests, with the fixes and without them
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_platform_test
+        ports:
+          - 127.0.0.1:55477:5432
+        options: >-
+          --init
+          --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PGPASSWORD: postgres
+      VENVIEWER_OPS_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_ops_phase_test
+      VENVIEWER_PLATFORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: bash .github/fuzz-lab/suites.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: suites
+          path: sealed/
+          retention-days: 3
+  twins:
+    name: Translated twins ${{ matrix.id }} (${{ matrix.group }}, ${{ matrix.control == '1' && 'neither translated' || 'one translated' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { group: "twins visitor", seed: 1, id: 1, guard: "on" }
+          - { group: "twins floor", seed: 1, id: 2, guard: "on" }
+          - { group: "twins office", seed: 1, id: 3, guard: "on" }
+          - { group: "twins floor", seed: 1, id: 4, guard: "on", control: "1" }
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_journeys_test
+        ports:
+          - 127.0.0.1:55477:5432
+        options: >-
+          --init
+          --health-cmd "pg_isready -U postgres -d venviewer_journeys_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      VENVIEWER_JOURNEYS_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - run: pnpm --filter @omnitwin/web exec playwright install chromium
+      - run: bash .github/fuzz-lab/web.sh twins "${{ matrix.group }}" ${{ matrix.seed }}
+        env:
+          GUARD: ${{ matrix.guard }}
+          TWIN_CONTROL: ${{ matrix.control }}
+          TWIN_WAY: others
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: twins-${{ matrix.id }}
+          path: sealed/
+          retention-days: 3
+  board:
+    name: The Day Board in three browsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium firefox webkit
+      - run: bash .github/fuzz-lab/web.sh board
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: board
+          path: sealed/
+          retention-days: 3
+  undo:
+    name: Three cases with a line that leaves by itself
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @omnitwin/types build
+      - run: pnpm --filter @omnitwin/web exec playwright install --with-deps chromium
+      - run: bash .github/fuzz-lab/web.sh undo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: undo
+          path: sealed/
+          retention-days: 3

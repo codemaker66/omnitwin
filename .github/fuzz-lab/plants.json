@@ -1,0 +1,252 @@
+[
+ {
+  "name": "any-part-counts-as-held",
+  "old": "Object.keys(node).length > 0",
+  "new": "Object.keys(node).length >= 0"
+ },
+ {
+  "name": "only-texts-count-as-held",
+  "old": "Object.keys(node).length > 0",
+  "new": "node instanceof Text && Object.keys(node).length > 0"
+ },
+ {
+  "name": "words-in-a-text-not-looked-at",
+  "old": "child instanceof Text ? [child, child.data] : [child]",
+  "new": "[child]"
+ },
+ {
+  "name": "steps-in-the-wrong-order",
+  "old": "of [...done].reverse()) {",
+  "new": "of done) {"
+ },
+ {
+  "name": "texts-always-at-the-end",
+  "old": "const at = nextSibling === null ? -1 : others.indexOf(nextSibling);",
+  "new": "const at = -1;"
+ },
+ {
+  "name": "nothing-is-ever-newer",
+  "old": "return now.length !== then?.length || now.some((one, at) => one !== then[at]);",
+  "new": "return now.length > 9999 && then === undefined;"
+ },
+ {
+  "name": "everything-goes-back",
+  "old": "!(isString && (isNewer(element) || element === part))",
+  "new": "isString || !isString || isNewer(element) || element === part"
+ },
+ {
+  "name": "no-string-goes-back",
+  "old": "!(isString && (isNewer(element) || element === part))",
+  "new": "!(isString && (isNewer(element) || element !== part || element === part))"
+ },
+ {
+  "name": "every-newer-part-stays",
+  "old": "!(isString && (isNewer(element) || element === part))",
+  "new": "!(isNewer(element) || (isString && element === part))"
+ },
+ {
+  "name": "part-react-writes-into-goes-back",
+  "old": "(isNewer(element) || element === part)",
+  "new": "isNewer(element)"
+ },
+ {
+  "name": "every-part-react-goes-on-in-stays",
+  "old": "!(isString && (isNewer(element) || element === part))",
+  "new": "!((isString && isNewer(element)) || element === part)"
+ },
+ {
+  "name": "newer-strings-go-back",
+  "old": "(isNewer(element) || element === part)",
+  "new": "element === part"
+ },
+ {
+  "name": "newer-numbers-go-back",
+  "old": "if (!isNewer(text)) text.data = before;",
+  "new": "text.data = before;"
+ },
+ {
+  "name": "browsers-words-stay-in-reacts-texts",
+  "old": "for (const [text, before] of said) if (!isNewer(text)) text.data = before;",
+  "new": ""
+ },
+ {
+  "name": "strangers-stay",
+  "old": "for (const node of [...element.childNodes]) if (!drawn.includes(node)) removeChild.call(element, node);",
+  "new": ""
+ },
+ {
+  "name": "everything-is-moved",
+  "old": "if (node.parentNode !== element || node.nextSibling !== next) insertBefore",
+  "new": "insertBefore"
+ },
+ {
+  "name": "never-forgets",
+  "old": "    paragraph.clear();\n",
+  "new": ""
+ },
+ {
+  "name": "own-repair-taken-for-a-translation",
+  "old": "    // What the browser did is read before this, and what is done here is not taken for its doing.\n    lookAway();\n",
+  "new": ""
+ },
+ {
+  "name": "undoes-the-browser",
+  "old": "if (isNewer(part)) putBack(part);",
+  "new": "putBack(part);"
+ },
+ {
+  "name": "a-change-puts-nothing-back",
+  "old": "if (isNewer(part)) putBack(part);",
+  "new": ""
+ },
+ {
+  "name": "only-the-very-part-is-looked-at",
+  "old": "const part = exchanged.has(target) || target.parentNode === null ? target : target.parentNode;",
+  "new": "const part = target;"
+ },
+ {
+  "name": "a-text-is-never-the-part",
+  "old": "const part = exchanged.has(target) || target.parentNode === null ? target : target.parentNode;",
+  "new": "const part = target.parentNode ?? target;"
+ },
+ {
+  "name": "only-held-texts-get-their-words-back",
+  "old": "new Map(texts.map(",
+  "new": "new Map(texts.filter(isHeld).map("
+ },
+ {
+  "name": "words-before-not-asked",
+  "old": "saidBefore.get(text) ?? text.data",
+  "new": "text.data"
+ },
+ {
+  "name": "last-words-taken-for-the-first",
+  "old": "saidBefore.get(target) ?? oldValue",
+  "new": "oldValue"
+ },
+ {
+  "name": "no-old-words-asked-of-the-browser",
+  "old": ", characterDataOldValue: true",
+  "new": ", characterData: true"
+ },
+ {
+  "name": "left-out-element-forgotten",
+  "old": "touched.add(target).add(node);",
+  "new": "touched.add(target);"
+ },
+ {
+  "name": "emptied-element-forgotten",
+  "old": "touched.add(target).add(node);",
+  "new": "touched.add(node);"
+ },
+ {
+  "name": "a-toolbar-is-part-of-it",
+  "old": "      const { target, oldValue, removedNodes } = record, earlier = steps.get(target);\n",
+  "new": "      const { target, oldValue, removedNodes } = record, earlier = steps.get(target);\n      touched.add(target);\n"
+ },
+ {
+  "name": "second-translation-remembered-instead",
+  "old": "if (element instanceof Text || exchanged.get(element)?.has(element) === true) continue;",
+  "new": "if (element instanceof Text) continue;"
+ },
+ {
+  "name": "around-by-parent-only",
+  "old": "takenFrom.get(part) ?? part.parentNode",
+  "new": "part.parentNode"
+ },
+ {
+  "name": "around-by-taken-only",
+  "old": "takenFrom.get(part) ?? part.parentNode",
+  "new": "takenFrom.get(part) ?? null"
+ },
+ {
+  "name": "each-element-for-itself",
+  "old": "const outermost = [...around].at(-1) ?? element;",
+  "new": "const outermost = around.size > 99 ? element : element;"
+ },
+ {
+  "name": "whole-page-goes-back",
+  "old": "const outermost = [...around].at(-1) ?? element;",
+  "new": "const outermost = around.size > 99 ? element : document;"
+ },
+ {
+  "name": "second-exchange-apart",
+  "old": "exchanged.get(outermost) ?? new Map<Node, Exchanged>()",
+  "new": "new Map<Node, Exchanged>()"
+ },
+ {
+  "name": "no-part-is-a-string",
+  "old": "const isString = !drawn.some(isHeld);",
+  "new": "const isString = drawn.length < 0;"
+ },
+ {
+  "name": "left-out-string-stays-empty",
+  "old": "      if (isString && !element.isConnected) for (const node of drawn) insertBefore.call(element, node, null);\n",
+  "new": ""
+ },
+ {
+  "name": "held-texts-unwatched",
+  "old": "for (const text of texts) changed.observe(text, { characterData: true });",
+  "new": ""
+ },
+ {
+  "name": "strings-unwatched",
+  "old": "if (isString) changed.observe(element, { childList: true, characterData: true, subtree: true });",
+  "new": ""
+ },
+ {
+  "name": "strings-watched-for-other-texts-only",
+  "old": "changed.observe(element, { childList: true, characterData: true, subtree: true });",
+  "new": "changed.observe(element, { childList: true });"
+ },
+ {
+  "name": "exchange-is-no-translation",
+  "old": "    translated = true;\n  };\n  const note",
+  "new": "  };\n  const note"
+ },
+ {
+  "name": "nothing-has-to-come",
+  "old": "went && records.some(({ addedNodes }) => addedNodes.length > 0)",
+  "new": "went"
+ },
+ {
+  "name": "stand-ins-counted-as-lost",
+  "old": " && !standIns.get(node)?.parentNode",
+  "new": ""
+ },
+ {
+  "name": "react-goes-on-at-once",
+  "old": "if (translated) putBack(paragraph);",
+  "new": ""
+ },
+ {
+  "name": "looks-while-react-draws",
+  "old": "    translation.disconnect();\n",
+  "new": ""
+ },
+ {
+  "name": "font-stays",
+  "old": "        removeChild.call(parentNode, standIn);\n",
+  "new": ""
+ },
+ {
+  "name": "neighbours-words-taken",
+  "old": "node?.nodeName === \"FONT\" && !taken.has(node)",
+  "new": "node?.nodeName === \"FONT\""
+ },
+ {
+  "name": "moved-text-leaves-its-words",
+  "old": "    if (words?.parentNode) removeChild.call(words.parentNode, words);\n",
+  "new": ""
+ },
+ {
+  "name": "told-although-translated",
+  "old": "if (!translated) reportFailure",
+  "new": "reportFailure"
+ },
+ {
+  "name": "never-told",
+  "old": "if (!translated) reportFailure",
+  "new": "if (translated && !looking) reportFailure"
+ }
+]
