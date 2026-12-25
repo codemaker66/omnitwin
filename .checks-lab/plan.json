@@ -1,0 +1,450 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/booking.test.ts src/__tests__/event-binding.test.ts src/booking.ts src/event-binding.ts"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "faults-in-the-types-t",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs t"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-that-reads-the-diary",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "beside-on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "unit",
+     "tests": "unit-and-seed.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "unit-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^unit exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "unit-on-old-code",
+     "tests": "unit-and-seed.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "44885e815e20f47c784de588bbaae98189eb6005",
+      "paths": [
+       "packages/api/src/observability/event-bus.ts",
+       "packages/api/src/routes/admin.ts",
+       "packages/api/src/routes/bookings.ts",
+       "packages/api/src/routes/calendar.ts",
+       "packages/api/src/routes/competitor-watch.ts",
+       "packages/api/src/routes/decisions.ts",
+       "packages/api/src/routes/venue-team.ts",
+       "packages/api/src/routes/webhooks.ts",
+       "packages/api/src/routes/window-proposals.ts",
+       "packages/api/src/scripts/journeys-seed.ts",
+       "packages/api/src/services/booking-mutations.ts",
+       "packages/api/src/services/calendar-conflicts.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/decisions.ts",
+       "packages/api/src/services/event-binding.ts",
+       "packages/api/src/services/hold-hygiene.ts",
+       "packages/api/src/services/hold-option.ts",
+       "packages/api/src/services/hold-promotion.ts",
+       "packages/api/src/services/hold-reminders.ts",
+       "packages/api/src/services/page-check.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/window-proposals.ts",
+       "packages/api/src/ws/diary-live.ts",
+       "packages/api/src/ws/socket-identity.ts",
+       "packages/types/src/booking.ts",
+       "packages/types/src/event-binding.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "unit-under-load",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-in-the-words-w",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w"
+    },
+    {
+     "name": "faults-in-the-reminders-r",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs r"
+    },
+    {
+     "name": "faults-in-the-conflicts-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-on-the-line-l",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs l"
+    },
+    {
+     "name": "faults-in-the-page-check-p",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs p"
+    },
+    {
+     "name": "faults-in-the-dates-e",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash -c 'node .checks-lab/run.mjs e; a=$?; node .checks-lab/run.mjs v; b=$?; exit $((a || b))'"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "faults-on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash -c 'node .checks-lab/run.mjs g; a=$?; node .checks-lab/run.mjs o; b=$?; node .checks-lab/run.mjs s; c=$?; exit $((a || b || c))'"
+    }
+   ]
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "beside-database",
+     "tests": "beside-database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "beside-database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^beside-database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-b.txt\""
+    }
+   ]
+  },
+  "t": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "a-new-hold-is-decided-after-it-starts",
+     "an-enquirys-hold-is-decided-after-it-starts",
+     "the-moment-it-starts-is-too-late",
+     "an-emptied-draft-is-cancelled",
+     "an-ended-event-ends-again"
+    ]
+   }
+  },
+  "w": {
+   "faults": {
+    "against": "words.txt",
+    "pkg": "api",
+    "names": [
+     "holds-that-touch-are-joint",
+     "joint-whatever-the-option",
+     "a-moved-hold-was-released",
+     "an-email-though-the-date-is-taken",
+     "an-unowned-hold-has-a-client-to-write-to",
+     "a-notice-nobody-has-is-announced",
+     "a-freed-hold-does-not-say-it-shares",
+     "level-with-one-mark-is-not-one-place",
+     "a-hold-goes-down-because-another-went",
+     "holds-with-no-option-are-joint",
+     "two-share-with-no-mark"
+    ]
+   }
+  },
+  "r": {
+   "faults": {
+    "against": "reminders.txt",
+    "pkg": "api",
+    "names": [
+     "days-counted-by-londons-clock",
+     "the-key-holds-a-london-day",
+     "the-key-holds-the-instant",
+     "the-link-opens-londons-day"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "conflicts.txt",
+    "pkg": "api",
+    "names": [
+     "a-booking-on-a-closure-goes-unsaid",
+     "two-closures-are-a-conflict",
+     "an-event-against-itself",
+     "two-options-plans-are-a-conflict",
+     "an-options-plan-under-an-option",
+     "the-plan-is-said-again-under-the-booking",
+     "the-plans-are-said-again-under-the-booking",
+     "things-that-meet-are-a-conflict",
+     "a-type-no-open-page-knows",
+     "the-engine-says-none-of-it"
+    ]
+   }
+  },
+  "l": {
+   "faults": {
+    "against": "live.txt",
+    "pkg": "api",
+    "names": [
+     "a-change-of-access-is-not-asked-about",
+     "nobody-is-ever-asked-about",
+     "everyone-is-asked-about-every-beat",
+     "a-question-that-failed-is-forgotten",
+     "a-screen-that-joins-late-is-missed",
+     "everyone-is-asked-about-at-each-change",
+     "a-failed-question-counts-as-answered",
+     "the-asking-ends-a-step-after-the-last-look",
+     "a-broken-message-is-not-told",
+     "a-broken-sign-in-is-not-told",
+     "the-words-are-in-the-log"
+    ]
+   }
+  },
+  "p": {
+   "faults": {
+    "against": "page.txt",
+    "pkg": "api",
+    "names": [
+     "what-could-not-be-read-is-not-logged",
+     "the-pages-address-is-in-the-log",
+     "a-log-that-breaks-breaks-the-check",
+     "a-redirect-to-nowhere-is-not-logged"
+    ]
+   }
+  },
+  "d": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-d.txt\""
+    },
+    {
+     "name": "database-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "44885e815e20f47c784de588bbaae98189eb6005",
+      "paths": [
+       "packages/api/src/observability/event-bus.ts",
+       "packages/api/src/routes/admin.ts",
+       "packages/api/src/routes/bookings.ts",
+       "packages/api/src/routes/calendar.ts",
+       "packages/api/src/routes/competitor-watch.ts",
+       "packages/api/src/routes/decisions.ts",
+       "packages/api/src/routes/venue-team.ts",
+       "packages/api/src/routes/webhooks.ts",
+       "packages/api/src/routes/window-proposals.ts",
+       "packages/api/src/scripts/journeys-seed.ts",
+       "packages/api/src/services/booking-mutations.ts",
+       "packages/api/src/services/calendar-conflicts.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/decisions.ts",
+       "packages/api/src/services/event-binding.ts",
+       "packages/api/src/services/hold-hygiene.ts",
+       "packages/api/src/services/hold-option.ts",
+       "packages/api/src/services/hold-promotion.ts",
+       "packages/api/src/services/hold-reminders.ts",
+       "packages/api/src/services/page-check.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/window-proposals.ts",
+       "packages/api/src/ws/diary-live.ts",
+       "packages/api/src/ws/socket-identity.ts",
+       "packages/types/src/booking.ts",
+       "packages/types/src/event-binding.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "database-under-load",
+     "tests": "database.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    }
+   ]
+  },
+  "g": {
+   "faults": {
+    "against": "ladders.txt",
+    "pkg": "api",
+    "names": [
+     "each-move-locks-its-own-room-first",
+     "a-move-waits-for-the-room-it-leaves-only",
+     "a-move-is-no-change-of-place",
+     "a-change-of-option-is-no-change-of-place",
+     "the-ladder-it-leaves-stays-open",
+     "a-booking-moved-meanwhile-is-followed",
+     "a-joint-mark-outlives-its-partner",
+     "two-that-share-lose-their-mark",
+     "a-lone-mark-ends-though-nothing-moved",
+     "a-joint-hold-takes-its-mark-along",
+     "a-cancel-leaves-the-ladder-open",
+     "interest-only-keeps-its-option",
+     "put-back-over-somebody-else",
+     "nobody-hears-the-date-is-free",
+     "nobody-hears-a-moved-booking-freed-the-date",
+     "free-though-another-is-confirmed",
+     "the-one-that-went-is-told-of-itself",
+     "a-notice-says-released-of-a-move",
+     "a-decision-locks-the-booking-first",
+     "a-moved-holds-notice-waits-for-a-reload",
+     "a-third-hold-renumbers-those-ahead",
+     "a-hold-said-to-share-is-left-behind",
+     "a-mark-shares-wherever-it-goes",
+     "only-a-marked-partner-counts",
+     "interest-keeps-its-mark",
+     "a-mark-left-over-shares",
+     "a-mark-is-ended-beside-its-partner",
+     "two-share-only-when-both-are-marked",
+     "a-confirmed-partner-leaves-the-mark",
+     "two-that-still-share-lose-theirs",
+     "a-confirmation-waits-for-nobody",
+     "a-mark-comes-back-alone",
+     "undo-is-judged-like-any-move",
+     "undo-has-no-end",
+     "undo-takes-a-place-somebody-has",
+     "undo-though-the-other-has-changed",
+     "undo-tells-nobody",
+     "undo-is-silent-to-a-hold-with-no-number",
+     "undo-forgets-who-it-shared-with",
+     "undo-forgets-the-mark",
+     "undo-gives-a-mark-back-alone",
+     "undo-counts-one-that-has-gone-elsewhere",
+     "undo-takes-a-mark-that-waits",
+     "undo-leaves-two-at-one-option-unsaid",
+     "undo-marks-one-beside-a-marked-one",
+     "undo-moves-up-the-evening-it-leaves",
+     "undo-leaves-a-gap-behind-it",
+     "undo-offers-an-email",
+     "undo-over-an-option-given",
+     "a-day-tied-together-is-numbered-through",
+     "the-option-it-brings-is-not-judged",
+     "a-hold-given-a-later-option-is-moved-up"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "dates.txt",
+    "pkg": "api",
+    "names": [
+     "an-emptied-event-stays-confirmed",
+     "an-event-with-a-booking-left-is-ended",
+     "a-hold-is-carried-past-its-decision",
+     "an-old-late-date-blocks-a-note",
+     "a-step-takes-a-late-date",
+     "the-two-dates-by-londons-clock",
+     "a-carried-hold-is-told-to-change-its-date",
+     "a-promotion-by-londons-clock",
+     "a-draft-by-londons-clock",
+     "the-email-asks-for-both-marks"
+    ]
+   }
+  },
+  "o": {
+   "faults": {
+    "against": "proposals.txt",
+    "pkg": "api",
+    "names": [
+     "two-first-proposals-are-two-holds",
+     "a-proposal-does-not-wait-for-a-hold",
+     "a-used-key-breaks-the-answer",
+     "the-place-a-proposal-leaves-stays-empty"
+    ]
+   }
+  },
+  "s": {
+   "faults": {
+    "against": "access.txt",
+    "pkg": "api",
+    "names": [
+     "the-team-route-tells-nobody",
+     "the-account-webhook-tells-nobody"
+    ]
+   }
+  },
+  "v": {
+   "faults": {
+    "against": "people.txt",
+    "pkg": "api",
+    "names": [
+     "an-erasure-passes-the-diarys-notices-by",
+     "a-notice-is-looked-for-by-its-title-alone",
+     "every-notice-that-names-them-is-changed"
+    ]
+   }
+  }
+ }
+}

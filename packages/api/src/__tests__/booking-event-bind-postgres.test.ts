@@ -392,10 +392,11 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     const burns = await eventRow(held.booking.eventId);
     expect(burns).toMatchObject({ venueId: v.venueId, name: "Burns supper enquiry", status: "draft" });
 
-    // Moved to another event of its venue: both events follow their bookings.
+    // Moved to another event of its venue: both events follow their bookings,
+    // and the one with none left has ended.
     expect(await updateBookingCore(db, v.admin, held.booking.id, { eventId: confirmed.id })).toMatchObject({ ok: true });
     expect((await eventRow(confirmed.id)).status).toBe("confirmed");
-    expect((await eventRow(burns.id)).status).toBe("draft");
+    expect((await eventRow(burns.id)).status).toBe("lost");
     expect(await readBindInvariant(db, v.venueId)).toEqual({ unboundBookings: 0, contradictingEvents: 0 });
   });
 
@@ -573,6 +574,69 @@ describe.skipIf(target === undefined)("the bind: every hold and ink belongs to i
     expect((await eventRow(bell.eventId)).status).toBe("draft");
     expect((await eventRow(moir.eventId)).status).toBe("draft");
     expect(await readBindInvariant(db, v.venueId)).toEqual({ unboundBookings: 0, contradictingEvents: 0 });
+  });
+
+  it.each([
+    { kind: "ink", step: "in_planning", ended: "cancelled", back: "confirmed" },
+    { kind: "hold", step: "proposed", ended: "lost", back: "draft" },
+  ] as const)("ends an event ($step) whose last booking is given to another event, takes its plan off the room, and gives it back", async ({ kind, step, ended, back }) => {
+    const v = await venue(`emptied ${ended}`);
+    const make = async (title: string, spaceId: string, from: string, to: string): Promise<{ id: string; eventId: string }> => {
+      const made = await createBookingCore(db, v.admin, CreateBookingSchema.parse({
+        venueId: v.venueId, spaceId, kind, title, startsAt: at(from), endsAt: at(to),
+        ...(kind === "hold" ? { rank: 1, ...hygiene(v.admin.id) } : {}),
+      }));
+      if (!made.ok || made.booking.eventId === null) throw new Error("Fixture not bound");
+      return { id: made.booking.id, eventId: made.booking.eventId };
+    };
+    const dinner = await make("Guild dinner", v.rooms.hall, "18:00", "23:00");
+    const supper = await make("Guild supper", v.rooms.saloon, "20:00", "23:00");
+    expect(await updateEventCore(db, officeActor(v.admin), dinner.eventId, { status: step })).toMatchObject({ ok: true });
+    await pool.query(
+      "INSERT INTO event_phases (event_id, space_id, name, sort_order, starts_at, duration_minutes) VALUES ($1, $2, 'Set-up', 0, $3, 120)",
+      [dinner.eventId, v.rooms.hall, at("15:00")],
+    );
+    const painted = async (): Promise<(string | null)[]> => {
+      const response = await server.inject({ method: "GET", headers: bearer(v.admin),
+        url: `/calendar?venueId=${v.venueId}&from=${encodeURIComponent(at("00:00"))}&to=${encodeURIComponent(at("04:00", 1))}` });
+      expect(response.statusCode, response.body).toBe(200);
+      return CalendarResponseSchema.parse(response.json<{ data: unknown }>().data).entries
+        .flatMap((entry) => entry.entryType === "phase" && entry.name === "Set-up" ? [entry.eventId] : []);
+    };
+    expect(await painted()).toEqual([dinner.eventId]);
+
+    // Both rooms are one evening after all: the dinner's booking joins the supper's event.
+    expect(await updateBookingCore(db, v.admin, dinner.id, { eventId: supper.eventId })).toMatchObject({ ok: true });
+    expect((await eventRow(dinner.eventId)).status).toBe(ended);
+    expect(await painted()).toEqual([]);
+    expect((await eventRow(supper.eventId)).status).toBe(kind === "ink" ? "confirmed" : "draft");
+    expect(await readBindInvariant(db, v.venueId)).toEqual({ unboundBookings: 0, contradictingEvents: 0 });
+
+    // Given back, it is live again and its plan is in the room.
+    expect(await updateBookingCore(db, v.admin, dinner.id, { eventId: dinner.eventId })).toMatchObject({ ok: true });
+    expect((await eventRow(dinner.eventId)).status).toBe(back);
+    expect(await painted()).toEqual([dinner.eventId]);
+  });
+
+  it("leaves an event standing while another of its bookings does, and one the Diary never spoke for as it was", async () => {
+    const v = await venue("not emptied");
+    const ink = async (title: string, spaceId: string, eventId?: string): Promise<{ id: string; eventId: string }> => {
+      const made = await createBookingCore(db, v.admin, CreateBookingSchema.parse({
+        venueId: v.venueId, spaceId, kind: "ink", title, startsAt: at("18:00"), endsAt: at("23:00"), ...(eventId === undefined ? {} : { eventId }),
+      }));
+      if (!made.ok || made.booking.eventId === null) throw new Error("Fixture not bound");
+      return { id: made.booking.id, eventId: made.booking.eventId };
+    };
+    const dinner = await ink("Guild dinner", v.rooms.hall);
+    const drinks = await ink("Guild drinks", v.rooms.saloon, dinner.eventId);
+    const other = await ink("Chamber supper", v.rooms.reception);
+    expect(await updateBookingCore(db, v.admin, drinks.id, { eventId: other.eventId })).toMatchObject({ ok: true });
+    expect((await eventRow(dinner.eventId)).status).toBe("confirmed");
+    // An event planned with no booking yet is a person's to name the status of.
+    const [planned] = await db.insert(schema.events).values({ venueId: v.venueId, name: "Planned by hand", status: "draft", createdBy: v.admin.id }).returning();
+    if (planned === undefined) throw new Error("Event fixture missing");
+    expect(await updateBookingCore(db, v.admin, dinner.id, { title: "Guild dinner and dance" })).toMatchObject({ ok: true });
+    expect((await eventRow(planned.id)).status).toBe("draft");
   });
 
   it("refuses an event status the Diary would contradict, and keeps a step the Diary allows", async () => {

@@ -1,0 +1,16 @@
+src/__tests__/hold-options-postgres.test.ts
+src/__tests__/api-hot-paths-postgres.test.ts
+src/__tests__/calendar-untitled-booking-postgres.test.ts
+src/__tests__/event-name-at-creation-postgres.test.ts
+src/__tests__/event-spine-bind-postgres.test.ts
+src/__tests__/crm-postgres.test.ts
+src/__tests__/crowded-day-postgres.test.ts
+src/__tests__/event-phase-moves-postgres.test.ts
+src/__tests__/diary-move-reaches-event-postgres.test.ts
+src/__tests__/venue-team-postgres.test.ts
+src/__tests__/supplier-arrivals-postgres.test.ts
+src/__tests__/room-delete-writers-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/people-erasure-given-on-postgres.test.ts
+src/__tests__/people-erasure-spine-links-postgres.test.ts
+src/__tests__/rooms-and-venues-postgres.test.ts

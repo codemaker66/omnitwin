@@ -1,0 +1,582 @@
+{
+ "each-move-locks-its-own-room-first": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "const rooms = [...new Set(spaceIds)].sort();",
+  "to": "const rooms = [...new Set(spaceIds)];"
+ },
+ "a-move-waits-for-the-room-it-leaves-only": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "return elsewhere || reordered ? [row.spaceId, patch.spaceId ?? row.spaceId] : [];",
+  "to": "return elsewhere || reordered ? [row.spaceId] : [];"
+ },
+ "a-move-is-no-change-of-place": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "return elsewhere || reordered ? [row.spaceId",
+  "to": "return reordered ? [row.spaceId"
+ },
+ "a-change-of-option-is-no-change-of-place": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "return elsewhere || reordered ? [row.spaceId",
+  "to": "return elsewhere ? [row.spaceId"
+ },
+ "the-ladder-it-leaves-stays-open": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "      .set({ ...(rank === undefined ? {} : { rank }), ...",
+  "to": "      .set({ ..."
+ },
+ "a-booking-moved-meanwhile-is-followed": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "  if (rooms.some((room) => ladders?.spaceIds.has(room) !== true)) throw new LadderMoved();\n",
+  "to": ""
+ },
+ "a-joint-mark-outlives-its-partner": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "...(jointEnded.has(id) ? { jointFlag: false } : {}), ",
+  "to": ""
+ },
+ "two-that-share-lose-their-mark": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "hold.jointFlag && !joint.has(hold.id) && (",
+  "to": "hold.jointFlag && ("
+ },
+ "a-lone-mark-ends-though-nothing-moved": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": " && (sharedBefore.has(hold.id) || toRank.has(hold.id)))",
+  "to": ")"
+ },
+ "a-joint-hold-takes-its-mark-along": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "  return partners.length === 0 || (staysInRoom",
+  "to": "  return partners.length >= 0 || (staysInRoom"
+ },
+ "a-cancel-leaves-the-ladder-open": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "!becomesLiveHold && toState !== \"ink\" && toState !== \"viewing\"\n      ? toState",
+  "to": "(toState === \"released\" || toState === \"expired\" || toState === \"lost\")\n      ? toState"
+ },
+ "interest-only-keeps-its-option": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "rank: columns.kind !== \"hold\" ? null :",
+  "to": "rank: toState === \"ink\" ? null :"
+ },
+ "put-back-over-somebody-else": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "  if (there.length === 0 || (had.jointFlag",
+  "to": "  if (there.length >= 0 || (had.jointFlag"
+ },
+ "nobody-hears-the-date-is-free": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "        promotionNotices = await tellFreedHolds(tx, { ...left, exit: inkExit, gone: current });\n",
+  "to": ""
+ },
+ "nobody-hears-a-moved-booking-freed-the-date": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "      ? await tellFreedHolds(conn, { ...left, gone: row })\n",
+  "to": "      ? []\n"
+ },
+ "free-though-another-is-confirmed": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "context.confirmedOver.length > 0 ? null : composeFreedNotice",
+  "to": "context.confirmedOver.length > 99 ? null : composeFreedNotice"
+ },
+ "the-one-that-went-is-told-of-itself": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "first.filter((hold) => hold.id !== input.gone.id)",
+  "to": "first"
+ },
+ "a-notice-says-released-of-a-move": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "roomChanged ? \"moved_room\" : timesChanged ? \"moved_time\" : \"later_option\"",
+  "to": "\"released\""
+ },
+ "a-decision-locks-the-booking-first": {
+  "file": "packages/api/src/services/decisions.ts",
+  "from": "      await lockLaddersOfChange(tx, row.subjectId, { startsAt: row.body.requested.startsAt, endsAt: row.body.requested.endsAt });\n",
+  "to": ""
+ },
+ "a-moved-holds-notice-waits-for-a-reload": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n    announcePromotionNotices(request.log, result.promotionNotices);\n    return { data: serializeBooking(result.booking) };\n",
+  "to": "    publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);\n    return { data: serializeBooking(result.booking) };\n"
+ },
+ "a-third-hold-renumbers-those-ahead": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "(hold) => hold.id === left.id ? !withPartner : !behind(hold));",
+  "to": "(hold) => hold.id === left.id && !withPartner);"
+ },
+ "a-hold-said-to-share-is-left-behind": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "const withPartner = joins && stays !== null",
+  "to": "const withPartner = joins && stays === null && stays !== null"
+ },
+ "a-mark-shares-wherever-it-goes": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "if (rank !== null && jointGiven !== true && back === null) {",
+  "to": "if (rank !== null && !jointFlag && back === null) {"
+ },
+ "only-a-marked-partner-counts": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "others.filter((hold) => hold.rank !== null && hold.rank === left.rank && cross(hold, left));",
+  "to": "others.filter((hold) => hold.jointFlag && hold.rank !== null && hold.rank === left.rank && cross(hold, left));"
+ },
+ "interest-keeps-its-mark": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "          ...(columns.kind === \"hold\" ? {} : { jointFlag: false }),\n",
+  "to": ""
+ },
+ "a-mark-left-over-shares": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "given.jointFlag ?? (given.rank === undefined && base.kind === \"hold\" && base.jointFlag),",
+  "to": "given.jointFlag ?? base.jointFlag,"
+ },
+ "a-mark-is-ended-beside-its-partner": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "staysInRoom && !(hold.jointFlag && jointGiven === false) && was.rank",
+  "to": "staysInRoom && was.rank"
+ },
+ "two-share-only-when-both-are-marked": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "(hold.jointFlag || other.jointFlag)",
+  "to": "(hold.jointFlag && other.jointFlag)"
+ },
+ "a-confirmed-partner-leaves-the-mark": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "        await endMarksSharedWith(tx, row.id, ladderRows);\n",
+  "to": ""
+ },
+ "two-that-still-share-lose-theirs": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "shared.has(hold.id) && !still.has(hold.id)",
+  "to": "shared.has(hold.id)"
+ },
+ "a-confirmation-waits-for-nobody": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "if (holdExit !== null || holdConfirmed) {",
+  "to": "if (holdExit !== null) {"
+ },
+ "a-mark-comes-back-alone": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "jointFlag: there.length > 0 }",
+  "to": "jointFlag: had.jointFlag }"
+ },
+ "undo-is-judged-like-any-move": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "? takenBack(row, next, ladders.holds) : null;",
+  "to": "? null : null;"
+ },
+ "undo-has-no-end": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "kept.at > since && sameStand(kept.to, hold)",
+  "to": "sameStand(kept.to, hold)"
+ },
+ "undo-takes-a-place-somebody-has": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "  if (taken) return null;\n",
+  "to": ""
+ },
+ "undo-though-the-other-has-changed": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "  if (!move.changed.every(({ is }) => standing.some((other) => sameStand(other, is)))) return null;\n",
+  "to": ""
+ },
+ "undo-tells-nobody": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "stood.get(hold.id)?.rank === 1",
+  "to": "stood.get(hold.id)?.rank === 0"
+ },
+ "undo-is-silent-to-a-hold-with-no-number": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "hold.rank !== 1 && stood.get",
+  "to": "hold.rank !== null && hold.rank !== 1 && stood.get"
+ },
+ "undo-forgets-who-it-shared-with": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": " && !(again.id === hold.id && beside.has(other.id))",
+  "to": ""
+ },
+ "undo-forgets-the-mark": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "    jointFlag: beside.size === 0 ? move.from.jointFlag : partners.length > 0 && (move.from.jointFlag || markEnded),",
+  "to": "    jointFlag: hold.jointFlag,"
+ },
+ "undo-gives-a-mark-back-alone": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "partners.length > 0 && (move.from.jointFlag || markEnded)",
+  "to": "move.from.jointFlag || markEnded"
+ },
+ "undo-counts-one-that-has-gone-elsewhere": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "beside.has(other.id) && level(other, move.from))",
+  "to": "beside.has(other.id))"
+ },
+ "undo-takes-a-mark-that-waits": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "beside.size === 0 ? move.from.jointFlag : ",
+  "to": ""
+ },
+ "undo-leaves-two-at-one-option-unsaid": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "(move.from.jointFlag || markEnded)",
+  "to": "move.from.jointFlag"
+ },
+ "undo-marks-one-beside-a-marked-one": {
+  "file": "packages/api/src/services/hold-undo.ts",
+  "from": "?.jointFlag === true && !other.jointFlag)",
+  "to": "?.jointFlag === true)"
+ },
+ "undo-moves-up-the-evening-it-leaves": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "back?.settled === true ?",
+  "to": "back?.settled === null ?"
+ },
+ "undo-leaves-a-gap-behind-it": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "back?.settled === true ?",
+  "to": "back !== null ?"
+ },
+ "undo-offers-an-email": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "text.drafts === false ?",
+  "to": "text.drafts === true ?"
+ },
+ "undo-over-an-option-given": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "reordering && patch.rank === undefined && patch.jointFlag === undefined ?",
+  "to": "reordering && patch.jointFlag === undefined ?"
+ },
+ "a-day-tied-together-is-numbered-through": {
+  "file": "packages/api/src/services/hold-hygiene.ts",
+  "from": "Math.min(first.rank, next)",
+  "to": "next"
+ },
+ "the-option-it-brings-is-not-judged": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "if (rank !== null && jointGiven !== true && back === null) {",
+  "to": "if (rank !== null && jointGiven !== true && back === null && rank < 0) {"
+ },
+ "a-hold-given-a-later-option-is-moved-up": {
+  "file": "packages/api/src/services/hold-ladder.ts",
+  "from": "(hold) => hold.id === left.id ? !withPartner : !behind(hold));",
+  "to": "(hold) => hold.id !== left.id && !behind(hold));"
+ },
+ "an-emptied-event-stays-confirmed": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "gaveAway && !diarySpeaksForEvent(summary) ? statusOfEmptiedEvent(from) : ",
+  "to": ""
+ },
+ "an-event-with-a-booking-left-is-ended": {
+  "file": "packages/api/src/services/event-binding.ts",
+  "from": "gaveAway && !diarySpeaksForEvent(summary)",
+  "to": "gaveAway"
+ },
+ "a-hold-is-carried-past-its-decision": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "    if (late !== null) return late;\n  }\n\n  // The ladder it leaves",
+  "to": "  }\n\n  // The ladder it leaves"
+ },
+ "an-old-late-date-blocks-a-note": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "row.kind === \"hold\" && (next.startsAt.getTime() !== row.startsAt.getTime() || next.decisionAt?.getTime() !== row.decisionAt?.getTime())",
+  "to": "row.kind === \"hold\""
+ },
+ "a-step-takes-a-late-date": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "      if (late !== null) return late;\n    }\n  }\n\n  // Every way",
+  "to": "    }\n  }\n\n  // Every way"
+ },
+ "the-two-dates-by-londons-clock": {
+  "file": "packages/api/src/services/decision-date.ts",
+  "from": "const timeZone = resolveRotaTimeZone(venue?.timeZone);",
+  "to": "const timeZone = resolveRotaTimeZone(null);"
+ },
+ "a-carried-hold-is-told-to-change-its-date": {
+  "file": "packages/api/src/services/decision-date.ts",
+  "from": "const error = hold.given\n",
+  "to": "const error = hold.given || !hold.given\n"
+ },
+ "a-promotion-by-londons-clock": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  const timeZone = resolveRotaTimeZone(space?.timeZone);\n",
+  "to": "  const timeZone = resolveRotaTimeZone(null);\n"
+ },
+ "a-draft-by-londons-clock": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  const timeZone = resolveRotaTimeZone(hold.timeZone);\n",
+  "to": "  const timeZone = resolveRotaTimeZone(null);\n"
+ },
+ "the-email-asks-for-both-marks": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  const [partner] = await db",
+  "to": "  if (!hold.jointFlag) return false;\n  const [partner] = await db"
+ },
+ "two-first-proposals-are-two-holds": {
+  "file": "packages/api/src/services/window-proposals.ts",
+  "from": "    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`window-proposal:${eventId}:${actor.id}`}, 0))`);\n",
+  "to": ""
+ },
+ "a-proposal-does-not-wait-for-a-hold": {
+  "file": "packages/api/src/services/window-proposals.ts",
+  "from": "    const ladders = await lockLadders(tx, rooms);\n",
+  "to": "    const ladders = { spaceIds: new Set(rooms), holds: (await tx.select().from(bookings).where(and(eq(bookings.venueId, eventRow.venueId), eq(bookings.kind, \"hold\"), eq(bookings.status, \"active\"), isNull(bookings.deletedAt)))) };\n"
+ },
+ "a-used-key-breaks-the-answer": {
+  "file": "packages/api/src/services/window-proposals.ts",
+  "from": "if (pgErrorCode(error) === PG_UNIQUE_VIOLATION)",
+  "to": "if ((error as { code?: unknown }).code === PG_UNIQUE_VIOLATION)"
+ },
+ "the-place-a-proposal-leaves-stays-empty": {
+  "file": "packages/api/src/services/window-proposals.ts",
+  "from": "ladderAfterMove(here, lockedHold, null);",
+  "to": "ladderAfterMove([], lockedHold, null);"
+ },
+ "holds-that-touch-are-joint": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "      && other.startsAt.getTime() < hold.endsAt.getTime()\n",
+  "to": "      && other.startsAt.getTime() <= hold.endsAt.getTime()\n"
+ },
+ "joint-whatever-the-option": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "      && other.rank === hold.rank\n",
+  "to": ""
+ },
+ "a-moved-hold-was-released": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  moved_time: \"moved to another time\",",
+  "to": "  moved_time: \"released\","
+ },
+ "an-email-though-the-date-is-taken": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (input.confirmedOver.length > 0) {\n",
+  "to": "  if (input.confirmedOver.length < 0) {\n"
+ },
+ "an-unowned-hold-has-a-client-to-write-to": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (!input.owned) {\n",
+  "to": "  if (input.owned && !input.owned) {\n"
+ },
+ "a-notice-nobody-has-is-announced": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "    if (notice.notificationIds.length === 0) continue;\n",
+  "to": ""
+ },
+ "a-freed-hold-does-not-say-it-shares": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "`It is ${input.joint ? \"joint 1st option\" : \"1st option\"}.`",
+  "to": "`It is 1st option.`"
+ },
+ "level-with-one-mark-is-not-one-place": {
+  "file": "packages/api/src/services/hold-hygiene.ts",
+  "from": "sorted.some((other) => other.rank === hold.rank && other.jointFlag);",
+  "to": "hold.jointFlag && sorted.some((other) => other.id !== hold.id && other.rank === hold.rank && other.jointFlag);"
+ },
+ "a-hold-goes-down-because-another-went": {
+  "file": "packages/api/src/services/hold-hygiene.ts",
+  "from": "Math.min(first.rank, next)",
+  "to": "next"
+ },
+ "holds-with-no-option-are-joint": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "    if (hold.rank === null) continue;\n",
+  "to": ""
+ },
+ "two-share-with-no-mark": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "(hold.jointFlag || other.jointFlag)",
+  "to": "true"
+ },
+ "days-counted-by-londons-clock": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "Date.parse(`${rotaLocalDate(instant.getTime(), timeZone)}T00:00:00.000Z`)",
+  "to": "Date.parse(`${rotaLocalDate(instant.getTime(), \"Europe/London\")}T00:00:00.000Z`)"
+ },
+ "the-key-holds-a-london-day": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "rotaLocalDate(hold.decisionAt.getTime(), hold.timeZone)",
+  "to": "rotaLocalDate(hold.decisionAt.getTime(), \"Europe/London\")"
+ },
+ "the-key-holds-the-instant": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "${rotaLocalDate(hold.decisionAt.getTime(), hold.timeZone)}:t-",
+  "to": "${hold.decisionAt.toISOString()}:t-"
+ },
+ "the-link-opens-londons-day": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "rotaLocalDate(reminder.hold.startsAt.getTime(), reminder.hold.timeZone)",
+  "to": "rotaLocalDate(reminder.hold.startsAt.getTime(), \"Europe/London\")"
+ },
+ "a-booking-on-a-closure-goes-unsaid": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "          if (closure.booking.kind !== \"internal_block\" || booking.booking.kind === \"internal_block\") continue;\n",
+  "to": "          if (closure.booking.kind === booking.booking.kind || closure.booking.kind !== booking.booking.kind) continue;\n"
+ },
+ "two-closures-are-a-conflict": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": " || booking.booking.kind === \"internal_block\") continue;",
+  "to": ") continue;"
+ },
+ "an-event-against-itself": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "        if (a.eventId !== null && a.eventId === b.eventId) continue;\n",
+  "to": ""
+ },
+ "two-options-plans-are-a-conflict": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "          if (a.phase.eventBooking !== \"ink\" && b.phase.eventBooking !== \"ink\") continue;\n",
+  "to": ""
+ },
+ "an-options-plan-under-an-option": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "          if (booking.booking.kind === \"hold\" && phase.phase.eventBooking !== \"ink\") continue;\n",
+  "to": ""
+ },
+ "the-plan-is-said-again-under-the-booking": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "      if (crossedByBookingOf.has(key)) continue;\n",
+  "to": ""
+ },
+ "the-plans-are-said-again-under-the-booking": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "      if (spokenOf.has(key)) continue;\n",
+  "to": ""
+ },
+ "things-that-meet-are-a-conflict": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "        if (b.startMs >= a.endMs) break;\n",
+  "to": "        if (b.startMs > a.endMs) break;\n"
+ },
+ "a-type-no-open-page-knows": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "type: \"hold_overlap\", severity: \"warning\", spaceId, entryIds: [first.id, second.id], explanation,",
+  "to": "type: \"room_shared\" as \"hold_overlap\", severity: \"warning\", spaceId, entryIds: [first.id, second.id], explanation,"
+ },
+ "the-engine-says-none-of-it": {
+  "file": "packages/api/src/services/calendar-conflicts.ts",
+  "from": "[...report.conflicts, ...sharedRoomConflicts(input)]",
+  "to": "[...report.conflicts]"
+ },
+ "a-change-of-access-is-not-asked-about": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "    handle: (payload) => { access.changed(payload); },\n",
+  "to": "    handle: () => undefined,\n"
+ },
+ "nobody-is-ever-asked-about": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "setInterval(() => { access.askEveryone(); }, ACCESS_NET_INTERVAL_MS)",
+  "to": "setInterval(() => undefined, ACCESS_NET_INTERVAL_MS)"
+ },
+ "everyone-is-asked-about-every-beat": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "    access.askWhatIsDue();\n",
+  "to": "    access.askEveryone();\n"
+ },
+ "a-question-that-failed-is-forgotten": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "    access.askWhatIsDue();\n",
+  "to": ""
+ },
+ "a-screen-that-joins-late-is-missed": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "            access.joined({ userId: user.userId, clerkId: user.clerkId ?? null }, accessChangesThen);\n",
+  "to": ""
+ },
+ "everyone-is-asked-about-at-each-change": {
+  "file": "packages/api/src/ws/diary-access.ts",
+  "from": "asked.has(EVERYONE) || asked.has(`user:${person.userId}`)",
+  "to": "true || asked.has(`user:${person.userId}`)"
+ },
+ "a-failed-question-counts-as-answered": {
+  "file": "packages/api/src/ws/diary-access.ts",
+  "from": "        const asked = new Map(this.#due);\n",
+  "to": "        const asked = new Map(this.#due);\n        this.#due.clear();\n"
+ },
+ "the-asking-ends-a-step-after-the-last-look": {
+  "file": "packages/api/src/ws/diary-access.ts",
+  "from": "      this.#asking = false;\n",
+  "to": "      await Promise.resolve();\n      this.#asking = false;\n"
+ },
+ "a-broken-message-is-not-told": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "              event: \"conversation.command_failed\",\n",
+  "to": "              event: \"\",\n"
+ },
+ "a-broken-sign-in-is-not-told": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "              event: \"diary-live.sign_in_failed\",\n",
+  "to": "              event: \"\",\n"
+ },
+ "the-words-are-in-the-log": {
+  "file": "packages/api/src/ws/diary-live.ts",
+  "from": "fields: { commandId: command.commandId, kind: command.kind, venueId: commandVenueId },",
+  "to": "fields: { commandId: command.commandId, kind: command.kind, venueId: commandVenueId, words: JSON.stringify(command) },"
+ },
+ "the-team-route-tells-nobody": {
+  "file": "packages/api/src/routes/venue-team.ts",
+  "from": "    emit(request.log, \"access.changed\", { userId: params.data.userId, clerkId: null, at: new Date().toISOString() });\n",
+  "to": ""
+ },
+ "the-account-webhook-tells-nobody": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "        emit(server.log, \"access.changed\", { userId: null, clerkId: result.clerkId, at: new Date().toISOString() });\n",
+  "to": ""
+ },
+ "what-could-not-be-read-is-not-logged": {
+  "file": "packages/api/src/services/page-check.ts",
+  "from": "          if (answer.kind === \"failure\") logUnread(options.log, url.hostname, answer.failure, err);\n",
+  "to": ""
+ },
+ "the-pages-address-is-in-the-log": {
+  "file": "packages/api/src/services/page-check.ts",
+  "from": "logUnread(options.log, url.hostname, answer.failure, err)",
+  "to": "logUnread(options.log, url.href, answer.failure, err)"
+ },
+ "a-log-that-breaks-breaks-the-check": {
+  "file": "packages/api/src/services/page-check.ts",
+  "from": "  } catch {\n    // The line cannot be written; the check answers as it would have.\n  }\n",
+  "to": "  } catch (unwritten) { throw unwritten; }\n"
+ },
+ "a-redirect-to-nowhere-is-not-logged": {
+  "file": "packages/api/src/services/page-check.ts",
+  "from": "      logUnread(log, url.hostname, \"bad_address\");\n",
+  "to": ""
+ },
+ "a-new-hold-is-decided-after-it-starts": {
+  "file": "packages/types/src/booking.ts",
+  "from": "    else if (decisionAfterStart(value.decisionAt, value.startsAt)) {",
+  "to": "    else if (decisionAfterStart(value.startsAt, value.startsAt)) {"
+ },
+ "an-enquirys-hold-is-decided-after-it-starts": {
+  "file": "packages/types/src/booking.ts",
+  "from": "    if (decisionAfterStart(value.decisionAt, value.startsAt)) {",
+  "to": "    if (decisionAfterStart(value.startsAt, value.startsAt)) {"
+ },
+ "the-moment-it-starts-is-too-late": {
+  "file": "packages/types/src/booking.ts",
+  "from": " > new Date(startsAt).getTime()",
+  "to": " >= new Date(startsAt).getTime()"
+ },
+ "an-emptied-draft-is-cancelled": {
+  "file": "packages/types/src/event-binding.ts",
+  "from": "  return CONFIRMED_SET.has(current) ? \"cancelled\" : \"lost\";\n",
+  "to": "  return \"cancelled\";\n"
+ },
+ "an-ended-event-ends-again": {
+  "file": "packages/types/src/event-binding.ts",
+  "from": "  if (ENDED_SET.has(current)) return current;\n  return CONFIRMED_SET",
+  "to": "  return CONFIRMED_SET"
+ },
+ "an-erasure-passes-the-diarys-notices-by": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "          diaryNoticesNaming(names),\n",
+  "to": ""
+ },
+ "a-notice-is-looked-for-by-its-title-alone": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": " or lower(${body}) like lower(${pattern}))`",
+  "to": ")`"
+ },
+ "every-notice-that-names-them-is-changed": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "return allOf(sql`${actionPath} like '/diary?goto=%'`, or(...named) ?? sql`false`);",
+  "to": "return allOf(sql`${actionPath} is not null`, or(...named) ?? sql`false`);"
+ }
+}

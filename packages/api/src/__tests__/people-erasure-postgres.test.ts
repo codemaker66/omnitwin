@@ -18,7 +18,9 @@ import { opsHandoffRoutes } from "../routes/ops-handoff.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { guestLeadLockKey } from "../services/guest-lead-lock.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { HOLD_NOTICE_ROLES } from "../services/booking-mutations.js";
 import { createEventDayIssue, updateOpsTaskStatus } from "../services/event-day-ops.js";
+import { writeFreedNotices, writePromotionNotices, writeTakenBackNotices, type PromotedHoldForNotice, type PromotionNotice } from "../services/hold-promotion.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
 import { ENQUIRY_FIELDS, eraseLockedPerson, findEnquiryRecords, findPersonRecords, keptRecord, lastInTouch } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
@@ -467,6 +469,85 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("event_plan_notifications WHERE id = $1", [formNotice])).toBe(0);
     expect(await value("SELECT h.note AS value FROM booking_status_history AS h JOIN bookings AS b ON b.id = h.booking_id WHERE b.event_id = $1", [hold]))
       .toBe("Released: Erased chose June elsewhere");
+  });
+
+  describe("the Diary's notices, which name one booking and link to another or to a day", () => {
+    const startsAt = new Date("2029-03-10T18:00:00.000Z");
+    const endsAt = new Date("2029-03-10T23:00:00.000Z");
+
+    /** Somebody whose only booking was let go, so that they may be erased, and
+     *  the title it was filed under. */
+    async function letGo(name: string): Promise<{ person: string; title: string }> {
+      const email = `${name.toLowerCase().replace(/ /gu, ".")}-${randomUUID().slice(0, 8)}@example.test`;
+      const person = await f.addPerson({ name, emails: [email] });
+      peopleIds.push(person);
+      const title = `Wedding, ${name}`;
+      await bookedEvent({ enquiryId: await enquiry({ email, contactId: person, name }), kind: "hold", status: "released", title });
+      return { person, title };
+    }
+
+    const held = (title: string): PromotedHoldForNotice => ({ id: randomUUID(), title, ownerUserId: f.users.staff, jointFlag: false, startsAt, endsAt });
+
+    async function erase(person: string): Promise<void> {
+      const erased = await post(`/people/${person}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+    }
+
+    async function wordsOf(written: readonly PromotionNotice[]): Promise<unknown> {
+      return value("SELECT body AS value FROM event_plan_notifications WHERE id = $1", [only(written, "notice").notificationIds[0]]);
+    }
+
+    const scope = () => ({ venueId: f.venueId, spaceId, actorUserId: f.users.staff, roles: HOLD_NOTICE_ROLES });
+
+    it("take out the client of a confirmed booking that went, where the notice is about the hold under it", async () => {
+      const gone = await letGo("Una Confirmed");
+      const written = await writeFreedNotices(f.db, { ...scope(), exit: "cancelled", gone, holds: [held("Dinner, Colin Waiting")] });
+      expect(await wordsOf(written)).toContain("Wedding, Una Confirmed was");
+
+      await erase(gone.person);
+      const words = await wordsOf(written);
+      expect(words).toContain("Wedding, Erased was");
+      expect(words).toContain("over Dinner, Colin Waiting any more");
+    });
+
+    it("take out each of the two clients of a hold that was moved back, one after the other", async () => {
+      const back = await letGo("Una Returning");
+      const behind = await letGo("Colin Overtaken");
+      const written = await writeTakenBackNotices(f.db, { ...scope(), back, holds: [{ ...held(behind.title), rank: 2 }] });
+      expect(await wordsOf(written)).toMatch(/^Wedding, Una Returning was moved back.*, so Wedding, Colin Overtaken is 2nd option again\./u);
+
+      await erase(back.person);
+      expect(await wordsOf(written)).toMatch(/^Wedding, Erased was moved back.*, so Wedding, Colin Overtaken is 2nd option again\./u);
+      await erase(behind.person);
+      expect(await wordsOf(written)).toMatch(/^Wedding, Erased was moved back.*, so Wedding, Erased is 2nd option again\./u);
+    });
+
+    it("take out the client of a confirmed booking that stood over a hold when it moved up", async () => {
+      const over = await letGo("Una Standing");
+      const confirmed = only(await f.db.insert(schema.bookings).values({ venueId: f.venueId, spaceId, kind: "ink", title: over.title, startsAt, endsAt,
+        eventId: only(await f.db.insert(schema.events).values({ venueId: f.venueId, name: "TEST ONLY event", startsAt, endsAt }).returning({ id: schema.events.id }), "event").id,
+      }).returning({ id: schema.bookings.id }), "booking").id;
+      const written = await writePromotionNotices(f.db, { ...scope(), exit: "released", promoted: [held("Dinner, Colin Rising")] });
+      await f.pool.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [confirmed]);
+      expect(await wordsOf(written)).toContain("Wedding, Una Standing is confirmed for some or all of that time");
+
+      await erase(over.person);
+      const words = await wordsOf(written);
+      expect(words).toContain("Wedding, Erased is confirmed for some or all of that time");
+      expect(words).toContain("Dinner, Colin Rising has moved up");
+    });
+
+    it("stay as they are at another venue, where only part of the name stands, and where the link is not the Diary's", async () => {
+      const gone = await letGo("Una Elsewhere");
+      const there = await writeFreedNotices(f.db, { ...scope(), venueId: f.otherVenueId, spaceId: otherSpaceId, exit: "cancelled", gone, holds: [held("Dinner")] });
+      const longer = await writeFreedNotices(f.db, { ...scope(), exit: "cancelled", gone: { title: "Wedding, Una Elsewhereson" }, holds: [held("Dinner")] });
+      const stock = await notice({ body: "Una Elsewhere counted the chairs.", actionPath: "/dashboard?view=inventory" });
+
+      await erase(gone.person);
+      expect(await wordsOf(there)).toContain("Wedding, Una Elsewhere was");
+      expect(await wordsOf(longer)).toContain("Wedding, Una Elsewhereson was");
+      expect(await value("SELECT body AS value FROM event_plan_notifications WHERE id = $1", [stock])).toBe("Una Elsewhere counted the chairs.");
+    });
   });
 
   it("takes their name out of a supplier's contact and the office's note on their booking, and keeps the supplier and the door's marks", async () => {

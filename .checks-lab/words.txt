@@ -1,0 +1,2 @@
+src/__tests__/hold-promotion.test.ts
+src/__tests__/services/hold-hygiene.test.ts
