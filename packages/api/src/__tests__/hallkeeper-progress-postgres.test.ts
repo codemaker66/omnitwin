@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { USER_ROLES } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { hallkeeperSheetRoutes } from "../routes/hallkeeper-sheet.js";
+import { pdfText } from "./helpers/pdf-text.js";
 
 // ---------------------------------------------------------------------------
 // A setup sheet's ticks against real PostgreSQL (migration 0101).
@@ -381,6 +382,77 @@ describe.skipIf(target === undefined)("a setup sheet's ticks belong to the event
       expect(timing?.eventStart, opened).toBe("2026-09-19T16:00:00.000Z");
       expect(timing?.setupBy, opened).toBeNull();
     }
+  });
+
+  // The PDF says what the screen says of the event it was opened for (T-1041).
+  // The sheet's own data does not hold it (it can be a frozen, approved copy),
+  // so the route reads the event: of this venue, and only for its own floor.
+  const NOT_GOING_AHEAD = "The requested event is no longer going ahead.";
+
+  /** The words of the PDF served for a sheet, runs of white space made one space. */
+  async function paper(f: Layout, eventId: string | null, headers: { authorization: string } = f.headers): Promise<string> {
+    const response = await server.inject({ method: "GET", url: `/hallkeeper/${f.configId}/sheet${query(eventId)}`, headers });
+    expect(response.statusCode, response.body.slice(0, 300)).toBe(200);
+    return pdfText(response.rawPayload).replace(/\s+/gu, " ");
+  }
+
+  it.each(["cancelled", "lost"] as const)("prints that the event is no longer going ahead, for one %s", async (status) => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await db.update(schema.events).set({ status }).where(eq(schema.events.id, only));
+
+    const words = await paper(f, only);
+    expect(words).toContain(NOT_GOING_AHEAD);
+    expect(words).toContain("No longer going ahead");
+  });
+
+  it("prints it beside the hours of the event left", async () => {
+    const f = await layout(2);
+    const [live, cancelled] = f.eventIds as [string, string];
+    const [config] = await db.select({ venueId: schema.configurations.venueId, spaceId: schema.configurations.spaceId })
+      .from(schema.configurations).where(eq(schema.configurations.id, f.configId));
+    if (config === undefined) throw new Error("fixture");
+    const booking = (eventId: string, startsAt: string, status: "active" | "released") => ({
+      venueId: config.venueId, spaceId: config.spaceId, eventId, kind: "ink" as const, status, title: "DEMO ONLY booking",
+      startsAt: new Date(startsAt), endsAt: new Date(new Date(startsAt).getTime() + 4 * 60 * 60_000),
+    });
+    await db.insert(schema.bookings).values([
+      booking(live, "2026-09-19T09:00:00.000Z", "active"),
+      booking(cancelled, "2026-09-19T16:00:00.000Z", "released"),
+    ]);
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, cancelled));
+
+    const words = await paper(f, cancelled);
+    expect(words).toContain(NOT_GOING_AHEAD);
+    // 09:00 UTC on the clock of the venue's default zone: the live event's hour.
+    expect(words).toContain("GUESTS IN 10:00");
+  });
+
+  it("says nothing of it for an event going ahead, for none named, or for another venue's event", async () => {
+    const live = await layout(1);
+    expect(await paper(live, live.eventIds[0] ?? null), "an event going ahead").not.toMatch(/going ahead/iu);
+
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, only));
+    // The screen is silent there too: nobody asked for that event.
+    expect(await paper(f, null), "no event named").not.toMatch(/going ahead/iu);
+
+    // Which of another venue's events was cancelled is that venue's to know.
+    expect(await paper(live, only), "another venue's event").not.toMatch(/going ahead/iu);
+
+    // An event taken off the records is no longer there to be spoken of.
+    await db.update(schema.events).set({ deletedAt: new Date() }).where(eq(schema.events.id, only));
+    expect(await paper(f, only), "an event taken off the records").not.toMatch(/going ahead/iu);
+  });
+
+  it("does not tell the customer who owns the layout", async () => {
+    const f = await layout(1);
+    const [only] = f.eventIds as [string];
+    const owner = await ownedBy(f, "client", null);
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, only));
+
+    expect(await paper(f, only, owner)).not.toMatch(/going ahead/iu);
   });
 
   // Only events going ahead count for the ticks. The sheet opened for a
