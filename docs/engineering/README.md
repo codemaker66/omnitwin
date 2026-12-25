@@ -13,6 +13,7 @@ to current code and useful checks; it is not another layer of instructions.
 | Shared contracts | [types README](../../packages/types/README.md), `packages/types/src/` | Validate at runtime; trace affected consumers before changing a contract |
 | Database | `packages/api/src/db/`, `packages/api/drizzle/` | Constraints, locking, migrations and explicit disposable test targets |
 | Diary bookings and their events | [The bind](the-bind.md), `services/event-binding.ts`, `services/booking-mutations.ts` | Every hold and ink has its event, written in the same transaction; status follows the bookings; never join by guesswork |
+| A hold's option, who moves up, decision dates, conflicts on the calendar, and the Diary's live channel | [The Diary](diary.md), `services/hold-ladder.ts`, `services/hold-option.ts`, `services/hold-promotion.ts`, `services/calendar-conflicts.ts`, `ws/diary-access.ts` | One lock order for every writer: the rooms' options by room id, then their holds, then the booking; nobody is given a place another hold has, and nobody loses one because of a change to another; a new kind of conflict breaks a page that is already open; whatever takes away access emits `access.changed` |
 | Proposals, deals and enquiries and their events (the spine's links) | [The spine's links](the-spine.md), `packages/types/src/event-spine.ts`, `services/event-spine-invariant.ts`, `services/event-rules-check.ts`, `.github/workflows/event-rules.yml` | One definition of what must have an event; a link pinned to its venue, moved never emptied; the join never guesses and leaves a locked row to the next run; the event rules run every night in their own workflow, and by hand, report with the database's migration state, and block nothing |
 | The enquiry funnel (first replies, proposal visits, viewings, lost reasons, attribution, engagement) | [The enquiry funnel](enquiry-funnel.md), [12-month baseline plan](enquiry-baseline-plan.md), `services/enquiry-funnel.ts` | The first reply only moves earlier; engagement belongs to one enquiry or proposal of the venue's and never follows an anonymous visitor; browser-sent attribution and engagement stay dark until the privacy notice describes them |
 | Moving between pages (code ahead of the press, data at it, what the frame does for a new page, timing it) | [Note](moving-between-pages.md), `lib/route-ahead.ts`, `lib/lazy-with-preload.ts`, `lib/staff-questions-ahead.ts`, `api/answers-ahead.ts`, `lib/new-page.tsx`, `components/shared/PageOpening.tsx`, `scripts/page-moves/` | A page names its code on its route (`opens` in `router.tsx`); before the press only code is asked for, never data, and nothing of another company's; a staff page's first questions are asked at the press and its answers never kept; a failure ahead of the press never reloads the page in use; the planner's links have their own way |
@@ -88,7 +89,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's second Test (database gates) job on a fresh database: it migrates that database to the checkout's
+CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -100,18 +101,31 @@ PostgreSQL row locks, competing requests and rollback through the route handlers
 It intentionally accepts only its loopback test database and never reads
 `DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is six job definitions and twelve runs. Side by side run
-the database gates above in three shards, Vitest for the smaller packages (with the web app's
-claim guard), the web app's Vitest in two shards, and the API's Vitest with its
-PostgreSQL suites in four shards. The platform gate deals its list of files out
-itself (`test:platform-db --shard 1/3`), and each of its shards has a server of its
-own and refuses a run that misses a file. Vitest's `--shard` gives every API test file
-to exactly one shard, so no one report holds every required PostgreSQL suite:
-each shard checks the suites in its own report and writes a receipt, and a job
-then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run
-every test in exactly one shard (`.github/scripts/api-required-suites.mjs`). The
-last job, named Test, passes only when all of those did and the browser gate
-tooling job did too.
+CI's required Test check is six job definitions and eleven runs. Side by side run
+the database gates above, Vitest for the smaller packages (with the web app's
+claim guard), the web app's Vitest in four shards, and the API's Vitest with its
+PostgreSQL suites on three machines.
+
+A PostgreSQL suite accepts one address alone, and its files run one after another, so
+by itself it leaves three of a runner's four cores idle. `.github/scripts/lanes.mjs`
+runs several shards of one side by side on a machine: each lane is a network of its own
+with its own PostgreSQL at exactly that address, so no suite had to change. The database
+gates are six lanes of one job (four for the platform gate, which deals its list of
+files out itself and refuses a run that misses one), and each API machine runs four.
+Which API files a lane runs is decided by measured time
+(`packages/api/src/__tests__/helpers/shards-by-time.ts`): renew its times from a run's
+reports with `.github/scripts/api-shard-times.mjs` when the lanes grow uneven.
+
+Every API test file runs in exactly one lane, so no one report holds every required
+PostgreSQL suite: each machine joins its lanes' reports, checks the suites in them and
+writes a receipt, and a job then requires every suite named in
+`REQUIRED_POSTGRES_TEST_FILES` to have run every test on exactly one machine
+(`.github/scripts/api-required-suites.mjs`). The last job, named Test, passes only when
+all of those did and the browser gate tooling job did too.
+
+Lint and the smaller packages also use a whole machine each: `lint-in-parts.mjs` cuts the
+web app's files into three parts beside every other package's own `lint` script, and
+`side-by-side.mjs` runs commands together and prints each one's output whole.
 
 A pull request into the default branch that changes nothing but the task list,
 the task record files and the session logs skips every job but Test, which
@@ -139,7 +153,18 @@ among the alternatives of a group or a brace list, or the first letters of a
 name written as a plain string, or followed by a letter written as a dot that
 stands for any one or as an escape that spells it. Review holds those.
 
-The browser cases that need no GPU run in eight shards. The number is
+The browser cases that need no GPU run in eight shards. Each builds the app once, as a
+development build with its hooks and checks (`packages/web/e2e/vite.built.config.ts`), and
+serves the files; a case that imports one of the app's modules by its `/src/...` address
+still gets the app's own instance (`e2e/support/case-modules.ts`). The planner is drawn by
+Mesa, as the capture cases always were. To run a case the same way on your own machine:
+
+```
+pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
+E2E_WEB_SERVER=built pnpm --filter @omnitwin/web e2e e2e/<spec>.spec.ts
+```
+
+The number of shards is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
 tooling test holds the workflow's matrix to it. Playwright cuts the ordered
 cases into shards by count, so the workflow gives each shard a share of the
@@ -159,7 +184,7 @@ shard anywhere makes another job wait for a runner, and while another run is
 in flight the jobs of both wait.
 
 A pull request into the default branch that changes only the web app skips the
-API's jobs: the database gates, the API's Vitest shards, the check across them
+API's jobs: the database gates, the API's Vitest machines, the check across them
 and the API image. One that changes only the API skips the web app's Vitest
 shards, the browser shards, the GPU scope job and the browser release gate.
 Lint, typecheck, build and the smaller packages' tests run on both, and a push

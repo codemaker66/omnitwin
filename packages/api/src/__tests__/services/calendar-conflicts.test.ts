@@ -188,13 +188,12 @@ describe("hold overlap (advisory ladder)", () => {
     expect(conflict?.explanation).toContain("Graduation ball");
   });
 
-  it("ignores exited holds, soft-deleted rows, prospects, and blocks", () => {
+  it("ignores exited holds, soft-deleted rows and interest only", () => {
     const released = booking({ id: "r", kind: "hold", status: "released", rank: 1 });
     const deleted = booking({ id: "d", deletedAt: new Date("2026-09-01T00:00:00.000Z") });
     const prospect = booking({ id: "p", kind: "prospect" });
-    const block = booking({ id: "b", kind: "internal_block" });
     const live = booking({ id: "live" });
-    const report = detect({ bookings: [released, deleted, prospect, block, live] });
+    const report = detect({ bookings: [released, deleted, prospect, live] });
     expect(report.conflicts).toEqual([]);
   });
 });
@@ -418,6 +417,10 @@ describe("Europe/London DST boundaries", () => {
   });
 });
 
+/** The changeovers alone. A phase or a booking that lies over somebody else's is
+ *  warned of as well, and has its cases at the end of this file. */
+const changeovers = (report: ReturnType<typeof detect>) => report.conflicts.filter((conflict) => conflict.type === "insufficient_turnaround");
+
 // T-695 api-diary-bookings-7. One event's confirmed bookings and phases in a
 // room were one span however far apart, so a two-day event swallowed what sat
 // between its days: the changeovers either side were never measured, and a
@@ -561,7 +564,7 @@ describe("one event's days in a room", () => {
     const afterParty = booking({ id: "after-party", title: "After-party", eventId: "event-after-party",
       startsAt: at("2026-09-19T22:30:00.000Z"), endsAt: at("2026-09-20T00:00:00.000Z") });
     const report = detect({ bookings: [wedding, agm, afterParty], phases: [setUp], turnaroundRules: [rule({ minutes: 180 })] });
-    expect(report.conflicts.map((c) => c.id)).toEqual([
+    expect(changeovers(report).map((c) => c.id)).toEqual([
       "insufficient_turnaround:agm:wedding",
       "insufficient_turnaround:wedding:after-party",
     ]);
@@ -629,8 +632,8 @@ describe("one event's days in a room", () => {
     const afterParty = booking({ id: "after", title: "After-party",
       startsAt: at("2026-09-18T23:30:00.000Z"), endsAt: at("2026-09-19T01:00:00.000Z") });
     const report = detect({ bookings: [morning, evening, afterParty], phases: [build], turnaroundRules: [rule({ minutes: 60 })] });
-    expect(report.conflicts.map((c) => c.id)).toEqual(["insufficient_turnaround:x-build:after"]);
-    expect(report.conflicts[0]?.explanation).toContain("Only 30 minutes");
+    expect(changeovers(report).map((c) => c.id)).toEqual(["insufficient_turnaround:x-build:after"]);
+    expect(changeovers(report)[0]?.explanation).toContain("Only 30 minutes");
   });
 
   // Another client's booking covers an event's set-up, which parts the set-up
@@ -645,8 +648,8 @@ describe("one event's days in a room", () => {
     const wedding = booking({ id: "wedding", title: "Wedding", eventId: "event-wedding",
       startsAt: at("2026-09-19T14:00:00.000Z"), endsAt: at("2026-09-19T22:00:00.000Z") });
     const report = detect({ bookings: [agm, wedding], phases: [setUp], turnaroundRules: [rule({ minutes: 180 })] });
-    expect(report.conflicts.map((c) => c.id)).toEqual(["insufficient_turnaround:agm:wedding"]);
-    expect(report.conflicts[0]?.explanation).toContain("Only 120 minutes");
+    expect(changeovers(report).map((c) => c.id)).toEqual(["insufficient_turnaround:agm:wedding"]);
+    expect(changeovers(report)[0]?.explanation).toContain("Only 120 minutes");
   });
 
   // The room's last occupants leave together: another client's dinner and an
@@ -665,8 +668,8 @@ describe("one event's days in a room", () => {
       const build = booking({ id: "fair-build", title: "Fair build", eventId: "event-fair",
         startsAt: at("2026-09-18T23:30:00.000Z"), endsAt: at("2026-09-19T05:00:00.000Z") });
       const report = detect({ bookings: [dinner, build], phases: [setUp], turnaroundRules: [rule({ minutes: 120 })] });
-      expect(report.conflicts.map((c) => c.id), `dinner from ${dinnerStarts}`).toEqual(["insufficient_turnaround:dinner:fair-build"]);
-      expect(report.conflicts[0]?.explanation).toContain("Only 60 minutes");
+      expect(changeovers(report).map((c) => c.id), `dinner from ${dinnerStarts}`).toEqual(["insufficient_turnaround:dinner:fair-build"]);
+      expect(changeovers(report)[0]?.explanation).toContain("Only 60 minutes");
     }
   });
 
@@ -692,8 +695,8 @@ describe("one event's days in a room", () => {
           startsAt: at("2026-09-18T23:30:00.000Z"), endsAt: at("2026-09-19T05:00:00.000Z") });
         const report = detect({ bookings: [dinner, build], phases: [setUp], turnaroundRules: [rule({ minutes: 120 })] });
         const label = `dinner ${dinnerStarts.slice(11, 16)} to ${dinnerEnds.slice(11, 16)}Z, set-up from ${setUpStarts.slice(11, 16)}Z`;
-        expect(report.conflicts.map((c) => c.id), label).toEqual(["insufficient_turnaround:dinner:fair-build"]);
-        expect(report.conflicts[0]?.explanation, label).toContain(`Only ${String(minutes)} minutes`);
+        expect(changeovers(report).map((c) => c.id), label).toEqual(["insufficient_turnaround:dinner:fair-build"]);
+        expect(changeovers(report)[0]?.explanation, label).toContain(`Only ${String(minutes)} minutes`);
       }
     }
   });
@@ -725,8 +728,8 @@ describe("one event's days in a room", () => {
     const ceremony = booking({ id: "ceremony", title: "Ceremony", eventId: "event-b",
       startsAt: at("2026-09-18T11:15:00.000Z"), endsAt: at("2026-09-18T17:00:00.000Z") });
     const report = detect({ bookings: [conference, ceremony], phases: [build], turnaroundRules: [rule({ minutes: 60 })] });
-    expect(report.conflicts.map((c) => c.id)).toEqual(["insufficient_turnaround:conf:ceremony"]);
-    expect(report.conflicts[0]?.explanation).toContain("Only 15 minutes");
+    expect(changeovers(report).map((c) => c.id)).toEqual(["insufficient_turnaround:conf:ceremony"]);
+    expect(changeovers(report)[0]?.explanation).toContain("Only 15 minutes");
   });
 
   // The same inside one event's phase: an evening and then an after-party.
@@ -738,8 +741,8 @@ describe("one event's days in a room", () => {
     const afterParty = booking({ id: "after", title: "After-party",
       startsAt: at("2026-09-18T21:30:00.000Z"), endsAt: at("2026-09-18T23:30:00.000Z") });
     const report = detect({ bookings: [evening, afterParty], phases: [build], turnaroundRules: [rule({ minutes: 60 })] });
-    expect(report.conflicts.map((c) => c.id)).toEqual(["insufficient_turnaround:e-pm:after"]);
-    expect(report.conflicts[0]?.explanation).toContain("Only 30 minutes");
+    expect(changeovers(report).map((c) => c.id)).toEqual(["insufficient_turnaround:e-pm:after"]);
+    expect(changeovers(report)[0]?.explanation).toContain("Only 30 minutes");
   });
 
   // "Had left by its start" includes leaving as it starts: the dinner is
@@ -759,8 +762,8 @@ describe("one event's days in a room", () => {
       const dinner = booking({ id: "c-dinner", title: "Dinner", eventId: "event-c",
         startsAt: at(dinnerStarts), endsAt: at("2026-09-18T18:00:00.000Z") });
       const report = detect({ bookings: [lunch, dinner], phases: [strike], turnaroundRules: [rule({ minutes: 180 })] });
-      expect(report.conflicts.map((c) => c.id), `dinner from ${dinnerStarts}`).toEqual([expected]);
-      expect(report.conflicts[0]?.explanation, `dinner from ${dinnerStarts}`).toContain(`Only ${String(minutes)} minutes`);
+      expect(changeovers(report).map((c) => c.id), `dinner from ${dinnerStarts}`).toEqual([expected]);
+      expect(changeovers(report)[0]?.explanation, `dinner from ${dinnerStarts}`).toContain(`Only ${String(minutes)} minutes`);
     }
   });
 
@@ -781,8 +784,8 @@ describe("one event's days in a room", () => {
       const build = booking({ id: "fair-build", title: "Fair build", eventId: "event-fair",
         startsAt: at("2026-09-18T23:30:00.000Z"), endsAt: at("2026-09-19T05:00:00.000Z") });
       const report = detect({ bookings: [dinner, build], phases: [setUp], turnaroundRules: [rule({ minutes: 180 })] });
-      expect(report.conflicts.map((c) => c.id), `set-up from ${setUpStarts}`).toEqual([expected]);
-      expect(report.conflicts[0]?.explanation, `set-up from ${setUpStarts}`).toContain(`Only ${String(minutes)} minutes`);
+      expect(changeovers(report).map((c) => c.id), `set-up from ${setUpStarts}`).toEqual([expected]);
+      expect(changeovers(report)[0]?.explanation, `set-up from ${setUpStarts}`).toContain(`Only ${String(minutes)} minutes`);
     }
   });
 
@@ -807,7 +810,7 @@ describe("one event's days in a room", () => {
         for (const phases of [[barStrike, setUp], [setUp, barStrike]]) {
           const label = `bar from ${barStarts}, ${bookings.map((row) => row.id).join(",")} ${phases.map((row) => row.id).join(",")}`;
           const ruled = detect({ bookings, phases, turnaroundRules: [rule({ minutes: 120 })] });
-          expect(ruled.conflicts.map((c) => c.id), label).toEqual([`insufficient_turnaround:${named}:fair-build`]);
+          expect(changeovers(ruled).map((c) => c.id), label).toEqual([`insufficient_turnaround:${named}:fair-build`]);
           const { uncoveredGaps } = detectCalendarConflictsInDetail({ bookings, phases, turnaroundRules: [], timeZone: "Europe/London" });
           expect(uncoveredGaps, label).toEqual([{ spaceId: SPACE_A, before: [named], after: ["fair-build"] }]);
         }
@@ -1169,5 +1172,146 @@ describe("the changeover rule, read plainly, against the engine", () => {
     ];
     expect(plainChangeovers(insideBuild).changeovers).toEqual(["conf>ceremony"]);
     expect(engine(insideBuild)).toEqual(["conf>ceremony"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// One room asked for twice, where neither the order of options nor a second
+// confirmation is the matter: a booking on a closure, and an event's phases on
+// a closure, another client's booking or another event's phases.
+// ---------------------------------------------------------------------------
+
+describe("a booking on a closure, and an event's phases on somebody else's time", () => {
+  const t = (hhmm: string, day = 18): Date => new Date(`2026-09-${String(day)}T${hhmm}:00.000Z`);
+  const lines = (input: Parameters<typeof detect>[0]): [string, string][] =>
+    detect(input).conflicts.map((conflict) => [conflict.severity, conflict.explanation]);
+  const wedding = { eventId: "event-wedding", eventName: "MacLeod wedding" };
+  const lunch = { eventId: "event-lunch", eventName: "Guild lunch" };
+
+  it("warns of a confirmed booking and of a provisional one on a time the venue has closed the room", () => {
+    const closure = booking({ id: "c", kind: "internal_block", title: "Boiler works", startsAt: t("08:00"), endsAt: t("19:00") });
+    const report = detect({ bookings: [
+      closure,
+      booking({ id: "a", title: "Guild dinner", startsAt: t("18:00"), endsAt: t("23:00") }),
+      booking({ id: "b", kind: "hold", rank: 2, title: "Chamber lunch", startsAt: t("12:00"), endsAt: t("15:00") }),
+    ] });
+    expect(report.conflicts).toEqual([
+      { id: "hold_overlap:c:a", type: "hold_overlap", severity: "warning", spaceId: SPACE_A, entryIds: ["c", "a"],
+        explanation: '"Guild dinner" is confirmed for a time when the venue has closed this room ("Boiler works"). Move the booking, or end the closure.' },
+      { id: "hold_overlap:c:b", type: "hold_overlap", severity: "warning", spaceId: SPACE_A, entryIds: ["c", "b"],
+        explanation: '"Chamber lunch" (2nd option) is provisional for a time when the venue has closed this room ("Boiler works"). Move the booking, or end the closure.' },
+    ]);
+  });
+
+  it("says nothing of a booking beside a closure, on one called off, on its own event's, in another room, or of interest only, or of two closures", () => {
+    const closure = { kind: "internal_block" as const, title: "Boiler works", startsAt: t("08:00"), endsAt: t("18:00") };
+    expect(lines({ bookings: [booking(closure), booking({ startsAt: t("18:00"), endsAt: t("23:00") })] })).toEqual([]);
+    expect(lines({ bookings: [booking({ ...closure, status: "cancelled" }), booking({ startsAt: t("12:00"), endsAt: t("15:00") })] })).toEqual([]);
+    expect(lines({ bookings: [booking({ ...closure, eventId: "event-1" }), booking({ eventId: "event-1", startsAt: t("12:00"), endsAt: t("15:00") })] })).toEqual([]);
+    expect(lines({ bookings: [booking({ ...closure, spaceId: SPACE_B }), booking({ startsAt: t("12:00"), endsAt: t("15:00") })] })).toEqual([]);
+    expect(lines({ bookings: [booking(closure), booking({ kind: "prospect", startsAt: t("12:00"), endsAt: t("15:00") })] })).toEqual([]);
+    expect(lines({ bookings: [booking(closure), booking({ ...closure, title: "Window cleaning", startsAt: t("12:00"), endsAt: t("20:00") })] })).toEqual([]);
+  });
+
+  it("warns once when an event's phases fall on another client's confirmed booking, naming each of them", () => {
+    const phases = [
+      phase({ ...wedding, id: "p1", name: "Set-up", eventBooking: "ink", startsAt: t("13:00"), endsAt: t("16:00") }),
+      phase({ ...wedding, id: "p2", name: "Rehearsal", eventBooking: "ink", startsAt: t("16:00"), endsAt: t("17:00") }),
+      phase({ ...wedding, id: "p3", name: "Doors", eventBooking: "ink", startsAt: t("17:00"), endsAt: t("18:00") }),
+    ];
+    const guild = booking({ id: "b", eventId: lunch.eventId, title: "Guild lunch", startsAt: t("12:00"), endsAt: t("16:30") });
+    const report = detect({ bookings: [guild], phases });
+    expect(report.conflicts).toEqual([
+      { id: "hold_overlap:b:p1", type: "hold_overlap", severity: "warning", spaceId: SPACE_A, entryIds: ["b", "p1"],
+        explanation: '"Set-up" and "Rehearsal" of "MacLeod wedding" fall while "Guild lunch" has this room. Move one of them, or check that the two can share it.' },
+    ]);
+    // Provisional or planned with no booking at all, they still fall on a confirmed one.
+    for (const eventBooking of ["hold", null] as const) {
+      expect(lines({ bookings: [guild], phases: phases.map((one) => ({ ...one, eventBooking })) })).toHaveLength(1);
+    }
+  });
+
+  it("warns of a provisional booking on a time a confirmed event needs the room for", () => {
+    const guild = booking({ kind: "hold", rank: 1, eventId: lunch.eventId, title: "Guild lunch", startsAt: t("12:00"), endsAt: t("16:00") });
+    const setUp = phase({ ...wedding, name: "Set-up", eventBooking: "ink", startsAt: t("14:00"), endsAt: t("18:00") });
+    expect(lines({ bookings: [guild], phases: [setUp] })).toEqual([
+      ["warning", '"Guild lunch" (1st option) is provisional for a time when this room is needed for "Set-up" of "MacLeod wedding".'],
+    ]);
+    // Neither is confirmed: two options may want one room, and the first to confirm decides.
+    expect(lines({ bookings: [guild], phases: [{ ...setUp, eventBooking: "hold" }] })).toEqual([]);
+  });
+
+  it("warns of an event's phase on a closure", () => {
+    const closure = booking({ kind: "internal_block", title: "Boiler works", startsAt: t("08:00"), endsAt: t("15:00") });
+    expect(lines({ bookings: [closure], phases: [phase({ ...wedding, name: "Set-up", eventBooking: "hold", startsAt: t("14:00"), endsAt: t("18:00") })] })).toEqual([
+      ["warning", '"Set-up" of "MacLeod wedding" falls when the venue has closed this room ("Boiler works").'],
+    ]);
+  });
+
+  it("warns once a day when two events' phases need one room at one time, unless neither is confirmed", () => {
+    const clearing = [
+      phase({ ...lunch, id: "q1", name: "Clearing", eventBooking: "hold", startsAt: t("16:00"), endsAt: t("18:00") }),
+      phase({ ...lunch, id: "q2", name: "Clearing again", eventBooking: "hold", startsAt: t("16:00", 19), endsAt: t("18:00", 19) }),
+    ];
+    const setUp = [
+      phase({ ...wedding, id: "p1", name: "Set-up", eventBooking: "ink", startsAt: t("17:00"), endsAt: t("17:30") }),
+      phase({ ...wedding, id: "p2", name: "Flowers", eventBooking: "ink", startsAt: t("17:15"), endsAt: t("20:00") }),
+      phase({ ...wedding, id: "p3", name: "Set-up", eventBooking: "ink", startsAt: t("17:00", 19), endsAt: t("20:00", 19) }),
+    ];
+    const report = detect({ phases: [...clearing, ...setUp] });
+    expect(report.conflicts.map((conflict) => [conflict.entryIds, conflict.explanation])).toEqual([
+      [["q1", "p1"], '"Clearing" of "Guild lunch" and "Set-up" and "Flowers" of "MacLeod wedding" need this room at the same time. Move one of them, or check that the two can share it.'],
+      [["q2", "p3"], '"Clearing again" of "Guild lunch" and "Set-up" of "MacLeod wedding" need this room at the same time. Move one of them, or check that the two can share it.'],
+    ]);
+    expect(lines({ phases: [...clearing, ...setUp].map((one) => ({ ...one, eventBooking: "hold" as const })) })).toEqual([]);
+  });
+
+  it("does not say again of the phases what is said of the two bookings, or of a phase what is said of its neighbour's booking", () => {
+    const option = (id: string, rank: number, event: typeof wedding) =>
+      booking({ id, kind: "hold", rank, title: event.eventName, eventId: event.eventId, startsAt: t("18:00"), endsAt: t("23:00") });
+    const around = (event: typeof wedding, eventBooking: "ink" | "hold") => [
+      phase({ ...event, name: "Set-up", eventBooking, startsAt: t("14:00"), endsAt: t("18:00") }),
+      phase({ ...event, name: "Dinner", eventBooking, startsAt: t("19:00"), endsAt: t("21:00") }),
+    ];
+    // Two options for one evening, the second still wanted while the first is confirmed.
+    const confirmed = { ...option("a", 1, wedding), kind: "ink" as const, rank: null };
+    const both = detect({ bookings: [confirmed, option("b", 2, lunch)], phases: [...around(wedding, "ink"), ...around(lunch, "hold")] });
+    expect(both.conflicts.map((conflict) => conflict.entryIds)).toEqual([["a", "b"]]);
+    // A lunch and its clearing, both on the wedding's set-up: said of the lunch.
+    const meal = booking({ id: "m", title: "Guild lunch", eventId: lunch.eventId, startsAt: t("12:00"), endsAt: t("15:00") });
+    const once = detect({ bookings: [meal], phases: [
+      phase({ ...wedding, id: "p", name: "Set-up", eventBooking: "ink", startsAt: t("14:00"), endsAt: t("18:00") }),
+      phase({ ...lunch, id: "q", name: "Clearing", eventBooking: "ink", startsAt: t("15:00"), endsAt: t("16:00") }),
+    ] });
+    expect(once.conflicts.map((conflict) => conflict.entryIds)).toEqual([["m", "p"]]);
+  });
+
+  it("never speaks of an event's own phases and bookings, or of another room's", () => {
+    const own = booking({ eventId: wedding.eventId, title: "MacLeod wedding", startsAt: t("12:00"), endsAt: t("23:00") });
+    const dinner = phase({ ...wedding, name: "Dinner", eventBooking: "ink", startsAt: t("18:00"), endsAt: t("20:00") });
+    expect(lines({ bookings: [own], phases: [dinner, phase({ ...wedding, name: "Speeches", eventBooking: "ink", startsAt: t("19:00"), endsAt: t("21:00") })] })).toEqual([]);
+    expect(lines({ bookings: [booking({ spaceId: SPACE_B, eventId: lunch.eventId, startsAt: t("12:00"), endsAt: t("23:00") })], phases: [dinner] })).toEqual([]);
+  });
+
+  it("uses only types a page already open can read, gives each its own id, and is the same whatever the order", () => {
+    const bookings = [
+      booking({ id: "c", kind: "internal_block", title: "Boiler works", startsAt: t("08:00"), endsAt: t("15:00") }),
+      booking({ id: "a", eventId: lunch.eventId, title: "Guild lunch", startsAt: t("12:00"), endsAt: t("16:00") }),
+      booking({ id: "v", kind: "viewing", title: "Show-round", startsAt: t("14:00"), endsAt: t("14:30") }),
+    ];
+    const phases = [
+      phase({ ...wedding, id: "p", name: "Set-up", eventBooking: "ink", startsAt: t("14:00"), endsAt: t("18:00") }),
+      phase({ ...lunch, id: "q", name: "Clearing", eventBooking: "ink", startsAt: t("16:00"), endsAt: t("17:00") }),
+    ];
+    const report = detect({ bookings, phases });
+    expect(new Set(report.conflicts.map((conflict) => conflict.id)).size).toBe(report.conflicts.length);
+    expect(report.conflicts.map((conflict) => conflict.id)).toEqual([...report.conflicts.map((conflict) => conflict.id)].sort());
+    for (const conflict of report.conflicts) {
+      expect(["ink_double_book", "hold_overlap", "insufficient_turnaround", "viewing_overlap"]).toContain(conflict.type);
+    }
+    expect(detect({ bookings: [...bookings].reverse(), phases: [...phases].reverse() })).toEqual(report);
+    // What a prepared decision weighs is its own reading, and is as it was.
+    const weighed = detectCalendarConflictsInDetail({ bookings, phases, turnaroundRules: [], timeZone: "Europe/London" }).report;
+    expect(weighed.conflicts.map((conflict) => conflict.type)).toEqual(["viewing_overlap", "viewing_overlap", "viewing_overlap"]);
   });
 });

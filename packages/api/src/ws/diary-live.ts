@@ -11,7 +11,9 @@ import {
 } from "@omnitwin/types";
 import { messages, threads, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { emit, subscribe } from "../observability/event-bus.js";
+import { reportFailureAfterWrite, type FailureAfterWrite } from "../observability/report-failure.js";
 import {
   executeDiaryCommand,
   realDiaryCommandDeps,
@@ -22,6 +24,7 @@ import { announcePromotionNotices } from "../services/hold-promotion.js";
 import { EscalationScheduler } from "../services/escalation-scheduler.js";
 import { installEscalationScheduler } from "../services/escalation-wake.js";
 import { announceEscalation, announceRequestMade, announceRequestStep } from "../services/request-announcements.js";
+import { ACCESS_NET_INTERVAL_MS, DiaryAccess, type ListeningPerson } from "./diary-access.js";
 import { AuthMessage, resolveWsUser } from "./layout-socket.js";
 import {
   currentAuthority,
@@ -82,7 +85,7 @@ const HEARTBEAT_INTERVAL_MS = 20_000; // Canon §15: app-level keepalive ~20s
 const STALE_AFTER_MS = 65_000; // three missed beats and the connection is gone
 /** The longest one connection lives (release audit events-diary-5). Its
  *  person's role, venue and Clerk link are read again on every command and
- *  every heartbeat; the cap also bounds a Clerk session ended without any
+ *  whenever they may have changed (diary-access.ts); the cap also bounds a Clerk session ended without any
  *  change to the database, by making the screen sign in again. Long enough
  *  that a wall display reconnects about twice a day, not mid-shift: every
  *  reconnect briefly drops the person from presence and fails any command
@@ -303,7 +306,7 @@ export class DiaryLiveHub {
     return swept;
   }
 
-  /** Every connection with its venue, for the heartbeat's re-check. */
+  /** Every connection with its venue, for the re-check of who may listen. */
   entries(): readonly { readonly venueId: string; readonly connection: DiaryLiveConnection }[] {
     return [...this.#byVenue].flatMap(([venueId, set]) => [...set].map((connection) => ({ venueId, connection })));
   }
@@ -589,13 +592,19 @@ export function diaryAuthorityHolds(
 }
 
 /**
- * The heartbeat's re-check: every connection against the users table, in one
- * query. Only the connections read are judged, so one that joins meanwhile is
- * never revoked for being absent from the read. A database error rejects (the
- * caller logs and retries next beat) rather than revoking everyone on a blip.
+ * The re-check: the connections of the people asked about, everyone's unless
+ * it is said whose, against the users table, in one query, and none when none
+ * of them has a screen open. Only the connections read are judged, so one that
+ * joins meanwhile is never revoked for being absent from the read. A database
+ * error rejects (the caller logs and retries next beat) rather than revoking
+ * everyone on a blip.
  */
-export async function recheckDiaryConnections(db: Pick<Database, "select">, hub: DiaryLiveHub): Promise<number> {
-  const entries = hub.entries();
+export async function recheckDiaryConnections(
+  db: Pick<Database, "select">,
+  hub: DiaryLiveHub,
+  about: (person: ListeningPerson) => boolean = () => true,
+): Promise<number> {
+  const entries = hub.entries().filter(({ connection }) => about({ userId: connection.user.userId, clerkId: connection.clerkId }));
   if (entries.length === 0) return 0;
   const rows = await readCurrentSocketUsers(db, entries.map(({ connection }) => connection.user.userId));
   let revoked = 0;
@@ -612,6 +621,13 @@ export async function recheckDiaryConnections(db: Pick<Database, "select">, hub:
 async function connectionAuthorityHolds(db: Database, venueId: string, connection: DiaryLiveConnection): Promise<boolean> {
   const current = await readCurrentSocketUser(db, { userId: connection.user.userId, clerkId: connection.clerkId });
   return diaryAuthorityHolds(current, venueId, connection.user);
+}
+
+/** A failure on the socket that its person is told of in a frame, told of here
+ *  too: by ids, never by what they wrote. A connection the pool refused has a
+ *  line of its own, one for each stretch. Never throws, so the frame goes. */
+function reportSocketFailure(log: FastifyBaseLogger, error: unknown, failure: FailureAfterWrite): void {
+  if (connectionWaitRefusalIn(error) === null) reportFailureAfterWrite(log, error, failure);
 }
 
 const ACCESS_CHANGED = "Your access to this venue's diary has changed. Sign in again.";
@@ -633,21 +649,29 @@ export async function registerDiaryLive(
   const unsubscribeRequestFrames = subscribeRequestFrames(hub);
   const unsubscribeConversationFrames = subscribeConversationFrames(hub, server.log);
 
-  let rechecking = false;
+  // A person taken off the team, or whose account is gone, stops hearing the
+  // venue as soon as that is stored (diary-access.ts).
+  const access = new DiaryAccess(
+    (about) => recheckDiaryConnections(db, hub, about),
+    (err) => { server.log.warn({ err }, "diary-live access re-check failed; retried next beat"); },
+  );
+  const unsubscribeAccess = subscribe("access.changed", {
+    name: "diary-live-access",
+    handle: (payload) => { access.changed(payload); },
+  });
+
+  // The beat asks nothing of the database unless an answer is still owed, so
+  // screens left open do not keep it awake.
   const heartbeat = setInterval(() => {
     hub.pingAll();
     hub.sweepStale(Date.now(), STALE_AFTER_MS, MAX_CONNECTION_AGE_MS);
-    // An offboarded, moved or demoted person's open screen stops hearing the
-    // venue within one beat (events-diary-5).
-    if (rechecking) return;
-    rechecking = true;
-    void recheckDiaryConnections(db, hub)
-      .catch((err: unknown) => { server.log.warn({ err }, "diary-live access re-check failed; retried next beat"); })
-      .finally(() => { rechecking = false; });
+    access.askWhatIsDue();
   }, HEARTBEAT_INTERVAL_MS);
-  // Never hold the process open on its own (house convention — see the
+  const accessNet = setInterval(() => { access.askEveryone(); }, ACCESS_NET_INTERVAL_MS);
+  // Never hold the process open on their own (house convention — see the
   // shutdown grace timer in index.ts).
   heartbeat.unref();
+  accessNet.unref();
 
   // The escalation sweep, run by a scheduler that wakes only when something
   // is due (S7; the 18 October outage: a 15-second poll kept Neon awake).
@@ -666,6 +690,8 @@ export async function registerDiaryLive(
 
   server.addHook("onClose", () => {
     clearInterval(heartbeat);
+    clearInterval(accessNet);
+    unsubscribeAccess();
     escalationScheduler.stop();
     installEscalationScheduler(null);
     unsubscribe();
@@ -716,6 +742,7 @@ export async function registerDiaryLive(
           return;
         }
         authenticating = true;
+        const accessChangesThen = access.changes;
         void (async () => {
           // Any failure in here must end in a closed socket, never a
           // stranded connection or an unhandled rejection (review P1).
@@ -759,6 +786,7 @@ export async function registerDiaryLive(
             // The Clerk account it signed in with, for every later re-check.
             const joinOptions: DiaryLiveJoinOptions = { ...presenceOptions, clerkId: user.clerkId ?? null };
             connection = hub.join(venueId, socket, liveUser, Date.now(), joinOptions);
+            access.joined({ userId: user.userId, clerkId: user.clerkId ?? null }, accessChangesThen);
             server.log.info(
               { event: "diary-live.connections", venueId, connections: hub.connectionCount(venueId) },
               "diary-live.joined",
@@ -767,7 +795,13 @@ export async function registerDiaryLive(
             // Replay first, snapshot second: the screen refetches only once
             // caughtUp says the stream is complete.
             await replayConversation(db, venueId, liveUser, auth.data.afterCursor, send);
-          } catch {
+          } catch (error) {
+            reportSocketFailure(server.log, error, {
+              event: "diary-live.sign_in_failed",
+              message: "a Diary screen could not be signed in to the live channel",
+              fields: venueId === null ? {} : { venueId },
+              tags: { "diary.event": "diary-live.sign_in_failed" },
+            });
             send({
               type: "error",
               code: "AUTH_FAILED",
@@ -823,7 +857,13 @@ export async function registerDiaryLive(
             if (execution.changed !== null) {
               announceConversationChange(server.log, commandActor.id, execution.changed);
             }
-          } catch {
+          } catch (error) {
+            reportSocketFailure(server.log, error, {
+              event: "conversation.command_failed",
+              message: "a conversation command broke and was answered as failed",
+              fields: { commandId: command.commandId, kind: command.kind, venueId: commandVenueId },
+              tags: { "conversation.event": "conversation.command_failed", "conversation.command": command.kind },
+            });
             send({
               type: "conversation.ack",
               commandId: command.commandId,
