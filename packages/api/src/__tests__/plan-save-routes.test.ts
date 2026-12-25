@@ -8,6 +8,7 @@ import { PlanNewOpenAnswerSchema, PlanStateAnswerSchema, type PlanSaveRequest, t
 import { planSaveId } from "@omnitwin/types/plan-save-id";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
+import { planSends } from "../db/plan-schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import type { RequestLimiter } from "../routes/layouts.js";
 import { closedSaving } from "../routes/plan-save-routes.js";
@@ -34,8 +35,8 @@ vi.mock("@clerk/backend", async (importOriginal) => ({
   createClerkClient: () => ({ users: { getUser: () => Promise.reject(Object.assign(new Error("no such user"), { status: 404 })) } }),
 }));
 
-/** What the stand-in for the plan's read answers next, and what it was asked. */
-const read = vi.hoisted(() => ({ opening: { kind: "not-found" } as unknown, asked: [] as unknown[] }));
+/** What the stand-ins for the plan's read and for the record of the send that stands answer next, and what the first was asked. */
+const read = vi.hoisted(() => ({ opening: { kind: "not-found" } as unknown, asked: [] as unknown[], send: undefined as { readonly revision: number; readonly version: number } | undefined }));
 vi.mock("../services/plan-access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   openPlanFor: (_tx: unknown, ref: unknown, caller: unknown) => {
@@ -81,12 +82,19 @@ function record(change: Partial<PlanRecord> = {}): PlanRecord {
 }
 const opened = (reader: PlanReader, change: Partial<PlanRecord> = {}): PlanOpening => ({ kind: "open", plan: record(change), reader });
 
-/** A database that hands its caller a transaction nothing may be read from: every read here is the stand-in's. */
+/** A database that hands its caller a transaction only the record of a plan's sends may be read from: every other read here is the stand-in's. */
 const transactions = vi.fn();
 const NO_DATABASE: Database = {
   transaction: (work: (tx: unknown) => Promise<unknown>, settings: unknown) => {
     transactions(settings);
-    return work({});
+    return work({
+      select: () => ({
+        from: (table: unknown) => {
+          if (table !== planSends) throw new Error("Nothing but a plan's sends is read here");
+          return { innerJoin: () => ({ where: () => ({ limit: () => Promise.resolve(read.send === undefined ? [] : [read.send]) }) }) };
+        },
+      }),
+    });
   },
 } as never;
 
@@ -123,6 +131,7 @@ afterEach(async () => {
   await Promise.all(servers.splice(0).map((server) => server.close()));
   read.opening = { kind: "not-found" };
   read.asked.length = 0;
+  read.send = undefined;
   transactions.mockClear();
   codesRead.mockClear();
 });
@@ -406,7 +415,7 @@ describe("where a plan stands", () => {
     expect(PlanStateAnswerSchema.parse(json(await state(server, bearer(OWNER)))).data.access.viewReason).toBe("room-not-furnished");
   });
 
-  it("the state says when a plan in review was sent, and that a plan kept as a document was saved when its document was", async () => {
+  it("the state says when a plan in review was sent and whether it was saved since, and that a plan kept as a document was saved when its document was", async () => {
     const server = await serverWith();
     const submittedAt = new Date("2026-12-24T09:30:00.123Z");
     const documentSavedAt = new Date("2026-12-23T18:05:07.008Z");
@@ -416,10 +425,16 @@ describe("where a plan stands", () => {
       return { sentAt, savedSinceSent, savedAt };
     };
     const saved = { savedSinceSent: null, savedAt: "2026-12-23T18:05:07.008Z" };
+    // With no record of the send it says when, and not whether the plan is still what went.
     expect(await told("owner", { planFormat: 2, reviewStatus: "submitted" })).toEqual({ sentAt: "2026-12-24T09:30:00.123Z", ...saved });
+    for (const [revision, savedSinceSent] of [[7, false], [6, true]] as const) {
+      read.send = { revision, version: 1 };
+      expect(await told("owner", { planFormat: 2, reviewStatus: "submitted", revision: 7 })).toEqual({ ...saved, sentAt: "2026-12-24T09:30:00.123Z", savedSinceSent });
+    }
     // Taken back it is not with the venue, though its row still holds the time. Whoever reads by link is not told.
     expect(await told("owner", { planFormat: 2, reviewStatus: "withdrawn" })).toEqual({ sentAt: null, ...saved });
     expect(await told("link", { planFormat: 2, reviewStatus: "submitted", isPublicPreview: true, ownerId: null })).toEqual({ sentAt: null, ...saved });
+    read.send = undefined;
     expect(await told("owner", { reviewStatus: "under_review", documentSavedAt: null }))
       .toEqual({ sentAt: "2026-12-24T09:30:00.123Z", savedSinceSent: null, savedAt: "2026-12-01T10:00:00.000Z" });
   });
