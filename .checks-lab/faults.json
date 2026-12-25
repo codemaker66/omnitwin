@@ -1,0 +1,1343 @@
+{
+ "a-rollback-leaves-one-record-new": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "if (!keepText(this.device, this.prefix + this.journal, JSON.stringify({ v: 1, texts: Object.fromEntries(all) }))) return false;",
+  "to": "",
+  "by": [
+   "together",
+   "store.faults"
+  ]
+ },
+ "the-journal-goes-before-the-texts-are-there": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "if (!reached.includes(false)) this.one",
+  "to": "this.one",
+  "by": [
+   "together",
+   "store.faults"
+  ]
+ },
+ "readers-do-not-look-at-the-journal": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "return written === undefined ? this.device",
+  "to": "return written === undefined || written !== undefined ? this.device",
+  "by": [
+   "together"
+  ]
+ },
+ "a-half-done-change-is-forgotten-by-the-next": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "const all = new Map([...(before ?? []), ...asked]);",
+  "to": "const all = new Map(asked);",
+  "by": [
+   "together"
+  ]
+ },
+ "a-journal-nobody-can-read-is-none": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "return text !== null && changesIn(text) === null ? text : null;",
+  "to": "return null;",
+  "by": [
+   "together",
+   "device-records"
+  ]
+ },
+ "a-journal-of-a-later-version-is-read": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "journal[\"v\"] !== 1 || ",
+  "to": "",
+  "by": [
+   "together"
+  ]
+ },
+ "a-change-is-said-to-be-kept-unread": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "if (!keepText(this.device, this.prefix + this.journal, JSON.stringify({ v: 1, texts: Object.fromEntries(all) }))) return false;",
+  "to": "this.device.set(\"local\", this.prefix + this.journal, JSON.stringify({ v: 1, texts: Object.fromEntries(all) }));",
+  "by": [
+   "together",
+   "store.faults"
+  ]
+ },
+ "a-change-that-is-made-is-said-not-to-be": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "if (!reached.includes(false)) this.one(this.journal, null);",
+  "to": "if (!reached.includes(false)) this.device.remove(\"local\", this.prefix + this.journal);",
+  "by": [
+   "together",
+   "store.faults"
+  ]
+ },
+ "one-text-that-does-not-go-ends-the-rest": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "const reached = [...all].map((one) => this.one(...one));",
+  "to": "const reached = [[...all].every((one) => this.one(...one))];",
+  "by": [
+   "together",
+   "store.faults"
+  ]
+ },
+ "the-journal-is-listed-as-a-record": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "names.delete(this.journal);",
+  "to": "",
+  "by": [
+   "together"
+  ]
+ },
+ "a-single-text-is-written-twice": {
+  "file": "packages/studio-bridge/src/core/records/together.ts",
+  "from": "before === null && asked.length <= 1 && this.unreadable() === null",
+  "to": "before === null && asked.length < 1 && this.unreadable() === null",
+  "by": [
+   "together"
+  ]
+ },
+ "the-page-says-device-when-only-it-has-the-work": {
+  "file": "packages/studio-bridge/src/core/records/working-copy.ts",
+  "from": "return this.memory.has(this.scope.id) ? \"tab\" : \"device\";",
+  "to": "return \"device\";",
+  "by": [
+   "store.faults"
+  ]
+ },
+ "the-page-takes-only-the-change-with-it": {
+  "file": "packages/studio-bridge/src/core/records/working-copy.ts",
+  "from": "this.intoPage(withChanges(this.texts(), changes));",
+  "to": "this.intoPage(withChanges(new Map(), changes));",
+  "by": [
+   "store.faults"
+  ]
+ },
+ "a-device-that-gives-nothing-back-is-empty": {
+  "file": "packages/studio-bridge/src/core/records/working-copy.ts",
+  "from": "return this.intoPage(this.last);",
+  "to": "return new Map();",
+  "by": [
+   "store.faults"
+  ]
+ },
+ "a-placing-that-must-stay-on-the-device-goes-to-the-page": {
+  "file": "packages/studio-bridge/src/core/records/working-copy.ts",
+  "from": "if (!orInPage || (!afresh && this.unreadable() !== null)) return \"none\";",
+  "to": "if (!afresh && this.unreadable() !== null) return \"none\";",
+  "by": [
+   "device-records",
+   "store.faults"
+  ]
+ },
+ "where-the-work-is-kept-is-not-told": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "open.options.onKeptOn(keptOn);",
+  "to": "",
+  "by": [
+   "store.faults"
+  ]
+ },
+ "what-the-bridge-found-out-itself-is-not-told": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "void Promise.resolve().then(() => { for (const open of this.at(scope)) this.whereItIs(open); });",
+  "to": "void scope;",
+  "by": [
+   "store.faults",
+   "bad-device"
+  ]
+ },
+ "a-store-over-a-copy-that-moved-says-device": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "keptOn: this.found.get(scope.id) ?? copy.keptOn",
+  "to": "keptOn: copy.keptOn",
+  "by": [
+   "store.faults"
+  ]
+ },
+ "another-tab-writes-into-the-work-only-this-page-has": {
+  "file": "packages/studio-bridge/src/core/records/working-copy.ts",
+  "from": "    if (inPage !== undefined) return inPage;\n    try",
+  "to": "    try",
+  "by": [
+   "store.faults"
+  ]
+ },
+ "a-notice-for-a-rollback": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "      if (this.change(scope, changes, true) === \"none\") return false;",
+  "to": "      if (this.change(scope, changes, true) === \"none\") {\n        options.onCommit(names);\n        return false;\n      }",
+  "by": [
+   "store",
+   "store.faults"
+  ]
+ },
+ "two-notices-for-one-transaction": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "return mine.undone ? null : this.commit(mine);",
+  "to": "if (mine.undone) return null;\n      const [[first] = [undefined, undefined]] = [...mine.changes.entries()].map(([name]) => [name] as const);\n      if (first !== undefined && mine.changes.size > 1) this.commit({ ...mine, changes: new Map([...mine.changes].slice(0, 1)), first: new Map() });\n      return this.commit({ ...mine, first: new Map() });",
+  "by": [
+   "store"
+  ]
+ },
+ "a-transaction-that-answered-false-is-kept": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (work(this.face) === false) return null;",
+  "to": "work(this.face);",
+  "by": [
+   "store"
+  ]
+ },
+ "a-refusal-that-was-caught-goes-through": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (!taken && open !== null) open.undone = true;",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "an-inner-transaction-undone-leaves-the-outer": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (!kept) open.undone = true;",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "an-inner-transaction-is-kept-by-itself": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (open !== null) return this.joined(open, work);",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "a-transaction-does-not-see-its-own-writes": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (written !== undefined) return written.text;",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "a-transaction-that-threw-stays-open": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "      } finally {\n        this.open = null;\n      }",
+  "to": "      } catch (error) {\n        throw error;\n      }\n      this.open = null;",
+  "by": [
+   "store"
+  ]
+ },
+ "a-closed-store-goes-on": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (this.ended) throw new StoreRefusal(\"scope-ended\", []);",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "the-last-refusal-is-not-remembered": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "if (error instanceof StoreRefusal) this.refusal = error;",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "the-last-refusal-stays-after-a-write": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "    this.refusal = null;\n",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "a-listener-that-throws-stops-the-others": {
+  "file": "packages/studio-bridge/src/core/records/store.ts",
+  "from": "    (globalThis as { reportError?: (error: unknown) => void }).reportError?.(error);",
+  "to": "    throw error;",
+  "by": [
+   "store"
+  ]
+ },
+ "a-stale-token-commits": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "bridge.kind === \"unreadable\" || (base !== null && isOther(base, this.options.held))",
+  "to": "bridge.kind === \"unreadable\"",
+  "by": [
+   "store"
+  ]
+ },
+ "a-later-record-is-written-beside": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "bridge.kind === \"unreadable\" || ",
+  "to": "",
+  "by": [
+   "store",
+   "device-records"
+  ]
+ },
+ "a-page-with-more-held-is-stopped": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "return heldIds.some((id) => !known.has(id));",
+  "to": "return heldIds.length !== known.size || heldIds.some((id) => !known.has(id));",
+  "by": [
+   "store"
+  ]
+ },
+ "an-own-note-that-was-saved-stops-the-page": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "...held.ids, ...texts.flatMap(({ id, field }) => (field === \"notes\" ? [id] : []))",
+  "to": "...held.ids",
+  "by": [
+   "store"
+  ]
+ },
+ "a-held-piece-may-go": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (this.options.held.ids.some((id) => !standing.has(id)))",
+  "to": "if (this.options.held.ids.length > 1000)",
+  "by": [
+   "store",
+   "studio-fake"
+  ]
+ },
+ "a-held-piece-in-a-stack-is-gone": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "...(Array.isArray(stored[\"stacked\"]) ? stored[\"stacked\"] as readonly unknown[] : [])",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "a-read-only-store-writes": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (to !== \"read\" && !(to === \"remove\" && use === \"device-only\") && this.options.readOnly())",
+  "to": "if (to === \"remove\" && use !== \"device-only\" && this.options.readOnly())",
+  "by": [
+   "store",
+   "studio-fake"
+  ]
+ },
+ "a-read-only-plan-keeps-a-guest-list-for-good": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": " && !(to === \"remove\" && use === \"device-only\")",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "another-tabs-change-is-written-over": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (moved.length > 0) throw new StoreRefusal(\"changed-in-another-tab\", moved);",
+  "to": "",
+  "by": [
+   "store",
+   "studio-fake"
+  ]
+ },
+ "the-sample-room-is-kept": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (typeof room === \"string\" && written.text !== null) throw",
+  "to": "if (room === \"room-unreadable\" && written.text !== null) throw",
+  "by": [
+   "store",
+   "studio-fake"
+  ]
+ },
+ "a-room-studio-cannot-read-is-kept": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (typeof room === \"string\" && written.text !== null) throw",
+  "to": "if (room === \"room-not-placed\" && written.text !== null) throw",
+  "by": [
+   "store"
+  ]
+ },
+ "a-plan-is-made-where-none-was-placed": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (plan.length > 0 && !texts.has(`${STUDIO}room`)) throw new StoreRefusal(\"room-not-placed\", plan);",
+  "to": "",
+  "by": [
+   "store"
+  ]
+ },
+ "the-store-swallows-a-full-error": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "if (all.size > 0 && !this.change(all, names)) throw new StoreRefusal(\"rolled-back\", names);",
+  "to": "if (all.size > 0) this.change(all, names);",
+  "by": [
+   "store",
+   "store.faults"
+  ]
+ },
+ "a-write-of-the-same-text-is-a-change": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "const names = [...changes].filter(([name, { text }]) => now(name) !== text).map(([name]) => name);\n    const all",
+  "to": "const names = [...changes].map(([name]) => name);\n    const all",
+  "by": [
+   "store"
+  ]
+ },
+ "a-plans-record-is-given-a-day": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "recordNamed(name)?.use === \"device-only\" && text !== null ? dayText(expires) : null",
+  "to": "text !== null ? dayText(expires) : null",
+  "by": [
+   "expires"
+  ]
+ },
+ "a-day-stays-when-the-record-is-written-without-one": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "const dated = day === (texts.get(EXPIRES + name) ?? null) ? []",
+  "to": "const dated = day === null || day === (texts.get(EXPIRES + name) ?? null) ? []",
+  "by": [
+   "expires"
+  ]
+ },
+ "a-name-nobody-agreed-is-taken": {
+  "file": "packages/studio-bridge/src/core/records/shelves.ts",
+  "from": "known === null || !known.agreed || known.area !== area",
+  "to": "known === null || known.area !== area",
+  "by": [
+   "store",
+   "keys.prefixes"
+  ]
+ },
+ "the-store-changes-the-text": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "      if (this.change(scope, changes, true) === \"none\") return false;",
+  "to": "      if (this.change(scope, new Map([...changes].map(([name, text]) => [name, text === null ? null : text.normalize(\"NFKC\").trim()])), true) === \"none\") return false;",
+  "by": [
+   "store"
+  ]
+ },
+ "a-commit-tells-nobody": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "if (names.length > 0) options.onCommit(names);",
+  "to": "",
+  "by": [
+   "store",
+   "studio-fake"
+  ]
+ },
+ "the-bridges-own-placing-is-not-told": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "store.tell({ names, origin: \"bridge\", cleared: false });",
+  "to": "void store;",
+  "by": [
+   "device-records",
+   "store"
+  ]
+ },
+ "the-change-event-keeps-the-scoped-key": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "map((name) => name.slice(STUDIO.length));",
+  "to": "map((name) => name);",
+  "by": [
+   "store",
+   "device-records"
+  ]
+ },
+ "another-plans-change-is-told": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "if (key !== null && !key.startsWith(prefix)) return;",
+  "to": "if (key !== null && !key.startsWith(prefix)) options.onOtherTab([], false);",
+  "by": [
+   "store",
+   "device-records"
+  ]
+ },
+ "a-clearing-is-a-change-like-any-other": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "const cleared = key === null || (stands(before) && !stands(now));",
+  "to": "const cleared = false;",
+  "by": [
+   "store.faults",
+   "device-records",
+   "bad-device"
+  ]
+ },
+ "a-notice-for-each-key-of-another-tabs-change": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    open.known = now;\n",
+  "to": "",
+  "by": [
+   "store",
+   "store.faults"
+  ]
+ },
+ "placing-does-not-look-what-is-there-now": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    const copy = this.copy(scope);\n    if (this.mark(copy) !== over) return \"moved\";\n    const before = copy.read(ROOM);\n    const placed",
+  "to": "    const copy = this.copy(scope);\n    void over;\n    const before = copy.read(ROOM);\n    const placed",
+  "by": [
+   "device-records"
+  ]
+ },
+ "the-mark-leaves-out-the-bridges-record": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "[ROOM, GROUPS, COUNT, BASE].map((name) => texts.get(name) ?? null)",
+  "to": "[ROOM, GROUPS, COUNT].map((name) => texts.get(name) ?? null)",
+  "by": [
+   "device-records"
+  ]
+ },
+ "the-record-is-written-after-the-room": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "if (this.change(scope, new Map([...plan, ...base, [PLACED, placed]]), orInTab, afresh) === \"none\") return false;",
+  "to": "if (this.change(scope, new Map([...plan, [PLACED, placed]]), orInTab, afresh) === \"none\") return false;\n    if (this.change(scope, base, orInTab, afresh) === \"none\") return false;",
+  "by": [
+   "device-records",
+   "bad-device",
+   "store.faults"
+  ]
+ },
+ "a-placed-room-can-be-undone-into-the-old-one": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    this.undo.empty(scope);\n",
+  "to": "",
+  "by": [
+   "device-records",
+   "store",
+   "store.faults"
+  ]
+ },
+ "what-a-tab-remembers-is-not-tied-to-the-room": {
+  "file": "packages/studio-bridge/src/core/records/undo.ts",
+  "from": "return this.get(placedKey(scope)) === placed ? this.get(deviceKey(scope, \"studio\", name)) : null;",
+  "to": "return this.get(deviceKey(scope, \"studio\", name));",
+  "by": [
+   "store",
+   "device-records",
+   "store.faults"
+  ]
+ },
+ "another-tab-keeps-the-words-in-its-undo": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    if (names.includes(PLACED)) this.undo.empty(scope);\n",
+  "to": "",
+  "by": [
+   "device-records"
+  ]
+ },
+ "a-tab-that-is-open-again-keeps-the-words-in-its-undo": {
+  "file": "packages/studio-bridge/src/core/records/undo.ts",
+  "from": "    if (this.get(placedKey(scope)) !== placed) this.empty(scope);\n    this.sweep",
+  "to": "    this.sweep",
+  "by": [
+   "device-records"
+  ]
+ },
+ "another-plans-undo-stays-in-the-tab": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    this.undo.onlyOf(scope, this.copy(scope).read(PLACED));\n",
+  "to": "",
+  "by": [
+   "store",
+   "device-records"
+  ]
+ },
+ "the-next-persons-tab-remembers": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    this.undo.onlyOfPerson(person);\n",
+  "to": "",
+  "by": [
+   "device-records",
+   "store"
+  ]
+ },
+ "no-plans-guests-sample-is-made": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "[COUNT, count], [SEED, \"true\"]]);",
+  "to": "[COUNT, count]]);",
+  "by": [
+   "device-records"
+  ]
+ },
+ "the-count-stays-from-the-version-before": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "new Map([[ROOM, room], [GROUPS, groups], [COUNT, count], [SEED",
+  "to": "new Map([[ROOM, room], [GROUPS, groups], ...(count === null ? [] : [[COUNT, count] as const]), [SEED",
+  "by": [
+   "device-records",
+   "store.faults"
+  ]
+ },
+ "a-work-in-the-page-is-said-to-others": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    if (this.copy(scope).keptOn === \"tab\") return;\n    try",
+  "to": "    try",
+  "by": [
+   "store.faults",
+   "device-records"
+  ]
+ },
+ "a-plan-studio-cannot-show-is-said-to-show": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "if (studio.decode(room, issues) !== null && issues.length === 0) return { ok: true };",
+  "to": "if (studio.decode(room, issues) !== null) return { ok: true };",
+  "by": [
+   "device-records"
+  ]
+ },
+ "a-draft-is-read-not-only-looked-for": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "return this.parts.device.keys(\"local\", key).includes(key);",
+  "to": "return this.parts.device.get(\"local\", key) !== null;",
+  "by": [
+   "device-records"
+  ]
+ },
+ "the-older-planners-draft-is-somebody-elses": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "olderPlannerDraftKeys(planId, person).some(has)",
+  "to": "hasAny(\"venviewer:planner-draft:\")",
+  "by": [
+   "device-records"
+  ]
+ },
+ "a-note-past-its-day-is-still-told": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "{ kind: \"record\", record: withoutPast(bridge.record) }",
+  "to": "bridge",
+  "by": [
+   "set-aside",
+   "device-records",
+   "expires"
+  ]
+ },
+ "the-oldest-set-aside-goes-quietly": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "    const key = `${prefixOf(scope)}${note.id}/${String(Date.parse(note.until))}`;",
+  "to": "    const key = `${prefixOf(scope)}${note.id}/${String(Date.parse(note.until))}`;\n    const others = await this.large.keys(prefixOf(scope)).catch(() => []);\n    if (others.length >= 3 && others[0] !== undefined) await this.gone(others[0]);",
+  "by": [
+   "set-aside"
+  ]
+ },
+ "a-version-is-set-aside-unread": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "if (await this.large.get(key) !== text) return false;",
+  "to": "",
+  "by": [
+   "set-aside"
+  ]
+ },
+ "a-version-that-was-not-kept-stays-half": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "    await this.gone(key);\n    return false;",
+  "to": "    return false;",
+  "by": [
+   "set-aside"
+  ]
+ },
+ "a-version-goes-back-with-the-old-count": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "const count = Math.max(room.rev, isFields(now) && isCounter(now[\"rev\"]) ? now[\"rev\"] : 1) + 1;",
+  "to": "const count = room.rev;",
+  "by": [
+   "set-aside"
+  ]
+ },
+ "a-version-nobody-can-read-is-put-back": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "if (kept === null || kept.record === null || typeof room === \"string\") return null;",
+  "to": "if (kept === null || typeof room === \"string\") return null;",
+  "by": [
+   "set-aside"
+  ]
+ },
+ "a-version-goes-a-day-early": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "Number(day) <= serverNow",
+  "to": "Number(day) <= serverNow + 86_400_000",
+  "by": [
+   "set-aside",
+   "expires"
+  ]
+ },
+ "a-version-never-goes": {
+  "file": "packages/studio-bridge/src/core/records/versions-aside.ts",
+  "from": "Number(day) <= serverNow",
+  "to": "Number(day) <= 0",
+  "by": [
+   "set-aside",
+   "expires"
+  ]
+ },
+ "the-guests-go-into-a-version": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "const texts = version.kind === \"server\" ? placeDocument(version.document, version.record.base?.savedAt ?? note.at, null) : textsIn(copy.texts());",
+  "to": "const texts = version.kind === \"server\" ? placeDocument(version.document, version.record.base?.savedAt ?? note.at, null) : { ...textsIn(copy.texts()), count: [...copy.texts().values()].join(\"|\") };",
+  "by": [
+   "set-aside"
+  ]
+ },
+ "set-asides-expire-by-the-device-clock": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "if (server !== null) void this.versions.sweep(server);",
+  "to": "void this.versions.sweep(now);",
+  "by": [
+   "expires",
+   "set-aside"
+  ]
+ },
+ "expires-goes-by-the-device-clock-after-an-answer": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "const now = server ?? clock.wallNow();",
+  "to": "const now = clock.wallNow();",
+  "by": [
+   "expires"
+  ]
+ },
+ "a-scope-ages-out-with-unsent-work": {
+  "file": "packages/studio-bridge/src/core/records/dated.ts",
+  "from": "recordNamed(name)?.use === \"device-only\";",
+  "to": "recordNamed(name) !== null || name !== \"\";",
+  "by": [
+   "expires"
+  ]
+ },
+ "a-dated-record-never-goes": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "    sweepDated(device, now);\n",
+  "to": "",
+  "by": [
+   "expires"
+  ]
+ },
+ "a-day-is-read-from-what-is-no-day": {
+  "file": "packages/studio-bridge/src/core/records/dated.ts",
+  "from": "typeof day === \"string\" && /^\\d+$/u.test(day) && Number(day) <= now",
+  "to": "typeof day === \"string\" && Number(day) <= now",
+  "by": [
+   "expires"
+  ]
+ },
+ "a-record-goes-before-its-moment": {
+  "file": "packages/studio-bridge/src/core/records/dated.ts",
+  "from": "Math.ceil(expires)",
+  "to": "Math.floor(expires)",
+  "by": [
+   "expires"
+  ]
+ },
+ "its-day-is-left-behind": {
+  "file": "packages/studio-bridge/src/core/records/dated.ts",
+  "from": "new Map([[STUDIO + name, null], [EXPIRES + name, null]]);",
+  "to": "new Map([[STUDIO + name, null]]);",
+  "by": [
+   "expires"
+  ]
+ },
+ "the-first-half-second-of-a-dated-page-copy-stays": {
+  "file": "packages/studio-bridge/src/core/records/device-records.ts",
+  "from": "if (copy.keptOn === \"tab\") copy.change(dueIn(copy.texts(), now), true);",
+  "to": "",
+  "by": [
+   "expires"
+  ]
+ },
+ "two-states-have-one-mark": {
+  "file": "packages/studio-bridge/src/core/records/looks.ts",
+  "from": "return this.of(this.marks, JSON.stringify(texts), () => String(this.made += 1));",
+  "to": "return this.of(this.marks, \"\", () => String(this.made += 1));",
+  "by": [
+   "device-records"
+  ]
+ },
+ "a-look-is-composed-every-time": {
+  "file": "packages/studio-bridge/src/core/records/looks.ts",
+  "from": "const value = known.get(key) ?? make();",
+  "to": "const value = make();",
+  "by": [
+   "device-records"
+  ]
+ },
+ "the-sign-out-removes-unsent-work": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "return !owed && made.kind === \"document\" && made.digest === record?.base?.digest ? \"clean\" : \"unsent-work\";",
+  "to": "return \"clean\";",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "a-save-nobody-answered-is-not-owed": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "record.unanswered.length > 0 || ",
+  "to": "",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "the-sign-out-removes-a-device-only-record": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "[...has.keys()].filter(isOfThePlan).map(",
+  "to": "[...has.keys()].filter((name) => name.startsWith(STUDIO)).map(",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "the-sign-out-leaves-a-clean-copy": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "    if (!isClean(copy)) continue;",
+  "to": "    continue;",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "the-sign-out-reads-another-persons-scope": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "const theirs = `${BRIDGE_KEYS}${encodeURIComponent(personId)}/`;",
+  "to": "const theirs = `${BRIDGE_KEYS}`;",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "the-sign-out-forgets-the-versions-set-aside": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "bridge.kind === \"record\" && bridge.record.setAside.length > 0 ? ownRecordText({ ...bridge.record, base: null }) : null",
+  "to": "null",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "a-copy-that-could-not-go-is-not-said": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "else kept.push({ planId, why: \"not-removed\" });",
+  "to": "",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "the-next-person-is-taken-for-them": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "  isHereNoMore(device, personId);\n",
+  "to": "",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "what-is-only-theirs-is-read": {
+  "file": "packages/studio-bridge/src/core/records/sign-out.ts",
+  "from": "const text = name === BASE || isOfThePlan(name) ? texts.read(name) : \"\";",
+  "to": "const text = texts.read(name);",
+  "by": [
+   "sign-out"
+  ]
+ },
+ "one-name-is-not-scoped": {
+  "file": "packages/studio-bridge/src/core/records/scope.ts",
+  "from": "return `${BRIDGE_KEYS}${scope.id}/${kind}/${name}`;",
+  "to": "return name === \"list\" ? `${BRIDGE_KEYS}${kind}/${name}` : `${BRIDGE_KEYS}${scope.id}/${kind}/${name}`;",
+  "by": [
+   "keys.prefixes"
+  ]
+ },
+ "the-bridge-keys-under-the-drafts-prefix": {
+  "file": "packages/studio-bridge/src/core/records/scope.ts",
+  "from": "\"vv:bridge:1:\"",
+  "to": "\"venviewer:planner-draft:bridge:1:\"",
+  "by": [
+   "keys.prefixes"
+  ]
+ },
+ "the-scope-leaves-out-the-layout": {
+  "file": "packages/studio-bridge/src/core/records/scope.ts",
+  "from": "[person, venueId, planId, planId]",
+  "to": "[person, venueId, planId]",
+  "by": [
+   "keys.prefixes",
+   "bridge-record"
+  ]
+ },
+ "the-scope-is-the-plan-alone": {
+  "file": "packages/studio-bridge/src/core/records/scope.ts",
+  "from": "[person, venueId, planId, planId]",
+  "to": "[planId]",
+  "by": [
+   "keys.prefixes"
+  ]
+ },
+ "the-older-drafts-of-another-account": {
+  "file": "packages/studio-bridge/src/core/records/older-drafts.ts",
+  "from": "venviewer:planner-draft:${person}:${planId}",
+  "to": "venviewer:planner-draft:${planId}",
+  "by": [
+   "keys.prefixes"
+  ]
+ },
+ "nobodys-older-draft-is-not-looked-for": {
+  "file": "packages/studio-bridge/src/core/records/older-drafts.ts",
+  "from": "${person}:${planId}`, nobodys]",
+  "to": "${person}:${planId}`]",
+  "by": [
+   "keys.prefixes"
+  ]
+ },
+ "a-missing-room-is-an-empty-room": {
+  "file": "packages/studio-bridge/src/core/records/studio-texts.ts",
+  "from": "if (text === null) return \"room-missing\";",
+  "to": "if (text === null) return { objects: [], rev: 2, when: \"2026-12-24T12:00:00.000Z\" };",
+  "by": [
+   "studio-texts",
+   "compose"
+  ]
+ },
+ "a-sample-room-is-sent": {
+  "file": "packages/studio-bridge/src/core/records/studio-texts.ts",
+  "from": "return room[\"rev\"] === 1 ? \"room-not-placed\" : room as RoomRecord;",
+  "to": "return room as RoomRecord;",
+  "by": [
+   "studio-texts",
+   "compose"
+  ]
+ },
+ "unreadable-groups-are-none": {
+  "file": "packages/studio-bridge/src/core/records/studio-texts.ts",
+  "from": "!areRows(record[\"prior\"], seen)) return \"groups-unreadable\";",
+  "to": "!areRows(record[\"prior\"], seen)) return null;",
+  "by": [
+   "studio-texts"
+  ]
+ },
+ "an-id-in-two-rows-is-read": {
+  "file": "packages/studio-bridge/src/core/records/studio-texts.ts",
+  "from": " || seen.has(id)",
+  "to": "",
+  "by": [
+   "studio-texts"
+  ]
+ },
+ "an-unreadable-count-is-none": {
+  "file": "packages/studio-bridge/src/core/records/studio-texts.ts",
+  "from": "isFields(record) ? record : \"count-unreadable\"",
+  "to": "isFields(record) ? record : null",
+  "by": [
+   "studio-texts"
+  ]
+ },
+ "stack-members-are-not-composed": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "return { ...own, stacked: members.map(",
+  "to": "if (members.length > 0) return own;\n    return { ...own, stacked: members.map(",
+  "by": [
+   "compose",
+   "roundtrip.t1"
+  ]
+ },
+ "table-services-are-not-composed": {
+  "file": "packages/studio-bridge/src/core/records/piece-fields.ts",
+  "from": "clothStyle: true, tableSetting: true,",
+  "to": "clothStyle: true,",
+  "by": [
+   "compose",
+   "roundtrip.t1"
+  ]
+ },
+ "the-composer-drops-sort-order": {
+  "file": "packages/studio-bridge/src/core/records/piece-fields.ts",
+  "from": "sortOrder: true, ",
+  "to": "",
+  "by": [
+   "compose",
+   "roundtrip.t1"
+  ]
+ },
+ "the-composer-normalises-the-turn": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "    const own = withoutHeldNote(all);",
+  "to": "    const own = withoutHeldNote({ ...all, rotationY: Number(all[\"rotationY\"]) % (2 * Math.PI) });",
+  "by": [
+   "roundtrip.t1",
+   "compose"
+  ]
+ },
+ "the-composer-copies-the-object-and-looks-at-no-key": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "return fieldsOf(record, named);",
+  "to": "return { ...record };",
+  "also": [
+   [
+    "unnamed.push(...Object.keys(record).filter((key) => !Object.hasOwn(named, key))",
+    "unnamed.push(...Object.keys(record).filter(() => false)"
+   ]
+  ],
+  "by": [
+   "compose",
+   "canaries.t4"
+  ]
+ },
+ "an-unknown-key-is-left-out-in-silence": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "unnamed.push(...Object.keys(record).filter((key) => !Object.hasOwn(named, key))",
+  "to": "unnamed.push(...Object.keys(record).filter(() => false)",
+  "by": [
+   "canaries.t4",
+   "compose"
+  ]
+ },
+ "an-unknown-key-is-told-with-what-it-holds": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "`${place}.${key.slice(0, KEY_TOLD)}`",
+  "to": "`${place}.${key.slice(0, KEY_TOLD)}${JSON.stringify(record[key])}`",
+  "by": [
+   "canaries.t4",
+   "compose"
+  ]
+ },
+ "a-long-key-is-told-whole": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "key.slice(0, KEY_TOLD)",
+  "to": "key",
+  "by": [
+   "compose"
+  ]
+ },
+ "a-local-id-is-sent": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "LOCAL_ID.test(value)",
+  "to": "value === LOCAL_ID.source",
+  "by": [
+   "compose"
+  ]
+ },
+ "stack-members-are-not-counted": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "pieces: planPieceCount(standing)",
+  "to": "pieces: pieces.length",
+  "by": [
+   "compose",
+   "roundtrip.t1"
+  ]
+ },
+ "absent-table-sets-are-an-empty-list": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "const { groups: listed = null } = room;",
+  "to": "const { groups: listed = [] } = room;",
+  "by": [
+   "compose",
+   "roundtrip.t1"
+  ]
+ },
+ "a-held-note-is-sent": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "!held.has(heldId)) return fields;",
+  "to": "!held.has(heldId)) return fields;\n    if (awaited.delete(heldId)) return fields;",
+  "by": [
+   "compose.held",
+   "canaries.t4"
+  ]
+ },
+ "a-held-piece-may-be-gone": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "if (awaited.size > 0)",
+  "to": "if (awaited.size > 1000)",
+  "by": [
+   "compose.held"
+  ]
+ },
+ "a-kept-note-is-not-told": {
+  "file": "packages/studio-bridge/src/core/records/compose.ts",
+  "from": "if (notes !== undefined && notes !== \"\") keptNotes.push(",
+  "to": "if (notes === \"never\") keptNotes.push(",
+  "by": [
+   "compose.held",
+   "canaries.t4"
+  ]
+ },
+ "table-sets-null-is-placed-as-an-empty-list": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "...(tableSets === null ? {} : { groups: tableSets.map(",
+  "to": "...(tableSets === null ? { groups: [] } : { groups: tableSets.map(",
+  "by": [
+   "place",
+   "roundtrip.t1"
+  ]
+ },
+ "counter-one-is-placed": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "? rev + 1 : 2",
+  "to": "? rev + 1 : 1",
+  "by": [
+   "place"
+  ]
+ },
+ "the-counter-does-not-go-on": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "isCounter(rev) && isCounter(rev + 1) ? rev + 1 : 2",
+  "to": "2",
+  "by": [
+   "place"
+  ]
+ },
+ "a-held-mark-is-placed-on-the-object": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "notes === undefined || piece.noteHeld === true ? rest",
+  "to": "piece.noteHeld === true ? { ...rest, noteHeld: true } : notes === undefined ? rest",
+  "by": [
+   "place"
+  ]
+ },
+ "a-held-note-is-placed": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "notes === undefined || piece.noteHeld === true",
+  "to": "notes === undefined",
+  "by": [
+   "place"
+  ]
+ },
+ "groups-null-is-placed-as-empty-rows": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "groups: rigidGroups === null ? null :",
+  "to": "groups: rigidGroups === null ? '{\"version\":1,\"current\":[],\"prior\":[]}' :",
+  "by": [
+   "place",
+   "roundtrip.t1"
+  ]
+ },
+ "what-is-gone-stays-selected": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "pieces.some(({ id }) => id === selected) ? selected : null",
+  "to": "selected ?? null",
+  "by": [
+   "place"
+  ]
+ },
+ "no-marker-for-the-sample-guests": {
+  "file": "packages/studio-bridge/src/core/records/place.ts",
+  "from": "seed: \"true\"",
+  "to": "seed: \"\"",
+  "by": [
+   "place"
+  ]
+ },
+ "a-reworded-text-moves-to-the-end": {
+  "file": "packages/studio-bridge/src/core/records/reword.ts",
+  "from": ": { ...now, [field]: next }",
+  "to": ": { ...rest, [field]: next }",
+  "by": [
+   "reword"
+  ]
+ },
+ "a-word-taken-out-is-an-empty-text": {
+  "file": "packages/studio-bridge/src/core/records/reword.ts",
+  "from": "text === \"\" ? null : text",
+  "to": "text",
+  "by": [
+   "reword"
+  ]
+ },
+ "words-in-a-stack-stay": {
+  "file": "packages/studio-bridge/src/core/records/reword.ts",
+  "from": "const members = through(stacked, reworded);",
+  "to": "const members = stacked;",
+  "by": [
+   "reword"
+  ]
+ },
+ "a-reword-with-nothing-to-do-writes-anew": {
+  "file": "packages/studio-bridge/src/core/records/reword.ts",
+  "from": "return objects === read.objects ? room : JSON",
+  "to": "return JSON",
+  "by": [
+   "reword"
+  ]
+ },
+ "a-list-with-nothing-changed-is-another": {
+  "file": "packages/studio-bridge/src/core/records/reword.ts",
+  "from": "return next.some((value, index) => value !== list[index]) ? next : list;",
+  "to": "return next;",
+  "by": [
+   "reword"
+  ]
+ },
+ "a-table-set-keeps-its-old-id": {
+  "file": "packages/studio-bridge/src/core/records/renew.ts",
+  "from": "within(stored, { groupId: set, ids: each(piece) })",
+  "to": "within(stored, { ids: each(piece) })",
+  "by": [
+   "renew"
+  ]
+ },
+ "the-selection-names-an-old-id": {
+  "file": "packages/studio-bridge/src/core/records/renew.ts",
+  "from": ", selected: piece })",
+  "to": " })",
+  "by": [
+   "renew"
+  ]
+ },
+ "the-groups-name-old-ids": {
+  "file": "packages/studio-bridge/src/core/records/renew.ts",
+  "from": "within(groups, { current: rows, prior: rows })",
+  "to": "within(groups, { current: rows })",
+  "by": [
+   "renew"
+  ]
+ },
+ "a-stack-keeps-its-old-ids": {
+  "file": "packages/studio-bridge/src/core/records/renew.ts",
+  "from": ", stacked: each(objects) })",
+  "to": " })",
+  "by": [
+   "renew"
+  ]
+ },
+ "one-id-becomes-two": {
+  "file": "packages/studio-bridge/src/core/records/renew.ts",
+  "from": "ids.get(value) ?? newId()",
+  "to": "newId()",
+  "by": [
+   "renew"
+  ]
+ },
+ "one-named-piece-renews-the-sets": {
+  "file": "packages/studio-bridge/src/core/records/renew.ts",
+  "from": "(named === null ? piece(value) : value)",
+  "to": "piece(value)",
+  "by": [
+   "renew"
+  ]
+ },
+ "a-later-record-means-an-empty-device": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": ": { kind: \"unreadable\" }",
+  "to": ": { kind: \"none\" }",
+  "by": [
+   "bridge-record"
+  ]
+ },
+ "a-later-record-is-read-as-this-one": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "v: oneOf(1)",
+  "to": "v: count",
+  "by": [
+   "bridge-record"
+  ]
+ },
+ "a-part-is-not-looked-at": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "base: orNull(base)",
+  "to": "base: anything",
+  "by": [
+   "bridge-record"
+  ]
+ },
+ "a-write-is-kept-because-nothing-threw": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "return device.get(\"local\", key) === kept;",
+  "to": "return true;",
+  "by": [
+   "bridge-record"
+  ]
+ },
+ "a-refused-write-throws": {
+  "file": "packages/studio-bridge/src/core/records/own-record.ts",
+  "from": "  } catch {\n    return false;\n  }\n}",
+  "to": "  } catch (error) {\n    throw error;\n  }\n}",
+  "by": [
+   "bridge-record"
+  ]
+ },
+ "the-device-tells-the-writer-too": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "if (tab !== from) tab.waiting",
+  "to": "if (tab !== null) tab.waiting",
+  "by": [
+   "model-device"
+  ]
+ },
+ "the-devices-room-has-no-end": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "this.device.size() + more > room",
+  "to": "more > room",
+  "by": [
+   "model-device"
+  ]
+ },
+ "a-dropped-write-stands": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "    if (kind === \"dropped\") return;\n    const same",
+  "to": "    const same",
+  "by": [
+   "model-device"
+  ]
+ },
+ "a-dead-tab-writes-on": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "    if (this.dead) throw new TabDied();\n",
+  "to": "",
+  "by": [
+   "model-device"
+  ]
+ },
+ "a-reloaded-tab-forgets-its-own": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "return this.device.tab(this.own);",
+  "to": "return this.device.tab();",
+  "by": [
+   "model-device"
+  ]
+ },
+ "a-version-the-larger-store-dropped-is-there": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "if (this.device.largeStore === \"keeps\") this.device.large",
+  "to": "this.device.large",
+  "by": [
+   "model-device"
+  ]
+ },
+ "the-act-is-tried-on-one-device": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "const device = before.copy();",
+  "to": "const device = before;",
+  "by": [
+   "model-device"
+  ]
+ },
+ "a-clearing-tells-nobody": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "if (told) for",
+  "to": "if (!told) for",
+  "by": [
+   "model-device"
+  ]
+ },
+ "trouble-at-every-write-but-the-last": {
+  "file": "packages/studio-bridge/src/model/records/device.ts",
+  "from": "{ length: writes }",
+  "to": "{ length: writes - 1 }",
+  "by": [
+   "model-device",
+   "bridge-record"
+  ]
+ },
+ "bytes-are-counted-as-string-length": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "new TextEncoder().encode(JSON.stringify(body)).length",
+  "to": "JSON.stringify(body).length",
+  "by": [
+   "limits"
+  ]
+ },
+ "one-byte-past-the-bound-is-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "bytes > limits.bodyBytes",
+  "to": "bytes > limits.bodyBytes + 1",
+  "by": [
+   "limits"
+  ]
+ },
+ "the-bound-itself-is-refused": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "bytes > limits.bodyBytes",
+  "to": "bytes >= limits.bodyBytes",
+  "by": [
+   "limits"
+  ]
+ },
+ "a-large-plan-is-sent-in-part": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "  if (pieces > limits.pieces) return refuse(turn, { cause: \"too-large\", reason: { kind: \"pieces\", pieces, limit: limits.pieces } });",
+  "to": "  if (pieces > limits.pieces && copy.kind === \"document\") (copy.document.room.pieces as unknown[]).length = limits.pieces;",
+  "by": [
+   "limits"
+  ]
+ }
+}

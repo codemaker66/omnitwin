@@ -1,0 +1,121 @@
+import type { PlanReader, PlanWithheldSection } from "@omnitwin/types";
+import type { Decision } from "../core/records/types.js";
+
+// ---------------------------------------------------------------------------
+// What Studio is handed, and nothing more of the bridge than this. Studio is
+// plain JavaScript: these are the shapes its builder codes against, written
+// out for him in the interface the two sides keep. The words of a status and
+// of an outcome are the bridge's; Studio prints them as they are.
+// ---------------------------------------------------------------------------
+
+export type OutcomeKind = "plan" | "empty" | "refused" | "no-access" | "not-found" | "unreachable" | "newer" | "other-planner";
+/** "device": what the server gave could not be kept and read back here, so Studio is not started on it. */
+export type OutcomeCode = "" | "device" | "not-yours" | "sign-in" | "not-found" | "sign-in-or-not-found" | "offline" | "server" | "unsupported" | "room-not-furnished";
+
+/** The sixteen things a person can be offered: a closed list. */
+export const ACTION_IDS = [
+  "mine", "theirs", "restore", "open-saved-version", "reload", "retry", "sign-in", "open-without-sign-in",
+  "keep-as-new-plan", "withdraw-and-keep", "show-sent-plan", "words-stay", "words-go", "open-device-draft",
+  "open-earlier-planner", "continue-here",
+] as const;
+export type ActionId = (typeof ACTION_IDS)[number];
+export interface Action { readonly id: ActionId; readonly label: string }
+
+/** A row and a reason, never a value. */
+export interface Issue {
+  /** Studio's own zero-based row; -1 for the room. */
+  readonly index: number;
+  readonly id: string | null;
+  readonly memberOf: string | null;
+  /** Studio's reading refused it, or the platform's read had to replace a stored number. */
+  readonly source: "studio" | "bridge";
+  readonly reason: string;
+  readonly field: string | null;
+}
+
+export type ReadOnlyReason =
+  | "sent" | "in-review" | "approved" | "archived" | "snapshot" | "saving-not-open"
+  | "refused-layout" | "newer-document" | "too-many-pieces" | "older-table-numbers";
+
+export interface Status {
+  readonly state: "opening" | "saved" | "saving" | "not-saved" | "changed-elsewhere" | "view-only";
+  readonly cause: string | null;
+  readonly words: string;
+  readonly detail: string | null;
+  readonly keptOn: "device" | "tab";
+  /** Standing lines, one for each kind of record that stays on this device. */
+  readonly deviceOnly: readonly string[];
+  readonly actions: readonly Action[];
+  readonly readOnly: { readonly reason: ReadOnlyReason; readonly words: string } | null;
+  readonly reloadOffered: boolean;
+  readonly since: string;
+}
+
+export type StoreRefusalReason =
+  | "read-only" | "scope-ended" | "stale-sidecar" | "held-piece-removed" | "room-not-placed" | "unknown-name"
+  | "changed-in-another-tab" | "rolled-back" | "not-rolled-back" | "store-closed";
+export interface Receipt { readonly durable: boolean; readonly names: readonly string[]; readonly joined: boolean }
+export interface StoreChange { readonly names: readonly string[]; readonly origin: "other-tab" | "bridge"; readonly cleared: boolean }
+export interface StoreCalls {
+  read(name: string): string | null;
+  write(name: string, text: string, options?: { readonly expires?: number }): Receipt;
+  remove(name: string): Receipt;
+  names(prefix?: string): readonly string[];
+}
+export interface PlanStore extends StoreCalls {
+  /** Whole, or not at all. `work` that answers exactly false rolls it back, and the answer is null. */
+  transaction(label: string, work: (tx: StoreCalls) => unknown): Receipt | null;
+  subscribe(listener: (change: StoreChange) => void): () => void;
+  readonly keptOn: "device" | "tab";
+  onKeptOn(listener: (keptOn: "device" | "tab") => void): () => void;
+  readonly lastRefusal: Error | null;
+}
+
+/** The pieces whose note this reader was not given, by id. */
+export interface HeldSet {
+  readonly token: string;
+  has(id: string): boolean;
+  reason(id: string): "withheld" | "unreadable" | null;
+  count(ids: Iterable<string>): number;
+  ids(): readonly string[];
+}
+
+export interface Plan {
+  readonly ref: string;
+  readonly scope: {
+    readonly id: string; readonly person: "account" | "anonymous"; readonly venue: string; readonly event: string; readonly layout: string;
+    lockName(name: string): string;
+  };
+  readonly store: PlanStore;
+  /** This tab only; never sent. */
+  readonly tab: PlanStore;
+  readonly about: { readonly id: string; readonly code: string | null; readonly name: string; readonly format: 1 | 2; readonly guestCount: number };
+  readonly reader: PlanReader;
+  readonly withheld: readonly PlanWithheldSection[];
+  readonly room: {
+    readonly venueSlug: string; readonly spaceSlug: string; readonly name: string;
+    readonly widthM: number; readonly lengthM: number; readonly heightM: number; readonly outline: unknown;
+  };
+  readonly limits: { readonly pieces: number };
+  readonly held: HeldSet;
+  readonly decisions: readonly Decision[];
+  readonly olderTableNumbers: readonly { readonly id: string; readonly number: number }[];
+  readonly tableNumbering: "agrees" | "differs" | "none";
+  readonly status: { get(): Status; subscribe(listener: (status: Status) => void): () => void };
+  choose(actionId: string): Promise<void>;
+  registerBusy(busy: () => boolean): void;
+  onRestart(callback: () => void): () => void;
+}
+
+export interface Outcome {
+  readonly kind: OutcomeKind;
+  readonly code: OutcomeCode;
+  /** One sentence, shown as it is. */
+  readonly words: string;
+  readonly actions: readonly Action[];
+  /** Carries one of `actions` out. Most of them leave the page. */
+  act(id: string): Promise<void>;
+  readonly issues: readonly Issue[];
+  /** For "plan", "empty" and "refused"; for "newer" only when this device holds a copy. */
+  readonly plan: Plan | null;
+}

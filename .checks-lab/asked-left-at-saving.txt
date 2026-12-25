@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import type { ModelDevice } from "../../model/protocol/records.js";
+import { Session, type Tab } from "../../model/protocol/session.js";
+import { walked } from "../../model/protocol/walk.js";
+
+it("two tabs that open at the same moment after words were removed: neither is left at Saving", async () => {
+  const { wrote } = Session.prototype;
+  const known = new WeakMap<ModelDevice, Map<string, string | null>>();
+  Session.prototype.wrote = function (this: Session, writer: Tab, key: string, text: string | null) {
+    const device = this.deviceOf(writer);
+    const last = known.get(device) ?? new Map<string, string | null>();
+    known.set(device, last);
+    const same = last.has(key) && last.get(key) === text;
+    last.set(key, text);
+    if (!same) wrote.call(this, writer, key, text);
+  };
+  try {
+    const { wrong, story } = await walked(20_798);
+    expect(wrong, story.join("\n")).toEqual([]);
+  } finally {
+    Session.prototype.wrote = wrote;
+  }
+});

@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { documentOf, moved, piece, PLAN, planOf } from "../../model/protocol/made-up.js";
+import { serverWith } from "../../model/protocol/server.js";
+import { Session } from "../../model/protocol/session.js";
+
+describe("mine, over a version that has a held piece this page was never told of", () => {
+  it("asks for a reload, for the store takes nothing more from this page", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1), piece(2)), { owner: null })]));
+    const tab = await session.open(PLAN, { person: null });
+    session.answers = false;
+    await tab.change(moved(3));
+    session.act({ type: "colleague-saves", planId: PLAN, document: documentOf(piece(1), piece(2, { notes: "By the door" })) });
+    session.answers = true;
+    await session.pass(65_000);
+    await tab.press("mine");
+    await session.pass(10_000);
+    expect([tab.plan?.held.ids(), tab.shown.words, tab.offers.includes("reload")]).toEqual([[], "Saved", true]);
+  });
+});

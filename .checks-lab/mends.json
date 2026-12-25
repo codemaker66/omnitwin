@@ -1,0 +1,14 @@
+[
+ {
+  "name": "a-page-that-did-not-open-lets-the-lock-go",
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "turn.emit({ type: \"start\", kind, code });",
+  "to": "turn.emit({ type: \"start\", kind, code });\n  if (!plan) turn.emit({ type: \"release\" });"
+ },
+ {
+  "name": "the-sender-looks-at-the-bridges-own-record-too",
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (!names.some(isSent)) return;",
+  "to": "if (!names.some(isSent) && !names.includes(\"bridge\")) return;"
+ }
+]

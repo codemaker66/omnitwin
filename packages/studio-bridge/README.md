@@ -1,0 +1,132 @@
+# The bridge between Trades Hall Studio and the platform
+
+Studio draws a room and lets people arrange it. The platform keeps plans. This package is the only code that knows both:
+it opens a plan for Studio, keeps each change on the device, saves it, and says one true thing about where the work is.
+
+No page loads it yet. What is here is how work is saved and what the person is told, and the records on the device. The
+part that talks to a real browser comes next.
+
+The contract is [docs/engineering/studio-bridge.md](../../docs/engineering/studio-bridge.md). Where this package and the
+contract differ, the contract is right.
+
+## What it promises
+
+- Work a person made is on the platform, or on their device, or set aside on their device after they chose another
+  version. When the device will not keep it, the page says that only this tab has it.
+- A page says "Saved" only once the platform has confirmed what is on the screen, as its newest version or an earlier one,
+  but for the case below.
+- A save that nobody answered is asked after before anything else is decided. The same save never makes two versions.
+- When the plan was changed elsewhere, the person chooses. Until they do, nothing is sent and nothing is replaced. When
+  somebody saves again meanwhile, the page names that version in place of the one before it. "Keep mine" goes over no
+  version that the page has not named.
+- Words taken out of a plan for privacy are not put back by an old copy, but for the cases below. The next opening of the
+  plan takes them out of the copy on the device and out of each version set aside there. Where the page is in doubt about
+  some words, the person is asked.
+- A plan that somebody makes without signing in belongs to their browser: the browser keeps a secret of that plan's own
+  before the plan is made, and no plan is made when it will not keep one.
+- One person's work is not sent, shown or removed as another's.
+
+Three cases are known in which work can be lost, and each has a test that records it: a browser's storage cleared while a
+page holds unsent work; two tabs that change one room before either has seen the other's change; and work that a full
+device left in one tab only, when words are taken out of the plan before that work is saved. In the last one the page says
+that nothing more is saved from there, and that a reload loses the changes.
+
+At an opening the platform's newer version takes the place of a copy with nothing unsent. That copy is set aside first when
+it is this device's own last save, and so is a copy that cannot be read. With ten versions kept already, or on a device
+that will not take one more, it is not, and the page does not say so. An own last save is in the plan's history too; a
+copy that cannot be read is then gone.
+
+A version set aside that the device will not write again keeps words that were taken out until somebody brings it back;
+they are taken out of it then.
+
+Four cases are known in which it cannot tell which words went. Where a colleague wrote another name over one, and that
+name was then erased, the device takes its older name out too. Where a full device left a name in one tab only, and that tab
+saved it, an older copy on the device can still hold the name after it was erased, and put it back. An undo that brings
+back words from before this device's last save, after they were taken out, is taken for the person's own writing. And
+work kept as a new plan takes along words this device has not heard of being taken out: an open page asks once a
+minute, and once the platform no longer gives this person the plan it is not told.
+
+One case is known in which "Saved" says too much, and a test records it. Somebody who opened a plan by its link sends the
+note they write on a piece once. If they change it later, or take it back, the platform keeps the first one. The contract
+leaves to a later slice, S8, how they change it (4.6). Studio's room has no place to write a note yet.
+
+## What is kept on the device
+
+Each person has one working copy of each plan in a browser, and nothing of it is read as anybody else's or as another
+plan's. Whoever is not signed in counts as one person there.
+
+| What | Where | When it goes |
+|---|---|---|
+| The room, its groups and the guest count, as Studio wrote them, with the bridge's record of the version they were made from | The browser's lasting storage | When another version takes its place, or at a sign-out that finds nothing unsent in it. Never by age. |
+| What stays on the device: the guest list, the name cards, the event, the set-ups, the stalls | Beside the room. Never sent. | When Studio removes it. One that was written with a day goes at the first opening of any plan on or after that day. A sign-out leaves it. |
+| Versions set aside: the same three records and the bridge's own, and no guest list | The browser's larger store | At an opening after the day they were promised until, by the platform's time. The device's own clock takes none away. One that was set aside for a press that came to nothing goes at once. A sign-out leaves them. |
+| What a tab remembers for an undo | That tab's own storage | With the tab, when the bridge puts other records under Studio, and when another plan or another person comes into the tab. |
+| Which plan a code names, and who was here last | The lasting storage | Who was here last goes at the sign-out. |
+
+**A change of several records is made whole or not at all.** The whole change is written down first, under one key. Once
+the device has given that text back, the change stands and every page reads it, also when this one dies before it has
+brought the records themselves up to it. The next change does that. Until then nothing has changed.
+
+**When the device cannot keep something.** Only what the device gives back counts as kept. When it does not, the whole
+working copy is this page's from then on, with the change in it, and Studio and the person are told that only this tab has
+it. It stays so while the page is open, also when there is room again, because another tab may have gone on with what the
+device holds. After a reload the page has what the device last kept. So just before a reload the bridge puts nothing in
+the page alone: it says that it could not.
+
+**A record that is not what it should be is never an empty plan.** One that is missing, one that nobody can read, one that
+a later version of this code wrote and Studio's own sample room each have an answer of their own, and none of them is sent.
+A field that nobody has named here stops the save, and the person is told where it is.
+
+Studio writes through one store. It refuses a room without a piece whose note this reader is not shown, a change begun
+before another tab's, a write while the plan can only be looked at, and a name the two sides have not agreed. Then nothing
+has changed. Two tabs that write in the same instant are not kept apart: browsers offer no way to do that here, and the
+later one stands.
+
+| | |
+|---|---|
+| `src/core/records/device-records.ts` | The device's records as the save machine asks for them. |
+| `src/core/records/compose.ts`, `place.ts`, `piece-fields.ts` | Studio's records as a plan's document, and back. Every field that travels is one line of a list. |
+| `src/core/records/store.ts`, `shelves.ts` | The store Studio is handed, and what it refuses. |
+| `src/core/records/together.ts`, `working-copy.ts` | Several records as one change, and where they are kept. |
+| `src/core/records/versions-aside.ts`, `dated.ts`, `sign-out.ts` | Versions set aside, records with a day, and what a sign-out takes. |
+| `src/model/records/` | A browser's storage that fails when it is told to, and a Studio with no page. No page may load it. |
+
+`machine.pages`, `machine.sessions` and `machine.worlds` in `src/__tests__/records/` run the save machine's own cases,
+made-up sessions and searches again with these records in place of the made-up ones, and its judge unchanged.
+`bad-device.test.ts` plays made-up sessions on devices that fail. `BRIDGE_SESSIONS` and `BRIDGE_SESSIONS_FROM` count for
+both.
+
+## Where things are
+
+| | |
+|---|---|
+| `src/ports/` | What the bridge needs from a browser, and what Studio sees of it. Types only. |
+| `src/core/protocol/step.ts` | The save machine: a state and an event in, a new state and what to do next out. It waits for nothing and calls nothing. |
+| `src/core/protocol/phase.ts` | Which of the four states is true. It is worked out from what is known, and set nowhere. |
+| `src/core/protocol/words.ts` | Every sentence a person reads. |
+| `src/core/protocol/bridge.ts` | The machine in a page. The only code here that waits. |
+| `src/core/records/names.ts` | The one table of Studio's record names. A new record is a new line. |
+| `src/model/protocol/` | A made-up platform, devices and pages, and the judge the tests use. No page may load it. |
+
+The judge compares what each person did with what the platform and the devices hold. It takes over none of the machine's
+digests or decisions, so a mistake in them cannot hide itself. It does read what the machine has written down as not
+answered yet. Two of its rules are about more than the person's own work: a version is saved over only by somebody whose
+page had named it or whose work was made from it, and no version set aside keeps words that were taken out, unless its own
+record holds them in doubt.
+
+## Running the tests
+
+```sh
+pnpm --filter @omnitwin/types build
+pnpm --filter @omnitwin/studio-bridge test
+pnpm --filter @omnitwin/studio-bridge typecheck
+pnpm --filter @omnitwin/studio-bridge lint
+```
+
+The two `explore` tests try every order of what can happen, up to a number of worlds: `BRIDGE_SEARCH=100000` looks
+further than the everyday run. `sessions.test.ts` runs made-up sessions, one for each number: `BRIDGE_SESSIONS=5000`
+runs more of them, and `BRIDGE_SESSIONS_FROM=17 BRIDGE_SESSIONS=1` runs number 17 alone. A session that goes wrong
+prints its number and its story.
+
+`pnpm --filter @omnitwin/studio-bridge traces:export <folder>` writes a few sessions' requests and answers as files, for
+the API's own tests to send to the real route.

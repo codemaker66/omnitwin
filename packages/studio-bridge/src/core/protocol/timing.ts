@@ -1,0 +1,18 @@
+/** Every interval of the save machine, in one place. None is ever read off a wall clock. */
+export const TIMING = {
+  /** A save goes this long after the last committed change, */
+  quietMs: 1500,
+  /** and no later than this after the first unsent one. */
+  latestMs: 5000,
+  /** The waits after an answer that did not come; the last is kept to. */
+  retryWaitsS: [1, 2, 5, 15, 30, 60],
+  /** How often a RETRY is sent again at once, before it waits like the rest. */
+  retryAtOnce: 3,
+  requestLimitMs: 10_000,
+  /** How long unsent work may be shown as Saving with nothing confirmed. */
+  savingShownMs: 10_000,
+  stateEveryMs: 60_000,
+  unansweredMax: 20,
+  setAsideMax: 10,
+  setAsideDays: 30,
+} as const;

@@ -1,0 +1,37 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    { "name": "types", "dir": "packages/studio-bridge", "run": "node ./node_modules/typescript/bin/tsc --noEmit" },
+    { "name": "lint", "dir": "packages/studio-bridge", "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/" },
+    { "name": "build", "dir": "packages/studio-bridge", "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\"" },
+    { "name": "as-the-checks-run-it", "dir": ".", "run": "pnpm --filter @omnitwin/studio-bridge run lint && pnpm --filter @omnitwin/studio-bridge run typecheck && pnpm --filter @omnitwin/studio-bridge run test" },
+    { "name": "planted", "dir": ".", "run": "node .checks-lab/planted.mjs 0 2 1" }
+   ]
+  },
+  "2": {
+   "steps": [
+    { "name": "sessions-on-devices-that-fail", "dir": ".", "run": "node .checks-lab/many.mjs 2 failing-as-it-stands src/__tests__/records/bad-device.test.ts 40000 10 1000 4 && node .checks-lab/many.mjs 2 failing-mended src/__tests__/records/bad-device.test.ts 200000 45 1000 4 mended" },
+    { "name": "sessions-on-devices-that-work", "dir": ".", "run": "node .checks-lab/many.mjs 2 working-as-it-stands src/__tests__/records/machine.sessions.test.ts 110000 10 1000 4 && node .checks-lab/many.mjs 2 working-mended src/__tests__/records/machine.sessions.test.ts 300000 45 1000 4 mended" },
+    { "name": "searches", "dir": "packages/studio-bridge", "run": "NODE_OPTIONS=--max-old-space-size=8192 BRIDGE_SEARCH=20000 node ./node_modules/vitest/vitest.mjs run src/__tests__/records/machine.worlds.test.ts --testTimeout=1200000" },
+    { "name": "ten-thousand-generated-plans", "dir": "packages/studio-bridge", "run": "f=src/__tests__/records/roundtrip.t1.test.ts; cp $f $LAB_OUT/roundtrip.kept; sed -i 's/^const COUNT = 300;$/const COUNT = 10000;/' $f && grep -q '^const COUNT = 10000;$' $f && node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run $f --testTimeout=1200000; code=$?; cp $LAB_OUT/roundtrip.kept $f; exit $code" },
+    { "name": "asked", "dir": ".", "run": "node .checks-lab/asked.mjs 2" }
+   ]
+  },
+  "3": {
+   "steps": [
+    { "name": "lockfile", "dir": ".", "run": "pnpm install --frozen-lockfile --ignore-scripts && pnpm --filter @omnitwin/studio-bridge list --depth 0 && git diff --exit-code -- pnpm-lock.yaml package.json" },
+    { "name": "every-package", "dir": ".", "run": "pnpm -r lint && pnpm -r typecheck" },
+    { "name": "shared-types", "tests": "types.txt", "pkg": "types", "workers": 4 },
+    { "name": "guards", "dir": ".", "run": "node --test .github/scripts/*.test.mjs" },
+    { "name": "gpu-guards", "dir": ".", "run": "node --test .github/gpu/*.test.mjs" }
+   ]
+  },
+  "4": {
+   "steps": [
+    { "name": "under-load", "tests": "load.txt", "pkg": "studio-bridge", "times": 10, "busy": 3 },
+    { "name": "planted", "dir": ".", "run": "node .checks-lab/planted.mjs 1 2 4" }
+   ]
+  }
+ }
+}

@@ -1,0 +1,12 @@
+import { expect, it } from "vitest";
+import { walked } from "../../model/protocol/walk.js";
+
+it("session 112,144: nobody is asked to choose between their work and the version it was made from", async () => {
+  const { wrong, story } = await walked(112_144);
+  expect(wrong, story.join("\n")).toEqual([]);
+});
+
+it("session 121,345: what is saved over has been named to the person first", async () => {
+  const { wrong, story } = await walked(121_345);
+  expect(wrong, story.join("\n")).toEqual([]);
+});

@@ -1,0 +1,19 @@
+import { expect, it } from "vitest";
+import { annasPlan, moved, PLAN } from "../../model/protocol/made-up.js";
+import { Session } from "../../model/protocol/session.js";
+import { place, reads } from "./at-the-page.js";
+
+it("a page that could not open its plan keeps no other tab from saving", async () => {
+  const session = new Session(annasPlan());
+  (await session.open(PLAN)).close();
+  // Signed out and in again: which plan the reference names is still known here, and the copy is not.
+  const { kept } = session.deviceAt(0);
+  for (const key of [...kept.keys()]) if (!key.startsWith("vv:bridge:1:known/")) kept.delete(key);
+  const first = await session.open(PLAN, { online: false });
+  await session.pass(60_000);
+  expect(first.outcome?.kind).toBe("unreachable");
+  const second = await session.open(PLAN);
+  await second.change(moved(3));
+  await session.pass(600_000);
+  expect([reads(second), place(session)]).toEqual(["Saved", 3]);
+});

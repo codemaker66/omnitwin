@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { annasPlan, documentOf, moved, piece, PLAN } from "../../model/protocol/made-up.js";
+import { Session } from "../../model/protocol/session.js";
+import { allIsWell } from "./at-the-page.js";
+
+it("words that were taken out leave a version set aside by a tab that has gone", async () => {
+  const session = new Session(annasPlan());
+  session.deviceAt(0).full = true;
+  const tab = await session.open(PLAN);
+  await tab.change(moved(3));
+  session.act({ type: "colleague-saves", planId: PLAN, document: documentOf(piece(1, { notes: "Allergy number 0" }), piece(2)) });
+  await session.pass(5000);
+  expect(tab.offers).toContain("mine");
+  await tab.press("mine");
+  await session.pass(5000);
+  session.deviceAt(0).full = false;
+  tab.close();
+  session.act({ type: "retention-pass", planId: PLAN });
+  await session.open(PLAN);
+  await session.pass(180_000);
+  expect([...session.deviceAt(0).large.values()].join()).not.toContain("Allergy number 0");
+  allIsWell(session);
+});
