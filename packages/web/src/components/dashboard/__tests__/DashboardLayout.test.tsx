@@ -152,6 +152,20 @@ describe("DashboardLayout navigation", () => {
     expect(screen.getByLabelText("Current route").textContent).toBe("/dashboard?view=enquiries");
   });
 
+  // A button is no link, so it says where it leads for the page's code to be
+  // asked for before the press (lib/route-ahead.ts).
+  it("names the address each button opens, and the same one it goes to", async () => {
+    renderShell({ path: "/diary" });
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const opens = [...document.querySelectorAll<HTMLElement>("[data-opens]")];
+    expect(opens.map((button) => button.textContent)).toEqual(expect.arrayContaining(["Rota", "Inventory", "Enquiries", "Proposals", "Clients"]));
+    for (const link of document.querySelectorAll(".dashboard-layout-more-links button")) expect(link.getAttribute("data-opens"), link.textContent ?? "").not.toBeNull();
+    const proposals = screen.getByRole("button", { name: "Proposals" });
+    fireEvent.click(proposals);
+    expect(screen.getByLabelText("Current route").textContent).toBe(proposals.dataset["opens"]);
+  });
+
   it("dismisses the disclosure on Escape and returns focus to its trigger", async () => {
     renderShell();
     await screen.findByText("Trades Hall");
@@ -812,6 +826,15 @@ describe("DashboardLayout orientation", () => {
     render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DashboardLayout mainLabel="The Day Board"><h1>Today</h1></DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
     await waitFor(() => { expect(document.title).toBe("The Day Board · Trades Hall — Venviewer"); });
+  });
+
+  // The planner has no title of its own. With "Sign in" put back on the tab, a screen reader would say it for the planner.
+  it("leaves the app's own name on the tab as it goes, and not the title of the page before it", async () => {
+    document.title = "Sign in - Venviewer";
+    const { unmount } = renderView("proposals");
+    await waitFor(() => { expect(document.title).toBe("Proposals · Trades Hall — Venviewer"); });
+    unmount();
+    expect(document.title).toBe("Venviewer");
   });
 
   it("moves focus to the workspace, named after the new view, when the view changes, not on arrival", async () => {

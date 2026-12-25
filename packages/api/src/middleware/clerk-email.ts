@@ -31,7 +31,7 @@ import {
 //
 // A verdict is held for five minutes at most, counted from the moment it was
 // asked for, and only a verdict that the provider confirmed is held at all.
-// Four things keep it honest:
+// Five things keep it honest:
 //  - The team's are asked for again every half minute (sign-in-ready.ts), all
 //    in one question, so that nobody on it waits for the provider, and a
 //    change there is known here within that time while the provider answers.
@@ -42,6 +42,8 @@ import {
 //    old; then they go in on that one, and on the new one once it has come.
 //  - A live line stays open for hours, so what was learnt of the team lets
 //    nobody open one: it takes an answer to a question about that person alone.
+//  - Whoever was refused by such an answer is let in by another such answer
+//    only, for requests and for lines: the list of the team may be behind it.
 // ---------------------------------------------------------------------------
 
 /** Negative verdicts recover fast — a user who just verified their email
@@ -73,7 +75,8 @@ const NOT_ASKED: EmailVerdict = { ok: false, code: SIGN_IN_UNAVAILABLE.code, mes
 
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<EmailVerdict>>();
-/** When the provider last sent notice that this person had changed. */
+/** When the provider last sent notice that this person had changed, or was last
+ *  asked for them alone and refused them. */
 const noticedAt = new Map<string, number>();
 let lastStirAt = 0;
 
@@ -216,6 +219,15 @@ function hold(clerkId: string, resolution: VerifiedEmailResolution, askedAt: num
   });
 }
 
+/** Holds the refusal of somebody who was asked for alone. Like a notice, it
+ *  stands against what the list of the team says of them, asked for before it
+ *  or after: only a newer answer about them alone replaces it. */
+function holdRefusal(clerkId: string, refusal: VerifiedEmailResolution, askedAt: number): void {
+  if ((cache.get(clerkId)?.askedAloneAt ?? 0) <= askedAt) cache.delete(clerkId);
+  hold(clerkId, refusal, askedAt, askedAt);
+  noticedAt.set(clerkId, Math.max(noticedAt.get(clerkId) ?? 0, askedAt));
+}
+
 /** Asks the provider for one person. Everybody who needs the same person
  *  meanwhile waits for the same answer. */
 function askForOne(
@@ -231,7 +243,8 @@ function askForOne(
     const user = await fetchClerkUser(clerkId);
     if (user === "unavailable") return NOT_ASKED;
     const resolution = resolutionFromUser(user, fromClaims);
-    hold(clerkId, resolution, askedAt, askedAt);
+    if (resolution.ok) hold(clerkId, resolution, askedAt, askedAt);
+    else holdRefusal(clerkId, resolution, askedAt);
     return resolution;
   })().finally(() => {
     // After a notice another question may stand here (evictClerkEmailCacheEntry).
@@ -257,8 +270,9 @@ const NOTHING_CLAIMED = resolveVerifiedClerkEmail({});
 
 /** Asks for these people in one question. Somebody the provider does not name,
  *  or for whom it has no primary address, is let go of. Of somebody it sent a
- *  notice about, only an answer about them alone counts while the notice is
- *  remembered: nobody promises that its list is as new as that. */
+ *  notice about, or refused when asked for them alone, only an answer about them
+ *  alone counts while that is remembered: nobody promises that its list is as
+ *  new as that. */
 async function askForSome(clerkIds: readonly string[], fetchTeam: ClerkTeamFetcher): Promise<void> {
   const askedAt = Date.now();
   const known = await fetchTeam(clerkIds);

@@ -286,7 +286,7 @@ describe("readWallInput — a typed time that does not happen is said, never mov
     expect(msToWallInput(Date.parse(instant), zone)).toBe(input);
   });
 
-  it.each(["", "soon", "2027-02-31T18:00", "2027-13-01T18:00", "2027-03-28T25:00", "2027-03-28T18:75"])(
+  it.each(["", "soon", "2027-02-31T18:00", "2027-13-01T18:00", "2027-03-28T25:00", "2027-03-28T18:75", "0002-06-05T18:00", "0202-06-05T18:00"])(
     "%j is no date and time", (input) => {
       expect(readWallInput(input)).toEqual({ kind: "unreadable" });
     });

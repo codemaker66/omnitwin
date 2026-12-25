@@ -1,6 +1,9 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../../db/client.js";
 import type { SignInReadyOptions } from "../../middleware/sign-in-ready.js";
+import type * as SentryModule from "../../observability/sentry.js";
 import { standInProvider, settled, until, type StandInProvider } from "../helpers/sign-in-provider-stand-in.js";
 
 // ---------------------------------------------------------------------------
@@ -9,6 +12,12 @@ import { standInProvider, settled, until, type StandInProvider } from "../helper
 // a real database in sign-in-ready-postgres.test.ts; here the team is a list
 // and its readings are counted.
 // ---------------------------------------------------------------------------
+
+const ownScope = vi.hoisted(() => vi.fn());
+vi.mock("../../observability/sentry.js", async (importOriginal) => ({
+  ...await importOriginal<typeof SentryModule>(),
+  inOwnScope: (work: () => unknown): unknown => { ownScope(); return work(); },
+}));
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@127.0.0.1:1/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -102,6 +111,13 @@ describe("what the sign-in check needs is kept ready", () => {
     expect([count("keys"), count("team"), count("one")]).toEqual([11, 11, 0]);
   });
 
+  it("in a scope of its own each time, so that no request's error report carries these questions", async () => {
+    start();
+    expect(ownScope).toHaveBeenCalledTimes(1);
+    await passes(5 * MINUTE);
+    expect(ownScope).toHaveBeenCalledTimes(1 + looks(5 * MINUTE));
+  });
+
   it("without the keys when one is given in the settings", async () => {
     start({ jwtKey: "PEM-KEY" });
     await until(() => peopleHeld().length === 2, "the team is known");
@@ -191,10 +207,11 @@ describe("when the provider or the database does not answer", () => {
       await settled();
     }
     expect(log.warn).not.toHaveBeenCalled();
-    expect(count("keys")).toBe(1 + looks(15 * MINUTE));
+    // The first look had its answer at once, and the last has just begun. Each between them put the question for the keys twice.
+    expect(count("keys")).toBe(2 * looks(15 * MINUTE));
   });
 
-  it("asks a silent provider anew at each look, and never beside a question that is still out", async () => {
+  it("asks a silent provider anew at each look, once the question of the one before is given up", async () => {
     provider.mood = "silent";
     start();
     await until(() => provider.asked.length === 2, "both questions have gone out");
@@ -204,9 +221,10 @@ describe("when the provider or the database does not answer", () => {
     expect(log.warn.mock.calls.map((line) => line[0] as unknown)).toEqual([{ event: "sign_in_ready.failing", keys: "TimeoutError", team: "TimeoutError" }]);
     await vi.advanceTimersByTimeAsync(LOOK_EVERY_MS - PROVIDER_LIMIT_MS);
     await settled();
-    expect([count("keys"), count("team")]).toEqual([2, 2]);
+    // For the keys, which somebody may wait for, five questions in that time; for the team, which nobody does, one.
+    expect([count("keys"), count("team")]).toEqual([5 + 1, 1 + 1]);
     await passes(5 * MINUTE);
-    expect([count("keys"), count("team")]).toEqual([12, 12]);
+    expect([count("keys"), count("team")]).toEqual([5 * 11 + 1, 11 + 1]);
     expect(log.warn).toHaveBeenCalledTimes(1);
   });
 
@@ -247,6 +265,11 @@ describe("the timer", () => {
     stop();
     await passes(PROVIDER_LIMIT_MS);
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("is asked for by the real start", async () => {
+    expect(START_OPTIONS.signInReady).toBe(true);
+    expect(await readFile(resolve("src/index.ts"), "utf8")).toContain("const server = await buildServer(env, START_OPTIONS);");
   });
 
   it("is not started by building a server, only with what the real start asks for, and stops with the server", async () => {

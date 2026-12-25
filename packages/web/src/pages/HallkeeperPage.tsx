@@ -457,6 +457,13 @@ export function HallkeeperPage(): React.ReactElement {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+  // As the staff frame names its pages, and as it lets go of the name (DashboardLayout.tsx). Not the event's own name:
+  // titles stay in a shared browser's history.
+  const sheetVenue = data?.venue.name;
+  useEffect(() => {
+    document.title = sheetVenue === undefined ? "Hallkeeper sheet — Venviewer" : `Hallkeeper sheet · ${sheetVenue} — Venviewer`;
+    return () => { document.title = "Venviewer"; };
+  }, [sheetVenue]);
   // Actual work belongs to its sheet. Persisted offline intent never keeps an
   // indicator running, and an old sheet's settlement cannot retire new work.
   const beginProgressWrite = useCallback((sheetId: string): (() => void) => {

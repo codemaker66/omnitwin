@@ -24,6 +24,7 @@ import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { canAccessInternalEvent } from "../utils/query.js";
 import {
   EventDayIssueIdTakenError,
+  EventDayIssueAssigneeError,
   EventDayIssueNotFoundError,
   EventDayTaskNotFoundError,
   EventDayTaskStatusConflictError,
@@ -36,6 +37,7 @@ import {
 } from "../services/event-day-ops.js";
 import { boardForOlderPages, issueForOlderPages } from "../services/event-day-staff-words.js";
 import { serializeEventPlanChange } from "../services/event-plan-lifecycle.js";
+import { ASSIGNEE_ELSEWHERE } from "../services/venue-stands.js";
 
 /** More than a floor ever has waiting. A list cut here is still not empty, so
  *  the board can never be told nothing waits when something does. */
@@ -276,6 +278,9 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     } catch (err) {
       if (err instanceof EventDayIssueNotFoundError) {
         return reply.status(404).send({ error: "Issue not found", code: "NOT_FOUND" });
+      }
+      if (err instanceof EventDayIssueAssigneeError) {
+        return reply.status(400).send(ASSIGNEE_ELSEWHERE);
       }
       // An erasure of a person whose event this is holds the event while it
       // rewords this row: one of the two is rolled back (people-erasure.ts).

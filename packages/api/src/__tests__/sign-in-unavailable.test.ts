@@ -80,7 +80,8 @@ describe("a request whose sender cannot be checked", () => {
     await until(() => provider.asked.length > 0, "the provider is asked");
     await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
     expect((await waiting).map((answer) => answer.statusCode)).toEqual([503, 503, 503]);
-    expect(provider.asked).toEqual(["keys"]);
+    // One question for all three, and put again after five seconds.
+    expect(provider.asked).toEqual(["keys", "keys"]);
   });
 
   it("is still told that its sign-in is invalid when it is, and the provider still answers", async () => {

@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { and, isNotNull, ne, notInArray, or } from "drizzle-orm";
 import type { Database } from "../db/client.js";
 import { users } from "../db/schema.js";
+import { inOwnScope } from "../observability/sentry.js";
 import { CLIENT_SIDE_ROLES } from "../utils/query.js";
 import { lastStir, refreshTeamVerdicts } from "./clerk-email.js";
 import { readSigningKeys } from "./clerk-keys.js";
@@ -97,8 +98,10 @@ export function startSignInReady(options: SignInReadyOptions): () => void {
     failing = failed;
   };
 
-  void look();
-  const timer = setInterval(() => { void look(); }, LOOK_EVERY_MS);
+  // Each in a scope of its own, the first one too: the trail of a request's
+  // error report would otherwise be full of these questions.
+  void inOwnScope(look);
+  const timer = setInterval(() => { void inOwnScope(look); }, LOOK_EVERY_MS);
   timer.unref();
   const stop = (): void => {
     stopped = true;
