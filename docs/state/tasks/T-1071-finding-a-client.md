@@ -31,6 +31,9 @@ enquiry the venue ever had.
 - Whose an address is, the database now asks in the same statement that finds it. It has to write the address the way the
   People Book does (`normaliseEmail`), so it hands back what it looked up; where the two differ the address counts as shared,
   and nobody is joined by it.
+- In the walk along the links, each lead is asked on its own whose it is, `(SELECT ...)` around `leadGivenToVenue`. The
+  database cannot tell how few leads an address in the same statement will find; asked of all of them at once it read every
+  enquiry twice a step, on tables of a few thousand rows.
 - The search sets three things for its own transaction: the limit of `<%`, the price of a page read out of order, and the
   just-in-time compiler off. Outside a transaction they would do nothing, so `Matcher.found` is for this search only;
   `/people/search`, which no page calls, keeps `Matcher.where`.
@@ -40,9 +43,9 @@ enquiry the venue ever had.
 - `client-search-statements-postgres.test.ts`: how many questions a search asks, for nobody, one person and twelve; that its
   settings stay its own; that every list is found through its index, by the statement the search really sends; that a phone
   is found however it was typed; that equals keep one order.
-- `client-search-indexes-postgres.test.ts`: the migration, its locks, and what each page about a person reads.
-- `client-file-postgres.test.ts`: nothing past the thousandth enquiry is followed; two people who share an inbox stay two,
-  however its address was written.
+- `client-search-indexes-postgres.test.ts`: the migration, its locks, and that no page about a person reads a table whole.
+- `client-file-postgres.test.ts`: nothing past the thousandth enquiry is followed, on the page and in the walk itself; two
+  people who share an inbox stay two, however its address was written.
 - `lists-together.test.ts`: a row that is not what its list says is refused.
 
 ## Left for later

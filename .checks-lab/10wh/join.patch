@@ -212,7 +212,7 @@ index cccc4cba124d54dbfbf5f3b98160ef3f7e29abca..2f25d0b0d0b6573ecfc71127d254858a
        "tag": "0127_client_search_indexes",
        "breakpoints": true
 diff --git a/packages/api/src/__tests__/client-file-postgres.test.ts b/packages/api/src/__tests__/client-file-postgres.test.ts
-index fafb2a75c96afb6d8bc433fab736cebad5fe58c9..8132ae392e10297e14993d9d7dcdcf5eedda925e 100644
+index aaf924bdafb5e537bd835baafb377ee31e8a633e..4698e0681f5e207f928f622fb6f855de0b90a6a0 100644
 --- a/packages/api/src/__tests__/client-file-postgres.test.ts
 +++ b/packages/api/src/__tests__/client-file-postgres.test.ts
 @@ -220,6 +220,19 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
@@ -2270,7 +2270,7 @@ index 70aeb9c1f9be0ea7aa50355b22957332104849de..00240ba75184d51b6acf7e5e052c015c
    // Only the latest version can be signed; an earlier signature does not sign it.
    let contract: AcceptedDue["contract"] = null;
 diff --git a/packages/api/src/services/client-file.ts b/packages/api/src/services/client-file.ts
-index ba2095d4c143576fb8fa7778a8171a1f5863707f..22c555ad6543cf3b13c2b36643f87e012930afde 100644
+index 05bdf88837568ab3b21e17ba8043d2dfe4cad6ae..87a383a9462b6443ed935a67ce47f886932ac0fb 100644
 --- a/packages/api/src/services/client-file.ts
 +++ b/packages/api/src/services/client-file.ts
 @@ -40,6 +40,7 @@ import { dealWasWonSql } from "./commercial-pipeline.js";
@@ -2281,7 +2281,7 @@ index ba2095d4c143576fb8fa7778a8171a1f5863707f..22c555ad6543cf3b13c2b36643f87e01
  import { eventsTheyPointAt } from "./people-erasure.js";
  import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
  import { canSeeRequest } from "./requests.js";
-@@ -1109,6 +1110,18 @@ async function gatherFile(
+@@ -1110,6 +1111,18 @@ async function gatherFile(
        const deposits = await db.select().from(proposalDepositRequests)
          .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
        const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
@@ -2300,7 +2300,7 @@ index ba2095d4c143576fb8fa7778a8171a1f5863707f..22c555ad6543cf3b13c2b36643f87e01
        const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
          .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
        for (const deposit of deposits) {
-@@ -1118,7 +1131,7 @@ async function gatherFile(
+@@ -1119,7 +1132,7 @@ async function gatherFile(
            facts: {
              title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
              // Where it stands, as the deposit read says it.

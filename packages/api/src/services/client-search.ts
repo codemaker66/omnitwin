@@ -345,7 +345,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
       AND p.kind = 'phone' AND strpos(p.value, ${digits}) > 0
   )`;
   // The same, found through the points' own index first.
-  const holdsPhone = digits === null ? sql`FALSE` : sql`(${contacts.id} = ANY(ARRAY(
+  const holdsPhone = digits === null ? sql`FALSE` : sql`(${outerColumn(contacts.id)} = ANY(ARRAY(
     SELECT p.contact_id FROM contact_points p WHERE p.kind = 'phone' AND p.value LIKE ${`%${digits}%`}
   )) AND ${contactPhone})`;
   const contactRank = sql<number>`GREATEST(${match.rank(contacts.name, contacts.email)}, CASE WHEN ${contactPhone} THEN 1 ELSE 0 END)`;
@@ -393,7 +393,7 @@ export async function searchClients(db: PeopleConn, query: string, scope: Client
     ))
     .where(and(
       // First what the two indexes find, then the test itself.
-      or(match.found(opportunities.title), sql`${opportunities.primaryContactId} = ANY(ARRAY(
+      or(match.found(opportunities.title), sql`${outerColumn(opportunities.primaryContactId)} = ANY(ARRAY(
         SELECT named.id FROM contacts named WHERE ${match.found(sql`named.name`)}
       ))`),
       or(match.where(opportunities.title), match.where(sql`COALESCE(${contacts.name}, '')`)),

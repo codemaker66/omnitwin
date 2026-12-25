@@ -33,10 +33,10 @@ export const instantInJson = z.string().transform((text, context): Date => {
 });
 
 /** A select's fields, each under its own name in the statement too: a row read as JSON has no other. */
-export function named<Fields extends Record<string, AnyPgColumn | SQL>>(fields: Fields): Record<keyof Fields & string, SQL.Aliased> {
+export function named<Fields extends Record<string, AnyPgColumn | SQL>>(fields: Fields): Record<Extract<keyof Fields, string>, SQL.Aliased> {
   const aliased: Partial<Record<string, SQL.Aliased>> = {};
   for (const [name, field] of Object.entries(fields)) aliased[name] = sql`${field}`.as(name);
-  return aliased as Record<keyof Fields & string, SQL.Aliased>;
+  return aliased as Record<Extract<keyof Fields, string>, SQL.Aliased>;
 }
 
 /** The lists, read in one statement. `from` names the selects that several of the lists read. */

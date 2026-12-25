@@ -17,7 +17,7 @@ import {
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
-import { FILE_ENTRY_KINDS } from "../services/client-file.js";
+import { FILE_ENTRY_KINDS, linkPeople } from "../services/client-file.js";
 import { contractDocument } from "../services/contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -1353,6 +1353,10 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(opened.complete).toBe(false);
     expect(opened.entries.filter((entry) => entry.kind === "enquiry")).toHaveLength(1000);
     expect(opened.person.records).toEqual([{ kind: "user", id: busy }]);
+    // The page leaves out whoever no link holds, so the walk itself is asked too.
+    const reached = await linkPeople(db, venueId, [{ kind: "user", id: busy }]);
+    expect({ people: [...reached.contacts], leads: [...reached.leads.values()], enquiries: reached.enquiries.size, complete: reached.complete })
+      .toEqual({ people: [], leads: [], enquiries: 1000, complete: false });
   }, 60_000);
 
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {

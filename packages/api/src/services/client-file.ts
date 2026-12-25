@@ -193,7 +193,7 @@ export async function linkPeople(
           .innerJoin(contacts, and(eq(contacts.id, contactPoints.contactId), eq(contacts.venueId, contactPoints.venueId)))
           .where(and(
             eq(contactPoints.venueId, venueId), eq(contactPoints.kind, "email"), liveContact(),
-            sql`${contactPoints.value} = ANY(ARRAY(SELECT "key" FROM "addresses"))`,
+            sql`${outerColumn(contactPoints.value)} = ANY(ARRAY(SELECT "key" FROM "addresses"))`,
           ))
           .groupBy(contactPoints.value),
       },
@@ -204,7 +204,7 @@ export async function linkPeople(
           address: enquiries.guestEmail, people: sql`count(DISTINCT ${contacts.id})::int`, accounts: sql`count(DISTINCT ${enquiries.userId})::int`,
         })).from(enquiries)
           .leftJoin(contacts, and(eq(contacts.id, enquiries.contactId), eq(contacts.venueId, enquiries.venueId), liveContact()))
-          .where(and(eq(enquiries.venueId, venueId), sql`${enquiries.guestEmail} = ANY(ARRAY(SELECT "address" FROM "addresses"))`))
+          .where(and(eq(enquiries.venueId, venueId), sql`${outerColumn(enquiries.guestEmail)} = ANY(ARRAY(SELECT "address" FROM "addresses"))`))
           .groupBy(enquiries.guestEmail),
       },
     }, {
@@ -218,11 +218,12 @@ export async function linkPeople(
         ))
         .orderBy(enquiries.createdAt, enquiries.id)
         .limit(asked.most ?? 0),
-      // The leads given to the venue among those asked for.
+      // The leads given to the venue among those asked for. Whose a lead or an account is, is asked of each on its own
+      // ((SELECT ...)): the database cannot tell how few there are, and would read every enquiry once to be ready for many.
       found_leads: db.select(named({
         id: guestLeads.id, email: guestLeads.email, userId: guestLeads.convertedToUserId,
-        accountHere: sql`(${guestLeads.convertedToUserId} IS NOT NULL AND ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)})`,
-      })).from(guestLeads).where(and(asked.leads ?? nobody, leadGivenToVenue(OUTER_GUEST_LEAD, venueId))),
+        accountHere: sql`(${guestLeads.convertedToUserId} IS NOT NULL AND (SELECT ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)}))`,
+      })).from(guestLeads).where(and(asked.leads ?? nobody, sql`(SELECT ${leadGivenToVenue(OUTER_GUEST_LEAD, venueId)})`)),
       addresses: sql`SELECT "address", lower(btrim("address", ${BLANKS})) AS "key" FROM (
         SELECT "guestEmail" AS "address" FROM "found_enquiries" WHERE "guestEmail" IS NOT NULL UNION SELECT "email" FROM "found_leads"
       ) AS "given"`,

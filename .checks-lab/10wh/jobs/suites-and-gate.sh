@@ -14,6 +14,7 @@ wrong() { # wrong <name in faults.mjs> <suites>
 }
 for f in before-this-change settings-left-out settings-outlast phone-words-differ phone-with-its-nought ties-as-they-come no-early-stop deals-by-title-alone; do timed wrong $f $T/client-search-statements-postgres.test.ts; done
 for f in one-row-too-many account-of-another-venue shared-address-followed spaces-alone blanks-left-out key-not-compared; do timed wrong $f $T/client-file-postgres.test.ts; done
+timed wrong leads-in-one-go $T/client-search-indexes-postgres.test.ts
 # The new cases about a client's file hold what is true today: the code before this change passes them as well.
 node "$LAB/faults.mjs" before-this-change && if suites $T/client-file-postgres.test.ts > "$LAB/logs/today.log" 2>&1; then echo "TODAY'S CODE: passes every case about a client's file"; else echo "TODAY'S CODE: FAILS a case about a client's file"; failed=1; read_it "$LAB/logs/today.log"; fi
 cp "$keep"/*.ts $S/
