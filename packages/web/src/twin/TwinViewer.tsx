@@ -85,6 +85,7 @@ import {
   TWIN_MODE_PLAN_LABEL,
   TWIN_MODE_WALK_LABEL,
   TWIN_MODEL_ERROR_LINE,
+  TWIN_MODEL_LOADING_LINE,
   TWIN_RETRY_LABEL,
   TWIN_SURFACE_LABEL,
   TWIN_DETAIL_LOADING_LINE,
@@ -876,6 +877,16 @@ function NeighborWarmer({
   return null;
 }
 
+/** A walk asks for the building's model this often; one that never comes, or
+ *  cannot be read, would otherwise be fetched again at every view. */
+const WALK_MESH_TRIES = 3;
+
+/** Stands with the building's model under one Suspense, so it is put up when the model is there. */
+function ModelArrival({ onThere }: { readonly onThere: () => void }): null {
+  useEffect(onThere, [onThere]);
+  return null;
+}
+
 /** Orbit tilt limit for the dollhouse — never under the floor plane. */
 const DOLLHOUSE_MAX_POLAR_RAD = (85 * Math.PI) / 180;
 /** Plan-mode interim tilt limit — keeps the vantage overhead until Task 7. */
@@ -1368,21 +1379,34 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // Once the mesh is on its way a step would wait behind its ~7 MB, so it goes
   // the first time that a view has had everything it wants.
   const [meshTurn, setMeshTurn] = useState(false);
+  const walkMeshMisses = useRef(0);
   useEffect(() => {
-    if (line === "free") setMeshTurn(true);
+    if (line === "free" && walkMeshMisses.current < WALK_MESH_TRIES) setMeshTurn(true);
   }, [line]);
   // A mesh that does not come leaves the walk as it is and gives its turn back:
   // it is asked for again when a next view has everything. The dollhouse and
-  // the plan are nothing without it, so there the visitor is told.
-  const [meshFailed, setMeshFailed] = useState(false);
-  useEffect(() => { setMeshFailed(false); }, [mode]);
+  // the plan are nothing without it. There a first failure may be an old one,
+  // kept from a line that has long come back, so it is answered by asking
+  // again; a second one is told.
+  const [meshAsk, setMeshAsk] = useState<"first" | "again" | "failed" | "there">("first");
+  const [meshAskedIn, setMeshAskedIn] = useState(mode);
+  if (meshAskedIn !== mode) {
+    setMeshAskedIn(mode);
+    // Between the dollhouse and the plan a request under way goes on.
+    setMeshAsk(mode === "walk" || meshAsk === "failed" ? "first" : meshAsk);
+  }
   const onMeshError = (): void => {
     // The loader keeps a failure and would throw it at whoever asks next.
     if (meshUrl !== null) useGLTF.clear(meshUrl);
     setMeshTurn(false);
     setWarmMesh(false);
-    setMeshFailed(true);
+    if (mode === "walk") walkMeshMisses.current += 1;
+    else setMeshAsk((ask) => ask === "first" ? "again" : "failed");
   };
+  const onMeshThere = useCallback(() => {
+    walkMeshMisses.current = 0;
+    setMeshAsk((ask) => ask === "again" ? "there" : ask);
+  }, []);
 
   // Warm the dollhouse so a Surface dive never flies through an unloaded void.
   // Intent (a hover/focus on the mesh affordances) warms immediately; a capable
@@ -1391,7 +1415,9 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
   // they reach for the mesh (finding [33]). The walk's own pictures never
   // compete with the fetch: it waits for its turn.
   useEffect(() => {
-    if (meshUrl === null || !((desktopCanWarm && meshTurn) || warmMesh)) {
+    // The dollhouse and the plan ask for themselves: a failure in here would be
+    // kept unseen, and answer the next press on "Try again".
+    if (mode !== "walk" || meshUrl === null || !((desktopCanWarm && meshTurn) || warmMesh)) {
       return;
     }
     const timer = window.setTimeout(
@@ -1403,7 +1429,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
     return () => {
       window.clearTimeout(timer);
     };
-  }, [meshUrl, desktopCanWarm, meshTurn, warmMesh]);
+  }, [mode, meshUrl, desktopCanWarm, meshTurn, warmMesh]);
 
   const currentNode = nodesById.get(walk.currentId);
   const targetNode = walk.targetId === null ? undefined : nodesById.get(walk.targetId);
@@ -1797,8 +1823,13 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
         ) : (
           meshUrl !== null && (
             <>
-              {!meshFailed && (
-                <MeshErrorBoundary meshUrl={meshUrl} fallback={null} onError={onMeshError}>
+              {meshAsk !== "failed" && (
+                <MeshErrorBoundary
+                  key={meshAsk === "first" ? "first" : "again"}
+                  meshUrl={meshUrl}
+                  fallback={null}
+                  onError={onMeshError}
+                >
                   <Suspense fallback={null}>
                     <DollhouseStage
                       meshUrl={meshUrl}
@@ -1829,6 +1860,7 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
                         });
                       }}
                     />
+                    <ModelArrival onThere={onMeshThere} />
                   </Suspense>
                 </MeshErrorBoundary>
               )}
@@ -1970,10 +2002,19 @@ export function TwinViewer({ manifest, assetBase }: TwinViewerProps): ReactEleme
             }}>Retry view</button>
           </div>
         )}
-        {mode !== "walk" && meshFailed && (
+        {mode !== "walk" && meshAsk === "again" && (
+          <span className="vv-twin-load-shimmer" role="status">
+            <ActivityIndicator size={24} /> {TWIN_MODEL_LOADING_LINE}
+          </span>
+        )}
+        {mode !== "walk" && meshAsk === "failed" && (
           <div className="vv-twin-load-error" role="status">
             <span>{TWIN_MODEL_ERROR_LINE}</span>
-            <button type="button" onClick={() => { setMeshFailed(false); }}>{TWIN_RETRY_LABEL}</button>
+            <button type="button" onClick={() => {
+              setMeshAsk("again");
+              // This button goes; the keyboard stays with the mode they are in.
+              viewerRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+            }}>{TWIN_RETRY_LABEL}</button>
           </div>
         )}
       </div>

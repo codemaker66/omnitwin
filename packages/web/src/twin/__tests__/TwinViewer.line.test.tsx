@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Children, Fragment, isValidElement, type ReactNode } from "react";
+import {
+  Children, Fragment, cloneElement, isValidElement, lazy, type ComponentType, type ReactElement, type ReactNode,
+} from "react";
 import { MemoryRouter } from "react-router-dom";
 import { TwinManifestSchema } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,10 +23,17 @@ import { TWIN_FIXTURE_MANIFEST_EQUIRECT } from "../__fixtures__/twin-fixture.js"
 // TwinViewer.usher.test.tsx.
 // ---------------------------------------------------------------------------
 
+interface AheadQueueProps { readonly resting: boolean; readonly ownViewRef: { current: { nodeId: string } } }
+// The queue that decodes ahead looks once, when its module loads, whether there is such a thing.
+vi.hoisted(() => {
+  globalThis.requestIdleCallback = () => 0;
+  globalThis.cancelIdleCallback = () => undefined;
+});
 const canvas = vi.hoisted(() => ({
   travel: null as TravelControlsProps | null,
   stages: new Map<string, PanoStageProps>(),
   /** The computer's two other takers of the line, as last put on the canvas. */
+  aheadQueue: null as ReactElement<AheadQueueProps> | null,
   decodesAhead: false,
   model: false,
 }));
@@ -34,6 +43,8 @@ const loader = vi.hoisted(() => ({
   broken: false,
   kept: false,
   tries: 0,
+  /** Stands in the model's place while it is on its way, and holds it back. */
+  coming: null as ComponentType | null,
   use(): void {
     loader.tries += 1;
     if (loader.broken) loader.kept = true;
@@ -45,8 +56,13 @@ vi.mock("../ParallaxStage.js", () => ({
 }));
 vi.mock("../DollhouseStage.js", () => ({
   DOLLHOUSE_DOT_RADIUS_M: 0.18,
-  DollhouseStage: () => { loader.use(); return <i data-testid="model" />; },
-  preloadDollhouse: vi.fn(),
+  DollhouseStage: () => {
+    loader.use();
+    const Coming = loader.coming;
+    return <>{Coming !== null && <Coming />}<i data-testid="model" /></>;
+  },
+  // Fetching ahead tells nobody when it fails, but the loader keeps the failure.
+  preloadDollhouse: () => { if (loader.broken) loader.kept = true; },
 }));
 
 vi.mock("@react-three/fiber", () => ({
@@ -63,7 +79,8 @@ vi.mock("@react-three/fiber", () => ({
           const props = node.props as PanoStageProps;
           canvas.stages.set(props.nodeId, props);
         } else if (name === "NeighborWarmer") {
-          canvas.decodesAhead = (node.props as { resting?: boolean }).resting !== true;
+          canvas.aheadQueue = node as ReactElement<AheadQueueProps>;
+          canvas.decodesAhead = !canvas.aheadQueue.props.resting;
         } else if (name === "ParallaxStage" || name === "DollhouseStage") canvas.model = true;
         else {
           const had = canvas.model;
@@ -88,6 +105,7 @@ vi.mock("three/examples/jsm/libs/meshopt_decoder.module.js", () => ({
 }));
 
 const { TwinViewer } = await import("../TwinViewer.js");
+const { __resetEquirectRegistryForTests } = await import("../useEquirectTexture.js");
 
 /** The view the tour opens on, its three neighbours, and one beyond the nearest. */
 const OWN = "scan_020";
@@ -128,6 +146,10 @@ function onTheLine(picture: string): OnTheLine {
   const one = waiting.get(picture);
   if (one === undefined) throw new Error(`${picture} is not on the line; there are: ${[...waiting.keys()].join(", ")}`);
   return one;
+}
+/** Lets the view they stand in, and all its neighbours, have everything. */
+async function landEverything(): Promise<void> {
+  while (waiting.size > 0) await land(...waiting.keys());
 }
 async function land(...pictures: readonly string[]): Promise<void> {
   for (const picture of pictures) onTheLine(picture).answer({ ok: true, blob: () => Promise.resolve(new Blob([picture])) });
@@ -171,12 +193,14 @@ async function open(address = "/twin"): Promise<void> {
 beforeEach(() => {
   loader.broken = false;
   loader.kept = false;
+  loader.coming = null;
   loader.tries = 0;
   asked = [];
   stopped = [];
   waiting.clear();
   canvas.travel = null;
   canvas.stages.clear();
+  canvas.aheadQueue = null;
   frames.clear();
   clock = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback): number => {
@@ -207,7 +231,7 @@ beforeEach(() => {
     });
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); __resetEquirectRegistryForTests(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("the pictures on the line", () => {
   it("are the visitor's own first, then the neighbours' previews, then their large ones, one after another", async () => {
@@ -396,6 +420,30 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     expect(takers()).toEqual({ model: true, decodesAhead: false });
   });
 
+  it.each([
+    ["give up a neighbour's picture when they step elsewhere", FAR, [large(NEAR)]],
+    ["go on with it when they step to that neighbour", NEAR, []],
+  ])("%s", async (_what, to, givenUp) => {
+    await open();
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    await landEverything();
+    const queue = canvas.aheadQueue;
+    if (queue === null) throw new Error("Nothing decodes ahead");
+    // The queue alone from here: nobody else holds the picture it fetches.
+    cleanup();
+    await settle();
+    newlyAsked();
+    const own = { current: { nodeId: OWN } };
+    const { rerender } = render(cloneElement(queue, { resting: false, ownViewRef: own }));
+    await runIdle();
+    expect(newlyAsked()).toEqual([large(NEAR)]);
+    own.current = { nodeId: to };
+    rerender(cloneElement(queue, { resting: true, ownViewRef: own }));
+    await settle();
+    expect(stopped).toEqual(givenUp);
+  });
+
   it("do not send the model down a line that has just failed", async () => {
     await open();
     await land(small(OWN));
@@ -461,6 +509,86 @@ describe("on a computer, the building's model and the decoding ahead", () => {
     await land(large(OWN));
     await land(large(BEYOND));
     expect(screen.getByTestId("model")).toBeTruthy();
+  });
+
+  it("stop asking for a model that three views did not bring", async () => {
+    loader.broken = true;
+    await open();
+    act(() => { stage(OWN).onTier?.(OWN, "preview"); });
+    await runIdle();
+    await landEverything();
+    for (const next of [NEAR, OWN]) {
+      const before = loader.tries;
+      await stepTo(next);
+      await glideToTheEnd();
+      await landEverything();
+      expect(loader.tries).toBeGreaterThan(before);
+    }
+    const before = loader.tries;
+    await stepTo(NEAR);
+    await glideToTheEnd();
+    await landEverything();
+    expect(loader.tries).toBe(before);
+    // Whoever asks for the dollhouse still gets it, and the walk has it then too.
+    loader.broken = false;
+    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Walk" }));
+    await settle();
+    await landEverything();
+    expect(screen.getByTestId("model")).toBeTruthy();
+  });
+
+  it("do not answer a press on Dollhouse with a failure nobody saw", async () => {
+    // It was sent for in the walk, or by a hover; the line broke and has come back.
+    loader.kept = true;
+    await open();
+    fireEvent.click(screen.getByRole("radio", { name: "Dollhouse" }));
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
+    expect(screen.queryByText("Loading the building model…")).toBeNull();
+  });
+
+  it("say that the dollhouse is coming after Try again, and keep the keyboard's place", async () => {
+    loader.broken = true;
+    await open("/twin?mode=dollhouse");
+    loader.broken = false;
+    let arrive = (): void => undefined;
+    loader.coming = lazy(() => new Promise<{ default: () => null }>((resolve) => {
+      arrive = () => { resolve({ default: () => null }); };
+    }));
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    await settle();
+    expect(screen.getByText("Loading the building model…")).toBeTruthy();
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
+    expect(screen.queryByTestId("model")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Dollhouse" }));
+    // The same request serves the plan, and the words stay until it has come.
+    fireEvent.click(screen.getByRole("radio", { name: "Plan" }));
+    await settle();
+    expect(screen.getByText("Loading the building model…")).toBeTruthy();
+    arrive();
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(screen.queryByText("Loading the building model…")).toBeNull();
+  });
+
+  it("do not answer Try again with a failure nobody saw", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    loader.broken = true;
+    await open("/twin?mode=dollhouse");
+    // The keyboard passes over the switch while the message stands and the line is down.
+    fireEvent.focus(screen.getByRole("radio", { name: "Dollhouse" }));
+    act(() => { vi.runOnlyPendingTimers(); });
+    loader.broken = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(screen.getByTestId("model")).toBeTruthy();
+    expect(screen.queryByText("The building model could not load.")).toBeNull();
   });
 
   it("say so when the dollhouse does not come, and ask for it afresh", async () => {
