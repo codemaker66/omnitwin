@@ -701,6 +701,17 @@ describe("authoritative account access", () => {
     await screen.findByText("Venue operations");
   });
 
+  it("says that the sign-in service is not answering, and asks nobody to sign in again for it", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(503, "We could not reach the sign-in service to check who is asking.", "SIGN_IN_UNAVAILABLE"));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Connection unavailable" });
+    expect(screen.getByRole("alert").textContent).toContain("The sign-in service is not answering");
+    expect(screen.getByRole("alert").textContent).not.toContain("sign in again");
+    mocks.getCurrentAuthUser.mockResolvedValueOnce(venueAdmin);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await screen.findByText("Venue operations");
+  });
+
   it("discards an old identity response after sign out", async () => {
     const request = deferred<AuthSessionUser>();
     mocks.getCurrentAuthUser.mockReturnValueOnce(request.promise);
