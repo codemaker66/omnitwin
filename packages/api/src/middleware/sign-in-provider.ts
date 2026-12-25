@@ -56,22 +56,31 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === "number" ? status : undefined;
 }
 
+/** Whether the provider said something about what was asked. A lost question, a
+ *  fault of its own and "too many" say nothing about it. */
+function isAnAnswer(error: unknown): boolean {
+  const status = statusOf(error) ?? 500;
+  return status < 500 && status !== 429;
+}
+
 /** How long after a lost question it is put a second time. */
 export const ASKED_AGAIN_AFTER_MS = 250;
 
 /**
  * A question to the provider that somebody may be waiting for. When it was lost
  * on the way, or met a fault of the provider's own, it is put a second time, so
- * that one broken connection turns nobody away. "Too many", "not allowed" and
- * "no such person" are answers.
+ * that one broken connection turns nobody away. After "too many" it is not: that
+ * would make one more.
  *
- * Without any outcome for five seconds it is put again beside the one still
- * open, and so every five seconds until the limit: a question that died without
- * a word keeps nobody out until then. The first outcome of any of them counts,
- * and ends them all. With a provider that takes six seconds that is the oldest
- * one's, so whoever waits is let in by it and need not wait for a later one.
- * The caller counts an answer's time from the first question, so an answer to a
- * later one is used for a little less long, never for longer.
+ * Without an answer for five seconds it is put again beside the one still open,
+ * and so every five seconds until the limit: a question that died without a word
+ * keeps nobody out until then. The first answer to any of them counts and ends
+ * them all, also "not allowed" and "no such person". With a provider that takes
+ * six seconds that is the oldest one's, so whoever waits is let in by it and need
+ * not wait for a later one. For the same reason a question that fails without an
+ * answer ends them only when no other is open: an older one may be about to be
+ * answered. The caller counts an answer's time from the first question, so an
+ * answer to a later one is used for a little less long, never for longer.
  */
 export async function askProvider<T>(question: () => Promise<T>): Promise<T> {
   let over = false;
@@ -88,9 +97,14 @@ export async function askProvider<T>(question: () => Promise<T>): Promise<T> {
   };
   try {
     return await withinLimit(PROVIDER_LIMIT_MS, () => new Promise<T>((resolve, reject) => {
+      let open = 0;
       const putAndGoOn = (): void => {
         again = setTimeout(putAndGoOn, PROVIDER_WAIT_MS);
-        put().then(resolve, reject);
+        open += 1;
+        put().then(resolve, (error: unknown) => {
+          open -= 1;
+          if (open === 0 || isAnAnswer(error)) reject(error instanceof Error ? error : new Error("The question failed", { cause: error }));
+        });
       };
       putAndGoOn();
     }));

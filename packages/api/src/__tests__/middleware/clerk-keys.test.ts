@@ -136,11 +136,24 @@ describe("the provider's signing keys", () => {
     expect(provider.asked).toHaveLength(4);
   });
 
-  it("are asked for no more once a later question is refused, though the first is still open", async () => {
-    provider.mood = "silent";
+  it("are there for the next request when the first question is answered, though a later one was refused as one too many", async () => {
+    provider.lateMs = 6_000;
     const first = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
     await until(() => provider.asked.length === 1, "the keys are asked for");
     provider.mood = { refuses: 429 };
+    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
+    expect(await first).toBeInstanceOf(SignInProviderUnreachable);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settled();
+    expect((await verifySessionToken(provider.token("user_a"), SECRET)).sub).toBe("user_a");
+    expect(provider.asked).toHaveLength(2);
+  });
+
+  it("are asked for no more once a later question is answered with \"not allowed\", though the first is still open", async () => {
+    provider.mood = "silent";
+    const first = verifySessionToken(provider.token("user_a"), SECRET).catch((error: unknown) => error);
+    await until(() => provider.asked.length === 1, "the keys are asked for");
+    provider.mood = { refuses: 401 };
     await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
     expect(await first).toBeInstanceOf(SignInProviderUnreachable);
     await settled();
