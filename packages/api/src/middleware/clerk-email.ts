@@ -3,6 +3,7 @@ import {
   resolveVerifiedClerkEmail,
   type VerifiedEmailResolution,
 } from "./auth-email.js";
+import { scrubErrorMessage } from "../observability/redact.js";
 import {
   askProvider,
   PROVIDER_ANSWER_HELD_MS,
@@ -111,11 +112,17 @@ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
     // request but never cache it, and leave a trace (no request logger
     // exists at module scope).
     // eslint-disable-next-line no-console -- observability for a claims-fallback failure outside request scope
-    console.error("[clerk-email] Backend-API fallback unavailable:", providerFailure(error));
+    console.error(
+      "[clerk-email] Backend-API fallback unavailable:",
+      scrubErrorMessage(error instanceof Error ? error.message : String(error)) || providerFailure(error),
+    );
     return "unavailable";
   }
 }
 
+/** Asked once: nobody waits for it, and the next look asks anew. The library
+ *  asks for the length of the list beside the list and gives up both when
+ *  either is lost; it has no way to ask for the list alone. */
 async function defaultTeamFetcher(clerkIds: readonly string[]): ReturnType<ClerkTeamFetcher> {
   const { createClerkClient } = await import("@clerk/backend");
   const client = createClerkClient({ secretKey: process.env["CLERK_SECRET_KEY"] ?? "" });

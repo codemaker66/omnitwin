@@ -1,3 +1,5 @@
+import { describeFailure } from "../observability/failure-name.js";
+
 // ---------------------------------------------------------------------------
 // What both questions to the sign-in provider share: the signing keys
 // (clerk-keys.ts) and a person's verified email address (clerk-email.ts).
@@ -81,8 +83,7 @@ export function askProvider<T>(question: () => Promise<T>): Promise<T> {
 export function providerFailure(error: unknown): string {
   const failure = error instanceof SignInProviderUnreachable ? error.cause : error;
   const status = statusOf(failure);
-  if (status !== undefined) return `status ${String(status)}`;
-  return failure instanceof Error ? failure.name : "unknown";
+  return status === undefined ? describeFailure(failure) : `status ${String(status)}`;
 }
 
 /**

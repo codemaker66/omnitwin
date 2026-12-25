@@ -42,6 +42,11 @@ function validationError(reply: FastifyReply, details: unknown): FastifyReply {
 
 
 
+/**
+ * The venue whose connections or embeds are listed, or null once refused. What
+ * a venue is connected to, and by which reference to its credentials, is for
+ * the people who may change it, so the lists ask what the writes ask.
+ */
 function resolveVenueScope(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -62,7 +67,7 @@ function resolveVenueScope(
     void reply.status(403).send({ error: "User has no venue scope", code: "FORBIDDEN" });
     return null;
   }
-  if (requestedVenueId !== undefined && requestedVenueId !== user.venueId) {
+  if ((requestedVenueId !== undefined && requestedVenueId !== user.venueId) || !canAdministerVenue(user, user.venueId)) {
     void reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     return null;
   }

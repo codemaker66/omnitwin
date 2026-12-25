@@ -40,7 +40,7 @@ const rules = [
   ["a public preview opens meanwhile", S + "stores/editor-store.ts", "(refusal.status !== 403 && !senderNotChecked(refusal))", "refusal.status !== 403", [V.preview]],
   ["one full stop", S + "pages/diary/components/BookingDrawer.tsx", "caught.message.replace(/\\.$/u, \"\")", "caught.message", [V.drawer]],
   ["the card says why", S + "components/auth/ClerkAuthBridge.tsx", ": unasked ?", ": unasked && pending ?", [V.card]],
-  ["no message of the provider's in a log", M + "sign-in-provider.ts", "return `status ${String(status)}`", "return `status ${String(status)} ${String(Reflect.get(error as object, \"message\"))}`", [T.refusal]],
+  ["no message of the provider's in a log", M + "sign-in-provider.ts", "describeFailure(failure) : `status ${String(status)}`", "describeFailure(failure) : `status ${String(status)} ${String(Reflect.get(error as object, \"message\"))}`", [T.refusal]],
   ["keys that could not be read are said to be so", M + "auth.ts", "if (error instanceof SignInProviderUnreachable) return", "if (error === SignInProviderUnreachable) return", [T.refusal]],
   ["a person who could not be asked for is said to be so", M + "auth.ts", "emailResolution.code === SIGN_IN_UNAVAILABLE.code ? 503 : 403", "emailResolution.code === \"EMAIL_REQUIRED\" ? 503 : 403", [T.refusal]],
   ["requests use the keys held", M + "auth.ts", "payload = await verifySessionToken(token,", "payload = await (await import(\"@clerk/backend\")).verifyToken(token,", [T.db]],
