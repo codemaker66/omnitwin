@@ -699,7 +699,7 @@ export async function registerDiaryLive(
     unsubscribeConversationFrames();
   });
 
-  server.get("/ws/diary", { websocket: true }, (socket, _request) => {
+  server.get("/ws/diary", { websocket: true, exposeHeadRoute: false }, (socket, _request) => {
     let connection: DiaryLiveConnection | null = null;
     let venueId: string | null = null;
     let actor: MutationActor | null = null;
