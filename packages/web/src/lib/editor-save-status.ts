@@ -312,7 +312,8 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
       status: "Draft",
       detail: input.keptOnDevice ? keptWhere(true) : input.isDirty ? keptWhere(false) : null,
       mark: "draft",
-      notice: refusal,
+      // A guest settles other clashes in the planner's own notice; that Studio has the plan now is said here too.
+      notice: refusal ?? (input.conflict?.savedInStudio === true ? conflictNotice({ ...input.conflict, keptOnDevice: input.keptOnDevice }, timeZone) : null),
       lineAction: { id: "sign-in", label: "Sign in to keep it" },
     });
   }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { persistAnonymousPlannerDraft, plannerDraftKeyFor } from "../../lib/anonymous-planner-draft.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
-import { placedObjectToEditor, useEditorStore } from "../editor-store.js";
+import { STILL_HERE_MS, placedObjectToEditor, useEditorStore } from "../editor-store.js";
 
 vi.mock("../../observability/failure-reports.js", () => ({ reportFailure: vi.fn() }));
 vi.mock("../../api/action-log.js", () => ({
@@ -33,12 +33,18 @@ describe("a plan at its address, saved in Studio or not", () => {
   const asked: string[] = [];
   const left: string[] = [];
   let openIn: string | undefined;
+  /** Whether the plan is a visitor's; by the route it is read through where a case does not say. */
+  let visitors: boolean | undefined;
+  let saveAnswer: () => Response;
   let studio: (signal: AbortSignal | undefined) => Promise<Response>;
 
   beforeEach(() => {
     localStorage.clear();
     [asked, left].forEach((list) => { list.length = 0; });
     openIn = "studio";
+    visitors = undefined;
+    saveAnswer = () => new Response("{\"error\":\"Something went wrong.\"}", { status: 500, headers: { "content-type": "application/json" } });
+    window.history.replaceState(null, "", `/plan/${PLAN}`);
     studio = () => Promise.resolve(json({ studio: "open" }));
     store().reset();
     useAuthStore.getState().setUser(ME);
@@ -47,9 +53,9 @@ describe("a plan at its address, saved in Studio or not", () => {
       const { pathname } = new URL(url, "https://api.test");
       asked.push(pathname);
       if (pathname.startsWith("/studio/")) return studio(init?.signal ?? undefined);
-      if (init?.method === "POST") return Promise.resolve(new Response("{\"error\":\"Something went wrong.\"}", { status: 500, headers: { "content-type": "application/json" } }));
+      if (init?.method === "POST") return Promise.resolve(saveAnswer());
       return Promise.resolve(json({ data: {
-        id: PLAN, spaceId: ROOM, venueId: VENUE, userId: ME.id, name: "A dinner", isPublicPreview: pathname.startsWith("/public/"), revision: 4, objects: [], ...(openIn === undefined ? {} : { openIn }),
+        id: PLAN, spaceId: ROOM, venueId: VENUE, userId: ME.id, name: "A dinner", isPublicPreview: visitors ?? pathname.startsWith("/public/"), revision: 4, objects: [], ...(openIn === undefined ? {} : { openIn }),
       } }));
     }));
   });
@@ -61,11 +67,40 @@ describe("a plan at its address, saved in Studio or not", () => {
     store().reset();
   });
 
-  it.each([["signed in", true], ["by its link", false]] as const)("%s: leads on to Studio, and draws nothing here first", async (_who, signedIn) => {
+  /** Opens the plan, which leads on: the page is given up at once, and the load waits to be gone with it. */
+  async function leadsOn(signedIn = true): Promise<void> {
+    void store().loadConfiguration(PLAN, signedIn);
+    await vi.waitFor(() => { expect(left).toEqual([STUDIO]); });
+  }
+
+  it.each([["signed in", true], ["by its link", false]] as const)("%s: leads on to Studio, and does not draw the room first", async (_who, signedIn) => {
     if (!signedIn) useAuthStore.getState().setUser(null);
-    await store().loadConfiguration(PLAN, signedIn);
-    expect(left).toEqual([STUDIO]);
+    await leadsOn(signedIn);
     expect(store()).toMatchObject({ configId: null, isLoading: true, error: null });
+  });
+
+  it("the browser kept this page, as when the person is asked about words not sent and stays: the plan opens here", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const opening = store().loadConfiguration(PLAN, true);
+    await vi.waitFor(() => { expect(left).toEqual([STUDIO]); });
+    await vi.advanceTimersByTimeAsync(STILL_HERE_MS - 100);
+    expect(store()).toMatchObject({ configId: null, isLoading: true });
+    await vi.advanceTimersByTimeAsync(200);
+    await opening;
+    expect(left).toEqual([STUDIO]);
+    expect(store()).toMatchObject({ configId: PLAN, isLoading: false });
+  });
+
+  it("they went to another page while it was asked: the late answer takes nobody away from there", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    studio = () => new Promise((resolve) => { answer = resolve; });
+    const opening = store().loadConfiguration(PLAN, true);
+    await vi.waitFor(() => { expect(asked).toContain("/studio/state.json"); });
+    window.history.pushState(null, "", "/my-events/one");
+    answer(json({ studio: "open" }));
+    await opening;
+    expect(left).toEqual([]);
+    expect(store()).toMatchObject({ configId: PLAN, isLoading: false });
   });
 
   it("a plan of this planner's opens here, and Studio is not even asked after", async () => {
@@ -148,37 +183,71 @@ describe("a plan at its address, saved in Studio or not", () => {
       expect(store().adoptServerConfiguration({ ...newest, revision: 6, openIn: undefined })).toEqual({ status: "held" });
       expect(store().saveConflict).toMatchObject({ currentRevision: 6, savedInStudio: true });
     });
+
+    it("Studio saved over it since the choice was put, and nothing told this page: a refused Keep mine makes it known", async () => {
+      openIn = undefined;
+      await store().loadConfiguration(PLAN, true);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      saveAnswer = () => new Response(JSON.stringify({ error: "This plan was last saved in the new planner. Open it there to change it.", code: "PLAN_FORMAT_NEWER" }), { status: 409, headers: { "content-type": "application/json" } });
+      expect(await store().keepMine(true)).toBe(false);
+      expect(store()).toMatchObject({ saveErrorCode: "PLAN_FORMAT_NEWER", isDirty: true, objects: [{}], saveConflict: { savedInStudio: true } });
+    });
   });
 
   it("what stood in its place and cannot be read is taken away, as before, and holds nobody here", async () => {
     localStorage.setItem(plannerDraftKeyFor(PLAN, ME.id), "{}");
-    await store().loadConfiguration(PLAN, true);
-    expect([left, localStorage.getItem(plannerDraftKeyFor(PLAN, ME.id))]).toEqual([[STUDIO], null]);
+    await leadsOn();
+    expect(localStorage.getItem(plannerDraftKeyFor(PLAN, ME.id))).toBeNull();
   });
 
   it.each([
-    ["nobody's, from before they signed in", null, true],
-    ["another account's, while nobody can say yet who is here", "someone-else", false],
-  ] as const)("work kept on this device keeps the plan here: %s", async (_whose, owner, known) => {
+    ["while nobody can say yet who is here", { accessStatus: "checking", isLoading: true }],
+    ["when who is here could not be checked", { accessStatus: "error", isLoading: false }],
+    ["while an account waits to be let in", { accessStatus: "pending", isLoading: false }],
+  ] as const)("anybody's work on this device keeps the plan here %s", async (_when, access) => {
     // As the bridge asks it: only that it is there.
-    localStorage.setItem(plannerDraftKeyFor(PLAN, owner), "{}");
-    if (!known) useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
-    await store().loadConfiguration(PLAN, known);
+    localStorage.setItem(plannerDraftKeyFor(PLAN, "someone-else"), "{}");
+    useAuthStore.setState({ user: null, isAuthenticated: false, ...access });
+    await store().loadConfiguration(PLAN, false);
     expect([left, asked.some((address) => address.startsWith("/studio/"))]).toEqual([[], false]);
     expect(store()).toMatchObject({ configId: PLAN, isLoading: false });
+  });
+
+  describe("nobody's work, kept from before they signed in", () => {
+    const table = placedObjectToEditor({
+      id: "00000000-0000-4000-8000-000000000001", configurationId: PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
+      positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
+    });
+    beforeEach(() => {
+      expect(persistAnonymousPlannerDraft({
+        configId: PLAN, spaceId: ROOM, venueId: VENUE, configRevision: 4, isPublicPreview: true, objects: [table], baseObjects: [], isDirty: true, ownerUserId: null,
+      })).toBe(true);
+    });
+
+    it("on a visitor's plan opens here", async () => {
+      visitors = true;
+      await store().loadConfiguration(PLAN, true);
+      expect([left, asked.some((address) => address.startsWith("/studio/"))]).toEqual([[], false]);
+      expect(store()).toMatchObject({ configId: PLAN, isLoading: false, isDirty: true, objects: [{ id: table.id }] });
+    });
+
+    it("on a plan that is somebody's now holds nobody back: this planner would open it without that work", async () => {
+      visitors = false;
+      await leadsOn();
+      expect(localStorage.getItem(plannerDraftKeyFor(PLAN, null))).not.toBeNull();
+    });
   });
 
   it("another account's work, and this person's on another plan, hold nobody back", async () => {
     localStorage.setItem(plannerDraftKeyFor(PLAN, "someone-else"), "{}");
     localStorage.setItem(plannerDraftKeyFor(ANOTHER_PLAN, ME.id), "{}");
-    await store().loadConfiguration(PLAN, true);
-    expect(left).toEqual([STUDIO]);
+    await leadsOn();
   });
 
-  it("another layout's work was lost on the way: the plan opens here, where they are told of it", async () => {
-    // A table was moved there, no save of it lands, and the device keeps nothing.
+  it.each([["was lost on the way", false], ["waits on this device", true]] as const)("another layout's work %s: the plan opens here, where they are told of it", async (_what, kept) => {
+    // A table was moved there, and no save of it lands.
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    if (!kept) vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
     const table = placedObjectToEditor({
       id: "00000000-0000-4000-8000-000000000001", configurationId: ANOTHER_PLAN, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
       positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
@@ -191,7 +260,7 @@ describe("a plan at its address, saved in Studio or not", () => {
 
     await store().loadConfiguration(PLAN, true);
     expect(left).toEqual([]);
-    expect(store()).toMatchObject({ configId: PLAN, leftBehind: { configId: ANOTHER_PLAN, kept: false } });
+    expect(store()).toMatchObject({ configId: PLAN, leftBehind: { configId: ANOTHER_PLAN, kept } });
   });
 
   it("another plan was asked for meanwhile: the late answer leads nobody away from it", async () => {

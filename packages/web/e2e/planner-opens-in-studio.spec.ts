@@ -79,6 +79,33 @@ test("a link to a plan that Studio saved opens Studio, and Back goes to where th
   expect(placeOf(page)).toBe(MAIL);
 });
 
+test("a link to a plan that Studio saved, and the person stays when the browser asks before it leaves: the plan opens here", async ({ context }) => {
+  const server = new PlannerSaveServer();
+  const page = await atTheMail(context, server);
+  server.saveInStudio(PLAN);
+  // The page holds words that were not sent, so the browser asks before it is left, once it has been touched.
+  await context.addInitScript(() => {
+    if (window.location.pathname.startsWith("/plan/")) window.addEventListener("beforeunload", (event) => { event.preventDefault(); });
+  });
+  let touched: () => void = () => undefined;
+  const untilTouched = new Promise<void>((resolve) => { touched = resolve; });
+  await context.route((url) => url.pathname === "/studio/state.json", async (route) => {
+    await untilTouched;
+    await route.fulfill({ json: { studio: "open" } });
+  });
+  const questions: string[] = [];
+  page.on("dialog", (question) => { questions.push(question.type()); void question.dismiss(); });
+
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/studio/state.json", { timeout: 60_000 });
+  await page.getByRole("link", { name: "Open the plan" }).click();
+  await asked;
+  await page.mouse.click(640, 300);
+  touched();
+  await expect.poll(() => questions).toEqual(["beforeunload"]);
+  await expect.poll(() => tableX(page), { timeout: 60_000 }).toBe(5);
+  expect(placeOf(page)).toBe(`/plan/${PLAN}`);
+});
+
 test("work kept here on a plan that Studio has saved since: the refused save leads there, and the way back arrives with the work", async ({ context }, testInfo) => {
   const server = new PlannerSaveServer();
   const page = await atTheMail(context, server);

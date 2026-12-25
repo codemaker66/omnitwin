@@ -4,11 +4,12 @@ import { z } from "zod";
 // Whether Studio's pages are open on this site, for anything that would lead
 // somebody there.
 //
-// Every build writes /studio/state.json with the state it left /studio/ in
-// (studio-pages-staging.ts): {"studio":"open"} only when Studio's page, its
-// pictures and the bridge are all there, else {"studio":"closed"}. The app was
-// bundled before that is known, and an older page of the app may ask a newer
-// site, so the answer is read when it is needed and is never built in.
+// From the release that puts Studio's pages on this site, every build writes
+// /studio/state.json with the state it left /studio/ in: {"studio":"open"} only
+// when Studio's page, its pictures and the bridge are all there, else
+// {"studio":"closed"}. The app was bundled before that is known, and an older
+// page of the app may ask a newer site, so the answer is read when it is needed
+// and is never built in.
 //
 // Only that one answer means open. A missing file, the app's own page in its
 // place, an answer that is cut short, no connection and no answer in time all

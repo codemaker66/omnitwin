@@ -192,16 +192,22 @@ export function plannerDraftKeptFrom(configId: string | null, ownerUserId: strin
 
 /**
  * Whether this device has kept work for the layout that this planner would
- * open for the person: under their own account, or under nobody's. While a page
- * does not know yet who is there, anyone's counts. Only whether it is there is
- * asked, never what it says: Trades Hall Studio asks the same before it offers
- * the way back to that work, and the two answers have to agree.
+ * open for the person: under their own account, or, while the layout is a
+ * visitor's, under nobody's. A layout that is somebody's is never opened with
+ * nobody's work, so a copy left from before it was claimed does not count.
+ * While a page does not know yet who is there, anyone's counts. Only whether
+ * it is there is asked, never what it says: Trades Hall Studio asks the same
+ * before it offers the way back to that work, and the two answers have to agree.
  */
-export function plannerDraftIsHere(configId: string, ownerUserId: string | null, whoIsKnown: boolean): boolean {
+export function plannerDraftIsHere(
+  { id: configId, isPublicPreview }: { readonly id: string; readonly isPublicPreview: boolean },
+  ownerUserId: string | null,
+  whoIsKnown: boolean,
+): boolean {
   const storage = storageAvailable();
   if (storage === null) return false;
   try {
-    if (storage.getItem(anonymousPlannerDraftKey(configId)) !== null) return true;
+    if (isPublicPreview && storage.getItem(anonymousPlannerDraftKey(configId)) !== null) return true;
     if (whoIsKnown) return ownerUserId !== null && storage.getItem(signedInPlannerDraftKey(ownerUserId, configId)) !== null;
     const [start = "", end = ""] = signedInPlannerDraftKey("*", configId).split("*");
     return Array.from({ length: storage.length }, (_, index) => storage.key(index) ?? "").some((key) => key.startsWith(start) && key.endsWith(end));

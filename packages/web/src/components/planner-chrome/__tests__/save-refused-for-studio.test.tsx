@@ -126,6 +126,24 @@ describe("a save refused because the plan is Studio's", () => {
     });
   });
 
+  it("the slate tells a visitor too, who settles any other clash elsewhere", () => {
+    audience.value = { ...audience.value, signedIn: false };
+    const clash = { expectedRevision: 1, currentRevision: 2, message: "Layout changed on the server.", changedBy: null, changedAt: null, byYou: false, theirChange: null } as const;
+    useEditorStore.setState({ saveError: null, saveErrorCode: null, saveConflict: clash });
+    const { unmount } = render(<MemoryRouter initialEntries={[`/plan/${PLAN}`]}><Slate /></MemoryRouter>);
+    expect(screen.queryByRole("alert")).toBeNull();
+    unmount();
+
+    useEditorStore.setState({ saveConflict: { ...clash, savedInStudio: true } });
+    useEditorStore.setState({ keptOnDevice: true });
+    render(<MemoryRouter initialEntries={[`/plan/${PLAN}`]}><Slate /></MemoryRouter>);
+    const notice = screen.getByRole("alert");
+    expect(notice.textContent).toContain("This plan was last saved in the new planner.");
+    expect(notice.textContent).toContain("Your changes are kept on this device.");
+    fireEvent.click(within(notice).getByRole("button", { name: "Open it there" }));
+    expect(went).toEqual([STUDIO]);
+  });
+
   it("no save line calls it a save to make again", () => {
     const refused = { configId: PLAN, saving: false, dirty: true, saveError: SENTENCE, conflicted: false, online: true, refusedForHeldNote: refusedOverHeldNote("PLAN_FORMAT_NEWER") };
     expect(headerSaveLabel(refused)).toBe(SENTENCE);

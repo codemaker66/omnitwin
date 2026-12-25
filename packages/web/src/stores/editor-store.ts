@@ -44,6 +44,7 @@ import {
   nothingRemovedLine,
   nothingUndoneLine,
   ownWordsOverHeldNotes,
+  PLAN_FORMAT_NEWER_CODE,
   recordedNotes,
   refusedClearsLine,
   refusedOverHeldNote,
@@ -1998,9 +1999,18 @@ function draftForLoad(config: configApi.Configuration, isAuthenticated: boolean 
 }
 
 /** Whether this device keeps work on the layout that opening it anywhere else would leave behind. */
-function workStaysHere(configId: string): boolean {
-  return plannerDraftIsHere(configId, draftOwner(), !useAuthStore.getState().isLoading);
+function workStaysHere(config: Pick<configApi.Configuration, "id" | "isPublicPreview">): boolean {
+  // An access check that failed, or has not been answered, says nothing of who is here.
+  const { isLoading, accessStatus } = useAuthStore.getState();
+  return plannerDraftIsHere(config, draftOwner(), !isLoading && accessStatus !== "error" && accessStatus !== "pending");
 }
+
+/**
+ * How long a page that gave its place to Studio waits to be gone. The browser
+ * can keep it: asked about words not sent, the person chose to stay, or they
+ * pressed Stop. The plan then opens here rather than being said to open for ever.
+ */
+export const STILL_HERE_MS = 10_000;
 
 /**
  * The draft, unless another open page wrote it: that page's in-progress work
@@ -2033,6 +2043,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   loadConfiguration: async (configId, isAuthenticated) => {
     const request = ++configurationLoadRequest;
+    const askedAt = window.location.pathname;
     // Taken by every load, so a handoff never outlives the load it was for.
     const handedOff = publicConfigurationHandoff.take(configId);
     // The open layout's failed reload stands through another plan's read: only its own read begins it afresh.
@@ -2060,16 +2071,20 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // The plan was saved in Trades Hall Studio, and opens there. Not where
       // this planner kept work on it on this device, which nothing else can
       // show: that opens here, and a save of it is refused in words that say
-      // why. Nor where another layout's work was lost on the way: this page
-      // is the one that says so.
-      if (config.openIn === "studio" && lostOnLeaving === null && !workStaysHere(config.id)) {
+      // why. Nor where this page has something to say of another layout, whose
+      // work was lost on the way or waits on this device: only here is it said.
+      const note = get().leftBehind;
+      const speaksOfAnother = lostOnLeaving !== null || (note !== null && note.configId !== config.id);
+      if (config.openIn === "studio" && !speaksOfAnother && !workStaysHere(config)) {
         const isOpen = await isStudioOpen();
         if (request !== configurationLoadRequest) return;
-        // The screen goes on saying that the plan opens until Studio's page is there.
-        if (isOpen) {
-          // In this page's place, so that Back does not come to one that leads on again.
+        // A person who has gone to another page meanwhile is not taken away from it.
+        if (isOpen && window.location.pathname === askedAt) {
+          // In this page's place, so that Back does not come to one that leads on again. The screen goes on saying that
+          // the plan opens until Studio's page is there.
           window.location.replace(studioPlanAddress(config.id));
-          return;
+          await new Promise((resolve) => { setTimeout(resolve, STILL_HERE_MS); });
+          if (request !== configurationLoadRequest) return;
         }
       }
       // A GET may have captured its row before a concurrent save was accepted.
@@ -3732,6 +3747,7 @@ async function saveDocument(
       return false;
     }
     const message = err instanceof Error ? err.message : "Save failed";
+    const choice = get().saveConflict;
     // Log the failing payload so we can see which field the server rejects.
     // Safe to log — no PII in the placed-object batch.
     // The status only: the server's message may quote the layout's own words.
@@ -3747,6 +3763,8 @@ async function saveDocument(
       saveError: refusedOverHeldNote(code) ? saidTogether(message, refusedClearsLine(get())) : message,
       saveErrorCode: code,
       ...(code === "CONFIG_LOCKED" ? { reviewLockRefused: true } : {}),
+      // "Keep mine" over a version Studio has saved over since the choice was put: from here on the choice knows.
+      ...(code === PLAN_FORMAT_NEWER_CODE && choice !== null ? { saveConflict: { ...choice, savedInStudio: true } } : {}),
     });
     return false;
   }
