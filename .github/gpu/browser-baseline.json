@@ -1322,11 +1322,11 @@
     {
       "date": "2026-12-25",
       "reason": "A plan that was saved in Trades Hall Studio opens there from its one address (T-1089). Whether the page gives its place to Studio, so that Back goes to where the link was, whether the plan still opens when the browser asks first and the person stays, and whether work kept on the device survives a whole visit to Studio and back are the browser's own to show.",
-      "sourceCommit": "507049d8abf5b2a2c809fbd9f6d71e02731981f2",
+      "sourceCommit": "e6f4453b213812e2cfae3cf73f14fbbdc580661b",
       "sourceFile": "packages/web/e2e/planner-opens-in-studio.spec.ts",
-      "sourceFileGitBlobSha256": "a465d1488bfe2abdd5787e02f99ed20b4668a3eaf08600ca5e59c38a4f8e62a9",
+      "sourceFileGitBlobSha256": "6614ee6338157ebc1b0719868310c96de7318744187935b9e31d85f1430ce5ca",
       "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-opens-in-studio.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
-      "inventorySha256": "5028cb9ba2cad864f7a3d5481b263b81e4b94ccc390fde1e9f3b81a985e5654b",
+      "inventorySha256": "58f11f722e06dcbd80fc7bf00bd3db840376d876fd20804a2c7c1121964874bf",
       "caseIds": [
         "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
         "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
