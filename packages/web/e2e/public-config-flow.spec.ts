@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { captureLaunchOptions } from "./support/capture-launch";
+import { expectPlanPictureSent, takePlanPictures } from "./support/plan-picture";
 
 // ---------------------------------------------------------------------------
 // E2E: Public configuration flow
@@ -687,13 +688,11 @@ placedObjectsTest.describe("Editor with placed objects", () => {
       `${API}/public/configurations/${CONFIG_ID}/objects/batch`,
       (route) => { void route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } }); },
     );
-    await page.route(
-      `${API}/public/configurations/${CONFIG_ID}/thumbnail`,
-      (route) => { void route.fulfill({ json: { data: MOCK_CONFIG_WITH_OBJECTS } }); },
-    );
+    await takePlanPictures(page, `${API}/public/configurations/${CONFIG_ID}/thumbnail`, MOCK_CONFIG_WITH_OBJECTS);
 
     await page.getByRole("button", { name: "Send to Events Team" }).click();
-    await expect(page.getByTestId("guest-enquiry-form")).toBeVisible({ timeout: 8_000 });
+    await expectPlanPictureSent(page);
+    await expect(page.getByTestId("guest-enquiry-form")).toBeVisible();
   });
 
   // Send's answer when the layout cannot go (T-884). In the desk's corner the words stand over the button, at its
@@ -713,7 +712,7 @@ placedObjectsTest.describe("Editor with placed objects", () => {
       if (saves === "held") await heldBack;
       await route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } });
     });
-    await page.route(`${API}/public/configurations/${CONFIG_ID}/thumbnail`, (route) => { void route.fulfill({ json: { data: MOCK_CONFIG_WITH_OBJECTS } }); });
+    await takePlanPictures(page, `${API}/public/configurations/${CONFIG_ID}/thumbnail`, MOCK_CONFIG_WITH_OBJECTS);
     await openPlacedLayout(page, "?eventId=e2e-event-001");
     const card = page.getByRole("contentinfo", { name: "Your event schedule" });
     await expect(card).toBeVisible();
@@ -821,7 +820,8 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     // Once the save gets through, the press sends: the form opens, and the switch steps back down.
     saves = "taken";
     letTheSaveAnswer();
-    await expect(page.getByTestId("guest-enquiry-form")).toBeVisible({ timeout: 8_000 });
+    await expectPlanPictureSent(page);
+    await expect(page.getByTestId("guest-enquiry-form")).toBeVisible();
     await expect(said).toHaveText("");
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue("--send-words-rise"))).toBe("");
   });
@@ -832,10 +832,7 @@ placedObjectsTest.describe("Editor with placed objects", () => {
       `${API}/public/configurations/${CONFIG_ID}/objects/batch`,
       (route) => { void route.fulfill({ json: { data: { objects: [MOCK_OBJECT], revision: 2 } } }); },
     );
-    await page.route(
-      `${API}/public/configurations/${CONFIG_ID}/thumbnail`,
-      (route) => { void route.fulfill({ json: { data: MOCK_CONFIG_WITH_OBJECTS } }); },
-    );
+    await takePlanPictures(page, `${API}/public/configurations/${CONFIG_ID}/thumbnail`, MOCK_CONFIG_WITH_OBJECTS);
     await page.route(
       `${API}/public/enquiries`,
       (route) => { void route.fulfill({ json: { enquiryId: "e2e-enq-001", message: "Enquiry received" } }); },
@@ -843,7 +840,8 @@ placedObjectsTest.describe("Editor with placed objects", () => {
 
     // Open the enquiry modal
     await page.getByRole("button", { name: "Send to Events Team" }).click();
-    await page.getByTestId("guest-enquiry-form").waitFor({ state: "visible", timeout: 8_000 });
+    await expectPlanPictureSent(page);
+    await expect(page.getByTestId("guest-enquiry-form")).toBeVisible();
 
     // Fill the required email field and submit
     await page.locator("#ge-email").fill("test@example.com");
