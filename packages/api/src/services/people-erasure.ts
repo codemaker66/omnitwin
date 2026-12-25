@@ -47,6 +47,7 @@ import { eventNameOfSeed } from "./event-binding.js";
 import { eventsMadeFor, type MadeBy, type MadeForRecords } from "./events-made-for.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
+import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
@@ -201,7 +202,9 @@ export interface RemovedCounts {
   /** Proposals whose accepted name was cleared or whose title named them. */
   readonly proposals: number;
   /** Kept rows whose text named them: deals, calls and notes, Diary bookings,
-   *  events, staff comments and notes, change feed entries, notices. */
+   *  events, staff comments and notes, what was written down of a night,
+   *  change feed entries, notices; and a thing of a night whose photographs
+   *  went. */
   readonly reworded: number;
 }
 
@@ -1680,6 +1683,9 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
+  // Every night the venue closed, whoever's booking it was: a colleague's words about a broken chair can name them.
+  // Photographs go from their own bookings alone.
+  for (const key of await eraseFromNights(tx, { venueId, names, bookingIds: records.bookingIds })) changed.add(key);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const staying = await notesToKeep(tx, records);
 

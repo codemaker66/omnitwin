@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { files, spaces, enquiries, referenceLoadouts } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
-import { canManageVenue, canWritePricing } from "../utils/query.js";
+import { canManageVenue, canRecordObservation, canWritePricing } from "../utils/query.js";
 import { competitorVenueOf } from "../services/competitor-watch-data.js";
 import type { Env } from "../env.js";
 import type { UploadObjectStore } from "../services/cleanup.js";
@@ -23,7 +23,10 @@ const ALLOWED_CONTENT_TYPES = [
 
 // competitor_watch: a screenshot or brochure kept with a price capture; its
 // context id is the competitor's, scoped to the people who set prices.
-export const UPLOAD_CONTEXTS = ["venue", "space", "asset", "enquiry", "loadout", "public_marketing", "competitor_watch"] as const;
+// night_close: a photograph of damage, or of something about the building, kept
+// with the night it was seen on (T-1065); its context id is the venue's, scoped
+// to the floor. It is read with its night and never listed here.
+export const UPLOAD_CONTEXTS = ["venue", "space", "asset", "enquiry", "loadout", "public_marketing", "competitor_watch", "night_close"] as const;
 const UPLOAD_VISIBILITIES = ["private", "public"] as const;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
@@ -56,6 +59,14 @@ const PresignedBody = z.object({
       code: "custom",
       path: ["filename"],
       message: "Filename extension does not match content type",
+    });
+  }
+
+  if (body.context === "night_close" && body.contentType === "application/pdf") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["contentType"],
+      message: "A night's close keeps photographs only",
     });
   }
 
@@ -358,6 +369,11 @@ export async function resolveUploadScope(
     return { venueId, keyPrefix: `private/venues/${venueId}/competitor-watch/${contextId}`, visibility };
   }
 
+  if (context === "night_close") {
+    if (!canRecordObservation(user, contextId)) return null;
+    return { venueId: contextId, keyPrefix: `private/venues/${contextId}/night-close`, visibility };
+  }
+
   return null;
 }
 
@@ -366,7 +382,9 @@ export async function resolveUploadScope(
  * uploader they are limited to (null uploader: every file). The venue lists
  * everything. An enquiry's client reaches it as its customer and lists only
  * the files they sent: the venue's own uploads to an enquiry are its working
- * papers, and nothing yet marks one as shared with the client.
+ * papers, and nothing yet marks one as shared with the client. A night's
+ * photographs are read with the night (routes/night-close.ts), which leaves
+ * out one nobody kept; nobody lists them here.
  */
 async function resolveListAccess(
   db: Database,
@@ -374,6 +392,7 @@ async function resolveListAccess(
   context: UploadContext,
   contextId: string,
 ): Promise<{ readonly uploadedBy: string | null } | null> {
+  if (context === "night_close") return null;
   const visibility: UploadVisibility = context === "public_marketing" ? "public" : "private";
   const scope = await resolveUploadScope(db, user, context, contextId, visibility);
   if (scope === null) return null;

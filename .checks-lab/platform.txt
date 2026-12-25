@@ -1,0 +1,4 @@
+src/__tests__/night-close-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/building-checks-postgres.test.ts
+src/__tests__/booking-event-bind-postgres.test.ts
