@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { plannerDraftKeyFor } from "../../lib/anonymous-planner-draft.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
-import { useEditorStore } from "../editor-store.js";
+import { placedObjectToEditor, useEditorStore } from "../editor-store.js";
 
 vi.mock("../../observability/failure-reports.js", () => ({ reportFailure: vi.fn() }));
 vi.mock("../../api/action-log.js", () => ({
@@ -22,6 +22,7 @@ const VENUE = "00000000-0000-4000-8000-0000000000a1";
 const ROOM = "00000000-0000-4000-8000-000000000051";
 const ME: AuthUser = { id: "user-planner", email: "planner@example.test", role: "planner", platformRole: "none", venueId: null, name: "Test planner" };
 const STUDIO = `/studio/index.html?plan=${PLAN}`;
+const ANOTHER_PLAN = "00000000-0000-4000-8000-00000000c0f2";
 
 const store = () => useEditorStore.getState();
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { "content-type": "application/json; charset=utf-8" } });
@@ -46,6 +47,7 @@ describe("a plan at its address, saved in Studio or not", () => {
       const { pathname } = new URL(url, "https://api.test");
       asked.push(pathname);
       if (pathname.startsWith("/studio/")) return studio(init?.signal ?? undefined);
+      if (init?.method === "POST") return Promise.resolve(new Response("{\"error\":\"Something went wrong.\"}", { status: 500, headers: { "content-type": "application/json" } }));
       return Promise.resolve(json({ data: {
         id: PLAN, spaceId: ROOM, venueId: VENUE, userId: ME.id, name: "A dinner", isPublicPreview: pathname.startsWith("/public/"), revision: 4, objects: [], ...(openIn === undefined ? {} : { openIn }),
       } }));
@@ -118,9 +120,39 @@ describe("a plan at its address, saved in Studio or not", () => {
 
   it("another account's work, and this person's on another plan, hold nobody back", async () => {
     localStorage.setItem(plannerDraftKeyFor(PLAN, "someone-else"), "{}");
-    localStorage.setItem(plannerDraftKeyFor("00000000-0000-4000-8000-00000000c0f2", ME.id), "{}");
+    localStorage.setItem(plannerDraftKeyFor(ANOTHER_PLAN, ME.id), "{}");
     await store().loadConfiguration(PLAN, true);
     expect(left).toEqual([STUDIO]);
+  });
+
+  /** This page has a layout open with a table that was moved, no save of it lands, and the device keeps nothing. */
+  function openWithWorkNowhereElse(configId: string): void {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    const table = placedObjectToEditor({
+      id: "00000000-0000-4000-8000-000000000001", configurationId: configId, assetDefinitionId: "9a6c1f3e-0000-4000-8000-0000000000aa",
+      positionX: "1", positionY: "0", positionZ: "1", rotationX: "0", rotationY: "0", rotationZ: "0", scale: "1", sortOrder: 0, metadata: {},
+    });
+    useEditorStore.setState({
+      configId, spaceId: ROOM, venueId: VENUE, configRevision: 4, isPublicPreview: false, objects: [table], baseObjects: [table], isDirty: false, isSaving: false,
+      saveError: null, saveConflict: null, leftBehind: null, history: { past: [], future: [] },
+    });
+    store().updateObject(table.id, { positionX: 5 });
+  }
+
+  it("work that only this page has on the plan keeps it here", async () => {
+    openWithWorkNowhereElse(PLAN);
+    await store().loadConfiguration(PLAN, true);
+    expect([left, asked.some((address) => address.startsWith("/studio/"))]).toEqual([[], false]);
+    expect(store()).toMatchObject({ configId: PLAN, isDirty: true });
+    expect(store().objects[0]?.positionX).toBe(5);
+  });
+
+  it("another layout's work was lost on the way: the plan opens here, where they are told of it", async () => {
+    openWithWorkNowhereElse(ANOTHER_PLAN);
+    await store().loadConfiguration(PLAN, true);
+    expect(left).toEqual([]);
+    expect(store()).toMatchObject({ configId: PLAN, leftBehind: { configId: ANOTHER_PLAN, kept: false } });
   });
 
   it("another plan was asked for meanwhile: the late answer leads nobody away from it", async () => {
