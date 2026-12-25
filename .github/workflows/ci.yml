@@ -77,6 +77,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# A download of the code that has gone silent is given up after three minutes
+# (less than 1 KB a second for that long), and the checkout action then tries
+# it again, up to three times in all. Left alone, git waits for good: on
+# 25 December 2026 four machines stood still like that, for 8 to 42 minutes,
+# until something else ended the job. Not sooner than three minutes:
+# of the 20,421 checkouts of the three weeks before, eight took longer than
+# that, and every one ended well. A job without a limit of its own may run for
+# six hours, so each has one. .github/scripts/silent-downloads.test.mjs holds
+# both.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   changes:
     name: Change scope
@@ -260,6 +273,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -288,6 +302,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -316,6 +331,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -352,6 +368,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       dist_sha256: ${{ steps.dist.outputs.sha256 }}
     steps:
@@ -559,6 +576,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Only checkout uses the token, read-only, and keeps no copy of it (below),
     # so the pull request's own code the tests run cannot read it. No step
     # uses a secret.
@@ -633,6 +651,7 @@ jobs:
     # A web-side job: skipped for an API-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.api_only != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # The web app's suite is three quarters of the non-API test time. Vitest
     # splits its test files between the shards; together they run every file
     # once. The package's `test` script runs whole in each shard, so its few
@@ -829,7 +848,7 @@ jobs:
     # An API-side job: skipped for a web-only change (see the scope job).
     if: needs.changes.outputs.record_only != 'true' && needs.changes.outputs.web_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       actions: read
       contents: read
@@ -1181,7 +1200,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.record_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
     steps:
