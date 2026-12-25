@@ -1,4 +1,4 @@
-# T-1075: a page that gets no answer says so, and no longer waits for good
+# T-1075: a page on a dead line opens by itself, and one that gets no answer says so
 
 - Status: in review, in the pull request that adds this file.
 - Impact: 4. Effort: half a day. Dependencies: after T-1064, which it builds on. No migration, no change to the API, no graphics code.
@@ -14,9 +14,18 @@ readings had a limit of their own; about a hundred had none.
 
 ## What changes
 
-A reading (GET) ends when nothing has come for 35 seconds: no start of an answer, or no more of one that has begun. It then fails
-as a reading without a connection does, with the words "No answer came. Try again in a moment.", and the page shows what it has
-always shown for a failed reading, in most places with its own "Try again".
+**The page finds a dead line out, and opens by itself.** Chrome and Edge test a line only when something new is asked of it more
+than ten seconds after its last byte. Ten seconds later they drop it and ask everything that was open on it again, by themselves.
+So a reading (GET) that has been silent for 11 seconds asks the API something tiny, and again every 5 seconds while the silence
+lasts. One reading asks for all that wait on the page.
+
+- It asks `GET /health/live`: no sign-in, no database, and outside the limit on requests.
+- **It asks nothing while a change without an Idempotency-Key is on its way.** The browser asks a change again with all the rest,
+  and without a key the API could make it twice. Today any press on another page does the same; this adds no new way to it.
+
+**Where that does not help, the page says so.** A reading ends when nothing has come for 35 seconds: no start of an answer, or no
+more of one that has begun. It then fails as a reading without a connection does, with the words "No answer came. Try again in a
+moment.", and the page shows what it has always shown for a failed reading, in most places with its own "Try again".
 
 - **35 seconds** is past the API's own limit: it drops a request on which it has written nothing for 30, so nothing more can come.
 - **An answer that still arrives is never cut off.** Each piece of it starts the time again, on however slow a line.
@@ -27,7 +36,7 @@ always shown for a failed reading, in most places with its own "Try again".
 - A phone that was locked in the meantime has not waited: the time starts again when the page wakes, so that an answer which came
   while it slept is shown and not thrown away.
 
-The limit is one small file of its own, `packages/web/src/api/reading-limit.ts`.
+Both are one small file, `packages/web/src/api/reading-limit.ts`.
 
 ## Measured on a line that dies
 
@@ -38,24 +47,29 @@ pages were opened so; 34 of them ask the API something.
 | | before | after |
 | --- | --- | --- |
 | Still waiting | 33 of 34, after 60 seconds | one, the hallkeeper's sheet (see the end) |
-| What the others say | nothing | 35 to 36 seconds after their question, that it could not be read |
-| Their way to ask again | none | on 30 pages |
+| What the others do | nothing, and they say nothing | they open by themselves, 21 to 26 seconds after their first question |
+| What a person has to do | load the page again | nothing |
 
-- Pressed on those 30, it brought the answer on 24, after 10 to 11 seconds: Chrome tests a line that has been silent before it
-  takes a new one. The other six ask again too, by their code, but the stand-in has nothing for them, and they say the same of that.
-- The one page that did not wait before, the event-day board, asks every ten seconds. That made Chrome test the line, and the
-  answers to all its questions were there after 22 seconds.
-- Three pages say it without a button: Clients (its search still works), the Event Architect and the proposal's preview.
-- The Diary's "Connecting…" stays. It speaks of the live line, which is no reading.
+- Each of them had asked its tiny question two or three times by then, and none asked it again once its answers had come.
+- "Opened" means that every question was answered. The stand-in has no answer for some of them; there the page says so with its own
+  "Try again", as it does on a good line.
+- The one page that did not wait before, the event-day board, asks every ten seconds. That had made Chrome test the line all along.
+- The Diary's "Connecting…" stays. It speaks of the live line, which is no reading and which the stand-in does not have.
+
+The limit of 35 seconds is for a line that no new one replaces. It was measured before the tiny question was added: all but the sheet
+said 35 to 36 seconds after their question that it could not be read, 30 pages offered another try, and pressed, it brought the answer
+on the 24 for which the stand-in has one. Three say it without a button: Clients (its search still works), the Event Architect and the
+proposal's preview.
 
 ## Checked
 
-- `scripts/check.sh` on a hosted machine, every check passed: 538 test files, 12,882 cases, 14 skipped.
-- 14 new cases. Nine fail without the change; the other five hold what must stay as it was.
-- 21 faults were put into the code one at a time, and a test noticed each.
-- The pictures of all 41 pages, waiting and after a second try, were looked at.
+- Hosted machines, 25 December: run 51824256641 opened the 41 pages, and run 51829277200 passed 399 tests, the ones that read the
+  whole tree among them, with lint and types.
+- 21 new cases for the limit and the tiny question, and one more in the tests of the API client.
+- 33 faults were put into the code one at a time, and a test noticed each.
+- The pictures of all 41 pages were looked at, on the dead line and after it.
 - Not checked: a real phone in a real lift, and Safari and Firefox. Plain test pages had shown the day before that Safari tests a
-  silent line by itself after about 12 seconds and Firefox after about 65, so in Firefox this limit comes first.
+  silent line by itself after about 12 seconds and Firefox after about 65, so in Firefox the limit comes first.
 
 ## Left as it is
 
