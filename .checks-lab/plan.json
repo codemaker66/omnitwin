@@ -1,0 +1,110 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-forms.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-forms.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-forms.spec.ts; exit $c"
+    },
+    {
+     "name": "planted-faults-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/__tests__/venue-settings-form.test.ts src/components/dashboard/desk-words.ts src/components/dashboard/rota/PublishControl.tsx src/components/dashboard/rota/RotaView.tsx src/components/dashboard/rota/__tests__/RotaView.test.tsx src/components/dashboard/rota/__tests__/rota-publish.test.ts src/components/dashboard/rota/rota-publish.ts src/components/dashboard/rota/rota-unsaved.ts src/components/dashboard/venue-settings-form.ts src/components/requests/RequestsProvider.tsx src/components/requests/SlotRequests.tsx src/components/requests/__tests__/SlotRequests.test.tsx src/components/requests/__tests__/slot-asks.test.ts src/components/requests/requests-context.ts src/components/requests/slot-asks.ts src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSuppliers.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardSuppliers.test.tsx src/pages/hallkeeper/lib/__tests__/supplier-draft.test.ts src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx src/pages/hallkeeper/lib/supplier-draft.ts src/pages/hallkeeper/lib/use-supplier-arrivals.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "package-scope-script",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  },
+  "h": {
+   "steps": [],
+   "faults": {
+    "against": "against-h.txt",
+    "pkg": "web",
+    "names": [
+     "a-hundred-is-read-as-one",
+     "sign-out-counts-one-request-as-many",
+     "a-request-put-away-is-gone",
+     "a-retry-goes-under-a-new-key",
+     "a-refusal-settles-the-try-before-it",
+     "a-change-made-on-the-way-is-dropped",
+     "a-change-goes-under-the-old-key",
+     "a-reload-does-not-ask-about-a-lost-send",
+     "a-failure-behind-a-closed-form-is-not-said",
+     "a-request-is-said-to-be-kept-when-it-is-gone",
+     "a-request-made-without-its-change-is-a-failure",
+     "what-a-made-request-does-not-have-is-not-said",
+     "a-refused-request-gone-is-still-promised",
+     "a-lost-request-gone-is-still-promised",
+     "it-is-said-to-whoever-is-signed-in",
+     "the-button-does-not-go-on-with-it",
+     "a-second-press-sends-again",
+     "a-notice-names-the-last-press",
+     "the-room-is-the-slots-own",
+     "another-room-is-not-said",
+     "the-changed-form-names-no-room"
+    ]
+   }
+  }
+ }
+}
