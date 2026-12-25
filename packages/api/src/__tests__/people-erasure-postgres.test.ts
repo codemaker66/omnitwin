@@ -503,6 +503,56 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await value("SELECT actor_name AS value FROM booking_supplier_arrival_events WHERE arrival_id = $1", [arrivalId])).toBe("Jamie Floor");
   });
 
+  it("takes their name out of every night the venue closed, and lets go of the photographs of their own booking alone", async () => {
+    const email = `night-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Isla Nightowl", emails: [email] });
+    peopleIds.push(person);
+    const asked = await enquiry({ email, contactId: person });
+    const hold = await bookedEvent({ enquiryId: asked, kind: "hold", status: "released" });
+    const bookingId = await value("SELECT id AS value FROM bookings WHERE event_id = $1", [hold]);
+    // Her enquiry became another live person's evening: its photographs are of that person's things.
+    const director = await f.addPerson({ name: "Brodie Director", emails: [`brodie.night-${randomUUID().slice(0, 8)}@example.test`] });
+    peopleIds.push(director);
+    const his = await bookedEvent({ enquiryId: asked, opportunityId: await deal({ primaryContactId: director, sourceEnquiryId: asked }) });
+    const hisBookingId = await value("SELECT id AS value FROM bookings WHERE event_id = $1", [his]);
+    const [own, theirs, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const [ownPhoto, theirPhoto, otherPhoto] = [randomUUID(), randomUUID(), randomUUID()];
+    try {
+      // Three nights: her own, his, and one long after both, where a porter wrote her name against no booking.
+      for (const [night, day, item, words, booking, photo] of [
+        [randomUUID(), "2027-03-06", own, "Isla Nightowl's cousin broke a chair", bookingId, ownPhoto],
+        [randomUUID(), "2027-04-10", theirs, "Lamp knocked over", hisBookingId, theirPhoto],
+        [randomUUID(), "2027-09-18", other, "Umbrella left behind, Isla Nightowl may ask for it", null, otherPhoto],
+      ] as const) {
+        await f.pool.query("INSERT INTO venue_nights (id, venue_id, board_day) VALUES ($1, $2, $3)", [night, f.venueId, day]);
+        await f.pool.query(
+          `INSERT INTO venue_night_items (id, venue_id, night_id, kind, words, booking_id, written_at, written_by_name)
+           VALUES ($1, $2, $3, 'damage', $4, $5, now(), 'Jamie Floor')`, [item, f.venueId, night, words, booking]);
+        await f.pool.query(
+          `INSERT INTO files (id, file_key, filename, content_type, context, context_id, visibility, uploaded_by)
+           VALUES ($1, $2, 'chair.jpg', 'image/jpeg', 'night_close', $3, 'private', $4)`,
+          [photo, `private/venues/${f.venueId}/night-close/${photo}.jpg`, f.venueId, f.users.hallkeeper]);
+        await f.pool.query("INSERT INTO venue_night_item_photos (file_id, venue_id, item_id) VALUES ($1, $2, $3)", [photo, f.venueId, item]);
+      }
+      const erased = await post(`/people/${person}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+      // The two lines that named her are counted in what the erasure says it reworded.
+      expect(erased.json<{ data: { counts: unknown } }>().data.counts).toMatchObject({ reworded: 2 });
+      const items = await f.pool.query<Record<string, unknown>>(
+        `SELECT i.words, i.revision, i.written_by_name, i.photos_gone_at IS NOT NULL AS photos_gone,
+                (SELECT count(*)::int FROM venue_night_item_photos AS p WHERE p.item_id = i.id) AS photos
+           FROM venue_night_items AS i WHERE i.id = ANY($1::uuid[]) ORDER BY i.words`, [[own, theirs, other]]);
+      expect(items.rows).toEqual([
+        { words: "Erased's cousin broke a chair", revision: 3, written_by_name: "Jamie Floor", photos_gone: true, photos: 0 },
+        { words: "Lamp knocked over", revision: 1, written_by_name: "Jamie Floor", photos_gone: false, photos: 1 },
+        { words: "Umbrella left behind, Erased may ask for it", revision: 2, written_by_name: "Jamie Floor", photos_gone: false, photos: 1 },
+      ]);
+    } finally {
+      await f.pool.query("DELETE FROM venue_nights WHERE venue_id = $1", [f.venueId]);
+      await f.pool.query("DELETE FROM files WHERE id = ANY($1::uuid[])", [[ownPhoto, theirPhoto, otherPhoto]]);
+    }
+  });
+
   it("reaches a call or a note by whatever it is on: about them alone it goes, and on what the venue keeps it stays without their name", async () => {
     const tag = randomUUID().slice(0, 8);
     const email = `morag.noted-${tag}@example.test`;

@@ -1,0 +1,367 @@
+{
+ "an-amount-of-nought": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "z.number().int().min(1, \"Write an amount, or charge nothing\")",
+  "to": "z.number().int().min(0, \"Write an amount, or charge nothing\")"
+ },
+ "a-thing-stands-twice-in-a-review": {
+  "file": "packages/types/src/night-close.ts",
+  "from": ".size === review.items.length",
+  "to": ".size <= review.items.length"
+ },
+ "nothing-for-nothing-is-taken": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "(said) => said.leftAt !== null || said.was !== null",
+  "to": "() => true"
+ },
+ "photographs-with-wine": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "return kind !== \"used\";",
+  "to": "return kind !== \"building\" || kind === \"building\";"
+ },
+ "a-building-note-is-billed": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "return kind !== \"building\";",
+  "to": "return kind !== \"used\" || kind === \"used\";"
+ },
+ "a-photograph-twice": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "if (new Set(item.photoIds).size !== item.photoIds.length) {",
+  "to": "if (item.photoIds.length > 99) {"
+ },
+ "a-clock-ahead-is-believed": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "if (atMs > nowMs + NIGHT_FUTURE_TOLERANCE_MS) return \"ahead\";",
+  "to": ""
+ },
+ "tomorrows-night": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "if (day > today) return \"not_yet\";",
+  "to": ""
+ },
+ "a-late-arrival-for-ever": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "written.includes(day) && nowMs - atMs <= NIGHT_ARRIVAL_MS",
+  "to": "written.includes(day)"
+ },
+ "the-floor-writes-on-old-nights": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "  if (office) {\n    const now =",
+  "to": "  if (atMs > 0) {\n    const now ="
+ },
+ "the-office-for-ever": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "if (day >= addRotaDays(latest, -NIGHT_OFFICE_DAYS)) return \"open\";",
+  "to": "if (latest !== \"\") return \"open\";"
+ },
+ "reviewed-with-something-undecided": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "night.reviewedAt !== null && night.undecided === 0",
+  "to": "night.reviewedAt !== null"
+ },
+ "reviewed-while-open": {
+  "file": "packages/types/src/night-close.ts",
+  "from": "  if (!night.closed) return \"open\";\n",
+  "to": ""
+ },
+ "a-stranger-uploads-to-a-night": {
+  "file": "packages/api/src/routes/uploads.ts",
+  "from": "    if (!canRecordObservation(user, contextId)) return null;\n",
+  "to": ""
+ },
+ "a-paper-goes-with-a-night": {
+  "file": "packages/api/src/routes/uploads.ts",
+  "from": "body.context === \"night_close\" && body.contentType === \"application/pdf\"",
+  "to": "body.context === \"night_close\" && body.contentType === \"\""
+ },
+ "a-nights-photographs-are-listed": {
+  "file": "packages/api/src/routes/uploads.ts",
+  "from": "  if (context === \"night_close\") return null;\n",
+  "to": ""
+ },
+ "a-kept-photograph-is-deleted": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "      ...await tx.select({ fileId: venueNightItemPhotos.fileId }).from(venueNightItemPhotos).where(inArray(venueNightItemPhotos.fileId, ids)),\n",
+  "to": ""
+ },
+ "an-unkept-photograph-stays": {
+  "file": "packages/api/src/services/cleanup.ts",
+  "from": "inArray(files.context, [\"loadout\", NIGHT_PHOTO_CONTEXT]),",
+  "to": "inArray(files.context, [\"loadout\"]),"
+ },
+ "the-nights-are-forgotten": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  for (const key of await eraseFromNights(tx, { venueId, names, bookingIds: records.bookingIds })) changed.add(key);\n",
+  "to": ""
+ },
+ "another-persons-photographs-go": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "eraseFromNights(tx, { venueId, names, bookingIds: records.bookingIds })",
+  "to": "eraseFromNights(tx, { venueId, names, bookingIds: [...records.bookingIds, ...nearby.bookingIds] })"
+ },
+ "an-erasure-says-nothing-of-an-item": {
+  "file": "packages/api/src/services/night-erasure.ts",
+  "from": "    changed.add(`venue_night_items:${item.id}`);\n  }\n  return",
+  "to": "  }\n  return"
+ },
+ "any-venues-floor-writes": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (office ? !administers : !canRecordObservation(actor, venueId)) return FORBIDDEN();",
+  "to": "if (office && !administers) return FORBIDDEN();"
+ },
+ "the-floor-reviews": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (office ? !administers : !canRecordObservation(actor, venueId)) return FORBIDDEN();",
+  "to": "if (!canRecordObservation(actor, venueId)) return FORBIDDEN();"
+ },
+ "anybody-reads-a-night": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "  if (!canManageVenue(actor, venueId)) return FORBIDDEN();\n",
+  "to": ""
+ },
+ "the-floor-reads-the-list": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "export async function readNights(\n  db: Database, actor: RequestActor, venueId: string, before: string | undefined,\n): Promise<{ readonly nights: NightSummary[]; readonly more: boolean } | NightDeny> {\n  if (!canAdministerVenue(actor, venueId)) return FORBIDDEN();",
+  "to": "export async function readNights(\n  db: Database, actor: RequestActor, venueId: string, before: string | undefined,\n): Promise<{ readonly nights: NightSummary[]; readonly more: boolean } | NightDeny> {\n  if (!canManageVenue(actor, venueId)) return FORBIDDEN();"
+ },
+ "the-floor-reads-a-charge": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "chargeMinor: figuresShown ? item.chargeMinor : null,",
+  "to": "chargeMinor: item.chargeMinor,"
+ },
+ "the-floor-reads-a-charge-note": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "chargeNote: figuresShown ? item.chargeNote : null,",
+  "to": "chargeNote: item.chargeNote,"
+ },
+ "the-floor-reads-the-review-note": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "note: figuresShown ? night.reviewNote : null",
+  "to": "note: night.reviewNote"
+ },
+ "a-replay-is-a-change": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "      if (same) return;\n",
+  "to": ""
+ },
+ "a-stale-change-replaces": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (item.revision !== stands.revision) {",
+  "to": "if (item.revision === null) {"
+ },
+ "a-change-does-not-count-on": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "...content, revision: stands.revision + 1,",
+  "to": "...content, revision: stands.revision,"
+ },
+ "a-colleagues-words-changed": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (item.writtenByUserId !== actor.id) {",
+  "to": "if (item.writtenByUserId === \"\") {"
+ },
+ "the-floor-changes-what-was-decided": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "  if (item.decidedAt !== null) refuse(409, \"NIGHT_ITEM_DECIDED\"",
+  "to": "  if (item.removedAt !== null) refuse(409, \"NIGHT_ITEM_DECIDED\""
+ },
+ "a-change-keeps-the-old-decision": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "        // What the office decided was about the words as they were.\n        decidedAt: null, chargeMinor: null, chargeNote: null,\n",
+  "to": ""
+ },
+ "one-taken-away-comes-back": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "      if (stands.removedAt !== null) {\n        refuse(409, \"NIGHT_ITEM_REMOVED\"",
+  "to": "      if (stands.removedAt !== null && stands.id === \"\") {\n        refuse(409, \"NIGHT_ITEM_REMOVED\""
+ },
+ "taken-away-is-still-shown": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": ".where(and(eq(venueNightItems.nightId, nightId), isNull(venueNightItems.removedAt)))\n    .orderBy(asc(venueNightItems.writtenAt)",
+  "to": ".where(eq(venueNightItems.nightId, nightId))\n    .orderBy(asc(venueNightItems.writtenAt)"
+ },
+ "another-nights-id": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (item.nightId !== night.id) refuse(",
+  "to": "if (item.nightId === \"\") refuse("
+ },
+ "a-venues-booking-elsewhere": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "eq(bookings.id, names.bookingId), eq(bookings.venueId, venueId), isNull(bookings.deletedAt),",
+  "to": "eq(bookings.id, names.bookingId), isNull(bookings.deletedAt),"
+ },
+ "a-booking-of-another-day": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "      eq(bookings.id, names.bookingId), eq(bookings.venueId, venueId), isNull(bookings.deletedAt),\n      lt(bookings.startsAt, new Date(hours.endMs)), gt(bookings.endsAt, new Date(hours.startMs)),",
+  "to": "      eq(bookings.id, names.bookingId), eq(bookings.venueId, venueId), isNull(bookings.deletedAt), lt(bookings.startsAt, new Date(hours.endMs + 1e12)),"
+ },
+ "another-venues-room": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "eq(spaces.id, names.spaceId), eq(spaces.venueId, venueId), isNull(spaces.deletedAt)",
+  "to": "eq(spaces.id, names.spaceId), isNull(spaces.deletedAt)"
+ },
+ "any-moment-goes-on-any-night": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "  if (window === \"open\") return;",
+  "to": "  if (window !== \"ahead\") return;"
+ },
+ "another-venues-photograph": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "eq(files.context, NIGHT_PHOTO_CONTEXT), eq(files.contextId, venueId), eq(files.visibility, \"private\")",
+  "to": "eq(files.context, NIGHT_PHOTO_CONTEXT), eq(files.visibility, \"private\")"
+ },
+ "any-kind-of-upload": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "eq(files.context, NIGHT_PHOTO_CONTEXT), eq(files.contextId, venueId)",
+  "to": "eq(files.contextId, venueId)"
+ },
+ "a-paper-as-a-photograph": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": " || found.some((file) => !file.contentType.startsWith(\"image/\"))",
+  "to": ""
+ },
+ "a-photograph-already-kept": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "taken.length > 0 || ",
+  "to": ""
+ },
+ "photographs-lose-their-order": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "({ fileId, venueId, itemId, sortOrder: index })",
+  "to": "({ fileId, venueId, itemId, sortOrder: wanted.length - index })"
+ },
+ "the-last-guest-replaced-unseen": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (!sameMoment(night.lastGuestLeftAt, body.was)) {",
+  "to": "if (night.lastGuestLeftAt !== null && body.was === \"\") {"
+ },
+ "the-last-guest-on-any-night": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (leftMs < hours.startMs || leftMs >= hours.endMs + NIGHT_GRACE_MS || leftMs > now.getTime() + NIGHT_FUTURE_TOLERANCE_MS) {",
+  "to": "if (leftMs > now.getTime() + 1e12) {"
+ },
+ "two-closes-stand": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "    if (await liveClose(tx, night.id) !== null) return;\n",
+  "to": ""
+ },
+ "a-late-press-closes-again": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (undone !== undefined && undone.at !== null && undone.at.getTime() > closedAt.getTime()) {",
+  "to": "if (undone !== undefined && undone.at !== null && closedAt.getTime() === 0) {"
+ },
+ "a-press-used-for-two-nights": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "      if (earlier.nightId !== night.id) refuse(409, \"IDEMPOTENCY_KEY_REUSED\", \"This press was already used for another night.\");\n",
+  "to": ""
+ },
+ "anybody-opens-a-night-again": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (!held.office && close.closedByUserId !== actor.id) {",
+  "to": "if (!held.office && close.closedByUserId === \"\") {"
+ },
+ "a-reviewed-night-is-opened": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "    if (night.reviewedAt !== null) {\n      refuse(409, \"NIGHT_REVIEWED\"",
+  "to": "    if (night.reviewedAt !== null && standingOf(night, close, await standingItems(tx, night.id)) === \"reviewed\") {\n      refuse(409, \"NIGHT_REVIEWED\""
+ },
+ "an-open-night-is-reviewed": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (close === null) refuse(409, \"NIGHT_NOT_CLOSED\", \"This night is open again. It can be looked through once it is closed.\");\n    const items = await standingItems(tx, night.id);",
+  "to": "const items = await standingItems(tx, night.id);"
+ },
+ "what-came-in-is-passed-over": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "items.length !== asked.size || items.some((item) => asked.get(item.id)?.revision !== item.revision)",
+  "to": "items.some((item) => asked.get(item.id) !== undefined && asked.get(item.id)?.revision !== item.revision)"
+ },
+ "a-colleagues-review-replaced-unread": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (!sameMoment(night.reviewedAt, body.was)) {",
+  "to": "if (night.reviewedAt !== null && body.was === \"\") {"
+ },
+ "the-same-review-is-a-second-one": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "    if (unchanged) return;\n",
+  "to": ""
+ },
+ "a-boiler-is-billed": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (items.some((item) => !nightItemIsChargeable(item.kind) && (asked.get(item.id)?.chargeMinor ?? null) !== null)) {",
+  "to": "if (items.length > 999) {"
+ },
+ "the-log-holds-words": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "[{ itemId: item.id, minor: item.chargeMinor }]",
+  "to": "[{ itemId: item.id, minor: item.chargeMinor, note: body.note }]"
+ },
+ "a-night-waits-with-its-row-held": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "if (bookingId !== null) await tx.select({ id: bookings.id })",
+  "to": "if (bookingId !== null) await holdNight(tx, venueId, day);\n      if (bookingId !== null) await tx.select({ id: bookings.id })"
+ },
+ "a-show-round-used-the-room": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "notInArray(bookings.kind, [\"prospect\", \"viewing\"]),",
+  "to": "notInArray(bookings.kind, [\"prospect\"]),"
+ },
+ "a-cancelled-party-used-the-room": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "      eq(bookings.status, \"active\"),\n      notInArray(",
+  "to": "      notInArray("
+ },
+ "done-though-they-came-back": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "latest !== null && (latest.kind === \"done\" || latest.kind === \"cleaned\")",
+  "to": "known.length > 0"
+ },
+ "ended-with-a-part-still-on": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "own.length > 0 && times.length === own.length ?",
+  "to": "times.length > 0 ?"
+ },
+ "a-supplier-who-left-is-still-in": {
+  "file": "packages/api/src/services/night-close.ts",
+  "from": "    isNull(bookingSupplierArrivals.leftAt),\n",
+  "to": ""
+ },
+ "a-photograph-goes-back": {
+  "file": "packages/api/src/services/night-photos.ts",
+  "from": "set({ photosGoneAt: now, revision: sql`${venueNightItems.revision} + 1` })",
+  "to": "set({ photosGoneAt: now })"
+ },
+ "nobody-says-a-photograph-went": {
+  "file": "packages/api/src/services/night-photos.ts",
+  "from": "set({ photosGoneAt: now, revision:",
+  "to": "set({ revision:"
+ },
+ "photographs-stay-for-ever": {
+  "file": "packages/api/src/services/night-photos.ts",
+  "from": "    if (lapsed.length === 0) return 0;",
+  "to": "    if (lapsed.length >= 0) return 0;"
+ },
+ "photographs-go-a-day-early": {
+  "file": "packages/api/src/services/night-photos.ts",
+  "from": "import { asc, eq, inArray, lt, sql } from \"drizzle-orm\";\nimport { NIGHT_PHOTO_MONTHS } from \"@omnitwin/types\";\nimport type { Database } from \"../db/client.js\";\nimport { venueNightItemPhotos, venueNightItems, venueNights } from \"../db/schema.js\";\n\n// ---------------------------------------------------------------------------\n// A night's photographs (T-1065): how long one is kept, and how it is let go.\n//\n// A photograph of a broken chair can show the people who sat on it, and\n// nobody can search a picture for a face. So it is kept for a year after its\n// night and no longer, and goes with the booking's own person when they ask\n// to be erased. Letting one go takes it off its item, which then says that it\n// had one; the nightly pass over files that nothing names deletes the picture\n// itself, the stored object first (services/cleanup.ts).\n// ---------------------------------------------------------------------------\n\n/** The upload context of a photograph kept with a night; its context id is the venue's. */\nexport const NIGHT_PHOTO_CONTEXT = \"night_close\";\n\ntype Conn = Pick<Database, \"select\" | \"update\" | \"delete\">;\n\n/**\n * Takes every photograph off these items, and marks each that had one. The\n * item's revision moves on, so a page opened before cannot put one back while\n * its file still waits for the nightly pass. Returns how many were let go.\n */\nexport async function releaseNightPhotos(conn: Conn, itemIds: readonly string[], now: Date): Promise<number> {\n  if (itemIds.length === 0) return 0;\n  const gone = await conn.delete(venueNightItemPhotos).where(inArray(venueNightItemPhotos.itemId, [...itemIds]))\n    .returning({ itemId: venueNightItemPhotos.itemId });\n  const had = [...new Set(gone.map((row) => row.itemId))];\n  if (had.length > 0) await conn.update(venueNightItems).set({ photosGoneAt: now, revision: sql`${venueNightItems.revision} + 1` }).where(inArray(venueNightItems.id, had));\n  return gone.length;\n}\n\n/** Lets go the photographs of every night more than a year past. */\nexport async function releaseLapsedNightPhotos(db: Database, now: Date = new Date()): Promise<number> {\n  return db.transaction(async (tx) => {\n    const lapsed = await tx.select({ itemId: venueNightItemPhotos.itemId, nightId: venueNightItems.nightId }).from(venueNightItemPhotos)\n      .innerJoin(venueNightItems, eq(venueNightItems.id, venueNightItemPhotos.itemId))\n      .innerJoin(venueNights, eq(venueNights.id, venueNightItems.nightId))\n      .where(lt(venueNights.boardDay, sql",
+  "to": "import { asc, eq, inArray, lte, sql } from \"drizzle-orm\";\nimport { NIGHT_PHOTO_MONTHS } from \"@omnitwin/types\";\nimport type { Database } from \"../db/client.js\";\nimport { venueNightItemPhotos, venueNightItems, venueNights } from \"../db/schema.js\";\n\n// ---------------------------------------------------------------------------\n// A night's photographs (T-1065): how long one is kept, and how it is let go.\n//\n// A photograph of a broken chair can show the people who sat on it, and\n// nobody can search a picture for a face. So it is kept for a year after its\n// night and no longer, and goes with the booking's own person when they ask\n// to be erased. Letting one go takes it off its item, which then says that it\n// had one; the nightly pass over files that nothing names deletes the picture\n// itself, the stored object first (services/cleanup.ts).\n// ---------------------------------------------------------------------------\n\n/** The upload context of a photograph kept with a night; its context id is the venue's. */\nexport const NIGHT_PHOTO_CONTEXT = \"night_close\";\n\ntype Conn = Pick<Database, \"select\" | \"update\" | \"delete\">;\n\n/**\n * Takes every photograph off these items, and marks each that had one. The\n * item's revision moves on, so a page opened before cannot put one back while\n * its file still waits for the nightly pass. Returns how many were let go.\n */\nexport async function releaseNightPhotos(conn: Conn, itemIds: readonly string[], now: Date): Promise<number> {\n  if (itemIds.length === 0) return 0;\n  const gone = await conn.delete(venueNightItemPhotos).where(inArray(venueNightItemPhotos.itemId, [...itemIds]))\n    .returning({ itemId: venueNightItemPhotos.itemId });\n  const had = [...new Set(gone.map((row) => row.itemId))];\n  if (had.length > 0) await conn.update(venueNightItems).set({ photosGoneAt: now, revision: sql`${venueNightItems.revision} + 1` }).where(inArray(venueNightItems.id, had));\n  return gone.length;\n}\n\n/** Lets go the photographs of every night more than a year past. */\nexport async function releaseLapsedNightPhotos(db: Database, now: Date = new Date()): Promise<number> {\n  return db.transaction(async (tx) => {\n    const lapsed = await tx.select({ itemId: venueNightItemPhotos.itemId, nightId: venueNightItems.nightId }).from(venueNightItemPhotos)\n      .innerJoin(venueNightItems, eq(venueNightItems.id, venueNightItemPhotos.itemId))\n      .innerJoin(venueNights, eq(venueNights.id, venueNightItems.nightId))\n      .where(lte(venueNights.boardDay, sql"
+ },
+ "an-erasure-in-every-venue": {
+  "file": "packages/api/src/services/night-erasure.ts",
+  "from": ".where(or(itemsNaming, theirsWithPhotos))",
+  "to": ".where(sql`true`)"
+ },
+ "everybodys-photographs-go": {
+  "file": "packages/api/src/services/night-erasure.ts",
+  "from": ".where(and(inArray(venueNightItems.nightId, nightIds), theirsWithPhotos));",
+  "to": ".where(inArray(venueNightItems.nightId, nightIds));"
+ },
+ "the-review-keeps-the-name": {
+  "file": "packages/api/src/services/night-erasure.ts",
+  "from": "    await tx.update(venueNights).set({ reviewNote })",
+  "to": "    await tx.update(venueNights).set({ reviewNote: night.reviewNote })"
+ },
+ "an-item-keeps-the-name": {
+  "file": "packages/api/src/services/night-erasure.ts",
+  "from": ".set({ words, chargeNote, revision: item.revision + 1,",
+  "to": ".set({ chargeNote, revision: item.revision + 1,"
+ }
+}
