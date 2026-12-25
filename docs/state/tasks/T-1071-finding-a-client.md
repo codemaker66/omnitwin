@@ -43,6 +43,22 @@ person.
   people who share an inbox stay two, however its address was written.
 - `lists-together.test.ts`: a row that is not what its list says fails, and never as the reader's mistake.
 
+## Measured
+
+Hosted, on made-up venues, the code before this change and this one in turns on one machine, each question to the database
+11 ms away (runs 51850479091 and 51852165615). The middle of 8 to 20 goes, in milliseconds.
+
+| the venue | "Smith" | a phone number | a name nobody has |
+| --- | --- | --- | --- |
+| busy, 5,000 enquiries | 679, now 227 | 419, now 199 | 179, now 115 |
+| very large, 50,000 | 2,072, now 774 | 1,078, now 715 | 465, now 401 |
+
+At a small venue (500) "Smith" took 228 and takes 81. No word is slower beyond the spread at any size. One is with
+PostgreSQL's own compiler of dear statements switched on: a word nobody has, at the very large venue, 725 and now 1,023. The
+answers are the same: 4,580 searches, 510 of the People Book, 586 files and 9,624 walks along the links (run 51848186410).
+
+The migration held its locks for 10 ms at the busy venue and 68 ms at the very large one. Killed half-way it leaves nothing.
+
 ## Tried and left out
 
 Eight word indexes (pg_trgm) on names, addresses, titles and numbers. At a very large venue, at the live distance, they
