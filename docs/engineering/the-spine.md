@@ -833,7 +833,8 @@ the status and the dates").
   that take two of these rows the other way round. PostgreSQL ends such a meeting by
   rolling one side back whole, so nothing is written wrongly; they are with their
   owners. A decision (`decideDecision`, `services/decisions.ts`) is
-  taken `FOR UPDATE`, then the one booking it moves `FOR UPDATE`, then
+  taken `FOR UPDATE`, then the options and the live holds of the rooms its booking
+  leaves and joins ([the Diary](diary.md)), then that booking `FOR UPDATE`, then
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
   enquiry, a deal or a proposal.

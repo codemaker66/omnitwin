@@ -225,12 +225,10 @@ function isTransientError(err: unknown): boolean {
 
 // Read for the log and for `email_sends.last_error`. A drizzle failure's
 // message carries the query parameters (the recipient, the subject), so every
-// message goes through `scrubErrorMessage`; a provider's refusal can quote the
-// address it refused, so any address left is replaced too.
-const EMAIL_ADDRESS = /[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+\.[^\s@<>()[\]"',;:]+/gu;
-
+// message goes through `scrubErrorMessage`, which also replaces the address a
+// provider's refusal can quote.
 function errorMessage(err: unknown): string {
-  return scrubErrorMessage(rawErrorMessage(err)).replace(EMAIL_ADDRESS, "[email address]");
+  return scrubErrorMessage(rawErrorMessage(err));
 }
 
 function rawErrorMessage(err: unknown): string {

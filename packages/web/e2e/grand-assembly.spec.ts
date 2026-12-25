@@ -120,7 +120,8 @@ async function watchOpenings(page: Page): Promise<void> {
     // The Assembly's code has run once its module, imported again by the same URL, resolves with the app's import.
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
-        if (!entry.name.includes("/floor/assembly/GrandAssembly.tsx")) continue;
+        // The development server's own address for it, or its chunk's in the built app.
+        if (!/\/GrandAssembly(?:\.tsx|-[\w-]+\.js)(?:$|\?)/u.test(entry.name)) continue;
         note("code", "fetched");
         void import(/* @vite-ignore */ entry.name).then(() => { note("code", "run"); }, () => { note("code", "failed"); });
       }
@@ -344,7 +345,7 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
     // Windows with Animation effects off and a phone with Reduce Motion on both answer the planner like this.
     await page.emulateMedia({ reducedMotion: "reduce" });
     // The Skip is watched for from the page's first moment: on a plain link it must never appear.
-    await page.addInitScript(() => {
+    await page.addInitScript((built) => {
       window.__assemblySkipSeen = false;
       new MutationObserver(() => {
         if (document.querySelector(".assembly-replay") !== null) window.__assemblySkipSeen = true;
@@ -355,20 +356,28 @@ test.describe("Grand Assembly behind ?assembly=accio", () => {
       window.addEventListener("pointerdown", (event) => { presses.push(event.timeStamp); }, true);
       // So is the room: its furniture channel is watched on the app's own module (imported again by the URL the
       // page fetched it by) for anything shown in place of the furniture as placed, a hold's empty room included.
+      const watch = (channelModule: Promise<PresentationModule>): void => {
+        void channelModule.then((channel) => {
+          window.__assemblyRoomTaken = channel.currentFurniturePresentation() !== null;
+          channel.subscribeFurniturePresentation((frame) => {
+            if (frame !== null) window.__assemblyRoomTaken = true;
+          });
+        }, () => undefined);
+      };
+      // The built app's chunk for it has a name of its own; the module's address stands beside it (case-modules.ts).
+      if (built) {
+        watch(import("/src/floor/presentation-channel.ts") as Promise<PresentationModule>);
+        return;
+      }
       let watching = false;
       new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
           if (watching || !entry.name.includes("/floor/presentation-channel.ts")) continue;
           watching = true;
-          void (import(/* @vite-ignore */ entry.name) as Promise<PresentationModule>).then((channel) => {
-            window.__assemblyRoomTaken = channel.currentFurniturePresentation() !== null;
-            channel.subscribeFurniturePresentation((frame) => {
-              if (frame !== null) window.__assemblyRoomTaken = true;
-            });
-          }, () => undefined);
+          watch(import(/* @vite-ignore */ entry.name) as Promise<PresentationModule>);
         }
       }).observe({ type: "resource", buffered: true });
-    });
+    }, process.env["E2E_WEB_SERVER"] === "built");
     const writes = await openSavedGrandHallLayout(page, "");
     const control = page.locator(".assembly-replay");
     // The layout is simply there: Present is offered over it, and nothing has played.

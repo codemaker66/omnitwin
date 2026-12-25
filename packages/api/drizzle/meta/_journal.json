@@ -838,8 +838,15 @@
     {
       "idx": 119,
       "version": "7",
-      "when": 1798718400000,
-      "tag": "0125_plan_sends",
+      "when": 1798459200000,
+      "tag": "0122_night_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798632000000,
+      "tag": "0124_plan_sends",
       "breakpoints": true
     }
   ]

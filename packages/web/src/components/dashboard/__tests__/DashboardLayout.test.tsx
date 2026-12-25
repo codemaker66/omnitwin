@@ -7,6 +7,7 @@ import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
+import { forgetUnsentWords, unsentWords } from "../../../lib/unsent-words.js";
 import { forgetAllDeskWords, keepWords, recallWords } from "../desk-words.js";
 import { forgetProposalMemory, proposalsWithWords, recallDraft, rememberDraft, updateKept } from "../proposals/proposal-memory.js";
 import { PLATFORM_ROLES, USER_ROLES } from "@omnitwin/types";
@@ -149,6 +150,20 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("button", { name: "Enquiries" }));
     expect(screen.getByLabelText("Current route").textContent).toBe("/dashboard?view=enquiries");
+  });
+
+  // A button is no link, so it says where it leads for the page's code to be
+  // asked for before the press (lib/route-ahead.ts).
+  it("names the address each button opens, and the same one it goes to", async () => {
+    renderShell({ path: "/diary" });
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const opens = [...document.querySelectorAll<HTMLElement>("[data-opens]")];
+    expect(opens.map((button) => button.textContent)).toEqual(expect.arrayContaining(["Rota", "Inventory", "Enquiries", "Proposals", "Clients"]));
+    for (const link of document.querySelectorAll(".dashboard-layout-more-links button")) expect(link.getAttribute("data-opens"), link.textContent ?? "").not.toBeNull();
+    const proposals = screen.getByRole("button", { name: "Proposals" });
+    fireEvent.click(proposals);
+    expect(screen.getByLabelText("Current route").textContent).toBe(proposals.dataset["opens"]);
   });
 
   it("dismisses the disclosure on Escape and returns focus to its trigger", async () => {
@@ -388,6 +403,32 @@ describe("DashboardLayout navigation", () => {
     await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(recallWords("admin-1", "email", "h1")).toBeNull();
     expect(proposalsWithWords("admin-1")).toBe(0);
+  });
+
+  it("asks at sign-out about a message written and not sent, keeps it on Cancel, and forgets it on Discard", async () => {
+    const messages = unsentWords<string>((words) => words === "" ? 0 : 1, () => "a message about a slot");
+    messages.change("admin-1", "slot", () => "Yes, ten more is fine.");
+    messages.change("someone-else", "slot", () => "Theirs.");
+    try {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      const ask = async (): Promise<HTMLElement> => {
+        fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+        fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+        return screen.findByRole("dialog", { name: "Sign out with words not saved?" });
+      };
+      const question = await ask();
+      expect(question.textContent).toContain("You have not finished with a message about a slot. Signing out loses what you wrote.");
+      fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+      expect(messages.recall("admin-1", "slot")).toBe("Yes, ten more is fine.");
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      fireEvent.click(within(await ask()).getByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
+      expect(messages.recall("admin-1", "slot")).toBeNull();
+      expect(messages.recall("someone-else", "slot")).toBe("Theirs.");
+    } finally {
+      forgetUnsentWords();
+    }
   });
 
   it("asks before signing out with layout changes kept on this device, and takes them off it on Discard", async () => {
@@ -785,6 +826,15 @@ describe("DashboardLayout orientation", () => {
     render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DashboardLayout mainLabel="The Day Board"><h1>Today</h1></DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
     await waitFor(() => { expect(document.title).toBe("The Day Board · Trades Hall — Venviewer"); });
+  });
+
+  // The planner has no title of its own. With "Sign in" put back on the tab, a screen reader would say it for the planner.
+  it("leaves the app's own name on the tab as it goes, and not the title of the page before it", async () => {
+    document.title = "Sign in - Venviewer";
+    const { unmount } = renderView("proposals");
+    await waitFor(() => { expect(document.title).toBe("Proposals · Trades Hall — Venviewer"); });
+    unmount();
+    expect(document.title).toBe("Venviewer");
   });
 
   it("moves focus to the workspace, named after the new view, when the view changes, not on arrival", async () => {

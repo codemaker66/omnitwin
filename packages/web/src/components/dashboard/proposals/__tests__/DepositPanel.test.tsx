@@ -64,6 +64,32 @@ describe("the deposit on the desk", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Stripe cannot take a payment this small. The smallest is £0.30.");
   });
 
+  it("asks for 1,250.50, and marks 42,50 and a percentage it cannot read without asking for either", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([REQUEST]));
+    mockRequest.mockResolvedValue(REQUEST);
+    render(<DepositPanel proposal={PROPOSAL} />);
+    const value = await screen.findByTestId("deposit-value");
+    const said = (): string | null => document.getElementById(value.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+    fireEvent.change(value, { target: { value: "a quarter" } });
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.blur(value);
+    expect(value.getAttribute("aria-invalid")).toBe("true");
+    expect(said()).toBe("Enter a percentage of the quote, like 25 or 12.5.");
+
+    fireEvent.click(screen.getByRole("radio", { name: /An amount/u }));
+    fireEvent.change(value, { target: { value: "42,50" } });
+    // Enter sends a form whose button waits: the press is answered beside the field.
+    fireEvent.submit(screen.getByTestId("deposit-ask"));
+    expect(value.getAttribute("aria-invalid")).toBe("true");
+    expect(said()).toBe("Enter the deposit in pounds, like 500 or 1,250.50. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.");
+    expect(mockRequest).not.toHaveBeenCalled();
+
+    fireEvent.change(value, { target: { value: "1,250.50" } });
+    expect(value.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    await waitFor(() => { expect(mockRequest).toHaveBeenCalledWith(PROPOSAL.id, { basis: "amount", amountMinor: 125_050, version: 1 }); });
+  });
+
   it("withdraws an unpaid request, and offers no withdrawal once paid", async () => {
     mockGet.mockResolvedValueOnce(view([REQUEST])).mockResolvedValue(view([{ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" }]));
     mockCancel.mockResolvedValue({ ...REQUEST, state: "cancelled" });

@@ -1,8 +1,6 @@
 -- The record of a plan sent to its venue, and the switch that opens sending (T-1052, 24 December 2026).
--- 0125 at journal idx 119, after 0121 (plan documents can be stored). The
--- numbers 0122 to 0124 are given to others: once they stand below this file
--- its idx moves up behind theirs. A renumber changes this file's name, this
--- line, and the journal entry's tag, idx and `when`. Its `when` must be
+-- 0124 at journal idx 120, after 0122. A renumber changes this file's name,
+-- this line, and the journal entry's tag, idx and `when`. Its `when` must be
 -- strictly later than the entry before it: drizzle applies a migration only
 -- when its `when` is later than the last one applied, so an equal value is
 -- skipped.

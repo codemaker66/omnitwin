@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RotaIssue, RotaShift, RotaWeek, StaffRecord, StaffUnavailability } from "@omnitwin/types";
+import type { RotaIssue, RotaPublishResult, RotaShift, RotaWeek, StaffRecord, StaffUnavailability } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useToastStore } from "../../../../stores/toast-store.js";
@@ -220,7 +220,7 @@ describe("RotaView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Publish this week" }));
     fireEvent.click(screen.getByRole("button", { name: "Publish and tell 1 person" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("The week changed while you were looking at it. Here it is as it stands now; nothing was published.");
+    expect(alert.textContent).toBe("The week changed while you were looking at it, so this press published nothing. Look at how its shifts stand, then publish any that are still drafts.");
     await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(2); });
   });
 
@@ -372,6 +372,7 @@ describe("RotaView", () => {
 // ---------------------------------------------------------------------------
 
 const NEXT_WEEK = { weekStart: "2026-10-12", from: "2026-10-11T23:00:00.000Z", to: "2026-10-18T23:00:00.000Z" };
+const UNFILLED_BAR_NEXT = shift({ id: "00000000-0000-4000-8000-0000000000d2", role: "bar", startsAt: "2026-10-17T17:00:00.000Z", endsAt: "2026-10-17T23:30:00.000Z" });
 const NO_ANSWER = new ApiError(0, "Network error", "NETWORK_ERROR");
 const MORAG_SHIFT = /^Morag Sinclair, Saturday 10 October, 08:30/u;
 const CALLUM_SHIFT = /^Callum Reid, Friday 9 October/u;
@@ -1111,8 +1112,10 @@ describe("RotaView left during a save and come back to", () => {
     press("Save changes");
     left.unmount();
     await sent.refuse(new ApiError(422, "The shift must end after it starts.", "VALIDATION_ERROR"));
-    expect(notices()).toEqual([{ kind: "error", stays: true, own: true,
-      message: "Morag Sinclair, Saturday 10 October: The shift must end after it starts. What you typed is kept on the rota." }]);
+    await waitFor(() => {
+      expect(notices()).toEqual([{ kind: "error", stays: true, own: true,
+        message: "Morag Sinclair, Saturday 10 October: The shift must end after it starts. What you typed is kept on the rota." }]);
+    });
     renderView();
     await screen.findByRole("heading", { name: "Rota", level: 1 });
     expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
@@ -1261,5 +1264,166 @@ describe("RotaView left during a save and come back to", () => {
     expect(within(staff()).queryByRole("button", { name: "Add to the rota" })).toBeNull();
     expect(screen.getAllByText(/Added Rhona Bell to the rota\.$/u)).toHaveLength(1);
     expect(notices()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Publishing tells people, so what became of it is never guessed at: a press
+// whose answer is lost is said to be one, and the week read again says whether
+// its shifts are published.
+// ---------------------------------------------------------------------------
+
+describe("RotaView says what became of publishing", () => {
+  const NOBODY_CAN_TELL = "No answer came, so nobody can tell whether the week was published. Look at how its shifts stand before you publish again.";
+  const LANDED = "The answer was lost, but the rota as it has just been read has the 2 shifts published. The people on them have been told in the app.";
+  const NOT_LANDED = "No answer came, and the 2 shifts are still drafts on the rota as it has just been read, so nobody has been told. Publish the week again.";
+  const isPublished = (one: RotaShift): RotaShift => ({ ...one, status: "published", revision: one.revision + 1, publishedAt: "2026-09-28T12:00:00.000Z" });
+  const PUBLISHED = [isPublished(MORAG_SATURDAY), isPublished(UNFILLED_BAR)] as const;
+  const notices = (): readonly unknown[] => useToastStore.getState().toasts.map(({ message, type: kind, stays, person }) =>
+    ({ message, kind, stays: stays === true, own: person === useAuthStore.getState().user?.id }));
+
+  async function pressPublish(): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: "Publish this week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish and tell 1 person" }));
+  }
+  /** Presses Publish, and holds its answer. */
+  async function sendPublish(): Promise<ReturnType<typeof held<RotaPublishResult>>> {
+    const sent = held<RotaPublishResult>();
+    mocks.publish.mockReturnValueOnce(sent.promise);
+    await pressPublish();
+    return sent;
+  }
+
+  it.each([
+    ["the connection dropped", new ApiError(0, "Network error", "NETWORK_ERROR")],
+    ["a gateway gave up", new ApiError(502, "Bad gateway", "UNKNOWN")],
+    ["the answer was cut short", new SyntaxError("Unexpected end of JSON input")],
+  ])("never says that nothing changed when %s: the week, read again, says that it was published", async (_how, lost) => {
+    renderView();
+    const sent = await sendPublish();
+    const read = held<RotaWeek>();
+    mocks.week.mockReturnValueOnce(read.promise);
+    await sent.refuse(lost);
+    expect(screen.getByRole("alert").textContent).toBe(NOBODY_CAN_TELL);
+    await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(2); });
+    await read.answer(rotaWeek({ shifts: [...PUBLISHED, CALLUM_FRIDAY] }));
+    expect(await screen.findByText(LANDED)).toBeDefined();
+    expect(screen.queryByText(NOBODY_CAN_TELL)).toBeNull();
+    expect(mocks.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that nobody has been told when the week, read again, still has them as drafts, and offers it again", async () => {
+    renderView();
+    const sent = await sendPublish();
+    await sent.refuse(NO_ANSWER);
+    expect(await screen.findByText(NOT_LANDED)).toBeDefined();
+    mocks.publish.mockResolvedValueOnce({ published: 2, told: 1, notTold: 0 });
+    serverHas(...PUBLISHED);
+    await pressPublish();
+    expect(await screen.findByText("Published 2 shifts. 1 person has been told in the app.")).toBeDefined();
+    await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(3); });
+    // Asked for is not answered: let that read land before looking at what it says.
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    // What the first press was is settled: the later read says nothing more of it.
+    expect(screen.queryByText(NOT_LANDED)).toBeNull();
+    expect(screen.queryByText(LANDED)).toBeNull();
+  });
+
+  it("does not say that nothing was published when a second press is refused because of the first, whose answer was lost", async () => {
+    renderView();
+    const sent = await sendPublish();
+    mocks.week.mockRejectedValueOnce(NO_ANSWER);
+    await sent.refuse(NO_ANSWER);
+    // The week could not be read either, so the drafts still stand on the page.
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeDefined();
+    expect(screen.getByText(NOBODY_CAN_TELL)).toBeDefined();
+    const read = held<RotaWeek>();
+    mocks.week.mockReturnValueOnce(read.promise);
+    mocks.publish.mockRejectedValueOnce(new ApiError(409, "Something on this week changed a moment ago.", "WEEK_CHANGED"));
+    await pressPublish();
+    expect(await screen.findByText("The week changed while you were looking at it, so this press published nothing. The press before it had no answer, so that one may have gone through: look at how the shifts stand.")).toBeDefined();
+    await read.answer(rotaWeek({ shifts: [...PUBLISHED, CALLUM_FRIDAY] }));
+    expect(await screen.findByText(LANDED)).toBeDefined();
+  });
+
+  it("names the week when another one is on screen by the time the answer is lost, and says there what became of it", async () => {
+    let first: readonly RotaShift[] = rotaWeek().shifts;
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [] }) : rotaWeek({ shifts: [...first] })));
+    renderView();
+    const sent = await sendPublish();
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    await screen.findByText("Week of 12 October 2026");
+    first = [...PUBLISHED, CALLUM_FRIDAY];
+    await sent.refuse(NO_ANSWER);
+    expect(screen.getByRole("alert").textContent).toBe(`Week of 5 October 2026: ${NOBODY_CAN_TELL}`);
+    fireEvent.click(screen.getByRole("button", { name: "Earlier week" }));
+    expect(await screen.findByText(LANDED)).toBeDefined();
+    expect(screen.queryByText(/nobody can tell/u)).toBeNull();
+  });
+
+  it("names the week it published when another one is on screen", async () => {
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [] }) : rotaWeek()));
+    renderView();
+    const sent = await sendPublish();
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    await screen.findByText("Week of 12 October 2026");
+    await sent.answer({ published: 2, told: 1, notTold: 0 });
+    expect(screen.getByText("Week of 5 October 2026: Published 2 shifts. 1 person has been told in the app.")).toBeDefined();
+  });
+
+  it("cannot be pressed twice by going to another week and back while it is on its way", async () => {
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [UNFILLED_BAR_NEXT] }) : rotaWeek()));
+    renderView();
+    const sent = await sendPublish();
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    // Another week's own Publish is not held by it.
+    expect((await screen.findByRole("button", { name: "Publish this week" })).hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Earlier week" }));
+    await screen.findByText("Week of 5 October 2026");
+    expect(screen.getByRole("button", { name: "Publishing…" }).hasAttribute("disabled")).toBe(true);
+    await sent.answer({ published: 2, told: 1, notTold: 0 });
+    expect(screen.getByRole("button", { name: "Publish this week" })).toBeDefined();
+    expect(mocks.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it by the week's name in a notice that stays when the desk was left, and on the rota they come back to", async () => {
+    const left = renderView();
+    const sent = await sendPublish();
+    left.unmount();
+    renderView();
+    await screen.findByRole("button", { name: "Publish this week" });
+    const reads = mocks.week.mock.calls.length;
+    serverHas(...PUBLISHED);
+    await sent.refuse(NO_ANSWER);
+    expect(notices()).toEqual([{ message: `Week of 5 October 2026: ${NOBODY_CAN_TELL}`, kind: "error", stays: true, own: true }]);
+    await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(reads + 1); });
+    expect(await screen.findByText(LANDED)).toBeDefined();
+  });
+
+  it("keeps the notice of a week published after the desk was left until it is put away, when somebody still has to be told", async () => {
+    const left = renderView();
+    const sent = await sendPublish();
+    left.unmount();
+    await sent.answer({ published: 2, told: 1, notTold: 1 });
+    expect(notices()).toEqual([{ message: "Week of 5 October 2026: Published 2 shifts. 1 person has been told in the app; tell the other 1 yourself.", kind: "success", stays: true, own: true }]);
+  });
+
+  it("says why the server refused a second press, and no more of the first, when that refusal shows that the shifts were still drafts", async () => {
+    renderView();
+    const sent = await sendPublish();
+    mocks.week.mockRejectedValueOnce(NO_ANSWER);
+    await sent.refuse(NO_ANSWER);
+    await screen.findByRole("button", { name: "Try again" });
+    mocks.publish.mockRejectedValueOnce(new ApiError(422, "Morag Sinclair has no right-to-work check recorded, so this shift cannot be published yet.", "ROTA_BLOCKED"));
+    const reads = mocks.week.mock.calls.length;
+    await pressPublish();
+    const why = await screen.findByText("Morag Sinclair has no right-to-work check recorded, so this shift cannot be published yet.");
+    await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(reads + 1); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(); });
+    expect(why.isConnected).toBe(true);
+    expect(screen.queryByText(NOT_LANDED)).toBeNull();
   });
 });

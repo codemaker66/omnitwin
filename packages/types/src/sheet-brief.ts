@@ -54,6 +54,10 @@ export const NO_TIME_TO_SET = "No time to set the room";
 export const NO_BOOKING = "No booking holds this room yet";
 /** Ready by is the planner's final time, and no booking holds the room. */
 export const PLANNER_TIME_NO_BOOKING = "The planner's time · no booking holds this room yet";
+/** The event the sheet was opened for is cancelled or lost. */
+export const EVENT_NOT_GOING_AHEAD = "The requested event is no longer going ahead.";
+/** The same, where the sheet's times would stand when nothing else holds the room. */
+export const NO_LONGER_GOING_AHEAD = "No longer going ahead";
 
 /** What the sheet's three instants say together; sheetIntervals reads them, from a sheet or from the Day Board's summary. */
 export interface SheetIntervals {

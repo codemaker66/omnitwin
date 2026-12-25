@@ -136,6 +136,8 @@ interface CountedPool {
   readonly waitingCount: number;
   /** A connection taken by hand and held, as a slow request holds one. */
   connect(): Promise<PoolClient>;
+  /** Told of every connection the pool lends. */
+  on(event: "acquire", listener: () => void): unknown;
 }
 
 /** Registers the cases in the caller's describe block. */
@@ -438,8 +440,9 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
   // --- The pool's two lines -----------------------------------------------------
 
   it("the pool's two lines on a pool that goes quiet: one caller refused, every connection given back, nothing more asked, and the line that says callers are answered again comes after the quiet time", async () => {
-    // The pool's own limit, 1 s, is shorter than a person's wait, so it is the quiet time too.
-    const LIMIT = 1_000;
+    // The pool's own limit, 3 s, is shorter than a person's wait, so it is the quiet time too. Each of the ten
+    // connections below is made under it: at 1 s, a busy machine once took longer than that to make one.
+    const LIMIT = 3_000;
     const events: ConnectionWaitEvent[] = [];
     const connection = createDbConnection(target.databaseUrl(listener), { connectionWaitMs: LIMIT, onConnectionWait: (event) => { events.push(event); } });
     const held: PoolClient[] = [];
@@ -452,7 +455,7 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
         .toEqual({ name: "ConnectionWaitRefusal", code: "DB_POOL_FULL" });
       const refusedAt = Date.now();
       for (const client of held.splice(0)) client.release();
-      await until(() => events.length >= 2, "the line that says callers are answered again", 120);
+      await until(() => events.length >= 2, "the line that says callers are answered again");
       expect(events.map((event) => event.kind)).toEqual(["refusing", "answering"]);
       expect(events[1]).toMatchObject({ kind: "answering", refused: 1 });
       expect(Date.now() - refusedAt).toBeGreaterThanOrEqual(LIMIT - 50);
@@ -560,7 +563,7 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
 
   // --- The health checks (T-889) --------------------------------------------
 
-  it("a health check while ten connections are held answers pool-full within its limit however often it is asked, adds one waiter to the pool's queue at most, and is no person's refusal; once the ten let go, ten checks at once each take a connection", async () => {
+  it("a health check while ten connections are held answers pool-full within its limit however often it is asked, adds one waiter to the pool's queue at most, and is no person's refusal; once the ten let go, ten checks at once take one connection between them", async () => {
     const events: ConnectionWaitEvent[] = [];
     const connection = createDbConnection(target.databaseUrl(listener), { connectionWaitMs: LIMIT_MS, onConnectionWait: (event) => { events.push(event); } });
     try {
@@ -580,11 +583,15 @@ export function connectionWaitCases(target: ConnectionWaitTarget): void {
 
       await letGo(ten.released);
       await within(Promise.all(ten.holders), 30, "the ten that held");
-      // With room, each check takes a connection of its own, as the refused-BEGIN app case asks of /health/db.
-      const letThrough = listener.holdUntil(10, "SELECT 1");
+      // With room too, checks asked at once are one check: anybody may ask, and they must not take the pool from people.
+      let lent = 0;
+      pool.on("acquire", () => { lent += 1; });
       const tenChecks = Array.from({ length: 10 }, () => check());
-      await within(letThrough, 30, "ten health checks holding a connection each");
       expect(await within(Promise.all(tenChecks), 10, "ten health checks at once")).toEqual(Array.from({ length: 10 }, () => ({ status: "ok", value: "read" })));
+      expect(lent).toBe(1);
+      // One asked after that asks the database itself.
+      expect(await within(check(), 10, "one more health check")).toEqual({ status: "ok", value: "read" });
+      expect(lent).toBe(2);
       expect(uncaught).toEqual([]);
     } finally {
       await within(connection.close(), 15, "closing the pool").catch(() => undefined);

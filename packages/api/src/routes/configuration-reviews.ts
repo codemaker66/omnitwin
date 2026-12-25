@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyBaseLogger, FastifyReply, FastifyRequest }
 import { z } from "zod";
 import { eq, and, isNull, asc, desc, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.js";
-import { besideTheRequest } from "../db/connection-wait.js";
+import { besideTheRequest, keptUntilClosed } from "../db/connection-wait.js";
 import {
   configurations,
   configurationReviewHistory,
@@ -320,6 +320,10 @@ function formatEventDate(dateStr: string): string {
  * key, and reported to error monitoring, as a template that fails renders no
  * email for anyone. A template that fails is logged as email.render_failed;
  * an email rendered but not handed on, as email.queue_failed.
+ *
+ * Nobody waits for it but a closing pool (keptUntilClosed): a release that
+ * comes while the text is being made waits for the email, as it does for one
+ * that is being sent.
  */
 function fireEmail(
   db: Database,
@@ -330,7 +334,7 @@ function fireEmail(
     | { subject: string; html: string }
     | Promise<{ subject: string; html: string }>,
 ): void {
-  Promise.resolve(payload)
+  void keptUntilClosed(Promise.resolve(payload)
     .then(
       (resolved) => {
         sendEmailAsync(
@@ -340,7 +344,7 @@ function fireEmail(
       },
       (err: unknown) => { reportEmailFailure(logger, "email.render_failed", idempotencyKey, err); },
     )
-    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); });
+    .catch((err: unknown) => { reportEmailFailure(logger, "email.queue_failed", idempotencyKey, err); }));
 }
 
 /** A review move whose notices follow it once it has committed. */

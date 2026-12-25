@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { isValidOpportunityStageTransition, opportunityFieldsChangedSinceSeen, type OpportunitySeen } from "@omnitwin/types";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  isValidOpportunityStageTransition, opportunityFieldsChangedSinceSeen, OPPORTUNITY_ID_TAKEN, type OpportunitySeen,
+} from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import {
   addFollowUpTask, addOpportunityActivity, createOpportunity, dealChangedSinceSeen, getOpportunity, getPipeline, moveOpportunityAsSeen,
@@ -14,10 +16,13 @@ import { ApiError } from "../../api/client.js";
 import { createProposal, type StaffProposal } from "../../api/proposals.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
+import { useFigureFault } from "../../hooks/use-figure-fault.js";
 import { answeredWithin } from "../../lib/device-answer.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../lib/money-input.js";
+import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../lib/money-input.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
+import { newOperationId } from "../../lib/operation-id.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
@@ -28,7 +33,7 @@ import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
 import { PipelineStages } from "./pipeline/PipelineStages.js";
 import {
-  LIVE_STAGES, asStage, dealStageWords, groupByDue, pipelineSummary, type PipelineFilter,
+  LIVE_STAGES, asStage, dealStageWords, groupByDue, pipelineSummary, typedBesideOpened, type PipelineFilter,
 } from "./pipeline/pipeline-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./clients/ClientsDesk.css";
@@ -136,7 +141,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const nowMs = useBoardClock(null);
   const [filter, setFilter] = useState<PipelineFilter>("all");
   const [list, setList] = useState<ListState>({ status: "loading" });
-  const [loadingMore, setLoadingMore] = useState(false);
+  // The rows "Show more" was pressed on, while more of them is read: another
+  // stage's rows, or these read again, are not the ones it is busy for.
+  const [loadingMore, setLoadingMore] = useState<readonly PipelineOpportunity[] | null>(null);
   const [detail, setDetail] = useState<DetailState>({ status: "idle" });
   const [saving, setSaving] = useState<DealSaving>(null);
   const [failure, setFailure] = useState<Failure>(null);
@@ -189,6 +196,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       });
   }, [filter, listRequest]);
 
+  // Reads the ledger as it is on screen now, for an answer that lands after the
+  // person has pressed another stage or closed the new deal's form; `extra`
+  // keeps room for a deal just opened. Nothing is read once the desk is left.
+  // Kept with the drawing itself: on a slow device an answer can land between
+  // the drawing and an effect after it, and would count the rows from before.
+  const readShownRef = useRef<((extra: number) => void) | null>(null);
+  const shownCount = rows.length;
+  useLayoutEffect(() => {
+    readShownRef.current = (extra) => { readList(Math.max(PAGE, shownCount + extra)); };
+    return () => { readShownRef.current = null; };
+  }, [readList, shownCount]);
+
   useEffect(() => {
     setList({ status: "loading" });
     readList();
@@ -199,18 +218,18 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   // sentence's counts and the ledger's groups are of the same day.
   const venueToday = venueCalendarDate(new Date(nowMs).toISOString());
   const readOnDayRef = useRef(venueToday);
-  const shownCount = rows.length;
   useEffect(() => {
     if (readOnDayRef.current === venueToday) return;
     readOnDayRef.current = venueToday;
     readList(Math.max(PAGE, shownCount));
   }, [venueToday, readList, shownCount]);
 
+  const readingMore = loadingMore === rows;
   const loadMore = (): void => {
-    if (list.status !== "ready" || loadingMore) return;
+    if (list.status !== "ready" || readingMore) return;
     const current = list;
     const stage = filter === "all" ? undefined : filter;
-    setLoadingMore(true);
+    setLoadingMore(current.rows);
     getPipeline({ order: "due", limit: PAGE, offset: current.rows.length, ...(stage === undefined ? {} : { stage }) })
       .then((next) => {
         setList((latest) => latest.status !== "ready" || latest.rows !== current.rows ? latest : {
@@ -218,8 +237,10 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           rows: [...current.rows, ...next.opportunities.filter((row) => !current.rows.some((shown) => shown.id === row.id))],
         });
       })
-      .catch(() => { setList((latest) => latest.status === "ready" ? { status: "error", previous: latest } : latest); })
-      .finally(() => { setLoadingMore(false); });
+      .catch(() => {
+        setList((latest) => latest.status !== "ready" || latest.rows !== current.rows ? latest : { status: "error", previous: latest });
+      })
+      .finally(() => { setLoadingMore((pressed) => pressed === current.rows ? null : pressed); });
   };
 
   // ---------------------------------------------------------------------------
@@ -334,7 +355,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
   const afterChange = (id: string): void => {
     readAgain(id, true);
-    readList(Math.max(PAGE, rows.length));
+    readShownRef.current?.(0);
   };
 
   /** Reads the deal to tell what became of a change that got no answer, and shows it as it stands; null when it cannot be read either. */
@@ -722,7 +743,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
           {creating && (
             <NewDeal venueId={user?.venueId ?? null} onCancel={() => { setCreating(false); }}
-              onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openDeal(id, true); }} />
+              onListChanged={() => { readShownRef.current?.(1); }}
+              onCreated={(id) => { setCreating(false); openDeal(id, true); }} />
           )}
 
           <PipelineStages filter={filter} counts={counts} values={summary?.stageValues ?? null} currency={summary?.currency ?? "GBP"}
@@ -746,9 +768,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 
           {total !== null && total > rows.length && list.status === "ready" && (
             <div className="enq-more">
-              <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore} aria-busy={loadingMore}>
-                {loadingMore && <ActivityIndicator size={18} />}
-                {loadingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
+              <button type="button" className="enq-button" onClick={loadMore} disabled={readingMore} aria-busy={readingMore}>
+                {readingMore && <ActivityIndicator size={18} />}
+                {readingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
               </button>
             </div>
           )}
@@ -816,9 +838,23 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
 // A new deal, for one that did not start as an enquiry
 // ---------------------------------------------------------------------------
 
-function NewDeal({ venueId, onCancel, onCreated }: {
+function dealValueRefusal(typed: string): string {
+  return poundsRefusal(typed, "Enter the value in pounds, like 18,400 or 18,400.50.");
+}
+
+const DEAL_UNHEARD = "No answer came, so the deal may have been opened. Press again: if it was, you are taken to it, and no second one is opened.";
+const DEAL_UNHEARD_AWAY = "No answer came, so the deal may have been opened. Look for it in the pipeline before you open it again.";
+const DEAL_REFUSED = "The deal was not opened. Nothing was saved; try again.";
+const DEAL_REFUSED_AWAY = "The deal was not opened. Nothing was saved.";
+/** Refused, but only this press: the one before it was never answered. */
+const DEAL_REFUSED_AFTER_UNHEARD = "This press was refused, and no answer came to the one before it, so the deal may be open already. Look for it in the pipeline before you open it again.";
+
+function NewDeal({ venueId, onCancel, onListChanged, onCreated }: {
   readonly venueId: string | null;
   readonly onCancel: () => void;
+  /** The deal stands in the list by now, or may: no answer came to a press. */
+  readonly onListChanged: () => void;
+  /** Only while the form stands: a second one may be open by then. */
   readonly onCreated: (opportunityId: string) => void;
 }): ReactElement {
   const headingId = useId();
@@ -829,8 +865,38 @@ function NewDeal({ venueId, onCancel, onCreated }: {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef<HTMLInputElement>(null);
+  const worth = useFigureFault(pounds, parsePoundsToMinor, dealValueRefusal);
+  const person = useAuthStore((state) => state.user?.id ?? null);
+  const addToast = useToastStore((state) => state.addToast);
+  // Chosen once for this form, so that the same deal asked for again is the same deal.
+  const dealIdRef = useRef<string | null>(null);
+  const unheardRef = useRef(false);
+  const standingRef = useRef(false);
 
   useEffect(() => { titleRef.current?.focus(); }, []);
+  useEffect(() => {
+    standingRef.current = true;
+    return () => { standingRef.current = false; };
+  }, []);
+
+  // Nothing is read, or opened, with the next person's sign-in.
+  const stillThem = (): boolean => (useAuthStore.getState().user?.id ?? null) === person;
+  const listMayHaveChanged = (): void => { if (stillThem()) onListChanged(); };
+
+  /** Beside the form while it stands; after it, in a notice that names the deal. */
+  const sayFailed = (name: string, error: unknown): void => {
+    if (error instanceof ApiError && error.code === OPPORTUNITY_ID_TAKEN) dealIdRef.current = null;
+    const lost = saveMayHaveLanded(error);
+    const here = lost ? DEAL_UNHEARD : unheardRef.current ? DEAL_REFUSED_AFTER_UNHEARD : DEAL_REFUSED;
+    const away = lost ? DEAL_UNHEARD_AWAY : unheardRef.current ? DEAL_REFUSED_AFTER_UNHEARD : DEAL_REFUSED_AWAY;
+    if (lost) {
+      unheardRef.current = true;
+      listMayHaveChanged();
+    }
+    if (standingRef.current) setProblem(here);
+    else addToast(`${name}: ${away}`, "error", { stay: true, person });
+  };
 
   const create = (): void => {
     if (saving || title.trim() === "") return;
@@ -840,7 +906,9 @@ function NewDeal({ venueId, onCancel, onCreated }: {
     }
     const value = pounds.trim() === "" ? 0 : parsePoundsToMinor(pounds);
     if (value === null) {
-      setProblem("Enter the value in pounds, like 18400 or 18400.50.");
+      setProblem(null);
+      worth.refuse();
+      valueRef.current?.focus();
       return;
     }
     const guestCount = guests.trim() === "" ? null : Number(guests);
@@ -850,18 +918,28 @@ function NewDeal({ venueId, onCancel, onCreated }: {
     }
     setSaving(true);
     setProblem(null);
-    createOpportunity({
-      venueId, title: title.trim(), estimatedValueMinor: value, guestCount,
+    dealIdRef.current ??= newOperationId();
+    const typed = {
+      title: title.trim(), estimatedValueMinor: value, guestCount,
       preferredDate: /^\d{4}-\d{2}-\d{2}$/u.test(day) ? day : null,
-    })
-      .then((result) => { onCreated(result.opportunity.id); })
-      .catch(() => { setProblem("The deal was not opened. Nothing was saved; try again."); })
+    };
+    createOpportunity({ id: dealIdRef.current, venueId, ...typed })
+      .then(({ opportunity, alreadyOpened }) => {
+        const beside = alreadyOpened ? typedBesideOpened(typed, opportunity) : [];
+        if (beside.length > 0) {
+          addToast(`${opportunity.title}: an earlier press had opened this deal, and it ${standingRef.current ? "is shown as it stands" : "stands in the pipeline"}. What you typed since is not in it: ${beside.join(", ")}.`,
+            "info", { stay: true, person });
+        }
+        listMayHaveChanged();
+        if (standingRef.current && stillThem()) onCreated(opportunity.id);
+        else if (beside.length === 0) addToast(`${opportunity.title}: the deal is open, in the pipeline.`, "info", { person });
+      }, (error: unknown) => { sayFailed(typed.title, error); })
       .finally(() => { setSaving(false); });
   };
 
   return (
     <form className="pl-new-deal" aria-labelledby={headingId} onSubmit={(event) => { event.preventDefault(); create(); }}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
+      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); if (!saving) onCancel(); } }}>
       <h2 id={headingId}>A new deal</h2>
       <label className="pl-new-deal__title">
         <span>What it is</span>
@@ -878,8 +956,9 @@ function NewDeal({ venueId, onCancel, onCreated }: {
       </label>
       <label>
         <span>Estimated value, £</span>
-        <input inputMode="decimal" value={pounds} disabled={saving} data-testid="manual-opportunity-value"
-          onChange={(event) => { setPounds(event.target.value); }} />
+        <input ref={valueRef} inputMode="decimal" value={pounds} disabled={saving} data-testid="manual-opportunity-value"
+          aria-invalid={worth.fault !== null} aria-describedby={worth.fault === null ? undefined : worth.faultId}
+          onBlur={worth.leave} onChange={(event) => { setPounds(event.target.value); }} />
       </label>
       <div className="enq-actions">
         <button type="submit" className="enq-cta" disabled={saving || title.trim() === ""} aria-busy={saving}>
@@ -888,7 +967,8 @@ function NewDeal({ venueId, onCancel, onCreated }: {
         </button>
         <button type="button" className="enq-quiet" disabled={saving} onClick={onCancel}>Cancel</button>
       </div>
-      {problem !== null && <p className="enq-confirm__error" role="alert" data-testid="manual-opportunity-error">{problem}</p>}
+      {(worth.fault ?? problem) !== null
+        && <p className="enq-confirm__error" id={worth.faultId} role="alert" data-testid="manual-opportunity-error">{worth.fault ?? problem}</p>}
     </form>
   );
 }

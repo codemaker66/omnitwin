@@ -39,6 +39,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/hold-promotion-postgres.test.ts",
   // What a new hold is told of its date: its option, a closed enquiry, and the same request sent twice.
   "src/__tests__/hold-options-postgres.test.ts",
+  // A hold that moves leaves one ladder and joins another, two at once without waiting for each other for ever.
+  "src/__tests__/hold-ladder-moves-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
   // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
@@ -163,8 +165,12 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/clerk-offboarding-postgres.test.ts",
   // ...and removing them from a venue's Team tab does the same at that venue, keeping their account; never its last administrator (T-802).
   "src/__tests__/venue-team-removal-postgres.test.ts",
+  // What the sign-in check needs from Clerk is ready before a request comes: for whom, until when, and what a request then finds.
+  "src/__tests__/sign-in-ready-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
+  // What cannot be kept is refused in words, never a 500: each case is one the API fuzzer found (scripts/fuzz-api.ts).
+  "src/__tests__/refused-input-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",
   "src/__tests__/sheet-paper-check-postgres.test.ts",
   // What changed, for the floor: a Diary move enters the event's change feed, the Day Board reads it, the floor acknowledges it.
@@ -177,6 +183,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/notes-postgres.test.ts",
   // Opening and lock-up (migration venue_building_checks): the venue's lists, each change from the list seen; one tick a day.
   "src/__tests__/building-checks-postgres.test.ts",
+  // The night's close (migration night_close): what was used, damaged or seen, once each; one press closes; the office's look; photographs for a year.
+  "src/__tests__/night-close-postgres.test.ts",
   "src/__tests__/ai-usage-postgres.test.ts",
   // A supplier's reply has a limit of its own: twenty an hour from one address, through the whole app.
   "src/__tests__/supplier-reply-limit-postgres.test.ts",
@@ -238,6 +246,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
+  // The day's PDF: the Diary's bookings for one venue day, each room's own layouts, each booking's own times.
+  "src/__tests__/hallkeeper-day-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.

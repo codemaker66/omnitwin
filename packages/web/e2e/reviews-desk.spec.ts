@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { VALID_CONFIGURATION_REVIEW_TRANSITIONS, type ConfigurationReviewStatus } from "@omnitwin/types";
 import type { PendingReviewEntry, ReviewHistoryEntry } from "../src/api/configuration-reviews.js";
+import { contrastBetween } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the Layout reviews desk (roadmap X2).
@@ -282,23 +283,12 @@ test.describe("Layout reviews desk", () => {
 
     const presence = page.getByTestId("review-presence");
     await expect(presence).toHaveText("Ross Kerr is looking at this too.");
-    const ratio = await presence.evaluate((element) => {
-      const channel = (value: number): number => {
-        const c = value / 255;
-        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      };
-      const rgb = (css: string): [number, number, number] => {
-        const parts = /rgba?\(([^)]+)\)/u.exec(css)?.[1]?.split(",").map((part) => Number.parseFloat(part)) ?? [];
-        return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
-      };
-      const luminance = ([r, g, b]: [number, number, number]): number => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    const { words, behind } = await presence.evaluate((element) => {
       let ground: Element | null = element;
       while (ground !== null && /rgba?\(0, 0, 0, 0\)|transparent/u.test(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
-      const text = luminance(rgb(getComputedStyle(element).color));
-      const back = luminance(rgb(ground === null ? "rgb(255, 255, 255)" : getComputedStyle(ground).backgroundColor));
-      return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+      return { words: getComputedStyle(element).color, behind: ground === null ? "rgb(255, 255, 255)" : getComputedStyle(ground).backgroundColor };
     });
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
+    expect(contrastBetween(words, behind)).toBeGreaterThanOrEqual(4.5);
 
     // Closing the review takes it out of the address.
     await page.getByRole("button", { name: "Close review" }).click();

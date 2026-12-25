@@ -124,7 +124,7 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
   const baseTables: PgTable[] = [
     schema.venues, schema.spaces, schema.users, schema.files, schema.pricingRules, schema.generalAuditLog,
     schema.bookings, schema.bookingStatusHistory, schema.enquiries, schema.opportunities, schema.opportunityStatusHistory,
-    schema.quotes, schema.quoteLineItems, schema.activities, schema.followUpTasks, schema.proposals, schema.contacts,
+    schema.quotes, schema.quoteLineItems, schema.activities, schema.followUpTasks, schema.proposals, schema.proposalVersions, schema.contacts,
     schema.clientAccounts,
   ];
   const watchTables = ["competitor_losses", "competitor_page_checks", "competitor_price_captures", "competitor_venues"];
@@ -536,6 +536,7 @@ describe.skipIf(testUrl === undefined)("the competitor watch on isolated Postgre
     });
     expect(lost.statusCode).toBe(200);
     const detail = await server.inject({ method: "GET", url: `/opportunities/${DEAL}`, headers: asSales });
+    expect(detail.statusCode, detail.body).toBe(200);
     const history = detail.json<{ data: { history: { toStage: string; note: string; lostTo: Record<string, unknown> | null }[] } }>().data.history;
     expect(history[0]).toMatchObject({
       toStage: "lost", note: "Chose another venue",

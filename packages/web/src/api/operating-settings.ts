@@ -12,8 +12,12 @@ import { api } from "./client.js";
 
 const MaybeSettings = VenueOperatingSettingsSchema.nullable();
 
+export function operatingSettingsPath(venueId: string): string {
+  return `/venues/${encodeURIComponent(venueId)}/operating-settings`;
+}
+
 export async function getOperatingSettings(venueId: string, signal?: AbortSignal): Promise<VenueOperatingSettings | null> {
-  return api.get(`/venues/${encodeURIComponent(venueId)}/operating-settings`, MaybeSettings, signal);
+  return api.get(operatingSettingsPath(venueId), MaybeSettings, signal);
 }
 
 export async function updateOperatingSettings(venueId: string, patch: UpdateVenueOperatingSettings): Promise<VenueOperatingSettings> {

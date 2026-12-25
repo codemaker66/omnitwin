@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { RoomAssetStatus } from "@omnitwin/types";
 
@@ -12,6 +13,7 @@ vi.mock("../api/asset-status.js", () => ({
   getAdminAssetRooms: getAdminAssetRoomsMock,
 }));
 
+import { E2E_SPLAT_REFUSAL_KEY } from "../lib/splat-access.js";
 import { TradesHallAssetStatusPage } from "../pages/TradesHallAssetStatusPage.js";
 
 // These pages now wear the app shell (DashboardLayout), which renders a Clerk
@@ -137,6 +139,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.localStorage.removeItem(E2E_SPLAT_REFUSAL_KEY);
   getAdminAssetRoomsMock.mockReset();
 });
 
@@ -204,6 +207,13 @@ function mount(): void {
   );
 }
 
+/** One room's own part of the page, found by the room's name. */
+async function roomNamed(name: string): Promise<HTMLElement> {
+  const room = (await screen.findByRole("heading", { level: 2, name })).closest("article");
+  if (room === null) throw new Error(`${name} has no article of its own`);
+  return room;
+}
+
 /** An answer that comes when the test says so. */
 interface HeldAnswer {
   readonly arrive: (rooms: readonly RoomAssetStatus[]) => Promise<void>;
@@ -230,6 +240,24 @@ async function retryFromTheKeyboard(): Promise<void> {
   button.focus();
   expect(document.activeElement).toBe(button);
   fireEvent.click(button);
+}
+
+/** The page, with "Retry asset registry" pressed as soon as it is drawn: the effects of that drawing are still to come. */
+function mountAndPressRetryAsDrawn(): void {
+  let pressed = false;
+  render(
+    <MemoryRouter>
+      <Profiler id="page" onRender={() => {
+        const button = pressed ? null : screen.queryByRole("button", { name: "Retry asset registry" });
+        if (button === null) return;
+        pressed = true;
+        button.focus();
+        button.click();
+      }}>
+        <TradesHallAssetStatusPage />
+      </Profiler>
+    </MemoryRouter>,
+  );
 }
 
 /** The keyboard is on this element, which a browser lets take it only with a tabindex: the test environment gives it to anything. */
@@ -335,6 +363,25 @@ describe("TradesHallAssetStatusPage", () => {
     );
   });
 
+  // The catalogue's first word about a room, "needs registration" here, never
+  // changes. What has been recorded since stands before it.
+  it.each([
+    { recorded: "a package that can load", says: "internal ready", room: { splatExists: true, runtimePackageExists: true, runtimeStatus: "internal_ready" } },
+    { recorded: "a package put away since", says: "archived", room: { splatExists: true, runtimePackageExists: true, runtimeStatus: "archived" } },
+    { recorded: "a package whose scan is no longer registered", says: "draft", room: { splatExists: false, runtimePackageExists: true, runtimeStatus: "draft" } },
+    { recorded: "a registered scan and no package", says: "registered splat asset", room: { splatExists: true, splatStatus: "registered splat asset" } },
+    { recorded: "neither", says: "needs registration", room: {} },
+  ] as const)("says on a room's badge what is recorded: $recorded", async ({ says, room }) => {
+    getAdminAssetRoomsMock.mockResolvedValue([
+      roomStatus({ roomSlug: "saloon", displayName: "Saloon", defaultStatus: "needs_processing" }),
+      roomStatus({ defaultStatus: "needs_registration", ...room }),
+    ]);
+    mount();
+
+    const badge = (await roomNamed("North Gallery")).querySelector(".asset-status-pill");
+    expect(badge?.textContent).toBe(says);
+  });
+
   it("gives the link to a room view no sign of leaving the app, which it does not", async () => {
     mount();
 
@@ -344,6 +391,35 @@ describe("TradesHallAssetStatusPage", () => {
     expect(link.hasAttribute("target")).toBe(false);
     expect(link.querySelector(".lucide-external-link")).toBeNull();
     expect(link.querySelector(".lucide-arrow-right")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  // The router draws the room view only where splats may be shown, and the
+  // public "Work in progress" page everywhere else.
+  it("offers no way into a page that is held shut", async () => {
+    window.localStorage.setItem(E2E_SPLAT_REFUSAL_KEY, "off");
+    mount();
+
+    expect(within(await roomNamed("Grand Hall")).getByText("Room view not open on this site")).toBeTruthy();
+    expect(screen.getAllByText("Room view not open on this site")).toHaveLength(3);
+    // The visual is there: it is the page that is shut.
+    expect(screen.queryByText("Internal visual disabled")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Open room view/i })).toBeNull();
+  });
+
+  it("offers the way into that page where it is open, and only for a room with an internal visual", async () => {
+    getAdminAssetRoomsMock.mockResolvedValue([
+      roomStatus({ roomSlug: "saloon", displayName: "Saloon", internalVisualEnabled: true }),
+      roomStatus({ internalVisualEnabled: false }),
+    ]);
+    mount();
+
+    const open = within(await roomNamed("Saloon"));
+    expect(open.getByRole("link", { name: "Open room view for Saloon" }).getAttribute("href"))
+      .toBe("/dev/trades-hall-visual?venue=trades-hall&room=saloon");
+    expect(open.queryByText("Internal visual disabled")).toBeNull();
+    const without = within(await roomNamed("North Gallery"));
+    expect(without.getByText("Internal visual disabled")).toBeTruthy();
+    expect(without.queryByRole("link")).toBeNull();
   });
 
   it("keeps asset status copy within safe planning language", async () => {
@@ -413,6 +489,17 @@ describe("TradesHallAssetStatusPage", () => {
 
     await retryFromTheKeyboard();
     await third.arrive([roomStatus({})]);
+    expectKeyboardOn(roomList());
+  });
+
+  it("gives the keyboard to what arrives though the press came in the moment the button was drawn", async () => {
+    getAdminAssetRoomsMock.mockRejectedValueOnce(new Error("registry unavailable"));
+    const second = holdNextAnswer();
+    mountAndPressRetryAsDrawn();
+
+    await waitFor(() => { expect(getAdminAssetRoomsMock).toHaveBeenCalledTimes(2); });
+    expectKeyboardOn(pageHeading());
+    await second.arrive([roomStatus({})]);
     expectKeyboardOn(roomList());
   });
 

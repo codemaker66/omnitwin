@@ -18,6 +18,7 @@ import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
+import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.js";
 import { AIAccessPolicy } from "../services/ai-access.js";
 import {
   AIAssistantDisabledError,
@@ -198,16 +199,20 @@ function architectError(reply: FastifyReply, error: unknown): FastifyReply | nul
   return null;
 }
 
+/**
+ * Runs a command, or sends its refusal and gives null. Never the reply itself:
+ * a reply is thenable, so an async function that returns one gives its caller
+ * undefined once it is sent, and the handler went on and threw.
+ */
 async function runArchitectCommand<T>(
   reply: FastifyReply,
   command: () => Promise<T>,
-): Promise<T | FastifyReply> {
+): Promise<T | null> {
   try {
     return await command();
   } catch (error) {
-    const response = architectError(reply, error);
-    if (response !== null) return response;
-    throw error;
+    if (architectError(reply, error) === null) throw error;
+    return null;
   }
 }
 
@@ -272,7 +277,9 @@ export async function eventArchitectRoutes(
     if (room === null) return reply.status(404).send({ error: "Event Architect resource not found", code: "NOT_FOUND" });
 
     // The person who asked going away (Stop, or leaving the page) stops the
-    // provider request too.
+    // provider request too; the server's own limit on a silent socket would
+    // have looked the same, 60 seconds before the provider's.
+    allowSilence(request, AI_ANSWER_TIMEOUT_MS);
     const abandoned = new AbortController();
     const onClose = (): void => { if (!reply.raw.writableEnded) abandoned.abort(); };
     reply.raw.once("close", onClose);
@@ -319,7 +326,7 @@ export async function eventArchitectRoutes(
       body.data,
       { userId: request.user.id },
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return reply.status(201).send({ data: PersistedEventArchitectRunSchema.parse(result) });
   });
 
@@ -352,7 +359,7 @@ export async function eventArchitectRoutes(
       body.data,
       { userId: request.user.id },
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return { data: EventArchitectCandidateSelectionSchema.parse(result) };
   });
 
@@ -386,7 +393,7 @@ export async function eventArchitectRoutes(
       body.data,
       { userId: request.user.id, reviewerAuthority },
     ));
-    if ("statusCode" in result) return result;
+    if (result === null) return reply;
     return reply.status(201).send({ data: EventArchitectOpsReviewGateSchema.parse(result) });
   });
 }

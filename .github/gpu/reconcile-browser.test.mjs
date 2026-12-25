@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 478 union requires 472 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 482 union requires 476 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 478, cpu: 472, builtSite: 1, gpu: 5, ordinaryPasses: 420,
+  assert.deepEqual(result.totals, { inventory: 482, cpu: 476, builtSite: 1, gpu: 5, ordinaryPasses: 424,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 472);
+  assert.equal(result.totals.cpu, 476);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 415);
+  assert.equal(result.totals.ordinaryPasses, 419);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 79);
+  assert.equal(baseline.inventoryAdmissions.length, 83);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -987,7 +987,7 @@ test("the living-timetable admission restates the Day Board's two cases one for 
   }
   for (const id of livingTimetableRetirements) assert.equal(baseline.cases.find((entry) => entry.id === id), undefined);
   // Five since the what-changed admission (7 December 2026) added one more.
-  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 6);
+  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 8);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 const threeIdentityCases = [
@@ -1249,10 +1249,10 @@ rejected('a built-site run cut into shards fails the gate', (input) => {
 }, /unexpected shard configuration/);
 
 test('final gate requires successful tooling, every CPU shard group, the scope job and the GPU job in scope', () => {
-  const green = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
+  const green = { TOOLING_JOB_RESULT: 'success', INVENTORY_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
     GPU_SCOPE_JOB_RESULT: 'success', GPU_SCOPE_OUTPUT: 'true', GPU_JOB_RESULT: 'success' };
   assert.doesNotThrow(() => requireSuccessfulJobs(green, true));
-  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT', 'GPU_JOB_RESULT']) {
+  for (const key of ['TOOLING_JOB_RESULT', 'INVENTORY_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT', 'GPU_JOB_RESULT']) {
     for (const status of ['skipped', 'failure', 'cancelled', undefined])
       assert.throws(() => requireSuccessfulJobs({ ...green, [key]: status }, true), /all required upstream/);
   }
@@ -1260,13 +1260,13 @@ test('final gate requires successful tooling, every CPU shard group, the scope j
 });
 
 test('outside the GPU scope the GPU job must have been skipped, and the scope job must agree', () => {
-  const quiet = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
+  const quiet = { TOOLING_JOB_RESULT: 'success', INVENTORY_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
     GPU_SCOPE_JOB_RESULT: 'success', GPU_SCOPE_OUTPUT: 'false', GPU_JOB_RESULT: 'skipped' };
   assert.doesNotThrow(() => requireSuccessfulJobs(quiet, false));
   for (const status of ['success', 'failure', 'cancelled', undefined])
     assert.throws(() => requireSuccessfulJobs({ ...quiet, GPU_JOB_RESULT: status }, false), /must be skipped/);
   assert.throws(() => requireSuccessfulJobs({ ...quiet, GPU_SCOPE_OUTPUT: 'true' }, false), /disagree/);
-  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT'])
+  for (const key of ['TOOLING_JOB_RESULT', 'INVENTORY_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT'])
     for (const status of ['skipped', 'failure', 'cancelled', undefined])
       assert.throws(() => requireSuccessfulJobs({ ...quiet, [key]: status }, false), /all required upstream/);
 });
@@ -1610,7 +1610,7 @@ test("the rooms admission restates the Day Board phone case one for one", () => 
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneCase), false);
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneRetired), false);
   // Five since the what-changed admission (7 December 2026) added one more.
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 8);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the retired Day Board phone identity cannot come back', (input) => {
@@ -1644,7 +1644,7 @@ test("the sentence-first admission restates the Day Board phone case one for one
   }
   // Four, with the case for what changed admitted on 7 December beside them.
   assert.ok(baseline.cases.some((entry) => entry.id === '1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db' && entry.file === 'day-board.spec.ts'));
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 8);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the restated Day Board phone case cannot become a skip', (input) => {
@@ -2217,7 +2217,7 @@ test('the Day Board request-with-no-booking admission adds one ordinary case to 
   assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 8);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
@@ -2251,4 +2251,83 @@ test('the enquiry letter admission adds four ordinary cases in a spec of their o
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const firstFileCase = ['5d2868f7d23420c27cca-cb01fa8b35d119db553e', 'a page whose first file will not load opens again by itself, and says so when it still will not'];
+test('the first-file admission adds one ordinary case to the navigation spec', () => {
+  const admission = baseline.inventoryAdmissions[79];
+  assert.equal(admission.date, '2026-12-24');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/navigation.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [firstFileCase[0]]);
+  const row = baseline.cases.find((entry) => entry.id === firstFileCase[0]);
+  assert.equal(row?.file, 'navigation.spec.ts');
+  assert.equal(row?.title, firstFileCase[1]);
+  assert.deepEqual(row?.suitePath, ['navigation.spec.ts', 'Navigation']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const daySheetsCase = '1b07f1b6eeb3a7bdbe8c-45cae18ab63914d06db7';
+test('the day-sheets admission adds one ordinary case to the Day Board spec', () => {
+  const admission = baseline.inventoryAdmissions[80];
+  assert.equal(admission.date, '2026-12-24');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [daySheetsCase]);
+  const row = baseline.cases.find((entry) => entry.id === daySheetsCase);
+  assert.equal(row?.file, 'day-board.spec.ts');
+  assert.equal(row?.title, "saves the day's sheets under their own name on one press, and says so when they do not arrive or may not be had");
+  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 8);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const translatedBoardCase = '1b07f1b6eeb3a7bdbe8c-268a291c304373d1dce8';
+test('the translated Day Board admission adds one ordinary case to its spec', () => {
+  const admission = baseline.inventoryAdmissions[81];
+  assert.equal(admission.date, '2026-12-24');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [translatedBoardCase]);
+  const row = baseline.cases.find((entry) => entry.id === translatedBoardCase);
+  assert.equal(row?.file, 'day-board.spec.ts');
+  assert.equal(row?.title, 'goes on from day to day in a page the browser has translated');
+  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+});
+
+const keptRefusalCase = '5d2868f7d23420c27cca-b0f5d2bd01c3cbd177aa';
+test('the kept-refusal admission adds one ordinary case to the navigation spec', () => {
+  const admission = baseline.inventoryAdmissions[82];
+  assert.equal(admission.date, '2026-12-25');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/navigation.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [keptRefusalCase]);
+  const row = baseline.cases.find((entry) => entry.id === keptRefusalCase);
+  assert.equal(row?.file, 'navigation.spec.ts');
+  assert.equal(row?.title, 'a file that the browser was told to keep as missing is asked for anew, and the page opens by itself');
+  assert.deepEqual(row?.suitePath, ['navigation.spec.ts', 'Navigation']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
 });

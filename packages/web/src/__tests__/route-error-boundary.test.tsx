@@ -21,6 +21,7 @@ const {
   RouteErrorFallback,
   installStaleChunkReload,
   isChunkLoadError,
+  loadAhead,
   loadOptional,
   stalePage,
   underRouteErrorBoundary,
@@ -176,6 +177,25 @@ describe("the route error boundary", () => {
     await vi.waitFor(() => { expect(screen.queryByRole("status")).toBeNull(); }, LOAD_WAIT);
   });
 
+  // The browser had kept "no such file" for this page's part (T-1083). index.html's first script asks for it anew; a reload
+  // before that is done would be handed the same answer again.
+  it("waits with the reload until the browser has let go of a file it had kept as missing", async () => {
+    let done: () => void = () => undefined;
+    const mended = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+    vi.stubGlobal("__vvFilesMended", mended);
+    open("/chunk");
+
+    await vi.waitFor(() => { expect(mended).toHaveBeenCalled(); }, LOAD_WAIT);
+    await settled();
+    expect(origin).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(guard()).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Checking the connection");
+
+    done();
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+  });
+
   it("does not reload again while the guard is fresh: the recovery screen shows and Sentry hears of it", async () => {
     window.sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now() - 5_000));
     open("/chunk");
@@ -293,6 +313,40 @@ describe("Vite's preload failure", () => {
     settle();
     await load;
   });
+
+  // Resting a pointer on a link after a deploy asks for a file that is gone. The
+  // page someone is typing on must not reload for that.
+  it.each([
+    ["script", "Failed to fetch dynamically imported module: https://venviewer.com/assets/DiaryBoardPage-3f9a1c.js"],
+    ["stylesheet", "Unable to preload CSS for /assets/DiaryBoardPage-3f9a1c.css"],
+  ])("never reloads the page in use for a %s of a page nobody has opened yet", async (_what, message) => {
+    const target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    const gone = new Error(message);
+    await expect(loadAhead(() => {
+      target.dispatchEvent(preloadError(gone));
+      return Promise.reject(gone);
+    })).rejects.toBe(gone);
+    await settled();
+    expect(origin).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // The failure of a page that has been opened still does.
+    target.dispatchEvent(preloadError(new Error(message)));
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+  });
+
+  // The device goes from one network to another while a page loads ahead: its file neither comes nor fails.
+  it("still reloads for a page that was opened and will not load while another's early load hangs", async () => {
+    const target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    let letGo: () => void = () => undefined;
+    const hanging = loadAhead(() => new Promise<void>((resolve) => { letGo = resolve; }));
+    target.dispatchEvent(preloadError(new TypeError("Importing a module script failed.")));
+    await vi.waitFor(() => { expect(reload).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
+    letGo();
+    await hanging;
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -327,6 +381,18 @@ describe("a chunk that cannot load for want of a network", () => {
     expect(origin).not.toHaveBeenCalled();
     expect(captureBoundaryErrorMock).not.toHaveBeenCalled();
     expect(captureWarningMock).not.toHaveBeenCalled();
+  });
+
+  it.each(failures)("with the tab's reload spent (%s): the same words in every browser, never the browser's own", async (_source, failure) => {
+    window.sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now() - 5_000));
+    open("/failing", underRouteErrorBoundary(failingRoutes(failure)));
+
+    expect(await screen.findByRole("heading", { name: "Couldn't reach the server" }, LOAD_WAIT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByText(failure().message)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    // A part that will not load a second time is a fault worth hearing of.
+    await vi.waitFor(() => { expect(captureBoundaryErrorMock).toHaveBeenCalledTimes(1); }, LOAD_WAIT);
   });
 
   it("offline, Vite's preload failure lets the import fail on, without a reload, and leaves the guard unspent", async () => {
@@ -443,6 +509,73 @@ describe("a chunk that cannot load for want of a network", () => {
     await settled();
     expect(captureBoundaryErrorMock).not.toHaveBeenCalled();
   });
+});
+
+// ---------------------------------------------------------------------------
+// T-1066. Firefox breaks off whatever is still loading as soon as a link is
+// followed, long before the next page is there. The part of a page that was on
+// its way "will not load" just then, and the reload for a stale chunk took the
+// visitor back from where they were going.
+// ---------------------------------------------------------------------------
+
+describe("a visitor on their way to another page (Firefox)", () => {
+  const brokenOff = (): Event => new Event("vite:preloadError", { cancelable: true });
+  let target: Window;
+
+  beforeEach(() => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0");
+    target = new EventTarget() as Window;
+    installStaleChunkReload(target);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  // The page counts as being left for ten seconds: no other case may begin in them.
+  afterEach(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+  it("is not taken back, and reads nothing about a server while the next page is coming", async () => {
+    target.dispatchEvent(new Event("beforeunload"));
+    target.dispatchEvent(brokenOff());
+    open("/chunk");
+    await vi.waitFor(() => { expect(screen.getByRole("status").textContent).toContain("Checking the connection"); }, LOAD_WAIT);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(origin).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    // The next page never came: the way on is a button, never a reload of its own accord.
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => { expect(screen.getByRole("heading", { name: "Couldn't reach the server" })).toBeTruthy(); }, LOAD_WAIT);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    expect(guard()).toBeNull();
+    expect(captureBoundaryErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("is not taken back either when they set out while the server is being asked", async () => {
+    const question = holdQuestion();
+    target.dispatchEvent(brokenOff());
+    expect(origin).toHaveBeenCalledTimes(1);
+    target.dispatchEvent(new Event("beforeunload"));
+    question.answer(new Response(null, { status: 200 }));
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(reload).not.toHaveBeenCalled();
+    expect(guard()).toBeNull();
+  });
+
+  it("who stayed after all is helped as ever by the next stale chunk", async () => {
+    target.dispatchEvent(new Event("beforeunload"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    target.dispatchEvent(brokenOff());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("listens for a visitor who leaves in Firefox alone: every other browser goes on loading until the next page is there", () => {
+  const target = new EventTarget() as Window;
+  const listens = vi.spyOn(target, "addEventListener");
+  installStaleChunkReload(target);
+  expect(listens.mock.calls.map(([kind]) => kind)).toEqual(["vite:preloadError"]);
 });
 
 describe("the application's route table", () => {

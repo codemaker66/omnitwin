@@ -13,7 +13,8 @@ import { seatedGuests } from "./paper.js";
 const BYTE_ORDER_MARK = "\uFEFF";
 const LINE_END = "\r\n";
 const HEADER = ["Name", "Party", "Table", "Seat"] as const;
-const FORMULA_START = /^[=+\-@\t\r]/;
+/** What a spreadsheet could read as a formula, or a name that already stands behind apostrophes like one put in front of it. */
+const FORMULA_START = /^'*[=+\-@\t\r]/;
 /** The longest event name a file's name takes, in characters. */
 const FILE_TITLE_MAX = 60;
 /** What a file's name cannot hold on Windows, macOS or Linux, and control characters. */

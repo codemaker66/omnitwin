@@ -20,6 +20,7 @@ import {
   UpdateEventSchema,
   bookingHoldsPhase,
   defaultEventPhaseInputs,
+  eventNumbersOf,
   type BookingSpan,
   type CreateEventPhase,
   type Event,
@@ -56,8 +57,10 @@ import { authenticate } from "../middleware/auth.js";
 import { canAccessInternalEvent, canAccessResource, canManageVenue, canWriteEvents, isEventWriteRole } from "../utils/query.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import { updateEventCore } from "../services/event-mutations.js";
+import { readEventNumbers } from "../services/event-numbers.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
-import { sqlStateOf } from "../utils/sql-state.js";
+import { VENUE_NOT_FOUND, venueStands } from "../services/venue-stands.js";
+import { lockConflictOf, RETRY_ANSWER, sqlStateOf } from "../utils/sql-state.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 
 type EventRow = typeof events.$inferSelect;
@@ -176,6 +179,7 @@ function serializeEvent(row: EventRow): Event {
     startsAt: toIsoOrNull(row.startsAt),
     endsAt: toIsoOrNull(row.endsAt),
     guestCount: row.guestCount,
+    ...eventNumbersOf(row),
     clientName: row.clientName,
     notes: row.notes,
     createdAt: toIso(row.createdAt),
@@ -423,6 +427,11 @@ export function violatesPhaseTemplateUnique(error: unknown): boolean {
   return sqlStateOf(error) === "23505" && constraintOf(error) === "event_phases_event_template_unique";
 }
 
+/** A layout that is already a variant of the event: it is linked as one only once. */
+function violatesVariantLinkUnique(error: unknown): boolean {
+  return sqlStateOf(error) === "23505" && constraintOf(error) === "event_configuration_links_unique";
+}
+
 function eventPhaseSpaceMismatch(reply: FastifyReply): FastifyReply {
   return reply.status(422).send({
     error: "Event phase room must be an active room at the event venue",
@@ -520,6 +529,12 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         code: "VENUE_SCOPE_MISMATCH",
       });
     }
+    const startsAt = dateOrNull(parsed.data.startsAt), endsAt = dateOrNull(parsed.data.endsAt);
+    // The same words as an edit's (updateEventCore), which refuses it too.
+    if (startsAt !== null && endsAt !== null && endsAt <= startsAt) {
+      return reply.status(400).send({ error: "Event end must be after its start", code: "VALIDATION_ERROR" });
+    }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
 
     const created = await db.transaction(async (tx) => {
       const [eventRow] = await tx.insert(events).values({
@@ -528,8 +543,8 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         name: parsed.data.name,
         eventType: parsed.data.eventType ?? null,
         status: parsed.data.status,
-        startsAt: dateOrNull(parsed.data.startsAt),
-        endsAt: dateOrNull(parsed.data.endsAt),
+        startsAt,
+        endsAt,
         guestCount: parsed.data.guestCount,
         clientName: parsed.data.clientName ?? null,
         notes: parsed.data.notes ?? null,
@@ -581,11 +596,33 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
     if (!requireEventWriteRole(request, reply)) return;
     const parsed = UpdateEventSchema.safeParse(request.body);
     if (!parsed.success) return validationError(reply, parsed.error.issues);
-    const result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    let result: Awaited<ReturnType<typeof updateEventCore>>;
+    try {
+      result = await updateEventCore(db, request.user, params.data.id, parsed.data);
+    } catch (error) {
+      // A deadlock or serialisation failure rolled the whole change back: the
+      // event, and the deal, enquiries and parts of the day it had reached.
+      const pgCode = lockConflictOf(error);
+      if (pgCode === null) throw error;
+      request.log.warn({ event: "events.update.retry", eventId: params.data.id, pgCode }, "event change met a lock conflict");
+      return reply.status(409).send(RETRY_ANSWER);
+    }
     if (!result.ok) {
       return reply.status(result.status).send({ error: result.error, code: result.code, details: result.details });
     }
-    return { data: serializeEvent(result.event) };
+    return { data: serializeEvent(result.event), numbers: result.numbers };
+  });
+
+  // The event's numbers and everything beside it that holds one, for the page
+  // that changes them. For the people who may: it names the deal, the client's
+  // enquiry and the proposals.
+  server.get("/:id/numbers", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = IdParam.safeParse(request.params);
+    if (!params.success) return validationError(reply, params.error.issues);
+    if (!requireEventWriteRole(request, reply)) return;
+    const eventRow = await requireEventWriteAccess(db, request, reply, params.data.id);
+    if (eventRow === null) return;
+    return { data: await readEventNumbers(db, eventRow) };
   });
 
   server.post("/:id/phases", { preHandler: [authenticate] }, async (request, reply) => {
@@ -893,6 +930,9 @@ export async function eventRoutes(server: FastifyInstance, opts: { db: Database 
         });
       }
       return variant;
+    }).catch((error: unknown) => {
+      if (!violatesVariantLinkUnique(error)) throw error;
+      return { ok: false, status: 409, body: { error: "This layout is already one of this event's variants", code: "LAYOUT_ALREADY_A_VARIANT" } } as const;
     });
     if (created !== null && "ok" in created) return reply.status(created.status).send(created.body);
 

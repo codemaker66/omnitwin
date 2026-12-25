@@ -2,7 +2,7 @@ import { PlanNewOpenAnswerSchema, PlanStateAnswerSchema } from "@omnitwin/types/
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runSwitchOperator } from "../scripts/set-plan-switches.js";
 import { SWITCHES_CLOSED } from "../services/plan-access.js";
-import { readPlanSwitches, setPlanSwitches, storedPlanSwitches } from "../services/plan-switches.js";
+import { readPlanSwitches, setPlanSwitches, storedPlanSwitches, whatStopsOpening } from "../services/plan-switches.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlantedPlan } from "./helpers/plan-readers.js";
 import { composeSave, copyOf, newPlan, nudged, savingBench, type SavingBench } from "./helpers/plan-saving.js";
@@ -155,17 +155,19 @@ describe.skipIf(target === undefined)("the switches that open saving and sending
     expect((await bench.pool.query("SELECT count(*)::int AS n FROM plan_save_switches")).rows).toEqual([{ n: 1 }]);
   });
 
-  it("the operator's command shows the row, says what it would change, and changes it only with --apply", async () => {
+  /** The operator's command, run against this database. */
+  const run = async (...argv: readonly string[]) => {
     if (target === undefined) throw new Error("Explicit test database required");
     const { createDbConnection } = await import("../db/client.js");
-    const run = async (...argv: readonly string[]) => {
-      const said: string[] = [];
-      const code = await runSwitchOperator(["--host", "127.0.0.1", ...argv], { DATABASE_URL: target }, (url) => createDbConnection(url), {
-        log: (line) => { said.push(line); }, error: (line) => { said.push(line); },
-      });
-      return { code, said: JSON.parse(said.join("")) as Readonly<Record<string, unknown>> };
-    };
-    const open = ["--save", "open", "--by", "TEST ONLY operator"] as const;
+    const said: string[] = [];
+    const code = await runSwitchOperator(["--host", "127.0.0.1", ...argv], { DATABASE_URL: target }, (url) => createDbConnection(url), {
+      log: (line) => { said.push(line); }, error: (line) => { said.push(line); },
+    });
+    return { code, said: JSON.parse(said.join("")) as Readonly<Record<string, unknown>> };
+  };
+  const open = ["--save", "open", "--by", "TEST ONLY operator"] as const;
+
+  it("the operator's command shows the row, says what it would change, and changes it only with --apply", async () => {
     expect(await run()).toMatchObject({ code: 0, said: { status: "as they stand", switches: { saveRoute: "closed" } } });
     expect(await run(...open)).toMatchObject({ code: 0, said: { change: { saveRoute: "open" }, switches: { saveRoute: "closed" } } });
     expect((await read()).saveRoute).toBe("closed");
@@ -187,5 +189,34 @@ describe.skipIf(target === undefined)("the switches that open saving and sending
         .toMatchObject({ code: 0, said: { switches: { saveRoute: "closed", sendRoute: "closed" } } });
     }
     expect(await read()).toEqual(SWITCHES_CLOSED);
+  });
+
+  const PASSES_OVER = "CREATE FUNCTION test_only_passes_over() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$";
+  it.each([
+    ["one that nobody here put there, which would pass over a save's rows", `${PASSES_OVER}; CREATE TRIGGER test_only_unknown BEFORE INSERT ON plan_document_saves FOR EACH ROW EXECUTE FUNCTION test_only_passes_over()`,
+      "DROP FUNCTION test_only_passes_over() CASCADE", "plan_document_saves has a trigger this version does not know: test_only_unknown"],
+    ["the guard of a document plan's rows, switched off", "ALTER TABLE placed_objects DISABLE TRIGGER placed_objects_plan_rows_guard_update",
+      "ALTER TABLE placed_objects ENABLE TRIGGER placed_objects_plan_rows_guard_update", "placed_objects has its trigger placed_objects_plan_rows_guard_update switched off"],
+    ["one of its own gone", "ALTER TRIGGER placed_objects_plan_rows_guard_delete ON placed_objects RENAME TO test_only_away",
+      "ALTER TRIGGER test_only_away ON placed_objects RENAME TO placed_objects_plan_rows_guard_delete", "placed_objects has lost its trigger placed_objects_plan_rows_guard_delete"],
+  ] as const)("the command does not open saving on a database whose triggers are not the migrations' own: %s", async (_what, spoil, mend, words) => {
+    // As the migrations leave it, nothing stops it.
+    expect(await whatStopsOpening(bench.db as never)).toEqual([]);
+    await bench.pool.query(spoil);
+    try {
+      for (const argv of [open, [...open, "--apply"]]) {
+        const { code, said } = await run(...argv);
+        expect([code, said["status"]]).toEqual([1, "failed"]);
+        expect(said["reason"]).toContain("Saving is not opened.");
+        expect(said["reason"]).toContain(words);
+        expect((await read()).saveRoute).toBe("closed");
+      }
+      // To look, and to close, are never refused.
+      expect(await run()).toMatchObject({ code: 0, said: { status: "as they stand" } });
+      expect(await run("--save", "closed", "--by", "TEST ONLY operator", "--apply")).toMatchObject({ code: 0, said: { switches: { saveRoute: "closed" } } });
+    } finally {
+      await bench.pool.query(mend);
+    }
+    expect(await whatStopsOpening(bench.db as never)).toEqual([]);
   });
 });

@@ -313,7 +313,7 @@ export function canRecordForwardBook(
 // ---------------------------------------------------------------------------
 
 /** The client's side of the house: the people who plan a room and propose. */
-const CLIENT_SIDE_ROLES: ReadonlySet<string> = new Set(["client", "planner"]);
+export const CLIENT_SIDE_ROLES: ReadonlySet<string> = new Set(["client", "planner"]);
 
 /** Who may pencil a hold linked to a plan at the venue: the office, everyone
  *  who may ink (booking-mutations' DIARY_WRITE_ROLES, restated here so this

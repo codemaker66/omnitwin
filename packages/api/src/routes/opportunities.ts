@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   CreateActivitySchema,
   CreateFollowUpTaskSchema,
   CreateOpportunitySchema,
   OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OPPORTUNITY_ID_TAKEN,
   OPPORTUNITY_SEEN_FIELDS,
   OPPORTUNITY_STAGES,
   UpdateFollowUpTaskSchema,
@@ -29,6 +30,7 @@ import {
   followUpTasks,
   opportunities,
   opportunityStatusHistory,
+  proposalVersions,
   proposals,
   quotes,
   spaces,
@@ -38,7 +40,7 @@ import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
-import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
+import { lockConflictOf, RETRY_ANSWER, sqlStateOf } from "../utils/sql-state.js";
 import { followUpTitle, nextActionForStage } from "../services/deal-next-action.js";
 import {
   EVENT_HAS_OPEN_DEAL,
@@ -61,6 +63,7 @@ import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { outsideTestVenues } from "../services/test-venue.js";
+import { ASSIGNEE_ELSEWHERE, VENUE_NOT_FOUND, mayBeGiven, venueStands } from "../services/venue-stands.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
@@ -280,6 +283,34 @@ async function refuseLinks(
   return null;
 }
 
+type NewDealAnswer = {
+  opportunity: typeof opportunities.$inferSelect;
+  task: typeof followUpTasks.$inferSelect | null;
+  /** Made by an earlier press of the same form: this one made nothing. */
+  alreadyOpened: boolean;
+};
+
+/**
+ * What a new deal's id answers when a deal already has it: that deal as it
+ * stands, with the follow-up it was given first, or "taken" when it is
+ * another venue's or has been removed. Undefined when no deal has the id.
+ */
+async function openedBefore(db: Database, id: string, venueId: string): Promise<NewDealAnswer | "taken" | undefined> {
+  const [opportunity] = await db.select().from(opportunities).where(eq(opportunities.id, id)).limit(1);
+  if (opportunity === undefined) return undefined;
+  if (opportunity.venueId !== venueId || opportunity.deletedAt !== null) return "taken";
+  const [task] = await db.select().from(followUpTasks)
+    .where(eq(followUpTasks.opportunityId, id))
+    .orderBy(asc(followUpTasks.createdAt), asc(followUpTasks.id))
+    .limit(1);
+  return { opportunity, task: task ?? null, alreadyOpened: true };
+}
+
+const ID_TAKEN_ANSWER = {
+  error: "A deal already has this id, and it is not one of this venue's open here. Nothing was made.",
+  code: OPPORTUNITY_ID_TAKEN,
+} as const;
+
 export async function opportunityRoutes(
   server: FastifyInstance,
   opts: { db: Database },
@@ -322,6 +353,18 @@ export async function opportunityRoutes(
     if (!canManageCommercial(request.user, parsed.data.venueId)) {
       return reply.status(403).send({ error: "Only the venue commercial team can create opportunities for this venue", code: "FORBIDDEN" });
     }
+    if (!(await venueStands(db, request.user, parsed.data.venueId))) return reply.status(404).send(VENUE_NOT_FOUND);
+
+    // The same form pressed again: its deal, and no second one.
+    const chosenId = parsed.data.id;
+    const answerEarlier = async (): Promise<boolean> => {
+      if (chosenId === undefined) return false;
+      const earlier = await openedBefore(db, chosenId, parsed.data.venueId);
+      if (earlier === undefined) return false;
+      await (earlier === "taken" ? reply.status(409).send(ID_TAKEN_ANSWER) : reply.status(200).send({ data: earlier }));
+      return true;
+    };
+    if (await answerEarlier()) return reply;
 
     type Created =
       | { kind: "refused"; refusal: LinkRefusal }
@@ -337,7 +380,7 @@ export async function opportunityRoutes(
       // Its event, in this transaction (services/event-links.ts); a refusal
       // rolls the whole write back. The deal's id is chosen first: an event
       // made for the deal records it.
-      const dealId = randomUUID();
+      const dealId = chosenId ?? randomUUID();
       const linked = await eventForNewDeal(tx, {
         id: dealId,
         venueId: parsed.data.venueId,
@@ -394,6 +437,9 @@ export async function opportunityRoutes(
     try {
       created = await db.transaction(write);
     } catch (error) {
+      // Two presses of one form at the same moment: the second met the first's
+      // deal, by its id or as its enquiry's open deal, once that was written.
+      if ((sqlStateOf(error) === "23505" || error instanceof EventHasOpenDeal) && await answerEarlier()) return reply;
       // The deal's event already has an open deal: refused by the check, or,
       // when another writer put one there at the same moment, by the index.
       const openDeal = await openDealRefusedFor(db, error, joining.eventId);
@@ -411,7 +457,8 @@ export async function opportunityRoutes(
     }
 
     if (created.kind === "refused") return reply.status(created.refusal.status).send(created.refusal.body);
-    return reply.status(201).send({ data: { opportunity: created.opportunity, task: created.task } });
+    const answer: NewDealAnswer = { opportunity: created.opportunity, task: created.task, alreadyOpened: false };
+    return reply.status(201).send({ data: answer });
   });
 
   server.get("/:id", { preHandler: [authenticate] }, async (request, reply) => {
@@ -440,11 +487,22 @@ export async function opportunityRoutes(
       // Follow-ups and linked proposals are newest-first under a total order,
       // matching the list endpoints so a staff member never sees one surface
       // ordered oldest-first and another newest-first for the same records.
+      // Every follow-up still open is among them, however old: only those that
+      // are done or cancelled stop at the newest hundred.
       db.select()
         .from(followUpTasks)
-        .where(eq(followUpTasks.opportunityId, opportunity.id))
-        .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))
-        .limit(100),
+        .where(and(
+          eq(followUpTasks.opportunityId, opportunity.id),
+          or(
+            eq(followUpTasks.status, "open"),
+            inArray(followUpTasks.id, db.select({ id: followUpTasks.id })
+              .from(followUpTasks)
+              .where(and(eq(followUpTasks.opportunityId, opportunity.id), ne(followUpTasks.status, "open")))
+              .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id))
+              .limit(100)),
+          ),
+        ))
+        .orderBy(desc(followUpTasks.createdAt), desc(followUpTasks.id)),
       db.select()
         .from(proposals)
         .where(and(eq(proposals.opportunityId, opportunity.id), isNull(proposals.deletedAt)))
@@ -527,6 +585,16 @@ export async function opportunityRoutes(
           eq(quotes.venueId, opportunity.venueId),
           isNull(quotes.deletedAt),
           inArray(quotes.status, [...LIVE_QUOTE_STATUSES]),
+          // A proposal's draft quote is written just before the version that
+          // carries it. One no version carries is a save that did not finish.
+          or(
+            ne(quotes.status, "draft"),
+            isNull(quotes.proposalId),
+            exists(db.select({ id: proposalVersions.id }).from(proposalVersions).where(and(
+              eq(proposalVersions.proposalId, quotes.proposalId),
+              sql`${proposalVersions.payload} #>> '{quote,quoteId}' = ${quotes.id}::text`,
+            ))),
+          ),
           or(
             eq(quotes.opportunityId, opportunity.id),
             inArray(quotes.proposalId, db.select({ id: proposals.id }).from(proposals)
@@ -773,7 +841,6 @@ export async function opportunityRoutes(
             statusHistoryId: move.id,
             lostTo,
             actorId: request.user.id,
-            currency: updated.currency,
           });
         }
       }
@@ -857,9 +924,14 @@ export async function opportunityRoutes(
     if (opportunity === undefined) return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
     if (!canManageCommercial(request.user, opportunity.venueId)) return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
 
+    const assignedTo = parsed.data.assignedTo ?? request.user.id;
+    if (assignedTo !== request.user.id && !(await mayBeGiven(db, assignedTo, { venueId: opportunity.venueId, by: request.user.id }))) {
+      return reply.status(400).send(ASSIGNEE_ELSEWHERE);
+    }
+
     const [task] = await db.insert(followUpTasks).values({
       opportunityId: params.data.id,
-      assignedTo: parsed.data.assignedTo ?? request.user.id,
+      assignedTo,
       title: parsed.data.title,
       dueAt: isoToDate(parsed.data.dueAt),
       status: "open",

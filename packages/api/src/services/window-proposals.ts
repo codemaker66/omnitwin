@@ -1,11 +1,13 @@
-import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { eventTitleFor, type ClientEventScheduleSlot, type PlatformRole, type ProposeWindow } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { bookings, diaryCommands, events, spaces, users, venues } from "../db/schema.js";
 import { canProposeWindow, isClientSideRole } from "../utils/query.js";
-import { canWriteBookings, ownerWorksAtVenue, PG_UNIQUE_VIOLATION } from "./booking-mutations.js";
+import { canWriteBookings, HOLD_NOTICE_ROLES, ownerWorksAtVenue, pgErrorCode, PG_UNIQUE_VIOLATION } from "./booking-mutations.js";
 import { clientHoldsEventLink } from "./conversations.js";
 import { movePhasesWithBooking, syncEventStatus } from "./event-binding.js";
+import { closeLadder, jointAfterMove, ladderAfterMove, lockLadders, nextOption } from "./hold-ladder.js";
+import type { PromotionNotice } from "./hold-promotion.js";
 import { recordBookingMove } from "./booking-move-feed.js";
 import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
 import { lockLiveRoom } from "./room-liveness.js";
@@ -52,6 +54,9 @@ export interface ProposalOk {
   readonly venueId: string;
   readonly changeKind: "booking.created" | "booking.updated";
   readonly slot: ClientEventScheduleSlot;
+  /** Notices to the owners of holds that moved up when this proposal left
+   *  its place; the route announces them after commit. */
+  readonly promotionNotices?: readonly PromotionNotice[];
 }
 
 /** The database or the transaction the booking helpers already accept. */
@@ -65,6 +70,27 @@ const DAY_MS = 24 * HOUR_MS;
 function deny(status: number, code: string, error: string): ProposalDeny {
   return { ok: false, status, code, error };
 }
+
+const WINDOW_DECIDED = deny(409, "WINDOW_DECIDED", "The office has confirmed this time; ask them to move it.");
+const KEY_REUSED = deny(409, "IDEMPOTENCY_KEY_REUSED", "That key was already used for something else.");
+
+/** A refusal found once something was written: thrown, so it is undone. */
+class ProposalRefused extends Error {
+  constructor(readonly refusal: ProposalDeny) {
+    super("Proposal refused");
+    this.name = "ProposalRefused";
+  }
+}
+
+/** The proposer's hold stands in a room whose options are not locked. */
+class ProposalElsewhere extends Error {
+  constructor(readonly spaceId: string) {
+    super("Proposal stands in another room");
+    this.name = "ProposalElsewhere";
+  }
+}
+
+const PROPOSAL_TRIES = 3;
 
 function slotOf(row: BookingRow, space: { readonly id: string; readonly name: string }): ClientEventScheduleSlot {
   return {
@@ -88,18 +114,6 @@ async function officeOwnerFor(conn: Conn, venueId: string, createdBy: string | n
     if (owner !== undefined) return owner.id;
   }
   return null;
-}
-
-/** The next free rung of the ladder the window lands on. Holds never
- *  conflict at the database; the ladder orders them. */
-async function nextRank(conn: Conn, spaceId: string, startsAt: Date, endsAt: Date, except: string | null): Promise<number> {
-  const [top] = await conn.select({ rank: sql<number | null>`max(${bookings.rank})` }).from(bookings)
-    .where(and(
-      eq(bookings.spaceId, spaceId), eq(bookings.kind, "hold"), eq(bookings.status, "active"), isNull(bookings.deletedAt),
-      lt(bookings.startsAt, endsAt), gt(bookings.endsAt, startsAt),
-      ...(except === null ? [] : [sql`${bookings.id} <> ${except}`]),
-    ));
-  return (top?.rank ?? 0) + 1;
 }
 
 /** A decision date before the window and never in the past: a day before
@@ -139,19 +153,20 @@ export async function proposeWindowCore(
   // The ledger first: a replayed gesture answers what it answered before, on
   // the event it was made on. Access was checked for this event only, so a key
   // used on another event is refused, not answered with that event's booking.
-  const [recorded] = await db.select().from(diaryCommands).where(eq(diaryCommands.commandId, input.idempotencyKey)).limit(1);
-  if (recorded !== undefined) {
-    if (recorded.userId !== actor.id || recorded.kind !== COMMAND_KIND || recorded.venueId !== eventRow.venueId) {
-      return deny(409, "IDEMPOTENCY_KEY_REUSED", "That key was already used for something else.");
-    }
+  const recordedAnswer = async (conn: Conn): Promise<ProposalOk | ProposalDeny | null> => {
+    const [recorded] = await conn.select().from(diaryCommands).where(eq(diaryCommands.commandId, input.idempotencyKey)).limit(1);
+    if (recorded === undefined) return null;
+    if (recorded.userId !== actor.id || recorded.kind !== COMMAND_KIND || recorded.venueId !== eventRow.venueId) return KEY_REUSED;
     if (recorded.outcome !== "applied" || recorded.bookingId === null) {
       return deny(recorded.statusCode, recorded.errorCode ?? "REJECTED", "That proposal was refused before.");
     }
-    const replayed = await readSlot(db, recorded.bookingId);
+    const replayed = await readSlot(conn, recorded.bookingId);
     if (replayed === null) return deny(404, "BOOKING_NOT_FOUND", "That proposal no longer exists.");
-    if (replayed.eventId !== eventId) return deny(409, "IDEMPOTENCY_KEY_REUSED", "That key was already used for something else.");
+    if (replayed.eventId !== eventId) return KEY_REUSED;
     return { ok: true, status: 200, replay: true, venueId: eventRow.venueId, changeKind: "booking.updated", slot: replayed.slot };
-  }
+  };
+  const answered = await recordedAnswer(db);
+  if (answered !== null) return answered;
 
   const startsAt = new Date(input.startsAt);
   const endsAt = new Date(input.endsAt);
@@ -163,36 +178,51 @@ export async function proposeWindowCore(
   }
 
   // One proposal per person per event: move the live one, or make the first.
-  const [mine] = await db.select().from(bookings)
+  // Read here for the room it stands in, and judged again under the locks.
+  const liveProposal = async (conn: Conn): Promise<BookingRow | null> => (await conn.select().from(bookings)
     .where(and(eq(bookings.eventId, eventId), eq(bookings.createdBy, actor.id), eq(bookings.status, "active"), isNull(bookings.deletedAt)))
-    .orderBy(desc(bookings.createdAt)).limit(1);
-  if (mine !== undefined && mine.kind !== "hold") {
-    return deny(409, "WINDOW_DECIDED", "The office has confirmed this time; ask them to move it.");
-  }
+    .orderBy(desc(bookings.createdAt)).limit(1))[0] ?? null;
+  const before = await liveProposal(db);
+  if (before !== null && before.kind !== "hold") return WINDOW_DECIDED;
 
-  return db.transaction(async (tx): Promise<ProposalOk | ProposalDeny> => {
+  const write = (rooms: readonly string[]): Promise<ProposalOk | ProposalDeny> => db.transaction(async (tx): Promise<ProposalOk | ProposalDeny> => {
+    // The options of the room it is proposed for and of the one it leaves,
+    // then those rooms' live holds, as every writer of a hold's place takes
+    // them (services/hold-ladder.ts): the option it is given is still free
+    // when it is written, and a hold being made there at this moment is seen.
+    const ladders = await lockLadders(tx, rooms);
+    // Then this person's proposals for this event, so that two made at once,
+    // for two rooms even, are one hold and its move, never two holds.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`window-proposal:${eventId}:${actor.id}`}, 0))`);
+    // The same press twice, the first of them kept while this one waited.
+    const kept = await recordedAnswer(tx);
+    if (kept !== null) return kept;
     // The proposal's own hold as it stands now, held until this commits. A
     // Diary move may have overtaken the read above, so whether the window
     // moves, from where, its rank and decision date, and everything moved with
     // it (its phases, the floor's change) come from this row, never from that
-    // read. Still this proposer's live hold on this event, as it was found: one
-    // the office has moved to another event meanwhile is no longer theirs to
-    // move from here. Locked before the room, in the order a Diary move takes them.
-    const lockedHold = mine === undefined ? null : (await tx.select().from(bookings)
-      .where(and(
-        eq(bookings.id, mine.id), eq(bookings.eventId, eventId), eq(bookings.createdBy, actor.id),
-        eq(bookings.kind, "hold"), eq(bookings.status, "active"), isNull(bookings.deletedAt),
-      ))
-      .for("update"))[0] ?? null;
-    if (mine !== undefined && lockedHold === null) return deny(409, "WINDOW_DECIDED", "The office has confirmed this time; ask them to move it.");
+    // read. Still this proposer's live hold on this event: one the office has
+    // moved to another event meanwhile is no longer theirs to move from here.
+    const current = await liveProposal(tx);
+    if (current === null ? before !== null : current.kind !== "hold") return WINDOW_DECIDED;
+    const lockedHold = current === null ? null : ladders.holds.find((hold) => hold.id === current.id) ?? null;
+    if (current !== null && lockedHold === null) throw new ProposalElsewhere(current.spaceId);
     // The room as it stands now, held until this commits, so a room being
     // deleted never takes the proposal (admin-venues-3).
     if (!(await lockLiveRoom(tx, eventRow.venueId, space.id))) return deny(400, "SPACE_VENUE_MISMATCH", "That room is not at this venue.");
     let row: BookingRow | undefined;
     let changeKind: ProposalOk["changeKind"];
+    let promotionNotices: readonly PromotionNotice[] = [];
     if (lockedHold !== null) {
       const unchanged = lockedHold.spaceId === space.id && lockedHold.startsAt.getTime() === startsAt.getTime() && lockedHold.endsAt.getTime() === endsAt.getTime();
-      const rank = unchanged ? lockedHold.rank : await nextRank(tx, space.id, startsAt, endsAt, lockedHold.id);
+      // It goes behind the holds already there: those it leaves move up first,
+      // and it takes the next option after them.
+      const others = ladders.holds.filter((hold) => hold.id !== lockedHold.id);
+      const here = others.filter((hold) => hold.spaceId === lockedHold.spaceId);
+      const closing = unchanged ? null : ladderAfterMove(here, lockedHold, null);
+      const rank = closing === null ? lockedHold.rank : nextOption(others, { spaceId: space.id, startsAt, endsAt }, closing);
+      const jointFlag = closing === null ? lockedHold.jointFlag
+        : jointAfterMove(here, lockedHold, { spaceId: space.id, startsAt, endsAt, rank }, false, undefined);
       // The decision date stays while it still comes before the window; a
       // move to a sooner window that it would fall after gets a new one, and
       // the next action's date with it.
@@ -202,14 +232,20 @@ export async function proposeWindowCore(
         ? lockedHold.nextActionDueAt
         : decisionAt;
       [row] = await tx.update(bookings)
-        .set({ spaceId: space.id, startsAt, endsAt, rank, decisionAt, nextActionDueAt, updatedAt: now })
+        .set({ spaceId: space.id, startsAt, endsAt, rank, jointFlag, decisionAt, nextActionDueAt, updatedAt: now })
         .where(and(
           eq(bookings.id, lockedHold.id), eq(bookings.eventId, eventId), eq(bookings.createdBy, actor.id),
           eq(bookings.kind, "hold"), eq(bookings.status, "active"),
         ))
         .returning();
-      if (row === undefined) return deny(409, "WINDOW_DECIDED", "The office has confirmed this time; ask them to move it.");
+      if (row === undefined) return WINDOW_DECIDED;
       changeKind = "booking.updated";
+      if (closing !== null) {
+        promotionNotices = await closeLadder(tx, {
+          venueId: eventRow.venueId, spaceId: lockedHold.spaceId, holds: ladders.holds, closing,
+          exit: lockedHold.spaceId === space.id ? "moved_time" : "moved_room", actorUserId: actor.id, roles: HOLD_NOTICE_ROLES,
+        });
+      }
       // A moved proposal reaches its event as a Diary move does: its phases
       // on the day follow it, and the event's dates follow its bookings.
       if (!unchanged) {
@@ -245,7 +281,7 @@ export async function proposeWindowCore(
       [row] = await tx.insert(bookings).values({
         venueId: eventRow.venueId, spaceId: space.id, eventId, kind: "hold", status: "active",
         title: eventTitleFor(eventRow, eventRow.timeZone), eventType: eventRow.eventType, startsAt, endsAt,
-        rank: await nextRank(tx, space.id, startsAt, endsAt, null),
+        rank: nextOption(ladders.holds, { spaceId: space.id, startsAt, endsAt }),
         jointFlag: false, decisionAt, ownerUserId,
         nextAction: `Decide ${actor.name}'s proposed time for ${eventTitleFor(eventRow, eventRow.timeZone)}`.slice(0, 500),
         nextActionDueAt: decisionAt, createdBy: actor.id,
@@ -262,11 +298,27 @@ export async function proposeWindowCore(
         bookingId: row.id, outcome: "applied", statusCode: changeKind === "booking.created" ? 201 : 200, errorCode: null,
       });
     } catch (error) {
-      if ((error as { readonly code?: string }).code === PG_UNIQUE_VIOLATION) {
-        return deny(409, "IDEMPOTENCY_KEY_REUSED", "That key was already used for something else.");
-      }
+      // Thrown, so what was written above goes with it: a refused proposal
+      // leaves no hold behind.
+      if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) throw new ProposalRefused(KEY_REUSED);
       throw error;
     }
-    return { ok: true, status: changeKind === "booking.created" ? 201 : 200, replay: false, venueId: eventRow.venueId, changeKind, slot: slotOf(row, space) };
+    return {
+      ok: true, status: changeKind === "booking.created" ? 201 : 200, replay: false, venueId: eventRow.venueId, changeKind, slot: slotOf(row, space), promotionNotices,
+    };
   });
+
+  const rooms = new Set([space.id, ...(before === null ? [] : [before.spaceId])]);
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await write([...rooms]);
+    } catch (error) {
+      if (error instanceof ProposalRefused) return error.refusal;
+      if (!(error instanceof ProposalElsewhere)) throw error;
+      // Its hold is in a room this did not lock (made or moved there while
+      // this waited): begin again with that room's options too.
+      if (tries >= PROPOSAL_TRIES) return deny(409, "BOOKING_STATE_CHANGED", "This time was being changed by someone else. Try again.");
+      rooms.add(error.spaceId);
+    }
+  }
 }

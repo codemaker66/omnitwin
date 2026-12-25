@@ -2,9 +2,11 @@ import {
   isLiveBooking,
   measuredChangeovers,
   roomOccupancies,
+  rotaLocalDate,
   type BookingKind,
   type BookingLiveness,
   type CalendarConflict,
+  type CalendarPhaseEventBooking,
   type ConflictReport,
   type ConflictSeverity,
 } from "@omnitwin/types";
@@ -20,6 +22,9 @@ import {
 // hold-under-ink is a warning), insufficient turnaround gap (warning), and
 // viewing overlap (migration 0100: a show-round during a confirmed booking's
 // occupancy or a venue block is a warning, two show-rounds at once are info).
+// The Diary's own reading adds what else can want one room at one time
+// (sharedRoomConflicts): a booking on a closure, and an event's phases on a
+// closure, on another client's booking or on another event's phases.
 //
 // Honesty pattern (Canon §4, house `not_checked` convention): occupancy pairs
 // with no applicable turnaround rule are counted and reported not_checked /
@@ -58,6 +63,9 @@ export interface ConflictPhaseInput {
   readonly eventType: string | null;
   readonly startsAt: Date;
   readonly endsAt: Date;
+  /** How firmly its event is booked, as the calendar says it; absent, or null,
+   *  when nothing on the Diary holds a room for it. */
+  readonly eventBooking?: CalendarPhaseEventBooking | null;
 }
 
 export interface ConflictTurnaroundRuleInput {
@@ -185,7 +193,136 @@ export function resolveTurnaroundRule(
  * input (in any order) yields the same report, conflicts sorted by id.
  */
 export function detectCalendarConflicts(input: DetectCalendarConflictsInput): ConflictReport {
-  return detectCalendarConflictsInDetail(input).report;
+  const { report } = detectCalendarConflictsInDetail(input);
+  const conflicts = [...report.conflicts, ...sharedRoomConflicts(input)].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { ...report, conflicts };
+}
+
+/** Something that has or wants a room for a time. */
+type RoomClaim = { readonly id: string; readonly eventId: string | null; readonly startMs: number; readonly endMs: number } & (
+  | { readonly booking: ConflictBookingInput & { readonly kind: "ink" | "hold" | "internal_block" }; readonly phase: null }
+  | { readonly booking: null; readonly phase: ConflictPhaseInput }
+);
+type BookingClaim = Extract<RoomClaim, { readonly phase: null }>;
+type PhaseClaim = Extract<RoomClaim, { readonly booking: null }>;
+
+/** "Set-up", or "Set-up", "Doors" and "Dinner", each named once. */
+function listed(phases: readonly PhaseClaim[]): { readonly names: string; readonly many: boolean } {
+  const each = [...new Set(phases.map((claim) => `"${claim.phase.name}"`))];
+  const last = each.at(-1) ?? "";
+  return { names: each.length < 2 ? last : `${each.slice(0, -1).join(", ")} and ${last}`, many: each.length > 1 };
+}
+
+function partsOf(phases: readonly [PhaseClaim, ...PhaseClaim[]]): string {
+  return `${listed(phases).names} of "${phases[0].phase.eventName}"`;
+}
+
+/**
+ * What the option ladder, the double booking and the turnaround say nothing
+ * of: one room wanted twice at one time by
+ *   - a booking and the venue's own closure of the room;
+ *   - an event's phases and a closure, another client's booking, or another
+ *     event's phases.
+ *
+ * Each is one line for the two of them, whatever number of phases it names,
+ * and nothing is said twice: two events whose bookings cross, or of which one's
+ * phases cross the other's booking, are not also told of their phases that day.
+ * Two events of which neither is confirmed may want one room, as two options
+ * may, so their phases are left alone; so is an event against itself.
+ *
+ * The lines go under a type every open page knows ("hold_overlap"): a page
+ * opened before today refuses a whole calendar with a type it has never read.
+ */
+function sharedRoomConflicts(input: DetectCalendarConflictsInput): CalendarConflict[] {
+  const rooms = new Map<string, RoomClaim[]>();
+  const claim = (spaceId: string, one: RoomClaim): void => {
+    const there = rooms.get(spaceId);
+    if (there === undefined) rooms.set(spaceId, [one]);
+    else there.push(one);
+  };
+  for (const booking of input.bookings) {
+    const { kind } = booking;
+    if (!isLive(booking) || (kind !== "ink" && kind !== "hold" && kind !== "internal_block")) continue;
+    claim(booking.spaceId, {
+      id: booking.id, eventId: booking.eventId, startMs: booking.startsAt.getTime(), endMs: booking.endsAt.getTime(), booking: { ...booking, kind }, phase: null,
+    });
+  }
+  for (const phase of input.phases) {
+    claim(phase.spaceId, { id: phase.id, eventId: phase.eventId, startMs: phase.startsAt.getTime(), endMs: phase.endsAt.getTime(), booking: null, phase });
+  }
+
+  const conflicts: CalendarConflict[] = [];
+  for (const [spaceId, claims] of rooms) {
+    const say = (one: RoomClaim, other: RoomClaim, explanation: string): void => {
+      const [first, second] = chronological(one, other) <= 0 ? [one, other] : [other, one];
+      conflicts.push({
+        id: `hold_overlap:${first.id}:${second.id}`, type: "hold_overlap", severity: "warning", spaceId, entryIds: [first.id, second.id], explanation,
+      });
+    };
+    const day = (one: RoomClaim, other: RoomClaim): string => rotaLocalDate(Math.max(one.startMs, other.startMs), input.timeZone);
+    /** The two events of a line, whichever is named first. */
+    const pair = (a: string, b: string, on: string): string => `${a < b ? `${a}|${b}` : `${b}|${a}`}|${on}`;
+
+    // Bookings an event's own booking crosses: its phases add nothing to that.
+    const crossedByBookingOf = new Set<string>();
+    const spokenOf = new Set<string>();
+    const onBookings = new Map<string, { readonly booking: BookingClaim; readonly phases: [PhaseClaim, ...PhaseClaim[]] }>();
+    const onPhases = new Map<string, { readonly ones: [PhaseClaim, ...PhaseClaim[]]; readonly others: [PhaseClaim, ...PhaseClaim[]] }>();
+
+    const byStart = [...claims].sort(chronological);
+    for (const [index, a] of byStart.entries()) {
+      for (const b of byStart.slice(index + 1)) {
+        // In order of their start, the first to begin after this one ends is
+        // followed only by later ones.
+        if (b.startMs >= a.endMs) break;
+        if (a.eventId !== null && a.eventId === b.eventId) continue;
+        if (a.phase === null && b.phase === null) {
+          crossedByBookingOf.add(`${a.id}|${b.eventId ?? ""}`).add(`${b.id}|${a.eventId ?? ""}`);
+          if (a.eventId !== null && b.eventId !== null) spokenOf.add(pair(a.eventId, b.eventId, day(a, b)));
+          const [closure, booking] = a.booking.kind === "internal_block" ? [a, b] : [b, a];
+          if (closure.booking.kind !== "internal_block" || booking.booking.kind === "internal_block") continue;
+          const standing = booking.booking.kind === "ink" ? "is confirmed" : `(${rankLabel(booking.booking)}) is provisional`;
+          say(closure, booking, `"${booking.booking.title}" ${standing} for a time when the venue has closed this room ("${closure.booking.title}"). Move the booking, or end the closure.`);
+        } else if (a.phase !== null && b.phase !== null) {
+          if (a.phase.eventBooking !== "ink" && b.phase.eventBooking !== "ink") continue;
+          const key = pair(a.phase.eventId, b.phase.eventId, day(a, b));
+          const found = onPhases.get(key);
+          if (found === undefined) onPhases.set(key, { ones: [a], others: [b] });
+          else {
+            const [one, other] = found.ones[0].eventId === a.eventId ? [a, b] : [b, a];
+            if (!found.ones.includes(one)) found.ones.push(one);
+            if (!found.others.includes(other)) found.others.push(other);
+          }
+        } else {
+          const [booking, phase] = a.phase === null ? [a, b] : [b, a];
+          if (booking.phase !== null || phase.phase === null) continue;
+          // An option under an event that is only an option itself.
+          if (booking.booking.kind === "hold" && phase.phase.eventBooking !== "ink") continue;
+          const key = `${booking.id}|${phase.phase.eventId}`;
+          const found = onBookings.get(key);
+          if (found === undefined) onBookings.set(key, { booking, phases: [phase] });
+          else found.phases.push(phase);
+          if (booking.eventId !== null) spokenOf.add(pair(booking.eventId, phase.phase.eventId, day(a, b)));
+        }
+      }
+    }
+
+    for (const [key, { booking, phases }] of onBookings) {
+      if (crossedByBookingOf.has(key)) continue;
+      const { title, kind } = booking.booking;
+      const fall = listed(phases).many ? "fall" : "falls";
+      say(booking, phases[0], kind === "internal_block"
+        ? `${partsOf(phases)} ${fall} when the venue has closed this room ("${title}").`
+        : kind === "ink"
+          ? `${partsOf(phases)} ${fall} while "${title}" has this room. Move one of them, or check that the two can share it.`
+          : `"${title}" (${rankLabel(booking.booking)}) is provisional for a time when this room is needed for ${partsOf(phases)}.`);
+    }
+    for (const [key, { ones, others }] of onPhases) {
+      if (spokenOf.has(key)) continue;
+      say(ones[0], others[0], `${partsOf(ones)} and ${partsOf(others)} need this room at the same time. Move one of them, or check that the two can share it.`);
+    }
+  }
+  return conflicts;
 }
 
 /** The report, which gaps its turnaround check counted as not covered, and
@@ -286,8 +423,9 @@ export function detectCalendarConflictsInDetail(input: DetectCalendarConflictsIn
     // to leave before it began (measuredChangeovers states the rule), which
     // need not be its neighbour (T-695 review Z2, Z7). One still in the room
     // when it begins overlaps it and is no changeover. Two confirmed bookings
-    // that overlap are reported as a double booking above; nothing reports a
-    // phase that overlaps a booking or another event's phase.
+    // that overlap are reported as a double booking above; a phase that
+    // overlaps another client's booking or phase is the Diary's to report
+    // (sharedRoomConflicts).
     const eventOfKey = input.eventOfKey;
     const eventOf = (eventId: string): string => eventOfKey?.get(eventId) ?? eventId;
     for (const { before: current, after: next } of measuredChangeovers(occupancies, eventOf)) {

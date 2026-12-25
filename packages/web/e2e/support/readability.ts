@@ -1,10 +1,28 @@
 import type { Page } from "@playwright/test";
+import { readColour } from "../../src/test/in-page-colour.js";
+import { withColours } from "./in-page.js";
 
 // ---------------------------------------------------------------------------
 // Readability in the browser: labels by size and contrast against what is
 // really behind them, and a control's boundary against its surround. Shared by
 // the Diary and the setup sheet (roadmap N3 and N4).
 // ---------------------------------------------------------------------------
+
+/** How light a colour is, 0 to 1, by WCAG's relative luminance. `colour` is as a computed style gives it. */
+export function luminanceOf(colour: string): number {
+  const { r, g, b } = readColour(colour);
+  const linear = (channel: number): number => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** WCAG's contrast between two opaque colours, 1 to 21. */
+export function contrastBetween(one: string, other: string): number {
+  const [a, b] = [luminanceOf(one), luminanceOf(other)];
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 
 /**
  * Every visible label under `scope` smaller than 12 px, or below 4.5:1
@@ -25,11 +43,25 @@ export async function unreadableOnPaper(page: Page, scope: string, state: string
   return unreadable(page, scope, state, true);
 }
 
+/**
+ * Waits for every change of look under way to end. Halfway through a button's change from dark on pale to pale on
+ * dark, neither colour is one anybody designed, and a reading taken there says the words cannot be read. What never
+ * ends (a breath) is left alone, and so are what is paused and what follows the scroll, which only a scroll moves on.
+ */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const ending = (): Animation[] => document.getAnimations().filter((animation) =>
+      animation.playState === "running" && animation.timeline === document.timeline && animation.effect?.getComputedTiming().endTime !== Infinity);
+    for (let under = ending(); under.length > 0; under = ending()) await Promise.allSettled(under.map((animation) => animation.finished));
+  });
+}
+
 async function unreadable(page: Page, scope: string, state: string, paper: boolean): Promise<string[]> {
-  return page.evaluate(({ scope, state, paper }) => {
+  await settled(page);
+  return withColours(page, (readColour, { scope, state, paper }) => {
     const parse = (value: string): number[] => {
-      const parts = (/rgba?\(([^)]+)\)/u.exec(value)?.[1] ?? "0 0 0 0").split(/[ ,/]+/u).filter(Boolean).map(Number);
-      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+      const { r, g, b, a } = readColour(value);
+      return [r, g, b, a];
     };
     const over = (top: number[], under: number[]): number[] => {
       const alpha = top[3] ?? 1;
@@ -92,10 +124,10 @@ async function unreadable(page: Page, scope: string, state: string, paper: boole
  * contrast asks of a control's boundary.
  */
 export async function edgeContrast(page: Page, selector: string): Promise<number> {
-  return page.evaluate((selector) => {
+  return withColours(page, (readColour, selector) => {
     const parse = (value: string): number[] => {
-      const parts = (/rgba?\(([^)]+)\)/u.exec(value)?.[1] ?? "0 0 0 0").split(/[ ,/]+/u).filter(Boolean).map(Number);
-      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+      const { r, g, b, a } = readColour(value);
+      return [r, g, b, a];
     };
     const linear = (channel: number): number => {
       const value = channel / 255;

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Boxes, ShieldQuestion } from "lucide-react";
 import type { RoomAssetStatus } from "@omnitwin/types";
 import { getAdminAssetRooms } from "../api/asset-status.js";
 import { containsUnsafePublicClaim } from "../lib/safe-public-copy.js";
+import { gaussianSplatsAvailable } from "../lib/splat-access.js";
 import "./TradesHallAssetStatusPage.css";
 import { DashboardLayout } from "../components/dashboard/DashboardLayout.js";
 import { ActivityStatus } from "../components/shared/Activity.js";
@@ -23,6 +24,13 @@ function roomTone(room: RoomAssetStatus): "loadable" | "pending" | "processing" 
   if (room.runtimeStatus === "internal_ready" || room.runtimeStatus === "published") return "loadable";
   if (room.captureStatus === "splat_exists_outside_repo_needs_registration") return "pending";
   return "processing";
+}
+
+/** What is recorded about a room: its runtime package's status, else its registered scan, else the catalogue's first word, which never changes. */
+function recordedStatus(room: RoomAssetStatus): string {
+  if (room.runtimeStatus !== null) return statusLabel(room.runtimeStatus);
+  if (room.splatExists) return room.splatStatus;
+  return statusLabel(room.defaultStatus);
 }
 
 function hasUnsafeClaim(rooms: readonly RoomAssetStatus[]): boolean {
@@ -48,6 +56,8 @@ function hasUnsafeClaim(rooms: readonly RoomAssetStatus[]): boolean {
 function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactElement {
   const url = roomUrl(room.roomSlug);
   const tone = roomTone(room);
+  // The router holds the room view shut wherever splats may not be shown.
+  const roomViewShutHere = !gaussianSplatsAvailable();
   return (
     <article className={`asset-status-room ${tone}`}>
       <div className="asset-status-room-heading">
@@ -56,7 +66,7 @@ function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactEleme
           <h2>{room.displayName}</h2>
           <p>{room.roomSlug} / {room.roomGroup}</p>
         </div>
-        <span className="asset-status-pill">{room.defaultStatus.replace(/_/gu, " ")}</span>
+        <span className="asset-status-pill">{recordedStatus(room)}</span>
       </div>
 
       <dl className="asset-status-grid">
@@ -198,12 +208,13 @@ function RoomStatusRow({ room }: { readonly room: RoomAssetStatus }): ReactEleme
 
       <div className="asset-status-action">
         <p>{room.nextAction}</p>
-        {room.internalVisualEnabled ? (
+        {room.internalVisualEnabled && !roomViewShutHere ? (
           <Link to={url} aria-label={`Open room view for ${room.displayName}`}>
             Open room view <ArrowRight size={15} aria-hidden="true" />
           </Link>
         ) : (
-          <span>Internal visual disabled</span>
+          // The API's next action can be to open the view: where it is shut, that is what is said.
+          <span>{room.internalVisualEnabled ? "Room view not open on this site" : "Internal visual disabled"}</span>
         )}
       </div>
     </article>
@@ -250,7 +261,9 @@ export function TradesHallAssetStatusPage(): ReactElement {
     return () => { cancelled = true; };
   }, [reloadToken]);
 
-  useEffect(() => {
+  // With the drawing itself, not after it: a press that came in between would
+  // have its mark taken by the answer before it.
+  useLayoutEffect(() => {
     if (loadState === "loading" || !answersPress.current) return;
     answersPress.current = false;
     // A failure is an alert and is read out by itself. Someone who has moved on

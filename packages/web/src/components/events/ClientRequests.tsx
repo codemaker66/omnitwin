@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   COUNTABLE_REQUEST_KINDS,
   REQUEST_KINDS,
@@ -18,6 +18,7 @@ import { useEventConversation } from "../../hooks/use-event-conversation.js";
 import { useEventRequests } from "../../hooks/use-event-requests.js";
 import { correctedNowMs } from "../../lib/clock-offset.js";
 import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
+import { wholeNumber } from "../../lib/whole-number.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
@@ -228,7 +229,10 @@ interface AskDraft {
 
 // Put away, a request holds up a reload only while it is on its way or nobody
 // can tell whether it arrived: a reload would lose the key it went under.
-const asks = unsentWords<AskDraft>((draft) => draft.sending || draft.unsure || (draft.open && (draft.detail.trim() !== "" || draft.quantity !== "")));
+const asks = unsentWords<AskDraft>(
+  (draft) => draft.sending || draft.unsure || (draft.open && (draft.detail.trim() !== "" || draft.quantity !== "")) ? 1 : 0,
+  (count) => count === 1 ? "a request to the venue" : `${String(count)} requests to the venue`,
+);
 
 function newAsk(): AskDraft {
   return { open: true, openedAtMs: Date.now(), kind: "chairs", urgency: "soon", quantity: "", detail: "", bookingId: null, key: mintRequestKey(), sending: false, unsure: false, failure: null };
@@ -236,12 +240,12 @@ function newAsk(): AskDraft {
 
 /** What the form asks for, as the house would keep it. */
 function askedFor(draft: AskDraft): Pick<VenueRequest, "bookingId" | "kind" | "urgency" | "quantity" | "detail"> {
-  const quantity = Number.parseInt(draft.quantity, 10);
+  const quantity = wholeNumber(draft.quantity);
   return {
     bookingId: draft.bookingId,
     kind: draft.kind,
     urgency: draft.urgency,
-    quantity: COUNTABLE.includes(draft.kind) && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
+    quantity: COUNTABLE.includes(draft.kind) && quantity !== null && quantity > 0 ? quantity : null,
     detail: draft.detail.trim() === "" ? null : draft.detail.trim(),
   };
 }
@@ -386,7 +390,10 @@ interface ReopenDraft {
   readonly failure: string | null;
 }
 
-const reopenings = unsentWords<ReopenDraft>((draft) => draft.sending || (draft.words.trim() !== "" && (draft.open || draft.unsure)));
+const reopenings = unsentWords<ReopenDraft>(
+  (draft) => draft.sending || (draft.words.trim() !== "" && (draft.open || draft.unsure)) ? 1 : 0,
+  (count) => count === 1 ? "a request being reopened" : `${String(count)} requests being reopened`,
+);
 
 /** Puts a finished request of this person's own back on the floor. Shown
  *  once the request is open again only while words are left that the thread
@@ -489,7 +496,8 @@ export function ClientRequests({ eventId, slots, timeZone, onWithdrawn, pollMs }
   const spoken = useRef<ReadonlyMap<string, string> | null>(null);
   const heard = useRef<ReadonlySet<string> | null>(null);
   const othersTitleId = useId();
-  useEffect(() => { if (closed) onWithdrawn?.(); }, [closed, onWithdrawn]);
+  // Before the screen is painted: the event never stands beside the sentence that says it is not theirs.
+  useLayoutEffect(() => { if (closed) onWithdrawn?.(); }, [closed, onWithdrawn]);
 
   const lines = useMemo(
     () => new Map(requests.requests.map((request) => [request.id, statusLine(request, conversation.messages)])),
