@@ -5,7 +5,7 @@ import { authenticate } from "../middleware/auth.js";
 import { clearClerkEmailCache } from "../middleware/clerk-email.js";
 import { clearSigningKeys } from "../middleware/clerk-keys.js";
 import { optionalSignIn } from "../middleware/optional-sign-in.js";
-import { PROVIDER_LIMIT_MS } from "../middleware/sign-in-provider.js";
+import { PROVIDER_WAIT_MS } from "../middleware/sign-in-provider.js";
 import { resolveWsUser } from "../ws/layout-socket.js";
 import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
 
@@ -18,7 +18,7 @@ import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-
 // ---------------------------------------------------------------------------
 
 const UNAVAILABLE = {
-  error: "We could not reach the sign-in service to check who is asking. Try again in a moment.",
+  error: "The sign-in service is slow or not answering, so we could not check who is asking. Try again in a moment.",
   code: "SIGN_IN_UNAVAILABLE",
 };
 const NO_DATABASE = {} as Database;
@@ -74,11 +74,11 @@ describe("a request whose sender cannot be checked", () => {
     expect(await resolveWsUser(NO_DATABASE, provider.token("user_a"), false)).toBeNull();
   });
 
-  it("is answered inside the limit when the provider is silent, and so is everybody who waits with it", async () => {
+  it("is answered after five seconds when the provider is silent, and so is everybody who waits with it", async () => {
     provider.mood = "silent";
     const waiting = Promise.all([asks("/signed-in"), asks("/signed-in"), asks("/anybody", provider.token("user_b"))]);
     await until(() => provider.asked.length > 0, "the provider is asked");
-    await vi.advanceTimersByTimeAsync(PROVIDER_LIMIT_MS);
+    await vi.advanceTimersByTimeAsync(PROVIDER_WAIT_MS);
     expect((await waiting).map((answer) => answer.statusCode)).toEqual([503, 503, 503]);
     expect(provider.asked).toEqual(["keys"]);
   });

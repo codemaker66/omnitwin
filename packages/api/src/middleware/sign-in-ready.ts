@@ -16,10 +16,11 @@ import { providerFailure, withinLimit } from "./sign-in-provider.js";
 // account. The database is asked who that is at the start, and after that only
 // within a minute of somebody's request or of a notice from the provider: a
 // query on a timer would keep the live database awake all day
-// (docs/engineering/neon.md). One such reading always comes after what the
-// request or the notice did, so whoever was taken off the team by it is no
-// longer asked for a minute later. A day after the last request nobody is: the
-// next person waits for their own answer once, and the team is read again.
+// (docs/engineering/neon.md); like this it falls asleep up to a minute later
+// than it would have. One such reading always comes after what the request or
+// the notice did, so whoever was taken off the team by it is no longer asked
+// for a minute later. A day after the last request nobody is: the next person
+// waits for their own answer once, and the team is read again.
 //
 // Nothing is written anywhere: what is held lives in this process's memory, for
 // five minutes at most (clerk-email.ts).
@@ -31,6 +32,7 @@ export const LOOK_EVERY_MS = 30_000;
  *  when what was asked for is done. */
 const TEAM_READ_FOR_MS = 2 * LOOK_EVERY_MS;
 const TEAM_KEPT_FOR_MS = 24 * 60 * 60 * 1000;
+const DATABASE_LIMIT_MS = 5_000;
 /** Past this many, whoever is not among them is asked for as they come. */
 export const TEAM_LIMIT = 500;
 
@@ -67,15 +69,15 @@ export function startSignInReady(options: SignInReadyOptions): () => void {
     const quietFor = Date.now() - Math.max(startedAt, lastStir());
     if (quietFor >= TEAM_KEPT_FOR_MS) team = [];
     try {
-      if (quietFor < TEAM_READ_FOR_MS) team = await withinLimit(() => readTeam(options.db));
+      if (quietFor < TEAM_READ_FOR_MS) team = await withinLimit(DATABASE_LIMIT_MS, () => readTeam(options.db));
     } finally {
       // Also when the database did not answer: the list is then as it was.
       await refreshTeamVerdicts(team);
     }
   };
 
-  // Over before the next begins: each question ends within five seconds, and
-  // the longest look asks the database once and the provider five times.
+  // Over when the next begins: the database is given up after five seconds, and
+  // the provider, asked for everybody side by side, after 25 (PROVIDER_LIMIT_MS).
   const look = async (): Promise<void> => {
     const [keys, people] = await Promise.allSettled([
       options.jwtKey === undefined ? readSigningKeys(options.secretKey) : undefined,

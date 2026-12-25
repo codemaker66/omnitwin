@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq } from "drizzle-orm";
@@ -11,7 +12,8 @@ import { clearClerkEmailCache, peopleHeld } from "../middleware/clerk-email.js";
 import { clearSigningKeys } from "../middleware/clerk-keys.js";
 import { LOOK_EVERY_MS, startSignInReady, TEAM_LIMIT } from "../middleware/sign-in-ready.js";
 import { databasePersistence, processClerkWebhookEvent } from "../routes/webhooks.js";
-import { resolveWsUser } from "../ws/layout-socket.js";
+import { registerDiaryLive } from "../ws/diary-live.js";
+import { registerLayoutSocket, resolveWsUser } from "../ws/layout-socket.js";
 import { standInProvider, until, type StandInProvider } from "./helpers/sign-in-provider-stand-in.js";
 
 // ---------------------------------------------------------------------------
@@ -35,6 +37,8 @@ if (target !== undefined) {
     throw new Error("Sign-in readiness tests require the explicit disposable platform database");
   }
 }
+
+const VENUE = randomUUID();
 
 describe.skipIf(target === undefined)("the sign-in check, with what it needs kept ready", () => {
   let pool: Pool;
@@ -85,7 +89,7 @@ describe.skipIf(target === undefined)("the sign-in check, with what it needs kep
   async function person(role: string, platformRole = "none", linked = true): Promise<string> {
     const clerkId = `user_${randomUUID()}`;
     const { email } = provider.person(clerkId);
-    await db.insert(schema.users).values({ name: `TEST ONLY ${role}`, email, role, platformRole, clerkId: linked ? clerkId : null });
+    await db.insert(schema.users).values({ name: `TEST ONLY ${role}`, email, role, platformRole, venueId: VENUE, clerkId: linked ? clerkId : null });
     return clerkId;
   }
 
@@ -132,12 +136,49 @@ describe.skipIf(target === undefined)("the sign-in check, with what it needs kep
   it("lets the live line in through the same door", async () => {
     const clerkId = await person("hallkeeper");
     await begin();
+    // Here already: the page has asked for something before it opens its line.
+    expect(await asks(clerkId)).toMatchObject(letIn(clerkId));
+    await until(() => provider.asked.includes("one"), "they are asked for");
     provider.asked.length = 0;
     const letAnswer = [provider.hold("keys"), provider.hold("one")];
     expect(await resolveWsUser(db, provider.token(clerkId), false)).toMatchObject({ clerkId, userRole: "hallkeeper" });
-    expect(provider.asked).not.toContain("keys");
+    expect(provider.asked).toEqual([]);
     for (const open of letAnswer) open();
   });
+
+  it.each([
+    { whose: "the Diary's", path: "/ws/diary", welcome: "hello", refusal: "FORBIDDEN" },
+    { whose: "a layout's", path: `/ws/configurations/${randomUUID()}`, welcome: "authenticated", refusal: "UNAUTHORIZED" },
+  ])("opens $whose live line on a new answer only: not for somebody banned without a notice who comes back after a pause", async ({ path, welcome, refusal }) => {
+    const banned = await person("staff"), stays = await person("staff");
+    await begin();
+    for (const clerkId of [banned, stays]) expect(await asks(clerkId)).toMatchObject(letIn(clerkId));
+    for (let looks = 0; looks < 20; looks += 1) await halfMinute();
+    provider.person(banned, { banned: true });
+
+    const lines = Fastify();
+    await lines.register(websocket);
+    await registerLayoutSocket(lines, db);
+    await registerDiaryLive(lines, db);
+    await lines.ready();
+    /** What the line says to somebody who signs in on it: its welcome, or why not. */
+    const opens = async (clerkId: string): Promise<{ readonly type: string; readonly code?: string }> => {
+      const socket = await lines.injectWS(path);
+      const said: { readonly type: string; readonly code?: string }[] = [];
+      socket.on("message", (raw: Buffer) => { said.push(JSON.parse(raw.toString("utf-8")) as { readonly type: string }); });
+      socket.send(JSON.stringify({ type: "auth", token: provider.token(clerkId) }));
+      const answer = (): { readonly type: string; readonly code?: string } | undefined => said.find((one) => one.type === welcome || one.type === "error");
+      await until(() => answer() !== undefined, "the line answers");
+      socket.terminate();
+      return answer() ?? { type: "nothing" };
+    };
+    try {
+      expect(await opens(banned)).toMatchObject({ type: "error", code: refusal });
+      expect(await opens(stays)).toMatchObject({ type: welcome });
+    } finally {
+      await lines.close();
+    }
+  }, 30_000);
 
   it("lets the first person in without a wait after an hour in which nobody came", async () => {
     const clerkId = await person("staff");

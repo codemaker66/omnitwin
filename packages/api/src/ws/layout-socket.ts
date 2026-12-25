@@ -84,6 +84,8 @@ export async function resolveWsUser(
     const emailResolution = await resolveVerifiedClerkEmailWithFallback(
       payload as Record<string, unknown>,
       payload.sub,
+      undefined,
+      { staysOpen: true },
     );
     if (!emailResolution.ok) return null;
 

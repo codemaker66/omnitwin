@@ -33,13 +33,19 @@ process (`packages/api/src/middleware/clerk-email.ts`, `clerk-keys.ts` and
   request, and whoever left it is no longer asked for. A day after the last
   request nobody is. Clients and planners are asked for as they come.
 - Clerk's webhook ends a person's verdict at once, and an answer asked for before
-  the notice is not kept after it.
+  the notice is not kept after it. For five minutes from then on only an answer
+  about that person alone counts, not what the question about the team says.
 - Somebody back after five minutes of silence is asked for anew. A verdict less
   than a minute old lets them in meanwhile; with an older one they wait.
+- A live line (the Diary's, a layout's) stays open for hours once it is let in. It
+  opens on an answer about that person alone, asked for within the last five
+  minutes, or waits for a new one.
 - When Clerk cannot be reached, nobody is let in who is not covered by an answer
   still held. The refusal is a 503 with the code `SIGN_IN_UNAVAILABLE`: it says
-  that Clerk did not answer, not that the sign-in has ended. One question takes
-  five seconds at most; within them, one that was lost is put a second time.
+  that Clerk did not answer, not that the sign-in has ended. Nobody waits longer
+  than five seconds. The question itself stays open for 25 at most, whoever comes
+  meanwhile waits for the same one, and an answer that comes late counts for the
+  next request. One that was lost on the way is put a second time.
 - A token is judged by Clerk's library with every option of
   `clerkTokenVerificationOptions`. When Clerk's answer about its keys cannot be
   read here, the library reads them for itself, as it does by default.

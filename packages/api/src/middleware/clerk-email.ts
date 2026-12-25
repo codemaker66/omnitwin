@@ -4,7 +4,16 @@ import {
   type VerifiedEmailResolution,
 } from "./auth-email.js";
 import { scrubErrorMessage } from "../observability/redact.js";
-import { askProvider, PROVIDER_ANSWER_HELD_MS, providerFailure, SIGN_IN_UNAVAILABLE, withinLimit } from "./sign-in-provider.js";
+import {
+  askProvider,
+  PROVIDER_ANSWER_HELD_MS,
+  PROVIDER_LIMIT_MS,
+  providerFailure,
+  SIGN_IN_UNAVAILABLE,
+  SignInProviderUnreachable,
+  waitForAnswer,
+  withinLimit,
+} from "./sign-in-provider.js";
 
 // ---------------------------------------------------------------------------
 // Verified-email resolution with a Backend-API fallback (Slice 4, T-518).
@@ -22,15 +31,17 @@ import { askProvider, PROVIDER_ANSWER_HELD_MS, providerFailure, SIGN_IN_UNAVAILA
 //
 // A verdict is held for five minutes at most, counted from the moment it was
 // asked for, and only a verdict that the provider confirmed is held at all.
-// Three things keep it honest:
+// Four things keep it honest:
 //  - The team's are asked for again every half minute (sign-in-ready.ts), all
 //    in one question, so that nobody on it waits for the provider, and a
-//    change there is known here within that time.
+//    change there is known here within that time while the provider answers.
 //  - The Clerk webhook (user.updated/deleted) evicts a person's verdict, and
 //    an answer that was asked for before the notice is never held after it.
 //  - Somebody who comes back after five minutes of silence is asked for anew.
 //    They wait for that answer unless the verdict held is less than a minute
-//    old; then they go in on that one, and their next request on the new one.
+//    old; then they go in on that one, and on the new one once it has come.
+//  - A live line stays open for hours, so what was learnt of the team lets
+//    nobody open one: it takes an answer to a question about that person alone.
 // ---------------------------------------------------------------------------
 
 /** Negative verdicts recover fast — a user who just verified their email
@@ -47,6 +58,8 @@ interface CacheEntry {
   readonly resolution: VerifiedEmailResolution;
   readonly askedAt: number;
   readonly expiresAt: number;
+  /** When the last answer about this person alone was asked for; 0 while there is none. */
+  readonly askedAloneAt: number;
   /** When this person's own requests last used or asked for it; 0 while they have not come. */
   usedAt: number;
 }
@@ -110,7 +123,7 @@ async function defaultFetcher(clerkId: string): ReturnType<ClerkUserFetcher> {
 async function defaultTeamFetcher(clerkIds: readonly string[]): ReturnType<ClerkTeamFetcher> {
   const { createClerkClient } = await import("@clerk/backend");
   const client = createClerkClient({ secretKey: process.env["CLERK_SECRET_KEY"] ?? "" });
-  const { data } = await withinLimit(() => client.users.getUserList({ userId: [...clerkIds], limit: clerkIds.length }));
+  const { data } = await withinLimit(PROVIDER_LIMIT_MS, () => client.users.getUserList({ userId: [...clerkIds], limit: clerkIds.length }));
   return new Map(data.map((user) => [user.id, user]));
 }
 
@@ -182,7 +195,7 @@ function resolutionFromUser(
 
 /** Holds a verdict that the provider confirmed, unless what is held is newer,
  *  or the person changed after it was asked for. */
-function hold(clerkId: string, resolution: VerifiedEmailResolution, askedAt: number, usedAt: number): void {
+function hold(clerkId: string, resolution: VerifiedEmailResolution, askedAt: number, askedAloneAt: number): void {
   const before = cache.get(clerkId);
   if (askedAt <= (noticedAt.get(clerkId) ?? 0) || askedAt < (before?.askedAt ?? 0)) return;
   if (before === undefined && cache.size >= CACHE_MAX_ENTRIES) {
@@ -190,7 +203,14 @@ function hold(clerkId: string, resolution: VerifiedEmailResolution, askedAt: num
     if (oldest !== undefined) cache.delete(oldest);
   }
   const ttl = resolution.ok ? PROVIDER_ANSWER_HELD_MS : NEGATIVE_CACHE_TTL_MS;
-  cache.set(clerkId, { resolution, askedAt, expiresAt: askedAt + ttl, usedAt: Math.max(before?.usedAt ?? 0, usedAt) });
+  cache.set(clerkId, {
+    resolution,
+    askedAt,
+    expiresAt: askedAt + ttl,
+    askedAloneAt: Math.max(before?.askedAloneAt ?? 0, askedAloneAt),
+    // Asked for alone: they came.
+    usedAt: Math.max(before?.usedAt ?? 0, askedAloneAt),
+  });
 }
 
 /** Asks the provider for one person. Everybody who needs the same person
@@ -218,42 +238,65 @@ function askForOne(
   return lookup;
 }
 
+/** That verdict, or after five seconds that the provider could not be asked.
+ *  The question goes on, and its answer is there for their next request. */
+async function inTime(verdict: Promise<EmailVerdict>): Promise<EmailVerdict> {
+  try {
+    return await waitForAnswer(verdict);
+  } catch (error) {
+    if (error instanceof SignInProviderUnreachable) return NOT_ASKED;
+    throw error;
+  }
+}
+
 /** What a token without an email address says of itself. */
 const NOTHING_CLAIMED = resolveVerifiedClerkEmail({});
 
+/** Asks for these people in one question. Somebody the provider does not name,
+ *  or for whom it has no primary address, is let go of. Of somebody it sent a
+ *  notice about, only an answer about them alone counts while the notice is
+ *  remembered: nobody promises that its list is as new as that. */
+async function askForSome(clerkIds: readonly string[], fetchTeam: ClerkTeamFetcher): Promise<void> {
+  const askedAt = Date.now();
+  const known = await fetchTeam(clerkIds);
+  for (const clerkId of clerkIds) {
+    if (noticedAt.has(clerkId)) continue;
+    const resolution = resolutionFromUser(known.get(clerkId) ?? null, NOTHING_CLAIMED);
+    if (resolution !== NOTHING_CLAIMED) hold(clerkId, resolution, askedAt, 0);
+    else if ((cache.get(clerkId)?.askedAt ?? askedAt) < askedAt) cache.delete(clerkId);
+  }
+}
+
 /**
- * Asks for everybody on the team together, so that their verdicts are ready
- * before their next requests, and lets go of every verdict held too long.
- * Somebody the provider does not name, or for whom it has no primary address,
- * is let go of too and asked for alone when they come. Rejects at the first
- * question that fails: what is held stays, no longer good than before.
+ * Asks for everybody on the team, so that their verdicts are ready before
+ * their next requests, and lets go of every verdict held too long. Whoever is
+ * let go of is asked for alone when they come. The hundreds are asked for side
+ * by side, so that a slow answer holds up no other. Rejects when one of the
+ * questions fails: what is held stays, no longer good than before.
  */
 export async function refreshTeamVerdicts(
   clerkIds: readonly string[],
   fetchTeam: ClerkTeamFetcher = defaultTeamFetcher,
 ): Promise<void> {
   letGoOfTheOld(Date.now());
+  const questions: Promise<void>[] = [];
   for (let from = 0; from < clerkIds.length; from += PEOPLE_IN_ONE_QUESTION) {
-    const asked = clerkIds.slice(from, from + PEOPLE_IN_ONE_QUESTION);
-    const askedAt = Date.now();
-    const known = await fetchTeam(asked);
-    for (const clerkId of asked) {
-      const resolution = resolutionFromUser(known.get(clerkId) ?? null, NOTHING_CLAIMED);
-      if (resolution !== NOTHING_CLAIMED) hold(clerkId, resolution, askedAt, 0);
-      else if ((cache.get(clerkId)?.askedAt ?? askedAt) < askedAt) cache.delete(clerkId);
-    }
+    questions.push(askForSome(clerkIds.slice(from, from + PEOPLE_IN_ONE_QUESTION), fetchTeam));
   }
+  await Promise.all(questions);
 }
 
 /**
  * Resolves a verified email for the token holder: claims first (no network),
  * then the Backend API (default-claims path). Confirmed verdicts are cached
- * per clerkId; concurrent misses share one lookup.
+ * per clerkId; concurrent misses share one lookup. `staysOpen`: this lets in
+ * something that is not checked again at its next step, as a live line is not.
  */
 export async function resolveVerifiedClerkEmailWithFallback(
   payload: Record<string, unknown>,
   clerkId: string,
   fetchClerkUser: ClerkUserFetcher = defaultFetcher,
+  { staysOpen = false }: { readonly staysOpen?: boolean } = {},
 ): Promise<EmailVerdict> {
   const fromClaims = resolveVerifiedClerkEmail(payload);
   if (fromClaims.ok) return fromClaims;
@@ -262,16 +305,16 @@ export async function resolveVerifiedClerkEmailWithFallback(
   lastStirAt = now;
   const cached = cache.get(clerkId);
   if (cached !== undefined && cached.expiresAt > now) {
-    if (now - cached.usedAt < PROVIDER_ANSWER_HELD_MS) {
+    if (now - (staysOpen ? cached.askedAloneAt : cached.usedAt) < PROVIDER_ANSWER_HELD_MS) {
       cached.usedAt = now;
       return cached.resolution;
     }
     // Back after a silence, or here for the first time. Not counted as here
     // (usedAt) before the answer has come: until then only a new verdict will do.
-    if (now - cached.askedAt < NEW_ENOUGH_ON_RETURN_MS) {
+    if (!staysOpen && now - cached.askedAt < NEW_ENOUGH_ON_RETURN_MS) {
       void askForOne(clerkId, fromClaims, fetchClerkUser).catch(() => undefined); // whoever waits for one meets its failure
       return cached.resolution;
     }
   }
-  return askForOne(clerkId, fromClaims, fetchClerkUser);
+  return inTime(askForOne(clerkId, fromClaims, fetchClerkUser));
 }
