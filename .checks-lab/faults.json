@@ -1,0 +1,162 @@
+{
+ "led-on-with-work-on-the-device": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (config.openIn === \"studio\" && !speaksOfAnother && !workStaysHere(config)) {",
+  "to": "if (config.openIn === \"studio\" && !speaksOfAnother) {"
+ },
+ "led-on-though-work-was-lost-on-the-way": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const speaksOfAnother = lostOnLeaving !== null || (",
+  "to": "const speaksOfAnother = ("
+ },
+ "a-late-answer-leads-them-away": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const isOpen = await isStudioOpen();\n        if (request !== configurationLoadRequest) return;",
+  "to": "const isOpen = await isStudioOpen();"
+ },
+ "led-on-while-it-is-closed": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (isOpen && window.location.pathname === askedAt) {",
+  "to": "if ((isOpen || config.id !== \"\") && window.location.pathname === askedAt) {"
+ },
+ "back-leads-on-again": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "window.location.replace(studioPlanAddress(config.id));",
+  "to": "window.location.assign(studioPlanAddress(config.id));"
+ },
+ "the-hall-is-drawn-first": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "          await new Promise((resolve) => { setTimeout(resolve, STILL_HERE_MS); });\n",
+  "to": "          void STILL_HERE_MS;\n"
+ },
+ "every-plan-asks-after-studio": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (config.openIn === \"studio\" && !speaksOfAnother",
+  "to": "if (!speaksOfAnother"
+ },
+ "a-word-it-does-not-know-closes-the-plan": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "openIn: z.literal(\"studio\").optional().catch(undefined),",
+  "to": "openIn: z.literal(\"studio\").optional(),"
+ },
+ "the-word-is-dropped": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "  openIn: z.literal(\"studio\").optional().catch(undefined),\n",
+  "to": ""
+ },
+ "nobodys-work-is-not-looked-for": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (isPublicPreview && storage.getItem(anonymousPlannerDraftKey(configId)) !== null) return true;",
+  "to": "void anonymousPlannerDraftKey; void isPublicPreview;"
+ },
+ "their-own-work-is-not-looked-for": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (whoIsKnown) return ownerUserId !== null && storage.getItem(signedInPlannerDraftKey(ownerUserId, configId)) !== null;",
+  "to": "if (whoIsKnown) return false;"
+ },
+ "another-accounts-work-holds-them-back": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (whoIsKnown) return ownerUserId !== null && ",
+  "to": "if (whoIsKnown && configId === \"\") return ownerUserId !== null && "
+ },
+ "while-nobody-is-known-nothing-is-kept": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": ".some((key) => key.startsWith(start) && key.endsWith(end));",
+  "to": ".some((key) => key.startsWith(start) && key.endsWith(end) && configId === \"\");"
+ },
+ "the-refusal-is-a-save-to-make-again": {
+  "file": "packages/web/src/lib/guest-plan-notes.ts",
+  "from": " || code === PLAN_FORMAT_NEWER_CODE;",
+  "to": ";"
+ },
+ "the-slate-does-not-lead-there": {
+  "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+  "from": "opensInStudio: facts.saveErrorCode === PLAN_FORMAT_NEWER_CODE,",
+  "to": "opensInStudio: facts.saveErrorCode === \"\","
+ },
+ "the-slates-button-does-nothing": {
+  "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+  "from": "if (facts.configId !== null) window.location.assign(studioPlanAddress(facts.configId));\n",
+  "to": "void studioPlanAddress;\n"
+ },
+ "the-notice-does-not-say-where-the-work-is": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "savedInStudioLine(message, keptOnDevice)",
+  "to": "message"
+ },
+ "a-note-refused-leads-to-studio": {
+  "file": "packages/web/src/pages/EditorPage.tsx",
+  "from": "(s.saveErrorCode === PLAN_FORMAT_NEWER_CODE ? s.configId : null)",
+  "to": "(s.saveErrorCode !== null ? s.configId : null)"
+ },
+ "the-opened-choice-does-not-know": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "          : null,\n        ...whereSaved(config),\n",
+  "to": "          : null,\n"
+ },
+ "a-version-that-comes-later-is-not-looked-at": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    ...whereSaved(read),\n",
+  "to": ""
+ },
+ "keep-mine-is-offered-all-the-same": {
+  "file": "packages/web/src/lib/editor-save-status.ts",
+  "from": "if (conflict.savedInStudio === true) {",
+  "to": "if (conflict.savedInStudio === true && change === \"\") {"
+ },
+ "the-slate-is-not-told": {
+  "file": "packages/web/src/components/planner-chrome/Slate.tsx",
+  "from": "      savedInStudio: conflict.savedInStudio,\n",
+  "to": ""
+ },
+ "the-notices-way-there-does-nothing": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "onClick={() => { window.location.assign(studioPlanAddress(configId)); }}",
+  "to": "onClick={() => { void studioPlanAddress(configId); }}"
+ },
+ "the-notice-calls-it-kept-when-it-is-not": {
+  "file": "packages/web/src/components/editor/SaveClashNotice.tsx",
+  "from": "    keptOnDevice,\n  });",
+  "to": "    keptOnDevice: true,\n  });"
+ },
+ "nobodys-work-holds-a-plan-that-is-somebodys": {
+  "file": "packages/web/src/lib/anonymous-planner-draft.ts",
+  "from": "if (isPublicPreview && storage",
+  "to": "if (storage"
+ },
+ "taken-away-from-another-page": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "if (isOpen && window.location.pathname === askedAt) {",
+  "to": "if (isOpen && askedAt !== \"\") {"
+ },
+ "the-page-that-stayed-says-opening-for-ever": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "          await new Promise((resolve) => { setTimeout(resolve, STILL_HERE_MS); });\n          if (request !== configurationLoadRequest) return;",
+  "to": "          await new Promise((resolve) => { setTimeout(resolve, STILL_HERE_MS); });\n          if (request !== -1) return;"
+ },
+ "what-waits-of-another-layout-is-not-said": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "const speaksOfAnother = lostOnLeaving !== null || (note !== null && note.configId !== config.id);",
+  "to": "const speaksOfAnother = lostOnLeaving !== null; void note;"
+ },
+ "a-failed-check-of-who-is-here-counts-as-nobody": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "!isLoading && accessStatus !== \"error\" && accessStatus !== \"pending\");",
+  "to": "!isLoading && accessStatus !== \"pending\");"
+ },
+ "an-unanswered-check-counts-as-nobody": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "!isLoading && accessStatus !== \"error\" && accessStatus !== \"pending\");",
+  "to": "!isLoading && accessStatus !== \"error\");"
+ },
+ "a-refused-keep-mine-teaches-nothing": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "...(code === PLAN_FORMAT_NEWER_CODE && choice !== null ?",
+  "to": "...(code === \"\" && choice !== null ?"
+ },
+ "the-slate-does-not-tell-a-visitor": {
+  "file": "packages/web/src/lib/editor-save-status.ts",
+  "from": "notice: refusal ?? (input.conflict?.savedInStudio === true ?",
+  "to": "notice: refusal ?? (input.conflict?.savedInStudio === undefined && input.conflict !== null && input.conflict.byYou ?"
+ }
+}

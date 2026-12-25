@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 482 union requires 476 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 485 union requires 479 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 482, cpu: 476, builtSite: 1, gpu: 5, ordinaryPasses: 424,
+  assert.deepEqual(result.totals, { inventory: 485, cpu: 479, builtSite: 1, gpu: 5, ordinaryPasses: 427,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 476);
+  assert.equal(result.totals.cpu, 479);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 419);
+  assert.equal(result.totals.ordinaryPasses, 422);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 83);
+  assert.equal(baseline.inventoryAdmissions.length, 84);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2330,4 +2330,32 @@ test('the kept-refusal admission adds one ordinary case to the navigation spec',
   assert.deepEqual(row?.suitePath, ['navigation.spec.ts', 'Navigation']);
   assert.equal(row?.project, 'chromium');
   assert.equal(row?.expectedStatus, 'passed');
+});
+
+const opensThereCases = [
+  ['4017dff0163ed13a06f1-3a2addd0ecad7300c9f4', "a link to a plan that Studio saved opens Studio, and Back goes to where the link was"],
+  ['4017dff0163ed13a06f1-d1d0c3c04f8098c88bac', "a link to a plan that Studio saved, and the person stays when the browser asks before it leaves: the plan opens here"],
+  ['4017dff0163ed13a06f1-bc6d4b7c4e047c459596', "work kept here on a plan that Studio has saved since: the refused save leads there, and the way back arrives with the work"],
+];
+test('the admission of where a plan opens adds three ordinary cases in a spec of their own', () => {
+  const admission = baseline.inventoryAdmissions[83];
+  assert.equal(admission.date, '2026-12-25');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/planner-opens-in-studio.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, opensThereCases.map(([id]) => id).sort());
+  for (const [id, title] of opensThereCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'planner-opens-in-studio.spec.ts');
+    assert.equal(row?.title, title);
+    assert.deepEqual(row?.suitePath, ['planner-opens-in-studio.spec.ts']);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'planner-opens-in-studio.spec.ts').length, 3);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });

@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 482 cases. Eight hosted CPU shards execute
-476 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 485 cases. Eight hosted CPU shards execute
+479 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -453,6 +453,14 @@ the browser was told to keep as missing, as could happen while a release switche
 over (T-1083). The page has it asked for anew, past the browser's own store, and
 opens by itself. This changes the inventory from 481 to 482 and the CPU
 partition from 475 to 476.
+
+On 25 December 2026 three ordinary cases are admitted in a spec of their own (T-1089):
+a plan that was saved in Trades Hall Studio opens there from its one address, and
+Back goes to where the link was; it opens in the older planner after all when the
+browser asks before it leaves and the person stays; work that the older planner kept
+on the device is refused in words that lead to Studio, and the way back arrives with
+that work (`planner-opens-in-studio.spec.ts`). This changes the
+inventory from 482 to 485 and the CPU partition from 476 to 479.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
