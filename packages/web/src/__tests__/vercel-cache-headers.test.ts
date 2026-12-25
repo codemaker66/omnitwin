@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vitest";
+import { pathToFileURL } from "node:url";
+import { describe, expect, it, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
 // Static-file caching in vercel.json. Without a rule Vercel serves public files
@@ -8,7 +9,9 @@ import { describe, expect, it } from "vitest";
 // and furniture model before use. Immutable caching is only safe for content
 // whose URL changes when its bytes do; the rest may be reused briefly and
 // refreshed in the background. HTML must never be cached: it names the hashed
-// bundles of the current deploy.
+// bundles of the current deploy. Nor must a file that is not there: a rule goes
+// by the address alone, so "no such file" would be kept for a year too, by a
+// browser that asked while a release was switching over (T-1083).
 // ---------------------------------------------------------------------------
 
 interface VercelHeaderRule {
@@ -19,6 +22,7 @@ interface VercelHeaderRule {
 const root = join(import.meta.dirname, "..", "..");
 const vercel = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")) as {
   readonly headers: readonly VercelHeaderRule[];
+  readonly rewrites: readonly { readonly source: string; readonly destination: string; readonly has?: unknown; readonly missing?: unknown }[];
 };
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -119,5 +123,27 @@ describe("vercel.json static caching", () => {
     const voiceClips = files.filter((path) => path.startsWith("/trades-house-media/voice/") && path.endsWith(".mp3"));
     expect(voiceClips.length).toBeGreaterThan(0);
     for (const clip of voiceClips) expect(cacheControl(clip), clip).toEqual([IMMUTABLE]);
+  });
+
+  // Vercel looks for the file first and for a rewrite only when there is none, so these answer for nothing that exists.
+  it("sends every missing file under an immutable rule to an answer of its own", () => {
+    const immutable = vercel.headers.filter((rule) => rule.headers.some((header) => header.value === IMMUTABLE)).map((rule) => rule.source);
+    expect(immutable.length).toBeGreaterThan(0);
+    const answered = vercel.rewrites.filter((rule) => rule.destination === "/api/missing-file");
+    expect(answered).toEqual(immutable.map((source) => ({ source, destination: "/api/missing-file" })));
+    // The first rule that fits is taken: these stand after every address that has something to show.
+    expect(vercel.rewrites.slice(-answered.length)).toEqual(answered);
+  });
+
+  // What a function says about keeping goes before the rules of vercel.json.
+  it("answers for a missing file that there is none, and that nobody is to keep that", async () => {
+    const module = await import(/* @vite-ignore */ pathToFileURL(join(root, "api", "missing-file.js")).href) as {
+      readonly default: (request: unknown, response: unknown) => void;
+    };
+    const response = { statusCode: 200, setHeader: vi.fn(), end: vi.fn() };
+    module.default({}, response);
+    expect(response.statusCode).toBe(404);
+    expect(response.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(response.end).toHaveBeenCalledTimes(1);
   });
 });
