@@ -63,3 +63,27 @@ BEGIN
   INSERT INTO proposal_deposit_requests (venue_id, proposal_id, event_id, proposal_version, proposal_version_hash, basis, quote_total_minor, amount_minor, currency) SELECT v, tenx.ref(t, o, 'p', n, 1), tenx.ref(t, o, 'v', n, 0.6), 1, h, 'amount', 100, 50, 'GBP' FROM generate_series(1, greatest((n * 0.12)::int, 1)) ON CONFLICT DO NOTHING;
   INSERT INTO proposal_comments (proposal_id, body, author_type, created_at) SELECT tenx.ref(t, o, 'p', n, 1), 'made up', 'staff', tenx.time(r, cut) FROM generate_series(1, greatest((n * 0.2)::int, 1));
 END $$;
+-- Four people built on purpose, each in a venue of their own, for four conditions that ties made by chance hardly ever reach: tenx.chosen(tag, cutoff). P is asked about; Q, somebody else, is in touch.
+CREATE OR REPLACE PROCEDURE tenx.chosen(t text, cut timestamptz) LANGUAGE plpgsql AS $$
+DECLARE k int; g text; v uuid; room uuid; p uuid; q uuid; e uuid; d uuid; ev uuid; a uuid; l uuid; old timestamptz := cut - interval '1 year';
+BEGIN
+  FOR k IN 1..4 LOOP
+    g := t || 'chosen' || k; v := md5(g || 'venue')::uuid; room := md5(g || 'room')::uuid; p := md5(g || 'P')::uuid; q := md5(g || 'Q')::uuid; e := md5(g || 'E')::uuid; d := md5(g || 'D')::uuid; ev := md5(g || 'V')::uuid; a := md5(g || 'A')::uuid; l := md5(g || 'L')::uuid;
+    INSERT INTO venues (id, name, slug, address) VALUES (v, 'Made-up venue ' || g, 'case-' || g, '1 Example Street');
+    INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES (room, v, 'Made-up room ' || g, 'case-' || g, 8, 12, 4, '[{"x":0,"y":0},{"x":8,"y":0},{"x":8,"y":12},{"x":0,"y":12}]');
+    INSERT INTO contacts (id, venue_id, name, created_at, updated_at, last_contact_at) VALUES (p, v, 'Made Up P ' || g, old, old, old), (q, v, 'Made Up Q ' || g, old, old, cut + interval '1 month');
+    INSERT INTO tenx.case_people VALUES (p, g), (q, g);
+    IF k = 2 THEN INSERT INTO client_accounts (id, venue_id, name, kind, primary_contact_id) VALUES (a, v, 'Made Up Account ' || g, 'organisation', p); END IF;
+    IF k = 3 THEN INSERT INTO configurations (id, space_id, venue_id, name, layout_style) VALUES (l, room, v, 'Made-up plan ' || g, 'custom'); END IF;
+    -- 1: their enquiry's booking stands in the event of a deal that Q leads. 2: the same event, but of P's own account.
+    -- 3: their enquiry's event is laid out from the plan of a deal that Q leads. 4: their enquiry's own deal points at a booked event.
+    INSERT INTO events (id, venue_id, name, client_account_id, opportunity_id, created_at, updated_at) VALUES (ev, v, 'Made-up event ' || g, CASE WHEN k = 2 THEN a END, CASE WHEN k <= 2 THEN d END, old, old);
+    INSERT INTO enquiries (id, venue_id, space_id, state, name, email, contact_id, event_id, created_at, updated_at) VALUES (e, v, room, 'submitted', 'Made Up ' || g, 'nobody.' || g || '@example.test', p, CASE WHEN k = 3 THEN ev END, old, old);
+    INSERT INTO opportunities (id, venue_id, primary_contact_id, source_enquiry_id, title, stage, event_id, created_at, updated_at) VALUES (d, v, CASE WHEN k = 4 THEN p ELSE q END, e, 'Made-up deal ' || g, 'lost', CASE WHEN k = 4 THEN ev END, old, old);
+    IF k = 3 THEN
+      INSERT INTO proposals (id, venue_id, opportunity_id, configuration_id, title, status, created_at, updated_at) VALUES (md5(g || 'O')::uuid, v, d, l, 'Made-up proposal ' || g, 'draft', old, old);
+      INSERT INTO event_configuration_links (event_id, configuration_id, link_type) VALUES (ev, l, 'source_configuration');
+    END IF;
+    INSERT INTO bookings (id, venue_id, space_id, event_id, kind, status, title, starts_at, ends_at, enquiry_id, created_at, updated_at) VALUES (md5(g || 'B')::uuid, v, room, ev, 'ink', 'active', 'Made-up booking ' || g, timestamptz '2003-01-01', timestamptz '2003-01-01 01:00', CASE WHEN k <= 2 THEN e END, old, old);
+  END LOOP;
+END $$;
