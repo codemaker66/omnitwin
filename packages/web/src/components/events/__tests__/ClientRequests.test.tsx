@@ -136,6 +136,24 @@ describe("asking the house", () => {
     await waitFor(() => { expect(within(region).getByRole("status").textContent).toBe("Chairs × 10: Elaine has this."); });
   });
 
+  it("asks for 100 chairs when the field holds 1e2", async () => {
+    mocks.create.mockImplementation((_eventId: string, input: Parameters<typeof made>[0]) => {
+      const request = made(input);
+      requestsNow = [request];
+      return Promise.resolve(request);
+    });
+    renderRequests();
+    const region = screen.getByRole("region", { name: "Requests" });
+    fireEvent.click(within(region).getByRole("button", { name: "Ask for something" }));
+    fireEvent.change(within(region).getByLabelText("How many"), { target: { value: "1e2" } });
+    // The form itself: happy-dom calls "1e2" bad input where a browser accepts it.
+    fireEvent.submit(within(region).getByRole("form", { name: "Ask the house for something" }));
+
+    const list = await within(region).findByRole("list", { name: "Your requests" });
+    expect(within(list).getByText("Chairs × 100")).toBeTruthy();
+    expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({ kind: "chairs", quantity: 100 });
+  });
+
   it("keeps the draft and the key when the house cannot be reached, and sends again as the same request", async () => {
     mocks.create
       .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
@@ -157,6 +175,17 @@ describe("asking the house", () => {
     expect(mocks.create).toHaveBeenCalledTimes(2);
     const keys = mocks.create.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("gives no count when the field holds 0", async () => {
+    mocks.create.mockImplementation((_eventId: string, input: Parameters<typeof made>[0]) => Promise.resolve(made(input)));
+    renderRequests();
+    const region = screen.getByRole("region", { name: "Requests" });
+    fireEvent.click(within(region).getByRole("button", { name: "Ask for something" }));
+    fireEvent.change(within(region).getByLabelText("How many"), { target: { value: "0" } });
+    fireEvent.submit(within(region).getByRole("form", { name: "Ask the house for something" }));
+    await waitFor(() => { expect(mocks.create).toHaveBeenCalledTimes(1); });
+    expect(mocks.create.mock.calls[0]?.[1]).toMatchObject({ kind: "chairs", quantity: null });
   });
 
   it("sends no quantity for a kind that has none", async () => {

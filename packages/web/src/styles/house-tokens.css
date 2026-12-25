@@ -98,11 +98,13 @@
 
   /* -- The one focus ring (T-615; T-635 design system §2.10) ---------------
    * One rule, one shape: a 2px outline at a 2px offset, and no halo. Copper
-   * reads at ≥ 4:1 on ivory AND on every BOH ground, so it is the ring wherever
-   * a surface has not chosen a register. A workspace register re-declares
-   * these tokens in its own ink (styles/workspace.css): ink on ivory, cream on
-   * forest, the desk's approved rings. Components consume the tokens rather
-   * than declaring an outline colour of their own.                         */
+   * reads at ≥ 4:1 on ivory and on the two darker BOH grounds (bg-0, bg-1),
+   * and at 3.7:1 on raised elements (bg-2), above the 3:1 that a focus ring
+   * needs, so it is the ring wherever a surface has not chosen a register. A
+   * workspace register re-declares these tokens in its own ink
+   * (styles/workspace.css): ink on ivory, cream on forest, the desk's
+   * approved rings. Components consume the tokens rather than declaring an
+   * outline colour of their own.                                           */
   --vv-focus: #A9622F;
   --vv-focus-ring: 2px solid var(--vv-focus);
   --vv-focus-ring-offset: 2px;
