@@ -37,9 +37,7 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   PORT: z.coerce.number().int().positive().default(3001),
-  // Clerk — auth provider
-  // The API reads nothing from this one; the web app has its own copy.
-  CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),
+  // Clerk — auth provider. The publishable key is the web app's setting.
   CLERK_SECRET_KEY: z.string().min(1).optional(),
   CLERK_WEBHOOK_SECRET: z.string().min(1).optional(),
   // T-1041: a wrong value of this, TWIN_PUBLIC_VENUE_SLUGS, EMAIL_REPLY_TO or

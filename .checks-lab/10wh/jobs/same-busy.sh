@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # The search for people out of touch for 24 months, before and after: time in turns; the same answer for everybody of a busy venue; the same answers in random fillings, as many as fit.
 LABDIR="$(dirname "$0")/.."; source "$LABDIR/common.sh"; bad=0
+# "Before" is the search as it stands on the master this branch stands on, with #820 (T-1068) in it: looked at, not taken on trust.
+BASE=$(cat "$LAB/base.txt"); git -C "$GITHUB_WORKSPACE" fetch -q --depth=1 origin "$BASE" && [ "$(git -C "$GITHUB_WORKSPACE" rev-parse "$BASE:packages/api/src/services/people-retention.ts")" = "$(git hash-object --no-filters "$LAB/before.ts")" ] && grep -q "^export function loneEnquiryDue" "$LAB/before.ts" \
+  && say "BEFORE = the service file of master $BASE, #820 (T-1068) in it. AFTER = this branch on that same master." || { say "BEFORE IS NOT MASTER'S FILE"; exit 1; }
 timed db_up || exit 1; timed small || exit 1; timed capture || exit 1
 say "=== time, in turns: a busy venue where ${DUE:-200} people are due, the statement as the code sends it, one connection"
 timed fill tenx_writes_busy ${BUSYSIZE:-0.1} || exit 1; createdb -T tenx_writes_busy tenx_writes_clock; due tenx_writes_clock ${DUE:-200}; turns tenx_writes_clock ${TURNS:-4} 60; dropdb tenx_writes_clock

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, type ReactElement } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { useAuthStore } from "./stores/auth-store.js";
 import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
-import { hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
+import { hasBeenToSignIn, hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
 import {
   CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDashboard, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
 } from "./lib/role-capabilities.js";
@@ -10,14 +10,20 @@ import { ProtectedRoute } from "./components/auth/ProtectedRoute.js";
 import { InternalEventRoute } from "./components/auth/InternalEventRoute.js";
 import { RoleAwareRedirect } from "./components/auth/RoleAwareRedirect.js";
 import { RouteArrival } from "./components/shared/RouteArrival.js";
+import { PageOpening } from "./components/shared/PageOpening.js";
 import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/editor/PlannerArrivalShell.js";
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
-import { lazyWithPreload, type Preloadable } from "./lib/lazy-with-preload.js";
+import { lazyWithPreload, type AheadLoadable, type Preloadable } from "./lib/lazy-with-preload.js";
+import { pictureAhead } from "./lib/picture-ahead.js";
+import { installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
+import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
+import { installShortGlides } from "./lib/use-hash-target.js";
+import { VisitContext, visitOf } from "./lib/visit.js";
 import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
 import { AmissingBookRedirect } from "./pages/AmissingBookRedirect.js";
-import { installStaleChunkReload, loadOptional, underRouteErrorBoundary } from "./route-error-boundary.js";
+import { installStaleChunkReload, loadAhead, loadOptional, underRouteErrorBoundary } from "./route-error-boundary.js";
 import cockpitFontsHref from "./styles/fonts/cockpit.css?url";
 import cockpitFontsFirefoxWindowsHref from "./styles/fonts/cockpit.firefox-windows.css?url";
 
@@ -33,6 +39,9 @@ import cockpitFontsFirefoxWindowsHref from "./styles/fonts/cockpit.firefox-windo
 // static — it's tiny and runs the auth check before the lazy page mounts.
 // Pages behind that check use lazyWithPreload so their chunk downloads while
 // the check runs (see withClerk); the check alone still decides rendering.
+//
+// A page people reach by a link names its code on its route too (`opens`), so
+// that reaching for the link asks for it, before the press (lib/route-ahead.ts).
 // ---------------------------------------------------------------------------
 
 // The cockpit and legacy pages set their type in Inter + Playfair Display;
@@ -73,6 +82,18 @@ const OAuthConsentPage = lazyWithPreload(() =>
 const ClerkRouteProvider = lazyWithPreload(() =>
   cockpitImport(() => import("./components/auth/ClerkRouteProvider.js").then((m) => ({ default: m.ClerkRouteProvider }))),
 );
+function askForSignInForm(): Promise<void> {
+  return import("./components/auth/ClerkRouteProvider.js").then((provider) => { provider.requestSignInForm(); }).catch(() => undefined);
+}
+/** The sign-in form's own scripts, which come from Clerk's host rather than
+ *  with a page of ours (components/auth/clerk-scripts.ts). They come ahead of
+ *  the press only to a browser that has been to sign-in before; to any other,
+ *  no sooner than the link goes down. The page asks for whatever is missing,
+ *  and says so when it cannot be had. */
+const SignInForm: AheadLoadable = {
+  preload: () => { void askForSignInForm(); },
+  preloadAhead: async (pressed = false) => { if (pressed || hasBeenToSignIn()) await loadAhead(askForSignInForm); },
+};
 const EditorPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/EditorPage.js").then((m) => ({ default: m.EditorPage }))),
 );
@@ -106,19 +127,19 @@ const DayBoardRoute = lazyWithPreload(() =>
 const HallkeeperWalkthroughPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/hallkeeper/HallkeeperWalkthroughPage.js").then((m) => ({ default: m.HallkeeperWalkthroughPage }))),
 );
-const PrivacyPage = lazy(() =>
+const PrivacyPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/LegalPage.js").then((m) => ({ default: () => m.LegalPage({ type: "privacy" }) }))),
 );
-const TermsPage = lazy(() =>
+const TermsPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/LegalPage.js").then((m) => ({ default: () => m.LegalPage({ type: "terms" }) }))),
 );
-const AccessibilityPage = lazy(() =>
+const AccessibilityPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/LegalPage.js").then((m) => ({ default: () => m.LegalPage({ type: "accessibility" }) }))),
 );
 const PricingPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/PricingPage.js").then((m) => ({ default: m.PricingPage }))),
 );
-const PricingRoute = lazy(() =>
+const PricingRoute = lazyWithPreload(() =>
   import("./pages/SubscriptionsNotPublicPage.js").then((m) => ({ default: m.PricingRoute })),
 );
 const TradesHallVisualPage = lazy(() =>
@@ -127,10 +148,11 @@ const TradesHallVisualPage = lazy(() =>
 const TradesHouseLeafletPage = lazy(() =>
   import("./pages/TradesHouseLeafletPage.js").then((m) => ({ default: m.TradesHouseLeafletPage })),
 );
-const RoomsHomePage = lazy(() =>
+const RoomsHomePage = lazyWithPreload(() =>
   // Fraunces, Newsreader and Geist (site.css): never the cockpit faces.
   import("./pages/RoomsHomePage.js").then((m) => ({ default: m.RoomsHomePage })),
 );
+const FrontDoorPicture = pictureAhead(() => import("./pages/RoomsHomePage.js").then((m) => m.frontDoorPicture()));
 const RoomWalkPage = lazy(() =>
   cockpitImport(() => import("./pages/RoomWalkPage.js").then((m) => ({ default: m.RoomWalkPage }))),
 );
@@ -176,13 +198,14 @@ const EventDayOpsPage = lazyWithPreload(() =>
 const EventArchitectPage = lazyWithPreload(() =>
   import("./pages/EventArchitectPage.js").then((m) => ({ default: m.EventArchitectPage })),
 );
-const FreshPage = lazy(() =>
+const FreshPage = lazyWithPreload(() =>
   // The about-and-enquiry page: never triggers the cockpit font load.
   import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage })),
 );
+const AboutPicture = pictureAhead(() => import("./pages/fresh/FreshPage.js").then((m) => m.aboutPicture()));
 // Living Hall preview/preflight routes return WITH their pages when that
 // feature commits (in flight; see docs/sessions/2026-07-17.md, T-526).
-const TwinPage = lazy(() =>
+const TwinPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/TwinPage.js").then((m) => ({ default: m.TwinPage }))),
 );
 const DiaryBoardPage = lazyWithPreload(() =>
@@ -220,28 +243,24 @@ function PreloadRouteCode({ code, children }: {
 // page here requests the provider chunk and then the page chunk as soon as the
 // route matches — the same order, so the same stylesheet order, as before. The
 // guard inside alone still decides whether the page renders or fetches.
-function withClerk(node: ReactElement, page?: Preloadable): ReactElement {
-  const provided = <ClerkRouteProvider>{node}</ClerkRouteProvider>;
-  if (page === undefined) return withSuspense(provided);
-  return withSuspense(<PreloadRouteCode code={[ClerkRouteProvider, page]}>{provided}</PreloadRouteCode>);
+function withClerk(node: ReactElement, ...page: readonly Preloadable[]): ReactElement {
+  return withSuspense(
+    <PreloadRouteCode code={[ClerkRouteProvider, ...page]}><ClerkRouteProvider>{node}</ClerkRouteProvider></PreloadRouteCode>,
+  );
 }
 
-/** What a staff page's route carries: the page's code, for the shell to ask for. */
-interface StaffPageHandle { readonly staffPage: Preloadable }
-
-function isStaffPageHandle(handle: unknown): handle is StaffPageHandle {
-  return typeof handle === "object" && handle !== null && "staffPage" in handle;
+/** The code a route opens with, for whoever reaches for a link to it
+ *  (lib/route-ahead.ts) and, on the staff pages, for the shell (below). */
+function opens(...code: readonly AheadLoadable[]): { readonly handle: RouteCodeHandle } {
+  return { handle: { code } };
 }
 
 /** Asks for Clerk's code, the shell's and the matched staff page's at once, as
  *  withClerk does for a page of its own, so the page's chunk never waits for
- *  the provider's. */
+ *  the provider's. The parent route names the first two, its child the page. */
 function PreloadStaffRoute({ children }: { readonly children: ReactElement }): ReactElement {
-  const matches = useMatches();
-  ClerkRouteProvider.preload();
-  PersistentStaffShell.preload();
-  for (const match of matches) {
-    if (isStaffPageHandle(match.handle)) match.handle.staffPage.preload();
+  for (const { handle } of useMatches()) {
+    if (isRouteCodeHandle(handle)) for (const code of handle.code) code.preload();
   }
   return children;
 }
@@ -257,13 +276,87 @@ function StaffShellRoute(): ReactElement {
   const member = useAuthStore((state) => state.user !== null
     && (state.user.platformRole === "admin" || hasRole(WORKSPACE_ROLES, state.user.role)));
   if (!member) return withSuspense(<Outlet />);
-  return <PersistentStaffShell />;
+  return <><StaffPagesAhead /><PersistentStaffShell /></>;
 }
+
+/** Asks what a staff page will ask first, as its link goes down
+ *  (lib/staff-questions-ahead.ts). Comes with the staff pages' own code. */
+let askStaffPageAhead: ((address: URL) => void) | null = null;
+const StaffQuestions: AheadLoadable = {
+  preload: () => { void StaffQuestions.preloadAhead(); },
+  preloadAhead: async () => {
+    const questions = await loadAhead(() => import("./lib/staff-questions-ahead.js")).catch(() => null);
+    if (questions !== null) askStaffPageAhead = questions.askStaffPageAhead;
+  },
+};
+
+/** The staff pages a person moves between all day, for useCodeWhenIdle: the
+ *  ones their role may open, the desks' first. */
+function useStaffPagesAhead(): readonly AheadLoadable[] {
+  const user = useAuthStore((state) => state.user);
+  return useMemo(() => {
+    if (user === null) return [];
+    const platform = user.platformRole === "admin";
+    return [
+      StaffQuestions,
+      ...(opensDashboard(user) ? [DashboardPage] : []),
+      ...(opensDiary(user) ? [DiaryBoardPage] : []),
+      ...(platform || hasRole(VENUE_DAY_ROLES, user.role) ? [DayBoardRoute] : []),
+      ...(platform || hasRole(VENUE_ROOM_ROLES, user.role) ? [HallkeeperPage] : []),
+    ];
+  }, [user]);
+}
+
+/** Stands on a page whose visitors mostly go on to these places: once the page
+ *  has finished, their code comes too, so that the first move to each needs
+ *  only its data. A finger gives no sign before it presses, so on a phone this
+ *  is the only head start there is. */
+function CodeAhead({ code }: { readonly code: readonly AheadLoadable[] }): null {
+  useCodeWhenIdle(code);
+  return null;
+}
+
+function StaffPagesAhead(): ReactElement {
+  return <CodeAhead code={useStaffPagesAhead()} />;
+}
+
+/** Whatever goes wrong in something nobody can see costs only itself. */
+class Unseen extends Component<{ readonly children: ReactNode }, { readonly failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { readonly failed: boolean } { return { failed: true }; }
+  override render(): ReactNode { return this.state.failed ? null : this.props.children; }
+}
+
+/** CodeAhead for a public page that offers "Log in". After the code, a browser
+ *  that has been to sign-in before gets Clerk itself ready, which is most of
+ *  what its form waits for; to any other, Clerk is not mentioned. */
+function PublicPagesAhead({ code }: { readonly code: readonly AheadLoadable[] }): ReactElement | null {
+  const [SignInAhead, setSignInAhead] = useState<ComponentType | null>(null);
+  const all = useMemo((): readonly AheadLoadable[] => {
+    const signIn = async (): Promise<void> => {
+      if (!hasBeenToSignIn()) return;
+      const provider = await loadAhead(() => import("./components/auth/ClerkRouteProvider.js")).catch(() => null);
+      if (provider !== null) setSignInAhead(() => provider.SignInAhead);
+    };
+    return [...code, { preload: () => { void signIn(); }, preloadAhead: signIn }];
+  }, [code]);
+  useCodeWhenIdle(all);
+  return SignInAhead === null ? null : <Unseen><SignInAhead /></Unseen>;
+}
+
+/** From the front door: the about page and signing in (the planner has a way
+ *  of its own, lib/planner-intent.ts). */
+const FROM_THE_FRONT_DOOR: readonly AheadLoadable[] = [FreshPage, ClerkRouteProvider, LoginPage];
+/** From the about page, for someone who came straight to it: the rooms and
+ *  signing in, as its header offers. */
+const FROM_THE_ABOUT_PAGE: readonly AheadLoadable[] = [RoomsHomePage, ClerkRouteProvider, LoginPage];
+/** From an event's sheet, which stands outside the staff shell: back to the day. */
+const FROM_A_SHEET: readonly AheadLoadable[] = [StaffQuestions, PersistentStaffShell, DayBoardRoute];
 
 /** A staff page under the persistent shell: its guard and page open beneath
  *  the header, which stays as the pages change. */
-function staffPage(path: string, page: Preloadable, node: ReactElement): RouteObject {
-  return { path, handle: { staffPage: page } satisfies StaffPageHandle, element: node };
+function staffPage(path: string, page: AheadLoadable, node: ReactElement): RouteObject {
+  return { path, ...opens(page), element: node };
 }
 
 // Planner routes stay Clerk-free for guests (no script cost) but mount the
@@ -449,6 +542,22 @@ function OnboardRedirect(): ReactElement {
 // itself rejects, and the route boundary below takes the rest.
 if (typeof window !== "undefined") installStaleChunkReload(window);
 
+/** What stands around every page. While it does, reaching for a link to any
+ *  page in the table below asks for that page's code (lib/route-ahead.ts). */
+function AppFrame(): ReactElement {
+  const visit = visitOf(useLocation());
+  useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
+  useEffect(() => installShortGlides(), []);
+  return (
+    <VisitContext.Provider value={visit}>
+      <NewPageTop router={router} />
+      <PlannerArrivalShell />
+      <NewPageTitle />
+      <PageOpening router={router} />
+    </VisitContext.Provider>
+  );
+}
+
 // Every route under one root whose error boundary shows the recovery screen
 // and reports to Sentry, instead of React Router's raw error page.
 export const router = createBrowserRouter(underRouteErrorBoundary([
@@ -487,7 +596,8 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // /fresh survives as the about-and-enquiry page the front door links to;
     // it renders the same composer as `/` (pages/fresh/FreshEnquiry.tsx).
     path: "/fresh",
-    element: withSuspense(<FreshPage />),
+    ...opens(FreshPage, AboutPicture),
+    element: withSuspense(<><FreshPage /><PublicPagesAhead code={FROM_THE_ABOUT_PAGE} /></>),
   },
   {
     path: "/living-hall",
@@ -495,11 +605,13 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     path: "/login",
-    element: withClerk(<LoginPage />, LoginPage),
+    ...opens(ClerkRouteProvider, LoginPage, SignInForm),
+    element: withClerk(<LoginPage />, LoginPage, SignInForm),
   },
   {
     path: "/register",
-    element: withClerk(<RegisterPage />, RegisterPage),
+    ...opens(ClerkRouteProvider, RegisterPage, SignInForm),
+    element: withClerk(<RegisterPage />, RegisterPage, SignInForm),
   },
   {
     // Clerk OAuth application consent screen. Keep this route minimal:
@@ -567,6 +679,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // The staff pages share one shell (roadmap N2): the header is drawn once
     // and stays while the pages beneath it change. Each page keeps its own
     // guard, which alone decides whether it renders or fetches.
+    ...opens(ClerkRouteProvider, PersistentStaffShell),
     element: withSuspense(
       <PreloadStaffRoute>
         <ClerkRouteProvider><StaffShellRoute /></ClerkRouteProvider>
@@ -575,7 +688,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     children: [
       // The header's Hallkeeper link: forwarded under the shell, so the
       // header stays on the way to the Day Board.
-      { path: "/hallkeeper", element: <Navigate to="/hallkeeper/today" replace /> },
+      { path: "/hallkeeper", ...opens(DayBoardRoute), element: <Navigate to="/hallkeeper/today" replace /> },
       // The workflow walkthrough is a FICTIONAL demonstration (Hillside House),
       // so it moved under /dev, admin-only (Lane 6's hand-off, PR #21; Blake's
       // decision of 26 September 2026). The old address forwards there, so a
@@ -620,9 +733,11 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // route guard matches that policy — unauthenticated users redirect to
     // /login rather than hitting the page and getting a 401 from the fetch.
     path: "/hallkeeper/:configId",
+    ...opens(ClerkRouteProvider, HallkeeperPage),
     element: withClerk(
       <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}>
         <HallkeeperPage />
+        <CodeAhead code={FROM_A_SHEET} />
       </ProtectedRoute>,
       HallkeeperPage,
     ),
@@ -631,6 +746,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // The client's own home (fix-first 12): where a client or planner lands
     // after sign-in — their events, their plans, or what will appear there.
     path: CLIENT_HOME_ROUTE,
+    ...opens(ClerkRouteProvider, ClientHomePage),
     element: withClerk(
       <ProtectedRoute allowedRoles={CLIENT_SIDE_ROLES}>
         <ClientHomePage />
@@ -640,6 +756,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     path: "/events/:eventId",
+    ...opens(ClerkRouteProvider, ClientEventPage),
     element: withClerk(
       <ProtectedRoute>
         <ClientEventPage />
@@ -652,6 +769,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // and remove them at any time. The API answers for the signed-in account
     // only, so any signed-in role may open it; staff simply have none.
     path: "/account/allergy-notes",
+    ...opens(ClerkRouteProvider, RememberedNotesPage),
     element: withClerk(
       <ProtectedRoute>
         <RememberedNotesPage />
@@ -667,6 +785,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // write to, instead of a sign-in wall (fix-first item 19). Like the
     // planner, a visitor with no sign-in cookie never loads Clerk here.
     path: "/pricing",
+    ...opens(PricingRoute),
     element: withSuspense(
       <PlannerAuthBoundary>
         <PricingRoute admin={<PricingPage />} />
@@ -735,6 +854,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // :roomSlug matcher. The R3F viewer is its own lazy chunk behind this
     // page shell; marketing routes never pay for Three.js.
     path: "/venues/:venueSlug/twin",
+    ...opens(TwinPage),
     element: withSuspense(<TwinPage />),
   },
   {
@@ -743,6 +863,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // (TwinPage defaults to the flagship venue when no :venueSlug).
     // /twin is NOT usable here: that path proxies the tile bucket.
     path: "/tour",
+    ...opens(TwinPage),
     element: withSuspense(<TwinPage />),
   },
   {
@@ -814,26 +935,32 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     path: "/privacy",
+    ...opens(PrivacyPage),
     element: withSuspense(<PrivacyPage />),
   },
   {
     path: "/legal/privacy",
+    ...opens(PrivacyPage),
     element: withSuspense(<PrivacyPage />),
   },
   {
     path: "/terms",
+    ...opens(TermsPage),
     element: withSuspense(<TermsPage />),
   },
   {
     path: "/legal/terms",
+    ...opens(TermsPage),
     element: withSuspense(<TermsPage />),
   },
   {
     path: "/accessibility",
+    ...opens(AccessibilityPage),
     element: withSuspense(<AccessibilityPage />),
   },
   {
     path: "/legal/accessibility",
+    ...opens(AccessibilityPage),
     element: withSuspense(<AccessibilityPage />),
   },
   {
@@ -842,7 +969,8 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // composer. /fresh is its about-and-enquiry sibling; the older designs
     // redirect here.
     path: "/",
-    element: withSuspense(<RoomsHomePage />),
+    ...opens(RoomsHomePage, FrontDoorPicture),
+    element: withSuspense(<><RoomsHomePage /><PublicPagesAhead code={FROM_THE_FRONT_DOOR} /></>),
   },
   {
     // Role-aware post-sign-in destination. Used by the in-app Venviewer
@@ -858,4 +986,4 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     path: "*",
     element: withSuspense(<NotFoundPage />),
   },
-], <PlannerArrivalShell />));
+], <AppFrame />));

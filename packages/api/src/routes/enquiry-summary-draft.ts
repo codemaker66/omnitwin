@@ -7,6 +7,7 @@ import type { Database } from "../db/client.js";
 import { enquiries } from "../db/schema.js";
 import type { Env } from "../env.js";
 import { authenticate } from "../middleware/auth.js";
+import { AI_ANSWER_TIMEOUT_MS, allowSilence } from "../middleware/long-request.js";
 import { AIAccessPolicy } from "../services/ai-access.js";
 import {
   AIAssistantDisabledError,
@@ -86,6 +87,7 @@ export async function enquirySummaryDraftRoutes(
         code: "NOTHING_TO_DRAFT_FROM",
       });
     }
+    allowSilence(request, AI_ANSWER_TIMEOUT_MS);
     try {
       const draft = await generateAIDraft(adapter, { useCase: "enquiry_summary", context }, { venueId, userId: request.user.id });
       return { data: draft };

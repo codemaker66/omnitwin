@@ -59,7 +59,7 @@ BEGIN
   SELECT v, (ARRAY['note', 'call', 'email', 'meeting', 'proposal', 'system'])[1 + floor(random() * 6)::int], 'made up', tenx.time(r * 1.5, cut), CASE WHEN w = 0 THEN tenx.ref(t, o, 'o', n, 1) END, CASE WHEN w = 1 THEN tenx.ref(t, o, 'c', n, 1) END,
     CASE WHEN w = 2 THEN tenx.ref(t, o, 'a', na, 1) END, CASE WHEN w = 3 THEN tenx.ref(t, o, 'e', ne, 1) END, CASE WHEN w = 4 THEN tenx.ref(t, o, 'v', n, 1) END, CASE WHEN w = 5 THEN md5(t || 'b' || (1 + floor(random() * greatest((n * 0.9 * d)::int, 1)))::int)::uuid END
   FROM (SELECT i % 6 AS w FROM generate_series(1, n) i) x;
-  INSERT INTO proposal_contract_versions (venue_id, proposal_id, version, proposal_version, proposal_version_hash, document, document_hash) SELECT v, tenx.ref(t, o, 'p', n, 1), i, 1, h, '{}', h FROM generate_series(1, greatest((n * 0.12)::int, 1)) i;
+  INSERT INTO proposal_contract_versions (venue_id, proposal_id, version, proposal_version, proposal_version_hash, document, document_hash) SELECT v, tenx.ref(t, o, 'p', n, 1), i, 1, h, '{}', h FROM generate_series(1, greatest((n * 0.12)::int, 1)) i ON CONFLICT DO NOTHING;
   INSERT INTO proposal_deposit_requests (venue_id, proposal_id, event_id, proposal_version, proposal_version_hash, basis, quote_total_minor, amount_minor, currency) SELECT v, tenx.ref(t, o, 'p', n, 1), tenx.ref(t, o, 'v', n, 0.6), 1, h, 'amount', 100, 50, 'GBP' FROM generate_series(1, greatest((n * 0.12)::int, 1)) ON CONFLICT DO NOTHING;
   INSERT INTO proposal_comments (proposal_id, body, author_type, created_at) SELECT tenx.ref(t, o, 'p', n, 1), 'made up', 'staff', tenx.time(r, cut) FROM generate_series(1, greatest((n * 0.2)::int, 1));
 END $$;
