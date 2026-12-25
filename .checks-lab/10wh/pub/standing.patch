@@ -1,0 +1,30 @@
+diff --git a/packages/web/src/main.tsx b/packages/web/src/main.tsx
+index cb918d0..8f76ebc 100644
+--- a/packages/web/src/main.tsx
++++ b/packages/web/src/main.tsx
+@@ -79,13 +79,24 @@ if (rootElement === null) {
+   throw new Error("Root element #root not found");
+ }
+ 
+-createRoot(rootElement).render(
++// Measuring only (10WH): when the front door's words already stand in the page, the app is made beside them and takes their place in one step.
++const standing = rootElement.dataset["standing"] === "front" && window.location.pathname === "/";
++const mount = standing ? document.createElement("div") : rootElement;
++createRoot(mount).render(
+   <StrictMode>
+     <AppErrorBoundary>
+       <AppRoot />
+     </AppErrorBoundary>
+   </StrictMode>,
+ );
++if (standing) {
++  const takeOver = (): void => {
++    const hero = mount.querySelector<HTMLImageElement>("img.rooms__heroPoster");
++    if (mount.querySelector(".rooms--resolved") === null || hero === null || !hero.complete) { requestAnimationFrame(takeOver); return; }
++    void hero.decode().catch(() => undefined).then(() => { mount.id = "root"; rootElement.replaceWith(mount); });
++  };
++  requestAnimationFrame(takeOver);
++}
+ 
+ // Monitoring is optional and its SDK is a large deferred chunk. Start it only
+ // after React owns the root so a slow import can never hold the first screen
