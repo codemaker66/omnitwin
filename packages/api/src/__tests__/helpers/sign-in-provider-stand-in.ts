@@ -23,6 +23,8 @@ export interface StandInPerson {
 
 export interface StandInProvider {
   mood: Mood;
+  /** How long each answer takes, by the test's clock. It is made up before the wait. */
+  lateMs: number;
   /** How many of the next answers are lost on the way back. */
   lost: number;
   /** How the keys are put into an answer. */
@@ -75,7 +77,9 @@ export function standInProvider(): StandInProvider {
     }
     if (url.pathname === "/v1/users/count") return Response.json({ object: "total_count", total_count: provider.people.size });
     if (url.pathname === "/v1/users") {
-      return Response.json(url.searchParams.getAll("user_id").flatMap((id) => personAnswer(id) ?? []));
+      // Ten people, as the provider does, unless the question says how many.
+      const most = Number(url.searchParams.get("limit") ?? 10);
+      return Response.json(url.searchParams.getAll("user_id").flatMap((id) => personAnswer(id) ?? []).slice(0, most));
     }
     const person = personAnswer(url.pathname.replace("/v1/users/", ""));
     return person === null ? Response.json({ errors: [{ code: "resource_not_found", message: "not found" }] }, { status: 404 }) : Response.json(person);
@@ -83,6 +87,7 @@ export function standInProvider(): StandInProvider {
 
   const provider: StandInProvider = {
     mood: "well",
+    lateMs: 0,
     lost: 0,
     keysAnswer: (keys) => Response.json({ keys }),
     asked: [],
@@ -115,6 +120,7 @@ export function standInProvider(): StandInProvider {
     if (provider.mood === "silent") return new Promise(() => undefined);
     if (provider.mood !== "well") return Response.json({ errors: [] }, { status: provider.mood.refuses });
     const said = answer(url);
+    if (provider.lateMs > 0) await new Promise((resolve) => { setTimeout(resolve, provider.lateMs); });
     await gates.get(kind);
     if (provider.lost > 0) {
       provider.lost -= 1;

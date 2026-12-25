@@ -1276,6 +1276,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on one public page, signed out, in Chromium, against the development server, whose first file is /src/main.tsx: the finished pages, which the build writes, are read by public-copy-sweep.test.ts. The file is broken off by the test itself. It does not cover a file that never comes, a visitor who leaves meanwhile, Safari, Edge or Firefox, which were measured by hand on hosted machines and are written up in the task's record. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "The Day Board gains a button that saves the whole day's sheets as one PDF (T-696). Whether one press gives one file under the server's own name, whether a second press asks again, whether the keyboard goes to Cancel while it prepares and back afterwards, and whether a dropped connection and a refusal are said beside the button on a phone are the browser's own to show.",
+      "sourceCommit": "10a04089f0dffc7e0e7226d1b5ca5898a9e24756",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "59e43dd0be52ad060d6fece865dfeee2a250cd6c6a0b7d55590686cded455c73",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "251f6e32e57e595e145fabd9afbbe431e0efa58ca007bfb7692566efdebf6fdb",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-45cae18ab63914d06db7"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one phone size, 390 by 844, as a member of staff against intercepted answers with the clock held at 13:00, and the file it saves is a stand-in: what the server puts in the day's PDF and whom it refuses are the server's own tests, against PostgreSQL. It does not cover the wait that ends by itself after a minute, Cancel, or a day with too many sheets, which the component tests hold. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6388,6 +6402,17 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-45cae18ab63914d06db7",
+      "file": "day-board.spec.ts",
+      "title": "saves the day's sheets under their own name on one press, and says so when they do not arrive or may not be had",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

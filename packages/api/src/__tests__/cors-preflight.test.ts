@@ -64,6 +64,6 @@ describe("production server CORS registration", () => {
     expect(response.headers["access-control-allow-origin"]).toBe(ORIGIN);
     expect(response.headers["access-control-allow-credentials"]).toBe("true");
     expect(String(response.headers["access-control-expose-headers"]).split(/,\s*/u))
-      .toEqual(["x-content-sha256", "idempotency-replay"]);
+      .toEqual(["x-content-sha256", "idempotency-replay", "content-disposition"]);
   });
 });

@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 479 cases. Eight hosted CPU shards execute
-473 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 480 cases. Eight hosted CPU shards execute
+474 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -434,6 +434,13 @@ whose own first file will not load (T-1066). The page opens again by itself; wit
 the file still broken it says that the server could not be reached, in place of
 "Opening Venviewer…" for good; and its button opens it once the file is there.
 This changes the inventory from 478 to 479 and the CPU partition from 472 to 473.
+
+On 24 December 2026 one ordinary case is admitted to the Day Board's spec
+(T-696). On a phone, one press on "Today's sheets" saves one file under the
+server's own name though it was pressed twice, the keyboard goes to Cancel while
+it prepares and back, and a dropped connection and a refusal are said beside the
+button (`day-board.spec.ts`). This changes the inventory from 479 to 480 and
+the CPU partition from 473 to 474.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

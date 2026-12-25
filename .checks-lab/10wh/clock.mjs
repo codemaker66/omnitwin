@@ -28,6 +28,7 @@ globalThis.fetch = async (input, init) => {
   if (mood === "silent") return new Promise(() => undefined);
   if (mood === "refusing") { await sleep(50); return Response.json({ errors: [{ code: "service_unavailable", message: "made-up outage" }] }, { status: 503 }); }
   if (mood === "slow") await sleep(3000);
+  if (mood === "six") await sleep(5_700);
   pending += 1;
   try {
     if (url.pathname === "/v1/users/count") { await sleep(LIST_MS); return Response.json({ object: "total_count", total_count: 1 }); }
