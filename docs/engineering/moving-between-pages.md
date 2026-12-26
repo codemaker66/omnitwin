@@ -98,7 +98,13 @@ Rules that keep this safe:
   has come. After 500 ms of that, `PageOpening` says that the page is on its way. A line can
   die without the browser noticing, so it asks our own server one small question after 2, 12
   and 24 seconds, which makes Chrome and Edge look; after 25 it offers "Try again", which
-  loads the page whole.
+  loads the page whole. A page that waits for Clerk offers the same after as long: Clerk
+  gives its scripts up by itself, never what they go on to ask (who is signed in, how the
+  form is set), so "Checking access…" and "Loading secure sign-in." could stand for good.
+  A new page that waits to hear who is here uses `components/shared/LongWait.tsx`; one that
+  shows a form of Clerk's uses `components/auth/SignInPlace.tsx`, whose words stay until the
+  form itself is drawn. Neither belongs inside a planner: to begin again there could cost
+  somebody their work.
 - **No long glide.** A link to a place far down its own page ("Ask about a date") comes
   up to it at once and glides only the last half window (`lib/use-hash-target.ts`); the
   browser's own glide took three quarters of a second. Back still returns to where the
@@ -146,9 +152,14 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
 - **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
   keyboard stays on its link, the link under a resting mouse stays lit, and a link that somebody
   is pressing just then is left alone until the press has done its work.
-- **Both photographs of the hall say `decoding="sync"`,** the one in the document and the page's own:
-  they are drawn in the same frame as the words around them. With `async` a browser may draw the
-  words first. Safari's engine did, and the hall was dark for some frames as the page took over.
+- **The hall is there in every frame, and that takes two things.** Both photographs, the one in the
+  document and the page's own, say `decoding="sync"`: they are drawn in the same frame as the words
+  around them. With `async` a browser may draw the words first. Safari's engine did, and the hall was
+  dark for some frames as the page took over. And the photograph on the screen stays beneath until
+  the page's own has come (for good only where it never does): on a slow line it is still on its way,
+  and a browser that may not use the picture it has any more asks for it anew. The page listens for
+  its `load` and never calls `decode()`: while a decoding that this asked for runs, Safari's engine
+  draws nothing for the photograph, and the two share one picture, so both go dark.
 - **The files are asked for in this order:** the site's style sheets, then the app and the page's
   own code, then the photograph. They are sent in the order they are asked for, and the photograph
   is larger than the rest together: in front of the page's code it kept an old phone on a weak line

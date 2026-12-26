@@ -5,12 +5,18 @@ import { captureBoundaryError } from "./observability/sentry.js";
 // ---------------------------------------------------------------------------
 // AppErrorBoundary — top-level recovery UI
 //
-// Two error classes get different CTAs because they have different remedies:
-//   - network errors (fetch / TypeError "Failed to fetch") → "Try again";
-//     the page reload won't help if the API is down — the user should check
-//     connectivity first
-//   - render errors (anything else thrown during React render) → "Reload"
-//     because a remount is the most reliable recovery
+// Two kinds of error get different words because they have different remedies:
+//   - network: a request that got no answer, either as the browser says it (a
+//     TypeError about "fetch" or "network", or "NetworkError" in the message)
+//     or as the app's own client does (an ApiError with the code
+//     NETWORK_ERROR) → "Try again", after a look at the connection, without
+//     which a reload won't help
+//   - render: anything else thrown during React render, every other ApiError
+//     included → "Reload Page", because a remount is the most reliable recovery
+//
+// The words are for the person reading, and are the same for every fault. The
+// error itself goes whole to the error reports (and to the console in
+// development), never to the screen.
 //
 // classifyError is exported and pure so the heuristic is testable without
 // rendering React.
@@ -20,6 +26,15 @@ export type AppErrorKind = "network" | "render";
 
 export function classifyError(error: Error | null): AppErrorKind {
   if (error === null) return "render";
+  // The app's client (api/client.ts) throws an ApiError with this code for a
+  // request that got no answer. No other one is known to be a lost connection,
+  // whatever its message says about a network: a server answered, or took too
+  // long, or sent what the app could not read (the last two have status 0 as
+  // well). It is known by its name and code, not by its class: this file belongs
+  // to the first download of the site, which must not grow by the client.
+  if (error.name === "ApiError") {
+    return "code" in error && error.code === "NETWORK_ERROR" ? "network" : "render";
+  }
   // Browsers throw TypeError("Failed to fetch") for network failures from
   // fetch(). Some polyfills throw with "NetworkError" in the message.
   const msg = error.message.toLowerCase();
@@ -63,7 +78,9 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBo
 /** The recovery screen, shared with the route error boundary
  *  (route-error-boundary.tsx) so every failure reads the same. `kind` is how
  *  it reads when the caller knows more than the error's own words do (a page
- *  whose code would not load for want of a network). */
+ *  whose code would not load for want of a network). The error decides the
+ *  kind and nothing else: no word of it is drawn, as it is the program's own
+ *  and may hold what was never meant for a screen. */
 export function RecoveryScreen({ error, kind = classifyError(error) }: {
   readonly error: Error | null;
   readonly kind?: AppErrorKind;
@@ -71,7 +88,7 @@ export function RecoveryScreen({ error, kind = classifyError(error) }: {
   const heading = kind === "network" ? "Couldn't reach the server" : "Something went wrong";
   const body = kind === "network"
     ? "Check your internet connection, then try again."
-    : (error?.message ?? "An unexpected error occurred.");
+    : "This page stopped because of a fault on our side. Reload it to carry on. Anything you had not saved may need entering again.";
   const cta = kind === "network" ? "Try again" : "Reload Page";
   return (
     <div
@@ -79,7 +96,7 @@ export function RecoveryScreen({ error, kind = classifyError(error) }: {
       data-testid={`error-boundary-${kind}`}
       style={{
         minHeight: "100vh", display: "flex", flexDirection: "column",
-        alignItems: "center", justifyContent: "center", gap: 16,
+        alignItems: "center", justifyContent: "center", gap: 16, padding: "0 24px",
         fontFamily: "'Inter', system-ui, sans-serif", color: "#333", background: "#f5f5f0",
       }}
     >

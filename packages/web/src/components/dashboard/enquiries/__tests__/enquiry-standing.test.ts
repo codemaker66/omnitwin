@@ -74,7 +74,7 @@ function standingFor(options: {
   readonly enquiry?: Partial<StandingInput["enquiry"]>;
   readonly entries?: readonly CalendarEntry[];
   readonly own?: readonly Booking[];
-  readonly published?: boolean;
+  readonly published?: boolean | null;
   readonly noDay?: boolean;
   /** Rooms of the venue beside the six, all of which have figures. */
   readonly extraRooms?: readonly CalendarRoom[];
@@ -85,7 +85,7 @@ function standingFor(options: {
     day: options.noDay === true ? null : { rooms: dayAnswer(options.entries ?? [], venueRooms, DAY, NOW), ...DAY },
     own: options.own ?? [],
     rooms: new Map(venueRooms.map((room) => [room.id, { name: room.name, slug: room.slug }])),
-    published: options.published ?? true,
+    published: options.published === undefined ? true : options.published,
     nowMs: NOW,
   });
 }
@@ -108,6 +108,27 @@ describe("the room asked for, that day", () => {
     expect(standingFor({ enquiry: { spaceId: SALOON, estimatedGuests: 0 } }).fact).toBe("Free");
     expect(standingFor({ enquiry: { spaceId: SALOON, eventType: "corporate" } }).fact).toBe("Free");
     expect(standingFor({ enquiry: { spaceId: SALOON, estimatedGuests: 40 } }).fact).toBe("Free");
+  });
+
+  // T-1096: "Free" and "The Saloon is free that day" stood there without a
+  // word of the 60 it seats, because the venue's rooms could not be read.
+  it("says that it cannot tell yet whether a free room is large enough while the venue could not be read", () => {
+    const saloon = standingFor({ enquiry: { spaceId: SALOON }, published: null });
+    expect([saloon.fact, saloon.mark]).toEqual(["Free · cannot tell yet whether it seats 140 for dinner", "free"]);
+    expect(saloon.said).toBe("In the Diary: Free · cannot tell yet whether it seats 140 for dinner.");
+    expect(saloon.approve).toBe("The Saloon is free that day. This page cannot tell yet whether it seats 140 for dinner. "
+      + "Nothing holds it for this enquiry yet.");
+    expect(saloon.figuresUnread).toBe(true);
+    expect(saloon.rooms.map((room) => room.figure)).toEqual(ROOMS.map(() => null));
+    expect(standingFor({ enquiry: { spaceId: SALOON, eventType: "reception", estimatedGuests: 90 }, published: null }).fact)
+      .toBe("Free · cannot tell yet whether it holds 90 standing");
+    // Without a guest count there is nothing to set against the room, and
+    // without a format no figure would be shown at all.
+    expect(standingFor({ enquiry: { estimatedGuests: null }, published: null })).toMatchObject({ fact: "Free", figuresUnread: true });
+    expect(standingFor({ enquiry: { eventType: "corporate" }, published: null })).toMatchObject({ fact: "Free", figuresUnread: false });
+    for (const published of [true, false]) expect(standingFor({ published }).figuresUnread, String(published)).toBe(false);
+    // A room that is taken is said as it is: its size decides nothing.
+    expect(standingFor({ entries: [entry({})], published: null }).fact).toBe("Confirmed, Smith wedding, 12:00–23:00");
   });
 
   it("says what has the room in the Diary's words, and Approve says the email does not mention it", () => {
@@ -264,6 +285,44 @@ describe("the enquiry's own bookings", () => {
       .toBe("Still held for this enquiry: 1st option, Grand Hall, Fri 14 May 2027");
     expect(standingFor({ enquiry: declined, noDay: true })).toMatchObject({ fact: "Nothing held for this enquiry", mark: "none" });
   });
+
+  it("are in a room whose name could not be read, or in one that is no longer listed, and neither is said for the other", () => {
+    const hold = entry({ kind: "hold", state: "hold", rank: 1, title: "Smith wedding", spaceId: "00000000-0000-4000-8000-0000000000af" });
+    const said = (published: boolean | null): string =>
+      standingFor({ enquiry: { state: "rejected" }, own: [own(hold)], noDay: true, published }).fact;
+    expect(said(null)).toBe("Still held for this enquiry: 1st option, a room (its name could not be read), Fri 14 May 2027");
+    expect(said(true)).toBe("Still held for this enquiry: 1st option, Room not listed, Fri 14 May 2027");
+    expect(standingFor({ own: [own(hold)], published: null }).approve).toBe("The Diary holds a room (its name could not be read) "
+      + "for this enquiry that day (1st option), not the Grand Hall, which the email names.");
+  });
+
+  // T-1096: an enquiry that holds the room is the likeliest to be approved,
+  // and nothing beside the button said that the room is too small for it.
+  it("say beside Approve that the room they hold is too small for the guests, or that nobody can tell yet", () => {
+    const hold = entry({ kind: "hold", state: "hold", rank: 1, title: "Smith wedding" });
+    const interest = entry({ kind: "prospect", state: "prospect", title: "Smith wedding", startsAt: "2027-05-14T16:00:00.000Z" });
+    const morning = entry({ title: "Guild breakfast", startsAt: "2027-05-14T07:00:00.000Z", endsAt: "2027-05-14T09:00:00.000Z" });
+    const evening = entry({ title: "Law Society dinner", startsAt: "2027-05-14T16:00:00.000Z" });
+    const behind = entry({ kind: "hold", state: "hold", rank: 2, title: "Smith wedding" });
+    const unsent = " The email does not mention it.";
+    for (const { entries, held, says, end = "" } of [
+      { entries: [hold], held: hold, says: "The Diary holds the Grand Hall for this enquiry: 1st option." },
+      { entries: [], held: interest, says: "The Grand Hall is free that day; this enquiry has interest only there.", end: unsent },
+      { entries: [morning], held: interest, end: unsent,
+        says: "That day the Diary has the Grand Hall: Confirmed, Guild breakfast, 08:00–10:00. This enquiry has interest only there." },
+      { entries: [behind, evening], held: behind, end: unsent,
+        says: "That day the Diary has the Grand Hall: Confirmed, Law Society dinner, 17:00–23:00. This enquiry is held behind it (2nd option)." },
+    ]) {
+      const approve = (estimatedGuests: number | null, published: boolean | null): string =>
+        standingFor({ entries, own: [own(held)], enquiry: { estimatedGuests }, published }).approve;
+      expect(approve(200, true)).toBe(`${says} The room seats 180 for dinner.${end}`);
+      expect(approve(200, null)).toBe(`${says} This page cannot tell yet whether the room seats 200 for dinner.${end}`);
+      // Large enough, without a guest count, or at a venue with no figures: nothing is added.
+      for (const [guests, published] of [[180, true], [null, true], [null, null], [200, false]] as const) {
+        expect(approve(guests, published), `${String(guests)} ${String(published)}`).toBe(`${says}${end}`);
+      }
+    }
+  });
 });
 
 describe("the enquiry's own viewing (migration 0100)", () => {
@@ -381,6 +440,59 @@ describe("no room chosen", () => {
     expect(one.fact).toBe("5 of 6 rooms free");
     expect(one.approve).toBe("No room was chosen. 5 of 6 rooms free that day.");
     expect(standingFor({ enquiry: roomless, published: false }).fact).toBe("All 6 rooms free");
+  });
+
+  it("says that it cannot tell yet whether a free room holds the guests while the venue could not be read", () => {
+    const standing = standingFor({ enquiry: roomless, entries: [entry({})], published: null });
+    expect([standing.fact, standing.mark]).toEqual(["5 of 6 rooms free · cannot tell yet whether one seats 140 for dinner", "none"]);
+    expect(standing.approve)
+      .toBe("No room was chosen. 5 of 6 rooms free that day. This page cannot tell yet whether one of them seats 140 for dinner.");
+    expect(standingFor({ enquiry: { ...roomless, estimatedGuests: null }, published: null }).fact).toBe("All 6 rooms free");
+    // No room is free: their size decides nothing.
+    const full = standingFor({ enquiry: roomless, entries: ROOMS.map((room) => entry({ spaceId: room.id })), published: null });
+    expect([full.fact, full.mark, full.approve]).toEqual(["No room free", "taken", "No room was chosen. No room free that day."]);
+  });
+});
+
+// The desk holds words back for the venue's rooms, for their first moments,
+// only where the rooms would change them (T-1096).
+describe("words that wait for the venue's rooms", () => {
+  const waits = (options: Parameters<typeof standingFor>[0]): boolean => standingFor({ published: null, ...options }).waitsForRooms;
+  const hold = entry({ kind: "hold", state: "hold", rank: 1, title: "Smith wedding" });
+  const elsewhere = entry({ spaceId: SALOON, kind: "hold", state: "hold", rank: 1, title: "Smith wedding",
+    startsAt: "2027-05-21T11:00:00.000Z", endsAt: "2027-05-21T22:00:00.000Z" });
+  const full = ROOMS.map((room) => entry({ spaceId: room.id }));
+
+  it("are those that a room's name or size would change", () => {
+    expect(waits({})).toBe(true);
+    expect(waits({ entries: [hold], own: [own(hold)] })).toBe(true);
+    expect(waits({ enquiry: { roomChosen: false } })).toBe(true);
+    // "No room free" becomes "No room seats 300 for dinner".
+    expect(waits({ enquiry: { roomChosen: false, estimatedGuests: 300 }, entries: full })).toBe(true);
+    expect(standingFor({ enquiry: { roomChosen: false, estimatedGuests: 300 }, entries: full }).fact).toBe("No room seats 300 for dinner");
+  });
+
+  it("are none that the Diary has said already", () => {
+    const unsized = [{ estimatedGuests: null }, { eventType: "corporate" }];
+    expect(waits({ entries: [entry({})] })).toBe(false);
+    expect(waits({ noDay: true })).toBe(false);
+    expect(waits({ enquiry: { state: "rejected" }, noDay: true })).toBe(false);
+    for (const enquiry of unsized) {
+      expect(waits({ enquiry })).toBe(false);
+      expect(waits({ enquiry: { ...enquiry, roomChosen: false } })).toBe(false);
+    }
+    expect(waits({ published: true })).toBe(false);
+    expect(waits({ published: false })).toBe(false);
+  });
+
+  it("are not those about a room that the Diary has named itself, while a room it has not named waits", () => {
+    const nameless = (options: Parameters<typeof standingFor>[0]): boolean => {
+      const day = options?.noDay === true ? null : { rooms: dayAnswer(options?.entries ?? [], ROOMS, DAY, NOW), ...DAY };
+      return enquiryStanding({ enquiry: { ...ENQUIRY, estimatedGuests: null }, day, own: options?.own ?? [], rooms: new Map(), published: null, nowMs: NOW }).waitsForRooms;
+    };
+    expect(nameless({ entries: [hold], own: [own(hold)] })).toBe(false);
+    expect(nameless({ own: [own(elsewhere)] })).toBe(true);
+    expect(nameless({ own: [own(elsewhere)], noDay: true })).toBe(true);
   });
 });
 

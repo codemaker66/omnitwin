@@ -4,6 +4,7 @@ import type { ClientEventSchedule } from "@omnitwin/types";
 import { useClientEventSchedule } from "../hooks/use-client-event-schedule.js";
 import { ClientEventHeading, ClientEventPhases, ClientEventScheduleState } from "../components/events/ClientEventSchedule.js";
 import { ClientRequests } from "../components/events/ClientRequests.js";
+import { LongWaitStatus } from "../components/shared/LongWait.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { CLIENT_HOME_ROUTE } from "../lib/role-routing.js";
@@ -25,7 +26,8 @@ export function ClientEventPage(): React.ReactElement {
     {clientSide
       ? <Link to={CLIENT_HOME_ROUTE} className="client-event-back">All your events</Link>
       : <Link to="/" className="client-event-back">Venviewer home</Link>}
-    {data === null ? <><h1>Your event</h1><ClientEventScheduleState result={result} /></> : <>
+    {data === null ? <><h1>Your event</h1>{result.status === "loading"
+      ? <LongWaitStatus>Opening your event schedule…</LongWaitStatus> : <ClientEventScheduleState result={result} />}</> : <>
       {hidden ? <h1>Your event</h1> : <ClientEventHeading data={data} />}
       <button type="button" className="client-event-button" onClick={result.refresh} style={{ marginTop: 20 }}>Refresh schedule</button>
       {!hidden && <ClientEventPhases data={data} />}

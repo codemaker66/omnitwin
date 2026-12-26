@@ -77,7 +77,8 @@ export const QUIET_UNDO_MS = 2 * 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
-function wallDay(at: Date, timeZone: string): string {
+/** "Fri 13 Nov", on the venue's calendar. */
+export function wallDay(at: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).format(at);
 }
 
@@ -120,7 +121,7 @@ function zoneName(at: Date, timeZone: string): string {
 }
 
 /** "18:00", or "01:30 BST" for a time the clocks show twice that night. */
-function wallTime(at: Date, timeZone: string): string {
+export function wallTime(at: Date, timeZone: string): string {
   const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
   const zone = isRepeatedWallTime(at, timeZone) ? zoneName(at, timeZone) : "";
   return zone === "" ? time : `${time} ${zone}`;

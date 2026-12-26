@@ -104,6 +104,9 @@ const KEYS: Readonly<Record<string, Meaning>> = {
   // A plan kept as one document: its stored document and its save records (T-926).
   "plan_documents.configuration_id": GOES,
   "plan_document_saves.configuration_id": GOES,
+  // The record of a send to the venue (T-1052). The version it names is what
+  // the venue was given, and that keeps the plan by its own key above.
+  "plan_sends.configuration_id": GOES,
   // Only a working link keeps a plan (its own case below); the row written
   // here expired in 2000.
   "configuration_view_tokens.configuration_id": GOES,

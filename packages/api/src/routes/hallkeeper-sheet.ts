@@ -260,7 +260,7 @@ export async function hallkeeperSheetRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    const paperCheck = await buildSheetPaperCheck(baseUrl, params.data.configId, result.issue);
+    const paperCheck = await buildSheetPaperCheck(baseUrl, params.data.configId, result.issue, result.payload.timing);
     const payload = paperCheck === null ? result.payload : { ...result.payload, paperCheck };
     const eventNotGoingAhead = await openedForEndedEvent(db, requestedEventId(request.query), request.user, result.authPivot.venueId);
     const pdfBuffer = await generateSheetPdfV2(payload, { eventNotGoingAhead });
@@ -305,7 +305,7 @@ export async function hallkeeperSheetRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    const paperCheck = await buildSheetPaperCheck(baseUrl, params.data.configId, result.issue);
+    const paperCheck = await buildSheetPaperCheck(baseUrl, params.data.configId, result.issue, result.payload.timing);
     return { data: paperCheck === null ? result.payload : { ...result.payload, paperCheck } };
   });
 
