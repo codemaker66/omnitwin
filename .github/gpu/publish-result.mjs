@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parseJson, POLICY, sha256, verifyReceipt } from './verify-receipt.mjs';
-import { REPOSITORY, LONGEST_REQUEST_MS, gpuJobIsRunning, validateProfile, validateRequest, validateStatus,
+import { REPOSITORY, LONGEST_REQUEST_MS, REQUEST_FILE_LIMIT, gpuJobIsRunning, validateProfile, validateRequest, validateStatus,
   matchingStatus } from './hosted-gate.mjs';
 
 const execFile = promisify(execFileCallback);
@@ -254,7 +254,7 @@ export async function publishResult(options, dependencies = {}) {
   const output = await directory(resolve(options.workerOutput));
   const repo = await directory(resolve(options.repo));
   const local = {};
-  for (const name of FIXED_REQUEST) local[name] = await regularBytes(resolve(requestDir, name), 2 * 1024 * 1024);
+  for (const name of FIXED_REQUEST) local[name] = await regularBytes(resolve(requestDir, name), REQUEST_FILE_LIMIT);
   const request = parseJson(local['request.json']), trusted = parseJson(local['trusted.json']);
   const admitted = { runId, attempt, source: admittedSha }, started = now();
   const repository = await api.get(`/repos/${REPOSITORY}`), user = await api.get('/user');
@@ -369,27 +369,32 @@ export async function publishResult(options, dependencies = {}) {
   for (let send = 1; ; send++) {
     // The status is sent only after a reading that shows the admitted attempt running; an attempt
     // that has gone inactive since the intent was written is refused here and no further status
-    // is sent. A run read that had to wait on a queued reading leaves what was last known of
-    // GitHub's statuses as old as the wait, so they are read again and the run after them, until
-    // a reading that shows it running follows with no wait: a queued wait does not widen the time between
-    // what was last read of the statuses and a send. Before the first send nothing of this
-    // publication's can be there, so any status found then stops it.
+    // is sent. Before the first send what is known of GitHub's statuses is as old as the upload of
+    // the evidence, which can take minutes, so they are read again and the run after them. A run read
+    // that had to wait on a queued reading leaves what was last known of them as old as the wait, so
+    // both are read again, until a reading that shows it running follows with no wait: neither the
+    // upload nor a queued wait widens the time between what was last read of the statuses and a
+    // send. Before the first send nothing of this publication's can be there, so any status found
+    // then stops it.
     const unsent = send === 1 ? ' after blob upload; success was not published'
       : '; this publication\'s status was not confirmed and it was not sent again';
-    for (let waits = queuedWaits; ;) {
+    for (let waits = send === 1 ? null : queuedWaits; ;) {
+      if (waits !== queuedWaits) {
+        const kept = waits === null ? 'status-before-send.json' : `status-recheck-${++rechecks}.json`;
+        waits = queuedWaits;
+        let found;
+        try { found = await steadyRead(() => matchingStatus(api, request)); }
+        catch (error) {
+          if (send === 1) throw error;
+          throw new Error('Status POST was uncertain and GitHub\'s statuses could not be read; inspect GitHub before any retry');
+        }
+        const verdict = found === null ? 'absent' : send > 1 && thisPublication(found) ? 'this-publication' : 'another-status';
+        await record(kept, { beforeSend: send, readAt: stamp(), verdict, status: found });
+        if (verdict === 'this-publication') { status = found; break; }
+        assert(verdict === 'absent', 'Another status holds this request\'s context; inspect it on GitHub, do not retry');
+      }
       run = await activeRun(unsent, steadyRead);
       if (waits === queuedWaits) break;
-      waits = queuedWaits;
-      let found;
-      try { found = await steadyRead(() => matchingStatus(api, request)); }
-      catch (error) {
-        if (send === 1) throw error;
-        throw new Error('Status POST was uncertain and GitHub\'s statuses could not be read; inspect GitHub before any retry');
-      }
-      const verdict = found === null ? 'absent' : send > 1 && thisPublication(found) ? 'this-publication' : 'another-status';
-      await record(`status-recheck-${++rechecks}.json`, { beforeSend: send, readAt: stamp(), verdict, status: found });
-      if (verdict === 'this-publication') { status = found; break; }
-      assert(verdict === 'absent', 'Another status holds this request\'s context; inspect it on GitHub, do not retry');
     }
     if (status !== undefined) break;
     assert(now() < expiry, send === 1 ? 'Request expired after blob upload; success was not published'

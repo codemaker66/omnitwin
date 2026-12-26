@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-changed-workflows-laid-in",
+     "dir": ".",
+     "run": "for f in .checks-lab/wf-*.txt; do n=$(basename \"$f\" .txt); cp \"$f\" \".github/workflows/${n#wf-}\" || exit 1; done; git diff --stat"
+    },
+    {
+     "name": "python-packages",
+     "dir": ".",
+     "run": "python3 -m pip install --break-system-packages -c .github/python-packages.txt numpy scipy Pillow pye57 opencv-python-headless pycolmap"
+    },
+    {
+     "name": "gate-tests",
+     "dir": ".",
+     "run": "node --test --test-concurrency=2 .github/gpu/*.test.mjs"
+    },
+    {
+     "name": "script-tests",
+     "dir": ".",
+     "run": "node --test --test-concurrency=2 .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "deployment-tests",
+     "dir": ".",
+     "run": "node --test tools/deployment/*.test.mjs"
+    },
+    {
+     "name": "worker-tests-on-linux",
+     "dir": ".github/gpu",
+     "run": "python3 -m unittest -v test_run_worker test_source_manifest"
+    },
+    {
+     "name": "scanner-tools-tests",
+     "dir": "tools/xgrids-xbag",
+     "run": "python3 -X utf8 -m unittest discover -s tests -p 'test_*.py'"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node node_modules/eslint/bin/eslint.js src/__tests__/playwright-config.test.ts src/__tests__/route-inventory.test.ts src/__tests__/vercel-cache-headers.test.ts src/__tests__/vercel-redirects.test.ts"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "planted",
+     "dir": ".",
+     "run": "node .checks-lab/plant-any.mjs"
+    }
+   ]
+  }
+ }
+}

@@ -58,6 +58,11 @@ export function validateProfile(profile) {
 // where it cannot yet rely on the request's own expiry, so it is said once, here.
 export const LONGEST_REQUEST_MS = 30 * 60_000;
 
+// The largest file of a request that the publisher, and the reader of the artifact it is compared with, take. The trusted
+// input holds a digest of every committed file, so it grows with the repository: it is held to this before anybody's
+// graphics card is asked for, not after the run.
+export const REQUEST_FILE_LIMIT = 2 * 1024 * 1024;
+
 export function validateRequest({ request, trusted, requestBytes, expected = {} }) {
   keys(request, REQUEST_KEYS);
   keys(request.operator, ['id', 'login']);
@@ -100,7 +105,10 @@ export function makeRequest({ source, profile, profileBytes, verifierSha256, rep
     statusContext: `venviewer-gpu/${context.runId}/${context.runAttempt}/${nonce}`,
     trustedSha256: sha256(encode(trusted)), verifierSha256, profileSha256: sha256(profileBytes) };
   validateRequest({ request, trusted });
-  return { request, trusted, requestBytes: encode(request), trustedBytes: encode(trusted) };
+  const requestBytes = encode(request), trustedBytes = encode(trusted);
+  for (const [name, bytes] of [['request.json', requestBytes], ['trusted.json', trustedBytes]])
+    assert(bytes.length <= REQUEST_FILE_LIMIT, `${name} would be ${bytes.length} bytes, and a request file of more than ${REQUEST_FILE_LIMIT} cannot be published: no GPU request is issued`);
+  return { request, trusted, requestBytes, trustedBytes };
 }
 
 export function validateStatus(status, request, nowMs, { allowExpired = false } = {}) {

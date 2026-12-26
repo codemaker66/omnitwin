@@ -170,10 +170,8 @@ Two things went differently from the checklist:
 
 Left over, none of it urgent:
 
-- The CI step that compared the two watch lists has nothing left to compare.
-  It should go, or grow into a check of the list's shape.
-- Comments at the top of `.railway/railway.ts`, and two lines of
-  `.railway/README.md`, still speak of `railway.json` as present.
+- The CI step that compared the two watch lists now checks the list's shape, and
+  compares again only if `railway.json` ever comes back.
 - `/railway.json` is still in the watch list. It is harmless.
 - Nothing yet checks that Railway's stored settings still match the file (see
   [After the move](#after-the-move)).

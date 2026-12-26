@@ -1,0 +1,380 @@
+# Production receipt: what production is running, read from GitHub's runners.
+#
+# The development containers cannot reach venviewer.com or api.venviewer.com,
+# so a release is confirmed from here, on demand. It changes nothing. For one
+# commit it reads:
+#   - the deployment reports Vercel and Railway post back to GitHub;
+#   - the API's public version probe, which names the commit Railway built,
+#     and whether that build contains the expected commit;
+#   - the API's readiness;
+#   - optional route checks without sign-in: a new route answering 401
+#     rather than 404 shows the deployed API has it;
+#   - the front door's status, and optional web route checks that do not
+#     follow redirects, so an edge redirect shows as its own 307 or 308.
+# It fails when the API does not contain the commit, is not ready, or a route
+# check differs. With browser "true" a second job opens the public pages in
+# Chromium: the production route pass (e2e/production-live-route-pass.spec.ts,
+# which mutates nothing), and photographs of the front door, a retired address,
+# an unknown address and /pricing signed out, kept for 14 days. That job names
+# the web build it looked at, from Vercel's deployments at GitHub, before and
+# after, and fails when it is not the commit's own: pages of another release
+# are no evidence for this one, and no picture of them is taken.
+#
+# It also runs every day at about 05:30 UTC, with the browser pass on, so a
+# broken live page is seen within a day. That run reads the commit the web's
+# newest successful production deployment was built from, so the route pass is
+# the spec the live pages were built with, and it says when that commit is not
+# the default branch's head. A red scheduled run is the signal; nothing waits
+# on it, and it changes nothing a dispatched receipt would not.
+
+name: Production receipt
+
+on:
+  # GitHub may start a scheduled run some minutes late.
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA expected in production, or "deployed" for the commit of the web's newest successful production deployment. Empty means the head of the chosen branch.
+        required: false
+        default: ""
+      routes:
+        description: "Space-separated STATUS:PATH checks on the API, e.g. 401:/venues/00000000-0000-0000-0000-000000000000/turnaround-rules"
+        required: false
+        default: ""
+      web-routes:
+        description: "Space-separated STATUS:PATH checks on the web, redirects not followed, e.g. 307:/landing"
+        required: false
+        default: ""
+      wait-minutes:
+        description: Minutes to wait for the API to report a build that contains the commit, and with browser on for the web to serve the commit's own build (0 to 20).
+        required: false
+        default: "10"
+      browser:
+        description: "true to also open the public pages in a browser: the production route pass, and photographs kept as an artifact"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+  deployments: read
+  statuses: read
+
+concurrency:
+  group: production-receipt
+  cancel-in-progress: false
+
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
+jobs:
+  choose:
+    name: Choose the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.choose.outputs.sha }}
+    steps:
+      - name: Choose the commit this receipt reads
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          # A scheduled run has no inputs: it reads the deployed commit.
+          ASKED: ${{ github.event_name == 'schedule' && 'deployed' || inputs.sha }}
+          BRANCH_HEAD: ${{ github.sha }}
+          API: https://api.venviewer.com
+        run: |
+          set -euo pipefail
+          note() { printf '%s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          if [[ "$ASKED" != "deployed" ]]; then
+            echo "sha=${ASKED:-$BRANCH_HEAD}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The newest production deployment of the web whose latest status is
+          # success. The API's own build can be older: Railway rebuilds it only
+          # when a file it is built from changes.
+          web=""
+          # A failed read gives no deployment, and the branch head is read instead.
+          while IFS=$'\t' read -r id sha; do
+            [[ "$id" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+            state=$(gh api "repos/$REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""' 2>/dev/null || true)
+            if [[ "$state" == "success" ]]; then web=$sha; break; fi
+          done < <(gh api "repos/$REPOSITORY/deployments?environment=Production&per_page=10" \
+            --jq '.[] | select(.creator.login == "vercel[bot]") | [.id, .sha] | @tsv')
+          api=$(curl -fsS --max-time 20 "$API/health/version" | jq -r '.gitSha // empty' 2>/dev/null || true)
+          note "## The commit this receipt reads"
+          note "- the web's newest successful production deployment: \`${web:-none found}\`"
+          note "- the API's running build: \`${api:-no answer}\`"
+          note "- the head of \`$GITHUB_REF_NAME\`: \`$BRANCH_HEAD\`"
+          if [[ "$web" =~ ^[0-9a-f]{40}$ ]]; then
+            chosen=$web
+            note "- read: the web's deployed commit"
+          else
+            chosen=$BRANCH_HEAD
+            echo "::warning::No successful production deployment of the web was found, so the receipt reads the head of $GITHUB_REF_NAME."
+            note "- read: the head of \`$GITHUB_REF_NAME\`, because no successful production deployment of the web was found"
+          fi
+          if [[ "$chosen" != "$BRANCH_HEAD" ]]; then
+            note "- the commit read is not the head of \`$GITHUB_REF_NAME\`: a red result is about the deployed commit"
+          fi
+          note ""
+          echo "sha=$chosen" >> "$GITHUB_OUTPUT"
+
+  receipt:
+    name: Read production
+    needs: choose
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Read what production reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EXPECTED_SHA: ${{ needs.choose.outputs.sha }}
+          ROUTE_CHECKS: ${{ inputs.routes }}
+          WEB_ROUTE_CHECKS: ${{ inputs.web-routes }}
+          # A scheduled run reads the build that is running now, without waiting.
+          WAIT_MINUTES: ${{ inputs.wait-minutes || '0' }}
+          API: https://api.venviewer.com
+          WEB: https://venviewer.com
+        run: |
+          set -euo pipefail
+          note() { printf '%s\n' "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          status_of() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$1" || true; }
+          # Sets want and path from one STATUS:PATH, or says what is wrong with it.
+          read_check() {
+            if [[ ! "$1" =~ ^([0-9]{3}):(/[A-Za-z0-9/_.-]*)$ ]]; then
+              note "- \`$1\` is not STATUS:PATH"
+              return 1
+            fi
+            want=${BASH_REMATCH[1]}
+            path=${BASH_REMATCH[2]}
+            # curl prints 000 when nothing answered: a check that expects it would pass while the site is down.
+            if [[ ! "$want" =~ ^[1-5] ]]; then
+              note "- \`$1\` cannot be checked: no answer has the status $want, and 000 only stands for no answer at all"
+              return 1
+            fi
+          }
+          # True when no file changed between a build and the expected commit
+          # matches the watch list at the expected commit: the paths Railway
+          # rebuilds the API for. The list is read from
+          # .railway/watch-patterns.json; at commits older than that file it
+          # cannot be read, so railway.json's build.watchPatterns is read
+          # instead (while both exist, ci.yml keeps them equal). A renamed
+          # file is matched by its old name as well as its new one, so a file
+          # moved out of a watched path still counts. Unknown answers,
+          # including neither file, count as a change, so the receipt fails
+          # safe.
+          api_unchanged_since() {
+            local patterns files regex
+            patterns=$(gh api "repos/$REPOSITORY/contents/.railway/watch-patterns.json?ref=$EXPECTED_SHA" --jq '.content' 2>/dev/null \
+              | base64 -d 2>/dev/null | jq -r 'if type == "array" then .[] else error("not a list") end' 2>/dev/null) \
+              || patterns=$(gh api "repos/$REPOSITORY/contents/railway.json?ref=$EXPECTED_SHA" --jq '.content' 2>/dev/null \
+              | base64 -d 2>/dev/null | jq -r '.build.watchPatterns[]' 2>/dev/null) || return 1
+            [[ -n "$patterns" ]] || return 1
+            files=$(gh api "repos/$REPOSITORY/compare/$1...$EXPECTED_SHA" --jq '.files | if length >= 300 then error("too many files") else .[] | .filename, (.previous_filename // empty) end' 2>/dev/null) || return 1
+            regex=$(printf '%s\n' "$patterns" | sed -e 's#^/##' -e 's#[.]#\\.#g' -e 's#[*][*]#.*#g' -e 's#^#^#' -e 's#$#$#' | paste -sd'|' -)
+            [[ -z "$files" ]] && return 0
+            ! printf '%s\n' "$files" | grep -Eq "$regex"
+          }
+          failed=0
+
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit"; exit 1; }
+          # 10# reads 08 as eight and 020 as twenty: the shell takes a number with a zero in front for an octal one.
+          [[ "$WAIT_MINUTES" =~ ^0*[0-9]{1,2}$ ]] && WAIT_MINUTES=$((10#$WAIT_MINUTES)) && (( WAIT_MINUTES <= 20 )) || { echo "::error::wait-minutes must be 0 to 20"; exit 1; }
+
+          note "## Production receipt for \`$EXPECTED_SHA\`"
+          note ""
+          note "### Deployments reported to GitHub for this commit"
+          deployments=$(gh api "repos/$REPOSITORY/deployments?sha=$EXPECTED_SHA&per_page=20")
+          if [[ "$(jq length <<<"$deployments")" == "0" ]]; then note "- none"; fi
+          while IFS=$'\t' read -r id environment creator; do
+            [[ -n "$id" ]] || continue
+            state=$(gh api "repos/$REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // "no status"')
+            note "- $environment ($creator): $state"
+          done < <(jq -r '.[] | [.id, .environment, .creator.login] | @tsv' <<<"$deployments")
+          gh api "repos/$REPOSITORY/commits/$EXPECTED_SHA/status" \
+            --jq '.statuses[] | "- status \(.context): \(.state) \(.description // "")"' | tee -a "$GITHUB_STEP_SUMMARY"
+
+          note ""
+          note "### API"
+          deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
+          while :; do
+            version=$(curl -fsS --max-time 20 "$API/health/version" || true)
+            reported=$(jq -r '.gitSha // empty' <<<"$version" 2>/dev/null || true)
+            relation="unknown"
+            api_state="stale"
+            if [[ "$reported" =~ ^[0-9a-f]{40}$ ]]; then
+              relation=$(gh api "repos/$REPOSITORY/compare/$EXPECTED_SHA...$reported" --jq '.status' 2>/dev/null || echo "unknown")
+            fi
+            if [[ "$relation" == "identical" || "$relation" == "ahead" ]]; then api_state="contains"; break; fi
+            # Railway rebuilds only when a watched path changes (the watch
+            # list above), so an older build can still be the current one.
+            if [[ "$relation" == "behind" ]] && api_unchanged_since "$reported"; then api_state="unchanged"; break; fi
+            if (( $(date +%s) >= deadline )); then break; fi
+            sleep 30
+          done
+          note "- /health/version: \`${version:-no answer}\`"
+          if [[ "$api_state" == "contains" ]]; then
+            note "- the running build (\`$reported\`) contains the expected commit ($relation)"
+          elif [[ "$api_state" == "unchanged" ]]; then
+            note "- the running build (\`$reported\`) is current: nothing the API is built from changed between it and the expected commit"
+            note "- this assumes Railway's stored settings match the repository: the watch list is read from the repository, not from Railway"
+          else
+            note "- the running build does not contain the expected commit (reports \`${reported:-nothing}\`, $relation)"
+            failed=1
+          fi
+          ready=$(status_of "$API/health/ready")
+          note "- /health/ready: $ready"
+          [[ "$ready" == "200" ]] || failed=1
+          # The job list's worker (T-702), noted and never failed on: 200 is off
+          # (JOBS_WORKER unset) or well; 503 is on and faulty, overdue or stuck.
+          note "- /health/worker: $(status_of "$API/health/worker")"
+
+          if [[ -n "$ROUTE_CHECKS" ]]; then
+            note ""
+            note "### API routes without sign-in"
+            for check in $ROUTE_CHECKS; do
+              read_check "$check" || { failed=1; continue; }
+              got=$(status_of "$API$path")
+              if [[ "$got" == "$want" ]]; then
+                note "- $path: $got, as expected"
+              else
+                note "- $path: $got, expected $want"
+                failed=1
+              fi
+            done
+          fi
+
+          note ""
+          note "### Web"
+          note "- $WEB/: $(status_of "$WEB/")"
+          for check in $WEB_ROUTE_CHECKS; do
+            read_check "$check" || { failed=1; continue; }
+            answer=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 20 "$WEB$path" || true)
+            got=${answer%% *}
+            target=${answer#* }
+            [[ "$got" == 3* && -n "$target" ]] && got_words="$got to $target" || got_words="$got"
+            if [[ "$got" == "$want" ]]; then
+              note "- $path: $got_words, as expected"
+            else
+              note "- $path: $got_words, expected $want"
+              failed=1
+            fi
+          done
+
+          exit "$failed"
+
+  browser:
+    name: Public pages in a browser
+    needs: choose
+    if: ${{ github.event_name == 'schedule' || inputs.browser == 'true' }}
+    # Pinned with ci.yml's e2e: Playwright 1.59.1 cannot install Chromium on Ubuntu 26.04 (ubuntu-latest).
+    runs-on: ubuntu-24.04
+    # Up to 20 of them are the wait for the web's own build of the commit.
+    timeout-minutes: 45
+    steps:
+      - name: Checkout the commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.choose.outputs.sha }}
+
+      - name: Checkout the receipt's own scripts
+        # From the branch the receipt was started on: the commit above can be older than they are.
+        uses: actions/checkout@v5
+        with:
+          path: receipt-scripts
+          persist-credentials: false
+          sparse-checkout: .github
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        # Same as ci.yml's e2e step (#383): one --with-deps try capped at 180 s
+        # (normally 20-35 s), then Chromium alone from Playwright's download
+        # host, so an unreachable Ubuntu apt mirror cannot block the production
+        # receipt. A missing system library makes the browser fail to start, so
+        # the receipt fails rather than passing on a broken browser.
+        #
+        # The apt-get that --with-deps starts runs as root under sudo, so
+        # timeout cannot always stop it, and left running it keeps installing
+        # fonts while the next step starts. It is stopped before going on.
+        run: |
+          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
+          echo "::warning::playwright install --with-deps failed or ran past 180 s; the Ubuntu apt mirror may be unreachable"
+          sudo pkill -TERM -x apt-get || true
+          sudo pkill -TERM -x dpkg || true
+          for _ in $(seq 1 15); do pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null || break; sleep 1; done
+          sudo pkill -KILL -x apt-get || true
+          sudo pkill -KILL -x dpkg || true
+          echo "::warning::Installing Chromium without apt; relying on the runner image's own system libraries"
+          echo "Chromium was installed without apt (the Ubuntu mirror was unreachable), so some system fonts may be substituted. This receipt compares no pixels, so its result is unaffected." >> "$GITHUB_STEP_SUMMARY"
+          pnpm --filter @omnitwin/web exec playwright install chromium
+
+      - name: Which web build is served, before the pages are opened?
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.choose.outputs.sha }}
+          WAIT_MINUTES: ${{ inputs.wait-minutes || '0' }}
+        run: |
+          set -o pipefail
+          echo "### Public pages" >> "$GITHUB_STEP_SUMMARY"
+          node receipt-scripts/.github/scripts/served-web-build.mjs --commit "$EXPECTED_SHA" --wait-minutes "$WAIT_MINUTES" --output production-evidence/web-build-before.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the production route pass
+        env:
+          E2E_BASE_URL: https://venviewer.com
+          E2E_START_SERVER: "false"
+          # The spec writes its report and screenshots straight into the kept evidence.
+          PRODUCTION_ROUTE_PASS_DIR: ${{ github.workspace }}/production-evidence/route-pass
+        run: pnpm --filter @omnitwin/web exec playwright test e2e/production-live-route-pass.spec.ts --project=chromium --reporter=line
+
+      - name: Photograph the public pages
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          pnpm --filter @omnitwin/web exec node ../../.github/scripts/photograph-production.mjs "$GITHUB_WORKSPACE/production-evidence/photographs" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Is it still the same web build, now that the pages were looked at?
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ needs.choose.outputs.sha }}
+        run: |
+          set -o pipefail
+          node receipt-scripts/.github/scripts/served-web-build.mjs --commit "$EXPECTED_SHA" --wait-minutes 0 --output production-evidence/web-build-after.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Say whether the route pass kept its report
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          if [[ -f production-evidence/route-pass/report.json ]]; then
+            echo "- The route pass report is kept with the evidence." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::The route pass wrote no report."
+          fi
+
+      - name: Keep the evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-evidence-${{ github.run_id }}
+          path: production-evidence
+          retention-days: 14
+          if-no-files-found: warn

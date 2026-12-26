@@ -32,7 +32,9 @@ docstring; the evidence is `docs/reports/xbag-frame-decode-2026-09-02.md`.
   `docs/reports/xbag-colmap-zone-2026-09-02.md`.
 - `tests/` — `python -m unittest discover -s tests -p "test_*.py"` from this
   directory. Fixtures are synthetic records, poses and projected points; no
-  capture file is read.
+  capture file is read. The cases that need COLMAP skip themselves without
+  `pycolmap`. CI runs them all when these tools change ("Survey tools" in
+  `.github/workflows/ci.yml`), with the versions in `.github/python-packages.txt`.
 
 ```powershell
 cd tools/xgrids-xbag

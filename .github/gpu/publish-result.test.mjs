@@ -132,9 +132,11 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
     accept: (body) => { const created = { ...body, id: 900 + held.length, creator: f.user, created_at: new Date(clock.ms).toISOString() };
       held.push(created); return created; },
     hold: (statusRecord) => { held.push(statusRecord); } };
-  // Reads made after the first POST (so after the intent) can be scripted to time out, a number of times per kind.
-  const faults = { run: 0, statuses: 0, ...readFaults };
+  // Reads made after the first POST (so after the intent) can be scripted to time out, a number of times per kind:
+  // of the run, of the statuses once one was sent (`statuses`), and of the statuses before that (`statusesBefore`).
+  const faults = { run: 0, statuses: 0, statusesBefore: 0, ...readFaults };
   const readFault = (kind) => { if (posts.length > 0 && faults[kind] > 0) { faults[kind]--; clock.ms += READ_TIMEOUT_MS; timedOut(); } };
+  const statusesFault = () => { readFault(posts.some((post) => post.path.includes('/statuses/')) ? 'statuses' : 'statusesBefore'); };
   // An ordinary publication asks this GitHub about twenty things, so a loop that never ends in the
   // code under test ends here, quickly, instead of hanging the file. A test that reads the
   // statuses after each of a request's worth of waits asks for a higher cap.
@@ -150,7 +152,7 @@ async function publicationFixture(parent, { blob = [], status = [], readFaults =
     if (path.endsWith('/actions/runs/12345/attempts/2/jobs?per_page=100&page=1')) return { total_count: 1, jobs: [{ id: 5, name: GPU_JOB_NAME,
       run_id: 12345, run_attempt: 2, head_sha: f.run.head_sha, status: 'in_progress', conclusion: null }] };
     if (path.includes('/actions/artifacts/')) return archive;
-    if (path.includes('/commits/') && path.includes('/statuses?')) { readFault('statuses'); return structuredClone([...held].reverse()); }
+    if (path.includes('/commits/') && path.includes('/statuses?')) { statusesFault(); return structuredClone([...held].reverse()); }
     if (path.includes('/commits/')) return { sha: f.source.commitSha, commit: { tree: { sha: f.source.treeSha } } };
     throw new Error('Unexpected test GET');
   }, post: async (path, body, options) => {
@@ -741,6 +743,49 @@ test('statuses that cannot be read after a queued wait end publication before an
     assert.equal(await exists(evidence(f, 'published.json')), false);
   }
 }));
+
+// The upload of the evidence can take minutes. What was known of GitHub's statuses is as old as it, whether or not
+// the run made anybody wait, so before the first send they are read again in any case.
+for (const [name, own] of [['another status', false], ['a status of the very shape this publication would send', true]]) {
+  test(`${name} that appears during the upload of the evidence stops publication with nothing sent, without any wait`, () => temporary(async (parent) => {
+    let f;
+    f = await publicationFixture(parent, { blob: [(body, github) => {
+      const answer = blobResponse(body), bytes = Buffer.from(body.content, 'base64');
+      github.hold(own ? { ...foreignStatus(f), state: 'success', description: `sha256:${sha256(bytes)}`, target_url: answer.url } : foreignStatus(f));
+      return answer;
+    }] });
+    const seen = scriptRun(f, ['in_progress']);
+    assert.equal(await refusalOf(f), 'Error: Another status holds this request\'s context; inspect it on GitHub, do not retry');
+    assert.equal(f.blobPosts().length, 1); assert.equal(f.statusPosts().length, 0);
+    assert.deepEqual({ sleeps: f.sleeps, notes: seen.notes }, { sleeps: [], notes: [] });
+    const kept = parseJson(await readFile(evidence(f, 'status-before-send.json')));
+    assert.deepEqual([kept.beforeSend, kept.verdict, kept.status.id], [1, 'another-status', 800]);
+    assert.equal(await exists(evidence(f, 'published.json')), false);
+    await assertSingleUntouchedIntent(f);
+  }));
+}
+
+test('before the first send the statuses are read once more and the run after them, and the reading is kept', () => temporary(async (parent) => {
+  const f = await publicationFixture(parent); const order = []; const get = f.dependencies.api.get;
+  f.dependencies.api.get = async (path) => {
+    if (f.posts.length > 0 && path.includes('/statuses?')) order.push('statuses');
+    if (f.posts.length > 0 && path.endsWith('/actions/runs/12345')) order.push('run');
+    return get(path);
+  };
+  assert.equal(await refusalOf(f), 'published');
+  assert.deepEqual(order, ['statuses', 'run']); assert.equal(f.statusPosts().length, 1);
+  assert.deepEqual(parseJson(await readFile(evidence(f, 'status-before-send.json'))),
+    { schemaVersion: 1, beforeSend: 1, readAt: new Date(f.github.clock.ms).toISOString(), verdict: 'absent', status: null });
+}));
+
+test('statuses that cannot be read before the first send are read three times, and then nothing is sent', async () => {
+  for (const [failures, ending, sleeps] of [[2, 'published', [15_000, 30_000]], [3, 'Error: GitHub command timed out', [15_000, 30_000]]]) await temporary(async (parent) => {
+    const f = await publicationFixture(parent, { readFaults: { statusesBefore: failures } });
+    assert.equal(await refusalOf(f), ending);
+    assert.equal(f.statusPosts().length, failures === 2 ? 1 : 0); assert.deepEqual(f.sleeps, sleeps);
+    await assertSingleUntouchedIntent(f);
+  });
+});
 
 // More than one wait. After every wait the statuses are read again and the run after them, until
 // a run read needs no wait: these traces wait twice, and what matters happens during the second.

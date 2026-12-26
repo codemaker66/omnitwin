@@ -17,8 +17,9 @@ import { changesBetween } from './record-only-scope.mjs';
 //   - The run was whole and green: the newest for the pull request's last commit, its first attempt, begun within 24 hours, on a
 //     branch of this repository. No job was left out but the graphics card's, and that only where neither the pull request nor
 //     what is new on master asks for it.
-//   - Nothing that landed since a run of master last passed changes the checks, the database, how the product is put live or what
-//     is installed (ALWAYS_WHOLE). It is counted from that run, not from the previous landing, whose own run may have been cancelled.
+//   - Nothing that landed since a run of master last passed changes the checks, the database, how the product is put live, what
+//     is installed, or the survey tools and what their tests read (ALWAYS_WHOLE). It is counted from that run, not from the
+//     previous landing, whose own run may have been cancelled.
 //   - Master has had a whole run of its own in the last 24 hours. So the first landing of a day is always tested again.
 //   - Nobody asked for this run a second time: whoever presses "Re-run" gets a whole one.
 //
@@ -38,6 +39,13 @@ export const ALWAYS_WHOLE = Object.freeze({
   'what the machines install or keep': Object.freeze(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
     'packages/web/src/data/generated/trades-hall-splat-bundles.ts', 'packages/web/e2e/support/capture-fixture-cache.ts',
     'packages/web/scripts/stage-e2e-captures.mjs']),
+  // Their tests run only when one of these changed since master's last green run. A run that left them out would count as green too.
+  'the survey tools or what their tests read': Object.freeze(['tools/surveyed-rooms/', 'tools/grand-hall-survey/', 'tools/xgrids-xbag/', 'tools/furniture-lighting/',
+    'packages/web/src/components/surveyed-room/survey-record.ts',
+    'packages/web/src/components/grand-hall/hall-atlas.ts', 'packages/web/src/components/grand-hall/hall-floor.ts',
+    'packages/web/src/components/grand-hall/hall-site.ts', 'packages/web/src/components/grand-hall/hall-spec.ts',
+    'packages/web/src/components/grand-hall/hall-survey-files.ts', 'packages/web/src/data/grand-hall-furniture-lighting-probe.ts',
+    'packages/web/src/data/grand-hall-furniture-reflection-source.ts', 'packages/web/src/assets/experiments/']),
 });
 
 /** What in ALWAYS_WHOLE a path belongs to, or null. */

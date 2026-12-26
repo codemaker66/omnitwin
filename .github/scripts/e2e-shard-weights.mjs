@@ -152,10 +152,15 @@ export function timesTable(cases) {
   return Object.fromEntries(rows.sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, seconds]) => [name, Math.round(seconds * 10) / 10]));
 }
 
-/** The shares for groups of cases `{ file, title }`, in Playwright's order, by a table of times, with the seconds foreseen for each. */
+/**
+ * The shares for groups of cases `{ file, title }`, in Playwright's order, by a table of times, with the seconds foreseen for
+ * each. A table that holds no time at all is refused: every cut would then cost the same, and the one that is found first
+ * gives nearly every case to the last shard.
+ */
 export function sharesByTime(groups, table, count) {
   const times = new Map(Object.entries(table));
   for (const [name, seconds] of times) if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`e2e-shard-times.json: ${name} needs a number of seconds`);
+  if (![...times.values()].some((seconds) => seconds > 0)) throw new Error('no case has a time above zero, so there are no shares to give');
   const typical = median([...times].filter(([name]) => !name.includes(' \u203a ')).map(([, seconds]) => seconds));
   const sized = groups.map((group) => ({ tests: group.length,
     cost: group.reduce((sum, one) => sum + (times.get(caseName(one)) ?? times.get(one.file) ?? typical), 0) }));
@@ -186,16 +191,20 @@ export default class ShardWeightsReporter {
     try { this.share(); } catch (error) { process.stderr.write(`${error?.stack ?? error}\n`); return { status: 'failed' }; }
   }
 
+  /** The table of the times that `folder` holds for this suite's cases. */
+  measuredIn(folder, cases) {
+    const measured = measuredTimes(resolve(folder)), known = cases.filter(({ id }) => measured.has(id));
+    if (known.length === 0) throw new Error(`no case of this suite was measured in ${folder}`);
+    return timesTable(known.map((one) => ({ ...one, seconds: measured.get(one.id) / 1000 })));
+  }
+
   share() {
     const count = BROWSER_POLICY.cpuShards, folder = process.env.E2E_SHARD_RESULTS;
     const groups = playwrightGroups(this.config, this.suite, count).map((group) => group.tests.map((test) => ({ id: test.id,
       file: relative(this.config.rootDir, test.location.file).replaceAll('\\', '/'), title: test.titlePath().slice(3).join(' \u203a ') })));
-    if (folder) {
-      const measured = measuredTimes(resolve(folder)), cases = groups.flat().filter(({ id }) => measured.has(id));
-      if (cases.length === 0) throw new Error(`no case of this suite was measured in ${folder}`);
-      writeFileSync(TIMES, `${JSON.stringify(timesTable(cases.map((one) => ({ ...one, seconds: measured.get(one.id) / 1000 }))), null, 2)}\n`);
-    }
-    const { shares, costs } = sharesByTime(groups, JSON.parse(readFileSync(TIMES, 'utf8')), count);
+    const table = folder ? this.measuredIn(folder, groups.flat()) : JSON.parse(readFileSync(TIMES, 'utf8'));
+    const { shares, costs } = sharesByTime(groups, table, count);
+    if (folder) writeFileSync(TIMES, `${JSON.stringify(table, null, 2)}\n`);
     const seconds = (cost) => `${Math.round(cost)} s`;
     const lines = [`${groups.flat().length} cases in ${groups.length} groups, by ${folder ? 'the times just written to' : 'the times in'} e2e-shard-times.json.`,
       `${count} shards; the slowest is predicted at ${seconds(Math.max(...costs))} of ${seconds(costs.reduce((sum, cost) => sum + cost, 0))} in all:`,

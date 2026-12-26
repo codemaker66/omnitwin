@@ -105,7 +105,8 @@ describe("direct dependency reproducibility", () => {
     const web = await readManifest("packages/web/package.json");
 
     expect(api.dependencies?.["@clerk/backend"]).toBe("3.4.1");
-    expect(api.dependencies?.["@clerk/fastify"]).toBe("3.1.19");
+    // The API reads the session token itself (@clerk/backend). Nothing imported this one, and the image carried it.
+    expect(api.dependencies?.["@clerk/fastify"]).toBeUndefined();
     // 6.11.0 audited with the OAuth consent route work (9fcfe339, 2026-06-25).
     expect(web.dependencies?.["@clerk/react"]).toBe("6.11.0");
     // 6.4.6 is the first 6.x past GHSA-p4f5-76q4-ffq7 (network-exposed development server,

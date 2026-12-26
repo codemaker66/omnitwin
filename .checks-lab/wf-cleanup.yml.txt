@@ -1,0 +1,105 @@
+# =============================================================================
+# OMNITWIN — Scheduled Cleanup
+# =============================================================================
+# Scheduled daily for 02:00 UTC. That is the schedule, not when it runs:
+# GitHub started the 20 runs to 14 December 2026 between 02:52 and 23:53 UTC,
+# most of them in the working day, so check the workflow's runs, not the
+# clock. It removes:
+#   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
+#   2. Orphaned uploads (loadout context, >24h old, no photo link): the
+#      object in the private uploads bucket, then its row
+#   3. Guests' allergy notes past their retention (30 days after the event,
+#      as the privacy policy promises), from layouts, event sheets and logged
+#      changes; then the planners' notes on single pieces, one layout at a
+#      time
+#   4. Remembered allergy notes unused for the period the client agreed to
+#   5. People and lone enquiries 24 months after our last contact, as the
+#      privacy page promises (services/people-retention.ts): erased, at most
+#      100 people and 200 enquiries a night, no new step after 150 s; off
+#      until the first day the PEOPLE_RETENTION_STARTS_ON variable names has
+#      come (from 00:00 UTC)
+#   6. Suppliers' contacts and notes on the Day Board, a year after their
+#      booking ends, as the privacy policy says
+#   7. Engagement events older than the privacy page keeps an enquiry
+#   8. Field web vitals older than 90 days (goal 07, migration 0109)
+#
+# Every pass runs even when one before it fails; the job then fails. The log
+# is public with the repository: every line carries counts and SQLSTATEs only,
+# never a name, an address or a database message (packages/api/src/scripts/
+# run-cleanup.ts).
+#
+# Can also be triggered manually from the GitHub Actions UI (workflow_dispatch),
+# from master: a run started from another branch does nothing.
+#
+# Its secrets are in the GitHub environment `scheduled-jobs`, which only master
+# may use: DATABASE_URL, and the four PRIVATE_UPLOADS_R2_* to delete orphaned
+# uploads' objects; without those four, orphaned uploads are kept and counted,
+# never forgotten. The optional PEOPLE_RETENTION_STARTS_ON variable
+# (YYYY-MM-DD), a variable of the repository, starts the 24-month pass; unset,
+# it is off.
+# =============================================================================
+
+name: Scheduled Cleanup
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+# One clean-up at a time, one started by hand among them. A second one waits for
+# the first to end: a pass that is under way is never cut off.
+concurrency:
+  group: scheduled-cleanup
+  cancel-in-progress: false
+
+# The job's token reads this repository and nothing more.
+permissions:
+  contents: read
+
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
+jobs:
+  cleanup:
+    name: Run cleanup
+    # Master's code only, by hand as on the schedule (which runs on master).
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Where its secrets are. It deploys nothing, so it leaves no deployment record.
+    environment:
+      name: scheduled-jobs
+      deployment: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          # A job that holds a secret takes its packages from the registry, not from a cache that other runs fill.
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run cleanup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PRIVATE_UPLOADS_R2_ACCOUNT_ID: ${{ secrets.PRIVATE_UPLOADS_R2_ACCOUNT_ID }}
+          PRIVATE_UPLOADS_R2_ACCESS_KEY_ID: ${{ secrets.PRIVATE_UPLOADS_R2_ACCESS_KEY_ID }}
+          PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY: ${{ secrets.PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY }}
+          PRIVATE_UPLOADS_R2_BUCKET: ${{ secrets.PRIVATE_UPLOADS_R2_BUCKET }}
+          # The 24-month pass erases nothing until this repository variable
+          # holds its first day (YYYY-MM-DD; from 00:00 UTC that day); unset, it
+          # is off.
+          PEOPLE_RETENTION_STARTS_ON: ${{ vars.PEOPLE_RETENTION_STARTS_ON }}
+        run: pnpm --filter @omnitwin/api cleanup

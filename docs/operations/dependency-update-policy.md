@@ -45,7 +45,6 @@ Auth/API/database:
 
 - `@clerk/react`
 - `@clerk/backend`
-- `@clerk/fastify`
 - `fastify`
 - `drizzle-orm`
 - `zod`

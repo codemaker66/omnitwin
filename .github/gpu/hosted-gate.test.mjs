@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { POLICY, parseJson, sha256 } from './verify-receipt.mjs';
 import { REPOSITORY, contextFromEnvironment, makeRequest, validateRequest, validateStatus,
   verifyEvidenceBundle, matchingStatus, waitForEvidence as evidenceWait, waitForRunStart as runStartWait,
-  GitHubReader, ReadFailed, answered, prepareDirectory, gpuJobIsRunning, GPU_JOB_NAME, PREPARATION_WINDOW_MS, LONGEST_REQUEST_MS } from './hosted-gate.mjs';
+  GitHubReader, ReadFailed, answered, prepareDirectory, gpuJobIsRunning, GPU_JOB_NAME, PREPARATION_WINDOW_MS, LONGEST_REQUEST_MS, REQUEST_FILE_LIMIT } from './hosted-gate.mjs';
 
 // Every wait these tests start in this process is bounded twice, so that a wait that would never
 // end fails its test instead of hanging the file: its GitHub refuses a read beyond a count, and
@@ -130,6 +130,30 @@ test('request binds checkout, run attempt and exact independently generated trus
   validateRequest({ ...f, expected: { source: f.source, runId: '12345', runAttempt: '2', operatorId: 456 } });
   assert.throws(() => validateRequest({ ...f, expected: { runAttempt: '1' } }), /runAttempt/u);
   assert.throws(() => validateRequest({ ...f, expected: { source: { ...f.source, commitSha: '3'.repeat(40) } } }), /Independent source/u);
+});
+test('a request too large to be published is refused where it is made, and says which file and by how much', () => {
+  const f = fixture();
+  const input = { source: f.source, profile: f.profile, profileBytes: encode(f.profile), verifierSha256: 'e'.repeat(64),
+    repository: { full_name: REPOSITORY, private: false, id: 123, owner: { id: 456, login: 'codemaker66', type: 'User' } },
+    context: { runId: '12345', runAttempt: '2', commitSha: f.source.commitSha } };
+  // As many files as it takes: each is a name of 20 letters and the 64 of its digest.
+  const withFiles = (count) => makeRequest({ ...input, source: { ...f.source,
+    sourceHashes: Object.fromEntries(Array.from({ length: count }, (_, index) => [`f${String(index).padStart(19, '0')}`, 'c'.repeat(64)])) } });
+  const each = withFiles(2).trustedBytes.length - withFiles(1).trustedBytes.length;
+  const most = 1 + Math.floor((REQUEST_FILE_LIMIT - withFiles(1).trustedBytes.length) / each);
+  const last = withFiles(most);
+  assert.ok(last.trustedBytes.length <= REQUEST_FILE_LIMIT && last.trustedBytes.length + each > REQUEST_FILE_LIMIT);
+  const over = last.trustedBytes.length + each;
+  assert.throws(() => withFiles(most + 1), { message: `trusted.json would be ${over} bytes, and a request file of more than ${REQUEST_FILE_LIMIT} cannot be published: no GPU request is issued` });
+  assert.throws(() => withFiles(25_000), /^Error: trusted\.json would be \d+ bytes/u);
+});
+test('one limit holds a request file where it is made, run and published', () => {
+  const here = (name) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+  assert.equal(REQUEST_FILE_LIMIT, 2 * 1024 * 1024);
+  assert.match(here('publish-result.mjs'), /regularBytes\(resolve\(requestDir, name\), REQUEST_FILE_LIMIT\)/u);
+  // Python cannot read it from here, so each of its two files says it again.
+  assert.match(here('read-request-zip.py'), /^MAX_FILE = 2 \* 1024 \* 1024$/mu);
+  assert.match(here('run-worker.py'), /^MAX_REQUEST_FILE = 2 \* 1024 \* 1024$/mu);
 });
 test('a request may live as long as the one limit the waiter and the publisher share, and not a millisecond longer', () => {
   assert.equal(LONGEST_REQUEST_MS, 30 * 60_000);
