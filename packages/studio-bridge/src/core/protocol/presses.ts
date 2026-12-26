@@ -1,0 +1,469 @@
+import type { ActionId } from "../../ports/studio-surface.js";
+import { notAskedAfter } from "../records/own-record.js";
+import { NOBODY, scopeOf } from "../records/scope.js";
+import type { BridgeRecordV1, DeviceLook, SetAsideNote, SetAsideWhy, TextEdit } from "../records/types.js";
+import { meaningOfMakeAnswer, saysNo } from "./answers.js";
+import { allow, keep } from "./judging.js";
+import { asCopyWasRead, baseOfNewPlan, newRecord } from "./loaded.js";
+import { offered } from "./offered.js";
+import { noteFor } from "./opening.js";
+import { goesWithTheTab, hasUnsent } from "./phase.js";
+import { due, fault, saveFrom, sawCopy, sendAgain } from "./saving.js";
+import type { BridgeEvent, BridgeState, LeftBefore, Loaded, Notice, Pressing } from "./state.js";
+import { TIMING } from "./timing.js";
+import { askSender, fly, land, sends, waitForTurn, type Turn } from "./turn.js";
+
+// ---------------------------------------------------------------------------
+// What a press does (contract 5.2, rows 50 to 59).
+//
+// A refused save has chosen nothing. Nothing of the person's is replaced until
+// it has been set aside and read back, and nothing of a colleague's is saved
+// over but the version the person was shown.
+// ---------------------------------------------------------------------------
+
+/** Those that change the plan's records or send for it: only the tab that sends carries them out. */
+const SENDERS: readonly ActionId[] = [
+  "mine", "theirs", "restore", "open-saved-version", "retry", "keep-as-new-plan", "withdraw-and-keep", "show-sent-plan", "words-stay", "words-go", "continue-here", "bring-along",
+];
+
+/** The version the choice on this page is about, for a press that another tab carries out. */
+const choiceOf = ({ record }: BridgeState): string | null => (record === null || record.choice === null ? null : `${String(record.choice.revision)} ${record.choice.digest}`);
+
+export function chosen(turn: Turn, { action, spareId, about }: Extract<BridgeEvent, { readonly type: "chosen" }>): void {
+  const { state } = turn;
+  if (state.ended || !offered(state).includes(action)) return;
+  // Pressed in another tab, over a version that is not the newest any more: nothing is chosen, and both tabs ask about the newest.
+  if (action === "mine" && about !== undefined && about !== choiceOf(state)) return;
+  if (SENDERS.includes(action) && !sends(turn)) {
+    turn.set({ goesAlong: action === "keep-as-new-plan" });
+    turn.emit({ type: "ask-sender", action, about: choiceOf(state) });
+    askSender(turn);
+    return;
+  }
+  switch (action) {
+    case "mine":
+      pressMine(turn, spareId);
+      return;
+    case "theirs":
+    case "open-saved-version":
+    case "show-sent-plan":
+      pressTheirs(turn, action, spareId);
+      return;
+    case "restore":
+      pressRestore(turn);
+      return;
+    case "bring-along":
+      turn.set({ pressing: "bring-along", notice: null });
+      turn.look("bring");
+      return;
+    case "words-stay":
+    case "words-go":
+      pressWords(turn, action, spareId);
+      return;
+    case "keep-as-new-plan":
+      pressKeepAsNew(turn);
+      return;
+    case "withdraw-and-keep":
+      turn.set({ pressing: "withdraw-and-keep", notice: null });
+      fly(turn, "withdraw");
+      return;
+    case "continue-here":
+      turn.set({ goOnHere: true });
+      sendAgain(turn);
+      return;
+    case "retry":
+      if (state.reload === "identity") pressReload(turn);
+      else sendAgain(turn);
+      return;
+    case "reload":
+      pressReload(turn);
+      return;
+    case "open-without-sign-in":
+      turn.emit({ type: "reload", as: "without-sign-in" });
+      return;
+    case "sign-in":
+      turn.emit({ type: "go", to: { kind: "sign-in" } });
+      return;
+    case "open-device-draft":
+      turn.emit({ type: "go", to: { kind: "device-draft" } });
+      return;
+    case "open-earlier-planner":
+      turn.emit({ type: "go", to: { kind: "earlier-planner", planId: state.record?.about.id ?? state.scope?.layout ?? state.ref } });
+      return;
+  }
+}
+
+/** A reload that the person has asked for, or that Studio's busy signal has allowed. Ids that another plan holds are renewed just before it. */
+export function pressReload(turn: Turn): void {
+  const { scope, stopped } = turn.state;
+  if (scope !== null && stopped?.reason?.kind === "identity") turn.emit({ type: "renew", scope, ids: stopped.reason.ids });
+  leave(turn);
+}
+
+function leave(turn: Turn): void {
+  // What only this tab has: the browser asks before it lets the page go, and a page they stay on goes on.
+  const ended = !goesWithTheTab(turn.state);
+  turn.set({ ended, pressing: null });
+  turn.emit({ type: "reload", as: "itself" });
+}
+
+/** The press has done nothing, and says so. What was owed before it is owed still. */
+function giveUp(turn: Turn, notice: Notice): void {
+  turn.set({ pressing: null, aside: null, notice });
+  if (hasUnsent(turn.state) && sends(turn)) due(turn);
+  judgeWhatWasRead(turn);
+}
+
+/** A version that came while the press was under way. */
+function judgeWhatWasRead(turn: Turn): void {
+  if (turn.state.read !== null) turn.look("judge");
+}
+
+/** What stands here is work of nobody's as they opened it, with nothing changed since: a copy, and it was made to be let go again. */
+const isOnlyOpened = ({ record, copy, changed }: BridgeState): boolean =>
+  !changed && record?.personDecides === "opened" && copy !== null && copy.digest !== null && copy.digest === record.fromNobody?.plan;
+
+/**
+ * A version that cannot be set aside is not replaced, but for a copy of nobody's work with nothing changed in it: that one
+ * goes all the same, and the work is named to them again. Whoever only looked at a stranger's work is never left with it.
+ */
+function notAside(turn: Turn, whose: "mine" | "theirs", full: boolean): void {
+  if (whose === "mine" && isOnlyOpened(turn.state)) turn.look("let-go");
+  else giveUp(turn, { kind: "not-set-aside", whose, full });
+}
+
+/** The copy as it stands now: another tab may have gone on with it since. */
+export function letGo(turn: Turn, look: DeviceLook): void {
+  if (look.bridge.kind !== "record") {
+    fault(turn);
+    return;
+  }
+  sawCopy(turn, look, look.bridge.record);
+  if (isOnlyOpened(turn.state)) placeTheirs(turn, look.mark, null);
+  else giveUp(turn, { kind: "not-set-aside", whose: "mine", full: turn.state.aside === null });
+}
+
+/** Puts a version aside, or says that it cannot be. */
+function putAside(turn: Turn, pressing: Pressing, id: string, why: SetAsideWhy, version: "copy" | Loaded): void {
+  const { scope } = turn.state;
+  const note = noteFor(turn, id, why);
+  if (scope === null) return;
+  turn.set({ pressing, aside: note === null ? null : { note, kept: false }, notice: null });
+  if (note === null) {
+    notAside(turn, version === "copy" ? "mine" : "theirs", true);
+    return;
+  }
+  turn.emit({ type: "set-aside", scope, note, version });
+}
+
+/** "Keep mine": the other version is set aside, then the work is sent against exactly the version that was shown. */
+function pressMine(turn: Turn, spareId: string): void {
+  const { theirs, notice, record } = turn.state;
+  const asked = record?.choice ?? null;
+  // The version the choice is about is not here, as after an opening with no answer: the plan is read first, and the person asked again.
+  const shown = theirs === null ? null : asCopyWasRead(theirs, record?.base ?? null);
+  if (theirs === null || shown === null || asked === null || shown.revision !== asked.revision || shown.digest !== asked.digest) {
+    turn.set({ notice: null });
+    fly(turn, "load");
+    return;
+  }
+  // They were told that it could not be kept here, and have pressed again.
+  if (notice?.kind === "not-set-aside" && notice.whose === "theirs") {
+    turn.set({ aside: null, notice: null });
+    turn.look("mine");
+    return;
+  }
+  putAside(turn, "mine", spareId, "theirs", theirs);
+}
+
+export function sendMine(turn: Turn, look: DeviceLook, spareId: string): void {
+  const { theirs, aside } = turn.state;
+  turn.set({ pressing: null });
+  if (theirs === null) return;
+  if (look.bridge.kind !== "record") {
+    fault(turn);
+    return;
+  }
+  const kept = aside?.kept === true ? aside.note : null;
+  const record = kept === null ? look.bridge.record : { ...look.bridge.record, setAside: [...look.bridge.record.setAside, kept] };
+  if (saveFrom(turn, look, record, spareId, theirs)) {
+    // Sent against the version they were shown. If another has come since, the platform refuses it and says so.
+    turn.set({ read: null, landed: null });
+    return;
+  }
+  // Nothing was sent, so nothing was chosen, and what was set aside for it goes again.
+  turn.set({ record: look.bridge.record, aside: null });
+  if (kept !== null && turn.state.scope !== null) turn.emit({ type: "forget-aside", scope: turn.state.scope, id: kept.id });
+  judgeWhatWasRead(turn);
+}
+
+/** "Show the other version", "Open the saved version" and "Show the sent plan": the person's own is set aside and read back before anything takes its place. */
+function pressTheirs(turn: Turn, pressing: "theirs" | "open-saved-version" | "show-sent-plan", spareId: string): void {
+  const { theirs } = turn.state;
+  if (pressing === "theirs" && theirs !== null) {
+    putAside(turn, pressing, spareId, "mine", "copy");
+    return;
+  }
+  turn.set({ pressing, theirs: null, aside: null, notice: null });
+  fly(turn, "load");
+}
+
+/** The version a press asked for has come. */
+export function readForPress(turn: Turn, look: DeviceLook, spareId: string): void {
+  const { read, pressing } = turn.state;
+  if (read === null || pressing === null) return;
+  if (look.copy === null || look.bridge.kind !== "record") {
+    turn.set({ read: null });
+    fault(turn);
+    return;
+  }
+  // The press may still come to nothing. Whether the plan can be changed is so either way, and is kept and said now.
+  keep(turn, look, { ...look.bridge.record, about: read.about });
+  allow(turn, read, look, hasUnsent(turn.state));
+  turn.set({ theirs: read, read: null, landed: null, stopped: null });
+  // So is it that words were taken out since this copy was read: they leave it at a reload, whatever becomes of the press.
+  const { base } = look.bridge.record;
+  if (base !== null && base.removals !== read.base.removals) turn.set({ reload: "removed" });
+  putAside(turn, pressing, spareId, pressing === "open-saved-version" ? "open-saved-version" : "mine", "copy");
+}
+
+export function notReadForPress(turn: Turn): void {
+  land(turn);
+  giveUp(turn, { kind: "saved-version-unread" });
+}
+
+export function asideForPress(turn: Turn, id: string, mark: string | null): void {
+  const { pressing, aside, theirs, scope, record } = turn.state;
+  if (scope === null) return;
+  // The press it was for is over: no record names this version, and it goes again.
+  if (aside?.note.id !== id || theirs === null || record === null) {
+    if (mark !== null) turn.emit({ type: "forget-aside", scope, id });
+    return;
+  }
+  if (mark === null) {
+    notAside(turn, pressing === "mine" ? "theirs" : "mine", false);
+    return;
+  }
+  turn.set({ aside: { ...aside, kept: true } });
+  if (pressing === "mine") turn.look("mine");
+  else placeTheirs(turn, mark, aside.note);
+}
+
+/** The version they chose takes the place of the copy as it stood at `over`. `note`: of the version that this copy was set aside as. */
+function placeTheirs(turn: Turn, over: string, note: SetAsideNote | null): void {
+  const { theirs, scope, record } = turn.state;
+  if (scope === null || theirs === null || record === null) return;
+  // A save of the person's that nobody answered can still land on the version now chosen: it is settled from there.
+  const unanswered = record.unanswered.filter((save) => save.expectedRevision === theirs.base.revision).map((save) => ({ ...save, chosen: false }));
+  // The count of removals stays the one the person's copy was read at. When it has moved since, the page that opens goes through what was set aside, by its own record (4.6).
+  const removals = record.base?.removals ?? theirs.base.removals;
+  const next: BridgeRecordV1 = { ...newRecord(theirs.about, { ...theirs.base, removals }), unanswered, dropped: unanswered.length > 0 ? record.dropped : { any: false, texts: [] }, setAside: [...record.setAside, ...(note === null ? [] : [note])], fromNobody: note === null || record.fromNobody === null ? null : { ...record.fromNobody, later: false } };
+  turn.emit({ type: "place", placing: { scope, over, put: { kind: "document", document: theirs.document, savedAt: theirs.base.savedAt }, record: next, orInTab: false } });
+}
+
+export function placedForPress(turn: Turn, as: "placed" | "moved" | "refused"): void {
+  const { aside, pressing, scope } = turn.state;
+  if (scope === null) return;
+  if (as === "placed") {
+    if (pressing === "restore" && aside !== null) turn.emit({ type: "forget-aside", scope, id: aside.note.id });
+    leave(turn);
+    return;
+  }
+  // Something was changed in between, or the device would not take it: nothing was replaced, and the press has done nothing.
+  if (pressing !== "restore" && aside?.kept === true) turn.emit({ type: "forget-aside", scope, id: aside.note.id });
+  giveUp(turn, pressing === "restore" ? { kind: "not-restored" } : { kind: "not-replaced", why: as === "moved" ? "changed" : "device" });
+  turn.look("peek");
+}
+
+/** "Restore": the version set aside last comes back with its own record, so that whatever it was asked about is asked again. */
+function pressRestore(turn: Turn): void {
+  const { record, scope } = turn.state;
+  const note = record?.setAside.at(-1);
+  if (note === undefined || scope === null) return;
+  turn.set({ pressing: "restore", aside: { note, kept: true }, notice: null });
+  turn.look("restore");
+}
+
+/** What is about to be replaced is looked at first: a change that nobody has saved is in no history, and would be gone. */
+export function findAside(turn: Turn, look: DeviceLook): void {
+  const { aside, scope } = turn.state;
+  if (aside === null || scope === null) return;
+  if (look.bridge.kind !== "record") {
+    fault(turn);
+    return;
+  }
+  sawCopy(turn, look, look.bridge.record);
+  if (hasUnsent(turn.state)) giveUp(turn, { kind: "not-restored" });
+  else turn.emit({ type: "find-aside", scope, id: aside.note.id });
+}
+
+export function foundAside(turn: Turn, found: BridgeRecordV1 | null): void {
+  const { record, aside, scope, copy } = turn.state;
+  if (record === null || aside === null || scope === null || copy === null) return;
+  if (found === null) {
+    giveUp(turn, { kind: "not-restored" });
+    return;
+  }
+  const { id } = aside.note;
+  const next: BridgeRecordV1 = {
+    ...found, about: record.about, unanswered: [], dropped: notAskedAfter(found), choice: null,
+    // Nobody's work is still that when it is brought back: nothing of it is sent before they have said so.
+    personDecides: found.personDecides === "opened" ? "opened" : true, fromNobody: record.fromNobody === null ? null : { ...record.fromNobody, later: found.fromNobody?.later === true },
+    setAside: record.setAside.filter((note) => note.id !== id),
+  };
+  turn.emit({ type: "place", placing: { scope, over: copy.mark, put: { kind: "version", id }, record: next, orInTab: false } });
+}
+
+/** "Open that work": they are given a copy of what was made here with nobody signed in, in place of a copy of theirs that the platform has. */
+export function bringForPress(turn: Turn, look: DeviceLook, before: LeftBefore | null): void {
+  const { scope } = turn.state;
+  if (scope === null) return;
+  if (look.bridge.kind !== "record") {
+    fault(turn);
+    return;
+  }
+  const { record } = look.bridge;
+  sawCopy(turn, look, record);
+  if (before === null || record.base === null || hasUnsent(turn.state)) giveUp(turn, { kind: "not-brought" });
+  else turn.emit({ type: "bring-along", to: scope, before, server: record.base });
+}
+
+export function broughtForPress(turn: Turn, ok: boolean): void {
+  if (ok) {
+    leave(turn);
+    return;
+  }
+  giveUp(turn, { kind: "not-brought" });
+  // A page that the device kept nothing for has its records to itself, and nothing can come to them: the next one may have the device's again.
+  if (turn.state.keptOn === "tab" && !goesWithTheTab(turn.state)) turn.set({ reload: "held" });
+}
+
+/** The words the server may have taken out: they stay, and are the person's own from here on; or they go. */
+function pressWords(turn: Turn, action: "words-stay" | "words-go", spareId: string): void {
+  const { record, scope, copy, theirs, stopped } = turn.state;
+  if (record === null || scope === null || copy === null) return;
+  const settled: BridgeRecordV1 = { ...record, inDoubt: [] };
+  if (action === "words-stay") {
+    turn.set({ record: settled });
+    turn.emit({ type: "record", scope, record: settled });
+    // Asked before a new plan is made: of this one nothing is sent, and nothing is chosen.
+    if (stopped?.cause !== "words-in-doubt") return;
+    // They had pressed "Keep mine", and were asked this first.
+    if (record.choice !== null && theirs !== null) pressMine(turn, spareId);
+    else sendAgain(turn);
+    return;
+  }
+  const edits: TextEdit[] = record.inDoubt.map(({ id, field, instead }) => ({ id, field, text: instead }));
+  turn.set({ pressing: "words-go" });
+  turn.emit({ type: "reword", scope, over: copy.mark, edits, record: settled });
+}
+
+export function reworded(turn: Turn, as: "placed" | "moved" | "refused"): void {
+  if (as === "placed") {
+    leave(turn);
+    return;
+  }
+  const { stopped } = turn.state;
+  const held = stopped?.cause === "words-in-doubt";
+  turn.set({ pressing: null, stopped: held ? null : stopped, notice: as === "refused" ? { kind: "words-not-removed" } : null });
+  turn.look(held ? "send" : "peek");
+  judgeWhatWasRead(turn);
+}
+
+/** "Keep it as a new plan": its id first, then the copy, under the new plan's own scope with every id renewed, then the plan. This one's copy stays as it is. */
+function pressKeepAsNew(turn: Turn): void {
+  const { scope, record, making } = turn.state;
+  if (scope === null || record === null) return;
+  turn.set({ pressing: "keep-as-new-plan", notice: null });
+  // The one asked for before may have been made: it is asked for again, with the copy as it is now.
+  if (making !== null) newPlanNamed(turn, making.planId);
+  else turn.emit({ type: "name-new-plan", person: scope.person });
+}
+
+/** It was not made, as far as anybody knows. One that is known not to have been leaves nothing here. */
+function notMade(turn: Turn): void {
+  const { making, scope } = turn.state;
+  const known = making?.unsaid !== true;
+  if (known) {
+    if (making !== null && scope !== null) turn.emit({ type: "drop", scope: scopeOf(scope.person, scope.venue, making.planId) });
+    turn.set({ making: null });
+  }
+  giveUp(turn, { kind: "not-made", known });
+}
+
+export function newPlanNamed(turn: Turn, planId: string | null): void {
+  const { pressing, scope, record } = turn.state;
+  if (pressing !== "keep-as-new-plan" || scope === null || record === null) return;
+  if (planId === null) {
+    notMade(turn);
+    return;
+  }
+  turn.set({ making: turn.state.making ?? { planId, unsaid: false } });
+  turn.emit({ type: "renew-into", from: scope, to: scopeOf(scope.person, scope.venue, planId), record: newPlansRecord(record, scope.person, planId) });
+}
+
+/** Whoever makes a plan reads it as its owner, or as the browser that made it where nobody is signed in: whatever they were to the old one. */
+function newPlansRecord(record: BridgeRecordV1, person: string, planId: string): BridgeRecordV1 {
+  const { about } = record;
+  const reader = person === NOBODY ? "maker" : about.reader === "venue" ? "venue" : "owner";
+  return newRecord({
+    ...about, id: planId, code: null, class: person === NOBODY ? "preview" : "owned", revision: 1, format: 2, reader, mode: "edit", viewReason: null,
+    reviewStatus: "draft", canWithdraw: false, decisions: [], olderTableNumbers: [], tableNumbering: "none",
+  }, null);
+}
+
+export function renewed(turn: Turn, ok: boolean): void {
+  if (turn.state.pressing !== "keep-as-new-plan") return;
+  if (ok) fly(turn, "make");
+  else notMade(turn);
+}
+
+export function answeredMake(turn: Turn, event: Extract<BridgeEvent, { readonly type: "answered" }>): void {
+  const { making, record, scope, flight } = turn.state;
+  if (making === null || record === null || scope === null) return;
+  const meaning = meaningOfMakeAnswer(event.answer);
+  if (meaning.kind === "unsaid") {
+    turn.set({ making: { ...making, unsaid: true } });
+    // Asked again under the same id, which makes one plan however often it is sent; and after a while the person is told, and can do something else.
+    if ((flight?.tries ?? 0) + 1 < TIMING.makeAsked) {
+      waitForTurn(turn, meaning.seconds);
+    } else {
+      land(turn);
+      notMade(turn);
+    }
+    return;
+  }
+  land(turn);
+  if (meaning.kind === "refused") {
+    // An earlier asking that nobody answered may have made it all the same.
+    notMade(turn);
+    return;
+  }
+  const made = meaning.answer;
+  const base = baseOfNewPlan(made);
+  turn.emit({ type: "record", scope: scopeOf(scope.person, scope.venue, making.planId), record: { ...newPlansRecord(record, scope.person, making.planId), base } });
+  turn.emit({ type: "remember", plan: { planId: making.planId, code: made.code, venueId: scope.venue } });
+  // Where they stay here all the same and press again, that is another plan.
+  turn.set({ made: making.planId, making: null });
+  goToNewPlan(turn, making.planId);
+}
+
+/** The tab that sends has made it. Where the press was made in this one, this one goes there too. */
+export function goToNewPlan(turn: Turn, planId: string): void {
+  // The new plan has the room, its groups and the count. What only this tab has beside them the browser asks about, as at a reload.
+  turn.set({ ended: turn.state.onlyHere.length === 0, pressing: null, goesAlong: false });
+  turn.emit({ type: "go", to: { kind: "plan", ref: planId } });
+}
+
+export function answeredWithdraw(turn: Turn, event: Extract<BridgeEvent, { readonly type: "answered" }>): void {
+  const { answer } = event;
+  land(turn);
+  if (answer.kind === "response" && answer.status >= 200 && answer.status < 300) {
+    fly(turn, "load");
+    return;
+  }
+  // The answer may have been lost on its way back: whether the plan is still with the venue is read, and not guessed.
+  const known = saysNo(answer);
+  giveUp(turn, { kind: "not-withdrawn", known });
+  if (!known) fly(turn, "load");
+}

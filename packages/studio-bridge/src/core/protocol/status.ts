@@ -1,0 +1,169 @@
+import type { Action, ActionId, OutcomeCode, OutcomeKind, Status } from "../../ports/studio-surface.js";
+import { standingLines } from "../records/names.js";
+import { offered } from "./offered.js";
+import { hasNobodysWork, hasOlderWork, hasUnsent, isOver, isOwed, isWhoseItIs } from "./phase.js";
+import type { BridgeState } from "./state.js";
+import {
+  ACTION_WORDS, ASIDE_WORDS, CHANGED_WORDS, day, inThisTab, moment, NOTICE_WORDS, READ_ONLY_WORDS, REASON_WORDS, RELOAD_WORDS, RESTORE_WORDS, STANDING_WORDS, STATE_WORDS, tooManyToChange,
+} from "./words.js";
+
+// ---------------------------------------------------------------------------
+// What the person is told, from what is known (contract 5). It decides
+// nothing: the state it describes is worked out in phase.ts.
+// ---------------------------------------------------------------------------
+
+/** The device's records of the plan are gone, so nothing of it is said to be kept anywhere, and no sign-in would save it. */
+const hasNoRecords = ({ reload }: BridgeState): boolean => reload === "fault";
+
+/** Where a refusal can be put right on the spot, the short words come first and the reason says the rest. */
+function wordsOf(state: BridgeState): string {
+  const { phase, cause, reason, readOnly } = state;
+  switch (phase) {
+    case "opening": return STATE_WORDS.opening;
+    case "saved": return STATE_WORDS.saved;
+    case "saving": return STATE_WORDS.saving;
+    case "changed-elsewhere": return isWhoseItIs(state) ? STATE_WORDS.notSaved : STATE_WORDS.changed;
+    case "view-only": return readOnlyWords(state) ?? READ_ONLY_WORDS[readOnly ?? "saving-not-open"];
+    case "not-saved": break;
+  }
+  if (hasNoRecords(state)) return STATE_WORDS.notSavedYet;
+  if (cause === "paused") return STATE_WORDS.paused;
+  if (cause === "offline" || cause === "unreachable") return STATE_WORDS.offline;
+  return reason?.kind === "placement" || reason?.kind === "held" || reason?.kind === "fault" ? STATE_WORDS.notSavedYet : STATE_WORDS.notSaved;
+}
+
+function readOnlyWords(state: BridgeState): string | null {
+  const { readOnly, copy, record } = state;
+  if (readOnly === null) return null;
+  // What it was closed for is over, and only a reload is still to come.
+  if (isOver(state)) return READ_ONLY_WORDS["newer-document"];
+  return readOnly === "too-many-pieces" && copy !== null && record !== null ? tooManyToChange(copy.pieces, record.about.limits.pieces) : READ_ONLY_WORDS[readOnly];
+}
+
+const inDoubt = ({ record }: BridgeState): string => REASON_WORDS.wordsInDoubt(new Set(record?.inDoubt.map((word) => word.id)).size);
+
+function reasonWords(state: BridgeState): string | null {
+  const { cause, reason, record } = state;
+  switch (reason?.kind) {
+    case "placement": return REASON_WORDS.outside(reason.pieces);
+    case "held": return REASON_WORDS.held;
+    case "note-there": return REASON_WORDS.noteThere;
+    case "document":
+    case "identity": return REASON_WORDS.document;
+    case "pieces": return REASON_WORDS.tooManyPieces(reason.pieces, reason.limit);
+    case "size": return REASON_WORDS.tooLarge(reason.bytes, reason.limit, record?.about.reader === "link" || record?.about.reader === "maker");
+    case "fault": return REASON_WORDS.fault;
+    case "earlier-planner": return REASON_WORDS.earlierPlanner;
+    case "words-removed": return state.keptOn === "tab" ? REASON_WORDS.wordsRemovedInTab : state.phase === "changed-elsewhere" ? CHANGED_WORDS.wordsFirst : REASON_WORDS.wordsRemoved;
+    case "not-furnished": return REASON_WORDS.notFurnished;
+    case "newer-document": return REASON_WORDS.newerDocument;
+    case "sign-in": return REASON_WORDS.signedOutChoosing;
+    case "said": return reason.sentence;
+    case undefined: break;
+  }
+  switch (cause) {
+    case "signed-out": return REASON_WORDS.signedOut;
+    case "no-access": return REASON_WORDS.noAccess;
+    case "gone": return REASON_WORDS.gone;
+    case "sign-in-or-not-found": return hasUnsent(state) && !hasNoRecords(state) ? REASON_WORDS.signInOrNotFound : REASON_WORDS.signInToOpen;
+    case "saving-not-open": return REASON_WORDS.savingNotOpen;
+    case "words-in-doubt": return inDoubt(state);
+    default: return null;
+  }
+}
+
+/** The words as they are true of where the work is kept. Versions set aside are on the device either way. */
+const keptIn = (state: BridgeState): ((words: string) => string) => (state.keptOn === "tab" ? inThisTab : (words) => words);
+
+function changedWords(state: BridgeState, wallNow: number): readonly string[] {
+  const { cause, readOnly, told, record } = state;
+  const why = reasonWords(state);
+  // Nobody's work is not called theirs.
+  const opened = record?.personDecides === "opened";
+  if (cause === "sent") {
+    const sent = CHANGED_WORDS.sent;
+    const line = readOnly !== null && readOnly in sent ? sent[readOnly as keyof typeof sent] : sent.sent;
+    return [line, opened ? CHANGED_WORDS.madeByNobody : CHANGED_WORDS.since, ...(why === null ? [] : [why])];
+  }
+  if (isWhoseItIs(state)) return [why ?? CHANGED_WORDS.fromNobody];
+  const choice = record?.choice ?? null;
+  // What is known of one version is said of no other: the choice may have moved on in another tab since.
+  const { at, by } = told !== null && told.revision === choice?.revision ? told : { at: null, by: null };
+  const saves = (choice?.revision ?? 0) - (record?.base?.revision ?? Infinity);
+  return [CHANGED_WORDS.by(by, at === null ? null : moment(at, wallNow)), ...(saves > 1 ? [CHANGED_WORDS.further(saves)] : []), why ?? (opened ? CHANGED_WORDS.fromNobody : CHANGED_WORDS.asked)];
+}
+
+function noticeWords(state: BridgeState, wallNow: number): readonly string[] {
+  const says = NOTICE_WORDS;
+  const { notice } = state;
+  const kept = keptIn(state);
+  switch (notice?.kind) {
+    case undefined: return [];
+    case "restored": return [kept(says.restored(notice.at === null ? null : moment(notice.at, wallNow)))];
+    case "not-checked": return [says.notChecked(moment(notice.since, wallNow))];
+    case "brought-in": return [says.broughtIn];
+    case "loaded-again": return [says.loadedAgain];
+    case "words-changed": return [says.wordsChanged(notice.pieces)];
+    case "not-set-aside": return [...(notice.full ? [says.tenKept] : []), notice.whose === "mine" ? says.mineNotKept : says.theirsNotKept];
+    case "not-replaced": return [notice.why === "changed" ? says.changedMeanwhile : says.otherNotTaken];
+    case "saved-version-unread": return [says.savedVersionUnread];
+    case "not-withdrawn": return [notice.known ? says.notWithdrawn : says.withdrawnUnknown];
+    case "not-made": return [kept(notice.known ? says.notMade : says.madeUnknown)];
+    case "not-restored": return [says.notRestored];
+    case "not-brought": return [says.notBrought];
+    case "words-not-removed": return [says.wordsNotRemoved];
+  }
+}
+
+function detailOf(state: BridgeState, wallNow: number): string | null {
+  const { phase, cause, record, reload, reason } = state;
+  if (phase === "opening") return null;
+  const kept = keptIn(state);
+  const lines = [...noticeWords(state, wallNow)];
+  if (phase === "changed-elsewhere") lines.push(...changedWords(state, wallNow).map(kept));
+  else if (phase === "not-saved") lines.push(...[cause === "saving-not-open" && record?.personDecides === "opened" ? CHANGED_WORDS.madeByNobody : null, reasonWords(state)].filter((line) => line !== null).map(kept));
+  else if (phase === "view-only" && state.readOnly === "newer-document") lines.push(REASON_WORDS.newerDocument);
+  else if (phase === "saved" && state.personGone) lines.push(REASON_WORDS.signedOut);
+  // Asked here before a new plan can take them along, and not only before a save (4.6).
+  if (cause !== "words-in-doubt" && offered(state).includes("words-stay")) lines.push(inDoubt(state));
+  // What was set aside is named, and which one it is, while nothing of theirs waits to be saved or chosen.
+  const last = record?.setAside.at(-1);
+  if (last !== undefined && !isOwed(state)) lines.push(ASIDE_WORDS[last.why](moment(last.at, wallNow), day(last.until)));
+  if (reload !== null && reload !== "fault" && reload !== "identity" && reason?.kind !== "words-removed" && reason?.kind !== "newer-document") lines.push(reload === "removed" && state.keptOn === "tab" && isOwed(state) ? REASON_WORDS.wordsRemovedInTab : RELOAD_WORDS[reload]);
+  return lines.length === 0 ? null : lines.join(" ");
+}
+
+export function actionsFor(ids: readonly ActionId[], state: BridgeState | null): readonly Action[] {
+  const last = state?.record?.setAside.at(-1);
+  return ids.map((id) => ({ id, label: id === "restore" && last !== undefined ? RESTORE_WORDS[last.why] : ACTION_WORDS[id] }));
+}
+
+/** Each says where the records are: one line may stand for several, and is the tab's as soon as one of them is. */
+function deviceOnlyLines(state: BridgeState): readonly string[] {
+  const { names, onlyHere } = state;
+  const here = standingLines(onlyHere);
+  return [...standingLines(names).map((line) => (here.includes(line) ? inThisTab(line) : line)), ...(hasOlderWork(state) ? [STANDING_WORDS.earlierPlanner] : []), ...(hasNobodysWork(state) ? [STANDING_WORDS.signedOut] : [])];
+}
+
+export function statusOf(state: BridgeState, wallNow: number): Status {
+  const readOnly = readOnlyWords(state);
+  return {
+    state: state.phase, cause: state.cause, words: hasNoRecords(state) ? wordsOf(state) : keptIn(state)(wordsOf(state)), detail: detailOf(state, wallNow), keptOn: state.keptOn,
+    deviceOnly: deviceOnlyLines(state),
+    actions: actionsFor(offered(state), state),
+    readOnly: state.readOnly === null || readOnly === null ? null : { reason: state.readOnly, words: readOnly },
+    reloadOffered: state.reload !== null, since: state.since,
+  };
+}
+
+/** What a page that could not open the plan offers. */
+export function actionsWithoutPlan(kind: OutcomeKind, code: OutcomeCode): readonly ActionId[] {
+  switch (kind) {
+    case "unreachable": return code === "sign-in-unchecked" ? ["retry", "open-without-sign-in"] : ["retry"];
+    case "no-access": return code === "sign-in" ? ["sign-in", "open-without-sign-in"] : [];
+    case "not-found": return code === "sign-in-or-not-found" ? ["sign-in"] : [];
+    case "newer": return ["reload"];
+    case "other-planner": return ["open-earlier-planner"];
+    default: return [];
+  }
+}

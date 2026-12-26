@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import { ACTION_IDS } from "../../ports/studio-surface.js";
+import * as words from "../../core/protocol/words.js";
+import { statusOf } from "../../core/protocol/status.js";
+import { opened } from "../../core/protocol/step.js";
+import { phaseOf } from "../../core/protocol/phase.js";
+import type { BridgeState, Cause, Reason } from "../../core/protocol/state.js";
+import { loadedOf, newRecord } from "../../core/protocol/loaded.js";
+import { annasPlan, PLAN } from "../../model/protocol/made-up.js";
+import { handle, tokenOf } from "../../model/protocol/server.js";
+import { PlanEnvelopeV1Schema } from "@omnitwin/types";
+
+const NOW = "2026-12-24T14:05:00.000Z";
+const LATER = Date.parse("2026-12-24T15:00:00.000Z");
+const { answer } = handle(annasPlan(), { what: "load", ref: PLAN, auth: { token: tokenOf("anna"), claimSecret: null } }, "anna", NOW);
+const loaded = loadedOf(PlanEnvelopeV1Schema.parse((answer as { readonly json: { readonly data: unknown } }).json.data));
+
+/** An open plan with work the platform has not confirmed, and whatever a case is about. */
+function state(more: Partial<BridgeState> = {}): BridgeState {
+  const first = opened({ ref: PLAN, person: "anna", known: null, online: true, visible: true, locks: false, client: { bridge: "1", studio: "1" } }, NOW).state;
+  const { readOnly = null } = more;
+  const record = newRecord({ ...loaded.about, viewReason: readOnly === "sent" || readOnly === "approved" || readOnly === "saving-not-open" ? readOnly : null }, loaded.base);
+  const all: BridgeState = { ...first, started: true, flight: null, record, copy: { digest: "another", mark: "", pieces: 2 }, ...more };
+  return { ...all, ...phaseOf(all) };
+}
+const saved = (more: Partial<BridgeState> = {}): BridgeState => state({ copy: { digest: loaded.base.digest, mark: "", pieces: 2 }, ...more });
+const stopped = (cause: Cause, reason: Reason | null = null): BridgeState => state({ stopped: { cause, reason } });
+const said = (from: BridgeState): string => {
+  const { words: short, detail } = statusOf(from, LATER);
+  return detail === null ? short : `${short} | ${detail}`;
+};
+
+describe("every state and cause has exactly its words (contract 5.1)", () => {
+  it.each<[string, BridgeState, string]>([
+    ["opening", state({ started: false }), "Opening"],
+    ["saved", saved(), "Saved"],
+    ["saving", state(), "Saving"],
+    ["offline", state({ online: false }), "Offline: kept on this device"],
+    ["unreachable", state({ silent: true }), "Offline: kept on this device"],
+    ["paused", state({ paused: true }), "Saving is paused for a moment. Kept on this device."],
+    ["saving not open", stopped("saving-not-open"), "Not saved: kept on this device | Changes stay on this device"],
+    ["signed out", stopped("signed-out"), "Not saved: kept on this device | Your sign-in has ended. Changes save when you sign in."],
+    ["a sign-in the platform refused", stopped("signed-out", { kind: "said", sentence: "Confirm your email address first." }), "Not saved: kept on this device | Confirm your email address first."],
+    ["no access", stopped("no-access"), "Not saved: kept on this device | You can no longer change this plan."],
+    ["gone", stopped("gone"), "Not saved: kept on this device | This plan is no longer on Venviewer."],
+    ["sign in, or not found", stopped("sign-in-or-not-found"), "Not saved: kept on this device | This plan was not found. If it is saved to an account, sign in to save these changes."],
+    ["too many pieces", stopped("too-large", { kind: "pieces", pieces: 1012, limit: 1000 }), "Not saved: kept on this device | This plan has 1,012 pieces. Venviewer keeps up to 1,000. Remove 12 to save."],
+    ["too large", stopped("too-large", { kind: "size", bytes: 2_100_000, limit: 2_000_000 }), "Not saved: kept on this device | This plan is too large to save from here: 2,051 KB, and Venviewer takes up to 1,954 KB."],
+    ["pieces outside the room", stopped("refused", { kind: "placement", pieces: 3 }), "Not saved | 3 pieces are outside the room as Venviewer has it. Move them in to save."],
+    ["a held piece removed", stopped("refused", { kind: "held" }), "Not saved | A piece with a note that cannot be shown here was removed. Put it back to save."],
+    ["somebody else's note in the way", stopped("refused", { kind: "note-there" }), "Not saved: kept on this device | The other version has a note that cannot be shown here, and yours would take its place. Show the other version to go on."],
+    ["a document it cannot be saved as", stopped("refused", { kind: "document" }), "Not saved: kept on this device | This plan could not be saved as it is. Nothing is lost."],
+    ["records gone", stopped("refused", { kind: "fault" }), "Not saved | This device's records of the plan are missing or cannot be read. Reload to open the plan again."],
+    // Nothing of it is kept anywhere, and no sign-in would save it.
+    ["records gone, and then the sign-in", { ...stopped("sign-in-or-not-found"), reload: "fault" }, "Not saved | This plan was not found. If it is saved to an account, sign in to open it."],
+    ["records gone, and then the plan", { ...stopped("gone"), reload: "fault", keptOn: "tab" }, "Not saved | This plan is no longer on Venviewer."],
+    ["changed elsewhere", state({ record: { ...newRecord(loaded.about, loaded.base), choice: { revision: 2, digest: "x" } }, told: { revision: 2, at: "2026-12-24T14:05:00.000Z", by: "Cara" } }),
+      `Changed elsewhere | Cara changed the plan at ${words.moment("2026-12-24T14:05:00.000Z", LATER)}. Your changes are kept on this device. Nothing is saved until you choose.`],
+    ["changed elsewhere, and nobody says by whom or when", state({ record: { ...newRecord(loaded.about, loaded.base), choice: { revision: 2, digest: "x" } } }),
+      "Changed elsewhere | The plan was changed elsewhere. Your changes are kept on this device. Nothing is saved until you choose."],
+    ["changed elsewhere twice", state({ record: { ...newRecord(loaded.about, loaded.base), choice: { revision: 3, digest: "x" } }, told: { revision: 3, at: "2026-12-24T14:05:00.000Z", by: null } }),
+      `Changed elsewhere | The plan was changed at ${words.moment("2026-12-24T14:05:00.000Z", LATER)}. 2 versions have been saved since the one you changed. Your changes are kept on this device. Nothing is saved until you choose.`],
+    ["changed elsewhere, and what is known is of a version before it", state({ record: { ...newRecord(loaded.about, loaded.base), choice: { revision: 3, digest: "x" } }, told: { revision: 2, at: "2026-12-24T14:05:00.000Z", by: "Cara" } }),
+      "Changed elsewhere | The plan was changed elsewhere. 2 versions have been saved since the one you changed. Your changes are kept on this device. Nothing is saved until you choose."],
+    ["sent to the venue", state({ readOnly: "sent" }), "Changed elsewhere | This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept on this device."],
+    ["approved", state({ readOnly: "approved" }), "Changed elsewhere | This plan is approved, so it cannot be changed now. Your changes since then are kept on this device."],
+    ["view only: sent", saved({ readOnly: "sent" }), "View only: sent to the venue"],
+    ["view only, and what it was closed for is over", { ...saved({ readOnly: "sent" }), record: newRecord(loaded.about, loaded.base), reload: "opened" }, "View only | This plan can be changed again. Reload to change it."],
+    ["view only: saving is not open", saved({ readOnly: "saving-not-open" }), "View only: saving is not open yet"],
+  ])("%s", (_name, from, expected) => {
+    expect(said(from)).toBe(expected);
+  });
+});
+
+describe("where the work is kept", () => {
+  it("with only this tab holding it, no line says that the device does", () => {
+    const every: readonly BridgeState[] = [
+      state({ online: false }), state({ paused: true }), stopped("signed-out"), stopped("gone"), stopped("saving-not-open"), stopped("refused", { kind: "placement", pieces: 1 }), stopped("refused", { kind: "held" }), stopped("refused", { kind: "document" }),
+      state({ readOnly: "sent" }), state({ record: { ...newRecord(loaded.about, loaded.base), choice: { revision: 2, digest: "x" } } }), state({ notice: { kind: "restored", at: null } }), state({ notice: { kind: "not-made", known: true } }), state({ notice: { kind: "not-made", known: false } }),
+    ];
+    for (const from of every) {
+      const text = said({ ...from, keptOn: "tab" });
+      expect(text).not.toMatch(/on this device|Nothing is lost/u);
+      if (from.phase !== "saving") expect(text).toMatch(/in this tab/u);
+    }
+  });
+});
+
+describe("the words themselves", () => {
+  const sentences = (value: unknown): readonly string[] => {
+    if (typeof value === "string") return [value];
+    if (typeof value === "function") return sentences((value as (...given: unknown[]) => unknown)(2, 1, true));
+    return typeof value === "object" && value !== null ? Object.values(value).flatMap(sentences) : [];
+  };
+  const { STATE_WORDS, REASON_WORDS, CHANGED_WORDS, NOTICE_WORDS, ASIDE_WORDS, RELOAD_WORDS, READ_ONLY_WORDS, ACTION_WORDS, RESTORE_WORDS } = words;
+  const all = sentences({ STATE_WORDS, REASON_WORDS, CHANGED_WORDS, NOTICE_WORDS, ASIDE_WORDS, RELOAD_WORDS, READ_ONLY_WORDS, ACTION_WORDS, RESTORE_WORDS });
+
+  it("are plain: no praise, no apology, no exclamation, and none of the building's own terms", () => {
+    expect(all.length).toBeGreaterThan(60);
+    for (const text of all) expect(text).not.toMatch(/!|\b(sorry|oops|great|perfect|successfully|please|error|sync|conflict|revision|server|bridge|digest|payload|token)\b/iu);
+  });
+
+  it("a control has its words for each action there is", () => {
+    expect(Object.keys(words.ACTION_WORDS).sort()).toEqual([...ACTION_IDS].sort());
+  });
+
+  it("one piece is a piece, and two are pieces", () => {
+    expect([words.REASON_WORDS.outside(1), words.REASON_WORDS.outside(0), words.NOTICE_WORDS.wordsChanged(1), words.REASON_WORDS.wordsInDoubt(2)]).toEqual([
+      "1 piece is outside the room as Venviewer has it. Move it in to save.", "Some pieces are outside the room as Venviewer has it. Move them in to save.",
+      "Words were removed from 1 piece for privacy.", "Words on 2 pieces may have been removed from this plan for privacy. Do they stay?",
+    ]);
+  });
+
+  it("a moment is a time today, a day this week, and a date past that", () => {
+    const at = (iso: string): string => words.moment(iso, LATER);
+    expect([at("2026-12-24T14:05:00.000Z"), at("2026-12-22T14:05:00.000Z"), at("2026-12-01T14:05:00.000Z")]).toEqual([
+      expect.stringMatching(/^\d\d:05$/u), expect.stringMatching(/^Tuesday \d\d:05$/u), expect.stringMatching(/^1 December \d\d:05$/u),
+    ]);
+  });
+});
