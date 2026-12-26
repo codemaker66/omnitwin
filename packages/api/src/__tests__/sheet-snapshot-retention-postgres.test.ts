@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EventMissionBaselineSchema, eventMissionBaselineHash } from "@omnitwin/types";
+import { planSends } from "../db/plan-schema.js";
 import * as schema from "../db/schema.js";
 import { pruneSnapshotsForConfig } from "../services/sheet-snapshot.js";
 
@@ -130,6 +131,18 @@ describe.skipIf(target === undefined)("snapshot retention with durable PostgreSQ
     expect(await pruneSnapshotsForConfig(db, f.configId)).toEqual({ deleted: 4, kept: 5 });
     expect(await versions(f)).toEqual([1, 6, 7, 8, 9]);
     expect(await db.select().from(schema.eventMissions).where(eq(schema.eventMissions.id, missionId))).toEqual([mission]);
+  });
+
+  it("keeps every version that a send names, so that the send can be answered again", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const [send] = await db.insert(planSends).values({ configurationId: f.configId, sendKey: randomUUID(), kind: "review",
+      revision: 1, snapshotId: f.snapshot(2).id, versionCreated: true, sentBy: f.actorId, sentAt: f.at }).returning();
+    // Pruned beside each other, so that a version nobody sent still goes.
+    expect(await pruneSnapshotsForConfig(db, f.configId)).toEqual({ deleted: 4, kept: 5 });
+    expect(await versions(f)).toEqual([2, 6, 7, 8, 9]);
+    expect(await db.select().from(planSends).where(eq(planSends.configurationId, f.configId))).toEqual([send]);
+    expect(await pruneSnapshotsForConfig(db, other.configId)).toEqual({ deleted: 5, kept: 4 });
   });
 
   it("observes a concurrently committing handoff before deciding its source can be deleted", async () => {

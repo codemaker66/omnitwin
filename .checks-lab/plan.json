@@ -1,0 +1,37 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "plan-switches-postgres",
+          "dir": "packages/api",
+          "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh plan-switches-postgres 1 0 src/__tests__/plan-switches-postgres.test.ts"
+        },
+        {
+          "name": "the-mended-suites-under-load",
+          "dir": "packages/api",
+          "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-mended-suites-under-load 5 3 src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-send-postgres.test.ts"
+        },
+        {
+          "name": "api-typecheck",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "web-typecheck",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "platform-gate-2-of-3",
+          "dir": "packages/api",
+          "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+        }
+      ]
+    }
+  }
+}
