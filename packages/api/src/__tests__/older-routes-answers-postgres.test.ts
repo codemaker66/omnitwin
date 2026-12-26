@@ -7,6 +7,7 @@ import * as schema from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { PLAN_CLAIM_SECRET_HEADER } from "../services/configuration-claim-secrets.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
+import { withDocumentPlans } from "./helpers/document-plan.js";
 import { disposablePlatformDatabase, serverOn } from "./helpers/plan-readers.js";
 
 // ---------------------------------------------------------------------------
@@ -104,6 +105,24 @@ describe.skipIf(target === undefined)("the older routes' answers of a plan's row
     const changed = dataOf(await server.inject({ method: "PATCH", url: `/configurations/${planId}`, headers: signedIn, payload: { name: "TEST ONLY changed plan", guestCount: 60 } }), 200);
     expect(Object.keys(changed)).toEqual(PLAN_KEYS);
     expect(changed).toEqual({ ...made, name: "TEST ONLY changed plan", guestCount: 60, updatedAt: changed["updatedAt"] });
+  });
+
+  it("a plan saved in Studio says to every reader of its row that it opens there, and nothing of how it is kept", async () => {
+    await withDocumentPlans(pool, async () => {
+      const made = dataOf(await server.inject({ method: "POST", url: "/configurations", headers: signedIn, payload: { spaceId, venueId, name: "TEST ONLY Studio plan", layoutStyle: "dinner-rounds" } }), 201);
+      const { plan } = await makePublic("203.0.113.63");
+      const [own, open] = [String(made["id"]), String(plan["id"])];
+      await pool.query("UPDATE configurations SET plan_format = 2 WHERE id = ANY($1::uuid[])", [[own, open]]);
+
+      const read = dataOf(await server.inject({ method: "GET", url: `/configurations/${own}`, headers: signedIn }), 200);
+      expect(Object.keys(read)).toEqual([...PLAN_KEYS, "openIn", "objects"]);
+      expect(read).toEqual({ ...made, openIn: "studio", objects: [] });
+      const byLink = dataOf(await server.inject({ method: "GET", url: `/public/configurations/${open}` }), 200);
+      expect(Object.keys(byLink)).toEqual([...PLAN_KEYS, "openIn", "objects", "notesIncluded"]);
+      expect(byLink["openIn"]).toBe("studio");
+      const listed = await server.inject({ method: "GET", url: "/configurations", headers: signedIn });
+      expect(listed.json<{ data: Row[] }>().data.find((row) => row["id"] === own)).toEqual({ ...made, openIn: "studio" });
+    });
   });
 
   it("without an account: a plan made, given its picture, read and then claimed is answered with the keys it had", async () => {
