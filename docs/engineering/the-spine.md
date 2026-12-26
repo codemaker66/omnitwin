@@ -540,8 +540,9 @@ The approved design planned a run after each release as well. It is not built:
 Railway makes the release on its own clock, so a job in the deploy workflow could
 not run after it.
 
-- It names no environment, so no approval holds it. It reads the repository's
-  `DATABASE_URL` secret, scoped to the one step that runs the command.
+- Its `DATABASE_URL` secret is in the GitHub environment `scheduled-jobs`. Only
+  master may use that, and it asks for nobody's approval, so nothing holds the
+  nightly run. The secret is scoped to the one step that runs the command.
 - It reports and turns red; **it blocks nothing**. No other workflow waits on it,
   and Railway releases by itself.
 - One join runs at a time (its concurrency group). GitHub may start a scheduled run
@@ -833,7 +834,8 @@ the status and the dates").
   that take two of these rows the other way round. PostgreSQL ends such a meeting by
   rolling one side back whole, so nothing is written wrongly; they are with their
   owners. A decision (`decideDecision`, `services/decisions.ts`) is
-  taken `FOR UPDATE`, then the one booking it moves `FOR UPDATE`, then
+  taken `FOR UPDATE`, then the options and the live holds of the rooms its booking
+  leaves and joins ([the Diary](diary.md)), then that booking `FOR UPDATE`, then
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
   enquiry, a deal or a proposal.

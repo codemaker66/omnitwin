@@ -31,7 +31,6 @@ import { SlotRequests } from "./SlotRequests.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { chimeWorthy, playArrivalChime, rememberForChime, useChimeArming, type ChimeMemory } from "../../lib/sound-registry.js";
 import {
-  ASK_NOT_CONFIRMED,
   SLOT_REQUESTS_UNAVAILABLE,
   SlotRequestsContext,
   mintRequestKey,
@@ -114,16 +113,18 @@ function messageFor(cause: unknown): string {
     : "That could not be sent — try again in a moment.";
 }
 
-type StepFailure = "connection" | "session" | "recorded" | "refused";
+type StepFailure = "connection" | "session" | "refused";
 
 /** What a failed step means for the press. */
 function classifyStepFailure(cause: unknown): StepFailure {
   // The client wraps a failed fetch and every non-2xx in an ApiError; what
-  // reaches here unwrapped is a 2xx whose body could not be read, so the
-  // server has the step.
-  if (!(cause instanceof ApiError)) return "recorded";
-  if (cause.code === "NETWORK_ERROR") return "connection";
-  if (cause.code === "RESPONSE_VALIDATION_ERROR") return "recorded";
+  // reaches here unwrapped is a 2xx whose body could not be read. It may be
+  // the API's, cut short, or a page of something in front of it (a hall's
+  // Wi-Fi asking to sign in), and then the server never had the step. Under
+  // its own key it is one step however often it is sent, so it waits, as with
+  // no connection. The same for a 2xx that reads, but not as the API's answer.
+  if (!(cause instanceof ApiError)) return "connection";
+  if (cause.code === "NETWORK_ERROR" || cause.code === "RESPONSE_VALIDATION_ERROR") return "connection";
   // A session to renew: the step waits for the person to be signed in again.
   if (cause.status === 401) return "session";
   if (cause.status === 408 || cause.status === 429 || cause.status >= 500) return "connection";
@@ -171,7 +172,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // The venue's clock, as the board reads it, never this device's own.
   const [nowMs, setNowMs] = useState(() => correctedNowMs());
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [askingKeys, setAskingKeys] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [failure, setFailure] = useState<SlotRequestFailure | null>(null);
   // L9: this venue's steps waiting in the offline queue, by request, and
   // what the queue's replay could not do.
@@ -456,7 +456,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
           // Still no way through: the replay stops here, so the order holds.
           if (failure === "connection" || failure === "session") throw cause;
           answered = true;
-          if (failure === "recorded") return "applied" as const;
           overtaken.add(op.requestId);
           say(op, refusalWords(op, cause));
           return "refused" as const;
@@ -529,9 +528,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     input: AskForSomething,
   ): Promise<AskAnswer> => {
     if (venueId === null) return Promise.resolve({ made: null, unsure: false, why: null });
-    const key = input.idempotencyKey;
-    setAskingKeys((current) => new Set(current).add(key));
-    setFailure(null);
     const pressedAt = landedRef.current;
     return makeVenueRequest(venueId, {
       roomId: slot.roomId,
@@ -541,7 +537,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       urgency: input.urgency,
       quantity: input.quantity,
       detail: input.detail,
-      idempotencyKey: key,
+      idempotencyKey: input.idempotencyKey,
     })
       .then((made) => {
         merge(made, pressedAt, true);
@@ -549,16 +545,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       })
       .catch((cause: unknown) => {
         const unsure = saveMayHaveLanded(cause);
-        const why = unsure ? null : messageFor(cause);
-        setFailure({ on: "ask", idempotencyKey: key, message: why ?? ASK_NOT_CONFIRMED });
-        return { made: null, unsure, why };
-      })
-      .finally(() => {
-        setAskingKeys((current) => {
-          const next = new Set(current);
-          next.delete(key);
-          return next;
-        });
+        return { made: null, unsure, why: unsure ? null : messageFor(cause) };
       });
   }, [venueId, merge]);
 
@@ -592,7 +579,6 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     setFailure(null);
     const cannotKeep = (): void => {
       setFailure({
-        on: "request",
         requestId: request.id,
         message: "This could not be sent or kept to send later — try again when the connection is back.",
       });
@@ -625,12 +611,10 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       .then((moved) => { merge(moved, pressedAt); })
       .catch((cause: unknown) => {
         const failure = classifyStepFailure(cause);
-        // The server has it; its next snapshot says so.
-        if (failure === "recorded") return refresh();
-        // No connection: the press waits, said beside its card, and goes
-        // when the floor can be reached.
+        // No connection, or no answer of the API's: the press waits, said
+        // beside its card, and goes when the floor can be reached.
         if (failure === "connection") return keep(request, transition, commandId).catch(cannotKeep);
-        setFailure({ on: "request", requestId: request.id, message: messageFor(cause) });
+        setFailure({ requestId: request.id, message: messageFor(cause) });
         // Somebody else may have moved it — take the server's word for it.
         return refresh();
       })
@@ -655,12 +639,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const value = useMemo<SlotRequestsApi>(
     () => enabled
       ? {
-        status, asReadAtMs, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyId, askingKeys, failure, handlers,
+        status, asReadAtMs, nowMs, requests, requestsFor, retry: readAgain, ask, move, busyId, failure, handlers,
         waitingSteps, notices, replayNotices, dismissNotice,
       }
       : SLOT_REQUESTS_UNAVAILABLE,
     [
-      enabled, status, asReadAtMs, nowMs, requests, requestsFor, readAgain, ask, move, busyId, askingKeys, failure, handlers,
+      enabled, status, asReadAtMs, nowMs, requests, requestsFor, readAgain, ask, move, busyId, failure, handlers,
       waitingSteps, notices, replayNotices, dismissNotice,
     ],
   );

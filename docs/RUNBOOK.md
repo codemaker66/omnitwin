@@ -270,7 +270,9 @@ that note describes April, not now. This section was corrected on 11 November
 - **Never commit secrets.** `.env` is in `.gitignore`. Only `.env.example`
   and `.env.production.example` live in the repo.
 - **Rotate compromised keys** via the issuing provider's dashboard, then
-  update Railway + Vercel var immediately. Redeploy.
+  update Railway + Vercel var immediately. Redeploy. The database's address
+  and the private uploads bucket's key also stand in GitHub's environments
+  ([which goes where](operations/disaster-recovery.md#github-account-compromise)).
 - **Production Clerk keys start with `pk_live_` / `sk_live_`.** The
   current `pk_test_...` / `sk_test_...` in Railway are dev keys — fine for
   testing, but swap to `_live_` before onboarding real customers.

@@ -34,6 +34,11 @@ concurrency:
   group: record-baselines-${{ inputs.branch }}
   cancel-in-progress: false
 
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   record:
     name: Record baselines
@@ -82,26 +87,23 @@ jobs:
         run: pnpm --filter @omnitwin/types build
 
       - name: Install Playwright browsers
-        # Unlike ci.yml and production-receipt.yml, this step does NOT fall back
-        # to an apt-free install. On the ubuntu-24.04 image --with-deps adds only
-        # fonts (FreeFont, Unifont, IPA, WenQuanYi, Loma, xfonts-cyrillic,
-        # xfonts-scalable), so without it a few symbol glyphs could render in
-        # another face and be committed as the new baseline. Recording is manual
-        # and rare, so when the Ubuntu apt mirror is unreachable it fails loudly
-        # and is re-run later. 180 s caps a hung mirror (normally 20-35 s).
-        run: |
-          if timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium; then exit 0; fi
-          echo "::error::playwright install --with-deps failed or ran past 180 s. Baselines are not recorded without its system fonts; re-run this workflow when the Ubuntu apt mirror is reachable."
-          exit 1
+        # Exactly as ci.yml's browser shards install it, which compare the pictures. Playwright's
+        # --with-deps would add nine fonts here that the shards do not have (FreeFont, Unifont, IPA,
+        # WenQuanYi, Loma and others), so a symbol drawn in one of them would never match there.
+        run: pnpm --filter @omnitwin/web exec playwright install chromium
+
+      - name: Build the app the cases open, as the E2E CPU shards do
+        run: pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
 
       - name: Record the named cases
         working-directory: packages/web
         env:
           SPECS: ${{ inputs.specs }}
+          E2E_WEB_SERVER: built
         run: |
           set -euo pipefail
           read -ra cases <<< "$SPECS"
-          # Same display and headless shell as the E2E CPU shards. A case that
+          # Same app, renderer, display and headless shell as the E2E CPU shards. A case that
           # fails for any reason other than its screenshot fails this step, and
           # nothing is committed.
           #

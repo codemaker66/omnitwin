@@ -1,5 +1,5 @@
 diff --git a/packages/web/index.html b/packages/web/index.html
-index edb76fd9aa2..f73746b65b3 100644
+index edb76fd9aa2..b040ddbdc74 100644
 --- a/packages/web/index.html
 +++ b/packages/web/index.html
 @@ -96,7 +96,9 @@
@@ -13,15 +13,59 @@ index edb76fd9aa2..f73746b65b3 100644
          }, true);
  
          // Nothing has failed, but the app has not started. A line can die without a word, and Chrome and Edge never notice by
-@@ -141,6 +143,7 @@
-         heroPreload.setAttribute("imagesizes", "100vw");
-         heroPreload.setAttribute("fetchpriority", "high");
-         document.head.appendChild(heroPreload);
+@@ -129,18 +131,8 @@
+     <link rel="stylesheet" href="/src/styles/fonts/site-slim.css" />
+     <title>Trades Hall of Glasgow — weddings and events</title>
+     <script>
+-      // The front door's largest paint is its Grand Hall photograph, which the
+-      // route names only after the app has loaded. Start it while the app boots.
+-      // This must stay identical to the hero's srcset and sizes in
+-      // RoomsHomePage (RoomsHomePage.test.tsx checks) or it downloads twice.
+       if (location.pathname === "/") {
+-        var heroPreload = document.createElement("link");
+-        heroPreload.rel = "preload";
+-        heroPreload.as = "image";
+-        heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
+-        heroPreload.setAttribute("imagesizes", "100vw");
+-        heroPreload.setAttribute("fetchpriority", "high");
+-        document.head.appendChild(heroPreload);
 +        document.documentElement.dataset.routeBoot = "front-door";
        } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
          // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
          // The poster preloaded here is the plate the app's curtain shows first: resolveArrivalMedia over the
-@@ -358,6 +361,9 @@
+@@ -209,10 +201,29 @@
+         }
+       }
+     </script>
+-    <!-- The build writes the home route's chunk preloads here, before the page's
+-         stylesheet links so the script does not wait for them
++    <!-- The build writes here, in this order: the names of the style sheets, the
++         app's scripts and the home route's own files. The sheets themselves
++         stand at the end of <head>, so no script here waits for them
+          (src/lib/home-route-preload-plugin.ts). -->
+     <!-- home-route-preload -->
++    <script>
++      // The front door's largest paint is its Grand Hall photograph, which the
++      // route names only after the app has loaded. Start it while the app boots,
++      // behind the page's own files above: they are asked for in this order and
++      // sent in it, and on a weak phone the photograph in front of them kept the
++      // page from being used for two and a half seconds (26 December 2026).
++      // This must stay identical to the hero's srcset and sizes in
++      // RoomsHomePage (RoomsHomePage.test.tsx checks) or it downloads twice.
++      if (location.pathname === "/") {
++        var heroPreload = document.createElement("link");
++        heroPreload.rel = "preload";
++        heroPreload.as = "image";
++        heroPreload.setAttribute("imagesrcset", "/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w");
++        heroPreload.setAttribute("imagesizes", "100vw");
++        heroPreload.setAttribute("fetchpriority", "high");
++        document.head.appendChild(heroPreload);
++      }
++    </script>
+     <!-- Static social/meta card: link scrapers (WhatsApp, iMessage, Instagram,
+          Facebook) do not execute JavaScript, so the shared-link first
+          impression must live here, not in the client-side route effects.
+@@ -358,6 +369,9 @@
        </div>
        <noscript><style>#vv-bootstrap { display: none; }</style><p class="vv-activity-boot">Enable JavaScript to open Venviewer.</p></noscript>
      </div>
@@ -96,12 +140,62 @@ index 6a1afd135c0..39521019c1b 100644
    // A visitor opening the tour is not opening a "Workspace": name the page
    // they asked for and what is happening, as the tour's own stages do.
    if (TOUR_PATH.test(pathname)) {
+diff --git a/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts b/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
+index d8db457c67e..1c7f0b6e652 100644
+--- a/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
++++ b/packages/web/src/lib/__tests__/home-route-preload-plugin.test.ts
+@@ -1,8 +1,10 @@
++import { readFileSync } from "node:fs";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import type { Rollup } from "vite";
+ import {
+   HOME_ROUTE_PRELOAD_MARKER,
+   PLANNER_PATH_PATTERN,
++  filesInOrder,
+   homeRoutePreload,
+   homeRoutePreloadScript,
+   injectHomeRoutePreload,
+@@ -101,6 +103,34 @@ describe("injectHomeRoutePreload", () => {
+   });
+ });
+ 
++// A line sends files in the order they are asked for. In another order the page can be used seconds later on a weak phone,
++// and nothing on the screen says why.
++describe("the order in which a page's files are asked for", () => {
++  const entry = '<script type="module" crossorigin src="/assets/index-a.js"></script>';
++  const shared = '<link rel="modulepreload" crossorigin href="/assets/react-vendor-b.js">';
++  const sheet = (name: string): string => `<link rel="stylesheet" crossorigin href="/assets/${name}.css">`;
++  const named = (name: string): string => `<link rel="preload" as="style" crossorigin href="/assets/${name}.css">`;
++  const mark = HOME_ROUTE_PRELOAD_MARKER;
++
++  it("names every style sheet first, in their own order, then the app's scripts, and leaves the sheets where they are", () => {
++    const html = filesInOrder(`<head>${mark}<script>photograph()</script>\n    ${entry}\n    ${shared}\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
++    expect(html).toBe(`<head>${named("shared-c")}\n    ${named("index-d")}\n    ${entry}\n    ${shared}\n    ${mark}<script>photograph()</script>\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
++  });
++
++  it("stops the build when the files are not where it puts them, rather than shipping the slower page", () => {
++    const files = `${entry}${shared}${sheet("index-d")}`;
++    for (const page of [`${mark}${entry}${shared}`, `${mark}${shared}${sheet("index-d")}`, `${mark}${sheet("shared-c")}${entry}${sheet("index-d")}`, `${files}${mark}`]) {
++      expect(() => filesInOrder(`<head>${page}</head>`), page).toThrow(/home-route-preload: \d of the page's \d style sheets/u);
++    }
++  });
++
++  it("asks for the hall's photograph behind the front door's own files", () => {
++    const index = readFileSync("index.html", "utf8");
++    expect(index.split("heroPreload.setAttribute(\"imagesrcset\"")).toHaveLength(2);
++    expect(index.indexOf("heroPreload")).toBeGreaterThan(index.indexOf(HOME_ROUTE_PRELOAD_MARKER));
++  });
++});
++
+ describe("homeRoutePreloadScript", () => {
+   const script = homeRoutePreloadScript({ modules: ["assets/a.js"], styles: ["assets/a.css"] }, "/");
+ 
 diff --git a/packages/web/src/lib/front-door-block-plugin.ts b/packages/web/src/lib/front-door-block-plugin.ts
 new file mode 100644
-index 00000000000..950f7bef31c
+index 00000000000..8417761b065
 --- /dev/null
 +++ b/packages/web/src/lib/front-door-block-plugin.ts
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,138 @@
 +import { readFile } from "node:fs/promises";
 +import { resolve } from "node:path";
 +import { transformWithEsbuild, type Plugin } from "vite";
@@ -117,8 +211,10 @@ index 00000000000..950f7bef31c
 +// and the page takes over when it is there (lib/front-door-block.ts).
 +//
 +// index.html is served for every address that has no document of its own, so:
-+// - the screen lies in a <template>, which no browser shows, reads out or loads
-+//   a picture for, and the script behind it brings it out at "/" alone;
++// - the screen lies in a <template>, which no browser shows or reads out, and the
++//   script behind it brings it out at "/" alone. Firefox reads ahead in there for
++//   pictures and would fetch the hall for every address, so the picture's own
++//   names wait under others (data-src, data-srcset) until the script has them;
 +// - both stand behind the opening screen. A script waits for the style sheets
 +//   above it, and holds up everything below it: the document's watch over a line
 +//   that has died (index.html, T-1066) looks for the opening screen, and must
@@ -155,10 +251,12 @@ index 00000000000..950f7bef31c
 + * - Back can lead from "/" to another address within the same document.
 + */
 +export const FRONT_DOOR_SCRIPT = `(function () {
-+  var template = document.getElementById("${TEMPLATE_ID}"), sheets = document.querySelectorAll('link[rel="stylesheet"]'), block, kept, end;
++  var template = document.getElementById("${TEMPLATE_ID}"), sheets = document.querySelectorAll('link[rel="stylesheet"]'), block, photograph, kept, end;
 +  template.remove();
 +  if (location.pathname !== "/") return;
 +  block = document.importNode(template.content, true).firstElementChild;
++  photograph = block.querySelector("img");
++  ["srcset", "src"].forEach(function (name) { photograph.setAttribute(name, photograph.dataset[name]); delete photograph.dataset[name]; });
 +  kept = sheets.length > 0 && [].every.call(sheets, function (sheet) { var file = performance.getEntriesByName(sheet.href)[0]; return file && file.transferSize === 0 && file.decodedBodySize > 0; });
 +  if (kept && !/Windows NT.*Firefox\\//.test(navigator.userAgent)) block.classList.add("has-faces");
 +  if (location.hash === "#enquire") block.classList.add("is-asked");
@@ -199,6 +297,8 @@ index 00000000000..950f7bef31c
 +    .replace(/<!--[\s\S]*?-->/gu, "").replace(/>\s*\n\s*</gu, "><").trim();
 +  if (!/<h1\b[^>]*>[^<]+<\/h1>/u.test(screen)) throw new Error("front-door-block: first-screen.html has no name for the hall");
 +  screen = once(screen, /^<div id="vv-front-door"[^>]*>/u, `${/^<[^>]*>/u.exec(screen)?.[0] ?? ""}<style>${styles.trim()}</style>`, "screen");
++  screen = once(screen, /<img [^>]*>/u, (/<img [^>]*>/u.exec(screen)?.[0] ?? "").replace(/ (src|srcset)=/gu, " data-$1="), "photograph");
++  if (!/<img [^>]*data-src="[^>]*data-srcset="/u.test(screen)) throw new Error("front-door-block: the photograph in first-screen.html has no address");
 +  return `<template id="${TEMPLATE_ID}">${screen}</template>\n<script>\n${FRONT_DOOR_SCRIPT}\n</script>`;
 +}
 +
@@ -214,6 +314,8 @@ index 00000000000..950f7bef31c
 +    name: "venviewer-front-door-block",
 +    configResolved(config) {
 +      root = config.root;
++      // The page asks for the host as well, and offers no walk at the live one whatever the build (splat-access.ts). Here
++      // nobody knows it: a preview's build served there would change these words for the tour as its page comes.
 +      const deployed: unknown = config.define?.["import.meta.env.VITE_DEPLOY_ENV"];
 +      offers = gaussianSplatsAvailable({
 +        DEV: config.env["DEV"] === true,
@@ -234,10 +336,10 @@ index 00000000000..950f7bef31c
 +}
 diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
 new file mode 100644
-index 00000000000..883f633ccb4
+index 00000000000..438ad4818ce
 --- /dev/null
 +++ b/packages/web/src/lib/front-door-block.ts
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,92 @@
 +// ---------------------------------------------------------------------------
 +// The front door's first screen may stand in the document before the app is
 +// there (front-door-block-plugin.ts). The page draws the same screen and takes
@@ -265,19 +367,39 @@ index 00000000000..883f633ccb4
 +/** Where the keyboard can stand on the first screen, in the order of the page. */
 +const PLACES = "a[href], main";
 +
++/** Keeps a link in the colours it had under a resting mouse until the browser has
++ *  found the mouse on it, which takes some frames. If the mouse has left, 300 ms. */
++function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclaration): void {
++  const until = performance.now() + 300;
++  Object.assign(link.style, { transition: "none", backgroundColor, color });
++  const look = (): void => {
++    if (!link.matches(":hover") && performance.now() < until) {
++      requestAnimationFrame(look);
++      return;
++    }
++    link.style.backgroundColor = "";
++    link.style.color = "";
++    void getComputedStyle(link).backgroundColor;
++    link.style.transition = "";
++  };
++  requestAnimationFrame(look);
++}
++
 +/**
 + * Puts the page in the place of the standing first screen, with the keyboard on
-+ * the link it was on and the photograph never gone. False while somebody is
-+ * pressing on that screen: their press would come to nothing. Then nothing has
-+ * happened yet, and `whenLetGo` says when to try again.
++ * the link it was on, the link under a mouse still lit and the photograph never
++ * gone. False while somebody is pressing on that screen: their press would come
++ * to nothing. Then nothing has happened yet, and `whenLetGo` says when to try
++ * again.
 + */
 +export function takeOverFirstScreen(page: HTMLElement): boolean {
 +  const standing = standingFirstScreen();
 +  if (standing === null) return true;
 +  if (pressedOnFirstScreen()) return false;
 +
-+  const place = [...standing.querySelectorAll(PLACES)].findIndex((element) => element === document.activeElement);
-+  const own = page.querySelectorAll<HTMLElement>(PLACES)[place];
++  const places = [...standing.querySelectorAll(PLACES)];
++  const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);
++  const own = ownPlaces[places.findIndex((element) => element === document.activeElement)];
 +  if (own !== undefined) {
 +    // A link lights up slowly under the keyboard. This one did so on the screen that goes, and must not do it again.
 +    own.style.transition = "none";
@@ -285,15 +407,21 @@ index 00000000000..883f633ccb4
 +    void getComputedStyle(own).backgroundColor;
 +    own.style.transition = "";
 +  }
++  const underMouse = places.findIndex((element) => element.matches("a:hover"));
++  const lit = places[underMouse];
++  const ownLit = ownPlaces[underMouse];
++  if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
 +
-+  // A browser may take a frame to give a new <img> even a picture it already
-+  // has. Until the page's own has it, the one on the screen stays beneath.
++  // A browser may take some frames to draw a new <img>, even one whose picture it
++  // has already. Until it has drawn the page's own, the one on the screen stays
++  // beneath; and for good where the page's own has no picture to draw.
 +  const shown = standing.querySelector("img");
 +  const photograph = page.querySelector("img");
-+  if (shown !== null && photograph !== null && !photograph.complete) {
++  if (shown !== null && photograph !== null) {
 +    shown.alt = "";
 +    photograph.before(shown);
-+    photograph.addEventListener("load", () => { shown.remove(); }, { once: true });
++    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
++    photograph.decode().then(ready, () => { if (photograph.naturalWidth > 0) ready(); });
 +  }
 +  standing.remove();
 +  return true;
@@ -304,6 +432,68 @@ index 00000000000..883f633ccb4
 +  if (pressedOnFirstScreen()) standingFirstScreen()?.addEventListener("vv-free", then, { once: true });
 +  else then();
 +}
+diff --git a/packages/web/src/lib/home-route-preload-plugin.ts b/packages/web/src/lib/home-route-preload-plugin.ts
+index 43c719e6481..7e8865e2722 100644
+--- a/packages/web/src/lib/home-route-preload-plugin.ts
++++ b/packages/web/src/lib/home-route-preload-plugin.ts
+@@ -18,6 +18,19 @@ import type { Plugin, Rollup } from "vite";
+ // stylesheet link: a parser-inserted script waits for the stylesheets above it,
+ // so one injected at the end of <head> would start a CSS round trip late.
+ //
++// Files are sent in the order they are asked for, so that order is the build's
++// to keep (measured 26 December 2026 on a weak phone's line, seven visits each):
++// - the site's style sheets first. Nothing is painted before they are there, and
++//   behind 140 KB of scripts that was a second later;
++// - then the entry script, its shared code and the home route's files;
++// - the photograph of the hall last (index.html has its script behind the
++//   marker). It is larger than all of them together, and in front of them it kept
++//   the page from being used until 5.5 seconds instead of 3.0.
++// The document itself has to have that order (filesInOrder). Chrome and Firefox
++// read ahead for files while the scripts in <head> have yet to run, but Safari's
++// engine asks for them as it comes to them: there the page waited behind the
++// photograph in three of five visits, 4.4 seconds instead of 1.9.
++//
+ // Fonts are deliberately NOT preloaded: Chrome holds rendering for font
+ // preloads in <head>, and on the front door they delayed first paint and the
+ // app's own download more than they saved (measured 2026-09-24).
+@@ -257,6 +270,28 @@ export function injectHomeRoutePreload(
+     `<script>\n${homeRoutePreloadScript(preload, base)}\n</script>${plannerScript}`);
+ }
+ 
++/**
++ * Names the page's style sheets at the marker, and moves its entry script and the
++ * code that shares to it, so that the document asks for them in that order.
++ *
++ * Vite writes the entry, then its shared code, then the sheets, at the end of
++ * <head>. The sheets themselves stay there: a plain script behind one waits for
++ * it. A page that does not look like that is an error, not a silent skip: it
++ * would be as slow as before and say nothing.
++ */
++export function filesInOrder(html: string): string {
++  const all = html.match(/<link rel="stylesheet"[^>]*>/gu)?.length ?? 0;
++  const files = /<script type="module"[^>]* src="[^"]*"[^>]*><\/script>(?:\s*<link [^>]*>)*/u.exec(html)?.[0] ?? "";
++  const sheets = files.match(/<link rel="stylesheet"[^>]*>/gu) ?? [];
++  if (all === 0 || sheets.length !== all || html.indexOf(files) < html.indexOf(HOME_ROUTE_PRELOAD_MARKER)) {
++    throw new Error(`home-route-preload: ${String(sheets.length)} of the page's ${String(all)} style sheets stand behind its entry script at the end of <head>, where the build puts them`);
++  }
++  const named = sheets.map((sheet) => sheet.replace('rel="stylesheet"', 'rel="preload" as="style"'));
++  const scripts = files.replace(/\s*<link rel="stylesheet"[^>]*>/gu, "");
++  return html.replace(files, () => sheets.join("\n    "))
++    .replace(HOME_ROUTE_PRELOAD_MARKER, () => [...named, scripts, HOME_ROUTE_PRELOAD_MARKER].join("\n    "));
++}
++
+ export function homeRoutePreloadPlugin(): Plugin {
+   let base = "/";
+   return {
+@@ -270,7 +305,7 @@ export function homeRoutePreloadPlugin(): Plugin {
+       handler(html, context) {
+         if (context.bundle === undefined || context.chunk === undefined) return html;
+         return injectHomeRoutePreload(
+-          html,
++          filesInOrder(html),
+           homeRoutePreload(context.bundle, context.chunk),
+           base,
+           plannerRoutePreload(context.bundle, context.chunk),
 diff --git a/packages/web/src/lib/route-documents.ts b/packages/web/src/lib/route-documents.ts
 index 53a98d9d470..1456b537d71 100644
 --- a/packages/web/src/lib/route-documents.ts
@@ -559,7 +749,7 @@ index 50408010078..52da61f127e 100644
  
    /* Five columns do not fit a phone: each room becomes its own block, its
 diff --git a/packages/web/src/pages/RoomsHomePage.tsx b/packages/web/src/pages/RoomsHomePage.tsx
-index 967977cf8b2..8011cd088d8 100644
+index 967977cf8b2..1a8260bc4bc 100644
 --- a/packages/web/src/pages/RoomsHomePage.tsx
 +++ b/packages/web/src/pages/RoomsHomePage.tsx
 @@ -1,5 +1,5 @@
@@ -634,22 +824,12 @@ index 967977cf8b2..8011cd088d8 100644
        className={`rooms fr-root${resolved ? " rooms--resolved" : ""}`}
        data-theme="light"
        data-testid="rooms-home"
-@@ -323,7 +346,8 @@ export function RoomsHomePage(): ReactElement {
-               // The page's largest paint. Lowercase via spread: react-dom 18.3
-               // drops the camelCase prop (see FreshPage's hero).
-               {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
--              decoding="async"
-+              // Taking the place of the same photograph on the screen, it must be there in that very frame.
-+              decoding={stood ? "sync" : "async"}
-             />
-             <div className="rooms__heroInk" aria-hidden="true" />
-             <div className="rooms__heroText">
 diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 new file mode 100644
-index 00000000000..08fc6619bb1
+index 00000000000..bea1fe38803
 --- /dev/null
 +++ b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,378 @@
 +import { readFileSync } from "node:fs";
 +import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 +import { MemoryRouter } from "react-router-dom";
@@ -748,7 +928,16 @@ index 00000000000..08fc6619bb1
 +  });
 +
 +  it.each<Offers>(["tour", "walk"])("says in a build that offers the %s what the page of that build says", (offers) => {
-+    expect(frontDoorBlock(readFileSync(WORDS, "utf8"), "", offers).replace("<style></style>", "")).toContain(`>${firstScreenOfThePage(offers).join("")}<`);
++    const written = frontDoorBlock(readFileSync(WORDS, "utf8"), "", offers).replace("<style></style>", "").replace(/ data-(src|srcset)=/gu, " $1=");
++    expect(written).toContain(`>${firstScreenOfThePage(offers).join("")}<`);
++  });
++
++  it("has the page's own photograph at the front door, under its own names", () => {
++    const words = readFileSync(WORDS, "utf8");
++    open("/");
++    const photograph = document.querySelector("img");
++    for (const name of ["src", "srcset", "sizes"]) expect(photograph?.getAttribute(name), name).toBe(new RegExp(` ${name}="([^"]+)"`, "u").exec(words)?.[1]);
++    expect(Object.keys(photograph?.dataset ?? { none: "" })).toEqual([]);
 +  });
 +
 +  it("is brought out at the front door, and at no other address that index.html is served for", () => {
@@ -807,18 +996,33 @@ index 00000000000..08fc6619bb1
 +    expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
 +  });
 +
-+  it("keeps the photograph on the screen until its own has come", () => {
++  it.each([
++    ["until the page's own has been drawn", true, 1_535],
++    ["until the page's own is there, though the browser could not say when it was drawn", false, 1_535],
++    ["for good where the page's own has no picture", false, 0],
++  ] as const)("keeps the photograph on the screen %s", async (_when, drawn, width) => {
++    vi.useFakeTimers();
++    let tell = (): void => undefined;
++    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => new Promise((ready, fail) => {
++      tell = () => { if (drawn) ready(); else fail(new Error("no picture")); };
++    }));
++    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
++    // The browser has the file already, which does not say that it can draw it in this frame.
++    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
 +    open("/");
 +    const shown = standingFirstScreen()?.querySelector("img");
 +    mount();
 +    const pictures = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []];
 +    expect(pictures).toHaveLength(2);
 +    expect(pictures[0]).toBe(shown);
-+    expect(pictures[1]?.getAttribute("decoding")).toBe("sync");
 +    // Said once.
 +    expect(screen.getAllByRole("img").filter((image) => image.classList.contains("rooms__heroPoster"))).toEqual([pictures[1]]);
-+    if (pictures[1] !== undefined) fireEvent.load(pictures[1]);
-+    expect(shown?.isConnected).toBe(false);
++    await vi.advanceTimersByTimeAsync(1_000);
++    expect(shown?.isConnected).toBe(true);
++    tell();
++    await vi.advanceTimersByTimeAsync(100);
++    expect(shown?.isConnected).toBe(width === 0);
++    expect(pictures[1]?.isConnected).toBe(true);
 +  });
 +
 +  it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
@@ -953,6 +1157,21 @@ index 00000000000..08fc6619bb1
 +    }
 +  });
 +
++  // Firefox reads ahead for pictures inside a <template> too: it fetched the hall for the tour, the sign-in and every staff page.
++  it("names nothing in the document that a browser could fetch before the screen is brought out", async () => {
++    for (const html of [await built(), await built({ "import.meta.env.VITE_DEPLOY_ENV": '"preview"' })]) {
++      const written = /<template[\s\S]*<\/template>/u.exec(html)?.[0] ?? "";
++      const lying = new DOMParser().parseFromString(written, "text/html").querySelector("template")?.content;
++      if (lying === undefined) throw new Error("The built document has no such template");
++      expect(lying.querySelector("h1")?.textContent).toBe("Grand Hall");
++      const named = [...lying.querySelectorAll("*")].flatMap((element) => [...element.attributes]
++        .filter(({ name, value }) => /^(?:src|srcset|imagesrcset|poster|background|data|action|xlink:href)$/u.test(name) || (name === "href" && element.localName !== "a") || /url\(/iu.test(value))
++        .map(({ name, value }) => `${element.localName} ${name}=${value}`));
++      expect(named).toEqual([]);
++      expect([...lying.querySelectorAll("style")].map((style) => style.textContent).join("")).not.toMatch(/url\(|@import|image-set/iu);
++    }
++  });
++
 +  // index.html is the document of the tour, the sign-in and every staff page too: each byte of this is on their line.
 +  it("carries no rule for anything that is not on the screen", () => {
 +    for (const [sheet, offers] of [["first-screen.css", "tour"], ["walk.css", "walk"]] as const) {
@@ -985,6 +1204,8 @@ index 00000000000..08fc6619bb1
 +    expect(() => injectFrontDoorBlock(INDEX.replace("<!-- /front-door-block -->", ""), block)).toThrow(/front-door-block/u);
 +    expect(() => frontDoorBlock("", "", "tour")).toThrow(/no name for the hall/u);
 +    expect(() => frontDoorBlock(words().replace('id="vv-front-door"', ""), "", "tour")).toThrow(/screen/u);
++    expect(() => frontDoorBlock(words().replace(/<img [^>]*>/u, ""), "", "tour")).toThrow(/photograph/u);
++    expect(() => frontDoorBlock(words().replace(" srcset=", " sources="), "", "tour")).toThrow(/photograph/u);
 +  });
 +});
 diff --git a/packages/web/src/pages/front-door/first-screen.css b/packages/web/src/pages/front-door/first-screen.css

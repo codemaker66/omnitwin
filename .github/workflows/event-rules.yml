@@ -28,8 +28,9 @@
 # migration tags only, and a failure is named by its error's name and SQLSTATE,
 # never by its message or the connection string.
 #
-# Requires the DATABASE_URL secret in the repository settings, the one the
-# Scheduled Cleanup reads. No environment, so no approval holds it.
+# Its secret, DATABASE_URL, is in the GitHub environment `scheduled-jobs`, the
+# one the Scheduled Cleanup uses. Only master may use it, and it asks for
+# nobody's approval, so nothing holds the nightly run.
 # =============================================================================
 
 name: Event rules (reports only; blocks nothing)
@@ -57,13 +58,22 @@ concurrency:
   group: event-rules-join
   cancel-in-progress: false
 
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   event-rules:
     name: Event rules (reports only; blocks nothing)
     # Master's code only, by hand as on the schedule (which runs on master).
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    # Where its secret is. It deploys nothing, so it leaves no deployment record.
+    environment:
+      name: scheduled-jobs
+      deployment: false
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -79,7 +89,8 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
-          cache: pnpm
+          # A job that holds a secret takes its packages from the registry, not from a cache that other runs fill.
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

@@ -11,10 +11,24 @@ early() {
   one() { local n=$1 t; shift; t=$(date +%s); (cd "$web" && bare "$@") > "$LAB/logs/early-$n.log" 2>&1; local s=$?; echo "EARLY $n: exit $s after $(( $(date +%s) - t )) s"; return $s; }
   one counts node --test ../../.github/gpu/reconcile-browser.test.mjs || bad=1
   one suites pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx src/__tests__/first-file-fails.test.tsx src/__tests__/planner-boot-prefetch.test.ts \
-    src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/route-documents.test.tsx & pids[suites]=$!
+    src/__tests__/public-copy-sweep.test.ts src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/route-documents.test.tsx src/__tests__/bundle-splitting.test.ts src/lib/__tests__/home-route-preload-plugin.test.ts & pids[suites]=$!
   one types pnpm typecheck & pids[types]=$!
   one lint pnpm exec eslint "${changed[@]}" & pids[lint]=$!
   for name in suites types lint; do wait "${pids[$name]}" || bad=1; done
+  # This change's own unit test once more with one fault planted: the photograph's plain address in the document, where Firefox reads ahead. It has to be red, and by that test.
+  planted() { # what file rule test-file the test that has to say so
+    local what=$1 f=$2 rule=$3 t=$4 by=$5 s; (cd "$web" && cp "$f" "$LAB/keep-file" && sed -i -E "$rule" "$f" && { cmp -s "$f" "$LAB/keep-file" && echo "PLANTED: NOTHING WAS TAKEN AWAY ($what)"; \
+      bare pnpm exec vitest run --maxWorkers=2 "$t" > "$LAB/logs/planted.log" 2>&1; s=$?; cp "$LAB/keep-file" "$f"; git diff --quiet -- "$f" || echo "PLANTED: THE FILE IS NOT AS IT WAS ($f)"; [ $s -ne 0 ] && sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/planted.log" | grep -E "^ *(×|FAIL) " | grep -q "$by"; }) \
+      && echo "PLANTED, $what: red, as it has to be" || { echo "PLANTED, $what: NOT RED, or for another reason"; sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/planted.log" | grep -E "^ *(×|FAIL) |Tests " | head -5; bad=1; }
+  }
+  planted "the photograph on the screen goes at once" src/lib/front-door-block.ts '/photograph\.before\(shown\);/d' src/pages/__tests__/front-door-first-screen.test.tsx "keeps the photograph on the screen"
+  planted "the photograph on the screen goes though the page's own has none" src/lib/front-door-block.ts 's/if \(photograph\.naturalWidth > 0\) ready\(\);/ready();/' src/pages/__tests__/front-door-first-screen.test.tsx "has no picture"
+  planted "the sheets are named behind the scripts" src/lib/home-route-preload-plugin.ts 's/\[\.\.\.named, scripts, /[scripts, ...named, /' src/lib/__tests__/home-route-preload-plugin.test.ts "names every style sheet first"
+  planted "the photograph is asked for first" index.html 's/<!-- home-route-preload -->//; s/^( *)(<meta name="description")/\1<!-- home-route-preload -->\2/' src/lib/__tests__/home-route-preload-plugin.test.ts "photograph behind the front door"
+  (cd "$web" && f=src/lib/front-door-block-plugin.ts && cp $f "$LAB/keep-plugin" && sed -i -E '/ data-\$1=|has no address|\["srcset", "src"\]/d' $f && { cmp -s $f "$LAB/keep-plugin" && echo "PLANTED: NOTHING WAS TAKEN AWAY"; \
+    bare pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx > "$LAB/logs/planted.log" 2>&1; s=$?; cp "$LAB/keep-plugin" $f; git diff --quiet -- $f || echo "PLANTED: THE FILE IS NOT AS IT WAS"; \
+    sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/planted.log" | grep -E "^ *(×|FAIL) |AssertionError|Tests " | cut -c1-240 | head -12; [ $s -ne 0 ] && grep -q "names nothing in the document" "$LAB/logs/planted.log"; }) \
+    && echo "PLANTED, the photograph's address where a browser reads ahead: red, as it has to be" || { echo "PLANTED: NOT RED, or for another reason"; bad=1; }
   grep -E "Test Files|Tests |^# (pass|fail)" "$LAB"/logs/early-*.log | sed 's/^.*early-/  /'
   [ $bad = 0 ] && return 0
   for name in counts suites types lint; do echo "==== $name"; sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/early-$name.log" | tail -150 | cut -c1-400; done

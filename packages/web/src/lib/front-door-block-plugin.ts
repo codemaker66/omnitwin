@@ -13,8 +13,10 @@ import { gaussianSplatsAvailable } from "./splat-access.js";
 // and the page takes over when it is there (lib/front-door-block.ts).
 //
 // index.html is served for every address that has no document of its own, so:
-// - the screen lies in a <template>, which no browser shows, reads out or loads
-//   a picture for, and the script behind it brings it out at "/" alone;
+// - the screen lies in a <template>, which no browser shows or reads out, and the
+//   script behind it brings it out at "/" alone. Firefox reads ahead in there for
+//   pictures and would fetch the hall for every address, so the picture's own
+//   names wait under others (data-src, data-srcset) until the script has them;
 // - both stand behind the opening screen. A script waits for the style sheets
 //   above it, and holds up everything below it: the document's watch over a line
 //   that has died (index.html, T-1066) looks for the opening screen, and must
@@ -51,10 +53,12 @@ const FILES = "src/pages/front-door";
  * - Back can lead from "/" to another address within the same document.
  */
 export const FRONT_DOOR_SCRIPT = `(function () {
-  var template = document.getElementById("${TEMPLATE_ID}"), sheets = document.querySelectorAll('link[rel="stylesheet"]'), block, kept, end;
+  var template = document.getElementById("${TEMPLATE_ID}"), sheets = document.querySelectorAll('link[rel="stylesheet"]'), block, photograph, kept, end;
   template.remove();
   if (location.pathname !== "/") return;
   block = document.importNode(template.content, true).firstElementChild;
+  photograph = block.querySelector("img");
+  ["srcset", "src"].forEach(function (name) { photograph.setAttribute(name, photograph.dataset[name]); delete photograph.dataset[name]; });
   kept = sheets.length > 0 && [].every.call(sheets, function (sheet) { var file = performance.getEntriesByName(sheet.href)[0]; return file && file.transferSize === 0 && file.decodedBodySize > 0; });
   if (kept && !/Windows NT.*Firefox\\//.test(navigator.userAgent)) block.classList.add("has-faces");
   if (location.hash === "#enquire") block.classList.add("is-asked");
@@ -95,6 +99,8 @@ export function frontDoorBlock(words: string, styles: string, offers: keyof type
     .replace(/<!--[\s\S]*?-->/gu, "").replace(/>\s*\n\s*</gu, "><").trim();
   if (!/<h1\b[^>]*>[^<]+<\/h1>/u.test(screen)) throw new Error("front-door-block: first-screen.html has no name for the hall");
   screen = once(screen, /^<div id="vv-front-door"[^>]*>/u, `${/^<[^>]*>/u.exec(screen)?.[0] ?? ""}<style>${styles.trim()}</style>`, "screen");
+  screen = once(screen, /<img [^>]*>/u, (/<img [^>]*>/u.exec(screen)?.[0] ?? "").replace(/ (src|srcset)=/gu, " data-$1="), "photograph");
+  if (!/<img [^>]*data-src="[^>]*data-srcset="/u.test(screen)) throw new Error("front-door-block: the photograph in first-screen.html has no address");
   return `<template id="${TEMPLATE_ID}">${screen}</template>\n<script>\n${FRONT_DOOR_SCRIPT}\n</script>`;
 }
 
@@ -110,6 +116,8 @@ export function frontDoorBlockPlugin(): Plugin {
     name: "venviewer-front-door-block",
     configResolved(config) {
       root = config.root;
+      // The page asks for the host as well, and offers no walk at the live one whatever the build (splat-access.ts). Here
+      // nobody knows it: a preview's build served there would change these words for the tour as its page comes.
       const deployed: unknown = config.define?.["import.meta.env.VITE_DEPLOY_ENV"];
       offers = gaussianSplatsAvailable({
         DEV: config.env["DEV"] === true,

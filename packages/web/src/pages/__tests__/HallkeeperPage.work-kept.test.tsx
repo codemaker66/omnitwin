@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
@@ -9,6 +9,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import {
   answerFromDevice, deviceStoreRows, emptyDeviceStores, failDeviceWrites, failUnansweredDevice, setDeviceKeepsWork, silenceDevice,
 } from "../../test/device-store.js";
+import { ELAINE, GRAHAM, signIn, workOf } from "../../test/floor-people.js";
 
 // ---------------------------------------------------------------------------
 // The hallkeeper sheet: a tick is never lost without a word.
@@ -207,8 +208,12 @@ async function openSheet(): Promise<void> {
   runWaitsByHand();
 }
 
+// One person's ticks, who is signed in here unless a case says otherwise.
+beforeEach(() => { signIn(ELAINE); });
+
 afterEach(async () => {
   cleanup();
+  signIn(null);
   vi.useRealTimers();
   for (const fail of leftOut.splice(0)) fail(new TypeError("Failed to fetch"));
   failUnansweredDevice();
@@ -409,7 +414,7 @@ describe("a sheet opens though the device never answers", () => {
   });
 
   it("lays the ticks the device held over the shared checks once it answers", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     const server = serve(() => unavailable());
     server.set(OTHER_ROW_KEY, true);
     await openOnSilentDevice();
@@ -424,7 +429,7 @@ describe("a sheet opens though the device never answers", () => {
   });
 
   it("leaves a row tapped meanwhile as it was tapped when the device answers with an older tick", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     // Only the first read is answered: no later one can put a wrong row right.
     const server = serve(undefined, (nth) => (nth === 1 ? "give" : unavailable()));
     await openOnSilentDevice();
@@ -441,7 +446,7 @@ describe("a sheet opens though the device never answers", () => {
   });
 
   it("shows the ticks of a device that answered while the shared checks were still being read", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     const read = deferred<"give">();
     // The sync that begins once the device answers finds no server.
     serve(() => unavailable(), (nth) => (nth === 1 ? read.promise : unavailable()));
@@ -456,7 +461,7 @@ describe("a sheet opens though the device never answers", () => {
   });
 
   it("reloads the shared checks after a moment, and lays the device's ticks over them once it answers", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     let away = true;
     const server = serve(() => unavailable(), () => (away ? unavailable() : "give"));
     server.set(OTHER_ROW_KEY, true);
@@ -784,7 +789,7 @@ describe("clearing a tick from the device never clears a newer one", () => {
     fireEvent.click(await row(false));
     await waitFor(() => { expect(server.writes).toHaveLength(1); });
     // In the other tab the row is cleared again, and that cannot be sent.
-    await enqueueProgress(CONFIG_A, ROW_KEY, false, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE));
 
     await act(async () => { held.resolve("take"); await Promise.resolve(); });
     await settle();
@@ -942,12 +947,12 @@ describe("clearing a tick from the device never clears a newer one", () => {
 
   it("keeps a newer tick another tab queued while this sheet's replay of the older one was on its way, and sends it next", async () => {
     // Ticked on an earlier visit, with no signal.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     const held = deferred<Answer>();
     const server = serve((_write, nth) => (nth === 1 ? held.promise : "take"));
     mount();
     await waitFor(() => { expect(server.writes).toHaveLength(1); });
-    await enqueueProgress(CONFIG_A, ROW_KEY, false, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE));
 
     await act(async () => { held.resolve("take"); await Promise.resolve(); });
     await settle();
@@ -968,8 +973,8 @@ describe("a tick whose send hangs does not hold up the ticks behind it", () => {
   const other = { rowKey: OTHER_ROW_KEY, checked: true };
 
   it("sends the ones behind it, and settles the slow one by its own answer", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
-    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     const hung = deferred<Answer>();
     const server = serve((write) => (write.rowKey === ROW_KEY ? hung.promise : "take"));
     runWaitsByHand();
@@ -1000,8 +1005,8 @@ describe("a tick whose send hangs does not hold up the ticks behind it", () => {
     fireEvent.click(rowNow());
     await pass(0);
     expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }]);
-    // Another tab of this tablet leaves a tick of another row, and the connection comes back.
-    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    // Another tab of this device leaves a tick of another row, and the connection comes back.
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null, workOf(ELAINE));
     act(() => { window.dispatchEvent(new Event("online")); });
     await pass(0);
     expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, other]);
@@ -1010,7 +1015,7 @@ describe("a tick whose send hangs does not hold up the ticks behind it", () => {
     // The sheet opened afresh finds the hung tap waiting on the device, its row still held by the send on its
     // way: a third row's tick is sent at once, not once that has been waited for.
     cleanup();
-    await enqueueProgress(CONFIG_A, "a row further down", true, null);
+    await enqueueProgress(CONFIG_A, "a row further down", true, null, workOf(ELAINE));
     await openAgain();
     for (let tries = 0; tries < 20 && server.writes.length < 3; tries += 1) await pass(0);
     expect(server.writes.slice(2)).toEqual([{ rowKey: "a row further down", checked: true }]);
@@ -1021,8 +1026,8 @@ describe("a tick whose send hangs does not hold up the ticks behind it", () => {
     let hangs = false;
     const server = serve(undefined, () => (hangs ? hung.promise : "give"));
     await openSheet();
-    // Another tab of this tablet leaves a tick; the reading that says what still differs is asked for and never answered.
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    // Another tab of this device leaves a tick; the reading that says what still differs is asked for and never answered.
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     hangs = true;
     act(() => { window.dispatchEvent(new Event("online")); });
     await pass(9_000);
@@ -1047,15 +1052,8 @@ describe("a tick the server refuses for good is named, never dropped", () => {
   const SENTENCE = "The check on “Round table” was not accepted by the server. It is not saved, and stays on this device until it is discarded.";
   const gone = (): Response => new Response(null, { status: 404 });
 
-  function person(id: string): void {
-    useAuthStore.setState({
-      user: { id, email: `${id}@hall.test`, role: "hallkeeper", platformRole: "none", venueId: "venue-1", name: id },
-      isAuthenticated: true, isLoading: false,
-    });
-  }
-
   it("names the tick in one line with Copy and Discard, takes it off the sheet, and keeps it until Discard is pressed", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     serve(gone);
     mount();
 
@@ -1081,7 +1079,7 @@ describe("a tick the server refuses for good is named, never dropped", () => {
   });
 
   it("copies the tick's words, and shows them where the device cannot copy", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     serve(gone);
     const writeText = vi.fn().mockResolvedValue(undefined);
     giveClipboard({ writeText });
@@ -1099,7 +1097,7 @@ describe("a tick the server refuses for good is named, never dropped", () => {
   });
 
   it("names a refused clearing of a check as one", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, false, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, false, null, workOf(ELAINE));
     const server = serve(gone);
     // The row is ticked on the server, so the queued clearing is sent.
     server.set(ROW_KEY, true);
@@ -1108,7 +1106,7 @@ describe("a tick the server refuses for good is named, never dropped", () => {
   });
 
   it("names the ticks of a layout that is gone, on its own sheet that cannot load, instead of skipping them at every sync", async () => {
-    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null, workOf(ELAINE));
     // The layout was deleted: the server finds no such configuration for any read.
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(
       JSON.stringify({ error: "Configuration not found", code: "NOT_FOUND" }), { status: 404 },
@@ -1122,66 +1120,57 @@ describe("a tick the server refuses for good is named, never dropped", () => {
     expect(await deviceStoreRows(REFUSED_STORE)).toHaveLength(1);
   });
 
-  it("keeps a tick the server refuses for good for someone who did not make it, and names it once its author is signed in", async () => {
-    person("first-hallkeeper");
-    try {
-      let answer: () => Answer = unavailable;
-      const server = serve(() => answer());
-      mount();
-      fireEvent.click(await row(false));
-      await screen.findByRole("status", { name: ONE_PENDING });
+  it("sends nothing of a tick while somebody else is signed in, and names its refusal once the one who made it is back", async () => {
+    let answer: () => Answer = unavailable;
+    const server = serve(() => answer());
+    mount();
+    fireEvent.click(await row(false));
+    await screen.findByRole("status", { name: ONE_PENDING });
 
-      // The tablet goes to someone the server does not show this layout to.
-      person("second-hallkeeper");
-      answer = gone;
-      const writesBefore = server.writes.length;
-      act(() => { window.dispatchEvent(new Event("online")); });
-      await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
-      await settle();
-      expect(await listPendingProgress()).toEqual([
-        expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true, authorUserId: "first-hallkeeper" }),
-      ]);
-      expect(screen.queryByRole("group", { name: LINE })).toBeNull();
+    // The tablet goes to Graham: what the server would say to him is not asked.
+    signIn(GRAHAM);
+    answer = gone;
+    const writesBefore = server.writes.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await settle();
+    expect(server.writes).toHaveLength(writesBefore);
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true, authorUserId: ELAINE.id }),
+    ]);
+    expect(screen.queryByRole("group", { name: LINE })).toBeNull();
 
-      // Its author is back: the refusal is now the server's answer to the tick.
-      person("first-hallkeeper");
-      act(() => { window.dispatchEvent(new Event("online")); });
-      expect(await screen.findByRole("group", { name: LINE })).toBeTruthy();
-      expect(await listPendingProgress()).toEqual([]);
-    } finally {
-      useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
-    }
+    // Elaine is back: it goes, and the refusal is the server's answer to it.
+    signIn(ELAINE);
+    expect(await screen.findByRole("group", { name: LINE })).toBeTruthy();
+    expect(server.writes).toHaveLength(writesBefore + 1);
+    expect(await listPendingProgress()).toEqual([]);
   });
 
-  it("keeps a tick sent under someone else when its author signs back in before the refusal arrives", async () => {
-    person("first-hallkeeper");
-    try {
-      const refusal = deferred<Answer>();
-      let answer: () => Answer | Promise<Answer> = unavailable;
-      const server = serve(() => answer());
-      mount();
-      fireEvent.click(await row(false));
-      await screen.findByRole("status", { name: ONE_PENDING });
+  it("keeps a tick whose refusal comes once somebody else has signed in, and says nothing of it to them", async () => {
+    const refusal = deferred<Answer>();
+    let answer: () => Answer | Promise<Answer> = unavailable;
+    const server = serve(() => answer());
+    mount();
+    fireEvent.click(await row(false));
+    await screen.findByRole("status", { name: ONE_PENDING });
 
-      // Sent under the next person, who may not see the layout; its author
-      // signs back in while that request is still out.
-      person("second-hallkeeper");
-      answer = () => refusal.promise;
-      const writesBefore = server.writes.length;
-      act(() => { window.dispatchEvent(new Event("online")); });
-      await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
-      person("first-hallkeeper");
-      await act(async () => { refusal.resolve(gone()); await Promise.resolve(); });
-      await settle();
+    // Sent under Elaine, who made it; Graham signs in while it is still out.
+    answer = () => refusal.promise;
+    const writesBefore = server.writes.length;
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(server.writes.length).toBeGreaterThan(writesBefore); });
+    signIn(GRAHAM);
+    await act(async () => { refusal.resolve(gone()); await Promise.resolve(); });
+    await settle();
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true, authorUserId: ELAINE.id }),
+    ]);
+    expect(screen.queryByRole("group", { name: LINE })).toBeNull();
+    expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
 
-      // The refusal was about the person it went under: the tick still waits.
-      expect(await listPendingProgress()).toEqual([
-        expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true, authorUserId: "first-hallkeeper" }),
-      ]);
-      expect(screen.queryByRole("group", { name: LINE })).toBeNull();
-      expect(await deviceStoreRows(REFUSED_STORE)).toEqual([]);
-    } finally {
-      useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: true });
-    }
+    // It is asked again, and named, once she is back.
+    answer = gone;
+    signIn(ELAINE);
+    expect(await screen.findByRole("group", { name: LINE })).toBeTruthy();
   });
 });

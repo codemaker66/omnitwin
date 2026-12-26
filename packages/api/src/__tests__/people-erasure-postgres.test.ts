@@ -18,7 +18,9 @@ import { opsHandoffRoutes } from "../routes/ops-handoff.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { guestLeadLockKey } from "../services/guest-lead-lock.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
+import { HOLD_NOTICE_ROLES } from "../services/booking-mutations.js";
 import { createEventDayIssue, updateOpsTaskStatus } from "../services/event-day-ops.js";
+import { writeFreedNotices, writePromotionNotices, writeTakenBackNotices, type PromotedHoldForNotice, type PromotionNotice } from "../services/hold-promotion.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
 import { ENQUIRY_FIELDS, eraseLockedPerson, findEnquiryRecords, findPersonRecords, keptRecord, lastInTouch } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
@@ -41,6 +43,13 @@ function only<T>(rows: readonly T[], what: string): T {
 }
 
 const deskPath = (proposalId: string): string => `/dashboard?view=proposals&proposal=${proposalId}`;
+
+/** A step of a plan, as EXPLAIN (FORMAT JSON) gives it: a table it reads, and the name the statement gives that table. */
+interface PlanStep {
+  readonly "Relation Name"?: string;
+  readonly Alias?: string;
+  readonly Plans?: readonly PlanStep[];
+}
 
 // Thirty seconds a case: the two-connection cases wait on several locks in
 // turn (each wait polls up to ten seconds), which the default ten-second case
@@ -469,6 +478,85 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       .toBe("Released: Erased chose June elsewhere");
   });
 
+  describe("the Diary's notices, which name one booking and link to another or to a day", () => {
+    const startsAt = new Date("2029-03-10T18:00:00.000Z");
+    const endsAt = new Date("2029-03-10T23:00:00.000Z");
+
+    /** Somebody whose only booking was let go, so that they may be erased, and
+     *  the title it was filed under. */
+    async function letGo(name: string): Promise<{ person: string; title: string }> {
+      const email = `${name.toLowerCase().replace(/ /gu, ".")}-${randomUUID().slice(0, 8)}@example.test`;
+      const person = await f.addPerson({ name, emails: [email] });
+      peopleIds.push(person);
+      const title = `Wedding, ${name}`;
+      await bookedEvent({ enquiryId: await enquiry({ email, contactId: person, name }), kind: "hold", status: "released", title });
+      return { person, title };
+    }
+
+    const held = (title: string): PromotedHoldForNotice => ({ id: randomUUID(), title, ownerUserId: f.users.staff, jointFlag: false, startsAt, endsAt });
+
+    async function erase(person: string): Promise<void> {
+      const erased = await post(`/people/${person}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+    }
+
+    async function wordsOf(written: readonly PromotionNotice[]): Promise<unknown> {
+      return value("SELECT body AS value FROM event_plan_notifications WHERE id = $1", [only(written, "notice").notificationIds[0]]);
+    }
+
+    const scope = () => ({ venueId: f.venueId, spaceId, actorUserId: f.users.staff, roles: HOLD_NOTICE_ROLES });
+
+    it("take out the client of a confirmed booking that went, where the notice is about the hold under it", async () => {
+      const gone = await letGo("Una Confirmed");
+      const written = await writeFreedNotices(f.db, { ...scope(), exit: "cancelled", gone, holds: [held("Dinner, Colin Waiting")] });
+      expect(await wordsOf(written)).toContain("Wedding, Una Confirmed was");
+
+      await erase(gone.person);
+      const words = await wordsOf(written);
+      expect(words).toContain("Wedding, Erased was");
+      expect(words).toContain("over Dinner, Colin Waiting any more");
+    });
+
+    it("take out each of the two clients of a hold that was moved back, one after the other", async () => {
+      const back = await letGo("Una Returning");
+      const behind = await letGo("Colin Overtaken");
+      const written = await writeTakenBackNotices(f.db, { ...scope(), back, holds: [{ ...held(behind.title), rank: 2 }] });
+      expect(await wordsOf(written)).toMatch(/^Wedding, Una Returning was moved back.*, so Wedding, Colin Overtaken is 2nd option again\./u);
+
+      await erase(back.person);
+      expect(await wordsOf(written)).toMatch(/^Wedding, Erased was moved back.*, so Wedding, Colin Overtaken is 2nd option again\./u);
+      await erase(behind.person);
+      expect(await wordsOf(written)).toMatch(/^Wedding, Erased was moved back.*, so Wedding, Erased is 2nd option again\./u);
+    });
+
+    it("take out the client of a confirmed booking that stood over a hold when it moved up", async () => {
+      const over = await letGo("Una Standing");
+      const confirmed = only(await f.db.insert(schema.bookings).values({ venueId: f.venueId, spaceId, kind: "ink", title: over.title, startsAt, endsAt,
+        eventId: only(await f.db.insert(schema.events).values({ venueId: f.venueId, name: "TEST ONLY event", startsAt, endsAt }).returning({ id: schema.events.id }), "event").id,
+      }).returning({ id: schema.bookings.id }), "booking").id;
+      const written = await writePromotionNotices(f.db, { ...scope(), exit: "released", promoted: [held("Dinner, Colin Rising")] });
+      await f.pool.query("UPDATE bookings SET status = 'cancelled' WHERE id = $1", [confirmed]);
+      expect(await wordsOf(written)).toContain("Wedding, Una Standing is confirmed for some or all of that time");
+
+      await erase(over.person);
+      const words = await wordsOf(written);
+      expect(words).toContain("Wedding, Erased is confirmed for some or all of that time");
+      expect(words).toContain("Dinner, Colin Rising has moved up");
+    });
+
+    it("stay as they are at another venue, where only part of the name stands, and where the link is not the Diary's", async () => {
+      const gone = await letGo("Una Elsewhere");
+      const there = await writeFreedNotices(f.db, { ...scope(), venueId: f.otherVenueId, spaceId: otherSpaceId, exit: "cancelled", gone, holds: [held("Dinner")] });
+      const longer = await writeFreedNotices(f.db, { ...scope(), exit: "cancelled", gone: { title: "Wedding, Una Elsewhereson" }, holds: [held("Dinner")] });
+      const stock = await notice({ body: "Una Elsewhere counted the chairs.", actionPath: "/dashboard?view=inventory" });
+
+      await erase(gone.person);
+      expect(await wordsOf(there)).toContain("Wedding, Una Elsewhere was");
+      expect(await wordsOf(longer)).toContain("Wedding, Una Elsewhereson was");
+      expect(await value("SELECT body AS value FROM event_plan_notifications WHERE id = $1", [stock])).toBe("Una Elsewhere counted the chairs.");
+    });
+  });
+
   it("takes their name out of a supplier's contact and the office's note on their booking, and keeps the supplier and the door's marks", async () => {
     const email = `supplier-${randomUUID().slice(0, 8)}@example.test`;
     const person = await f.addPerson({ name: "Morag Erasable", emails: [email] });
@@ -501,6 +589,114 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       contact: "Erased", note: "Erased's sister brings the vases", supplier_name: "Thistle & Fern Flowers", arrived_by_name: "Jamie Floor", revision: 2,
     });
     expect(await value("SELECT actor_name AS value FROM booking_supplier_arrival_events WHERE arrival_id = $1", [arrivalId])).toBe("Jamie Floor");
+  });
+
+  it("takes their name out of every night the venue closed, and lets go of the photographs of their own booking alone", async () => {
+    const email = `night-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Isla Nightowl", emails: [email] });
+    peopleIds.push(person);
+    const asked = await enquiry({ email, contactId: person });
+    const hold = await bookedEvent({ enquiryId: asked, kind: "hold", status: "released" });
+    const bookingId = await value("SELECT id AS value FROM bookings WHERE event_id = $1", [hold]);
+    // Her enquiry became another live person's evening: its photographs are of that person's things.
+    const director = await f.addPerson({ name: "Brodie Director", emails: [`brodie.night-${randomUUID().slice(0, 8)}@example.test`] });
+    peopleIds.push(director);
+    const his = await bookedEvent({ enquiryId: asked, opportunityId: await deal({ primaryContactId: director, sourceEnquiryId: asked }) });
+    const hisBookingId = await value("SELECT id AS value FROM bookings WHERE event_id = $1", [his]);
+    const [own, theirs, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const [ownPhoto, theirPhoto, otherPhoto] = [randomUUID(), randomUUID(), randomUUID()];
+    try {
+      // Three nights: her own, his, and one long after both, where a porter wrote her name against no booking.
+      for (const [night, day, item, words, booking, photo] of [
+        [randomUUID(), "2027-03-06", own, "Isla Nightowl's cousin broke a chair", bookingId, ownPhoto],
+        [randomUUID(), "2027-04-10", theirs, "Lamp knocked over", hisBookingId, theirPhoto],
+        [randomUUID(), "2027-09-18", other, "Umbrella left behind, Isla Nightowl may ask for it", null, otherPhoto],
+      ] as const) {
+        await f.pool.query("INSERT INTO venue_nights (id, venue_id, board_day) VALUES ($1, $2, $3)", [night, f.venueId, day]);
+        await f.pool.query(
+          `INSERT INTO venue_night_items (id, venue_id, night_id, kind, words, booking_id, written_at, written_by_name)
+           VALUES ($1, $2, $3, 'damage', $4, $5, now(), 'Jamie Floor')`, [item, f.venueId, night, words, booking]);
+        await f.pool.query(
+          `INSERT INTO files (id, file_key, filename, content_type, context, context_id, visibility, uploaded_by)
+           VALUES ($1, $2, 'chair.jpg', 'image/jpeg', 'night_close', $3, 'private', $4)`,
+          [photo, `private/venues/${f.venueId}/night-close/${photo}.jpg`, f.venueId, f.users.hallkeeper]);
+        await f.pool.query("INSERT INTO venue_night_item_photos (file_id, venue_id, item_id) VALUES ($1, $2, $3)", [photo, f.venueId, item]);
+      }
+      const erased = await post(`/people/${person}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+      // The two lines that named her are counted in what the erasure says it reworded.
+      expect(erased.json<{ data: { counts: unknown } }>().data.counts).toMatchObject({ reworded: 2 });
+      const items = await f.pool.query<Record<string, unknown>>(
+        `SELECT i.words, i.revision, i.written_by_name, i.photos_gone_at IS NOT NULL AS photos_gone,
+                (SELECT count(*)::int FROM venue_night_item_photos AS p WHERE p.item_id = i.id) AS photos
+           FROM venue_night_items AS i WHERE i.id = ANY($1::uuid[]) ORDER BY i.words`, [[own, theirs, other]]);
+      expect(items.rows).toEqual([
+        { words: "Erased's cousin broke a chair", revision: 3, written_by_name: "Jamie Floor", photos_gone: true, photos: 0 },
+        { words: "Lamp knocked over", revision: 1, written_by_name: "Jamie Floor", photos_gone: false, photos: 1 },
+        { words: "Umbrella left behind, Erased may ask for it", revision: 2, written_by_name: "Jamie Floor", photos_gone: false, photos: 1 },
+      ]);
+    } finally {
+      await f.pool.query("DELETE FROM venue_nights WHERE venue_id = $1", [f.venueId]);
+      await f.pool.query("DELETE FROM files WHERE id = ANY($1::uuid[])", [[ownPhoto, theirPhoto, otherPhoto]]);
+    }
+  });
+
+  /** A thing damaged on a night of its own, written against the event's booking and kept with one photograph while
+   *  `work` runs; what is left of it afterwards. */
+  async function picturedOn(eventId: string, boardDay: string, words: string, work: () => Promise<void>): Promise<unknown> {
+    const [night, item, photo] = [randomUUID(), randomUUID(), randomUUID()];
+    const bookingId = await value("SELECT id AS value FROM bookings WHERE event_id = $1", [eventId]);
+    try {
+      await f.pool.query("INSERT INTO venue_nights (id, venue_id, board_day) VALUES ($1, $2, $3)", [night, f.venueId, boardDay]);
+      await f.pool.query(
+        `INSERT INTO venue_night_items (id, venue_id, night_id, kind, words, booking_id, written_at, written_by_name)
+         VALUES ($1, $2, $3, 'damage', $4, $5, now(), 'Jamie Floor')`, [item, f.venueId, night, words, bookingId]);
+      await f.pool.query(
+        `INSERT INTO files (id, file_key, filename, content_type, context, context_id, visibility, uploaded_by)
+         VALUES ($1, $2, 'chair.jpg', 'image/jpeg', 'night_close', $3, 'private', $4)`,
+        [photo, `private/venues/${f.venueId}/night-close/${photo}.jpg`, f.venueId, f.users.hallkeeper]);
+      await f.pool.query("INSERT INTO venue_night_item_photos (file_id, venue_id, item_id) VALUES ($1, $2, $3)", [photo, f.venueId, item]);
+      await work();
+      return (await f.pool.query<Record<string, unknown>>(
+        `SELECT i.words, i.photos_gone_at IS NOT NULL AS photos_gone,
+                (SELECT count(*)::int FROM venue_night_item_photos AS p WHERE p.item_id = i.id) AS photos
+           FROM venue_night_items AS i WHERE i.id = $1`, [item])).rows[0];
+    } finally {
+      await f.pool.query("DELETE FROM venue_nights WHERE id = $1", [night]);
+      await f.pool.query("DELETE FROM files WHERE id = $1", [photo]);
+    }
+  }
+
+  it("lets go of the photographs of their own booking also when they are filed under one word, which is looked for in no text", async () => {
+    const person = await f.addPerson({ name: "Morag", phones: ["0141 496 0604"] });
+    peopleIds.push(person);
+    const asked = await enquiry({ email: null, phone: "0141 496 0604", name: "Morag", contactId: person });
+    const hold = await bookedEvent({ enquiryId: asked, kind: "hold", status: "released" });
+    const left = await picturedOn(hold, "2027-05-08", "Chair broken by Morag's uncle", async () => {
+      const erased = await post(`/people/${person}/erase`, "admin");
+      expect(erased.statusCode, erased.body).toBe(200);
+    });
+    // A first name alone stays in the words, as in every other kept note.
+    expect(left).toEqual({ words: "Chair broken by Morag's uncle", photos_gone: true, photos: 0 });
+  });
+
+  it("leaves the photographs of somebody the venue keeps, when an old enquiry of theirs that became no booking goes", async () => {
+    // The oldest of all, so that the one person this night may look at is them.
+    const long = new Date("1998-01-01T12:00:00Z");
+    const email = `kept.long-${randomUUID().slice(0, 8)}@example.test`;
+    const person = await f.addPerson({ name: "Isla Keptlong", emails: [email] });
+    peopleIds.push(person);
+    const booked = await bookedEvent({ enquiryId: await enquiry({ email, contactId: person, createdAt: long }) });
+    const spare = await enquiry({ email, contactId: person, createdAt: long });
+    const released = await bookedEvent({ enquiryId: spare, kind: "hold", status: "released" });
+    await f.pool.query("UPDATE bookings SET created_at = $2, updated_at = $2 WHERE event_id = ANY($1::uuid[])", [[booked, released], long]);
+    await f.pool.query("UPDATE contacts SET created_at = $2, updated_at = $2, last_contact_at = $2 WHERE id = $1", [person, long]);
+    const left = await picturedOn(released, "2027-05-15", "Lamp knocked over", async () => {
+      expect(await eraseLapsedPeople(f.db, { now: new Date("2024-03-01T12:00:00Z"), startsOn: new Date("2024-03-01T00:00:00Z"),
+        limits: { people: 1, enquiries: 0, examined: 1 } })).toMatchObject({ people: 0, enquiries: 1, failed: 0 });
+    });
+    expect(await count("enquiries WHERE id = $1", [spare])).toBe(0);
+    expect(left).toEqual({ words: "Lamp knocked over", photos_gone: false, photos: 1 });
   });
 
   it("reaches a call or a note by whatever it is on: about them alone it goes, and on what the venue keeps it stays without their name", async () => {
@@ -2414,6 +2610,42 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(cutoffs).toBe(2);
     // The two reads the pass takes its candidates from are among them.
     expect(sent.flat().filter((statement) => statement.startsWith('select c."id", c."venue_id" as "venueid"'))).toHaveLength(2);
+  });
+
+  it("reads each table at no more places than the 24-month pass's search of people names it", async () => {
+    // PostgreSQL may put a side query in place of every mention of it, and then reads its tables again at
+    // each: more than a thousand places for the hundred names in this search. A plan keeps the name the search
+    // gives a table (u, then u_1, u_2), so what is counted is places, whatever the venue holds: no time, and an
+    // index changes how a place is read, never how many.
+    const sent: { readonly text: string; readonly values: unknown[] }[] = [];
+    const db: Database = drizzle(f.pool, { schema, logger: { logQuery: (text, values) => { sent.push({ text, values }); } } });
+    // A night so long ago that nobody is due: the search is sent, and has nobody to look up.
+    expect(await eraseLapsedPeople(db, { now: new Date("1990-01-01T12:00:00Z"), dryRun: true })).toMatchObject({ people: 0, failed: 0 });
+    const search = sent.find(({ text }) => text.trimStart().startsWith('select c."id", c."venue_id" as "venueId"'));
+    if (search === undefined) throw new Error("the search of people was not sent");
+    const explained = await f.pool.query<{ "QUERY PLAN": readonly { readonly Plan: PlanStep }[] }>(`explain (format json) ${search.text}`, search.values);
+    const named = new Map<string, number>();
+    for (const [, table = "", name = ""] of search.text.matchAll(/"(\w+)"\s+as\s+"?(\w+)"?/gu)) {
+      named.set(`${table} ${name}`, (named.get(`${table} ${name}`) ?? 0) + 1);
+    }
+    const read = new Map<string, number>();
+    const steps = explained.rows.flatMap((row) => row["QUERY PLAN"].map((one) => one.Plan));
+    for (let step = steps.pop(); step !== undefined; step = steps.pop()) {
+      const table = step["Relation Name"];
+      if (table !== undefined) {
+        const place = `${table} ${(step.Alias ?? table).replace(/_\d+$/u, "")}`;
+        read.set(place, (read.get(place) ?? 0) + 1);
+      }
+      steps.push(...(step.Plans ?? []));
+    }
+    // Whether another person leads a deal is asked by both filters that sort the deals: one row by its key.
+    const leader = "contacts ol";
+    const tooOften = [...read].filter(([place, times]) => times > (named.get(place) ?? 0) + (place === leader ? 1 : 0))
+      .map(([place, times]) => `${place}: read at ${String(times)} places, named ${String(named.get(place) ?? 0)} times`);
+    expect(tooOften).toEqual([]);
+    // The names are the search's own, so nothing was missed for being called something else.
+    expect([...read.keys()].filter((place) => !named.has(place))).toEqual([]);
+    expect(read.get("enquiries u")).toBe(1);
   });
 
   it("erases people and lone enquiries 24 months after the last contact of any kind, and rehearses it exactly", async () => {

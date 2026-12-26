@@ -826,6 +826,70 @@ describe.skipIf(target === undefined)("booking mutation concurrency on migrated 
     return { losses, refusals };
   }
 
+  // A hold decided on after its booking has begun is decided on too late. The
+  // fixture's holds run 10:00 to 12:00 on 10 January 2030, decided 1 January.
+  const DECIDES = new Date("2030-01-01T10:00:00.000Z");
+
+  it("refuses a hold carried to before its decision date, naming both dates, and saves nothing", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const carried = await updateBookingCore(db, f.actor, row.id, { startsAt: "2029-12-20T10:00:00.000Z", endsAt: "2029-12-20T12:00:00.000Z" });
+    expect(carried).toEqual({
+      ok: false, status: 400, code: "DECISION_AFTER_START",
+      error: "The booking would start at 10:00 on Thursday 20 December 2029, before its decision date, 10:00 on Tuesday 1 January 2030. Give it an earlier decision date first. Nothing was saved.",
+      details: [{ path: ["decisionAt"], message: expect.stringContaining("before its decision date") }],
+    });
+    expect((await stored(row.id)).startsAt.toISOString()).toBe("2030-01-10T10:00:00.000Z");
+    // To the very moment it is decided, and with an earlier date given in the same save, it may go.
+    expect(await updateBookingCore(db, f.actor, row.id, { startsAt: DECIDES.toISOString(), endsAt: "2030-01-01T12:00:00.000Z" })).toMatchObject({ ok: true });
+    expect(await updateBookingCore(db, f.actor, row.id, {
+      startsAt: "2029-12-20T10:00:00.000Z", endsAt: "2029-12-20T12:00:00.000Z", decisionAt: "2029-12-14T12:00:00.000Z",
+    })).toMatchObject({ ok: true });
+  });
+
+  it("names the two dates by the venue's own clock", async () => {
+    const f = await fixture("hold"), row = first(f);
+    await db.update(schema.venues).set({ timezone: "America/New_York" }).where(eq(schema.venues.id, f.venueId));
+    const carried = await updateBookingCore(db, f.actor, row.id, { startsAt: "2029-12-20T02:00:00.000Z", endsAt: "2029-12-20T04:00:00.000Z" });
+    expect(carried).toMatchObject({ ok: false, code: "DECISION_AFTER_START",
+      error: expect.stringContaining("21:00 on Wednesday 19 December 2029, before its decision date, 05:00 on Tuesday 1 January 2030.") });
+  });
+
+  it("refuses a decision date given after the start, on an edit and with a step, at its own field", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const late = "2030-01-10T10:01:00.000Z";
+    const words = "The decision date, 10:01 on Thursday 10 January 2030, is after the booking starts, 10:00 on Thursday 10 January 2030. Choose an earlier decision date. Nothing was saved.";
+    expect(await updateBookingCore(db, f.actor, row.id, { decisionAt: late }))
+      .toEqual({ ok: false, status: 400, code: "DECISION_AFTER_START", error: words, details: [{ path: ["decisionAt"], message: words }] });
+    expect((await stored(row.id)).decisionAt).toEqual(DECIDES);
+
+    await db.update(schema.bookings).set({ kind: "prospect", rank: null }).where(eq(schema.bookings.id, row.id));
+    expect(await transitionBookingCore(db, f.actor, row.id, { toState: "hold", hold: { decisionAt: late } }))
+      .toEqual({ ok: false, status: 400, code: "DECISION_AFTER_START", error: words, details: [{ path: ["hold", "decisionAt"], message: words }] });
+    expect(await stored(row.id)).toMatchObject({ kind: "prospect", decisionAt: DECIDES });
+  });
+
+  it("leaves a hold stored with a late decision date as it is, until one of its two dates is changed", async () => {
+    const f = await fixture("hold"), row = first(f);
+    const late = new Date("2030-01-12T10:00:00.000Z");
+    await db.update(schema.bookings).set({ decisionAt: late }).where(eq(schema.bookings.id, row.id));
+    // A note, a new end, another room's worth of detail: nothing to do with the two dates.
+    expect(await updateBookingCore(db, f.actor, row.id, { notes: "Rang on Monday", decisionAt: late.toISOString() })).toMatchObject({ ok: true });
+    expect(await updateBookingCore(db, f.actor, row.id, { endsAt: "2030-01-10T13:00:00.000Z" })).toMatchObject({ ok: true });
+    // A day later still starts before it: judged now, and refused.
+    expect(await updateBookingCore(db, f.actor, row.id, { startsAt: "2030-01-11T10:00:00.000Z", endsAt: "2030-01-11T13:00:00.000Z" }))
+      .toMatchObject({ ok: false, code: "DECISION_AFTER_START" });
+    // Put right, it is an ordinary hold again.
+    expect(await updateBookingCore(db, f.actor, row.id, { decisionAt: "2030-01-09T10:00:00.000Z" })).toMatchObject({ ok: true });
+  });
+
+  it("moves interest and a confirmed booking past an old decision date without a word: nobody decides on them", async () => {
+    for (const kind of ["prospect", "ink"] as const) {
+      const f = await fixture("ink"), row = first(f);
+      await db.update(schema.bookings).set({ kind, decisionAt: DECIDES }).where(eq(schema.bookings.id, row.id));
+      expect(await updateBookingCore(db, f.actor, row.id, { startsAt: "2029-12-20T10:00:00.000Z", endsAt: "2029-12-20T12:00:00.000Z" }), kind).toMatchObject({ ok: true });
+    }
+  });
+
   it("keeps every value anyone saved unless a person who saw it chose to replace it, across generated sessions", async () => {
     const random = seeded(20261205);
     const sessions = 150;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 // ---------------------------------------------------------------------------
 // E2E: Navigation — page routing and basic UI structure
@@ -104,6 +104,14 @@ async function seedScopedPlanner(page: import("@playwright/test").Page): Promise
   }, { venueId: TRADES_VENUE_ID });
 }
 
+/** The app's own first file, as the page names it: /src/main.tsx on the development server, a name of its own once the app is built. */
+async function firstFileOf(page: Page, path: string): Promise<string> {
+  const html = await (await page.request.get(path, { headers: { accept: "text/html" } })).text();
+  const named = /<script type="module"[^>]*\ssrc="(\/(?:src|assets)\/[^"?]+)/u.exec(html)?.[1];
+  if (named === undefined) throw new Error(`${path} names no first file`);
+  return named;
+}
+
 test.describe("Navigation", () => {
   test("editor route loads with a visible WebGL canvas", async ({ page }) => {
     await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
@@ -146,7 +154,8 @@ test.describe("Navigation", () => {
     const opened = page.locator("h1.lg-title");
     let asked = 0;
     let lineDown = false;
-    await page.route(/\/src\/main\.tsx/, async (route) => {
+    const first = await firstFileOf(page, "/privacy");
+    await page.route((url) => url.pathname === first, async (route) => {
       // The page's own question, not its look into the browser's store (T-1083): there is none while a route stands here.
       if (route.request().resourceType() !== "script") { await route.abort(); return; }
       asked += 1;

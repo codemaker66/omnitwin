@@ -45,6 +45,11 @@ concurrency:
 permissions:
   contents: read
 
+# A silent download of the code is given up and tried again (ci.yml says why).
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
 jobs:
   migrate:
     name: Apply DB migrations
@@ -82,7 +87,8 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
-          cache: pnpm
+          # A job that holds a secret takes its packages from the registry, not from a cache that other runs fill.
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -109,6 +115,7 @@ jobs:
     name: Notify (Railway auto-deploys via git)
     needs: migrate
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Print deploy context
         run: |

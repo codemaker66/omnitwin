@@ -1187,6 +1187,12 @@ async function activeElementInside(page: Page, container: Locator): Promise<bool
   }, handle);
 }
 
+/** A window takes the focus in the frame that first draws it (lib/use-focus-trap.ts). A busy machine draws that
+ *  frame late, so the focus is waited for, within the usual limit; a window that never takes it fails here. */
+async function expectFocusTaken(page: Page, dialog: Locator, label: string): Promise<void> {
+  await expect.poll(() => activeElementInside(page, dialog), { message: `${label}: the dialog takes the focus` }).toBe(true);
+}
+
 async function expectFocusInside(page: Page, container: Locator, label: string): Promise<void> {
   expect(await activeElementInside(page, container), `${label}: active element should remain inside the dialog`).toBe(true);
 }
@@ -1349,8 +1355,7 @@ test("admin create-venue dialog traps keyboard focus and stays within frame budg
   const dialog = page.getByRole("dialog", { name: "New Venue" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, dialog, "admin create venue initial focus");
+  await expectFocusTaken(page, dialog, "admin create venue initial focus");
   await recordAccessibilityState(page, problems, "admin create venue dialog", "/dashboard?view=admin", "desktop", 10);
 
   await recordKeyboardBudget(page, problems, "admin-create-venue-focus-trap", "desktop", async () => {
@@ -1471,8 +1476,7 @@ test("loadout create and delete dialogs trap focus without keyboard leaks", asyn
   const createDialog = page.getByRole("dialog", { name: "New reference loadout" });
   await expect(createDialog).toBeVisible();
   await expect(createDialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, createDialog, "loadout create initial focus");
+  await expectFocusTaken(page, createDialog, "loadout create initial focus");
   await recordAccessibilityState(page, problems, "loadout create dialog", "/dashboard?view=loadouts", "desktop", 10);
 
   await recordKeyboardBudget(page, problems, "loadout-create-focus-trap", "desktop", async () => {
@@ -1486,8 +1490,7 @@ test("loadout create and delete dialogs trap focus without keyboard leaks", asyn
   const deleteDialog = page.getByRole("dialog", { name: "Delete Loadout" });
   await expect(deleteDialog).toBeVisible();
   await expect(deleteDialog).toHaveAttribute("aria-modal", "true");
-  await page.waitForTimeout(50);
-  await expectFocusInside(page, deleteDialog, "loadout delete initial focus");
+  await expectFocusTaken(page, deleteDialog, "loadout delete initial focus");
   await recordAccessibilityState(page, problems, "loadout delete dialog", "/dashboard?view=loadouts", "desktop", 8);
   await pressTabsInside(page, deleteDialog, "loadout delete", 4);
   await page.keyboard.press("Escape");

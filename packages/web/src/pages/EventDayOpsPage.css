@@ -307,6 +307,23 @@
   margin: 4px 0 0;
 }
 
+/* Work a colleague left on this device, beside what it is about. */
+.event-day-kept,
+.event-day-taken {
+  background: var(--hk-ivory-raised);
+  border: 1px solid var(--hk-line);
+  border-radius: 8px;
+  color: #3a453b;
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  padding: 10px 12px;
+}
+.event-day-task > .vv-waiting-work-list:not(.is-empty) { margin-top: 10px; }
+.event-day-issues > .vv-waiting-work-list:not(.is-empty) { margin-bottom: 14px; }
+.event-day-issues > .vv-waiting-work-list { margin-top: 14px; }
+.event-day-taken { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.event-day-taken p { flex: 1 1 260px; margin: 0; }
+
 .event-day-phases {
   display: flex;
   gap: 10px;

@@ -827,10 +827,11 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
   },
   {
     // Room captures — the internal review console for every staged XGRIDS
-    // capture, all rooms, whatever their alignment. Admin-gated in production
-    // because it is a review surface. It is NOT what keeps a misaligned room
-    // from the public: /room/:roomSlug below is public and opens a room only
-    // when data/room-walk-exposure.ts says its walk box can hold it.
+    // capture, all rooms, whatever their alignment. Anyone with the address
+    // can open it, with no sign-in and no role, where withSplatAccess lets
+    // captures be shown at all. That says nothing about a room's alignment:
+    // /room/:roomSlug below opens a room only when data/room-walk-exposure.ts
+    // says its walk box can hold it.
     // Placed above /venues/:venueSlug/rooms/:roomSlug so it can never fall
     // through to the retired showcase address.
     path: "/venues/:venueSlug/captures/:roomSlug?",

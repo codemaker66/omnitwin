@@ -834,6 +834,20 @@
       "when": 1798372800000,
       "tag": "0121_plan_format_two",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1798459200000,
+      "tag": "0122_night_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1798545600000,
+      "tag": "0123_client_search_indexes",
+      "breakpoints": true
     }
   ]
 }
