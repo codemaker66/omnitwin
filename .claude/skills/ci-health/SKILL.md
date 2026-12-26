@@ -50,7 +50,9 @@ for or raced. The usual causes here, most common first:
 - a page test that looks before the page has caught up, or presses straight after the page first shows;
 - a fixed wait, or a limit in milliseconds, on a machine that was busy;
 - something left running by the test before: an e-mail, a timer, a connection;
-- a database or a browser that could not start.
+- a database or a browser that could not start;
+- a download that stood still. When the log warns "The download of the code had not begun after 200 seconds", the job has tried again by
+  itself; the lines under it say how far git had come. Keep them: nobody knows yet why it happens (T-1106).
 
 Show the cause before mending it: make the slow thing slow on purpose and see the test fail every time. After the mend,
 run it many times on a machine that is kept busy. If it only fails less often, the cause is still there.

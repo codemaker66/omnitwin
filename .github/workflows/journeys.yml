@@ -53,6 +53,17 @@ permissions:
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
   GIT_HTTP_LOW_SPEED_TIME: 180
+  GIT_TRACE_CURL: /tmp/download.log
+  GIT_TRACE_CURL_NO_DATA: 1
+  GIT_TRACE_PACKET: /tmp/download.log
+  WATCH_THE_DOWNLOAD: >-
+    set +e; until [ -e package.json ]; do sleep 5;
+    if pgrep --older 200 git-remote-http && ! pgrep -f "index-pack|unpack-objects"; then
+    { echo "::warning::The download of the code had not begun after 200 seconds. It is ended here and tried again. How far it had come:";
+    ps -C git,git-remote-http -o pid,etimes,stat,wchan:24,args; ss -tnpi | grep -A 1 git-remote;
+    tail -n 40 /tmp/download.log; } | grep -vi authorization > /proc/$(pgrep -of actions/checkout/)/fd/1;
+    pkill --older 200 ^git; sleep 10; pkill -KILL --older 210 ^git;
+    fi; done > /dev/null 2>&1 &
 
 jobs:
   journeys:
@@ -88,6 +99,9 @@ jobs:
     steps:
       - name: Note when the job started
         run: echo "JOURNEYS_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Watch the download of the code
+        run: eval "$WATCH_THE_DOWNLOAD"
 
       - name: Checkout
         uses: actions/checkout@v5
