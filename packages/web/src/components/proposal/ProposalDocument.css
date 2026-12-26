@@ -56,18 +56,25 @@
 .pd-prepared { margin: 12px 0 0; color: var(--reg-text-2); font-size: 14px; }
 
 /* -- The event -------------------------------------------------------------- */
-/* Each fact as wide as it reads, so a date is never broken mid-phrase. */
+/* Each fact as wide as it reads, so a date is never broken mid-phrase. The rule
+   before each stands in the gap, so the one at the start of a row is cut off and
+   every row begins at the edge. */
 .pd-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px 0;
+  gap: 18px 23px;
+  overflow: hidden;
   margin: 0 0 28px;
   padding: 18px 0;
   border-block: 1px solid var(--reg-rule);
 }
-.pd-facts > div { flex: 1 1 auto; padding: 0 22px; border-left: 1px solid var(--reg-rule); }
-.pd-facts > div:first-child { padding-left: 0; border-left: 0; }
+.pd-facts > div { position: relative; flex: 1 1 auto; padding-right: 22px; }
+.pd-facts > div::before { content: ""; position: absolute; inset-block: 0; left: -23px; border-left: 1px solid var(--reg-rule); }
 .pd-facts dd { white-space: nowrap; }
+/* With both numbers of guests the four do not fit on one line of the sheet: two by two, under one another. */
+@media (min-width: 561px) {
+  .pd-facts[data-two-numbers="true"] { display: grid; grid-template-columns: auto 1fr; }
+}
 .pd-facts dt { margin: 0 0 6px; color: var(--reg-text-2); font-size: 12px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
 .pd-facts dd { margin: 0; color: var(--reg-text-1); font: 400 clamp(19px, 2.4vw, 23px) / 1.25 var(--house-serif); }
 
@@ -305,8 +312,9 @@
 @media (max-width: 560px) {
   /* The date across the top, then the rest two by two. */
   .pd-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 18px; }
-  .pd-facts > div { padding: 0; border-left: 0; }
-  .pd-facts > div[data-fact="date"] { grid-column: 1 / -1; }
+  .pd-facts > div { padding: 0; }
+  .pd-facts > div::before { content: none; }
+  .pd-facts > div[data-fact="date"], .pd-facts[data-two-numbers="true"] > div[data-fact="guests"] { grid-column: 1 / -1; }
   .pd-facts dd { white-space: normal; }
   .pd-quote table { font-size: 14px; }
   .pd-quote th:nth-child(3), .pd-quote td:nth-child(3) { display: none; }

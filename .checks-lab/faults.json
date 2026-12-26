@@ -1,0 +1,22 @@
+{
+ "a-price-goes-by-those-expected": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "return facts.guestsGuaranteed ?? facts.guestCount;",
+  "to": "return facts.guestCount ?? facts.guestsGuaranteed ?? null;"
+ },
+ "nought-is-a-guarantee": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "guestsGuaranteed: z.number().int().positive().optional(),",
+  "to": "guestsGuaranteed: z.number().int().nonnegative().optional(),"
+ },
+ "an-old-version-gains-a-key": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "guestsGuaranteed: z.number().int().positive().optional(),",
+  "to": "guestsGuaranteed: z.number().int().positive().nullable().default(null),"
+ },
+ "the-number-is-dropped-unseen": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "  guestsGuaranteed: z.number().int().positive().optional(),\n",
+  "to": ""
+ }
+}

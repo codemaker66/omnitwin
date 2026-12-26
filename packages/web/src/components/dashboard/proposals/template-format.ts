@@ -149,7 +149,7 @@ function listQualifiers(rule: PricingRule, offer: PriceListOffer, event: PriceLi
   const beyondTiers = rule.type === "tiered" && rule.tiers !== null && rule.tiers !== undefined && rule.tiers.every((tier) => tier.upTo < guests);
   return [
     ...(dates === null ? [] : [`${rule.name} is priced ${dates}, and the event has no date yet.`]),
-    ...(beyondTiers ? [`${rule.name} is ${price}, and the event has ${String(guests)} guests.`] : []),
+    ...(beyondTiers ? [`${rule.name} is ${price}, and ${event.guaranteed === true ? `${String(guests)} guests are guaranteed` : `the event has ${String(guests)} guests`}.`] : []),
   ];
 }
 

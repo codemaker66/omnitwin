@@ -104,6 +104,15 @@ describe("the hash of a contract document", () => {
     expect(contractDocumentDigest(reordered)).toBe(contractDocumentDigest(DOCUMENT));
   });
 
+  it("is unmoved by reading a document from before a number could be guaranteed, and covers one that names it", () => {
+    const read = ContractDocumentSchema.parse(DOCUMENT);
+    expect(read).toEqual(DOCUMENT);
+    expect(contractDocumentDigest(read)).toBe(contractDocumentDigest(DOCUMENT));
+    const named = ContractDocumentSchema.parse({ ...DOCUMENT, event: { ...DOCUMENT.event, guestsGuaranteed: 150 } });
+    expect(named.event.guestsGuaranteed).toBe(150);
+    expect(contractDocumentDigest(named)).not.toBe(contractDocumentDigest(DOCUMENT));
+  });
+
   it("changes with any word, figure or name in the document", () => {
     const changed: readonly ContractDocument[] = [
       { ...DOCUMENT, terms: `${DOCUMENT.terms} ` },

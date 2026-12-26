@@ -29,7 +29,10 @@ export interface PriceListEvent {
   /** YYYY-MM-DD. Entries not priced for it are left out, and a day's or
    *  month's adjustment applies to it. */
   readonly eventDate: string | null;
+  /** The guests its prices are for: those the client guarantees, else those expected. */
   readonly guestCount: number | null;
+  /** Set when that is the number the client guarantees. */
+  readonly guaranteed?: boolean;
 }
 
 /** One entry, priced for the event, and the line it adds. */
@@ -361,6 +364,16 @@ export function priceListView(rules: readonly PricingRule[], rooms: readonly Spa
     if (names !== undefined) said.push(LEFT_OUT_WORDS[why](listNames(names)));
   }
   return { first, rooms: others, leftOut: said };
+}
+
+/** Which of an event's two numbers the price list goes by, said over a quote
+ *  whose lines do not say it themselves (pricedForWords), once the client
+ *  guarantees one that is not the number expected. */
+export function listGoesByWords(expected: number | null, guaranteed: number | null): string | null {
+  if (guaranteed === null || expected === guaranteed) return null;
+  const said = (count: number): string => count.toLocaleString("en-GB");
+  const least = `The price list goes by the ${said(guaranteed)} guests guaranteed`;
+  return expected === null || expected === 0 ? `${least}.` : `${least}; ${said(expected)} are expected.`;
 }
 
 /** What is said as a line is added: "Added Grand Hall hire at £2,400 as

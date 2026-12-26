@@ -5,7 +5,7 @@ import { getShareContract, signShareContract, type ContractSigned } from "../../
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { documentFacts, documentMoney, venueLongDate, venueLongMoment } from "./proposal-document-format.js";
+import { documentFacts, documentMoney, pricedForWords, venueLongDate, venueLongMoment } from "./proposal-document-format.js";
 
 // ---------------------------------------------------------------------------
 // The client's contract (Plan 19 L5): the version the venue prepared from the
@@ -61,6 +61,7 @@ export function contractPreparedWords(version: number, document: ContractDocumen
 
 function ContractDocumentView({ document, hash }: { readonly document: ContractDocument; readonly hash: string }): ReactElement {
   const facts = documentFacts(document.event);
+  const pricedFor = pricedForWords((document.quote?.lineItems ?? []).map((line) => line.quantity), document.event.guestCount, document.event.guestsGuaranteed);
   return (
     <div className="pd-contract" data-testid="contract-document">
       <dl className="pd-contract__parties">
@@ -68,7 +69,7 @@ function ContractDocumentView({ document, hash }: { readonly document: ContractD
         <div><dt>And</dt><dd>{document.client.name} ({document.client.email})</dd></div>
         {facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
         {document.quote !== null && (
-          <div><dt>Price</dt><dd>{documentMoney(document.quote.totalMinor, document.quote.currency)}, as quoted in version {String(document.proposal.version)}</dd></div>
+          <div><dt>Price</dt><dd>{documentMoney(document.quote.totalMinor, document.quote.currency)}, as quoted in version {String(document.proposal.version)}{pricedFor === null ? "" : `. ${pricedFor}`}</dd></div>
         )}
       </dl>
       <h3 className="pd-contract__terms-heading">Terms</h3>

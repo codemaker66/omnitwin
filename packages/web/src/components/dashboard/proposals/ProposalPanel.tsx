@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FormEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject,
 } from "react";
-import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalFacts, type ProposalNextVersion } from "@omnitwin/types";
+import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, MAX_PROPOSAL_TITLE_LENGTH, guestsPricedFor, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalFacts, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
 import type { Space } from "../../../api/spaces.js";
@@ -12,18 +12,18 @@ import { buildProposalCapacityGuidance, CAPACITY_STYLE_LABELS, roomFloorAreaM2 }
 import { GENERIC_ESTIMATE_LABEL, publishedCapacityFor, publishedCapacityNote, publishedFormatForStyle } from "../../../lib/planner-truth.js";
 import { useTradesHallVenueStatus } from "../../../hooks/use-trades-hall-venue.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
-import { commentAuthor } from "../../proposal/proposal-document-format.js";
+import { commentAuthor, guestsWords, pricedForWords } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
   CAPACITY_NOTE_LIMIT, CLIENT_ANSWERS, EMPTY_LINE, aiWordsWatch, answerConsequence, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, firstVersionWords, draftFromVersion, droppedChanges, dueSentences,
-  dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, nameChange, notCarriedWords, putAsideWords, recordsShown, replyReadWords, savedLayoutWords,
+  dueStillStanding, guaranteedSinceWords, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, nameChange, notCarriedWords, putAsideWords, recordsShown, replyReadWords, savedLayoutWords,
   sendConsequence, type ClientAnswer, type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
 import { ProposalChip } from "./ProposalsStages.js";
 import { PriceList } from "./PriceList.js";
 import { pricedByTheHour } from "./quote-lines.js";
 import { QuotePrice } from "./QuotePrice.js";
-import type { PriceListEvent, PriceListOffer } from "./price-list-format.js";
+import { listGoesByWords, type PriceListEvent, type PriceListOffer } from "./price-list-format.js";
 import { getProposalEvent } from "../../../api/proposal-templates.js";
 import { AIMessageDraft } from "./AIMessageDraft.js";
 import { DepositPanel } from "./DepositPanel.js";
@@ -206,6 +206,8 @@ export interface ProposalPanelProps {
 const LINKABLE = ["draft", "changes_requested", "sent", "accepted"];
 /** The statuses whose content can change, so a next version can be written. */
 export const COMPOSABLE: readonly string[] = ["draft", "changes_requested"];
+/** The client holds a version of it, or has agreed to one. */
+const WITH_CLIENT: readonly string[] = ["sent", "accepted"];
 const WITHDRAWABLE = ["draft", "sent", "changes_requested"];
 /** The most a note beside a move holds (api routes/proposals.ts). */
 const ANSWER_NOTE_LIMIT = 1000;
@@ -425,6 +427,7 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
   const date = eventDateParts(proposal.eventDate);
   const weekday = eventWeekday(proposal.eventDate);
   const lead = eventLead(proposal.eventDate, nowMs);
+  const guests = guestsWords(proposal.guestCount, proposal.guestsGuaranteed);
   const inHand = COMPOSABLE.includes(proposal.status);
   const layout = layoutFact(proposal, inHand);
   // Only while it is in hand: a version with the client keeps what it carried.
@@ -462,9 +465,7 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
       </div>
       <div>
         <dt>guests</dt>
-        <dd className={proposal.guestCount === null ? "enq-facts__muted" : undefined}>
-          {proposal.guestCount === null ? "To come" : proposal.guestCount.toLocaleString("en-GB")}
-        </dd>
+        <dd className={guests === null ? "enq-facts__muted" : undefined}>{guests ?? "To come"}</dd>
       </div>
       <div>
         <dt>comes to</dt>
@@ -1266,11 +1267,18 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   }, [first, known, begun, differs]);
   // A first version's room is known from the event before the rooms are read.
   const eventRoom = event !== null && (facts === null || (first && facts.roomSlug === event.facts.roomSlug)) ? event.spaceId : null;
+  // A price goes by the guests the client guarantees, once they have said: what
+  // they pay for at least. Whether the room holds them goes by those expected.
+  const expected = facts?.guestCount ?? event?.facts.guestCount ?? proposal.guestCount;
+  const guaranteed = (known === null ? proposal.guestsGuaranteed : known.guestsGuaranteed) ?? null;
   const priceEvent: PriceListEvent = {
     spaceId: eventRoom ?? (facts === null || facts.roomSlug === null ? null : rooms.find((room) => room.slug === facts.roomSlug)?.id ?? null),
     eventDate: facts?.eventDate ?? event?.facts.eventDate ?? proposal.eventDate,
-    guestCount: facts?.guestCount ?? event?.facts.guestCount ?? proposal.guestCount,
+    guestCount: guaranteed ?? expected,
+    guaranteed: guaranteed !== null,
   };
+  // Of the lines as they stand in the form, in the client's page's own words.
+  const pricedFor = pricedForWords(draft.lines.map((line) => Number(line.quantity)), expected, guaranteed) ?? listGoesByWords(expected, guaranteed);
   // Before any version both take the check's facts, the newer reading and the
   // one the save is held to.
   const templateEvent: TemplateEvent | null = eventRead.status !== "ready" ? null : first && facts !== null ? {
@@ -1278,7 +1286,8 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
   } : {
     spaceId: eventRead.event.spaceId,
     eventDate: eventRead.event.facts.eventDate ?? proposal.eventDate,
-    guestCount: eventRead.event.facts.guestCount ?? proposal.guestCount,
+    guestCount: guestsPricedFor(eventRead.event.facts) ?? proposal.guestCount,
+    guaranteed: eventRead.event.facts.guestsGuaranteed !== undefined,
     roomName: eventRead.event.facts.roomName,
     occasion: eventRead.event.facts.occasion,
   };
@@ -1428,11 +1437,12 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
           <input data-testid="composer-capacity" maxLength={CAPACITY_NOTE_LIMIT} value={draft.capacityNote} disabled={saving}
             onChange={(event) => { setDraft((current) => ({ ...current, capacityNote: event.target.value })); }} />
         </label>
-        <CapacityGuidance spaces={spaces} event={priceEvent} disabled={saving} note={draft.capacityNote}
+        <CapacityGuidance spaces={spaces} event={{ spaceId: priceEvent.spaceId, guestCount: expected }} disabled={saving} note={draft.capacityNote}
           onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
 
         <div className="pr-quote">
           <p className="pr-quote__title">Quote</p>
+          {pricedFor !== null && <p className="enq-next__hint" data-testid="priced-for">{pricedFor}</p>}
           {draft.lines.length === 0 && <p className="enq-next__hint">No lines. A version can go without a quote.</p>}
           {draft.lines.map((line, index) => (
             <div className="pr-line" key={index}>
@@ -1607,6 +1617,10 @@ function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): R
   }
   const quote = latest.value?.payload.quote ?? null;
   if (quote === null) return null;
+  const facts = latest.value?.payload.facts ?? null;
+  const pricedFor = pricedForWords(quote.lineItems.map((item) => item.quantity), facts?.guestCount ?? null, facts?.guestsGuaranteed);
+  // While one can still be written, the composer says what it changes.
+  const since = WITH_CLIENT.includes(proposal.status) ? guaranteedSinceWords(facts, proposal.guestsGuaranteed) : null;
   return (
     <section className="enq-section" aria-labelledby={headingId}>
       <h3 id={headingId}>Version {String(latest.value?.version ?? proposal.currentVersion)}'s quote</h3>
@@ -1625,6 +1639,8 @@ function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): R
           </tr>
         </tbody>
       </table>
+      {pricedFor !== null && <p className="enq-next__hint" data-testid="latest-priced-for">{pricedFor}</p>}
+      {since !== null && <p className="enq-next__hint" data-testid="guaranteed-since">{since}</p>}
     </section>
   );
 }

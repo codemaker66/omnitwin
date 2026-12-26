@@ -40,6 +40,20 @@ describe("the client's contract", () => {
     expect(contractPreparedWords(1, DOCUMENT)).toBe("Version 1 of the contract, prepared 27 October 2026, for the proposal you accepted (version 1).");
   });
 
+  it("says which number of guests the price it binds is for, once the client guarantees one", async () => {
+    const quote = { quoteId: null, currency: "GBP" as const, subtotalMinor: 975_000, totalMinor: 975_000,
+      lineItems: [{ description: "Dinner", quantity: 150, unitAmountMinor: 6_500, lineTotalMinor: 975_000 }] };
+    mockGet.mockResolvedValue(view({ document: { ...DOCUMENT, event: { ...DOCUMENT.event, guestsGuaranteed: 150 }, quote } }));
+    render(<ClientContract token={TOKEN} />);
+    const document = await screen.findByTestId("contract-document");
+    expect(document.textContent).toContain("180 expected, 150 guaranteed");
+    expect(document.textContent).toContain("£9,750.00, as quoted in version 1. Priced for the 150 guests guaranteed; 180 expected.");
+    cleanup();
+    mockGet.mockResolvedValue(view());
+    render(<ClientContract token={TOKEN} />);
+    expect((await screen.findByTestId("contract-document")).textContent).not.toContain("guaranteed");
+  });
+
   it("shows the document, the record a signature keeps, and signs with the name and the statement", async () => {
     mockGet.mockResolvedValueOnce(view()).mockResolvedValue(view({ signature: { signerName: "Ada Client", signedAt: "2026-10-27T11:00:00.000Z" } }));
     mockSign.mockResolvedValue({ signerName: "Ada Client", signedAt: "2026-10-27T11:00:00.000Z", already: false });
