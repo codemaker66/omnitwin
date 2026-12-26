@@ -762,7 +762,7 @@ index 50408010078..52da61f127e 100644
  
    /* Five columns do not fit a phone: each room becomes its own block, its
 diff --git a/packages/web/src/pages/RoomsHomePage.tsx b/packages/web/src/pages/RoomsHomePage.tsx
-index 967977cf8b2..a46e2963821 100644
+index 967977cf8b2..eb03c0e3c35 100644
 --- a/packages/web/src/pages/RoomsHomePage.tsx
 +++ b/packages/web/src/pages/RoomsHomePage.tsx
 @@ -1,5 +1,5 @@
@@ -842,15 +842,15 @@ index 967977cf8b2..a46e2963821 100644
                // drops the camelCase prop (see FreshPage's hero).
                {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
 -              decoding="async"
-+              // In the same frame as the words around it. With "async" a browser may draw those first, and the hall
-+              // went dark for some frames as this page took the place of index.html's first screen.
++              // Drawn in the same frame as the words around it, as in index.html's first screen, not whenever the
++              // browser likes.
 +              decoding="sync"
              />
              <div className="rooms__heroInk" aria-hidden="true" />
              <div className="rooms__heroText">
 diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 new file mode 100644
-index 00000000000..2c65e6749b5
+index 00000000000..4948addf90f
 --- /dev/null
 +++ b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 @@ -0,0 +1,421 @@
@@ -1020,7 +1020,7 @@ index 00000000000..2c65e6749b5
 +    expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
 +  });
 +
-+  // With "async" a browser may draw the words around it first: Safari's engine showed the hall dark for some frames.
++  // Not whenever the browser likes.
 +  it("asks for both photographs to be drawn in the same frame as the words", () => {
 +    open("/");
 +    const photographs = (): (string | null)[] => [...document.querySelectorAll(".rooms__hero img")].map((image) => image.getAttribute("decoding"));

@@ -152,14 +152,13 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
 - **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
   keyboard stays on its link, the link under a resting mouse stays lit, and a link that somebody
   is pressing just then is left alone until the press has done its work.
-- **The hall is there in every frame, and that takes two things.** Both photographs, the one in the
-  document and the page's own, say `decoding="sync"`: they are drawn in the same frame as the words
-  around them. With `async` a browser may draw the words first. Safari's engine did, and the hall was
-  dark for some frames as the page took over. And the photograph on the screen stays beneath until
-  the page's own has come (for good only where it never does): on a slow line it is still on its way,
-  and a browser that may not use the picture it has any more asks for it anew. The page listens for
-  its `load` and never calls `decode()`: while a decoding that this asked for runs, Safari's engine
-  draws nothing for the photograph, and the two share one picture, so both go dark.
+- **The hall stays as the page takes over.** The photograph on the screen stays beneath until the page's
+  own has come (for good only where it never does): on a slow line it is still on its way, and a
+  browser that may not use the picture it has any more asks for it anew. The page listens for its
+  `load` and never calls `decode()`: while a decoding that this asked for runs, Safari's engine draws
+  nothing for the photograph, and the two share one picture, so both go dark.
+- **Both photographs say `decoding="sync"`,** the one in the document and the page's own: they are drawn
+  in the same frame as the words around them, not whenever the browser likes.
 - **The files are asked for in this order:** the site's style sheets, then the app and the page's
   own code, then the photograph. They are sent in the order they are asked for, and the photograph
   is larger than the rest together: in front of the page's code it kept an old phone on a weak line

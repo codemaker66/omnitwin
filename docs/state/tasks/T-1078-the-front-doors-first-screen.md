@@ -19,13 +19,14 @@ needs the document and the site's own style sheet, and none of the scripts.
 - The screen stands behind the opening screen in the file, so the watch over a dead line (T-1066) works at every address as before.
   That watch now asks for the opening screen, not for the whole document: a style sheet on its way can hold up the rest of it.
 - `lib/front-door-block.ts` and `RoomsHomePage.tsx`: the page takes its place when it has come, before the browser paints. The
-  hall's photograph is drawn in the same frame as the words around it, on the screen and on the page (`decoding="sync"`). With
-  `async` Safari's engine showed the hall dark for one to three frames of 40 ms in about half of the take-overs, filmed on a hosted
-  machine, though the old photograph stood beneath; now in none of 96 films. It still stays beneath until the page's own has come.
-  Without it the browser case saw 9 to 12 frames with no picture, because its server makes a browser ask before it uses one again:
-  Chrome then asks for the hall anew as the page takes over. The live site lets it be kept for an hour, and a visitor may come back
-  later. The page waits for the photograph's `load` and never calls `decode()`, which it did at first: a film of the whole opening on
-  a slow line, which no earlier film had, showed the hall dark for a moment in Safari's engine just as its photograph came whole.
+  hall's photograph on the screen stays beneath until the page's own has come. Without it the browser case saw 9 to 12 frames with
+  no picture, because its server makes a browser ask before it uses one again: Chrome then asks for the hall anew as the page takes
+  over. The live site lets it be kept for an hour, and a visitor may come back later.
+- The page waits for that photograph's `load` and never calls `decode()`, which it did at first. While a decoding that this asked for
+  runs, Safari's engine draws nothing for the picture. Films on a hosted machine showed the hall dark for a moment: in 32 of 96
+  take-overs, with photographs that said `decoding="async"`, and in 18 of 18 openings on a slow line, with `sync` too. With
+  `load` in none of 96 and none of 18 in that engine, nor in Chrome.
+- Both photographs say `decoding="sync"`: they are drawn in the same frame as the words around them, not whenever the browser likes.
 - `lib/home-route-preload-plugin.ts` and `index.html`: the files are asked for in the order in which they are needed, at every address
   that `index.html` serves: the style sheets, the app, the page's own code, and the photograph of the hall last. The sheets used to
   stand behind 140 KB of scripts, and the photograph, larger than all the rest, in front of the page's code.
