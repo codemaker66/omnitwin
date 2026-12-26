@@ -3,6 +3,7 @@ import { CONFIG_LOCKED_CODE, conflictNotice, lockedLayoutLine } from "../../lib/
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave } from "../../lib/guest-plan-notes.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
 import { SAVE_CLASH_ID } from "../../lib/save-clash.js";
+import { studioPlanAddress } from "../../lib/studio-open.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
@@ -16,6 +17,8 @@ import "./SaveClashNotice.css";
 // saved until they say which version goes on: that one, which opens in place
 // with theirs one Undo away, or theirs, which then replaces it. The newer
 // chrome asks the same on its slate, in the same words (conflictNotice).
+// Of a plan that Trades Hall Studio saved theirs can replace nothing: the
+// notice leads there instead.
 //
 // It can be put away to look at the room. The choice stays to be made, and
 // the planner's save controls then say so and bring it back (lib/save-clash);
@@ -50,6 +53,8 @@ export function SaveClashNotice(): ReactElement | null {
     : state.saveErrorCode === CONFIG_LOCKED_CODE ? lockedLayoutLine(state.keptOnDevice) : state.saveError));
   const refusedPiece = useEditorStore((state) => (state.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(state) : null));
   const signedIn = useAuthStore((state) => state.isAuthenticated);
+  const configId = useEditorStore((state) => state.configId);
+  const keptOnDevice = useEditorStore((state) => state.keptOnDevice);
   const previewing = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [choosing, setChoosing] = useState<Choice | null>(null);
   // Set at the press: a second one can come before the page has drawn the first.
@@ -62,6 +67,8 @@ export function SaveClashNotice(): ReactElement | null {
     byYou: conflict.byYou,
     changedAt: conflict.changedAt,
     theirChange: conflict.theirChange,
+    savedInStudio: conflict.savedInStudio,
+    keptOnDevice,
   });
   const choose = (choice: Choice): void => {
     if (going.current || isLayoutTimelineMutationLocked()) return;
@@ -90,9 +97,16 @@ export function SaveClashNotice(): ReactElement | null {
       {previewing && <p className="save-clash__words">Close the preview of the event&apos;s phases first.</p>}
       <div className="save-clash__choices">
         {actions.map(({ id, label }) => {
+          if (id === "open-there" && configId !== null) {
+            return (
+              <button key={id} type="button" className="save-clash__choice is-first" onClick={() => { window.location.assign(studioPlanAddress(configId)); }}>
+                {label}
+              </button>
+            );
+          }
           if (id !== "show-theirs" && id !== "keep-mine") return null;
           return (
-            <button key={id} type="button" className={id === "show-theirs" ? "save-clash__choice is-first" : "save-clash__choice"}
+            <button key={id} type="button" className={id === actions[0]?.id ? "save-clash__choice is-first" : "save-clash__choice"}
               aria-disabled={choosing !== null || previewing || undefined} aria-busy={choosing === id || undefined} onClick={() => { choose(id); }}>
               {choosing === id && <ActivityIndicator size={18} />}
               {label}

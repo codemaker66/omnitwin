@@ -1318,6 +1318,22 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. A route of the test's own would switch the browser's store off, so a small server on this machine plays the site: the first script out of index.html, and one file that it refuses once. It runs in Chromium over http, without the app. The built site over https in Chromium, Firefox and WebKit was played by hand on a hosted machine and is written up in the task's record; Safari on a Mac was not. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-25",
+      "reason": "A plan that was saved in Trades Hall Studio opens there from its one address (T-1089). Whether the page gives its place to Studio, so that Back goes to where the link was, whether the plan still opens when the browser asks first and the person stays, and whether work kept on the device survives a whole visit to Studio and back are the browser's own to show.",
+      "sourceCommit": "e6f4453b213812e2cfae3cf73f14fbbdc580661b",
+      "sourceFile": "packages/web/e2e/planner-opens-in-studio.spec.ts",
+      "sourceFileGitBlobSha256": "6614ee6338157ebc1b0719868310c96de7318744187935b9e31d85f1430ce5ca",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-opens-in-studio.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "58f11f722e06dcbd80fc7bf00bd3db840376d876fd20804a2c7c1121964874bf",
+      "caseIds": [
+        "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
+        "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
+        "4017dff0163ed13a06f1-d1d0c3c04f8098c88bac"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in Chromium at its default size and once at a phone's, over a made-up platform; Studio is a page of one line. They do not cover Studio itself, its way back, a real sign-in, or a plan opened through an event's or a venue's address. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
     }
   ],
   "cases": [
@@ -6463,6 +6479,36 @@
       "suitePath": [
         "navigation.spec.ts",
         "Navigation"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-3a2addd0ecad7300c9f4",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a link to a plan that Studio saved opens Studio, and Back goes to where the link was",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-d1d0c3c04f8098c88bac",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "a link to a plan that Studio saved, and the person stays when the browser asks before it leaves: the plan opens here",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "4017dff0163ed13a06f1-bc6d4b7c4e047c459596",
+      "file": "planner-opens-in-studio.spec.ts",
+      "title": "work kept here on a plan that Studio has saved since: the refused save leads there, and the way back arrives with the work",
+      "suitePath": [
+        "planner-opens-in-studio.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
