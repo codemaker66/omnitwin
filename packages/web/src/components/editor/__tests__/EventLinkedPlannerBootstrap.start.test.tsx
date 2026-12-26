@@ -492,7 +492,7 @@ describe("a stop is told in this screen's own words, from the status the route a
     // The API's limit of requests a minute, for every route: its body, and that the window is a minute.
     const limiter = source(API_LIMITER);
     expect(limiter).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
-    expect(limiter).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
+    expect(limiter).toMatch(/await server\.register\(rateLimit, \{\n {4}max: \(_request, key\) => mostInAMinute\(key\),\n {4}timeWindow: "1 minute",/u);
   });
 
   it("says the room has changed when the create route no longer finds it, makes nothing, offers no start, and the keyboard goes to Check again", async () => {
