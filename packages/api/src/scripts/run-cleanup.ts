@@ -7,9 +7,10 @@
 //
 // Runs daily from .github/workflows/cleanup.yml:
 //   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
-//   2. Orphaned uploads (loadout context, >24h old, no reference_photos link):
-//      each object is deleted from its bucket, then its row. With no bucket
-//      settings in the job's environment the orphans are kept and counted.
+//   2. Orphaned uploads, >24h old: a loadout's or a night's photograph that
+//      nothing names, and a file sent for an enquiry that is gone. Each object
+//      is deleted from its bucket, then its row. With no bucket settings in
+//      the job's environment the orphans are kept and counted.
 //   3. Guests' allergy notes past their retention
 //      (DIETARY_NOTE_RETENTION.daysAfterEvent days after the event, as the
 //      privacy policy and the planner say), from layouts, event sheets and
@@ -61,6 +62,8 @@ import { describeFailure } from "../observability/failure-name.js";
 export interface ScheduledCleanupResult {
   readonly deletedConfigs: number;
   readonly deletedFiles: number;
+  /** Those of them that were sent for an enquiry that is gone. */
+  readonly deletedEnquiryFiles: number;
   /** Orphaned uploads whose object could not be deleted, kept for the next run. */
   readonly keptOrphanedFiles: number;
   /** Layouts and event sheets whose allergy note passed its retention. */
@@ -117,7 +120,7 @@ export async function runScheduledCleanup(
 
   const orphanedFiles = await pass("orphaned file", async () => {
     const result = await cleanupOrphanedFiles(db, uploadObjects);
-    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects; kept ${String(result.kept)} whose object could not be deleted`);
+    log(`[cleanup] Deleted ${String(result.deleted)} orphaned file(s) and their stored objects, ${String(result.ofEnquiries)} of them sent for an enquiry that is gone; kept ${String(result.kept)} whose object could not be deleted`);
     return result;
   });
 
@@ -190,6 +193,7 @@ export async function runScheduledCleanup(
   return {
     deletedConfigs: deletedConfigs ?? 0,
     deletedFiles: orphanedFiles?.deleted ?? 0,
+    deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? 0,
     keptOrphanedFiles: orphanedFiles?.kept ?? 0,
     lapsedNoteLayouts: lapsed?.layouts ?? 0,
     lapsedNoteSheets: lapsed?.sheets ?? 0,

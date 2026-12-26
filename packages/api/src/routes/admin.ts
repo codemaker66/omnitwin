@@ -143,7 +143,8 @@ export async function adminRoutes(
     const deletedConfigs = await pass("stale preview configurations", () => cleanupPreviewConfigurations(db),
       (count) => `deleted ${String(count)} stale preview configuration(s)`);
     const orphanedFiles = await pass("orphaned files", () => cleanupOrphanedFiles(db, uploadObjects),
-      (files) => `deleted ${String(files.deleted)} orphaned file(s)`);
+      (files) => `deleted ${String(files.deleted)} orphaned file(s), ${String(files.ofEnquiries)} of them sent for an enquiry that is gone`
+        + (files.kept === 0 ? "" : `, and kept ${String(files.kept)} whose object could not be deleted`));
     const dietaryNotes = await pass("allergy notes", () => removeLapsedDietaryNotes(db),
       (notes) => `removed the allergy note from ${String(notes.layouts)} layout(s) and ${String(notes.sheets)} event sheet(s)`
         + ` past their retention, and from ${String(notes.actionLog)} logged change(s)`
@@ -164,6 +165,7 @@ export async function adminRoutes(
     const counts = {
       deletedConfigs,
       deletedFiles: orphanedFiles?.deleted ?? null,
+      deletedEnquiryFiles: orphanedFiles?.ofEnquiries ?? null,
       keptOrphanedFiles: orphanedFiles?.kept ?? null,
       dietaryNotes,
       rememberedNotes,

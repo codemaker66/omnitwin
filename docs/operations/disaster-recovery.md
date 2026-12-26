@@ -51,7 +51,9 @@ measurement at the next drill.
      step 3 may put this branch in production's place, and Neon deletes a branch for good on its expiry date.
   2. Compare it with production.
   3. Put the damage right, by the first of these that can do it:
-     - **Some rows:** copy them back from the new branch.
+     - **Some rows:** copy them back from the new branch. An enquiry deleted before the last clean-up comes back
+       without the files sent for it: the clean-up has deleted them, and a restore of the database does not bring
+       them back.
      - **Wide damage, no more than 7 days ago:** Blake restores production **in place** on Neon's site: the production
        branch, **Backup & Restore**, **Restore from history**, to just before the damage. Connections drop for a few
        seconds. The branch, its address and its passwords stay, so the API can connect again without a change. Neon
@@ -77,7 +79,9 @@ measurement at the next drill.
        until the migration is corrected there. After a finalized restore, make sure that this older release has the new
        `DATABASE_URL`: Railway's own rollback brings back the variables of that time.
   5. What was saved after the restore point is then only in the branch that is left over. Once the data is back and
-     checked, copy over what is still needed. **Production is the branch with production's endpoint.** Neither the name
+     checked, copy over what is still needed. **First stop the nightly clean-up** (the Scheduled Cleanup workflow,
+     disabled on GitHub) and run no `POST /admin/cleanup` until the copy is complete, and copy `enquiries` before
+     `files`: it deletes a day-old file whose enquiry is not there, and nothing brings that file back. **Production is the branch with production's endpoint.** Neither the name
      nor the protection shows it: a finalized restore swaps the names, and after a restore in place the copy is
      protected as well.
   6. Then ask Blake, and give every branch that is left over, and any snapshot taken for the rescue, an expiry date
@@ -85,7 +89,7 @@ measurement at the next drill.
      it is on that branch**. If it isn't, tell Blake the same day, because he clears it on Neon's site: he takes the
      protection off the copy (each one counts toward the plan's limit), makes production's branch the default, or
      decides about the branches that were made from the left-over one. Then it gets its date, or he deletes it.
-- **Before the service reopens:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
+- **Before the service reopens, and once that copy is complete:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
   24-month erasures. One run erases at most 100 people and 200 enquiries and starts no new one after two and a
   half minutes, so **repeat it until `data.people.deferred` is 0 for both**, and write each run's counts and
   deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.allergyFailures`

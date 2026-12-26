@@ -47,6 +47,7 @@ bookings: only the erased person's name leaves it.
 | `client_accounts` | a household's name, address, notes, VAT number | the person's own household (they are its only live member); one they belong to with another live member | their own: cleared, row kept. Shared: stays the other member's (one they led is handed to them), their name taken out |
 | `record_merges.snapshot` | a full copy of a merged person, their contact points, fields copied between records | `survivor_id` or `merged_id` in the person's ids | the copy cleared |
 | `enquiries` (and `enquiry_status_history`) | name, email, guest name/email/phone, message | linked to them (`contact_id`), or linked to nobody and sent from an address only they hold, or, with no address on it, from a number only they hold | deleted |
+| `files`, context `enquiry` | a file sent for an enquiry: the name it had on the sender's device (`filename`) and the file itself, in the private bucket | by `context_id`: the enquiries above | goes with its enquiry: the next nightly clean-up deletes the object, then the row, once the enquiry is deleted and the file is a day old. The run's log counts them (`sent for an enquiry that is gone`); one whose object could not be deleted is counted as kept and tried again the next night. A file of an enquiry that stays, stays: look at it **by hand**, and where it has to go a developer deletes the object first and then its row (no route deletes one) |
 | `guest_leads` | email, phone, name | `lower(email)` = one of their addresses or their enquiries'. No venue: kept while any enquiry anywhere uses the address | deleted |
 | `email_sends` | recipient, subject | receipts about their enquiries (the key carries the enquiry id); others by `lower(recipient) = :email` | enquiry receipts deleted; others **by hand** |
 | `event_plan_notifications` | an enquiry's in-app notice ("Morag Smith enquired about …"); notices about their proposals and their Diary holds | the venue's notices opening with the enquiry's name, address or number within ten minutes of its arrival, or pointing at their proposal, a change copying them, or their booking; the Diary's notices about another hold that say their full name, as the booking that went, moved back or stood over it | deleted, or their name taken out. An enquiry notice another enquiry kept here could equally have written stays (**by hand**) |
@@ -138,7 +139,8 @@ keeps the erased person past the privacy page's promise that backups lose them w
 
 ## 4. Confirm
 
-1. Run step 2's queries again: each should find nothing, or only what a booking or a contract keeps.
+1. Run step 2's queries again: each should find nothing, or only what a booking or a contract keeps. The `files` of
+   an enquiry that went are still there until the next clean-up has run: look at them again after it, before you reply.
 2. Reply to the person: what was erased, what is kept and why (a booking's or a contract's six-year rule), and
    that backups lose it within 14 days.
 3. Close the entry in the erasure log with the date.
@@ -150,6 +152,7 @@ address and the number it was sent with, under the name of the client. When a pl
 the route would then take the planner's account for the client's, clear the planner as the day-of contact of every layout made
 under it and of the sheets issued from those, and take their address out of the rest. It answers with its counts, and none of it can be undone. The
 name on each enquiry filed under the record counts as theirs as well, and the enquiry is deleted, whichever client it was about.
+The files sent for that enquiry go with it, the venue's own papers among them.
 - Where an address, a number or a name on the record or on its enquiries is somebody else's, first add that person to the People
   Book here with it, as a record of their own. The route then leaves it alone everywhere, with the account and the layouts under it.
 - Where an enquiry filed under the record is about somebody else altogether, the route deletes it all the same: keep what the venue

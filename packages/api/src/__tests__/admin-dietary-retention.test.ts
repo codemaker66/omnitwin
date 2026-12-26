@@ -61,7 +61,7 @@ beforeEach(() => {
   cleanupPreviewConfigurations.mockReset();
   cleanupPreviewConfigurations.mockResolvedValue(0);
   cleanupOrphanedFiles.mockReset();
-  cleanupOrphanedFiles.mockResolvedValue({ deleted: 0, kept: 0 });
+  cleanupOrphanedFiles.mockResolvedValue({ deleted: 0, ofEnquiries: 0, kept: 0 });
   removeLapsedDietaryNotes.mockReset();
   removeUnusedRememberedNotes.mockReset();
   clearLapsedSupplierContacts.mockReset();
@@ -214,7 +214,7 @@ describe("POST /admin/cleanup when a pass cannot run", () => {
 
   it("runs the five passes behind a first one that fails, and answers with a failure that says which it was and what the others did", async () => {
     cleanupPreviewConfigurations.mockRejectedValueOnce(databaseRefusal("Morag Baird", "55P03"));
-    cleanupOrphanedFiles.mockResolvedValueOnce({ deleted: 7, kept: 1 });
+    cleanupOrphanedFiles.mockResolvedValueOnce({ deleted: 7, ofEnquiries: 2, kept: 1 });
     removeLapsedDietaryNotes.mockResolvedValueOnce(RESULT);
     removeUnusedRememberedNotes.mockResolvedValueOnce({ dryRun: false, removed: 1 });
     clearLapsedSupplierContacts.mockResolvedValueOnce({ dryRun: false, arrivals: 6 });
@@ -226,12 +226,12 @@ describe("POST /admin/cleanup when a pass cannot run", () => {
     expect(status).toBe(500);
     expect(body.code).toBe("CLEANUP_INCOMPLETE");
     expect(body.error).toContain("1 of the 6 clean-up passes could not run: stale preview configurations: Error (SQLSTATE 55P03).");
-    expect(body.error).toContain("deleted 7 orphaned file(s)");
+    expect(body.error).toContain("deleted 7 orphaned file(s), 2 of them sent for an enquiry that is gone, and kept 1 whose object could not be deleted");
     expect(body.error).toContain("cleared the contact and note from 6 supplier arrival(s) past their retention");
     // Nothing is said of what the failed pass did: nobody knows.
     expect(body.error).not.toContain("deleted 0 stale");
     // The counts the recovery record needs, under the names a whole run gives them.
-    expect(body.details).toMatchObject({ deletedConfigs: null, deletedFiles: 7, keptOrphanedFiles: 1, dietaryNotes: RESULT,
+    expect(body.details).toMatchObject({ deletedConfigs: null, deletedFiles: 7, deletedEnquiryFiles: 2, keptOrphanedFiles: 1, dietaryNotes: RESULT,
       rememberedNotes: { removed: 1 }, people: { people: 2, enquiries: 3 }, supplierContacts: { arrivals: 6 },
       failedPasses: ["stale preview configurations"] });
     // The failure's own text can hold what the pass was removing.
