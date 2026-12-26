@@ -79,7 +79,7 @@ beforeEach(() => {
   vi.stubEnv("PEOPLE_RETENTION_STARTS_ON", "");
   vi.clearAllMocks();
   previewMock.mockResolvedValue(2);
-  orphanMock.mockResolvedValue({ deleted: 1, kept: 2 });
+  orphanMock.mockResolvedValue({ deleted: 5, ofEnquiries: 3, kept: 2 });
   lapsedMock.mockResolvedValue({ dryRun: false, layouts: 4, sheets: 5, actionLog: 6, allergyFailures: [],
     pieceNotes: { layouts: 2, pieces: 7, revisions: 3, sheets: 1, actionLog: 4, opsTasks: 2, failed: 0, failedStates: [] } });
   rememberedMock.mockResolvedValue({ dryRun: false, removed: 3 });
@@ -102,7 +102,8 @@ describe("runScheduledCleanup", () => {
 
     expect(result).toEqual({
       deletedConfigs: 2,
-      deletedFiles: 1,
+      deletedFiles: 5,
+      deletedEnquiryFiles: 3,
       keptOrphanedFiles: 2,
       lapsedNoteLayouts: 4,
       lapsedNoteSheets: 5,
@@ -134,7 +135,7 @@ describe("runScheduledCleanup", () => {
     expect(order(peopleMock)).toBeLessThan(order(engagementMock));
     expect(lines).toEqual([
       "[cleanup] Deleted 2 stale preview configuration(s)",
-      "[cleanup] Deleted 1 orphaned file(s) and their stored objects; kept 2 whose object could not be deleted",
+      "[cleanup] Deleted 5 orphaned file(s) and their stored objects, 3 of them sent for an enquiry that is gone; kept 2 whose object could not be deleted",
       "[cleanup] Removed the allergy note from 4 layout(s) and 5 event sheet(s) past their retention, and from 6 logged change(s)",
       "[cleanup] Removed the notes on single pieces from 2 layout(s) past their retention",
       "[cleanup] Removed 3 remembered allergy note(s) unused for the agreed period",

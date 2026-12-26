@@ -1,0 +1,76 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/services/cleanup.ts src/scripts/run-cleanup.ts src/routes/admin.ts src/__tests__/run-cleanup.test.ts src/__tests__/admin-dietary-retention.test.ts src/__tests__/long-request.test.ts src/__tests__/cleanup-orphaned-files-postgres.test.ts"
+    },
+    {
+     "name": "units",
+     "tests": "units.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "the-pass-on-a-real-database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "a-nights-photographs-on-a-real-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "the-checks-own-tests",
+     "dir": ".",
+     "run": "node --test --test-concurrency=2 .github/gpu/*.test.mjs .github/scripts/*.test.mjs"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "night",
+     "tests": "night.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against.txt",
+    "pkg": "api",
+    "names": [
+     "a-gone-enquirys-files-stay",
+     "a-standing-enquiry-loses-its-files",
+     "only-an-enquiry-put-away-keeps-them",
+     "every-kind-under-an-id-no-enquiry-has",
+     "a-file-an-hour-old-goes",
+     "every-file-is-counted-as-an-enquirys",
+     "one-that-could-not-go-is-counted",
+     "the-row-goes-though-its-file-could-not",
+     "the-log-says-nothing-of-them",
+     "the-answer-leaves-them-out"
+    ]
+   }
+  }
+ }
+}
