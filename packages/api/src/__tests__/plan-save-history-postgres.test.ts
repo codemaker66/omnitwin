@@ -7,7 +7,8 @@ import { verifyPlanProjections } from "../services/plan-verify.js";
 import { untrueIn, type PlanHistory } from "./helpers/plan-history-check.js";
 import { chanceFrom, commitLog, runHistory, tellHistory, type HistoryAct, type HistoryDevice } from "./helpers/plan-history.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
-import { WHOLE_RUN, everythingStoredOf, savingBench, type SavingBench } from "./helpers/plan-saving.js";
+import { WHOLE_RUN, copyOf, savingBench, type SavingBench } from "./helpers/plan-saving.js";
+import { composeSend, everythingHeldOf, sendPlan, sendsOf, versionsOf, whileSending, type ComposedSend } from "./helpers/plan-sending.js";
 import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
 // ---------------------------------------------------------------------------
@@ -79,6 +80,30 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
     return answer.statusCode >= 500 || code === "RETRY" ? null : `${String(answer.statusCode)} ${code}`;
   };
   const review = (asker: PlanAsker, plan: PlantedPlan, step: string, payload: object = {}) => request(asker, plan, `/configurations/${plan.id}/review/${step}`, payload);
+  /**
+   * The plan sent to its venue as a person sends it: opened, and the version on their screen sent under one key. With no
+   * answer the same send goes again; when somebody has saved in between, they look again and press again.
+   */
+  const onScreen = new Map<string, number>();
+  const sent = (asker: PlanAsker, plan: PlantedPlan): (() => Promise<string | null>) => {
+    let press: ComposedSend | null = null;
+    return async () => {
+      const headers = bench.them.headersFor(asker, plan);
+      if (press === null) {
+        const opened = await bench.server.inject({ method: "GET", url: `/plans/${plan.id}`, headers });
+        if (opened.statusCode !== 200) return null;
+        press = composeSend(copyOf(opened.json<{ data: Parameters<typeof copyOf>[0] }>().data));
+        onScreen.set(plan.id, press.body.revision);
+      }
+      const answer = await sendPlan(bench.server, plan.id, press, headers);
+      if (answer.statusCode < 300) return "done";
+      const { code = "" } = answer.json<{ code?: string }>();
+      if (answer.statusCode >= 500 || code === "RETRY") return null;
+      if (code !== "PLAN_MOVED" && code !== "WORDS_REMOVED") return `${String(answer.statusCode)} ${code}`;
+      press = null;
+      return null;
+    };
+  };
   const notesPass = (plan: PlantedPlan) => async (): Promise<string | null> => {
     const { failed } = await removeLapsedPieceNotes(bench.db as never, [plan.id], false);
     return failed === 0 ? "done" : null;
@@ -110,7 +135,7 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
   }
   const somebody = (): string => `Ailsa R${randomUUID().slice(0, 8).replace(/\d/gu, (digit) => "ghijklmnop".charAt(Number(digit)))}`;
 
-  it.each(SEEDS)("no save is lost, none is stored twice, and nobody is told what is not so (seed %i)", async (seed) => bench.whileOpen(async () => {
+  it.each(SEEDS)("no save is lost, none is stored twice, and nobody is told what is not so (seed %i)", async (seed) => whileSending(bench, async () => {
     bench.nextHour();
     const chance = chanceFrom(seed);
     const [first, second] = [somebody(), somebody()];
@@ -134,7 +159,7 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
     const at = (plan: PlantedPlan, part: number): number => Math.round(devices.filter((one) => one.plan === plan).length * TURNS * 2 * (part + (chance() - 0.5) * 0.08));
     const act = (name: string, plan: PlantedPlan, part: number, run: HistoryAct["run"]): HistoryAct => ({ name, plan, afterAnswers: at(plan, part), run });
     const throughTheVenue = (whose: string, plan: PlantedPlan, planner: PlanAsker, part: number): HistoryAct[] => [
-      act(`${whose} plan sent`, plan, part, review(planner, plan, "submit")),
+      act(`${whose} plan sent`, plan, part, sent(planner, plan)),
       act(`${whose} plan's review begun`, plan, part + 0.02, review(MANAGER, plan, "start-review")),
       act(`${whose} plan sent back`, plan, part + 0.1, review(MANAGER, plan, "request-changes", { note: "TEST ONLY nearer the door" })),
     ];
@@ -188,7 +213,14 @@ describe.skipIf(target === undefined)("many devices saving the same plans, on th
     for (const [plan, name] of [[visitors, first], [owned, second]] as const) {
       const states = history.states.filter(({ planId }) => planId === plan.id);
       expect(states.map((state) => state.plan?.review_status), again).toEqual(expect.arrayContaining(["submitted", "under_review", "changes_requested"]));
-      const stored = await everythingStoredOf(bench.pool, plan.id);
+      // What went to the venue went once, its sender was told so, and it is the version they had on screen, as one save had left it.
+      const sends = (await sendsOf(bench.pool, plan.id)).map(({ kind, revision, version_created: created }) => ({ kind, revision, created }));
+      const frozen = (await versionsOf(bench.pool, plan.id)).map(({ payload }) => payload["plan"]);
+      const [went] = states.filter((state) => state.plan?.review_status === "submitted");
+      expect([ran.acts[`${plan === visitors ? "the visitor's" : "the owner's"} plan sent`], went?.plan?.revision], again).toEqual(["done", onScreen.get(plan.id)]);
+      expect(sends, again).toEqual([{ kind: "review", revision: went?.plan?.revision, created: true }]);
+      expect(frozen, again).toEqual([expect.objectContaining({ revision: went?.plan?.revision, contentDigest: went?.contentDigest })]);
+      const stored = await everythingHeldOf(bench.pool, plan.id);
       expect(stored, again).not.toContain(name);
       expect(stored, again).not.toContain(STORED_NOTE);
     }

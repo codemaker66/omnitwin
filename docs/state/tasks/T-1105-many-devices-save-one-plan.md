@@ -12,8 +12,9 @@ answers lost and connections broken, no list of orders holds.
 
 `plan-save-history-postgres.test.ts` lets fifteen made-up devices open and save three plans at once through the whole API:
 a visitor and guests by the link, staff, a manager, an admin, an owner on two devices. Beside them a plan's notes reach
-their keeping date, a person whose name stands in it is erased, a visitor's plan is taken over by their account, plans go to
-the venue and are sent back, and the nightly sweep passes. Requests go twice, answers are lost, work goes on past an answer
+their keeping date, a person whose name stands in it is erased, a visitor's plan is taken over by their account, plans are
+sent to the venue as a person sends them (the version on screen, under one key) and are sent back, and the nightly sweep
+passes. Requests go twice, answers are lost, work goes on past an answer
 that never came, one copy only says that it is the version it names, and the API's connections are ended in the middle of
 their transactions.
 
@@ -28,6 +29,8 @@ that against what each device sent and was answered:
 - a refusal says what is so, about an earlier save too;
 - a plan is opened as it stood, and never as it was before something already told.
 
+What went to the venue is there once, its sender was told so, and it is the version they had on screen.
+
 `plan-history-check.test.ts` shows that the judge finds each of these when it is broken.
 
 ## How to play a failure again
@@ -41,7 +44,7 @@ A run begins nothing new after ninety seconds. One that did not get through says
 ## Left out
 
 - The nightly deletion of save records older than thirty days: `plan-save-postgres.test.ts` holds what is said without one.
-- Adoption of an older plan and sending: each comes with its own release.
+- Adoption of an older plan, which comes with its own release.
 - The bridge's own recorded sessions against the real route: they come once the bridge is on master.
 
 ## Checked
