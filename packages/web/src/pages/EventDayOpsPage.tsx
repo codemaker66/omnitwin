@@ -27,11 +27,19 @@ import {
   type QueueAuthor,
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
-import { deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
+import {
+  deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue, putNameWithRow, removeKeptRow,
+} from "../lib/event-day-kept.js";
+import {
+  ANOTHER_VENUES_WORK, askToRemove, doneWhen, elsewhereInVenue, isOldEnoughToRemove, isTheirs, keptBy, NAME_IS_WITH_IT, NOBODYS_NAME, NOT_REMOVED,
+  NOT_TAKEN, REMOVED, REMOVE_IT, SEND_UNDER_MY_NAME, sentWhen, signedAs, theirWords, whoseWork, type KeptWork,
+} from "../lib/kept-work.js";
 import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow, SEND_HOLDS_SYNC_MS } from "../lib/device-answer.js";
 import { newOperationId } from "../lib/operation-id.js";
-import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
+import { openRefusedWork, REFUSED_WORK_DBS, type RefusedWork } from "../lib/refused-work.js";
+import { settleTakenIssue, toldStore, type LoggedForThem } from "../lib/taken-issues.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
+import { WaitingWorkLines, type WaitingLine } from "../components/shared/WaitingWorkLines.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
 import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
@@ -107,6 +115,9 @@ interface IssueReport {
   /** The board was closed before a press could say that it is not saved: a row
    *  the device keeps after all is left for the next sync. */
   left: boolean;
+  /** The queue key of the colleague's issue it was written from (takeIssue):
+   *  once this one is logged theirs goes, and they are told. */
+  readonly standsFor?: string;
 }
 
 /** What a report is known by while the form holds it: its event and its words. */
@@ -279,14 +290,13 @@ function refusedStaffWords(err: unknown): boolean {
 /** Whether a queued change keeps its row after this failure: always, unless
  *  the server refused it for a reason that can never change. An expired
  *  session (401) is no such reason: the client asks for a fresh token for
- *  every request, so the same change may land once someone is signed in
- *  again, under whoever signs in next. Nor is a refusal (403) of a person who
- *  did not make the change: on a shared tablet a row is sent under the next
- *  person on purpose, and it waits for someone the event's venue team
- *  includes. The server's refusal (FORBIDDEN) of the very person who made it
- *  is its answer to the change itself, and the row goes, as it always did
- *  (sentByItsAuthor); a 403 from anything on the way there, a venue's content
- *  filter say, is no answer of the server's. Nor is this page's own schema refusing the row before it
+ *  every request, so the same change may land once the person who made it is
+ *  signed in again. Nor is a refusal (403) whose answer came when somebody
+ *  else had signed in meanwhile: it may be about them. The server's refusal
+ *  (FORBIDDEN) of the very person who made it is its answer to the change
+ *  itself, and the row goes, as it always did (`byItsAuthor`); a 403 from
+ *  anything on the way there, a venue's content filter say, is no answer of
+ *  the server's. Nor is this page's own schema refusing the row before it
  *  is sent (a ZodError): the row may have been written by another version of
  *  the page (both input schemas are strict, so one field more is refused).
  *  Nor is an API from before staff's own words refusing them
@@ -301,33 +311,14 @@ function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
   return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === "FORBIDDEN"));
 }
 
-/** Whether the person signed in now is the one who made a queued row. A row
- *  queued before rows carried an author is never taken for anybody's own.
- *  Read as the row goes and again when its answer is in: the answer is about
- *  whoever was signed in as it went, and where that may have changed on the
- *  way the row is kept. */
-function sentByItsAuthor(authorUserId: string | undefined): boolean {
-  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;
-}
-
-/** Whether a queued change the server refused for good waits for the person
- *  who made it: sent under someone else, the refusal may be about them, not
- *  the change, and it is theirs to see. Read as the row went
- *  (`sentByAuthor`, sentByItsAuthor then) and again when the answer is in:
- *  where either was someone else, it waits. A row with no author waits for
- *  nobody. */
-function waitsForItsAuthor(authorUserId: string | undefined, sentByAuthor: boolean): boolean {
-  return authorUserId !== undefined && !(sentByAuthor && sentByItsAuthor(authorUserId));
-}
-
-/** Where the board sets aside queued changes the server refused for good. */
-const REFUSED_CHANGES_DB = "omnitwin-event-day-refused";
-
 /** A queued change the server refused for good, as it is kept on the
  *  device: the row, and the task's title when the board knew it. */
 interface RefusedChange {
   readonly op: QueuedTaskStatus | QueuedIssue;
   readonly taskTitle?: string;
+  /** Not refused by the server but never sent: who changed the task on this
+   *  device after it, while it waited for its author. */
+  readonly changedBy?: string;
 }
 
 type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
@@ -358,7 +349,9 @@ function copyable(text: string): string {
 /** A refused change, as its line names it. */
 function refusedChangeLine(row: RefusedWork<RefusedChange>, board: EventDayOpsBoard | null): RefusedLine {
   const { op } = row.work;
-  const why = holdsUnstorableText(op)
+  const why = row.work.changedBy !== undefined
+    ? { why: `was not sent, because ${row.work.changedBy} changed it on this device first` }
+    : holdsUnstorableText(op)
     ? { why: "holds a character that cannot be stored" }
     : op.kind === "task_status" && row.status === 409
       ? { why: "was not applied, because the task was changed elsewhere first" }
@@ -462,8 +455,8 @@ interface TaskPress {
    *  never moved after: a write later than this one is one the person had not
    *  been shown (writtenElsewhereSince). `seen` moves on with each refusal. */
   readonly over: ServerTaskWrite;
-  /** Who pressed it, kept with its row if it is queued: the row is sent
-   *  under whoever is signed in when it replays. */
+  /** Who pressed it, kept with its row if it is queued: the row is sent only
+   *  while they are the one signed in. */
   readonly author: QueueAuthor | null;
   outcome: "sending" | "landed" | "unsent" | "refused";
   /** Once it has landed, and only when the answer showed its own status:
@@ -538,11 +531,13 @@ function writtenElsewhereSince(presses: TaskPresses, opsTaskId: string, press: T
  *  reading has told of it since, it stands as pressed:
  *  the answer to a press before it, or a reading, holds the task as it was
  *  until the server has that press too. Only over that: a later write from
- *  elsewhere is drawn as it is read (review R5Q2). */
+ *  elsewhere is drawn as it is read (review R5Q2). One that waits is drawn so
+ *  only for the person who made it: under anybody else it is not sent, and it
+ *  is told of beside the task instead. */
 function asPressed<T extends Pick<OpsTask, "id" | "status" | "updatedAt">>(presses: TaskPresses, task: T): T {
   const standing = standingPress(presses, task.id);
   if (standing === undefined
-    || (standing.outcome !== "sending" && standing.heldBack !== true && standing.unreadAt === undefined)) return task;
+    || (standing.outcome !== "sending" && !(standing.heldBack === true && isTheirs(standing.author ?? {})) && standing.unreadAt === undefined)) return task;
   return writtenElsewhereSince(presses, task.id, standing, task) ? task : { ...task, status: standing.input.status };
 }
 
@@ -562,12 +557,14 @@ function expectedStatusFor(presses: TaskPresses, opsTaskId: string, press: TaskP
  *  status it goes against, and the keys of this page's earlier presses for
  *  the task that the server may hold as its last write (on their way,
  *  failed, or landed; not refused), the newest MAX_EARLIER_PRESS_KEYS of
- *  them. The queue adds the keys the replaced row carried, so a press of
- *  this page before a reload, or another tab's, counts too (#418, ruling A). */
+ *  them. Only this person's own: nobody's press is written over somebody
+ *  else's by a key. The queue adds the keys the replaced row carried, so a
+ *  press of this page before a reload, or another tab's, counts too (#418,
+ *  ruling A). */
 function queuedInput(presses: TaskPresses, opsTaskId: string, press: TaskPress): UpdateOpsTaskStatusInput {
   const own = presses.get(opsTaskId) ?? [];
   const earlierPressKeys = own.slice(0, Math.max(own.indexOf(press), 0))
-    .filter((earlier) => earlier.outcome !== "refused")
+    .filter((earlier) => earlier.outcome !== "refused" && earlier.author?.authorUserId === press.author?.authorUserId)
     .map((earlier) => earlier.input.idempotencyKey)
     .slice(-MAX_EARLIER_PRESS_KEYS);
   return {
@@ -586,6 +583,20 @@ function withRowKeys(input: UpdateOpsTaskStatusInput, row: UpdateOpsTaskStatusIn
   return { ...input, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys }) };
 }
 
+/** Whether a press says nothing that another person's queued one does not: the
+ *  same status, and no note of theirs that would go unread. */
+function saysTheSame(op: QueuedTaskStatus, status: OpsTaskStatus): boolean {
+  return op.input.status === status && (op.input.note ?? "") === "";
+}
+
+/** Sets another person's queued press aside for them, with who changed the
+ *  task on this device after it, and then does `clear`. Rejects when the
+ *  device could not keep it: its row is then left where it is. */
+type SetAsideReplaced = (op: QueuedTaskStatus, by: KeptWork | null, clear: () => Promise<unknown>) => Promise<unknown>;
+
+/** Queues a press of this page's in the task's one row (queuePress). */
+type QueuePress = (opsTaskId: string, input: UpdateOpsTaskStatusInput, press: TaskPress) => Promise<void>;
+
 /** Once a press here has landed, a status queued for its task before it was
  *  pressed is an older word, whoever queued it: acked, while its row still
  *  holds that press. A press made here before it is known by its key, and a
@@ -596,8 +607,10 @@ function withRowKeys(input: UpdateOpsTaskStatusInput, row: UpdateOpsTaskStatusIn
  *  the device whatever its clock does; a row from before rows carried one is
  *  read from its queuedAt, by the clock. The ack is more than a saved
  *  request: a row pressed against the very status this press set would
- *  otherwise be written over it when it replays. */
-async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, landed: TaskPress): Promise<void> {
+ *  otherwise be written over it when it replays. Another person's row that
+ *  says something else than this press is not lost by it: it is set aside for
+ *  them, and named when they sign in. */
+async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, landed: TaskPress, setAsideReplaced: SetAsideReplaced): Promise<void> {
   const own = presses.get(opsTaskId) ?? [];
   const at = own.indexOf(landed);
   const keys = (made: readonly TaskPress[]): ReadonlySet<string> => new Set(made.map((press) => press.input.idempotencyKey));
@@ -612,7 +625,10 @@ async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, la
     if (op.kind !== "task_status" || op.opsTaskId !== opsTaskId) return [];
     const key = op.input.idempotencyKey;
     if (key === undefined || later.has(key)) return [];
-    return earlier.has(key) || queuedBefore(op) ? [ackEventDayOpIf(op.queueKey, key)] : [];
+    if (!earlier.has(key) && !queuedBefore(op)) return [];
+    const ack = (): Promise<unknown> => ackEventDayOpIf(op.queueKey, key);
+    const replaced = op.authorUserId !== landed.author?.authorUserId && !saysTheSame(op, landed.input.status);
+    return [replaced ? setAsideReplaced(op, landed.author, ack) : ack()];
   }));
 }
 
@@ -621,7 +637,7 @@ async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, la
  *  if it never reached the server, under its own author and press time.
  *  Resolves false when the device could not keep that one: it has no word on
  *  the task either then, and the task is to be drawn without it. */
-async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskPress): Promise<boolean> {
+async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskPress, queuePress: QueuePress): Promise<boolean> {
   const hadLastWord = standingPress(presses, opsTaskId) === press;
   press.outcome = "refused";
   if (!hadLastWord) return true;
@@ -629,7 +645,7 @@ async function refusePress(presses: TaskPresses, opsTaskId: string, press: TaskP
   if (standing?.outcome !== "unsent") return true;
   standing.rowKept = false;
   try {
-    await enqueueEventDayTaskStatus(opsTaskId, queuedInput(presses, opsTaskId, standing), standing.author, standing.pressedAt);
+    await queuePress(opsTaskId, queuedInput(presses, opsTaskId, standing), standing);
     standing.rowKept = true;
     return true;
   } catch {
@@ -657,15 +673,6 @@ async function issueStillQueued(queueKey: string): Promise<boolean> {
   const asked = listPendingEventDayOps().then((ops) => ops.some((op) => op.queueKey === queueKey), () => false);
   const device = await answeredWithin(asked, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
   return device.answered && device.value;
-}
-
-/** The person signed in now, as a queued row names them: their id, and
- *  their name when the account has one. Never their sign-in email, which
- *  would sit on the device until the row is sent. */
-function queueAuthor(): QueueAuthor | null {
-  const user = useAuthStore.getState().user;
-  if (user === null) return null;
-  return user.name.trim() === "" ? { authorUserId: user.id } : { authorUserId: user.id, authorName: user.name };
 }
 
 /** The server refused a press, sent at once or replayed, because the task has
@@ -813,6 +820,7 @@ async function replayQueuedTaskStatus(
   op: QueuedTaskStatus,
   heard: (sessionEnded: boolean | null) => void,
   setAside: SetAside,
+  queuePress: QueuePress,
   readsOut: () => number,
 ): Promise<OpsTask | undefined> {
   const key = op.input.idempotencyKey;
@@ -836,7 +844,6 @@ async function replayQueuedTaskStatus(
     // On its way again, it can be the one that writes its status after all.
     press.past = false;
   }
-  const byItsAuthor = sentByItsAuthor(op.authorUserId);
   let answer: OpsTask;
   try {
     answer = await sendTaskStatus(op.opsTaskId, input);
@@ -848,14 +855,15 @@ async function replayQueuedTaskStatus(
       await ack();
       return undefined;
     }
-    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {
+    // The row went as its author's; the answer may find somebody else here.
+    if (keepsQueuedRow(err, isTheirs(op))) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
     if (err instanceof ApiError && err.status === 409) {
       // A later word stands on the server, and the board shows it as it is;
       // nothing here takes it back. This change was not applied: it is set
-      // aside and named to whoever made it (the refusal is about the task,
+      // aside and named to the person who made it (the refusal is about the task,
       // not the person it went under), never dropped without a press. Not
       // kept aside, it stays queued and unsent.
       const standing = movedOnTo(err) ?? undefined;
@@ -866,10 +874,10 @@ async function replayQueuedTaskStatus(
       if (press !== undefined) press.outcome = "refused";
       return standing;
     }
-    // Refused for good. Under someone else it waits for its author; for its
-    // author, or for anybody when it has none, it is set aside on the device
-    // and named, never dropped without a press.
-    if (waitsForItsAuthor(op.authorUserId, byItsAuthor)) {
+    // Refused for good. Where somebody else has signed in since it went, it
+    // waits for its author; for its author it is set aside on the device and
+    // named, never dropped without a press.
+    if (!isTheirs(op)) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
@@ -879,7 +887,7 @@ async function replayQueuedTaskStatus(
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
-    if (press !== undefined) await refusePress(presses, op.opsTaskId, press);
+    if (press !== undefined) await refusePress(presses, op.opsTaskId, press, queuePress);
     return undefined;
   }
   if (press !== undefined) pressLanded(press, answer);
@@ -946,11 +954,16 @@ function Section(props: {
 export function EventDayOpsPage(): ReactElement {
   const { eventId } = useParams<{ eventId: string }>();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
-  // How many changes wait on this device: null until it has answered, and
-  // "unread" when it could not be read. Neither is "nothing waits".
-  const [pending, setPending] = useState<number | "unread" | null>(null);
-  // Whether any of them is for the person signed in to send: their own, or nobody's.
-  const [waitsForUs, setWaitsForUs] = useState(false);
+  const currentUserId = useAuthStore((store) => store.user?.id ?? null);
+  // What waits on this device, for any event, as last read: null until it has
+  // answered, and "unread" when it could not be read. Neither is "nothing
+  // waits". An issue this page is sending now is left out.
+  const [device, setDevice] = useState<{ readonly ops: readonly QueuedEventDayOp[] } | "unread" | null>(null);
+  // How many of them this person can send: their own changes to tasks and
+  // issues, on any event. What waits for somebody else is told of in its place
+  // (lib/kept-work.ts), and is not counted as theirs.
+  const pending = useMemo(() => (device === null || device === "unread" ? device
+    : device.ops.filter((op) => (op.kind === "task_status" || op.kind === "issue_create") && isTheirs(op, currentUserId)).length), [device, currentUserId]);
   const pendingCount = typeof pending === "number" ? pending : 0;
   // Whether the server's last answer to a send (a press, an issue, or a
   // replay of either) refused it because the session has ended. While
@@ -963,9 +976,10 @@ export function EventDayOpsPage(): ReactElement {
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
-  // This event's reports that wait on this device, each by its id: null until
-  // the device has answered, and when it could not be read.
-  const [heldReports, setHeldReports] = useState<readonly string[] | null>(null);
+  // This person's reports for this event that wait on this device, each by its
+  // id: null until the device has answered, and when it could not be read.
+  const heldReports = useMemo(() => (device === null || device === "unread" ? null
+    : device.ops.flatMap((op) => (op.kind === "issue_create" && op.eventId === eventId && isTheirs(op, currentUserId) ? [op.issueId ?? op.queueKey] : []))), [device, eventId, currentUserId]);
   // The reports on their way now, by their words (submitIssue), and one that
   // nobody has yet while its words still stand in the form.
   const issuesOut = useRef<Map<string, IssueReport>>(new Map());
@@ -983,6 +997,18 @@ export function EventDayOpsPage(): ReactElement {
     return () => { openRef.current = false; };
   }, []);
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
+  // The colleague's kept issue whose words were put in the form, to be logged
+  // under this person's name (takeIssue). It holds while words stand there, on
+  // the board of its own event: an emptied form is for a report of its own,
+  // and so are the words once they are carried to another event's board. What
+  // is logged there leaves the kept issue waiting. Let go as that board is
+  // drawn, not by an effect after it, so that no press can come between.
+  const [taken, setTaken] = useState<QueuedIssue | null>(null);
+  if (taken !== null && taken.eventId !== eventId) setTaken(null);
+  const formIsEmpty = issueDraft.title === "" && issueDraft.detail === "";
+  useEffect(() => { if (formIsEmpty) setTaken(null); }, [formIsEmpty]);
+  const issueTitleRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (taken !== null) issueTitleRef.current?.focus(); }, [taken]);
   // A report that ended neither logged nor kept keeps its id for as long as
   // the form holds its words as they were sent: pressed again, it is the same
   // report (submitIssue). Once they are changed it is let go of here, and the
@@ -999,12 +1025,15 @@ export function EventDayOpsPage(): ReactElement {
   // named with Copy and Discard until the person discards them: nothing is
   // dropped without a press (the owner's rule of 5 December 2026). Each is
   // shown to the person who made it (anybody, for a row with no author).
-  const [refusedStore] = useState(() => openRefusedWork<RefusedChange>(REFUSED_CHANGES_DB));
+  const [refusedStore] = useState(() => openRefusedWork<RefusedChange>(REFUSED_WORK_DBS.eventDayBoard));
   const [refusedChanges, setRefusedChanges] = useState<readonly RefusedWork<RefusedChange>[]>([]);
+  // And what a colleague logged of theirs, for them to read once.
+  const [loggedForThem, setLoggedForThem] = useState<readonly RefusedWork<LoggedForThem>[]>([]);
   const readRefused = useCallback((): void => {
     void refusedStore.list().then(setRefusedChanges, () => undefined);
+    void toldStore.list().then(setLoggedForThem, () => undefined);
   }, [refusedStore]);
-  useEffect(() => { readRefused(); }, [readRefused]);
+  useEffect(() => { readRefused(); }, [readRefused, currentUserId]);
   const discardRefused = useCallback((key: string): void => {
     void refusedStore.discard(key).then(readRefused, readRefused);
   }, [refusedStore, readRefused]);
@@ -1080,7 +1109,6 @@ export function EventDayOpsPage(): ReactElement {
   // It is kept with the event it was found for, and drawn on that event's
   // board and no other (bookedStartsAt).
   const [bookedHour, setBookedHour] = useState<{ readonly eventId: string; readonly startsAt: string } | null>(null);
-  const currentUserId = useAuthStore((store) => store.user?.id ?? null);
   const boardRef = useRef<EventDayOpsBoard | null>(null);
   boardRef.current = state.kind === "ready" ? state.board : null;
   /** Sets aside a queued change the server refused for good (SetAside). */
@@ -1096,6 +1124,27 @@ export function EventDayOpsPage(): ReactElement {
     await ack();
     return true;
   }, [refusedStore]);
+  /** Sets another person's press aside for them (SetAsideReplaced), under a
+   *  key of its own: the task's next refusal does not write over it. */
+  const setAsideReplaced = useCallback<SetAsideReplaced>(async (op, by, clear) => {
+    const taskTitle = boardRef.current?.handoffPack?.opsTasks.find((task) => task.id === op.opsTaskId)?.title;
+    await refusedStore.setAside(`${op.queueKey}:${op.input.idempotencyKey ?? op.queuedAt}`, { op, ...(taskTitle === undefined ? {} : { taskTitle }), changedBy: keptBy(by ?? {}) }, 0);
+    await clear();
+    readRefused();
+  }, [refusedStore, readRefused]);
+  /** The task's one row, now this press. Another person's press standing there
+   *  that says something else is set aside for them first: it is written over,
+   *  not lost. A device that cannot say what stands there is asked to keep the
+   *  press all the same. */
+  const queuePress = useCallback<QueuePress>(async (opsTaskId, input, press) => {
+    const standing = (await listPendingEventDayOps().catch(() => [])).find((op) => op.kind === "task_status" && op.opsTaskId === opsTaskId);
+    const keep = (): Promise<void> => enqueueEventDayTaskStatus(opsTaskId, input, press.author, press.pressedAt);
+    if (standing?.kind === "task_status" && standing.authorUserId !== press.author?.authorUserId && !saysTheSame(standing, press.input.status)) {
+      await setAsideReplaced(standing, press.author, keep);
+    } else {
+      await keep();
+    }
+  }, [setAsideReplaced]);
   // One request at a time for the event on screen. Without this guard a slow
   // API turns a 10s tick into a queue of overlapping reads that each
   // overwrite the last; a Try again joins the read already out.
@@ -1150,7 +1199,6 @@ export function EventDayOpsPage(): ReactElement {
   }, [eventId]);
   useEffect(() => {
     setNoticeAt(null);
-    setHeldReports(null);
     setAcknowledgedChanges(new Set());
     setAcknowledgementsKnown(false);
     setChangeFeed(null);
@@ -1223,12 +1271,12 @@ export function EventDayOpsPage(): ReactElement {
    *  what the board showed when that press was made, which may have been
    *  another press of this page's that the server never held. A press that
    *  goes back in the queue then (`again`) is drawn as any queued one is: as
-   *  pressed, until the next reading. */
+   *  pressed, until the next reading, and only for the person who made it. */
   const drawTaskAsKnown = useCallback((opsTaskId: string, again?: TaskPress): void => {
     const known = serverTasks.current.get(opsTaskId);
     if (known === undefined) return;
     const presses = taskPresses.current;
-    const { status, updatedAt } = again === undefined || writtenElsewhereSince(presses, opsTaskId, again, known)
+    const { status, updatedAt } = again === undefined || !isTheirs(again.author ?? {}) || writtenElsewhereSince(presses, opsTaskId, again, known)
       ? asPressed(presses, { id: opsTaskId, ...known })
       : { ...known, status: again.input.status };
     setState((prev) => {
@@ -1256,19 +1304,16 @@ export function EventDayOpsPage(): ReactElement {
       // A fact about a room (goal 19 S5) and a step on a floor request (L9)
       // are the Day Board's to send; they are not this page's pending changes.
       // Nor is a report this page is sending now.
-      .then((ops) => {
-        const waiting = ops.flatMap((op) => (op.kind === "task_status"
-          || (op.kind === "issue_create" && !issuesSending.current.has(op.queueKey)) ? [op] : []));
-        setPending(waiting.length);
-        setWaitsForUs(waiting.some((op) => op.authorUserId === undefined || sentByItsAuthor(op.authorUserId)));
-        setHeldReports(ops.flatMap((op) => (op.kind === "issue_create" && op.eventId === eventId
-          && !issuesSending.current.has(op.queueKey) ? [op.issueId ?? op.queueKey] : [])));
-      })
-      .catch(() => {
-        setPending("unread");
-        setHeldReports(null);
-      });
-  }, [eventId]);
+      .then((ops) => { setDevice({ ops: ops.filter((op) => op.kind !== "issue_create" || !issuesSending.current.has(op.queueKey)) }); })
+      .catch(() => { setDevice("unread"); });
+  }, []);
+
+  /** An issue of this person's, written from a colleague's that waits here, is
+   *  logged: the colleague's goes, and they are told when they sign in. */
+  const settleTaken = useCallback(async (queueKey: string, by: KeptWork | null): Promise<void> => {
+    await settleTakenIssue(queueKey, by);
+    refreshPendingCount();
+  }, [refreshPendingCount]);
 
   const loadBoard = useCallback(() => {
     if (eventId === undefined || eventId.length === 0) {
@@ -1376,20 +1421,22 @@ export function EventDayOpsPage(): ReactElement {
       // one the device does not answer for is the next sync's.
       if (op.kind === "issue_create"
         && (issuesSending.current.has(op.queueKey) || !(await issueStillQueued(op.queueKey)))) return;
+      // Only while the person who did it is the one signed in, whoever asked
+      // for this sync. Asked of each row as it goes: somebody else can have
+      // signed in since the last one.
+      if (!isTheirs(op)) return;
       // Text no API will store is never sent: refused for good before it
-      // goes, set aside and named (or kept for its author).
+      // goes, set aside and named.
       if (holdsUnstorableText(op)) {
-        // Nothing goes out: only who is signed in now counts.
-        if (!waitsForItsAuthor(op.authorUserId, sentByItsAuthor(op.authorUserId))) {
-          const key = op.kind === "task_status" ? op.input.idempotencyKey : undefined;
-          await setAsideRefused(op, null, () => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key)));
-        }
+        const key = op.kind === "task_status" ? op.input.idempotencyKey : undefined;
+        await setAsideRefused(op, null, () => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key)));
         return;
       }
-      const byItsAuthor = sentByItsAuthor(op.authorUserId);
       // Once the server has answered for a row, whatever it said, "will sync
       // when the connection returns" is no longer so of it.
+      // Nor is it anything to a colleague who has signed in since it went.
       const heardOfRow = (ended: boolean | null): void => {
+        if (!isTheirs(op)) return;
         heard(ended);
         if (ended === null) return;
         const change = op.kind === "task_status" ? op.input.idempotencyKey : op.queueKey;
@@ -1404,7 +1451,7 @@ export function EventDayOpsPage(): ReactElement {
           replaying.current.add(op.opsTaskId);
           let answered: OpsTask | undefined;
           try {
-            const out = replayQueuedTaskStatus(taskPresses.current, op, heardOfRow, setAsideRefused, () => readsIssuedRef.current);
+            const out = replayQueuedTaskStatus(taskPresses.current, op, heardOfRow, setAsideRefused, queuePress, () => readsIssuedRef.current);
             // On its way again, a press made here is drawn as pressed again: a
             // reading while it waited had drawn the task as it was without it.
             if (standingPress(taskPresses.current, op.opsTaskId)?.input.idempotencyKey === op.input.idempotencyKey) drawTaskAsKnown(op.opsTaskId);
@@ -1440,16 +1487,19 @@ export function EventDayOpsPage(): ReactElement {
         showIssue(op.eventId, await sendIssue(op.eventId, op.input, op.issueId));
         heardOfRow(false);
         await ackEventDayOp(op.queueKey);
+        if (op.standsFor !== undefined) await settleTaken(op.standsFor, op);
       } catch (err) {
         heardOfRow(sessionEndedBy(err));
-        // Taken, and only its answer unreadable: the reading that ends this sync tells of it.
+        // Taken, and only its answer unreadable: the reading that ends this sync
+        // tells of it. The colleague's issue it was written from goes with it.
         if (reachedButUnread(err)) {
           await ackEventDayOp(op.queueKey);
+          if (op.kind === "issue_create" && op.standsFor !== undefined) await settleTaken(op.standsFor, op);
           return;
         }
-        // Refused for good: set aside and named, or, under someone else,
-        // waiting for its author.
-        if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId)) && !waitsForItsAuthor(op.authorUserId, byItsAuthor)) {
+        // Refused for good: set aside and named, or, with somebody else signed
+        // in since it went, waiting for its author.
+        if (isTheirs(op) && !keepsQueuedRow(err, true)) {
           await setAsideRefused(op, err, () => ackEventDayOp(op.queueKey));
         }
       }
@@ -1508,7 +1558,7 @@ export function EventDayOpsPage(): ReactElement {
       refreshPendingCount();
       drained();
     });
-  }, [eventId, landRead, readAcknowledgements, readBoardAnew, refreshPendingCount, showIssue, heard, setAsideRefused, readRefused, drawTaskAsKnown]);
+  }, [eventId, landRead, readAcknowledgements, readBoardAnew, refreshPendingCount, showIssue, heard, setAsideRefused, readRefused, queuePress, settleTaken, drawTaskAsKnown]);
   flushQueueRef.current = flushQueue;
 
   /** Sends what waits here, now or as the sync under way ends; offline, the
@@ -1540,23 +1590,23 @@ export function EventDayOpsPage(): ReactElement {
   }, [flushQueue]);
 
   // Work kept because the server could not answer sees no 'online' event:
-  // the connection never went. While any waits it is tried again every so
-  // often, as the setup sheet and the Day Board do. Work someone else left
-  // starts no such tries: the server may have refused it for good under
-  // whoever is signed in, and would again each time. It goes as the board
-  // opens, at a reconnect, at Sync, and once its author is back.
+  // the connection never went. While any of this person's waits it is tried
+  // again every so often, as the setup sheet and the Day Board do. Work
+  // somebody else left starts no such tries: it is not theirs to send.
+  const theirsWaits = pendingCount > 0;
   useEffect(() => {
-    if (!waitsForUs) return;
+    if (!theirsWaits) return;
     const timer = window.setInterval(() => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
       flushQueueRef.current();
     }, RESEND_INTERVAL_MS);
     return () => { window.clearInterval(timer); };
-  }, [waitsForUs]);
+  }, [theirsWaits]);
 
-  // Work an earlier visit left on this device (an issue, a task status) is
-  // sent as the board opens, as the hallkeeper sheet sends its ticks: not
-  // only at a tap on Sync or when the browser reports the connection back.
+  // Work this person left on this device in an earlier visit (an issue, a task
+  // status) is sent as the board opens, or as they sign in on it, as the
+  // hallkeeper sheet sends its ticks: not only at a tap on Sync or when the
+  // browser reports the connection back.
   // Only on a device that keeps work between visits; nothing is ever left
   // waiting on one that does not.
   useEffect(() => {
@@ -1564,11 +1614,11 @@ export function EventDayOpsPage(): ReactElement {
     let open = true;
     void listPendingEventDayOps()
       .then((ops) => {
-        if (open && ops.some((op) => op.kind === "task_status" || op.kind === "issue_create")) flushQueueRef.current();
+        if (open && ops.some((op) => (op.kind === "task_status" || op.kind === "issue_create") && isTheirs(op, currentUserId))) flushQueueRef.current();
       })
       .catch(() => undefined);
     return () => { open = false; };
-  }, [eventId]);
+  }, [eventId, currentUserId]);
 
   const board = state.kind === "ready" ? state.board : null;
   const { timeZone, settled: clockSettled } = useVenueClock(board?.event.venueId ?? null);
@@ -1700,6 +1750,131 @@ export function EventDayOpsPage(): ReactElement {
     .filter((row) => row.work.op.authorUserId === undefined || row.work.op.authorUserId === currentUserId)
     .map((row) => refusedChangeLine(row, board)), [refusedChanges, currentUserId, board]);
   const askSignIn = pendingCount > 0 && sessionEnded;
+
+  // What a colleague left here that the board already says adds nothing: it
+  // goes from the device without a word. Judged by what the server has told
+  // this page, never by what is drawn for a press of its own.
+  useEffect(() => {
+    if (device === null || device === "unread" || board === null || currentUserId === null) return;
+    const said = device.ops.filter((op) => !isTheirs(op, currentUserId) && (
+      (op.kind === "task_status" && saysTheSame(op, op.input.status) && serverTasks.current.get(op.opsTaskId)?.status === op.input.status)
+      || (op.kind === "issue_create" && op.issueId !== undefined && board.issues.some((issue) => issue.id === op.issueId))));
+    if (said.length === 0) return;
+    void Promise.all(said.map((op) => removeKeptRow(op).catch(() => false)))
+      .then((gone) => { if (gone.some(Boolean)) refreshPendingCount(); });
+  }, [device, board, currentUserId, refreshPendingCount]);
+
+  /** Sends a change that has nobody's name as this person's: its key and its
+   *  time stay as they were. */
+  const sendUnderMyName = useCallback(async (op: QueuedTaskStatus | QueuedIssue): Promise<string> => {
+    const author = signedAs(boardRef.current?.event.venueId);
+    const named = author !== null && await putNameWithRow(op, author);
+    refreshPendingCount();
+    if (!named) return NOT_TAKEN;
+    if (draining.current) drainAgain.current = true;
+    else flushQueueRef.current();
+    return NAME_IS_WITH_IT;
+  }, [refreshPendingCount]);
+
+  /** Puts a colleague's kept issue in the form, to be changed or logged as it
+   *  is under this person's name. Words that stand in the form are theirs, and
+   *  are never written over. */
+  const takeIssue = useCallback((op: QueuedIssue): Promise<string | null> => {
+    if (!formIsEmpty) return Promise.resolve("The form above already holds words. Log them or clear them, then press this again.");
+    setNoticeAt(null);
+    setIssueDraft({ title: op.input.title, detail: op.input.detail, severity: op.input.severity });
+    setTaken(op);
+    return Promise.resolve(null);
+  }, [formIsEmpty]);
+
+  // What waits here and is not this person's, each where it belongs: a task's
+  // beside the task, an issue's above the issues, and of other events of this
+  // venue, or of another venue, that it is there and how it goes.
+  const kept = useMemo(() => {
+    const tasksHere = new Map<string, WaitingLine[]>();
+    const issues: WaitingLine[] = [];
+    const above: WaitingLine[] = [];
+    if (device === null || device === "unread" || board === null || currentUserId === null) return { tasksHere, issues, above };
+    const venueId = board.event.venueId;
+    const opsTasks = new Map((board.handoffPack?.opsTasks ?? []).map((task) => [task.id, task]));
+    const drawn = new Set(taskList.map((task) => task.id));
+    let otherEvents = 0;
+    let elsewhere = false;
+    for (const op of device.ops) {
+      const here = op.kind === "issue_create" ? op.eventId === board.event.id : op.kind === "task_status" && opsTasks.has(op.opsTaskId);
+      // From before rows kept their venue: told only where its event is open.
+      if (!here && op.venueId === undefined) continue;
+      const whose = whoseWork(op, currentUserId, here || op.venueId === venueId);
+      if (whose === "mine") continue;
+      if (whose === "elsewhere") {
+        elsewhere = true;
+        continue;
+      }
+      // A fact about a room and a step on a request are told on the Day Board.
+      if (op.kind !== "issue_create" && op.kind !== "task_status") continue;
+      if (!here) {
+        otherEvents += 1;
+        continue;
+      }
+      const doneAt = op.kind === "task_status" ? op.pressedAt ?? op.queuedAt : op.queuedAt;
+      const when = doneWhen(doneAt, nowMs, timeZone);
+      const title = op.kind === "issue_create" ? op.input.title : opsTasks.get(op.opsTaskId)?.title ?? "a task";
+      const what = op.kind === "issue_create" ? `issue “${title}”` : `“${title}” set to ${statusLabel(op.input.status)}`;
+      const remove = {
+        label: REMOVE_IT,
+        ask: askToRemove(op, op.kind === "issue_create"
+          ? `issue “${title}”, written ${when},`
+          : `change of “${title}” to ${statusLabel(op.input.status)}, made ${when},`),
+        onPress: () => removeKeptRow(op).then(() => { refreshPendingCount(); return REMOVED; }, () => NOT_REMOVED),
+      };
+      const note = op.kind === "task_status" && (op.input.note ?? "") !== "" ? ` The note with it: ${theirWords(op.input.note ?? "")}` : "";
+      let line: WaitingLine;
+      if (whose === "nobody") {
+        line = {
+          key: op.queueKey,
+          item: what,
+          words: op.kind === "issue_create"
+            ? `${NOBODYS_NAME}: the issue “${title}”, written ${when}. It says: ${theirWords(op.input.detail)} Send it under your name if it is so, or remove it.`
+            : `${NOBODYS_NAME}: ${what} ${when}.${note} Send it under your name if you know that it was so, or remove it.`,
+          actions: [{ label: SEND_UNDER_MY_NAME, onPress: () => sendUnderMyName(op) }, remove],
+        };
+      } else if (op.kind === "issue_create") {
+        const mine = device.ops.some((row) => row.kind === "issue_create" && row.standsFor === op.queueKey && isTheirs(row, currentUserId));
+        line = {
+          key: op.queueKey,
+          item: `${what} by ${op.authorName ?? "a colleague"}`,
+          words: `${keptBy(op)} wrote the issue “${title}” ${when} on this device. It says: ${theirWords(op.input.detail)} ${mine
+            ? "You wrote it under your name too, and yours waits here to be sent; once it is logged, this one is removed."
+            : `${sentWhen(op)} If it matters now, log it under your name.`}`,
+          actions: [
+            ...(mine ? [] : [{ label: "Log it under my name", onPress: () => takeIssue(op) }]),
+            ...(isOldEnoughToRemove(doneAt, nowMs) ? [remove] : []),
+          ],
+        };
+      } else {
+        line = {
+          key: op.queueKey,
+          item: `${what} by ${op.authorName ?? "a colleague"}`,
+          words: `${keptBy(op)} set “${title}” to ${statusLabel(op.input.status)} ${when} on this device.${note} ${sentWhen(op)} To have it on the board now, press it yourself.`,
+          actions: isOldEnoughToRemove(doneAt, nowMs) ? [remove] : [],
+        };
+      }
+      if (op.kind === "issue_create") issues.push(line);
+      else if (drawn.has(op.opsTaskId)) tasksHere.set(op.opsTaskId, [line]);
+      else above.push(line);
+    }
+    if (otherEvents > 0) above.push({ key: "other-events", item: "A change for another event", words: elsewhereInVenue(otherEvents, "events"), actions: [] });
+    if (elsewhere) above.push({ key: "another-venue", item: "Work of another venue", words: ANOTHER_VENUES_WORK, actions: [] });
+    return { tasksHere, issues, above };
+  }, [device, board, currentUserId, taskList, nowMs, timeZone, refreshPendingCount, sendUnderMyName, takeIssue]);
+  // What a colleague logged of this person's, told once to them alone.
+  const toldLines = useMemo(() => loggedForThem.filter((row) => isTheirs(row.work.op, currentUserId)).map((row): WaitingLine => ({
+    key: row.key,
+    item: `Your issue “${row.work.op.input.title}”`,
+    name: `Your issue “${row.work.op.input.title}” was logged by a colleague`,
+    words: `${row.work.loggedBy} logged your issue “${row.work.op.input.title}” ${doneWhen(row.refusedAt, nowMs, timeZone)}, from what you saved on this device. There is nothing left for you to send.`,
+    actions: [{ label: "Dismiss", onPress: () => toldStore.discard(row.key).then(() => { readRefused(); return null; }) }],
+  })), [loggedForThem, currentUserId, nowMs, timeZone, readRefused]);
   const requiredAcknowledgements = useMemo(
     () => (changeFeed ?? [])
       .filter((change) => change.requiresHallkeeperAcknowledgement)
@@ -1724,7 +1899,7 @@ export function EventDayOpsPage(): ReactElement {
       order: deviceStamp(),
       seen: over,
       over,
-      author: queueAuthor(),
+      author: signedAs(boardRef.current?.event.venueId),
       outcome: "sending",
     };
     // What was written over an earlier press by somebody else, that press
@@ -1754,7 +1929,7 @@ export function EventDayOpsPage(): ReactElement {
     if (mayHold.has(status) && (replaying.current.has(task.id) || earlier.some((made) => made.outcome === "sending"))) {
       press.outcome = "unsent";
       press.heldBack = true;
-      void enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author, press.pressedAt)
+      void queuePress(task.id, queuedInput(presses, task.id, press), press)
         .then(() => {
           refreshPendingCount();
           press.rowKept = true;
@@ -1797,7 +1972,7 @@ export function EventDayOpsPage(): ReactElement {
         void refreshBoard();
         // This status reached the server after anything queued for the task
         // before it was pressed: that is stale now.
-        void ackOlderQueuedPresses(presses, task.id, press).catch(() => undefined).then(refreshPendingCount);
+        void ackOlderQueuedPresses(presses, task.id, press, setAsideReplaced).catch(() => undefined).then(refreshPendingCount);
       })
       .catch((err: unknown) => {
         heard(sessionEndedBy(err));
@@ -1807,7 +1982,7 @@ export function EventDayOpsPage(): ReactElement {
           takenUnread(press, readsIssuedRef.current);
           if (standingPress(presses, task.id) === press) setNotice(err.message, task.id);
           readBoardAnew();
-          void ackOlderQueuedPresses(presses, task.id, press).catch(() => undefined).then(refreshPendingCount);
+          void ackOlderQueuedPresses(presses, task.id, press, setAsideReplaced).catch(() => undefined).then(refreshPendingCount);
           return;
         }
         // The task had moved on when it arrived, and a later press here has
@@ -1828,7 +2003,7 @@ export function EventDayOpsPage(): ReactElement {
           // A status pressed since has the last word, unless the server
           // refuses it (refusePress puts this one back in the queue then).
           if (standingPress(presses, task.id) !== press) return;
-          return enqueueEventDayTaskStatus(task.id, queuedInput(presses, task.id, press), press.author, press.pressedAt)
+          return queuePress(task.id, queuedInput(presses, task.id, press), press)
             .then(() => {
               refreshPendingCount();
               setNotice("Task saved on this device and will sync when the connection returns.", task.id, input.idempotencyKey);
@@ -1841,7 +2016,7 @@ export function EventDayOpsPage(): ReactElement {
         // nothing while it is drawn. Under a later press, words here would read
         // as the answer to that one.
         const hadLastWord = standingPress(presses, task.id) === press;
-        void refusePress(presses, task.id, press).then((kept) => {
+        void refusePress(presses, task.id, press, queuePress).then((kept) => {
           if (!kept) drawTaskAsKnown(task.id);
           refreshPendingCount();
         });
@@ -1861,7 +2036,7 @@ export function EventDayOpsPage(): ReactElement {
         setPendingWrites((count) => count - 1);
         releaseHeldBack(task.id, press);
       });
-  }, [refreshBoard, readBoardAnew, refreshPendingCount, releaseHeldBack, sendWaiting, heard, setNotice, drawTaskAsKnown]);
+  }, [refreshBoard, readBoardAnew, refreshPendingCount, releaseHeldBack, sendWaiting, heard, setNotice, drawTaskAsKnown, queuePress, setAsideReplaced]);
 
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1878,7 +2053,9 @@ export function EventDayOpsPage(): ReactElement {
     // answered with the first one's words; so is the same report on another
     // event, which the draft can be carried to.
     const words = issueWords(eventId, issueDraft);
-    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false, left: false };
+    const report: IssueReport = issuesOut.current.get(words) ?? {
+      id: newOperationId(), presses: 0, logged: false, kept: false, left: false, ...(taken === null ? {} : { standsFor: taken.queueKey }),
+    };
     // Logged or kept a moment ago, and the form not drawn empty yet.
     if (report.logged || report.kept) return;
     setNoticeAt(null);
@@ -1891,7 +2068,8 @@ export function EventDayOpsPage(): ReactElement {
       detail: issueDraft.detail,
       severity: issueDraft.severity,
     };
-    const author = queueAuthor();
+    const author = signedAs(boardRef.current?.event.venueId);
+    const standsFor: [] | [string] = report.standsFor === undefined ? [] : [report.standsFor];
     // The form stays open while the report travels. What is typed into it
     // meanwhile (a line added, the next report begun) is not this report's
     // to clear: the form is cleared only while it still holds these words, and
@@ -1917,7 +2095,7 @@ export function EventDayOpsPage(): ReactElement {
     // the form after a longer wait, as when the device could not keep it. A row
     // the device keeps later is cleared when it lands (letGo).
     // `keeping` is the write the device was asked for last.
-    let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author);
+    let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author, ...standsFor);
     const keptBeforeSend = answeredWithin(keeping, DEVICE_WAIT_BEFORE_SENDING_MS);
     const keptAfterAll = answeredWithin(keeping, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
     // Whether the report's row may go. What the report is by then decides, not
@@ -1952,6 +2130,7 @@ export function EventDayOpsPage(): ReactElement {
         showIssue(eventId, issue);
         void refreshBoard();
         onDevice = letGo;
+        if (report.standsFor !== undefined) void settleTaken(report.standsFor, author);
       })
       .catch((err: unknown) => {
         signedOut = sessionEndedBy(err) === true;
@@ -1964,6 +2143,7 @@ export function EventDayOpsPage(): ReactElement {
           setNotice(err.message, "issue-form");
           readBoardAnew();
           onDevice = letGo;
+          if (report.standsFor !== undefined) void settleTaken(report.standsFor, author);
           return;
         }
         // The server may have it, and only its answer be lost: the board tells.
@@ -1983,7 +2163,7 @@ export function EventDayOpsPage(): ReactElement {
               // The device could not keep it before the send. It is asked once
               // more, and this wait has an end too, counted from here: the
               // send can have taken longer than that to fail.
-              const again = enqueueEventDayIssueCreate(eventId, input, author);
+              const again = enqueueEventDayIssueCreate(eventId, input, author, ...standsFor);
               keeping = again.catch(() => null);
               if (!(await answeredWithin(again, DEVICE_WAIT_AFTER_FAILED_SEND_MS)).answered) throw new Error("The device never answered.");
             })
@@ -2041,7 +2221,7 @@ export function EventDayOpsPage(): ReactElement {
           refreshPendingCount();
         });
       });
-  }, [eventId, issueDraft, refreshBoard, readBoardAnew, refreshPendingCount, showIssue, heard, setNotice]);
+  }, [eventId, issueDraft, taken, refreshBoard, readBoardAnew, refreshPendingCount, showIssue, heard, setNotice, settleTaken]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
     if (eventId === undefined || ackBusyId !== null) return;
@@ -2209,6 +2389,7 @@ export function EventDayOpsPage(): ReactElement {
       <HallkeeperEventLinks board={readyBoard} />
 
       <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="event-day-notice" buttonClassName="event-day-button secondary" />
+      <WaitingWorkLines lines={[...toldLines, ...kept.above]} lineClassName="event-day-notice" buttonClassName="event-day-button secondary" />
       {pendingWrites > 0 && <ActivityStatus>Saving event-day changes…</ActivityStatus>}
 
       {/* Decision 7: this board owns tasks and issues. Mission Control keeps
@@ -2341,6 +2522,7 @@ export function EventDayOpsPage(): ReactElement {
                   </button>
                 </div>
                 {saidAt(task.id)}
+                <WaitingWorkLines lines={kept.tasksHere.get(task.id) ?? []} lineClassName="event-day-kept" buttonClassName="event-day-button secondary" />
               </article>
             ))}
           </div>
@@ -2353,9 +2535,17 @@ export function EventDayOpsPage(): ReactElement {
         icon={<ShieldAlert aria-hidden="true" />}
       >
         <form className="event-day-issue-form" onSubmit={submitIssue}>
+          {taken !== null && (
+            <div className="event-day-taken">
+              <p id="event-day-taken">These are {taken.authorName === undefined ? "a colleague’s" : `${taken.authorName}’s`} words. Change what you need, then log it under your name. {taken.authorName ?? "The colleague"} is told, and what waits on this device is removed.</p>
+              <button type="button" className="event-day-button secondary" onClick={() => { setIssueDraft(EMPTY_ISSUE_DRAFT); issueTitleRef.current?.focus(); }}>Clear the form</button>
+            </div>
+          )}
           <label>
             Title
             <input
+              ref={issueTitleRef}
+              aria-describedby={taken === null ? undefined : "event-day-taken"}
               value={issueDraft.title}
               onChange={(event) => { setIssueDraft((prev) => ({ ...prev, title: event.target.value })); }}
               required
@@ -2389,9 +2579,10 @@ export function EventDayOpsPage(): ReactElement {
           {saidAt("issue-form")}
         </form>
         <div className="event-day-issues">
+          <WaitingWorkLines lines={kept.issues} lineClassName="event-day-kept" buttonClassName="event-day-button secondary" saidIsOver={formIsEmpty} />
           {openIssues.length > 0 ? (
             <ul className="event-day-issue-list">{openIssues.map(issueItem)}</ul>
-          ) : heldIssues === 0 ? (
+          ) : heldIssues === 0 && kept.issues.length === 0 ? (
             <p className="event-day-muted">No open issues on this event.</p>
           ) : pending === "unread" && (
             <p className="event-day-muted">The venue has no open issue on record. This device could not be read, so a report may still be waiting on it.</p>

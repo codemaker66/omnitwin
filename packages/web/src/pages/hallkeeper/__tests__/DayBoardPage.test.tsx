@@ -854,6 +854,50 @@ describe("DayBoardPage", () => {
       .toEqual(["Live", "Done"]);
   });
 
+  it("never calls a kept tap recorded that the server refused, also once it was discarded", async () => {
+    const offline = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+    const refused = new ApiError(400, "That is outside the booking's time.", "OBSERVED_OUTSIDE_BOOKING");
+    seen.record.mockRejectedValue(offline);
+    getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+    renderBoard();
+    await openSlot("Chamber dinner");
+    const press = async (name: string): Promise<void> => {
+      fireEvent.click(within(await screen.findByRole("group", { name: "Record what the room is doing" })).getByRole("button", { name }));
+    };
+    const said = (): string | null | undefined => document.querySelector(".dayboard-seen-status")?.textContent;
+    await press("Live");
+    await screen.findByText("Live · queued, sends when the connection is back");
+
+    // The connection is back, and the server does not take it.
+    seen.record.mockRejectedValue(refused);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("Live · not recorded: it is named above, to copy or discard");
+    const discard = await screen.findByRole("button", { name: /^Discard: “Live”/u });
+
+    // The same fact again, taken this time, with the refused one still there.
+    seen.record.mockRejectedValue(offline);
+    await press("Live");
+    await screen.findByText("Live · queued, sends when the connection is back");
+    seen.record.mockImplementation((venueId, input) => Promise.resolve({ ...dinnerSeen("live", 1), ...(input as Record<string, unknown>), venueId }));
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("Live · recorded");
+    expect(await listPendingEventDayOps()).toEqual([]);
+
+    // A third is refused again, and discarded: nothing says that it was recorded.
+    seen.record.mockRejectedValue(offline);
+    await press("Done");
+    await screen.findByText("Done · queued, sends when the connection is back");
+    seen.record.mockRejectedValue(refused);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText("Done · not recorded: it is named above, to copy or discard");
+    fireEvent.click(await screen.findByRole("button", { name: /^Discard: “Done”/u }));
+    await waitFor(() => { expect(screen.queryByRole("button", { name: /^Discard: “Done”/u })).toBeNull(); });
+    expect(said()).toBe("");
+    fireEvent.click(discard);
+    await waitFor(() => { expect(screen.queryByRole("button", { name: /^Discard:/u })).toBeNull(); });
+    expect(said()).toBe("");
+  });
+
   it("keeps the margin fact on a slab the clock has ended, where the verb does not say it (goal 19 S5)", async () => {
     const booking = {
       ...liveBooking(),

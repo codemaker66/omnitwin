@@ -58,8 +58,9 @@ measurement at the next drill.
        keeps the state from before as a copy, which is protected too; its name ends in `_old_` and the time.
      - **Older damage, or data that only a snapshot has:** finalize the restore, so the restored branch takes
        production's place. **The hostname stays, but every database password changes**, because production is
-       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway and in the
-       repository's Actions secrets. Have him ready before you finalize. Neon can't restore a branch in place that was
+       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway. The Deploy
+       workflow and the nightly jobs can't until he puts it in two GitHub environments too, `Production` and
+       `scheduled-jobs`. Have him ready before you finalize. Neon can't restore a branch in place that was
        made from a snapshot, so from then on production has only its daily snapshots.
 
      Nobody has done either of the last two here. They are from Neon's pages, read in December 2026:
@@ -147,17 +148,28 @@ measurement at the next drill.
 ### GitHub account compromise
 
 - **Signal:** unexpected pushes, settings changes, or GitHub's security email.
-- **Recover:**
-  1. Change the password, and check two-factor and its recovery codes.
-  2. Revoke every personal access token and OAuth app you do not recognise.
-  3. Check the security log.
-  4. Check the `master` ruleset and the Production environment's reviewer.
+- **Recover, in this order:**
+  1. Change the password, and check two-factor, its recovery codes and the account's e-mail addresses. Revoke every
+     personal access token, SSH key, deploy key, OAuth app and GitHub App sign-in, also those you know, because a stolen
+     one looks familiar. Then sign in again where you need to. GitHub's own list:
+     [preventing unauthorized access](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/preventing-unauthorized-access).
+  2. Disable every nightly workflow that holds a password: today **Scheduled Cleanup** and **Event rules** (Actions, the
+     workflow, **Disable workflow**). They run `master`'s code with the live database's address, and ask nobody.
+  3. Check the security log, the collaborators and the webhooks. If a bad change reached `master`, roll back as for a bad
+     release, and then take the change off `master` too, before any password is changed: a rollback leaves it there, and
+     a deployment that carries it would read the new ones.
+  4. Change what GitHub holds, because a workflow can read it: the database's password at Neon and the private uploads
+     bucket's key at Cloudflare. Put both in Railway at once, because the API cannot work without them. If a bad change
+     reached `master`, change every other password among the API's variables on Railway as well, because it may have run
+     with all of them.
+  5. Check the `master` ruleset, the Production environment's reviewer, and which branches the two environments admit
+     (`scheduled-jobs`: `master` alone). Only then put the new `DATABASE_URL` in the GitHub environments `Production` and
+     `scheduled-jobs`, and the new `PRIVATE_UPLOADS_R2_*` in `scheduled-jobs`.
+  6. Check the access of the Vercel and Railway GitHub apps, and enable the nightly workflows again.
 - **Limits on an attacker:** the ruleset requires a pull request and passing checks, and blocks force pushes and
   deletion. The Production environment needs Blake's approval before the migration job runs.
-- **If a bad change reached `master`:** roll back as for a bad release.
-- **Rotate the deploy integrations' access:** the Vercel and Railway GitHub apps, and `DATABASE_URL` in the
-  repository's Actions secrets.
-- **RTO:** an hour (estimate). **RPO:** nothing, because the running service and the database are separate.
+- **RTO:** an hour (estimate). **RPO:** nothing if the database was left alone. GitHub holds its address, so compare the
+  data as well, and put damage right as [above](#data-damaged-or-deleted-by-mistake).
 
 ## Telling people
 

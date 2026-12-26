@@ -48,6 +48,10 @@ interface ConfirmModalProps {
   readonly message: string;
   readonly confirmLabel?: string;
   readonly confirmColor?: string;
+  readonly cancelLabel?: string;
+  /** Something else the person can do first; the dialog stays open for it, and
+   *  neither of the other two waits while it is busy. */
+  readonly alternative?: { readonly label: string; readonly busy: boolean; readonly onPress: () => void };
   readonly showNoteField?: boolean;
   readonly inFlight?: boolean;
   /** Another change is still saving: the confirm waits (disabled) and this
@@ -61,6 +65,7 @@ interface ConfirmModalProps {
 
 export function ConfirmModal({
   title, message, confirmLabel = "Confirm", confirmColor = "var(--vv-oxblood)",
+  cancelLabel = "Cancel", alternative,
   showNoteField = false, inFlight = false, waitingMessage = null, errorMessage = null, onConfirm, onCancel,
 }: ConfirmModalProps): React.ReactElement {
   const [note, setNote] = useState("");
@@ -78,7 +83,7 @@ export function ConfirmModal({
       aria-describedby="confirm-modal-message"
       tabIndex={-1}
     >
-      <div ref={trapRef} style={modalStyle} onClick={(e) => { e.stopPropagation(); }}>
+      <div ref={trapRef} style={alternative === undefined ? modalStyle : { ...modalStyle, width: 440 }} onClick={(e) => { e.stopPropagation(); }}>
         <h3 id="confirm-modal-title" style={{ fontSize: 16, fontWeight: 700, color: "var(--vv-forest)", marginBottom: 8 }}>{title}</h3>
         <p id="confirm-modal-message" style={{ fontSize: 14, color: "var(--vv-forest-soft)", marginBottom: 16 }}>{message}</p>
         {errorMessage !== null && (
@@ -112,15 +117,26 @@ export function ConfirmModal({
             <ActivityStatus>{waitingMessage}</ActivityStatus>
           </div>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
           <button
             type="button"
             style={{ ...btnBase, background: "var(--vv-ivory-2)", color: "var(--vv-forest)", border: "1px solid var(--vv-rule)" }}
             onClick={onCancel}
             disabled={inFlight}
           >
-            Cancel
+            {cancelLabel}
           </button>
+          {alternative !== undefined && <button
+            type="button"
+            style={{ ...btnBase, background: "var(--vv-ivory-2)", color: "var(--vv-forest)", border: "1px solid var(--vv-rule)" }}
+            onClick={alternative.onPress}
+            disabled={inFlight}
+            aria-disabled={alternative.busy}
+            aria-busy={alternative.busy}
+          >
+            {alternative.busy && <ActivityIndicator size={18} />}
+            {alternative.label}
+          </button>}
           <button
             type="button"
             style={{ ...btnBase, background: confirmColor, color: "var(--vv-ivory-3)", opacity: inFlight || waiting ? 0.7 : 1, cursor: waiting ? "default" : "pointer" }}

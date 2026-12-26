@@ -29,9 +29,9 @@ describe("a queued tick is known by its own id", () => {
   it("keeps a later tap made in the same millisecond, with the same state, when the earlier one is cleared", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-06-12T10:00:00.000Z"));
-    const earlier = await enqueueProgress(CONFIG, ROW_KEY, true, null, "first-hallkeeper");
+    const earlier = await enqueueProgress(CONFIG, ROW_KEY, true, null, { authorUserId: "first-hallkeeper" });
     // Another tab, the same instant on the device's clock, the same state, another person.
-    const later = await enqueueProgress(CONFIG, ROW_KEY, true, null, "second-hallkeeper");
+    const later = await enqueueProgress(CONFIG, ROW_KEY, true, null, { authorUserId: "second-hallkeeper" });
     expect(later.queuedAt).toBe(earlier.queuedAt);
 
     expect(await ackProgressIf(earlier)).toBe(false);

@@ -269,6 +269,7 @@ async function tickWhileDown(venue: Venue, device: Visit): Promise<void> {
 
 beforeEach(() => {
   installStorage(deviceStore().storage);
+  signedIn("hallkeeper");
 });
 
 afterEach(async () => {
