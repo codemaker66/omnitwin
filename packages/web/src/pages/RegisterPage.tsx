@@ -1,10 +1,10 @@
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ClerkFailed, ClerkLoaded, ClerkLoading, SignUp } from "@clerk/react";
+import { SignUp } from "@clerk/react";
 import { isClerkGoogleSignInEnabled, VENVIEWER_ACCOUNT_APPEARANCE as VENVIEWER_CLERK_APPEARANCE } from "../components/auth/clerk-appearance.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { getDefaultRoute } from "../lib/role-routing.js";
-import { ActivityStatus } from "../components/shared/Activity.js";
+import { SignInPlace } from "../components/auth/SignInPlace.js";
 import { authRouteWithReturnTo, getAuthReturnTo } from "../lib/auth-return.js";
 import "./AuthPage.css";
 
@@ -42,22 +42,11 @@ export function RegisterPage(): React.ReactElement {
         </p>
       </section>
       <section className="auth-page__form-shell" aria-label="Secure account creation form">
-        <ClerkLoading>
-          <div className="auth-page__loading">
-            <ActivityStatus>Loading secure account creation.</ActivityStatus>
-          </div>
-        </ClerkLoading>
-        <ClerkFailed>
-          <div className="auth-page__loading auth-page__loading--failed" role="alert">
-            <div>Secure account creation is unavailable.</div>
-            <p>Refresh the page to try again.</p>
-          </div>
-        </ClerkFailed>
-        <ClerkLoaded>
+        <SignInPlace loading="Loading secure account creation." unavailable="Secure account creation is unavailable.">
           <SignUp appearance={VENVIEWER_CLERK_APPEARANCE} routing="hash"
             signInUrl={returnTo === null ? "/login" : authRouteWithReturnTo("/login", returnTo)}
             fallbackRedirectUrl={returnTo ?? "/app"} />
-        </ClerkLoaded>
+        </SignInPlace>
       </section>
     </main>
   );

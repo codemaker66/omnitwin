@@ -530,7 +530,10 @@
 .enq-facts dt { margin-top: 6px; color: var(--enq-forest-ink-2); font-size: 13px; }
 .enq-facts dd.enq-facts__muted { color: var(--enq-forest-ink-3); font-size: 18px; letter-spacing: 0; }
 .enq-facts dd.enq-facts__room { font-size: clamp(19px, 1.45vw, 23px); font-weight: 400; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
-.enq-facts dd:empty { min-height: 1.1em; }
+/* The room comes later than the figures beside it, or could not be read at
+   first: its fact is as high as theirs from the first paint, so that on a
+   phone, where it has a row of its own, nothing below moves when it comes. */
+.enq-facts > div:nth-child(3) dd { min-height: calc(1.1 * clamp(24px, 2vw, 32px)); }
 
 /* Where the enquiry stands in the Diary (T-635): a fourth fact across the
    whole row, its label above its answer, held at two lines from the first
@@ -634,6 +637,8 @@
 .enq-diary .enq-actions { margin-bottom: 14px; }
 .enq-diary h3:focus { outline: none; }
 .enq-diary__note { margin: 0 0 10px; color: var(--enq-forest-ink-2); font-size: 13.5px; }
+/* Its words change when the rooms' figures come late; its two lines stay. */
+.enq-diary__note--held { min-height: calc(2em * 1.45); line-height: 1.45; }
 .enq-diary__own { display: grid; gap: 6px; margin: 0 0 16px; padding: 0; list-style: none; color: var(--enq-forest-ink); font-size: 15px; line-height: 1.45; }
 .enq-diary__rooms { display: grid; gap: 14px; margin: 0; }
 .enq-diary__room dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--enq-forest-ink); font-size: 15px; font-weight: 500; }
