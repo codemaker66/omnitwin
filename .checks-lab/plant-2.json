@@ -1,0 +1,218 @@
+[
+ {
+  "name": "an event's pack is reworded again",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "input.eventGraph === null ? safePlanningLanguage : heldTogether",
+  "new": "safePlanningLanguage",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ },
+ {
+  "name": "a pack without an event keeps the words",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "input.eventGraph === null ? safePlanningLanguage : heldTogether",
+  "new": "heldTogether",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ },
+ {
+  "name": "the summary that a supplier's message is drafted from is held together",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "supplier note(s).`,\n    safePlanningLanguage,",
+  "new": "supplier note(s).`,\n    wording,",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ },
+ {
+  "name": "a supplier's own line is held together",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "    detail: safeOpsText(draft.detail, safePlanningLanguage),",
+  "new": "    detail: safeOpsText(draft.detail, heldTogether),",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ },
+ {
+  "name": "a hold that is no longer first is named",
+  "file": "packages/api/src/services/diary-commands.ts",
+  "old": "          eq(bookings.rank, 1),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hold-promotion-postgres.test.ts",
+   "-t",
+   "asked about again"
+  ]
+ },
+ {
+  "name": "a confirmed booking that goes is taken for a hold that left",
+  "file": "packages/api/src/services/diary-commands.ts",
+  "old": "          eq(bookingStatusHistory.fromState, \"hold\"),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hold-promotion-postgres.test.ts",
+   "-t",
+   "asked about again"
+  ]
+ },
+ {
+  "name": "a notice of an event names a hold",
+  "file": "packages/api/src/services/diary-commands.ts",
+  "old": "          isNull(eventPlanNotifications.eventId),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hold-promotion-postgres.test.ts",
+   "-t",
+   "asked about again"
+  ]
+ },
+ {
+  "name": "another venue's hold is named",
+  "file": "packages/api/src/services/diary-commands.ts",
+  "old": "          eq(bookings.venueId, venueId),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hold-promotion-postgres.test.ts",
+   "-t",
+   "asked about again"
+  ]
+ },
+ {
+  "name": "who moved up is asked for a step that was refused",
+  "file": "packages/api/src/services/diary-commands.ts",
+  "old": "row !== null && recorded.outcome === \"applied\" && command.kind",
+  "new": "row !== null && command.kind",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/services/diary-commands.test.ts"
+  ]
+ },
+ {
+  "name": "the rest of the client's notes is reworded",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "    ...compileReadingTasks(\"client's notes\", texts.notes, CLIENT_NOTES_SOURCE, wording),",
+  "new": "    ...compileReadingTasks(\"client's notes\", texts.notes, CLIENT_NOTES_SOURCE, safePlanningLanguage),",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ },
+ {
+  "name": "the rest of a row's notes is reworded",
+  "file": "packages/api/src/services/ops-compiler.ts",
+  "old": "not more of them. Notes: ${part}`, wording),",
+  "new": "not more of them. Notes: ${part}`, safePlanningLanguage),",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/ops-compiler.test.ts"
+  ]
+ },
+ {
+  "name": "a hold that left on another day is taken for this step's",
+  "file": "packages/api/src/services/diary-commands.ts",
+  "old": "          eq(bookingStatusHistory.createdAt, diaryCommands.receivedAt),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hold-promotion-postgres.test.ts",
+   "-t",
+   "asked about again"
+  ]
+ },
+ {
+  "name": "every layout is given one venue's name",
+  "file": "packages/api/src/services/pending-review-facts.ts",
+  "old": "venueName: venueName.get(row.venueId) ?? null,",
+  "new": "venueName: venueRows[0]?.name ?? null,",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/internal-demo-review-postgres.test.ts"
+  ]
+ }
+]

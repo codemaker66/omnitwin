@@ -19,6 +19,7 @@ import {
   guestLeads,
   layoutVariants,
   opportunities,
+  opportunityStatusHistory,
   proposalContractSignatures,
   proposalContractVersions,
   proposalDepositRequests,
@@ -1004,7 +1005,22 @@ async function gatherFile(
   }
 
   if (commercial) {
+    // Each deal's newest move, which dates the stage it stands at only where it
+    // is the move that brought the deal there: making a deal writes a row from
+    // "new" to "new", an imported deal may have no row for its stage, a stage
+    // may have been written outside the desk, and one taken back out of the
+    // archive was won or lost before that. Then no day is known, and none is
+    // guessed from when the deal was last edited.
+    const moves = dealIds.length === 0 ? [] : await db.select({
+      dealId: opportunityStatusHistory.opportunityId, fromStage: opportunityStatusHistory.fromStage,
+      toStage: opportunityStatusHistory.toStage, createdAt: opportunityStatusHistory.createdAt,
+    }).from(opportunityStatusHistory)
+      .where(inArray(opportunityStatusHistory.opportunityId, dealIds))
+      .orderBy(desc(opportunityStatusHistory.createdAt), desc(opportunityStatusHistory.id));
+    const newestMove = new Map<string, (typeof moves)[number]>();
+    for (const move of moves) if (!newestMove.has(move.dealId)) newestMove.set(move.dealId, move);
     for (const deal of deals) {
+      const move = newestMove.get(deal.id);
       entries.push({
         kind: "deal", id: deal.id, at: deal.createdAt.toISOString(), route: `/opportunities/${deal.id}`,
         summary: line("Deal", deal.title, deal.stage),
@@ -1012,6 +1028,7 @@ async function gatherFile(
           title: deal.title, state: deal.stage, won: deal.won,
           ...(deal.valueMinor > 0 ? { amountMinor: deal.valueMinor, currency: deal.currency } : {}),
           day: deal.preferredDate ?? undefined, guests: deal.guests ?? undefined,
+          ...(move !== undefined && move.toStage === deal.stage && move.fromStage !== deal.stage && move.fromStage !== "archived" ? { stateSince: move.createdAt.toISOString() } : {}),
         },
       });
     }

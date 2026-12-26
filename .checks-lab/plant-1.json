@@ -1,0 +1,72 @@
+[
+ {
+  "name": "the year of a hold's start takes six digits again",
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "old": "              max={LATEST_WALL_INPUT}\n              value={form.startsAt}",
+  "new": "              value={form.startsAt}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/diary/components/__tests__/BookingDrawer.test.tsx"
+  ]
+ },
+ {
+  "name": "the year in the question about a provisional hold takes six digits again",
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "old": "                  max={LATEST_WALL_INPUT}\n                  value={promotion.decisionAt}",
+  "new": "                  value={promotion.decisionAt}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/diary/components/__tests__/BookingDrawer.test.tsx"
+  ]
+ },
+ {
+  "name": "the next action is not said to be required",
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "old": "                disabled={held}\n                aria-required=\"true\"\n                aria-invalid={promotionErrors[\"nextAction\"] !== undefined}",
+  "new": "                disabled={held}\n                aria-invalid={promotionErrors[\"nextAction\"] !== undefined}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/diary/components/__tests__/BookingDrawer.test.tsx"
+  ]
+ },
+ {
+  "name": "an empty decision date is called invalid again",
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "old": "issue.code === \"invalid_type\" ? words.needsDecision : words.date",
+  "new": "words.date",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/diary/lib/__tests__/drawer-form.test.ts"
+  ]
+ },
+ {
+  "name": "an empty date of the next action is called by the other's name",
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "old": "issue.code === \"invalid_type\" ? words.needsNextActionDate : words.date",
+  "new": "issue.code === \"invalid_type\" ? words.needsDecision : words.date",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/pages/diary/lib/__tests__/drawer-form.test.ts"
+  ]
+ }
+]

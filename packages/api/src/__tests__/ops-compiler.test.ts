@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import type { ConfigurationSheetSnapshot, EventPhaseGraph } from "@omnitwin/types";
+import { SafeOpsTextSchema, type ConfigurationSheetSnapshot, type EventPhaseGraph } from "@omnitwin/types";
 import {
   compileOpsHandoffDraft,
   eventArchitectOpsCompilationReviewGate,
@@ -257,6 +257,30 @@ function eventGraph(): EventPhaseGraph {
     configurationLinks: [],
     phaseLayoutSnapshots: [],
   };
+}
+
+/** The approved sheet with these words on its one furniture row, in its instructions, and as the names of its layout and its room. */
+function wordy(input: {
+  readonly piece?: string; readonly rowNotes?: string; readonly special?: string;
+  readonly access?: string; readonly layout?: string; readonly room?: string;
+}): ConfigurationSheetSnapshot {
+  const base = snapshot();
+  const { config, space, instructions, phases, totals } = base.payload;
+  if (instructions === null) throw new Error("fixture");
+  const isTable = (item: { readonly name: string }): boolean => item.name === "Round Table";
+  return snapshot({ payload: {
+    ...base.payload,
+    config: { ...config, name: input.layout ?? config.name },
+    space: { ...space, name: input.room ?? space.name },
+    instructions: {
+      ...instructions,
+      specialInstructions: input.special ?? instructions.specialInstructions,
+      accessNotes: input.access ?? instructions.accessNotes,
+    },
+    phases: phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) =>
+      isTable(row) ? { ...row, name: input.piece ?? row.name, notes: input.rowNotes ?? row.notes } : row) })) })),
+    totals: { ...totals, entries: totals.entries.map((entry) => isTable(entry) ? { ...entry, name: input.piece ?? entry.name } : entry) },
+  } });
 }
 
 beforeAll(async () => {
@@ -602,18 +626,6 @@ describe("ops compiler services", () => {
   // of a pack used to stop at 3,800 characters with "...", so the last note on
   // nine tables, or the end of a long instruction, never reached the floor.
   describe("carries long instructions whole", () => {
-    /** The approved sheet with these words on its one furniture row and in its special instructions. */
-    function wordy(input: { readonly rowNotes?: string; readonly special?: string }): ConfigurationSheetSnapshot {
-      const base = snapshot();
-      const { instructions, phases } = base.payload;
-      if (instructions === null) throw new Error("fixture");
-      return snapshot({ payload: {
-        ...base.payload,
-        instructions: { ...instructions, specialInstructions: input.special ?? instructions.specialInstructions },
-        phases: phases.map((phase) => ({ ...phase, zones: phase.zones.map((zone) => ({ ...zone, rows: zone.rows.map((row) =>
-          row.name === "Round Table" && input.rowNotes !== undefined ? { ...row, notes: input.rowNotes } : row) })) })),
-      } });
-    }
     const compile = (plan: ConfigurationSheetSnapshot, clientNotes: string | null = null) =>
       compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: eventGraph(), clientNotes });
     /** `count` sentences of some eighty characters, each with its own number. */
@@ -765,6 +777,204 @@ describe("ops compiler services", () => {
       const parted = inParts(faces, 5, 5);
       expect(parted.join("")).toBe(faces);
       expect(parted.every((part) => part.length <= 5 && part.replaceAll("\u{1F600}", "") === "")).toBe(true);
+    });
+  });
+
+  // The pack is the crew's own working paper. The rule that stops the venue
+  // making claims in public used to reword it: "Black Label" on a bar's note
+  // read "review-gated tier", and "not fire approved" was turned round.
+  describe("keeps the planner's and the client's words in an event's pack", () => {
+    const compile = (plan: ConfigurationSheetSnapshot, clientNotes: string | null = null, graph: EventPhaseGraph | null = eventGraph()) =>
+      compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: null, eventGraph: graph, clientNotes });
+    type Draft = ReturnType<typeof compile>;
+    /** As the eye reads it: a no-break space and hyphen as plain ones. */
+    const plain = (text: string): string => text.replaceAll("\u00a0", " ").replaceAll("\u2011", "-");
+    const tasksOf = (draft: Draft, kind: Draft["opsTasks"][number]["kind"]) => draft.opsTasks.filter((task) => task.kind === kind);
+    const setTheRow = (draft: Draft): Draft["opsTasks"][number] => {
+      const task = tasksOf(draft, "setup").find((candidate) => candidate.title.startsWith("Set 12 x ") && candidate.sourceRef?.startsWith("furniture|") === true);
+      if (task === undefined) throw new Error("The draft has no set-up task for the furniture row");
+      return task;
+    };
+
+    const BAR_NOTE = "Johnnie Walker Black Label for the toast. Drapes are not fire approved.";
+    const SPECIAL = "AV production ready by 17:00";
+    const CLIENT = "Survey-grade tape on the floor, please";
+    const BAR = "Black Label bar";
+    /** Twelve characters over and over, so that one of these phrases stands wherever the text is parted. */
+    const OVER_AND_OVER = "Black Label ".repeat(300).trim();
+
+    it("keeps a planner's words in the set-up tasks", () => {
+      const { detail } = setTheRow(compile(wordy({ rowNotes: BAR_NOTE })));
+      expect(plain(detail)).toMatch(/^Place in Centre during .+\. Notes: Johnnie/u);
+      expect(plain(detail.slice(detail.indexOf(" Notes: ") + " Notes: ".length))).toBe(BAR_NOTE);
+      // When the notes' time is up, they are still found (piece-note-retention.ts).
+      expect(setupDetailWithoutNotes(detail)).toMatch(/^Place in Centre during .+\.$/u);
+    });
+
+    it("keeps the special instructions and the client's notes in the event document", () => {
+      const lines = plain(compile(wordy({ special: SPECIAL }), CLIENT).beoBody).split("\n");
+      expect(lines).toContain(`Special instructions: ${SPECIAL}`);
+      expect(lines).toContain(`Client/event notes: ${CLIENT}`);
+    });
+
+    /** Special instructions as the pack carries them: what the document holds of them, then what each reading task does. */
+    function parted(special: string): readonly [string, ...string[]] {
+      const draft = compile(wordy({ special }));
+      const here = /^Special instructions \(the rest is in the setup tasks\): (?<words>.+)$/mu.exec(draft.beoBody)?.groups?.["words"] ?? "";
+      const further = tasksOf(draft, "setup").filter((task) => task.title.startsWith("Read the rest of the special instructions (")).map((task) => task.detail);
+      expect(further.length).toBeGreaterThan(0);
+      expect([draft.beoBody, ...further].every((text) => text.length <= 3800)).toBe(true);
+      return [plain(here), ...further.map(plain)];
+    }
+
+    it("keeps them in the parts of a long text", () => {
+      const partedAfter = new Set<string>();
+      // The x's before the words move the place where they are parted, letter by letter.
+      for (let shift = 1; shift <= 12; shift += 1) {
+        const special = `${"x".repeat(shift)} ${OVER_AND_OVER}`;
+        const parts = parted(special);
+        expect(parts.join(" ")).toBe(special);
+        partedAfter.add(parts[0].split(" ").at(-1) ?? "");
+      }
+      // Within a phrase in some of them, between two in the others.
+      expect([...partedAfter].sort()).toEqual(["Black", "Label"]);
+    });
+
+    // A text without a space in it (a pasted link) is parted wherever it is
+    // full, which can leave a phrase at the head of a part that the whole had
+    // only inside a longer word: a reading task's words are its own to keep.
+    it("keeps them in a part that begins in the middle of a word", () => {
+      const heads = new Set<string>();
+      for (let shift = 0; shift < 14; shift += 1) {
+        const special = "x".repeat(shift).concat("xsurvey-grade-".repeat(280));
+        const parts = parted(special);
+        expect(parts.join("")).toBe(special);
+        heads.add(parts[1]?.slice(0, 12) ?? "");
+      }
+      expect(heads).toContain("survey-grade");
+    });
+
+    it("keeps them in such a part of the client's notes, and of a row's own", () => {
+      const further = (draft: Draft, title: string): readonly string[] =>
+        tasksOf(draft, "setup").filter((task) => task.title.startsWith(title)).map((task) => plain(task.detail).replace(/^.+ Notes: /u, ""));
+      const heads = { client: new Set<string>(), row: new Set<string>() };
+      for (let shift = 0; shift < 14; shift += 1) {
+        const long = "x".repeat(shift).concat("xsurvey-grade-".repeat(280));
+        const client = further(compile(wordy({}), long), "Read the rest of the client's notes (").join("");
+        const row = further(compile(wordy({ rowNotes: long })), "Set 12 x Round Table: more notes (").join("");
+        for (const rest of [client, row]) {
+          expect(rest.length).toBeGreaterThan(12);
+          expect(long.endsWith(rest), rest.slice(0, 60)).toBe(true);
+        }
+        heads.client.add(client.slice(0, 12));
+        heads.row.add(row.slice(0, 12));
+      }
+      expect(heads.client).toContain("survey-grade");
+      expect(heads.row).toContain("survey-grade");
+    });
+
+    it("keeps the piece's name", () => {
+      const plan = wordy({ piece: BAR });
+      const [phase, ...others] = plan.payload.phases;
+      const zone = phase?.zones[0];
+      const row = zone?.rows[0];
+      if (phase === undefined || zone === undefined || row === undefined) throw new Error("fixture");
+      const placed = { ...row, positions: [{ objectId: "00000000-0000-4000-8000-000000000321", x: 1, z: 2, rotationY: 0 }] };
+      const draft = compile({ ...plan, payload: { ...plan.payload, phases: [{ ...phase, zones: [{ ...zone, rows: [placed] }] }, ...others] } });
+      const task = setTheRow(draft);
+      expect(plain(task.title)).toBe(`Set 12 x ${BAR}`);
+      expect(task.spatialAnchors.map((anchor) => plain(anchor.label ?? ""))).toEqual([`${BAR} - Centre`]);
+      const away = tasksOf(draft, "breakdown").map((entry) => [plain(entry.title), plain(entry.detail)]);
+      expect(away).toContainEqual([`Break down ${BAR}`, `Account for 12 x ${BAR} from the approved handoff pack.`]);
+      expect(draft.pickListItems.map((item) => plain(item.name))).toContain(BAR);
+      // In the title of a row's further notes too, and in what was added since the last pack.
+      const long = compile(wordy({ piece: BAR, rowNotes: OVER_AND_OVER.concat(" ", OVER_AND_OVER) }));
+      expect(tasksOf(long, "setup").map((entry) => plain(entry.title))).toContain(`Set 12 x ${BAR}: more notes (2 of 2)`);
+      const changed = compileOpsHandoffDraft({ snapshot: plan, previousSnapshot: previousSnapshot(), eventGraph: eventGraph(), clientNotes: null });
+      expect(changed.snapshotDiff.payload.added).toContain(`12 x ${BAR}`);
+    });
+
+    /** The event with these words as its name and as the names of its phases round the room flip. */
+    function namedGraph(): EventPhaseGraph {
+      const graph = eventGraph();
+      const names = ["Black Label tasting", "Reset, not fire approved", "Certified safe supper"];
+      return {
+        ...graph,
+        event: { ...graph.event, name: "Black Label anniversary" },
+        phases: graph.phases.map((phase, index) => ({ ...phase, name: names[index] ?? phase.name })),
+      };
+    }
+
+    it("keeps the names of the layout, the room, the event and its phases", () => {
+      const draft = compile(wordy({ layout: "Black Label dinner", room: "Black Label Suite" }), null, namedGraph());
+      expect(plain(draft.beoTitle)).toBe("Black Label dinner BEO internal handoff");
+      expect(plain(draft.beoBody)).toContain("BEO internal operations handoff for Black Label dinner.\nEvent: Black Label anniversary (in_planning).\n");
+      expect(plain(draft.pickListTitle)).toBe("Black Label Suite furniture pick list");
+      expect(draft.roomFlipPlans.map((plan) => plain(plan.notes))).toEqual([expect.stringMatching(/^Reset, not fire approved is an internal /u)]);
+      expect(tasksOf(draft, "room_flip").map((task) => plain(task.detail)))
+        .toEqual([expect.stringMatching(/^Black Label tasting -> Certified safe supper; target duration 45 min\. Reset, not fire approved is an /u)]);
+    });
+
+    // The room beside the two texts is measured in the words the document is
+    // written in: measured in others, two texts that fit would be parted.
+    it("holds two texts whole that just fill the document of a layout with such a name", () => {
+      const words = (length: number): string => "carry the gold chairs up by the north stair ".repeat(90).slice(0, length - 1).trimEnd().padEnd(length, "s");
+      const layout = "Black Label dinner";
+      const room = 3798 - (compile(wordy({ layout, special: words(100) }), words(100)).beoBody.length - 200);
+      const full = compile(wordy({ layout, special: words(1800) }), words(room - 1800));
+      expect(full.beoBody.length).toBe(3798);
+      expect(full.beoBody.split("\n").at(-1)).toBe(`Compiler digest: ${full.digest}.`);
+      expect(full.opsTasks.some((task) => task.title.startsWith("Read the rest"))).toBe(false);
+    });
+
+    /** Every text of a draft that is written under the pack's own rule. */
+    const textsOf = (draft: Draft): string[] => [
+      draft.summary, draft.sourceLabel, draft.beoTitle, draft.beoBody, draft.pickListTitle, draft.snapshotDiff.summary,
+      ...draft.opsTasks.flatMap((task) => [task.title, task.detail, ...task.spatialAnchors.map((anchor) => anchor.label ?? "Unlabelled")]),
+      ...draft.pickListItems.flatMap((item) => [item.name, item.category]),
+      ...draft.supplierInstructions.flatMap((item) => [item.category, item.title, item.detail]),
+      ...[...draft.loadInSequence, ...draft.breakdownSequence].flatMap((step) => [step.title, step.detail]),
+      ...draft.roomFlipPlans.map((plan) => plan.notes),
+    ];
+    const everywhere = wordy({ piece: BAR, rowNotes: BAR_NOTE, special: SPECIAL, access: "The lift is certified safe", layout: "Black Label dinner", room: "Black Label Suite" });
+
+    it("every text of the pack still passes the pack's own rule", () => {
+      for (const draft of [compile(everywhere, CLIENT, namedGraph()), compile(wordy({ special: OVER_AND_OVER, rowNotes: OVER_AND_OVER }), CLIENT)]) {
+        const texts = textsOf(draft);
+        expect(texts.length).toBeGreaterThan(20);
+        expect(texts.filter((text) => !SafeOpsTextSchema.safeParse(text).success)).toEqual([]);
+      }
+    });
+
+    it("rewords what a supplier can be sent, in an event's pack too", () => {
+      const draft = compile(wordy({ access: "The lift is certified safe", room: "Black Label Suite" }));
+      const line = draft.supplierInstructions.find((item) => item.title === "Load-in access notes");
+      const task = tasksOf(draft, "supplier").find((candidate) => candidate.title === "Load-in access notes");
+      expect(line?.detail).toBe("Access note from approved snapshot: The lift is requires human review");
+      expect(task?.detail).toBe(line?.detail);
+      // Neither the phrase nor the same words held together, in anything the supplier's pass
+      // shows or the draft of a message to them is made from.
+      const sent = [
+        ...draft.supplierInstructions.flatMap((item) => [item.category, item.title, item.detail]),
+        ...tasksOf(draft, "supplier").flatMap((item) => [item.title, item.detail]),
+        draft.sourceLabel, draft.snapshotDiff.summary, draft.summary,
+      ];
+      expect(sent.filter((text) => /certified safe|black label/iu.test(plain(text)) || text !== plain(text))).toEqual([]);
+    });
+
+    it("keeps today's wording in a pack without an event", () => {
+      const draft = compile(everywhere, CLIENT, null);
+      expect(setTheRow(draft).title).toBe("Set 12 x review-gated tier bar");
+      expect(setTheRow(draft).detail).toMatch(/ Notes: Johnnie Walker review-gated tier for the toast\. Drapes are not requires appropriate fire review\.$/u);
+      expect(draft.beoBody).toContain("Special instructions: AV not yet production reviewed by 17:00\nClient/event notes: planning evidence tape on the floor, please\n");
+      expect(draft.beoTitle).toBe("review-gated tier dinner BEO internal handoff");
+      expect(draft.summary).toMatch(/^review-gated tier Suite handoff compiled from /u);
+      expect(draft.pickListItems.map((item) => item.name)).toContain("review-gated tier bar");
+      expect(tasksOf(draft, "breakdown").map((task) => task.title)).toContain("Break down review-gated tier bar");
+      // Nothing in it is held together: its reader may be a client.
+      expect(textsOf(draft).filter((text) => /[\u00a0\u2011]/u.test(text))).toEqual([]);
+      const long = compile(wordy({ special: OVER_AND_OVER }), null, null);
+      expect(textsOf(long).filter((text) => text !== plain(text) || text.includes("Black Label"))).toEqual([]);
     });
   });
 

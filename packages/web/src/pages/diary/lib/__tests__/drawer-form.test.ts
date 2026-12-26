@@ -460,6 +460,24 @@ describe("drawer form — what a field needs, in plain words", () => {
     expect(createErrors({ nextActionDueAt: "" })["nextActionDueAt"]).toBe("A provisional hold needs a date for its next action.");
   });
 
+  it("calls a date left empty missing on the form that holds a date for an enquiry, as the other hold forms do", () => {
+    const empty = formToConvertPayload(holdForm({ decisionAt: "", nextActionDueAt: "" }), ENQUIRY);
+    expect(empty.ok ? null : empty.fieldErrors).toEqual({
+      decisionAt: "A provisional hold needs a decision date.",
+      nextActionDueAt: "A provisional hold needs a date for its next action.",
+    });
+  });
+
+  it("still says a time that cannot be read is not a valid one, on the enquiry's form", () => {
+    const unreadable = formToConvertPayload(holdForm({ decisionAt: "someday", nextActionDueAt: "" }), ENQUIRY);
+    expect(unreadable.ok ? null : unreadable.fieldErrors["decisionAt"]).toBe("Enter a valid date and time.");
+  });
+
+  it("says a decision date after the start is too late, not missing, on the enquiry's form", () => {
+    const late = formToConvertPayload(holdForm({ decisionAt: "2026-09-20T12:00" }), ENQUIRY);
+    expect(late.ok ? null : late.fieldErrors).toEqual({ decisionAt: "The decision date is after the booking starts. Choose an earlier one." });
+  });
+
   it("never shows the schema's wording, whatever is wrong", () => {
     const broken: readonly Partial<DrawerForm>[] = [
       { spaceId: "" }, { title: "" }, { endsAt: "2026-09-19T09:00" }, { rank: "-3" }, { ownerUserId: "x" },
