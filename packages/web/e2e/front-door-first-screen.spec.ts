@@ -11,6 +11,8 @@ const STANDING = "#vv-front-door";
 const PAGE = "[data-testid='rooms-home']";
 /** The page's own script, by the name each server gives it: the development server, and the app built for these cases. */
 const PAGE_SCRIPT = /\/(?:src\/pages\/RoomsHomePage\.tsx|assets\/RoomsHomePage-[\w-]+\.js)/u;
+/** The faces that the page's words are set in. */
+const PAGE_FACES = /\/(?:fraunces|newsreader|geist)-normal-[\w.-]+\.woff2/u;
 
 /** The ways in light up slowly: this one is under the keyboard here, the other under a resting mouse. */
 const WAY_IN = "Walk the room";
@@ -100,8 +102,9 @@ test("the front door's first screen stands before its page is there, and the pag
   const pictures: string[] = [];
   page.on("request", (request) => { if (request.url().includes("/ladder/grand-hall-room")) pictures.push(request.url()); });
   await page.route(PAGE_SCRIPT, async (route) => { await held; await route.continue(); });
+  await page.route("**/*.woff2", (route) => route.abort());
   // A face may have been asked for by a page that has gone before it is let in.
-  await page.route("**/*.woff2", async (route) => { await facesHeld; await route.continue().catch(() => undefined); });
+  await page.route(PAGE_FACES, async (route) => { await facesHeld; await route.continue().catch(() => undefined); });
   // With a route the browser keeps nothing, so the page's own photograph is asked for anew, as for somebody who comes back
   // when the one they have may no longer be used. It takes its time.
   await page.route("**/ladder/grand-hall-room*", async (route) => { await new Promise((resolve) => { setTimeout(resolve, 200); }); await route.continue(); });

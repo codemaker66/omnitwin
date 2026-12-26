@@ -242,13 +242,26 @@ describe("the page takes the place of its first screen", () => {
     const BROWSERS_OWN = ["Georgia, serif", "Georgia, serif", "system-ui, sans-serif"];
     const SITES = ["", "", ""];
 
-    /** A browser that fetches faces when it is asked to. Says how each one that was asked for ends. */
+    const PLAIN = "U+0020-007E, U+00A0";
+    /** The site's faces as a browser lists them. */
+    const LISTED = [
+      ["Fraunces", "italic", "300 700", PLAIN], ["Fraunces", "normal", "300 700", PLAIN],
+      ["Geist", "normal", "400", "U+0100-02BA, U+2020"], ["Geist", "normal", "400", PLAIN], ["Geist", "normal", "600", PLAIN],
+      ["Newsreader", "normal", "400", PLAIN], ["Newsreader", "normal", "600", PLAIN],
+      // Firefox on Windows has a build of its own, whose rules come after the others.
+      ["Geist", "normal", "400", PLAIN, "of Windows"], ["Geist", "normal", "600", PLAIN, "of Windows"],
+    ] as const;
+
+    /** The page takes over in a browser that fetches a face when it is asked to. Says how each one that was asked for ends. */
     function takeOverIn(has: "the browser's own type" | "the site's faces"): Map<string, { comes: () => void; fails: () => void }> {
       const asked = new Map<string, { comes: () => void; fails: () => void }>();
-      const load = (face: string): Promise<FontFace[]> => new Promise((resolve, reject) => {
-        asked.set(face, { comes: () => { resolve([]); }, fails: () => { reject(new Error("no such file")); } });
-      });
-      Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+      Object.defineProperty(document, "fonts", { configurable: true, value: LISTED.map(([family, style, weight, unicodeRange, build = ""]) => ({
+        family: `"${family}"`, style, weight, unicodeRange,
+        load: () => new Promise<void>((resolve, reject) => {
+          asked.set([family, style, weight, unicodeRange === PLAIN ? "" : "other letters", build].filter((word) => !["", "normal"].includes(word)).join(" "),
+            { comes: resolve, fails: () => { reject(new Error("no such file")); } });
+        }),
+      })) });
       open("/");
       const standing = standingFirstScreen();
       // As its own sheet has them (standing.css).
@@ -264,11 +277,11 @@ describe("the page takes the place of its first screen", () => {
     it("until the site's faces have come, each type for itself", async () => {
       const asked = takeOverIn("the browser's own type");
       expect(type()).toEqual(BROWSERS_OWN);
-      asked.get("1em Fraunces")?.comes();
+      asked.get("Fraunces 300 700")?.comes();
       await settled();
       expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
       // One weight is not the whole of it.
-      asked.get("1em Geist")?.comes();
+      asked.get("Geist 400 of Windows")?.comes();
       await settled();
       expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
       for (const face of asked.values()) face.comes();
@@ -278,9 +291,14 @@ describe("the page takes the place of its first screen", () => {
 
     it("and lets go of it where a face cannot be had, so that those that came are used", async () => {
       const asked = takeOverIn("the browser's own type");
-      for (const [face, { comes, fails }] of asked) (face === "600 1em Geist" ? fails : comes)();
+      for (const [face, { comes, fails }] of asked) (face === "Geist 600 of Windows" ? fails : comes)();
       await settled();
       expect(type()).toEqual(SITES);
+    });
+
+    it("and fetches no file that its words do not use", () => {
+      expect([...takeOverIn("the browser's own type").keys()]).toEqual(
+        ["Fraunces 300 700", "Newsreader 400", "Newsreader 600", "Geist 400 of Windows", "Geist 600 of Windows"]);
     });
 
     it("which is the site's own for somebody who has been here: nothing to wait for", () => {

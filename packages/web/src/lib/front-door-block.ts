@@ -43,13 +43,20 @@ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclarat
   requestAnimationFrame(look);
 }
 
-/** The page's three types (fresh.css), and every face of each that its words use.
- *  A weight is a face of its own, though the file is the same. */
-const FACES = {
-  "--fr-display": ["1em Fraunces"],
-  "--fr-body": ["1em Newsreader", "500 1em Newsreader", "600 1em Newsreader"],
-  "--fr-ui": ["1em Geist", "500 1em Geist", "600 1em Geist"],
-};
+/** The page's three types (fresh.css), and the site's family for each. */
+const TYPES = { "--fr-display": "Fraunces", "--fr-body": "Newsreader", "--fr-ui": "Geist" };
+
+/** The faces of a family that the page's words use: upright, in every weight, for
+ *  plain letters. To a browser a weight is a face of its own, though the file is
+ *  the same. Where a later rule replaces one (self-hosted-fonts.ts), the later
+ *  alone counts: document.fonts.load() would fetch both files. */
+function facesOf(family: string): readonly FontFace[] {
+  const faces = new Map<string, FontFace>();
+  for (const face of document.fonts) {
+    if (face.family.replace(/["']/gu, "") === family && face.style === "normal" && /^U\+0*20-/iu.test(face.unicodeRange)) faces.set(face.weight, face);
+  }
+  return [...faces.values()];
+}
 
 /** On a first visit the screen stands in the browser's own type (standing.css).
  *  The page goes on in it until its faces have come: Firefox shows no word at all
@@ -58,10 +65,10 @@ const FACES = {
 function keepType(page: HTMLElement, standing: HTMLElement): void {
   if (standing.classList.contains("has-faces") || !("fonts" in document)) return;
   const stands = getComputedStyle(standing);
-  const types = Object.entries(FACES).map(([type, faces]) => ({ type, faces, now: stands.getPropertyValue(type) }));
-  for (const { type, faces, now } of types) {
+  const types = Object.entries(TYPES).map(([type, family]) => ({ type, family, now: stands.getPropertyValue(type) }));
+  for (const { type, family, now } of types) {
     page.style.setProperty(type, now);
-    void Promise.allSettled(faces.map((face) => document.fonts.load(face))).then(() => { page.style.removeProperty(type); });
+    void Promise.allSettled(facesOf(family).map((face) => face.load())).then(() => { page.style.removeProperty(type); });
   }
 }
 
