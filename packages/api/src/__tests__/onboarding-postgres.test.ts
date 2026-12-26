@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { getUserByClerkId, type JwtUser } from "../middleware/auth.js";
@@ -696,6 +696,8 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
   // verifier judges them. What only these cases need is imported beside them.
   describe("who signs in, and as what", async () => {
     const { setAuthDb, verifySignIn } = await import("../middleware/auth.js");
+    const { databasePersistence } = await import("../routes/webhooks.js");
+    const { resolveWsUser } = await import("../ws/layout-socket.js");
     const { currentClaims, sessionKeys, sessionToken } = await import("./helpers/clerk-session-token.js");
     const keys = sessionKeys();
 
@@ -759,7 +761,7 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     });
 
     // No invitation waits, unlike in the outer suite's case of this kind, so the
-    // lock-free read could answer: it must not find the other person's row.
+    // lock-free read could answer: it must not take the other person's row.
     it("gives nobody another person's account because they share its address", async () => {
       const id = await insertExistingUser({ clerkId: "user_original_fixture", venueId: VENUE, role: "admin" });
       expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
@@ -869,6 +871,92 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect(recorded.rows[0]).toMatchObject({ workspace_id: created.workspace.id, actor_user_id: user.id });
       expect(recorded.rows[0]?.summary).toContain(EMAIL);
       expect(recorded.rows[0]?.summary).toContain("admin");
+    });
+
+    // Who is on record, and who nothing is on record for: one statement says
+    // both, and what it cannot say is left to the transaction.
+    describe("answered by one question", () => {
+      const asked: string[] = [];
+      /** The same database, writing down every statement on its way out, a transaction's own too. */
+      function counted(): Database {
+        asked.length = 0;
+        return drizzle(pool, { schema, logger: { logQuery: (statement) => { asked.push(statement); } } });
+      }
+
+      /** Something is committed after the next question is answered and before whoever asked goes on. */
+      function onceAnswered(commit: () => Promise<unknown>): void {
+        const ask = pool.query.bind(pool) as (...sent: unknown[]) => Promise<unknown>;
+        vi.spyOn(pool, "query").mockImplementationOnce((async (...sent: unknown[]) => {
+          const answer = await ask(...sent);
+          await commit();
+          return answer;
+        }) as never);
+      }
+
+      afterEach(() => { vi.restoreAllMocks(); });
+
+      it.each([
+        { label: "nobody invited", invitation: null },
+        { label: "whose invitation has run out", invitation: { status: "pending", ends: "-1 minute" } },
+        { label: "whose invitation was withdrawn", invitation: { status: "revoked", ends: "1 day" } },
+      ])("tells somebody $label so with one statement", async ({ invitation }) => {
+        if (invitation !== null) {
+          await pool.query("INSERT INTO user_invitations(email, role, venue_id, status, expires_at) VALUES ($1, 'staff', $2, $3, now() + $4::interval)",
+            [EMAIL, VENUE, invitation.status, invitation.ends]);
+        }
+        expect(await getUserByClerkId(counted(), CLERK_ID, EMAIL)).toBeNull();
+        expect(asked).toHaveLength(1);
+        expect(await resolveWhileLinkingLockHeld()).toBeNull();
+      });
+
+      it("says the same to a request, a live line and the sign-in service's own notice", async () => {
+        const clerkId = "user_uninvited_fixture";
+        const email = "uninvited@example.test";
+        const headers = signedIn({ sub: clerkId, email });
+        const database = counted();
+        setAuthDb(database);
+        try {
+          expect(await verifySignIn({ headers })).toEqual({ ok: false, status: 403, body: { error: "Invitation required", code: "INVITATION_REQUIRED" } });
+        } finally {
+          setAuthDb(db);
+        }
+        expect(await resolveWsUser(database, headers.authorization.slice("Bearer ".length), false)).toBeNull();
+        expect(await databasePersistence(database).resolveCreatedUser(clerkId, email)).toBeNull();
+        expect(asked).toHaveLength(3);
+      });
+
+      // The other account's row stands first, so that taking whichever comes first would show.
+      it("knows a person by their sign-in account when another account holds their new address", async () => {
+        const newAddress = "new-address@example.test";
+        await pool.query("INSERT INTO users(clerk_id, email, name, role, venue_id) VALUES ('user_original_fixture', $1, 'Somebody else', 'admin', $2)", [newAddress, OTHER_VENUE]);
+        const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
+        expect(await getUserByClerkId(counted(), CLERK_ID, newAddress)).toEqual({ id, email: EMAIL, name: "Existing fixture user",
+          role: "staff", platformRole: "none", venueId: VENUE });
+        expect(asked).toHaveLength(1);
+      });
+
+      it("lets somebody new in on an invitation for their whole domain", async () => {
+        await pool.query("INSERT INTO user_invitations(domain, role, venue_id, status) VALUES ('example.test', 'staff', $1, 'pending')", [VENUE]);
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toMatchObject({ email: EMAIL, role: "staff", venueId: VENUE });
+      });
+
+      // The first one takes up the invitation and writes the account in one
+      // commit. Whoever looked at the accounts before it and at the invitations
+      // after it would find neither, and turn an invited person away.
+      it("a second request beside a person's first one finds the account that one is writing", async () => {
+        await inviteSeparately(EMAIL, "staff", VENUE);
+        const first: (JwtUser | null)[] = [];
+        onceAnswered(async () => { first.push(await getUserByClerkId(db, CLERK_ID, EMAIL)); });
+        const second = await getUserByClerkId(db, CLERK_ID, EMAIL);
+        expect(second).toMatchObject({ email: EMAIL, role: "staff", venueId: VENUE });
+        expect(first).toEqual([second]);
+      });
+
+      it("an invitation sent while somebody was being turned away counts at their next request", async () => {
+        onceAnswered(() => inviteSeparately(EMAIL, "staff", VENUE));
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+        expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toMatchObject({ email: EMAIL, role: "staff", venueId: VENUE });
+      });
     });
   });
 });

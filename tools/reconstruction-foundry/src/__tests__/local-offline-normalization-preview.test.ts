@@ -307,6 +307,22 @@ async function settleWithin<T>(
   }
 }
 
+/**
+ * Holds the clock still until the case moves it on; afterEach lets it go. A
+ * deadline runs from the start of its request, so on a slow machine a short
+ * one can pass during the checks and reads that come before the helper. The
+ * request then ends with no helper made, and with another answer.
+ */
+function holdClock(): void {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+}
+
+/** Lets the deadline pass once there is a helper for it to end. */
+async function passDeadline(helperIsThere: () => boolean): Promise<void> {
+  await waitFor(helperIsThere);
+  await vi.advanceTimersByTimeAsync(1_000);
+}
+
 function expectFailureCode(
   value: { readonly state: string; readonly message: string },
   code: string,
@@ -754,6 +770,7 @@ describe("local offline normalization preview controller", () => {
   });
 
   it("terminates a helper that exceeds its fixed time limit", async () => {
+    holdClock();
     const fixture = await previewFixture();
     const helper = { current: null as FakeHelper | null };
     const controller = createLocalOfflineNormalizationPreviewController({
@@ -764,7 +781,9 @@ describe("local offline normalization preview controller", () => {
       }),
     });
 
-    const completed = await controller.start(fixture.request);
+    const starting = controller.start(fixture.request);
+    await passDeadline(() => helper.current !== null);
+    const completed = await starting;
 
     expectFailureCode(completed, "LOCAL_OFFLINE_PREVIEW_OPERATION_TIMEOUT");
     expect(helper.current?.terminateCalls).toBe(1);
@@ -772,6 +791,7 @@ describe("local offline normalization preview controller", () => {
   });
 
   it("uses permit expiry as a hard helper deadline", async () => {
+    holdClock();
     const now = Date.now();
     const fixture = await previewFixture({
       validFrom: new Date(now - 30_000).toISOString(),
@@ -786,7 +806,9 @@ describe("local offline normalization preview controller", () => {
       }),
     });
 
-    const completed = await controller.start(fixture.request);
+    const starting = controller.start(fixture.request);
+    await passDeadline(() => helper.current !== null);
+    const completed = await starting;
 
     expectFailureCode(
       completed,
@@ -796,6 +818,7 @@ describe("local offline normalization preview controller", () => {
   });
 
   it("applies the one end-to-end deadline while the separate verifier is running", async () => {
+    holdClock();
     const fixture = await previewFixture();
     const verifier = { current: null as FakeHelper | null };
     const controller = createLocalOfflineNormalizationPreviewController({
@@ -806,7 +829,9 @@ describe("local offline normalization preview controller", () => {
       }),
     });
 
-    const completed = await controller.start(fixture.request);
+    const starting = controller.start(fixture.request);
+    await passDeadline(() => verifier.current !== null);
+    const completed = await starting;
 
     expectFailureCode(completed, "LOCAL_OFFLINE_PREVIEW_OPERATION_TIMEOUT");
     expect(verifier.current?.terminateCalls).toBe(1);
@@ -1233,6 +1258,7 @@ describe("local offline normalization preview controller", () => {
   });
 
   it("returns after a deadline when terminate never settles", async () => {
+    holdClock();
     const fixture = await previewFixture();
     const helper = { current: null as FakeHelper | null };
     const controller = createLocalOfflineNormalizationPreviewController({
@@ -1244,10 +1270,9 @@ describe("local offline normalization preview controller", () => {
       }),
     });
 
-    const completed = await settleWithin(
-      controller.start(fixture.request),
-      "deadline with pending terminate",
-    );
+    const starting = controller.start(fixture.request);
+    await passDeadline(() => helper.current !== null);
+    const completed = await starting;
     expectFailureCode(
       completed,
       "LOCAL_OFFLINE_PREVIEW_HELPER_TERMINATION_UNCONFIRMED",
