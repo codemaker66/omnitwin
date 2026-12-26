@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# The same four ways in Chrome and Firefox, on a phone and a computer; then the way that stays on top with its unit file, types, lint and browser case.
-source "$(dirname "$0")/../lab.sh"; source "$LAB/pub/still.sh"
-browsers_in chromium firefox & c=$!
+# The same three ways filmed in Chrome and Firefox, on a phone and a computer; then the first paint of the words and of the photograph on slow lines, a first visit and a second one, in turns.
+source "$(dirname "$0")/../lab.sh"; source "$LAB/pub/wire.sh"; source "$LAB/pub/round.sh"
+browsers_in chromium firefox webkit & c=$!
 trials || exit 1; wait $c || exit 1; up chromium firefox
-for e in chromium firefox; do pids=(); for w in "${WAYS[@]}"; do film $e $w 1 --sizes=phone,desk --kinds=taken --goes=12 & pids+=($!); done; wait "${pids[@]}"; say "$e"; tally $e; done
-cd "$TREES/top/packages/web" || exit 1; failed=0
-plain() { sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/$1.log" | grep -E "${2:-✗|×|FAIL|Error|error|Test Files|Tests |✘|passed|failed|Expected|Received|^ *[-+] +\"}" | cut -c1-260 | head -60; }
-env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx src/pages/__tests__/RoomsHomePage.test.tsx src/lib/__tests__/home-route-preload-plugin.test.ts > "$LAB/logs/unit.log" 2>&1 & u=$!
-pnpm typecheck > "$LAB/logs/types.log" 2>&1 & t=$!
-pnpm exec eslint src/lib/front-door-block.ts src/pages/__tests__/front-door-first-screen.test.tsx e2e/front-door-first-screen.spec.ts src/lib/__tests__/home-route-preload-plugin.test.ts > "$LAB/logs/lint.log" 2>&1 & l=$!
-wait $u && echo "TOP unit: green" || { echo "TOP unit: RED"; failed=1; }; plain unit
-wait $l && echo "TOP lint: green" || { echo "TOP lint: RED"; failed=1; cut -c1-240 "$LAB/logs/lint.log"; }
-wait $t && echo "TOP types: green" || { echo "TOP types: RED"; failed=1; plain types "error"; }
-export CI=true; pnpm exec vite build --config e2e/vite.built.config.ts --mode development > "$LAB/logs/for-cases.log" 2>&1 || { tail -30 "$LAB/logs/for-cases.log"; exit 1; }
-E2E_WEB_SERVER=built xvfb-run --auto-servernum pnpm exec playwright test front-door-first-screen --repeat-each=5 --retries=0 --reporter=list > "$LAB/logs/own.log" 2>&1 && echo "TOP case, five times: green" || { echo "TOP case: RED"; failed=1; }; plain own
-xvfb-run --auto-servernum pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list > "$LAB/logs/own-dev.log" 2>&1 && echo "TOP case on the development server: green" || { echo "TOP case on the development server: RED"; failed=1; }; plain own-dev
-cp -r test-results "$LAB/results/" 2>/dev/null; exit $failed
+pids=(); for w in "${WAYS[@]}"; do film chromium $w 1 --sizes=phone,desk --kinds=taken --goes=12 & pids+=($!); done; wait "${pids[@]}"; say chromium; tally chromium
+# Firefox: the page's script alone is held back, and the typefaces are not, or it does not show the first screen.
+pids=(); for w in "${WAYS[@]}"; do film firefox $w 1 --sizes=phone,desk --kinds=taken --goes=12 --fonts=free "--hold=$(basename "$(ls "$LAB/build/$w"/assets/RoomsHomePage-*.js | head -1)")" & pids+=($!); done; wait "${pids[@]}"; say firefox; tally firefox
+echo "127.0.0.1 site.localhost api.localhost" | sudo tee -a /etc/hosts > /dev/null; wire_local || exit 1
+declare -A H2=([A]=5760 [E]=5764 [F]=5768)
+for v in A E F; do
+  within lab node "$LAB/bench/site.mjs" --dist="$LAB/build/$v" --public="$TENX_TREE/packages/web/public" --config="$TENX_TREE/packages/web/vercel.json" --port="${H2[$v]}" --api=3626 --rtt=0 > "$LAB/logs/site-$v.log" 2>&1 &
+  for _ in $(seq 1 60); do grep -q '"ready":true' "$LAB/logs/site-$v.log" && break; sleep 0.25; done; grep -q '"ready":true' "$LAB/logs/site-$v.log" || { cat "$LAB/logs/site-$v.log"; exit 1; }
+done
+ask() { wire lab $(line_for $2) && timed within lab node "$LAB/pub/ask.mjs" --engine=$1 --goes=$3 --line=$2 "A=https://site.localhost:${H2[A]}" "E=https://site.localhost:${H2[E]}" "F=https://site.localhost:${H2[F]}"; }
+ask webkit phone 9; left 780 && ask webkit oldphone 5; left 780 && ask chromium phone 5; left 840 && ask firefox phone 5
+du -sh "$LAB/results"; true
