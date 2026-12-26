@@ -1,0 +1,51 @@
+# Whole-project lab: proof only, never merged.
+# Runs only on pushes to branches named claude/whole-lab-*. It reads no secret, deploys nothing and changes nothing
+# outside its own runner. It runs the tests of .github on the tree this branch carries.
+name: "Whole-project lab"
+
+on:
+  push:
+    branches:
+      - "claude/whole-lab-*"
+
+concurrency:
+  group: whole-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 180
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    # The machine that the job "Browser gate tooling" asks for.
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rules]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false # nothing of the project is installed here
+      - name: Run the part
+        env:
+          PART: ${{ matrix.part }}
+        run: mkdir -p lab-out && bash .checks-lab/run.sh "$PART"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-${{ matrix.part }}
+          path: lab-out
+          if-no-files-found: ignore
+          include-hidden-files: false
+          retention-days: 5
