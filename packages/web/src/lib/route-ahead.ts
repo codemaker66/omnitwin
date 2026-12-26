@@ -25,10 +25,13 @@ import type { AheadLoadable } from "./lazy-with-preload.js";
 // A phone has no hover, so there this is the only head start.
 //
 // Only code is asked for here: the page's guard still decides whether it
-// opens. `onPress` hears once of each press on a link to another page, for whoever
-// asks that page's first questions as well (staff-questions-ahead.ts). The
-// planner's routes name no code here. Its Plan links have their own way
-// (planner-intent.ts).
+// opens. `hearPresses` tells once of each press on a link to another page, for
+// whoever asks that page's first questions as well (staff-questions-ahead.ts).
+// `hearDepartures` tells of the click, which a finger that only scrolls never
+// makes, for the planner's files: they are then called off (planner-intent.ts).
+// The planner's routes name no code here: its Plan links have their own way (there
+// too). An ornament that moves without end takes every one of its frames from
+// the page that comes, so from the press on it stands still ([data-pressed]).
 // ---------------------------------------------------------------------------
 
 /** What a route carries so that its code can be asked for before it opens. */
@@ -83,12 +86,35 @@ function opensHere(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
+type AddressListener = (address: URL) => void;
+const listeners = new Set<AddressListener>();
+/** Tells `listener` of each press on a link to another page from now on. */
+export function hearPresses(listener: AddressListener): void {
+  listeners.add(listener);
+}
+const departureListeners = new Set<AddressListener>();
+/** Tells `listener` of each click that leaves for another page from now on, before it does. */
+export function hearDepartures(listener: AddressListener): void {
+  departureListeners.add(listener);
+}
+
+/** How long ornaments stand still after a press on a link to another page
+ *  ([data-pressed] on the root element). It may have been the start of a
+ *  scroll, or the page may be long in coming: then they go on. */
+export const STANDS_STILL_MS = 2_000;
+let goesOn: number | undefined;
+function standStill(root: HTMLElement): void {
+  root.dataset["pressed"] = "";
+  window.clearTimeout(goesOn);
+  goesOn = window.setTimeout(() => { delete root.dataset["pressed"]; }, STANDS_STILL_MS);
+}
+
 /** How long after a scroll that began on a link the next finger to land counts
  *  as another: the questions of the page behind it then wait for the click. */
 export const SCROLLING_MS = 60_000;
 
 /** Asks for a page's code when someone reaches for any link to it. */
-export function installRouteIntent(routes: RouteObject[], onPress?: (address: URL) => void, page: Document = document): () => void {
+export function installRouteIntent(routes: RouteObject[], page: Document = document): () => void {
   let waiting: { readonly address: string; readonly timer: number } | null = null;
   /** The address whose questions the last press asked, until its click. */
   let asked: string | null = null;
@@ -114,9 +140,14 @@ export function installRouteIntent(routes: RouteObject[], onPress?: (address: UR
   function onFocusIn(event: FocusEvent): void {
     restOn(addressAt(event.target));
   }
-  function tellOfPress(address: string): void {
+  /** Tells of a press or a click on a link to another page here. */
+  function tell(those: ReadonlySet<AddressListener>, address: string): void {
     const url = addressHere(address);
-    if (url !== null && url.pathname + url.search !== window.location.pathname + window.location.search) onPress?.(url);
+    if (url === null || url.pathname + url.search === window.location.pathname + window.location.search) return;
+    // What comes from here on is the next page's own.
+    aheadSince = Infinity;
+    standStill(page.documentElement);
+    for (const listener of those) listener(url);
   }
   function onPointerDown(event: PointerEvent): void {
     asked = null;
@@ -128,7 +159,7 @@ export function installRouteIntent(routes: RouteObject[], onPress?: (address: UR
     ask(address, !mayScroll);
     if (mayScroll && performance.now() < scrollingUntil) return;
     asked = address;
-    tellOfPress(address);
+    tell(listeners, address);
   }
   /** The browser has taken the finger for a scroll: there will be no click. */
   function onPointerCancel(): void {
@@ -145,7 +176,8 @@ export function installRouteIntent(routes: RouteObject[], onPress?: (address: UR
     if (address === null) return;
     forget();
     ask(address, true);
-    if (address !== already) tellOfPress(address);
+    if (address !== already) tell(listeners, address);
+    tell(departureListeners, address);
   }
 
   page.addEventListener("pointerover", onPointerOver, { passive: true });
@@ -171,7 +203,7 @@ export const ROUTE_IDLE_MS = 1_000;
 let aheadSince = Infinity;
 /** When the page on the screen began to bring code for others, by
  *  performance.now(): the files asked for since are no sign that it is still
- *  busy itself. Infinity until then. */
+ *  busy itself. Infinity until then, and from a press on a link to the next. */
 export function codeAheadSince(): number {
   return aheadSince;
 }

@@ -40,14 +40,19 @@ header goes down, the first questions of the page it opens are asked with its co
 ([`lib/staff-questions-ahead.ts`](../../packages/web/src/lib/staff-questions-ahead.ts)),
 and the page is handed the answers as it asks for the same things. A link to the desk that
 is on the screen already asks nothing. The Day Board's day
-runs to an hour that its venue sets, so the board starts from the hour that press has
-just read (`pages/hallkeeper/lib/boundary-hours.ts`); without it, it asks for and draws
-the day to midnight first and then the right one.
+runs to an hour that its venue sets, so the board starts from the hour that the press goes
+by (`pages/hallkeeper/lib/boundary-hours.ts`): what the venue's settings said last or,
+until they have answered, the hour a venue starts with. Without it, the board asks for and
+draws the day to midnight first and then the right one. An event's sheet asks for its
+shared checks beside itself, not after itself.
 
 Links to the planner are the exception. They have
 [a way of their own](../../packages/web/src/lib/planner-intent.ts), which on a slow line
 waits for the press, and the planner's routes name no code. On the public pages they are
-whole-page loads; the staff header's opens inside the app.
+whole-page loads; the staff header's opens inside the app. On a phone the front door also
+fetches the planner by itself once it is quiet, four files at a time (Safari two). A press
+on a link to another page lets the files still to come wait until that page has come and has
+finished: all at once, they kept the about page waiting for a second.
 
 Code that is here is drawn at once ([`lib/lazy-with-preload.ts`](../../packages/web/src/lib/lazy-with-preload.ts)).
 A plain `React.lazy` page shows its waiting line first even then, and React holds back

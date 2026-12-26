@@ -11,12 +11,15 @@ import { boardDayAnchorMs, boardDayRange } from "../pages/hallkeeper/lib/board-d
 import { forgetBoundaryHours, noteBoundaryHour, notedBoundaryHour } from "../pages/hallkeeper/lib/boundary-hours.js";
 import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { correctedNowMs } from "./clock-offset.js";
+import { listPendingProgress } from "./progress-sync-queue.js";
+import { progressPath, setupSheetPath } from "./sheet-progress.js";
 
 // ---------------------------------------------------------------------------
 // What each staff page asks first when it opens plainly, asked as its link
 // goes down (api/answers-ahead.ts keeps the answers for it). Only the pages of
-// the header and its More menu, as those links open them: an address that
-// names a day, a filter or a record is left to its page.
+// the header and its More menu, as those links open them, and a layout's setup
+// sheet: any other address that names a day, a filter or a record is left to
+// its page.
 //
 // The page still asks everything itself. A line here that no longer matches
 // what the page asks costs a request and gains nothing, so
@@ -50,12 +53,15 @@ function boundaryHourIn(answer: unknown): number | null {
 }
 
 /** The hour the venue's day runs to places the Day Board's range. Not known
- *  yet, the hour a venue starts with is tried; if the settings then say another,
- *  that range is asked for as well and the page never asks for the first. The
- *  page of a venue outside this time zone asks for its own day itself. */
+ *  yet, the hour a venue starts with is tried, and noted, so that a board that
+ *  opens before the settings have answered asks for the same range and finds it
+ *  answered (with an hour of its own it asked twice more: 0.1 s on a phone); if
+ *  the settings then say another, that range is asked for as well. The page of
+ *  a venue outside this time zone asks for its own day itself. */
 function askDayBoard(venueId: string): void {
   const settings = operatingSettingsPath(venueId);
   const hour = notedBoundaryHour(venueId) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
+  noteBoundaryHour(venueId, hour);
   const askMore = askPageAhead([`/venues/${venueId}`, settings, dayBoardCalendar(venueId, hour)]);
   void peekAhead(settings).then((answer) => {
     const read = boundaryHourIn(answer);
@@ -63,6 +69,20 @@ function askDayBoard(venueId: string): void {
     noteBoundaryHour(venueId, read);
     if (hour !== read) askMore([dayBoardCalendar(venueId, read)]);
   });
+}
+
+/** A layout's setup sheet (pages/HallkeeperPage.tsx). */
+const SETUP_SHEET = /^\/hallkeeper\/([0-9a-f-]{36})$/iu;
+
+/** The sheet, and its shared checks once this device has said that none of its
+ *  own wait here to be sent. Where some do, the page asks for the shared ones
+ *  itself, after it has read the device's: one that is sent in between would
+ *  be in neither. */
+function askSetupSheet(configId: string, eventId: string | null): void {
+  const askMore = askPageAhead([setupSheetPath(configId, eventId)]);
+  void listPendingProgress().then((waiting) => {
+    if (waiting.every((tick) => tick.configId !== configId)) askMore([progressPath(configId, eventId)]);
+  }, () => undefined);
 }
 
 function diaryQuestions(venueId: string): readonly string[] {
@@ -89,6 +109,8 @@ const DESK_QUESTIONS: Readonly<Record<string, (venueId: string) => readonly stri
 export function askStaffPageAhead(address: URL): void {
   const venueId = useAuthStore.getState().user?.venueId ?? null;
   if (venueId === null) return;
+  const layout = SETUP_SHEET.exec(address.pathname)?.[1];
+  if (layout !== undefined) askSetupSheet(layout, address.searchParams.get("eventId"));
   const query = [...address.searchParams.keys()];
   if (query.length === 0) {
     if (address.pathname === "/hallkeeper" || address.pathname === "/hallkeeper/today") askDayBoard(venueId);

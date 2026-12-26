@@ -15,7 +15,7 @@ import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/edito
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type AheadLoadable, type Preloadable } from "./lib/lazy-with-preload.js";
 import { pictureAhead } from "./lib/picture-ahead.js";
-import { installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
+import { hearPresses, installRouteIntent, isRouteCodeHandle, useCodeWhenIdle, type RouteCodeHandle } from "./lib/route-ahead.js";
 import { NewPageTitle, NewPageTop } from "./lib/new-page.js";
 import { installShortGlides } from "./lib/use-hash-target.js";
 import { VisitContext, visitOf } from "./lib/visit.js";
@@ -80,10 +80,14 @@ const OAuthConsentPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/OAuthConsentPage.js").then((m) => ({ default: m.OAuthConsentPage }))),
 );
 const ClerkRouteProvider = lazyWithPreload(() =>
-  cockpitImport(() => import("./components/auth/ClerkRouteProvider.js").then((m) => ({ default: m.ClerkRouteProvider }))),
+  cockpitImport(() => import("./components/auth/ClerkRouteProvider.js").then((m) => ({ default: m.ClerkRouteProvider, askForForm: () => { m.requestSignInForm(); } }))),
 );
-function askForSignInForm(): Promise<void> {
-  return import("./components/auth/ClerkRouteProvider.js").then((provider) => { provider.requestSignInForm(); }).catch(() => undefined);
+async function askForSignInForm(): Promise<void> {
+  try {
+    (ClerkRouteProvider.brought() ?? await ClerkRouteProvider.bring()).askForForm();
+  } catch {
+    // The page asks for whatever is missing.
+  }
 }
 /** The sign-in form's own scripts, which come from Clerk's host rather than
  *  with a page of ours (components/auth/clerk-scripts.ts). They come ahead of
@@ -150,9 +154,9 @@ const TradesHouseLeafletPage = lazy(() =>
 );
 const RoomsHomePage = lazyWithPreload(() =>
   // Fraunces, Newsreader and Geist (site.css): never the cockpit faces.
-  import("./pages/RoomsHomePage.js").then((m) => ({ default: m.RoomsHomePage })),
+  import("./pages/RoomsHomePage.js").then((m) => ({ default: m.RoomsHomePage, picture: () => m.frontDoorPicture() })),
 );
-const FrontDoorPicture = pictureAhead(() => import("./pages/RoomsHomePage.js").then((m) => m.frontDoorPicture()));
+const FrontDoorPicture = pictureAhead(RoomsHomePage);
 const RoomWalkPage = lazy(() =>
   cockpitImport(() => import("./pages/RoomWalkPage.js").then((m) => ({ default: m.RoomWalkPage }))),
 );
@@ -200,9 +204,9 @@ const EventArchitectPage = lazyWithPreload(() =>
 );
 const FreshPage = lazyWithPreload(() =>
   // The about-and-enquiry page: never triggers the cockpit font load.
-  import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage })),
+  import("./pages/fresh/FreshPage.js").then((m) => ({ default: m.FreshPage, picture: () => m.aboutPicture() })),
 );
-const AboutPicture = pictureAhead(() => import("./pages/fresh/FreshPage.js").then((m) => m.aboutPicture()));
+const AboutPicture = pictureAhead(FreshPage);
 // Living Hall preview/preflight routes return WITH their pages when that
 // feature commits (in flight; see docs/sessions/2026-07-17.md, T-526).
 const TwinPage = lazyWithPreload(() =>
@@ -281,12 +285,11 @@ function StaffShellRoute(): ReactElement {
 
 /** Asks what a staff page will ask first, as its link goes down
  *  (lib/staff-questions-ahead.ts). Comes with the staff pages' own code. */
-let askStaffPageAhead: ((address: URL) => void) | null = null;
 const StaffQuestions: AheadLoadable = {
   preload: () => { void StaffQuestions.preloadAhead(); },
   preloadAhead: async () => {
     const questions = await loadAhead(() => import("./lib/staff-questions-ahead.js")).catch(() => null);
-    if (questions !== null) askStaffPageAhead = questions.askStaffPageAhead;
+    if (questions !== null) hearPresses(questions.askStaffPageAhead);
   },
 };
 
@@ -546,7 +549,7 @@ if (typeof window !== "undefined") installStaleChunkReload(window);
  *  page in the table below asks for that page's code (lib/route-ahead.ts). */
 function AppFrame(): ReactElement {
   const visit = visitOf(useLocation());
-  useEffect(() => installRouteIntent(router.routes, (address) => { askStaffPageAhead?.(address); }), []);
+  useEffect(() => installRouteIntent(router.routes), []);
   useEffect(() => installShortGlides(), []);
   return (
     <VisitContext.Provider value={visit}>

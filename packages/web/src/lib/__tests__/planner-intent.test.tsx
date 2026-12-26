@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { lazy, Suspense, type ComponentType, type ReactElement } from "react";
+import { createBrowserRouter, Link, Outlet, RouterProvider } from "react-router-dom";
 import type { AheadLoadable } from "../lazy-with-preload.js";
-import { ROUTE_IDLE_MS, useCodeWhenIdle } from "../route-ahead.js";
+import { NewPageTop } from "../new-page.js";
+import { installRouteIntent, ROUTE_IDLE_MS, useCodeWhenIdle } from "../route-ahead.js";
 import {
   PLANNER_IDLE_CAP_MS, PLANNER_IDLE_QUIET_MS, PLANNER_INTENT_REST_MS, plannerIdlePrefetchAllowed, usePlannerIdlePrefetch, usePlannerIntent,
 } from "../planner-intent.js";
@@ -15,8 +17,8 @@ const { currentDeviceContext } = vi.mocked(await import("../device-tier.js"));
 
 // ---------------------------------------------------------------------------
 // Reaching for a Plan link fetches the planner's code for the next page
-// (T-685): a pointer at rest for 100 ms, focus or a press; never a pointer the
-// link merely scrolled under, and never a touch sliding past.
+// (T-685): a pointer at rest for 100 ms, the keyboard's focus or a press; never
+// a pointer the link merely scrolled under, and never a touch.
 // ---------------------------------------------------------------------------
 
 function PlanLink(): ReactElement {
@@ -24,7 +26,7 @@ function PlanLink(): ReactElement {
   return <a href="/plan" {...intent}>Plan</a>;
 }
 
-const prefetch = vi.fn();
+const prefetch = vi.fn<(atOnce: boolean) => void>();
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -43,6 +45,10 @@ function link(): HTMLElement {
   render(<PlanLink />);
   return screen.getByRole("link", { name: "Plan" });
 }
+/** The keyboard arrives at it. */
+function tabTo(plan: HTMLElement): void {
+  act(() => { plan.focus(); });
+}
 
 describe("planner intent", () => {
   it("fetches once a pointer has rested on the link for 100 ms", () => {
@@ -51,7 +57,7 @@ describe("planner intent", () => {
     vi.advanceTimersByTime(PLANNER_INTENT_REST_MS - 1);
     expect(prefetch).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch.mock.calls).toEqual([[true]]);
   });
 
   it("on a slow line fetches for the press alone, not for a link that is only reached for", () => {
@@ -60,7 +66,7 @@ describe("planner intent", () => {
       const plan = link();
       fireEvent.pointerMove(plan, { pointerType: "mouse" });
       vi.advanceTimersByTime(PLANNER_INTENT_REST_MS);
-      fireEvent.focus(plan);
+      tabTo(plan);
       expect(prefetch).not.toHaveBeenCalled();
       fireEvent.pointerDown(plan, { pointerType: "mouse" });
       expect(prefetch).toHaveBeenCalledTimes(1);
@@ -81,14 +87,14 @@ describe("planner intent", () => {
     expect(prefetch).not.toHaveBeenCalled();
   });
 
-  it("fetches at once on a mouse or pen press, or keyboard focus", () => {
+  it("fetches all of it at once on a mouse or pen press, or keyboard focus", () => {
     const plan = link();
     fireEvent.pointerDown(plan, { pointerType: "mouse" });
-    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch.mock.calls).toEqual([[true]]);
     fireEvent.pointerDown(plan, { pointerType: "pen" });
-    expect(prefetch).toHaveBeenCalledTimes(2);
-    fireEvent.focus(plan);
-    expect(prefetch).toHaveBeenCalledTimes(3);
+    expect(prefetch.mock.calls).toEqual([[true], [true]]);
+    tabTo(plan);
+    expect(prefetch.mock.calls).toEqual([[true], [true], [true]]);
   });
 
   // T-685 review F2: a finger landing may be the start of a scroll, and on
@@ -98,6 +104,18 @@ describe("planner intent", () => {
     fireEvent.pointerDown(plan, { pointerType: "touch" });
     fireEvent.pointerCancel(plan, { pointerType: "touch" });
     vi.advanceTimersByTime(500);
+    expect(prefetch).not.toHaveBeenCalled();
+  });
+
+  // The page it opens starts the same files. To ask for a hundred of them here first held that page back by a tenth of a second (T-1080).
+  it("ignores the focus that a finger's tap brings with it", () => {
+    const plan = link();
+    fireEvent.pointerDown(plan, { pointerType: "touch" });
+    // The browser's own :focus-visible says no to a tap.
+    vi.spyOn(plan, "matches").mockReturnValue(false);
+    tabTo(plan);
+    vi.advanceTimersByTime(500);
+    expect(document.activeElement).toBe(plan);
     expect(prefetch).not.toHaveBeenCalled();
   });
 
@@ -118,7 +136,7 @@ describe("planner intent", () => {
   it("does nothing where index.html defined no fetch, as in development", () => {
     Reflect.deleteProperty(window, "__vvPlannerPrefetch");
     const plan = link();
-    expect(() => { fireEvent.focus(plan); }).not.toThrow();
+    expect(() => { fireEvent.pointerDown(plan, { pointerType: "mouse" }); }).not.toThrow();
   });
 });
 
@@ -137,11 +155,15 @@ describe("planner idle fetch on phones", () => {
     return <p>Front door</p>;
   }
 
-  /** The front door on this device; `ready` is the hero having settled. Returns render's rerender. */
-  function visit(userAgent: string, { saveData = false, loaded = true, ready = true } = {}): (ready: boolean) => void {
+  function setDevice(userAgent: string, saveData: boolean, loaded: boolean): void {
     currentDeviceContext.mockReturnValue({ userAgent, maxTouchPoints: 5 });
     Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData } });
     Object.defineProperty(document, "readyState", { configurable: true, get: () => (loaded ? "complete" : "loading") });
+  }
+
+  /** The front door on this device; `ready` is the hero having settled. Returns render's rerender. */
+  function visit(userAgent: string, { saveData = false, loaded = true, ready = true } = {}): (ready: boolean) => void {
+    setDevice(userAgent, saveData, loaded);
     const { rerender } = render(<FrontDoor ready={ready} />);
     return (next) => { rerender(<FrontDoor ready={next} />); };
   }
@@ -201,12 +223,12 @@ describe("planner idle fetch on phones", () => {
     for (const image of Array.from(document.querySelectorAll("img"))) image.remove();
   });
 
-  it("fetches on a phone once no file has finished for 1.5 s after the page loaded", () => {
+  it("fetches on a phone, in portions, once no file has finished for 1.5 s after the page loaded", () => {
     visit(PHONE);
     vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS - 1);
     expect(prefetch).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch.mock.calls).toEqual([[false]]);
   });
 
   it("waits while the page's own files keep finishing", () => {
@@ -388,6 +410,175 @@ describe("planner idle fetch on phones", () => {
     cleanup();
     vi.advanceTimersByTime(PLANNER_IDLE_CAP_MS);
     expect(prefetch).not.toHaveBeenCalled();
+  });
+
+  // The about page came after 1.1 s, for the planner's 1.3 MB had the line (T-1080).
+  describe("once somebody leaves for another page", () => {
+    /** Calls the planner's files off, and says whether any were still to come. */
+    const callOff = vi.fn<() => boolean>();
+    let stopListening: () => void = () => undefined;
+
+    beforeEach(() => {
+      callOff.mockReset().mockReturnValue(true);
+      Object.defineProperty(window, "__vvPlannerPrefetchStop", { configurable: true, value: callOff });
+      stopListening = installRouteIntent([]);
+    });
+    afterEach(() => {
+      stopListening();
+      Reflect.deleteProperty(window, "__vvPlannerPrefetchStop");
+      window.history.replaceState(null, "", "/");
+    });
+
+    /** The front door on a phone with the planner's files on their way, and its link to this address. */
+    function linkTo(address: string): HTMLElement {
+      if (screen.queryByText("Front door") === null) {
+        visit(PHONE);
+        vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS);
+        expect(prefetch).toHaveBeenCalledTimes(1);
+      }
+      // As the router does: the document itself is not left.
+      render(<a href={address} onClick={(event) => { event.preventDefault(); }}>{address}</a>);
+      return screen.getByText(address);
+    }
+    function leaveFor(address: string): void {
+      fireEvent.click(linkTo(address));
+    }
+
+    it("they are called off, and asked for again when that page has finished", () => {
+      leaveFor("/about");
+      expect(callOff).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1_000);
+      fileFinished?.();
+      vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS - 1);
+      expect(prefetch).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(prefetch.mock.calls).toEqual([[false], [false]]);
+    });
+
+    it("a finger that lands on a link and scrolls leaves them coming", () => {
+      const about = linkTo("/about");
+      fireEvent.pointerDown(about, { pointerType: "touch" });
+      fireEvent.pointerCancel(about, { pointerType: "touch" });
+      expect(callOff).not.toHaveBeenCalled();
+    });
+
+    // It is still coming for a second after its press, and the front door had begun on other pages' code by then.
+    it("a file of the page they left for counts as its own, whatever the front door was bringing for others", () => {
+      const about: AheadLoadable = { preload: () => undefined, preloadAhead: () => new Promise(() => undefined) };
+      const code = [about];
+      function Ahead(): null { useCodeWhenIdle(code); return null; }
+      render(<Ahead />);
+      vi.advanceTimersByTime(ROUTE_IDLE_MS);
+      leaveFor("/about");
+      vi.advanceTimersByTime(1_000);
+      fileFinished?.(performance.now() - 500);
+      vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS - 1);
+      expect(prefetch).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(prefetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("they wait anew for the page after it", () => {
+      leaveFor("/about");
+      vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS - 1);
+      leaveFor("/privacy");
+      vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS - 1);
+      expect(prefetch).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      expect(prefetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("reaching for the planner in the meantime asks for all of them there and then", () => {
+      leaveFor("/about");
+      tabTo(link());
+      expect(prefetch.mock.calls).toEqual([[false], [true]]);
+      // The wait that this has made needless is over.
+      vi.advanceTimersByTime(PLANNER_IDLE_CAP_MS);
+      expect(prefetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("nothing is asked for again when all of them had come", () => {
+      callOff.mockReturnValue(false);
+      leaveFor("/about");
+      vi.advanceTimersByTime(PLANNER_IDLE_CAP_MS);
+      expect(prefetch).toHaveBeenCalledTimes(1);
+    });
+
+    // On an iPhone nothing would have started them again before the planner's own page did.
+    it("a finger on a Plan link leaves them on their way", () => {
+      visit(PHONE);
+      vi.advanceTimersByTime(PLANNER_IDLE_QUIET_MS);
+      const plan = link();
+      fireEvent.pointerDown(plan, { pointerType: "touch" });
+      fireEvent.click(plan);
+      expect(callOff).not.toHaveBeenCalled();
+    });
+
+    describe("on a line so weak that the page takes longer than every wait", () => {
+      /** Gives the about page's code, which comes only then. */
+      let arrive: () => Promise<void> = () => Promise.resolve();
+      const pass = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+      beforeEach(() => {
+        type PageModule = { readonly default: ComponentType };
+        let give: (page: PageModule) => void = () => undefined;
+        const About = lazy(() => new Promise<PageModule>((resolve) => { give = resolve; }));
+        arrive = async () => {
+          // Its last file has just come.
+          fileFinished?.();
+          give({ default: () => <h1>About</h1> });
+          await pass(0);
+          expect(screen.getByRole("heading", { name: "About" })).toBeTruthy();
+        };
+        setDevice(PHONE, false, true);
+        const router = createBrowserRouter([{
+          element: <Frame />,
+          children: [
+            { path: "/", element: <Suspense fallback={null}><FrontDoor ready /><Link to="/fresh">About us</Link></Suspense> },
+            { path: "/fresh", element: <Suspense fallback={null}><About /></Suspense> },
+          ],
+        }]);
+        function Frame(): ReactElement { return <><NewPageTop router={router} /><Outlet /></>; }
+        render(<RouterProvider router={router} />);
+      });
+
+      async function pressAbout(): Promise<void> {
+        const about = screen.getByRole("link", { name: "About us" });
+        fireEvent.pointerDown(about, { pointerType: "touch" });
+        fireEvent.click(about);
+        await pass(0);
+        // React holds the page in use until the next one's code has come.
+        expect(screen.getByText("Front door")).toBeTruthy();
+      }
+
+      it("they wait for it to come, and then for it to finish", async () => {
+        await pass(PLANNER_IDLE_QUIET_MS);
+        expect(prefetch).toHaveBeenCalledTimes(1);
+        // The front door is still waiting for a picture of its own, for as long as it stands.
+        const poster = picture();
+        await pressAbout();
+        expect(callOff).toHaveBeenCalledTimes(1);
+        // The page comes just before the latest moment, had that been counted from the press on.
+        await pass(PLANNER_IDLE_CAP_MS * 2 - 500);
+        expect(prefetch).toHaveBeenCalledTimes(1);
+        poster.finish();
+        await arrive();
+        await pass(PLANNER_IDLE_QUIET_MS - 1);
+        expect(prefetch).toHaveBeenCalledTimes(1);
+        await pass(1);
+        expect(prefetch).toHaveBeenCalledTimes(2);
+      });
+
+      it("none begins once somebody has left the front door before they had begun", async () => {
+        callOff.mockReturnValue(false);
+        await pass(PLANNER_IDLE_QUIET_MS - 100);
+        await pressAbout();
+        await pass(PLANNER_IDLE_CAP_MS * 2);
+        await arrive();
+        await pass(PLANNER_IDLE_CAP_MS);
+        expect(prefetch).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it("counts phones, iPhones included, but not tablets", () => {

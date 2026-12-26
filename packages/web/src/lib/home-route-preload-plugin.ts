@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import type { Plugin, Rollup } from "vite";
 
 // ---------------------------------------------------------------------------
@@ -87,10 +88,22 @@ export function homeRoutePreload(
 /** The planner page (/plan, /plan/:code, /v/:venueSlug/plan in router.tsx). */
 export const PLANNER_ROUTE_SOURCE = "/src/pages/EditorPage.tsx";
 
+export interface PlannerRoutePreload extends HomeRoutePreload {
+  /** What each file weighs on the line in KB: the modules' first, then the styles'. */
+  readonly kilobytes: readonly number[];
+}
+
 /** The planner's chunks and stylesheets beyond the entry's. It may load what the
  *  front door must not (the tile manifest), so it has no front-door guard. */
-export function plannerRoutePreload(bundle: Rollup.OutputBundle, entry: Chunk): HomeRoutePreload {
-  return routePreload(bundle, entry, PLANNER_ROUTE_SOURCE, false);
+export function plannerRoutePreload(bundle: Rollup.OutputBundle, entry: Chunk): PlannerRoutePreload {
+  const preload = routePreload(bundle, entry, PLANNER_ROUTE_SOURCE, false);
+  return { ...preload, kilobytes: [...preload.modules, ...preload.styles].map((name) => kilobytesOf(bundle[name])) };
+}
+
+/** Packed with gzip: the host's own packing comes to a little less. */
+function kilobytesOf(file: Rollup.OutputAsset | Chunk | undefined): number {
+  if (file === undefined) return 1;
+  return Math.max(1, Math.round(gzipSync(file.type === "chunk" ? file.code : file.source).length / 1_000));
 }
 
 function routePreload(
@@ -158,6 +171,10 @@ export function homeRoutePreloadScript(preload: HomeRoutePreload, base: string):
 /** The planner's addresses, as the inline script tests them. */
 export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\\/?$";
 
+/** While nobody has reached for the planner: as much of it as may be on its way at a time, in KB and in files. */
+const PORTION_KB = 100;
+const PORTION_FILES = 24;
+
 /**
  * The planner's inline script (T-685, from X Engineering's rebuild of x.com).
  *
@@ -190,6 +207,18 @@ export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\
  * Plan link (a resting pointer, focus, or a mouse or pen press) and, on a
  * phone, once the front door has finished (planner-intent.ts): the same files
  * are then fetched for the next page, so the planner opens from the cache.
+ * Whoever reaches for the planner gets all of them at once. Until then they come
+ * in portions, the lightest first, for a line brings what it has been asked for
+ * in that order, whatever its priority: on a line held to 9 Mbit/s the about
+ * page took 1,000 ms with all of them asked for, 930 with four at a time, 445
+ * with 200 KB and 350 with 100 KB on their way, and 330 with none (26 Dec 2026,
+ * half of five presses on the live site each). All of them came no later so.
+ *
+ * `__vvPlannerPrefetchStop` calls off the ones that are on their way, so that a
+ * page somebody has pressed for has the line to itself, and says whether any
+ * were still to come. Taking its link out of the page ends a file's download in
+ * Chromium (counted there on 26 Dec 2026); what had come of it is lost, and it
+ * is asked for from its beginning when the files are wanted again.
  *
  * Those prefetch links carry absolute addresses. Vite's preload helper skips
  * any file a link already names by its written href, so a relative one would
@@ -201,35 +230,56 @@ export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\
  * then keeps them for the planner page. With Data Saver on, nothing is
  * fetched at all.
  */
-export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: string): string {
+export function plannerRoutePreloadScript(preload: PlannerRoutePreload, base: string): string {
   const prefix = base.endsWith("/") ? base : `${base}/`;
   const links = (names: readonly string[]): string => JSON.stringify(names.map((name) => `${prefix}${name}`));
   return [
     "(function () {",
-    `  var modules = ${links(preload.modules)}, styles = ${links(preload.styles)}, prefetched = false;`,
+    `  var modules = ${links(preload.modules)}, styles = ${links(preload.styles)};`,
     '  var relList = document.createElement("link").relList;',
     "  function supports(rel) { return !!(relList && relList.supports && relList.supports(rel)); }",
     "  function add(rel, href, as) {",
     '    var link = document.createElement("link"); link.rel = rel; if (as) link.as = as;',
     '    link.crossOrigin = ""; link.href = href; link.setAttribute("fetchpriority", "low");',
-    "    document.head.appendChild(link);",
+    "    document.head.appendChild(link); return link;",
     "  }",
-    "  window.__vvPlannerPrefetch = function () {",
-    "    if (prefetched) return; prefetched = true;",
-    "    if (navigator.connection && navigator.connection.saveData) return;",
-    "    var files = modules.concat(styles), next = 0;",
+    `  var files = modules.concat(styles), kb = ${JSON.stringify(preload.kilobytes)};`,
+    "  var left = files.map(function (_, i) { return i; }).sort(function (a, b) { return kb[a] - kb[b]; });",
+    "  var coming = [], most, portion;",
+    "  function ask(which) {",
+    "    var href = new URL(files[which], document.baseURI).href, one = { which: which };",
+    "    function over() {",
+    "      var at = coming.indexOf(one);",
+    "      if (at >= 0) { coming.splice(at, 1); more(); }",
+    "    }",
+    "    coming.push(one);",
     '    if (supports("prefetch")) {',
-    '      for (var i = 0; i < files.length; i++) add("prefetch", new URL(files[i], document.baseURI).href);',
+    '      var link = add("prefetch", href); link.onload = link.onerror = over;',
+    "      one.stop = function () { link.remove(); };",
     "      return;",
     "    }",
-    "    function warm() {",
-    "      if (next >= files.length) return;",
-    "      var href = new URL(files[next++], document.baseURI).href;",
-    '      fetch(href, { credentials: "same-origin", priority: "low" })',
-    "        .then(function (response) { return response.arrayBuffer(); })",
-    "        .catch(function () {}).then(warm);",
+    "    var line = new AbortController(); one.stop = function () { line.abort(); };",
+    '    fetch(href, { credentials: "same-origin", priority: "low", signal: line.signal })',
+    "      .then(function (response) { return response.arrayBuffer(); })",
+    "      .catch(function () {}).then(over);",
+    "  }",
+    "  function more() {",
+    "    var onTheWay = coming.reduce(function (sum, one) { return sum + kb[one.which]; }, 0);",
+    "    while (left.length && (!coming.length || (coming.length < most && onTheWay + kb[left[0]] <= portion))) {",
+    "      onTheWay += kb[left[0]]; ask(left.shift());",
     "    }",
-    "    warm(); warm();",
+    "  }",
+    "  window.__vvPlannerPrefetch = function (atOnce) {",
+    "    if (navigator.connection && navigator.connection.saveData) return;",
+    `    most = !supports("prefetch") ? 2 : atOnce ? Infinity : ${String(PORTION_FILES)};`,
+    `    portion = atOnce ? Infinity : ${String(PORTION_KB)};`,
+    "    more();",
+    "  };",
+    "  window.__vvPlannerPrefetchStop = function () {",
+    "    var stopped = coming; coming = [];",
+    "    left = stopped.map(function (one) { return one.which; }).concat(left);",
+    "    stopped.forEach(function (one) { one.stop(); });",
+    "    return left.length > 0;",
     "  };",
     `  if (!new RegExp(${JSON.stringify(PLANNER_PATH_PATTERN)}).test(location.pathname)) return;`,
     '  var modulepreload = supports("modulepreload");',
@@ -247,7 +297,7 @@ export function injectHomeRoutePreload(
   html: string,
   preload: HomeRoutePreload,
   base: string,
-  planner?: HomeRoutePreload,
+  planner?: PlannerRoutePreload,
 ): string {
   if (!html.includes(HOME_ROUTE_PRELOAD_MARKER)) {
     throw new Error(`home-route-preload: index.html has no ${HOME_ROUTE_PRELOAD_MARKER} to write the preload at`);

@@ -47,6 +47,17 @@ type LazyComponentType = Parameters<typeof lazy>[0] extends () => Promise<{ defa
 
 export type PreloadableLazyComponent<T extends LazyComponentType> = LazyExoticComponent<T> & AheadLoadable;
 
+/** What the import of a page brought besides the page, for whoever needs it the moment a link goes down: its first
+ *  photograph (picture-ahead.ts), the sign-in form's scripts (router.tsx). An import() of code that is here already
+ *  answers too late for that. For the first tenth of a second of a touch Chrome lets no such answer through, and by
+ *  then the finger has lifted and the next page is being drawn. */
+export interface Brought<M> {
+  /** It, once it is here; null until then. */
+  readonly brought: () => M | null;
+  /** The import itself, begun or joined. */
+  readonly bring: () => Promise<M>;
+}
+
 /** A promise for something already here, which says so while it is being asked.
  *  React.lazy looks for the answer straight after asking and then never waits. */
 function alreadyHere<M>(module: M): Promise<M> {
@@ -57,26 +68,28 @@ function alreadyHere<M>(module: M): Promise<M> {
   return Object.assign(Promise.resolve(module), { then });
 }
 
-export function lazyWithPreload<T extends LazyComponentType>(
-  load: () => Promise<{ default: T }>,
-): PreloadableLazyComponent<T> {
+export function lazyWithPreload<T extends LazyComponentType, M extends { default: T } = { default: T }>(
+  load: () => Promise<M>,
+): PreloadableLazyComponent<M["default"]> & Brought<M> {
   watchPageStyles();
-  let pending: Promise<{ default: T }> | null = null;
-  let here: { default: T } | null = null;
-  async function wholePage(): Promise<{ default: T }> {
+  let pending: Promise<M> | null = null;
+  let here: M | null = null;
+  async function wholePage(): Promise<M> {
     const module = await load();
     await pageStylesInPlace();
     return module;
   }
-  function request(): Promise<{ default: T }> {
+  function request(): Promise<M> {
     if (pending !== null) return pending;
     const attempt = wholePage();
     pending = attempt;
     attempt.then((module) => { here = module; }, () => { pending = null; });
     return attempt;
   }
-  const loadOnce = (): Promise<{ default: T }> => (here === null ? request() : alreadyHere(here));
-  return Object.assign(lazy(loadOnce), {
+  const loadOnce = (): Promise<M> => (here === null ? request() : alreadyHere(here));
+  return Object.assign(lazy<M["default"]>(loadOnce), {
+    brought: (): M | null => here,
+    bring: request,
     preload: (): void => {
       loadOnce().catch(() => undefined);
     },
