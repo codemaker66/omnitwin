@@ -22,6 +22,7 @@ import {
 } from "@omnitwin/types";
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
+import { boardTitle } from "./board-title.js";
 import { bookingStateLabel } from "../../diary/lib/board-overview.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
@@ -829,9 +830,12 @@ export function deriveDayBoard(
   const observationsByBooking = groupObservationsByBooking(observations);
   const bookings: CalendarBookingEntry[] = [];
   const phases: CalendarPhaseEntry[] = [];
+  const titles = new Map<string, { readonly written: string; readonly shown: string }>();
   for (const entry of response.entries) {
     if (entry.entryType === "booking") {
-      if (isBoardWorthy(entry)) bookings.push(entry);
+      const shown = boardTitle(entry, timeZone);
+      titles.set(entry.id, { written: entry.title, shown });
+      if (isBoardWorthy(entry)) bookings.push({ ...entry, title: shown });
     } else {
       phases.push(entry);
     }
@@ -844,8 +848,13 @@ export function deriveDayBoard(
   for (const conflict of response.conflicts.conflicts) {
     if (conflict.type !== "insufficient_turnaround") continue;
     const target = conflict.severity === "blocking" ? blockingByBooking : warningByBooking;
+    // The server's words quote each booking by the title it was written under.
+    const explanation = conflict.entryIds.reduce((words, entryId) => {
+      const title = titles.get(entryId);
+      return title === undefined ? words : words.replace(`"${title.written}"`, () => `"${title.shown}"`);
+    }, conflict.explanation);
     for (const entryId of conflict.entryIds) {
-      target.set(entryId, conflict.explanation);
+      target.set(entryId, explanation);
     }
   }
 

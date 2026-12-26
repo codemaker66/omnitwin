@@ -56,6 +56,10 @@ describe("taking an erased person's names out of kept text", () => {
     // With the extension it was written down with.
     expect(namesToErase(["0141 552 2418 ext 4"])).toEqual(["0141 552 2418 ext 4"]);
     expect(withoutNames("Wedding — 0141 552 2418 ext 4", namesToErase(["0141 552 2418 ext 4"]))).toBe("Wedding — Erased");
+    for (const written of ["0141 552 2418 extension 4", "0141 552 2418, ext. 4", "0141 552 2418 (ext 4)", "0141 552 2418 (extn 4)", "0141 552 2418x4"]) {
+      expect(namesToErase([written])).toEqual([written]);
+      expect(withoutNames(`Wedding — ${written}`, namesToErase([written]))).toBe("Wedding — Erased");
+    }
     // Too few digits to ring: a year or a table, never a caller.
     expect(namesToErase(["12", "2027", "07700"])).toEqual([]);
   });

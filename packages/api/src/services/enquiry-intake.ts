@@ -16,7 +16,7 @@ import { ensureEnquiryEvent } from "./enquiry-event.js";
 import { stampFirstResponse } from "./enquiry-funnel.js";
 import { flagshipRoom } from "./flagship-room.js";
 import { keepGuestLead } from "./guest-lead-lock.js";
-import { linkEnquiryToChosenPerson, linkEnquiryToPerson } from "./people-link.js";
+import { linkEnquiryToChosenPerson, linkEnquiryToNewPerson, linkEnquiryToPerson } from "./people-link.js";
 import { liveAccount, liveContact, type PeopleTx } from "./people-records.js";
 import { lockLiveRoom } from "./room-liveness.js";
 
@@ -138,14 +138,16 @@ async function earlierPress(tx: PeopleTx, input: LogCallInput): Promise<CallLogg
     .where(and(eq(enquiries.venueId, input.venueId), eq(enquiries.idempotencyKey, input.key)))
     .limit(1);
   if (row === undefined) return null;
-  if (!isSameCall(row, input.call, input.actorId)) {
+  const logged = await readLogged(tx, input.venueId, row.id);
+  // Somebody new, asked for by a second press: only the record this call made is that.
+  if (!isSameCall(row, input.call, input.actorId) || (input.call.newPerson && logged.person?.isNew !== true)) {
     throw new Refused({
       ok: false, status: 409, code: "IDEMPOTENCY_KEY_REUSED",
       error: "This call is already in the list. What stands there differs from what is written here.",
       enquiryId: row.id,
     });
   }
-  return { ok: true, replay: true, logged: await readLogged(tx, input.venueId, row.id), roomName: null };
+  return { ok: true, replay: true, logged, roomName: null };
 }
 
 export interface LogCallInput {
@@ -207,7 +209,9 @@ export async function logCall(db: Database, input: LogCallInput): Promise<CallLo
       });
 
       const forLink = { id: enquiry.id, venueId, contactId: null, email: call.email, name: call.name, phone: call.phone };
-      if (call.contactId === null) {
+      if (call.newPerson) {
+        await linkEnquiryToNewPerson(tx, forLink);
+      } else if (call.contactId === null) {
         // Two people who share the number: joined to neither, and the answer
         // says so. Nobody is chosen for the person at the desk.
         await linkEnquiryToPerson(tx, forLink, { ownerUserId: null, whenShared: "leave" });

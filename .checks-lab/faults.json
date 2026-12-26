@@ -1,0 +1,27 @@
+{
+ "the-clients-schedule-shows-the-callers-number": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "title: bookingNameForTheClient(slot.title, { email: askedByEmail, guestPhone: askedByPhone }, context.event, context.venue.timezone),",
+  "to": "title: slot.title,"
+ },
+ "the-clients-day-shows-the-callers-number": {
+  "file": "packages/api/src/services/room-day.ts",
+  "from": "const title = bookingNameForTheClient(row.title, { email: row.askedByEmail, guestPhone: row.askedByPhone }, context, timeZone);",
+  "to": "const title = row.title;"
+ },
+ "an-address-in-the-title-stands": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "said === title && !holdsEmailAddress(title) ? title",
+  "to": "said === title ? title"
+ },
+ "only-an-address-is-taken-for-one": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone)",
+  "to": "titleWithoutEnquiryEmail(title, askedBy.email)"
+ },
+ "a-title-somebody-wrote-is-replaced": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "return said === title && !holdsEmailAddress(title) ? title : eventDisplayName(event, timeZone);",
+  "to": "return eventDisplayName(event, timeZone);"
+ }
+}
