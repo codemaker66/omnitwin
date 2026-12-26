@@ -274,6 +274,59 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     expect(other.json<{ data: unknown[] }>().data).toEqual([]);
   });
 
+  /** A venue and a room of its own, so no other case's enquiries are among
+   *  these: a wedding, and an enquiry that names no occasion; and since then,
+   *  for a nearer day, twenty-two requests that ask to book nothing. */
+  async function venueAskedForAccess(): Promise<{ readonly venue: string; readonly requests: readonly string[] }> {
+    const venue = randomUUID();
+    await drizzle(pool, { schema }).insert(schema.venues).values({ id: venue, name: "Asked for access", slug: venue, address: "Test only" });
+    const [room] = await pool.query<{ id: string }>(
+      "INSERT INTO spaces (venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, 'Room', $2, 10, 10, 3, '[]') RETURNING id",
+      [venue, `room-${venue}`],
+    ).then((result) => result.rows);
+    const enquiry = async (name: string, type: string | null, madeDaysAgo: number, inDays: number): Promise<void> => {
+      const email = `${randomUUID()}@example.test`;
+      await pool.query(
+        `INSERT INTO enquiries (venue_id, space_id, name, email, guest_email, guest_name, event_type, state, created_at, preferred_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'submitted', now() - make_interval(days => $8), (now() AT TIME ZONE 'Europe/London')::date + $9::int)`,
+        [venue, room?.id, name, email, email, name, type, madeDaysAgo, inDays],
+      );
+    };
+    await enquiry("The wedding", "wedding", 2, 21);
+    await enquiry("No occasion named", null, 3, 28);
+    const requests: string[] = [];
+    // The last is stored with spaces round it, and is an access request all the same.
+    for (const type of [...Array.from({ length: 20 }, () => "venue-access"), "venue-enquiry", " venue-access "]) {
+      const name = `Request ${String(requests.length + 1)} of ${venue}`;
+      await enquiry(name, type, 0, 5);
+      requests.push(name);
+    }
+    return { venue, requests };
+  }
+
+  async function namesOn(url: string, headers: { authorization: string }): Promise<string[]> {
+    const response = await server.inject({ method: "GET", url, headers });
+    expect(response.statusCode, url).toBe(200);
+    return response.json<{ data: { guestName: string }[] }>().data.map((row) => row.guestName);
+  }
+
+  it("lists nobody who only asked for access or about Venviewer, and lets none of them push a client off", async () => {
+    const { venue } = await venueAskedForAccess();
+    expect(await namesOn("/clients/recent", bearer("staff", venue))).toEqual(["The wedding", "No occasion named"]);
+    expect(await namesOn("/clients/upcoming", bearer("staff", venue))).toEqual(["The wedding", "No occasion named"]);
+  });
+
+  it("lists the same for a platform admin", async () => {
+    const { requests } = await venueAskedForAccess();
+    expect(requests).toHaveLength(22);
+    // Every venue's rows are here, the case before's requests among them, and
+    // those stand first in what is coming up: no request of either is listed.
+    for (const url of ["/clients/recent", "/clients/upcoming"]) {
+      const names = await namesOn(url, bearer("staff", null, "admin"));
+      expect(names.filter((name) => /^Request \d+ of /u.test(name)), url).toEqual([]);
+    }
+  });
+
   it("takes the query's own wildcards literally", async () => {
     const found = await search("%%");
     expect(found.contacts).toEqual([]);

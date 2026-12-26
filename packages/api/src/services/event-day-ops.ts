@@ -4,8 +4,6 @@ import {
   EventDayChangesSinceLastHandoffSchema,
   EventDayIssueSchema,
   EventDayOpsBoardSchema,
-  EventDaySetupProgressSchema,
-  EventDaySupplierArrivalSchema,
   EventPhaseSchema,
   EventSchema,
   OpsStatusUpdateSchema,
@@ -14,12 +12,13 @@ import {
   TaskCompletionEventSchema,
   UpdateEventDayIssueInputSchema,
   UpdateOpsTaskStatusInputSchema,
+  eventDaySetupProgress,
+  resolveRotaTimeZone,
   type CreateEventDayIssueInput,
   type Event,
   type EventDayChangesSinceLastHandoff,
   type EventDayIssue,
   type EventDayOpsBoard,
-  type EventDaySetupProgress,
   type EventDaySupplierArrival,
   type EventPhase,
   type OpsStatusUpdate,
@@ -47,7 +46,9 @@ import { newestHandoffPack } from "./newest-handoff-pack.js";
 import { mayBeGiven } from "./venue-stands.js";
 import { recordEventPlanChange } from "./event-plan-lifecycle.js";
 import { clipped } from "./client-answer-notice.js";
-import { staffNote, statusLine } from "./event-day-staff-words.js";
+import { heldTogether, staffNote, statusLine } from "./event-day-staff-words.js";
+import { wallDay, wallTime } from "./booking-move-feed.js";
+import { listEventArrivals, type EventArrival } from "./supplier-arrivals.js";
 
 /**
  * Who the event's change feed names for a tick or a logged issue (the signed-in
@@ -254,44 +255,61 @@ function serializeStatusUpdate(row: OpsStatusUpdateRow): OpsStatusUpdate {
   });
 }
 
-function buildSetupProgress(tasks: readonly OpsTask[]): EventDaySetupProgress {
-  const totalTasks = tasks.length;
-  const doneTasks = tasks.filter((task) => task.status === "done").length;
-  const blockedTasks = tasks.filter((task) => task.status === "blocked").length;
-  const activeTasks = tasks.filter((task) => task.status !== "done" && task.status !== "blocked" && task.status !== "waived").length;
-  const percent = totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100);
-  return EventDaySetupProgressSchema.parse({ totalTasks, doneTasks, blockedTasks, activeTasks, percent });
+/** "Fri 13 Nov, 16:00": an instant on the venue's clock, in the house's words. */
+function dayAndTime(at: Date, timeZone: string): string {
+  return `${wallDay(at, timeZone)}, ${wallTime(at, timeZone)}`;
+}
+
+/** ", leaving by 18:00", naming the day when it is not the day the words
+ *  before it name; nothing when the office gave no leaving time. */
+function leavingWords(leavesBy: Date | null, after: Date, timeZone: string): string {
+  if (leavesBy === null) return "";
+  const sameDay = wallDay(leavesBy, timeZone) === wallDay(after, timeZone);
+  return `, leaving by ${sameDay ? wallTime(leavesBy, timeZone) : dayAndTime(leavesBy, timeZone)}`;
+}
+
+/** Where a supplier stands, always with its day: they come from two days
+ *  before their booking to a day after it. */
+function arrivalStatus(arrival: EventArrival, now: Date, timeZone: string, planned: string): string {
+  if (arrival.leftAt !== null) return `Gone ${dayAndTime(arrival.leftAt, timeZone)}`;
+  if (arrival.arrivedAt !== null) {
+    return `Arrived ${dayAndTime(arrival.arrivedAt, timeZone)}${leavingWords(arrival.leavesBy, arrival.arrivedAt, timeZone)}`;
+  }
+  // What the record holds, not that they are late or missing: the floor may
+  // simply not have pressed the button.
+  return `Due ${planned}${arrival.arrivesAt.getTime() < now.getTime() ? " · not marked in" : ""}`;
 }
 
 /**
- * An "arrival" is a supplier someone actually captured: a named supplier, an
- * arrival window, or both. The compiler also emits prompts derived from the
- * approved snapshot ("Decor supplier handoff", "Supplier coordination check")
- * which carry neither — those are notes about what to check, not people
- * turning up at a door, and listing them under Supplier arrivals told a
- * hallkeeper vans were booked when none were. They stay on the board as
- * handoff notes (rendered from `handoffPack.supplierInstructions`) so nothing
- * is hidden; they are simply not counted as arrivals.
+ * One line of the board's "Supplier arrivals": a supplier the office recorded
+ * for one of the event's bookings on the Day Board (supplier-arrivals.ts),
+ * when they are due or came, and at which door, on the venue's own clock.
+ *
+ * Only a recorded arrival is one. The compiler also emits prompts derived from
+ * the approved snapshot ("Decor supplier handoff", "Supplier coordination
+ * check"): those are notes about what to check, not people turning up at a
+ * door, and listing them here told a hallkeeper vans were booked when none
+ * were. They stay on the board as handoff notes (rendered from
+ * `handoffPack.supplierInstructions`), so nothing is hidden.
  */
-export function isCapturedSupplierArrival(
-  instruction: { readonly supplierId: string | null; readonly arrivalWindow: string | null },
-): boolean {
-  return instruction.supplierId !== null || instruction.arrivalWindow !== null;
-}
-
-function buildSupplierArrivals(bundle: NonNullable<EventDayOpsBoard["handoffPack"]>): readonly EventDaySupplierArrival[] {
-  return bundle.supplierInstructions
-    .filter(isCapturedSupplierArrival)
-    .map((instruction) => EventDaySupplierArrivalSchema.parse({
-      instructionId: instruction.id,
-      title: instruction.title,
-      category: instruction.category,
-      arrivalWindow: instruction.arrivalWindow,
-      detail: instruction.detail,
-      statusLabel: instruction.arrivalWindow === null
-        ? "Supplier named · arrival window not captured"
-        : `Expected ${instruction.arrivalWindow}`,
-    }));
+export function supplierArrivalLine(arrival: EventArrival, now: Date): EventDaySupplierArrival {
+  // A venue whose stored zone cannot be read must not take the board down.
+  const timeZone = resolveRotaTimeZone(arrival.timeZone);
+  const planned = `${dayAndTime(arrival.arrivesAt, timeZone)}${leavingWords(arrival.leavesBy, arrival.arrivesAt, timeZone)}`;
+  const door = arrival.entrance === null ? "Door not recorded" : `Door: ${arrival.entrance}`;
+  return {
+    // The arrival's own id. The key's name is older than what it now holds: it
+    // was a handoff pack's supplier instruction. The page uses it only to tell
+    // the cards apart, and pages open since before refuse a key they don't know.
+    instructionId: arrival.id,
+    title: arrival.supplierName,
+    category: arrival.category ?? "supplier",
+    arrivalWindow: planned,
+    // Staff's own words to staff, under the public-wording rule in the board's
+    // schema: held together, so a door's name never fails the whole board.
+    detail: heldTogether(`${arrival.room} · ${door}`),
+    statusLabel: arrivalStatus(arrival, now, timeZone, planned),
+  };
 }
 
 function buildChanges(bundle: EventDayOpsBoard["handoffPack"]): EventDayChangesSinceLastHandoff {
@@ -367,7 +385,7 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     ? null
     : await getOpsHandoffPackBundle(db, latestPackRow.id);
 
-  const [phaseRows, assignmentRows, issueRows, updateRows, escalationRows] = await Promise.all([
+  const [phaseRows, assignmentRows, issueRows, updateRows, escalationRows, arrivals] = await Promise.all([
     db.select().from(eventPhases).where(eq(eventPhases.eventId, eventRow.id)).orderBy(eventPhases.sortOrder),
     db.select().from(taskAssignments).where(eq(taskAssignments.eventId, eventRow.id)).orderBy(taskAssignments.createdAt),
     db.select().from(eventDayIssues).where(eq(eventDayIssues.eventId, eventRow.id)).orderBy(desc(eventDayIssues.createdAt)),
@@ -375,7 +393,9 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
       .orderBy(desc(opsStatusUpdates.createdAt)).limit(STATUS_LINES_ON_THE_BOARD),
     db.select({ message: opsStatusUpdates.message }).from(opsStatusUpdates).where(standingEscalationLines(eventRow.id))
       .orderBy(desc(opsStatusUpdates.createdAt)).limit(ESCALATION_NOTES_ON_THE_BOARD),
+    listEventArrivals(db, eventRow),
   ]);
+  const now = new Date();
 
   const phases = phaseRows.map(serializePhase);
   const assignments = assignmentRows.map(serializeAssignment);
@@ -389,8 +409,9 @@ export async function getEventDayOpsBoard(db: Database, eventRow: EventRow): Pro
     assignments,
     issues,
     statusUpdates,
-    setupProgress: buildSetupProgress(handoffPack?.opsTasks ?? []),
-    supplierArrivals: handoffPack === null ? [] : buildSupplierArrivals(handoffPack),
+    setupProgress: eventDaySetupProgress(handoffPack?.opsTasks ?? []),
+    // Whether or not a plan was ever compiled: the florist is due all the same.
+    supplierArrivals: arrivals.map((arrival) => supplierArrivalLine(arrival, now)),
     escalationNotes: buildEscalationNotes(issues, escalationRows.map((row) => row.message)),
     changesSinceLastHandoff: buildChanges(handoffPack),
     sourceStatus: handoffPack === null ? "missing_handoff" : "ready",

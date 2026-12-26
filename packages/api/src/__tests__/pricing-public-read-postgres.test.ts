@@ -11,10 +11,10 @@ import { extractRoutes } from "../test-support/route-tree.js";
 
 // ---------------------------------------------------------------------------
 // A price is the venue's own (Blake, 17 October 2026; PR #117): the price
-// list, a single rate, its history, the estimate, the Pricing desk and an
-// enquiry's quote are read by the venue's commercial team alone, and a
-// visitor is asked to enquire, never shown a price. The agreed rule is that
-// no public route lets a dated or venue-internal rate out.
+// list, a single rate, its history, the estimate and the Pricing desk are read
+// by the venue's commercial team alone, and a visitor is asked to enquire,
+// never shown a price. The agreed rule is that no public route lets a dated or
+// venue-internal rate out.
 //
 // pricing-rules-read-guard.test.ts pins the gates with a mocked database.
 // This suite proves the rule at the boundary that owns it: the whole API as
@@ -151,7 +151,6 @@ describe.skipIf(testUrl === undefined)("no public read lets a price out (whole A
     { method: "GET", url: `/venues/${venue}/pricing-desk/advice` },
     { method: "GET", url: `/venues/${venue}/proposal-templates` },
     { method: "GET", url: `/venues/${venue}/competitor-watch` },
-    { method: "GET", url: `/enquiries/${enquiry}/quote` },
     { method: "GET", url: "/quotes" },
   ];
 

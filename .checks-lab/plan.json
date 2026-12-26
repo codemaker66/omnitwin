@@ -1,0 +1,48 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "web-changed-files-linted",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/AdminPanel.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/registry-lost-answer.ts src/components/shared/FileUploader.tsx src/components/shared/__tests__/ActivityFlows.test.tsx"
+    },
+    {
+     "name": "web-tests-that-reach-the-change",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest related --run src/components/dashboard/AdminPanel.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/registry-lost-answer.ts src/components/shared/FileUploader.tsx src/components/shared/__tests__/ActivityFlows.test.tsx"
+    },
+    {
+     "name": "web-tests-that-read-the-source",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run src/__tests__/public-claim-guard.test.ts src/__tests__/bundle-splitting.test.ts src/__tests__/route-inventory.test.ts src/__tests__/config-files-are-checked.test.ts src/__tests__/first-file-fails.test.tsx"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "the-changed-pages-looked-at",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh"
+    },
+    {
+     "name": "planted-faults",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    }
+   ]
+  }
+ }
+}

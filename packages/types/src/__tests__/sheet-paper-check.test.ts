@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   HallkeeperSheetV2Schema,
   SheetPaperCheckQuerySchema,
@@ -17,6 +18,7 @@ import {
 const SNAPSHOT = "5b8f2c1e-3d4a-4f6b-9c7d-1e2f3a4b5c6d";
 const CONFIG = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const FINGERPRINT = "0123456789abcdef";
+const HOURS = "fedcba9876543210";
 
 describe("the check link a printed copy carries", () => {
   it("names an issued copy by snapshot, version and fingerprint, and nothing else", () => {
@@ -37,6 +39,17 @@ describe("the check link a printed copy carries", () => {
     expect(withPrintedAt(base, "06:02<script>")).toBe(base);
   });
 
+  it("carries the mark of the printed hours in an approved copy's link, before the printed minute", () => {
+    const url = withPrintedAt(buildSheetPaperCheckUrl("https://venviewer.com", {
+      kind: "issued", issue: { snapshotId: SNAPSHOT, version: 7, fingerprint: FINGERPRINT, hours: HOURS },
+    }), "2026-10-17T06:02");
+    expect(url).toBe(`https://venviewer.com/sheet-check?s=${SNAPSHOT}&v=7&h=${FINGERPRINT}&t=${HOURS}&p=2026-10-17T06:02`);
+    expect(parseSheetPaperLink(new URL(url).searchParams)).toEqual({
+      query: { s: SNAPSHOT, v: 7, h: FINGERPRINT, t: HOURS },
+      claim: { kind: "issued", version: 7, printed: "2026-10-17T06:02" },
+    });
+  });
+
   it("carries the first sixteen hex characters of the source hash", () => {
     expect(paperFingerprint(`${FINGERPRINT}${"f".repeat(48)}`)).toBe(FINGERPRINT);
   });
@@ -52,6 +65,24 @@ describe("reading a scanned link", () => {
       query: { s: SNAPSHOT, v: 7, h: FINGERPRINT },
       claim: { kind: "issued", version: 7, printed: "2026-10-17T06:02" },
     });
+  });
+
+  it("reads a link whose hours mark is damaged as a link without one", () => {
+    const paper = { s: SNAPSHOT, v: "7", h: FINGERPRINT };
+    const without = { s: SNAPSHOT, v: 7, h: FINGERPRINT };
+    // A sound one is read, on the page and by the server.
+    expect(parseSheetPaperLink(new URLSearchParams({ ...paper, t: HOURS }))?.query).toEqual({ ...without, t: HOURS });
+    expect(SheetPaperCheckQuerySchema.parse({ ...paper, t: HOURS })).toEqual({ ...without, t: HOURS });
+    for (const damaged of [HOURS.toUpperCase(), HOURS.slice(1), ""]) {
+      expect(parseSheetPaperLink(new URLSearchParams({ ...paper, t: damaged })), damaged)
+        .toEqual({ query: without, claim: { kind: "issued", version: 7, printed: null } });
+      expect(SheetPaperCheckQuerySchema.parse({ ...paper, t: damaged }), damaged).toEqual(without);
+      // Never the working copy's shape, even on a link that carries both.
+      expect(SheetPaperCheckQuerySchema.parse({ ...paper, c: CONFIG, t: damaged }), damaged).toEqual(without);
+    }
+    // Twice in one link: the page reads both, and the server is handed a list.
+    expect(parseSheetPaperLink(new URLSearchParams([...Object.entries(paper), ["t", HOURS], ["t", "0000000000000000"]]))?.query).toEqual(without);
+    expect(SheetPaperCheckQuerySchema.parse({ ...paper, t: [HOURS, HOURS] })).toEqual(without);
   });
 
   it("reads a working copy", () => {
@@ -123,6 +154,18 @@ describe("the answer carries version state only", () => {
     { state: "unknown" },
   ])("accepts %j", (result) => {
     expect(SheetPaperCheckResultSchema.parse(result)).toEqual(result);
+  });
+
+  it("an answer keeps its hours, and one without them still reads", () => {
+    for (const hours of ["as_printed", "changed"] as const) {
+      expect(SheetPaperCheckResultSchema.parse({ state: "current", version: 7, hours })).toEqual({ state: "current", version: 7, hours });
+    }
+    const without = SheetPaperCheckResultSchema.parse({ state: "current", version: 7 });
+    expect(Object.keys(without).sort()).toEqual(["state", "version"]);
+    expect(SheetPaperCheckResultSchema.safeParse({ state: "current", version: 7, hours: "moved" }).success).toBe(false);
+    // A page opened before the release knows only this much of "current". It leaves the new key out and still reads the answer.
+    const earlierPage = z.object({ state: z.literal("current"), version: z.number().int().min(1).max(99_999) });
+    expect(earlierPage.parse({ state: "current", version: 7, hours: "changed" })).toEqual({ state: "current", version: 7 });
   });
 
   it("strips anything else a server might add", () => {

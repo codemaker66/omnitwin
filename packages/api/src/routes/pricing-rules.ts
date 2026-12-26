@@ -18,7 +18,7 @@ import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAdministerVenue, canManageCommercial, canWritePricing } from "../utils/query.js";
 import { poundsToMinor } from "../services/money.js";
-import { calculatePrice } from "../services/price-calculator.js";
+import { calculatePrice, spanEndMinute } from "../services/price-calculator.js";
 import type { PricingRuleInput } from "../services/price-calculator.js";
 import {
   findRateAddedFromAdvice,
@@ -84,8 +84,9 @@ const EstimateBody = z.object({
   spaceId: Id,
   eventDate: CalendarDate,
   startTime: z.string().regex(CLOCK_TIME),
-  // An event that ends at midnight is asked for as 24:00 of its own day
-  // (the web's when-ribbon-price.ts): the one end that is not on the clock.
+  // An end by 06:00 may be the next morning's (spanEndMinute). The midnight
+  // that ends the event's own day is asked for as 24:00 (the web's
+  // when-ribbon-price.ts) or as 00:00; 24:00 is the one text not on the clock.
   endTime: z.string().regex(new RegExp(`${CLOCK_TIME.source}|^24:00$`)),
   guestCount: z.number().int().min(1).max(10000),
 });
@@ -626,9 +627,13 @@ export async function pricingRuleRoutes(
       return reply.status(404).send({ error: "Space not found in this venue", code: "NOT_FOUND" });
     }
 
-    // Reject inverted time ranges — computeHours would silently return 0
-    if (parsed.data.startTime >= parsed.data.endTime) {
-      return reply.status(400).send({ error: "startTime must be before endTime", code: "VALIDATION_ERROR" });
+    // Refuse two times that make no event: computeHours would silently return
+    // 0 for them. An evening that ends after midnight, by 06:00, is an event,
+    // priced on the day it starts.
+    if (spanEndMinute(parsed.data.startTime, parsed.data.endTime) === null) {
+      return reply.status(400).send({
+        error: "The end must be later than the start, or by 06:00 the next morning", code: "VALIDATION_ERROR",
+      });
     }
 
     // Fetch active, non-deleted rules for this venue

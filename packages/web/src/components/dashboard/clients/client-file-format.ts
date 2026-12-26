@@ -351,10 +351,14 @@ function say(entry: ClientFileEntry, facts: ClientFileFacts, placed: boolean): S
     case "deal": {
       const worth = money(facts);
       const day = eventDateParts(facts.day ?? null);
+      // The day a deal was won or lost, where its timeline says. The day an
+      // archived one was filed is not that day, and one still being worked on gives none.
+      const since = facts.state === "won" || facts.state === "lost" ? wallMoment(facts.stateSince)?.day : undefined;
+      const stands = state === null || since === undefined ? state : `${state} on ${dayWords(since, true)}`;
       return {
         what, title,
         details: [
-          facts.won === true && facts.state === "archived" ? "Won, now archived" : state, worth === null ? null : `worth ${worth}`,
+          facts.won === true && facts.state === "archived" ? "Won, now archived" : stands, worth === null ? null : `worth ${worth}`,
           day === null ? null : `for ${day.full}`, facts.guests === undefined ? null : guestsPhrase(facts.guests),
         ],
       };

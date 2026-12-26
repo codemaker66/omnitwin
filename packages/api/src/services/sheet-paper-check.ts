@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   ConfigurationReviewStatusSchema,
+  SHEET_PAPER_FINGERPRINT_LENGTH,
   buildSheetPaperCheckUrl,
   isTerminalReviewStatus,
   isIssuedPaperQuery,
@@ -9,9 +10,11 @@ import {
   type SheetPaperCheck,
   type SheetPaperCheckQuery,
   type SheetPaperCheckResult,
+  type Timing,
 } from "@omnitwin/types";
 import { configurationSheetSnapshots, configurations } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { hoursOnRecord } from "./hallkeeper-sheet-v2-data.js";
 
 // ---------------------------------------------------------------------------
 // Paper that knows its version (One Living Record, first slice).
@@ -20,6 +23,10 @@ import type { Database } from "../db/client.js";
 // open without signing in. This service answers that page with version state
 // only — current, superseded (with the version to ask for), not approved,
 // retired or unknown — never event, room, guest or contact content.
+//
+// The version does not change when the Diary moves an evening, so for a
+// current approved copy the answer also says whether the hours printed on it
+// are still on record: yes or no, never which hours or what changed.
 //
 // It cannot be used to enumerate sheets: an issued copy is named by a random
 // snapshot id AND a 64-bit fingerprint of that snapshot's source hash, and
@@ -81,6 +88,42 @@ async function layoutOfHandle(db: Database, handle: string): Promise<string | nu
     .where(sql`${handleOfLayout} = ${handle}::uuid`)
     .limit(1);
   return row?.id ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// How an approved copy says which hours it prints.
+//
+// Approval freezes the layout, not the hours: Setup from, Ready by and Guests
+// in are read from the Diary each time a sheet is opened. So an approved
+// copy's link carries, in `t`, a mark of the hours printed on that very copy:
+// 16 hex characters of a SHA-256 digest under this service's own prefix. The
+// mark is never written into a snapshot.
+//
+// The layout's id is in the digest so that nobody can work the hours out from
+// a link alone. There are few enough minutes in a year to try them all, but
+// the link does not carry the id, and it cannot be guessed.
+//
+// Whole minutes, because the paper prints hours and minutes: 18:00:20 and
+// 18:00:50 are the same print.
+//
+// The derivation is fixed for good, like the handle's: a copy printed today
+// must still be answered.
+// ---------------------------------------------------------------------------
+
+const PRINTED_HOURS_PREFIX = "venviewer:sheet-paper:hours:v1:";
+
+/** Whole minutes since 1970, rounded down; "-" for no time, or one that does not parse. */
+function wholeMinutes(instant: string | null): string {
+  const ms = instant === null ? Number.NaN : Date.parse(instant);
+  return Number.isNaN(ms) ? "-" : String(Math.floor(ms / 60_000));
+}
+
+/** The mark an approved copy's link carries for the hours it prints. */
+export function printedHoursMark(configId: string, timing: Timing): string {
+  return createHash("sha256")
+    .update(`${PRINTED_HOURS_PREFIX}${configId.toLowerCase()}:${wholeMinutes(timing.eventStart)}:${wholeMinutes(timing.setupBy)}`, "utf8")
+    .digest("hex")
+    .slice(0, SHEET_PAPER_FINGERPRINT_LENGTH);
 }
 
 /**
@@ -161,8 +204,17 @@ export function decideSheetPaperCheck(facts: SheetPaperFacts): SheetPaperCheckRe
     : { state: "not_approved" };
 }
 
-/** Read the facts for one scanned link and decide. Three reads at most, all
- *  indexed but a working copy's handle (layoutOfHandle). */
+/**
+ * Read the facts for one scanned link and decide. Three reads at most, all
+ * indexed but a working copy's handle (layoutOfHandle), for every answer but
+ * one: a current approved copy that carries the mark of its hours is also
+ * compared with the Diary as it is now, which reads the layout's events, their
+ * bookings, their phases and the changeover rules, each once however many
+ * bookings there are (hoursOnRecord).
+ *
+ * A copy's hours stand when any set of hours a sheet of the layout can print
+ * now has its mark: the same copy is right again when a booking is moved back.
+ */
 export async function resolveSheetPaperCheck(
   db: Database,
   query: SheetPaperCheckQuery,
@@ -194,6 +246,8 @@ export async function resolveSheetPaperCheck(
   }
 
   const [config] = await db.select({
+    spaceId: configurations.spaceId,
+    venueId: configurations.venueId,
     reviewStatus: configurations.reviewStatus,
     approvedAt: configurations.approvedAt,
   })
@@ -215,7 +269,7 @@ export async function resolveSheetPaperCheck(
     .orderBy(desc(configurationSheetSnapshots.version))
     .limit(1);
 
-  return decideSheetPaperCheck({
+  const answer = decideSheetPaperCheck({
     claim,
     named,
     config,
@@ -223,6 +277,12 @@ export async function resolveSheetPaperCheck(
       ? null
       : { id: latest.id, version: latest.version, approvedAt: latest.approvedAt },
   });
+  if (answer.state !== "current" || !isIssuedPaperQuery(query) || query.t === undefined) return answer;
+
+  const onPaper = query.t;
+  const onRecord = await hoursOnRecord(db, { id: configId, spaceId: config.spaceId, venueId: config.venueId });
+  const stand = onRecord.some((timing) => printedHoursMark(configId, timing) === onPaper);
+  return { ...answer, hours: stand ? "as_printed" : "changed" };
 }
 
 /** The approved version a served sheet is, when it is one. */
@@ -236,6 +296,11 @@ export interface SheetIssue {
  * The paper check a served sheet carries: its check link and that link as a
  * QR matrix for renderers without an encoder (the web print). A working copy
  * is named by its layout's handle, never by the layout's id (workingCopyHandle).
+ *
+ * `timing` is the hours this very response prints, so that an approved copy's
+ * link carries their mark (printedHoursMark); null when it prints none. A
+ * working copy is never "current", so its link has nothing to say about hours.
+ *
  * Returns null if the QR cannot be encoded; the sheet then prints no code at all
  * (hallkeeper-pdf-v2.ts sheetQrTarget), never a code for its own address, which names the layout by its id.
  */
@@ -243,11 +308,20 @@ export async function buildSheetPaperCheck(
   baseUrl: string,
   configId: string,
   issue: SheetIssue | null,
+  timing: Timing | null = null,
 ): Promise<SheetPaperCheck | null> {
   const url = buildSheetPaperCheckUrl(baseUrl, issue === null
     // The link's `c` takes the handle in the place the layout's id once stood.
     ? { kind: "working", configId: workingCopyHandle(configId) }
-    : { kind: "issued", issue: { snapshotId: issue.snapshotId, version: issue.version, fingerprint: paperFingerprint(issue.sourceHash) } });
+    : {
+      kind: "issued",
+      issue: {
+        snapshotId: issue.snapshotId,
+        version: issue.version,
+        fingerprint: paperFingerprint(issue.sourceHash),
+        hours: timing === null ? undefined : printedHoursMark(configId, timing),
+      },
+    });
   try {
     const QRCode = await import("qrcode");
     const { modules } = QRCode.create(url, { errorCorrectionLevel: "M" });

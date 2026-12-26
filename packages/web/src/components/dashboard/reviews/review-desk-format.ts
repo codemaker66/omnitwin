@@ -118,9 +118,29 @@ export function eventCalendarDate(entry: PendingReviewEntry): string | null {
   return entry.eventStartsAt === null ? null : venueCalendarDate(entry.eventStartsAt);
 }
 
-/** "Grand Hall · 120 guests · Planned by Fiona Grant": what a reviewer weighs a layout by. */
-export function queueDetails(entry: PendingReviewEntry): string[] {
+/** The name of the venue a layout is for, to show to somebody who sees every
+ *  venue's. Null for a venue's own reviewers, who have only their own, and null
+ *  where the name is not known: then nothing is said of it. */
+export function venueShown(entry: PendingReviewEntry, acrossVenues: boolean): string | null {
+  const name = entry.venueName?.trim() ?? "";
+  return acrossVenues && name !== "" ? name : null;
+}
+
+/** Whom an approval emails at the venue, for somebody who sees every venue's
+ *  layouts: "the hallkeepers at North Hall". Null for a venue's own reviewer,
+ *  to whom they are "your hallkeepers". */
+export function hallkeepersEmailed(entry: PendingReviewEntry, acrossVenues: boolean): string | null {
+  if (!acrossVenues) return null;
+  const venue = venueShown(entry, acrossVenues);
+  return venue === null ? "the venue's hallkeepers" : `the hallkeepers at ${venue}`;
+}
+
+/** "Grand Hall · 120 guests · Planned by Fiona Grant": what a reviewer weighs a
+ *  layout by. Led by its venue for somebody who sees every venue's. */
+export function queueDetails(entry: PendingReviewEntry, acrossVenues: boolean): string[] {
   const details: string[] = [];
+  const venue = venueShown(entry, acrossVenues);
+  if (venue !== null) details.push(venue);
   if (entry.spaceName !== null) details.push(entry.spaceName);
   details.push(`${entry.guestCount.toLocaleString("en-GB")} ${entry.guestCount === 1 ? "guest" : "guests"}`);
   if (entry.plannerName !== null) details.push(`Planned by ${entry.plannerName}`);

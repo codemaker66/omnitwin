@@ -30,7 +30,7 @@ import { correctedNowMs } from "../../../lib/clock-offset.js";
 import { leavesUnknown, settlesNothing } from "../../../lib/may-have-landed.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import { useDayRead } from "../hooks/useDayRead.js";
-import { formatInlineDay, formatWallDay, formatWallTime, msToWallInput, wallInputToMs, wallInstant } from "../lib/board-time.js";
+import { LATEST_WALL_INPUT, formatInlineDay, formatWallDay, formatWallTime, msToWallInput, wallInputToMs, wallInstant } from "../lib/board-time.js";
 import { bookingStateLabel, bookingTimeLabel } from "../lib/board-overview.js";
 import { extendedDecisionMs } from "../lib/extend-decision.js";
 import {
@@ -1386,8 +1386,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
                 {BOARD_COPY.drawer.fields.decisionAt}
                 <input
                   type="datetime-local"
+                  max={LATEST_WALL_INPUT}
                   value={promotion.decisionAt}
                   disabled={held}
+                  aria-required="true"
                   aria-invalid={promotionErrors["decisionAt"] !== undefined}
                   onChange={(event) => { const decisionAt = event.target.value; setPromotion((previous) => (previous === null ? previous : { ...previous, decisionAt })); }}
                 />
@@ -1401,6 +1403,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
                 type="text"
                 value={promotion.nextAction}
                 disabled={held}
+                aria-required="true"
                 aria-invalid={promotionErrors["nextAction"] !== undefined}
                 onChange={(event) => { const nextAction = event.target.value; setPromotion((previous) => (previous === null ? previous : { ...previous, nextAction })); }}
               />
@@ -1411,8 +1414,10 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               {BOARD_COPY.drawer.fields.nextActionDueAt}
               <input
                 type="datetime-local"
+                max={LATEST_WALL_INPUT}
                 value={promotion.nextActionDueAt}
                 disabled={held}
+                aria-required="true"
                 aria-invalid={promotionErrors["nextActionDueAt"] !== undefined}
                 onChange={(event) => { const nextActionDueAt = event.target.value; setPromotion((previous) => (previous === null ? previous : { ...previous, nextActionDueAt })); }}
               />
@@ -1622,6 +1627,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             {BOARD_COPY.drawer.fields.startsAt}
             <input
               type="datetime-local"
+              max={LATEST_WALL_INPUT}
               value={form.startsAt}
               onChange={onText("startsAt")}
               aria-invalid={fieldErrors["startsAt"] !== undefined}
@@ -1633,6 +1639,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             {BOARD_COPY.drawer.fields.endsAt}
             <input
               type="datetime-local"
+              max={LATEST_WALL_INPUT}
               value={form.endsAt}
               onChange={onText("endsAt")}
               aria-invalid={fieldErrors["endsAt"] !== undefined}
@@ -1683,6 +1690,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               {BOARD_COPY.drawer.fields.decisionAt}
               <input
                 type="datetime-local"
+                max={LATEST_WALL_INPUT}
                 value={form.decisionAt}
                 onChange={onText("decisionAt")}
                 aria-required="true"
@@ -1707,6 +1715,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               {BOARD_COPY.drawer.fields.nextActionDueAt}
               <input
                 type="datetime-local"
+                max={LATEST_WALL_INPUT}
                 value={form.nextActionDueAt}
                 onChange={onText("nextActionDueAt")}
                 aria-required="true"

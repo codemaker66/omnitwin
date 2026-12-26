@@ -2,7 +2,9 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import { EVENT_DAY_ISSUE_AUDIENCE, isCapturedSupplierArrival, resolveTaskStatusTransition } from "../services/event-day-ops.js";
+import { EventDaySupplierArrivalSchema } from "@omnitwin/types";
+import { EVENT_DAY_ISSUE_AUDIENCE, resolveTaskStatusTransition, supplierArrivalLine } from "../services/event-day-ops.js";
+import type { EventArrival } from "../services/supplier-arrivals.js";
 
 process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
@@ -151,30 +153,97 @@ describe("event-day ops API", () => {
   });
 });
 
-
 // ---------------------------------------------------------------------------
-// Supplier arrivals vs handoff notes (Ship Friday, Lane 6)
+// Supplier arrivals (T-1086)
 //
-// compileSupplierInstructions derives prompts from the approved snapshot
-// ("Decor supplier handoff", "Supplier coordination check") that carry no
-// supplier and no arrival window. Listing those under "Supplier arrivals"
-// told a hallkeeper that vans were booked when nobody had booked one. An
-// arrival is something somebody captured; everything else is a note.
+// The board listed only those lines of the handoff pack that carry a supplier
+// or an arrival window, and nothing ever wrote either, so it said nobody was
+// expected while the Day Board had the florist at eleven. It lists the
+// arrivals the office recorded for the event now, on the venue's own clock.
+// Every instant is written out: the words must not depend on this machine.
 // ---------------------------------------------------------------------------
 
-describe("isCapturedSupplierArrival", () => {
-  it("counts an arrival window as captured", () => {
-    expect(isCapturedSupplierArrival({ supplierId: null, arrivalWindow: "16:00-16:30" })).toBe(true);
+describe("supplierArrivalLine", () => {
+  const MORNING = new Date("2026-11-13T09:00:00Z");
+  const EVENING = new Date("2026-11-13T20:00:00Z");
+  const FLORIST: EventArrival = {
+    id: "00000000-0000-4000-8000-000000002101",
+    supplierName: "Thistle & Fern Flowers",
+    category: "florist",
+    arrivesAt: new Date("2026-11-13T16:00:00Z"),
+    leavesBy: new Date("2026-11-13T18:00:00Z"),
+    entrance: "the Saloon's side door",
+    arrivedAt: null,
+    leftAt: null,
+    room: "Grand Hall",
+    timeZone: "Europe/London",
+  };
+
+  it("says who is due, when and at which door, on the venue's clock", () => {
+    expect(supplierArrivalLine(FLORIST, MORNING)).toEqual({
+      instructionId: "00000000-0000-4000-8000-000000002101",
+      title: "Thistle & Fern Flowers",
+      category: "florist",
+      arrivalWindow: "Fri 13 Nov, 16:00, leaving by 18:00",
+      statusLabel: "Due Fri 13 Nov, 16:00, leaving by 18:00",
+      detail: "Grand Hall · Door: the Saloon's side door",
+    });
+    expect(supplierArrivalLine({ ...FLORIST, timeZone: "Europe/Paris" }, MORNING)).toMatchObject({
+      arrivalWindow: "Fri 13 Nov, 17:00, leaving by 19:00",
+      statusLabel: "Due Fri 13 Nov, 17:00, leaving by 19:00",
+    });
   });
 
-  it("counts a named supplier as captured even without a window", () => {
-    expect(isCapturedSupplierArrival({
-      supplierId: "00000000-0000-4000-8000-000000002099",
-      arrivalWindow: null,
-    })).toBe(true);
+  it("says a door nobody recorded is not recorded, and makes up no leaving time and no trade", () => {
+    expect(supplierArrivalLine({ ...FLORIST, category: null, leavesBy: null, entrance: null }, MORNING)).toMatchObject({
+      category: "supplier",
+      arrivalWindow: "Fri 13 Nov, 16:00",
+      statusLabel: "Due Fri 13 Nov, 16:00",
+      detail: "Grand Hall · Door not recorded",
+    });
   });
 
-  it("does not count a compiler prompt with neither as an arrival", () => {
-    expect(isCapturedSupplierArrival({ supplierId: null, arrivalWindow: null })).toBe(false);
+  it("names the day of a leaving time after midnight", () => {
+    expect(supplierArrivalLine({ ...FLORIST, leavesBy: new Date("2026-11-14T01:00:00Z") }, MORNING).statusLabel)
+      .toBe("Due Fri 13 Nov, 16:00, leaving by Sat 14 Nov, 01:00");
+  });
+
+  it("says a due supplier nobody marked in is not marked in", () => {
+    expect(supplierArrivalLine(FLORIST, new Date("2026-11-13T16:01:00Z")).statusLabel)
+      .toBe("Due Fri 13 Nov, 16:00, leaving by 18:00 · not marked in");
+  });
+
+  it("says who has arrived and who has gone", () => {
+    const arrived = { ...FLORIST, arrivedAt: new Date("2026-11-13T15:52:00Z") };
+    expect(supplierArrivalLine(arrived, EVENING).statusLabel).toBe("Arrived Fri 13 Nov, 15:52, leaving by 18:00");
+    expect(supplierArrivalLine({ ...arrived, leftAt: new Date("2026-11-13T18:10:00Z") }, EVENING).statusLabel).toBe("Gone Fri 13 Nov, 18:10");
+  });
+
+  // Due before midnight and marked in after it: the leaving time is on the
+  // day the label names, though not on the day they were due.
+  it("reads a leaving time's day beside the day the label names", () => {
+    const crossing = { ...FLORIST, arrivesAt: new Date("2026-11-13T23:30:00Z"), leavesBy: new Date("2026-11-14T01:30:00Z"), arrivedAt: new Date("2026-11-14T00:10:00Z") };
+    expect(supplierArrivalLine(crossing, new Date("2026-11-14T00:20:00Z"))).toMatchObject({
+      arrivalWindow: "Fri 13 Nov, 23:30, leaving by Sat 14 Nov, 01:30",
+      statusLabel: "Arrived Sat 14 Nov, 00:10, leaving by 01:30",
+    });
+  });
+
+  it("says which 01:30 it is on the night the clocks go back", () => {
+    const window = (arrivesAt: string): string | null =>
+      supplierArrivalLine({ ...FLORIST, arrivesAt: new Date(arrivesAt), leavesBy: null }, new Date("2026-10-24T09:00:00Z")).arrivalWindow;
+    expect(window("2026-10-25T00:30:00Z")).toBe("Sun 25 Oct, 01:30 BST");
+    expect(window("2026-10-25T01:30:00Z")).toBe("Sun 25 Oct, 01:30 GMT");
+  });
+
+  // One door's name, or one venue's unreadable zone, must not take the whole
+  // board down: the board's schema refuses the rule's phrases in `detail`.
+  it("keeps a door's own words, whatever the wording rule makes of them", () => {
+    const line = supplierArrivalLine({ ...FLORIST, entrance: "the fire approved exit" }, MORNING);
+    expect(EventDaySupplierArrivalSchema.parse(line)).toEqual(line);
+    expect(line.detail.replace(/\u00a0/gu, " ")).toBe("Grand Hall · Door: the fire approved exit");
+    const nowhere = supplierArrivalLine({ ...FLORIST, timeZone: "Nowhere/Real" }, MORNING);
+    expect(EventDaySupplierArrivalSchema.parse(nowhere)).toEqual(nowhere);
+    expect(nowhere.statusLabel).toBe("Due Fri 13 Nov, 16:00, leaving by 18:00");
   });
 });

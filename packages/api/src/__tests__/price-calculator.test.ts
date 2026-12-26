@@ -43,6 +43,27 @@ describe("computeHours", () => {
   it("calculates 4 hours", () => { expect(computeHours("10:00", "14:00")).toBe(4); });
   it("calculates 8 hours", () => { expect(computeHours("09:00", "17:00")).toBe(8); });
   it("returns 0 for same time", () => { expect(computeHours("10:00", "10:00")).toBe(0); });
+
+  // An end earlier on the clock is the next morning's, up to and including
+  // 06:00. After that the two times make no event.
+  it("runs on past midnight to an end by 06:00 the next morning", () => {
+    expect(computeHours("22:00", "06:00")).toBe(8); // 2 hours before midnight and 6 after
+    expect(computeHours("19:00", "00:30")).toBe(5.5); // 5 before and a half after
+    expect(computeHours("12:00", "00:30")).toBe(12.5); // a wedding's whole day: 12 before and a half after
+  });
+  it("reads midnight alike as 00:00 and as 24:00", () => {
+    expect(computeHours("19:00", "00:00")).toBe(5);
+    expect(computeHours("19:00", "24:00")).toBe(5);
+  });
+  it("counts no hours for an end after 06:00 the next morning, or for the same time twice", () => {
+    expect(computeHours("22:00", "06:01")).toBe(0);
+    expect(computeHours("20:00", "19:00")).toBe(0);
+    expect(computeHours("10:00", "10:00")).toBe(0);
+  });
+  it("counts 24 hours only where the end says so, as 24:00", () => {
+    expect(computeHours("00:00", "24:00")).toBe(24);
+    expect(computeHours("00:00", "00:00")).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -586,12 +607,146 @@ describe("calculatePrice — windows", () => {
     expect(estimate("19:00", "23:00", [...grandHall, catering]).total).toBe(1500 + 800);
   });
 
+  // An evening that ends after midnight is priced on the day it starts: that
+  // day's date, weekday and month decide, and the hours run on past midnight.
+  const EVENING = "Grand Hall — Evening Event (19:00–00:30)";
+  const eveningLine = { ruleName: EVENING, description: "Flat rate", amount: 1500 };
+  /** An evening from 19:00 to 00:30, unless other times are given, that begins on `eventDate`. */
+  const eveningOn = (eventDate: string, rules: readonly PricingRuleInput[] = grandHall, startTime = "19:00", endTime = "00:30") =>
+    calculatePrice({ rules, spaceId: SPACE_ID, eventDate, startTime, endTime, guestCount: 80 });
+
+  it.each(["00:30", "00:00", "24:00"])("an evening from 19:00 to %s is the evening slot alone, £1,500", (endTime) => {
+    const result = estimate("19:00", endTime);
+    expect(result.lineItems).toEqual([eveningLine]);
+    expect(result.total).toBe(1500);
+  });
+
+  it("an evening that starts before its slot or ends after it is held by no slot and comes to nothing", () => {
+    for (const [startTime, endTime] of [["19:00", "01:00"], ["19:00", "00:31"], ["18:59", "00:30"]] as const) {
+      const result = estimate(startTime, endTime);
+      expect(result.lineItems, `${startTime} to ${endTime}`).toEqual([]);
+      expect(result.total, `${startTime} to ${endTime}`).toBe(0);
+    }
+    // The slot's own half hour after midnight is still the slot's.
+    expect(estimate("00:00", "00:30").lineItems).toEqual([eveningLine]);
+  });
+
+  it("a dated rate holds to the end of the evening that begins on its last day, and not for one that runs into its first", () => {
+    const dated = makeRule({
+      name: "Grand Hall — Evening Event (22 to 24 Oct)", type: "flat_rate", amount: 1800, spaceId: SPACE_ID,
+      appliesFrom: "19:00", appliesUntil: "00:30", validFrom: "2026-10-22", validTo: "2026-10-24",
+    });
+    const rules = [...grandHall, dated];
+    const datedLine = { ruleName: "Grand Hall — Evening Event (22 to 24 Oct)", description: "Flat rate", amount: 1800 };
+    // Half an hour of the 24th's evening lies on the 25th; it is £1,800 to the end.
+    expect(eveningOn("2026-10-24", rules).lineItems).toEqual([datedLine]);
+    expect(eveningOn("2026-10-22", rules).lineItems).toEqual([datedLine]);
+    expect(eveningOn("2026-10-25", rules).lineItems).toEqual([eveningLine]);
+    // Half an hour of the 21st's evening lies on the 22nd; it is £1,500 to the end.
+    expect(eveningOn("2026-10-21", rules).lineItems).toEqual([eveningLine]);
+    // A span wholly after midnight begins on the day it is asked for, and is priced on it.
+    expect(eveningOn("2026-10-22", rules, "00:00", "00:30").lineItems).toEqual([datedLine]);
+    expect(eveningOn("2026-10-25", rules, "00:00", "00:30").lineItems).toEqual([eveningLine]);
+  });
+
+  it("the weekday's adjustment is that of the day the evening starts", () => {
+    const rules = [makeRule({
+      name: "Evening", type: "flat_rate", amount: 1500, spaceId: SPACE_ID, appliesFrom: "19:00", appliesUntil: "00:30",
+      dayOfWeekModifiers: { saturday: 1.2, sunday: 0.8 },
+    })];
+    // Saturday 24 October into Sunday: £1,500 × 1.2 = £1,800.
+    const saturday = eveningOn("2026-10-24", rules);
+    expect(saturday.total).toBe(1800);
+    expect(saturday.modifiers).toEqual([{ name: "Evening: saturday surcharge", multiplier: 1.2 }]);
+    // Sunday 25 October into Monday: £1,500 × 0.8 = £1,200.
+    const sunday = eveningOn("2026-10-25", rules);
+    expect(sunday.total).toBe(1200);
+    expect(sunday.modifiers).toEqual([{ name: "Evening: sunday reduction", multiplier: 0.8 }]);
+    // Sunday's own first half hour is Sunday's, though the slot that holds it began on the Saturday.
+    expect(eveningOn("2026-10-25", rules, "00:00", "00:30").total).toBe(1200);
+  });
+
+  it("the month's adjustment is that of the day the evening starts", () => {
+    const withMonths = (seasonalModifiers: Record<string, number>) => [makeRule({
+      name: "Evening", type: "flat_rate", amount: 1500, spaceId: SPACE_ID, appliesFrom: "19:00", appliesUntil: "00:30", seasonalModifiers,
+    })];
+    // 31 December into 1 January: £1,500 × 1.5 = £2,250.
+    const hogmanay = eveningOn("2026-12-31", withMonths({ december: 1.5, january: 0.5 }));
+    expect(hogmanay.total).toBe(2250);
+    expect(hogmanay.modifiers).toEqual([{ name: "Evening: december seasonal", multiplier: 1.5 }]);
+    // 31 May into 1 June: June's adjustment is not May's.
+    const lastOfMay = eveningOn("2027-05-31", withMonths({ june: 1.5 }));
+    expect(lastOfMay.lineItems).toEqual([{ ruleName: "Evening", description: "Flat rate", amount: 1500 }]);
+    expect(lastOfMay.modifiers).toEqual([]);
+  });
+
+  it("a rate by the hour is charged for the hours on both sides of midnight", () => {
+    const hourly = (amount: number, minHours: number | null = null) =>
+      eveningOn("2026-10-24", [makeRule({ name: "Security", type: "per_hour", amount, minHours })]).lineItems;
+    // 19:00 to 00:30 is 5.5 hours: 5.5 × £30 = £165.
+    expect(hourly(30)).toEqual([{ ruleName: "Security", description: "5.5h × £30/h", amount: 165 }]);
+    // A least of 6 hours is more than 5.5: 6 × £30 = £180. A least of 5 is not: £165.
+    expect(hourly(30, 6)).toEqual([{ ruleName: "Security", description: "6h × £30/h", amount: 180 }]);
+    expect(hourly(30, 5)).toEqual([{ ruleName: "Security", description: "5.5h × £30/h", amount: 165 }]);
+    // One rounding, half to the even penny: 5.5 × 1,833p = 10,081.5p → 10,082p; 5.5 × 1,835p = 10,092.5p → 10,092p.
+    expect(hourly(18.33)).toEqual([{ ruleName: "Security", description: "5.5h × £18.33/h", amount: 100.82 }]);
+    expect(hourly(18.35)).toEqual([{ ruleName: "Security", description: "5.5h × £18.35/h", amount: 100.92 }]);
+  });
+
+  it("a wedding from noon to half past midnight is charged for its whole day, and a slot that ends at midnight holds an evening to 00:00", () => {
+    // 12:00 to 00:30 is 12.5 hours: 12.5 × £30 = £375.
+    expect(eveningOn("2026-10-24", [makeRule({ name: "Security", type: "per_hour", amount: 30 })], "12:00").lineItems)
+      .toEqual([{ ruleName: "Security", description: "12.5h × £30/h", amount: 375 }]);
+    const toMidnight = [makeRule({ name: "Evening to midnight", type: "flat_rate", amount: 1400, spaceId: SPACE_ID, appliesFrom: "18:00", appliesUntil: "00:00" })];
+    for (const endTime of ["00:00", "24:00"]) expect(eveningOn("2026-10-24", toMidnight, "19:00", endTime).total, endTime).toBe(1400);
+    expect(eveningOn("2026-10-24", toMidnight, "19:00", "00:01").total).toBe(0);
+  });
+
+  it("a price a head and a price by size are charged once for an evening past midnight, as for one that ends before it", () => {
+    const slot = { spaceId: SPACE_ID, appliesFrom: "19:00", appliesUntil: "00:30" };
+    const rules = [
+      makeRule({ name: "Dinner", type: "per_head", amount: 10, ...slot }),
+      makeRule({ name: "Room by size", type: "tiered", amount: 0, tiers: [{ upTo: 50, amount: 800 }, { upTo: 100, amount: 1200 }], ...slot }),
+    ];
+    const pastMidnight = eveningOn("2026-10-24", rules);
+    // 80 guests: 80 × £10 = £800, and the size up to 100 at £1,200. Together £2,000.
+    expect(pastMidnight.lineItems).toEqual([
+      { ruleName: "Dinner", description: "80 guests × £10/head", amount: 800 },
+      { ruleName: "Room by size", description: "Tiered (up to 100 guests)", amount: 1200 },
+    ]);
+    expect(pastMidnight.total).toBe(2000);
+    expect(pastMidnight).toEqual(eveningOn("2026-10-24", rules, "19:00", "23:00"));
+  });
+
+  it("of two slots that both hold an evening past midnight, the narrower is charged", () => {
+    // 19:00 to 00:30 is five and a half hours, 21:00 to 02:00 is five.
+    const late = makeRule({ name: "Grand Hall — Late (21:00–02:00)", type: "flat_rate", amount: 1300, spaceId: SPACE_ID, appliesFrom: "21:00", appliesUntil: "02:00" });
+    for (const rules of [[...grandHall, late], [late, ...grandHall]]) {
+      const result = estimate("22:00", "00:15", rules);
+      expect(result.lineItems).toEqual([{ ruleName: "Grand Hall — Late (21:00–02:00)", description: "Flat rate", amount: 1300 }]);
+      expect(result.total).toBe(1300);
+    }
+  });
+
+  // The price list is written in clock times, so the night is charged by the clock.
+  it.each([
+    ["the night the clocks go back", "2026-10-24"],
+    ["the night the clocks go forward", "2027-03-27"],
+    ["any other Saturday", "2026-10-17"],
+  ])("19:00 to 03:00 is 8 hours by the clock on %s, %s", (_night, eventDate) => {
+    const result = eveningOn(eventDate, [makeRule({ name: "Security", type: "per_hour", amount: 30 })], "19:00", "03:00");
+    // 8 × £30 = £240.
+    expect(result.lineItems).toEqual([{ ruleName: "Security", description: "8h × £30/h", amount: 240 }]);
+    expect(result.total).toBe(240);
+  });
+
   it("the window helpers read a past-midnight window as its second day", () => {
     const evening = ruleWindow({ appliesFrom: "19:00", appliesUntil: "00:30" });
     expect(evening).toEqual({ fromMinute: 19 * 60, untilMinute: 24 * 60 + 30 });
     expect(ruleWindow({ appliesFrom: null, appliesUntil: null })).toBeNull();
     if (evening === null) throw new Error("window");
-    expect(windowHolds(evening, "19:00", "00:30")).toBe(false);
+    expect(windowHolds(evening, "19:00", "00:30")).toBe(true);
+    expect(windowHolds(evening, "19:00", "00:31")).toBe(false);
     expect(windowHolds(evening, "19:00", "19:00")).toBe(false);
     expect(applicableRules(grandHall, "19:00", "23:00").map((rule) => rule.amount)).toEqual([1500]);
   });

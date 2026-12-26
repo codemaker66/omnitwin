@@ -1,12 +1,13 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { createHash, randomUUID } from "node:crypto";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
+import { proposalShareLinkRoutes } from "../routes/proposal-share-links.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "../routes/proposals.js";
 import { COMMERCIAL_AUDIENCE_ROLES } from "../services/commercial-notifications.js";
 import { withEventWriterTables } from "./helpers/event-writer-tables.js";
@@ -79,6 +80,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     schema.proposalShareTokens, schema.packageSelections, schema.venues, schema.configurations, schema.spaces,
     schema.enquiries, schema.opportunities, schema.opportunityStatusHistory, schema.events, schema.eventConfigurationLinks,
     schema.handoffPacks, schema.eventPlanChanges, schema.eventPlanNotifications, schema.contacts,
+    schema.generalAuditLog,
   ]);
 
   // The older share-code path retires on a date; these tests read it as it
@@ -113,6 +115,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     const db = drizzle(pool, { schema });
     server = Fastify();
     await server.register(proposalRoutes, { db, prefix: "/proposals" });
+    await server.register(proposalShareLinkRoutes, { db, prefix: "/proposals" });
     await server.register(proposalShareRoutes, { db, prefix: "/proposal-share" });
     await server.register(publicProposalRoutes, { db, prefix: "/public" });
     await server.ready();
@@ -458,20 +461,27 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
   // does, while the request is made, then commits.
   // -------------------------------------------------------------------------
 
-  async function waitingOnTheRow(): Promise<void> {
+  async function waitingOnTheRow(waiting = 1): Promise<void> {
     await expect.poll(async () => Number((await pool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
       [fixtureSchema],
-    )).rows[0]?.count), { timeout: 5000 }).toBe(1);
+    )).rows[0]?.count), { timeout: 5000 }).toBe(waiting);
   }
 
-  async function whileChanging<T>(to: string, request: () => Promise<T>): Promise<T> {
+  /** The other side makes its change and holds it until the request (or as many as `waiting`) waits for it, then commits, after
+   *  `meanwhile` if there is any. */
+  async function whileHeld<T>(
+    change: (other: PoolClient) => Promise<unknown>,
+    request: () => Promise<T>,
+    { waiting = 1, meanwhile }: { readonly waiting?: number; readonly meanwhile?: (other: PoolClient) => Promise<unknown> } = {},
+  ): Promise<T> {
     const other = await pool.connect();
     try {
       await other.query("BEGIN");
-      await other.query("UPDATE proposals SET status = $2, updated_at = now() WHERE id = $1", [PROPOSAL, to]);
+      await change(other);
       const pending = request();
-      await waitingOnTheRow();
+      await waitingOnTheRow(waiting);
+      await meanwhile?.(other);
       await other.query("COMMIT");
       return await pending;
     } catch (error) {
@@ -481,6 +491,9 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
       other.release();
     }
   }
+
+  const whileChanging = <T>(to: string, request: () => Promise<T>): Promise<T> =>
+    whileHeld((other) => other.query("UPDATE proposals SET status = $2, updated_at = now() WHERE id = $1", [PROPOSAL, to]), request);
 
   async function stored(): Promise<{ status: string; moves: string[]; notes: string[] }> {
     const status = (await pool.query<{ status: string }>("SELECT status FROM proposals WHERE id = $1", [PROPOSAL])).rows[0]?.status ?? "";
@@ -913,5 +926,349 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     expect(link.statusCode, link.body).toBe(201);
     expect(await row()).toMatchObject({ status: "accepted", sent_version: 1 });
     expect((await clientPage()).version).toBe(1);
+  });
+
+  // -------------------------------------------------------------------------
+  // A link withdrawn (T-1102). One that went to the wrong address is closed on
+  // its own: whoever holds it is told so and nothing of what it was for, and
+  // the proposal, its other links and what the client wrote stay as they are.
+  // -------------------------------------------------------------------------
+
+  const LINK_WITHDRAWN = {
+    error: "This link was withdrawn. Please ask the venue team who sent it for a current one.",
+    code: "PROPOSAL_LINK_WITHDRAWN",
+  };
+  const NOT_FOUND = { error: "Proposal not found", code: "NOT_FOUND" };
+  const LINK_NOT_FOUND = { error: "Link not found", code: "NOT_FOUND" };
+
+  interface ShareLink {
+    readonly id: string;
+    readonly tokenPrefix: string;
+    readonly createdAt: string;
+    readonly lastViewedAt: string | null;
+    readonly withdrawnAt: string | null;
+  }
+  interface Withdrawal { readonly link: ShareLink; readonly linksLeft: number }
+
+  const hashOf = (token: string): string => createHash("sha256").update(token, "utf8").digest("hex");
+  const listLinks = (who = headers(), proposalId = PROPOSAL) =>
+    server.inject({ method: "GET", url: `/proposals/${proposalId}/share-links`, headers: who });
+  const withdraw = (linkId: string, who = headers(), proposalId = PROPOSAL) =>
+    server.inject({ method: "POST", url: `/proposals/${proposalId}/share-links/${linkId}/withdraw`, headers: who });
+  const open = (token: string) => server.inject({ method: "GET", url: `/proposal-share/${token}` });
+  /** Everything a client can send through the link, each as its own request. */
+  const answersThrough = (token: string) => [
+    { method: "POST" as const, url: `/proposal-share/${token}/comment`, payload: { kind: "comment", authorName: "Elaine Crawford", body: "Is there parking nearby?" } },
+    { method: "POST" as const, url: `/proposal-share/${token}/comment`, payload: { kind: "request_changes", authorName: "Elaine Crawford", body: "A later finish?" } },
+    { method: "POST" as const, url: `/proposal-share/${token}/approve`, payload: { authorName: "Elaine Crawford" } },
+  ];
+
+  /** The id of the link that this token opens. */
+  async function linkOf(token = TOKEN): Promise<string> {
+    const id = (await pool.query<{ id: string }>("SELECT id FROM proposal_share_tokens WHERE token_hash = $1", [hashOf(token)])).rows[0]?.id;
+    if (id === undefined) throw new Error("no such link");
+    return id;
+  }
+
+  /** Another link, as the desk makes one. */
+  async function anotherLink(): Promise<string> {
+    const made = await server.inject({ method: "POST", url: `/proposals/${PROPOSAL}/share-token`, headers: headers() });
+    expect(made.statusCode, made.body).toBe(201);
+    return made.json<{ data: { token: string } }>().data.token;
+  }
+
+  async function withdrawn(linkId: string): Promise<Withdrawal> {
+    const res = await withdraw(linkId);
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json<{ data: Withdrawal }>().data;
+  }
+
+  const audited = async (): Promise<readonly unknown[]> => (await pool.query<Record<string, unknown>>(
+    "SELECT actor_user_id, action, target_type, target_id, summary, metadata FROM general_audit_log ORDER BY created_at",
+  )).rows;
+  const revokedAt = async (linkId: string): Promise<Date | null> =>
+    (await pool.query<{ revoked_at: Date | null }>("SELECT revoked_at FROM proposal_share_tokens WHERE id = $1", [linkId])).rows[0]?.revoked_at ?? null;
+
+  it("withdraws one of two links by its id: whoever opens it is told that alone, and the other still opens", async () => {
+    await clientPage();
+    const second = await anotherLink();
+    const [first, other] = [await linkOf(), await linkOf(second)];
+
+    const listed = await listLinks();
+    expect(listed.statusCode, listed.body).toBe(200);
+    const { links } = listed.json<{ data: { links: ShareLink[] } }>().data;
+    const moment: unknown = expect.stringMatching(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/u);
+    expect(links).toEqual([
+      { id: other, tokenPrefix: second.slice(0, 8), createdAt: moment, lastViewedAt: null, withdrawnAt: null },
+      { id: first, tokenPrefix: "client-p", createdAt: moment, lastViewedAt: moment, withdrawnAt: null },
+    ]);
+    for (const secret of [TOKEN, second, hashOf(TOKEN), hashOf(second)]) expect(listed.body).not.toContain(secret);
+
+    const done = await withdrawn(first);
+    expect(done).toEqual({ link: { ...links[1], withdrawnAt: moment }, linksLeft: 1 });
+    expect((await listLinks()).json()).toEqual({ data: { links: [links[0], done.link] } });
+
+    // The whole answer: nothing of the proposal, the venue or the day is in it.
+    const told = await open(TOKEN);
+    expect([told.statusCode, told.json()]).toEqual([404, LINK_WITHDRAWN]);
+    expect((await open(second)).statusCode).toBe(200);
+  });
+
+  it("lists nothing for a proposal sent only with the older code", async () => {
+    await pool.query("DELETE FROM proposal_share_tokens");
+    const listed = await listLinks();
+    expect([listed.statusCode, listed.json()]).toEqual([200, { data: { links: [] } }]);
+  });
+
+  it("takes no question, request or acceptance through a withdrawn link, and tells nobody", async () => {
+    await withdrawn(await linkOf());
+    for (const answer of answersThrough(TOKEN)) {
+      const refused = await server.inject(answer);
+      expect([refused.statusCode, refused.json()], answer.url).toEqual([404, LINK_WITHDRAWN]);
+    }
+    expect(await stored()).toEqual({ status: "sent", moves: [], notes: [] });
+    expect((await row()).accepted_name).toBeNull();
+    expect(await told()).toEqual([]);
+  });
+
+  it("answers a second press as the first, and two at once alike, and records each withdrawal once with no title and no name", async () => {
+    await pool.query("UPDATE proposals SET accepted_name = 'Elaine Crawford' WHERE id = $1", [PROPOSAL]);
+    const [first, second] = [await linkOf(), await linkOf(await anotherLink())];
+    const pressed = await withdrawn(first);
+    expect(await withdrawn(first)).toEqual(pressed);
+    const record = (link: string, tokenPrefix: string) => ({
+      actor_user_id: STAFF, action: "proposal_link.withdrawn", target_type: "proposal_share_token", target_id: link,
+      summary: "Client's link to a proposal withdrawn.", metadata: { venueId: VENUE, proposalId: PROPOSAL, tokenPrefix },
+    });
+    expect(await audited()).toEqual([record(first, "client-p")]);
+
+    // Both wait for the proposal, one behind the other, before it is let go.
+    const both = await whileHeld(
+      (other) => other.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [PROPOSAL]),
+      () => Promise.all([withdrawn(second), withdrawn(second)]),
+      { waiting: 2 },
+    );
+    expect(both[0]).toEqual(both[1]);
+    expect(both[0]).toMatchObject({ link: { id: second, withdrawnAt: (await revokedAt(second))?.toISOString() }, linksLeft: 0 });
+    expect(await audited()).toEqual([record(first, "client-p"), record(second, both[0].link.tokenPrefix)]);
+  }, 30_000);
+
+  it("leaves a link made since open when the earlier withdrawal is pressed again", async () => {
+    const first = await linkOf();
+    const pressed = await withdrawn(first);
+    expect(pressed.linksLeft).toBe(0);
+    const since = await anotherLink();
+    expect((await open(since)).statusCode).toBe(200);
+    expect(await withdrawn(first)).toEqual({ link: pressed.link, linksLeft: 1 });
+    expect((await open(since)).statusCode).toBe(200);
+  });
+
+  const withdrawing = async (other: PoolClient): Promise<void> => {
+    await other.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [PROPOSAL]);
+    await other.query("UPDATE proposal_share_tokens SET revoked_at = now() WHERE proposal_id = $1", [PROPOSAL]);
+  };
+
+  it.each([["question", 0], ["request for changes", 1], ["acceptance", 2]] as const)(
+    "keeps nothing of a client's %s that waited while their link was withdrawn, and says so", async (_, which) => {
+      const answer = answersThrough(TOKEN)[which];
+      if (answer === undefined) throw new Error("no such answer");
+      const refused = await whileHeld(withdrawing, () => server.inject(answer));
+      expect([refused.statusCode, refused.json()]).toEqual([404, LINK_WITHDRAWN]);
+      expect(await stored()).toEqual({ status: "sent", moves: [], notes: [] });
+      expect((await row()).accepted_name).toBeNull();
+      expect(await told()).toEqual([]);
+
+      // The proposal deleted in the same moment changes nothing of what they are told.
+      await pool.query("UPDATE proposal_share_tokens SET revoked_at = NULL");
+      const deleted = await whileHeld(async (other) => {
+        await withdrawing(other);
+        await other.query("UPDATE proposals SET deleted_at = now() WHERE id = $1", [PROPOSAL]);
+      }, () => server.inject(answer));
+      expect([deleted.statusCode, deleted.json()]).toEqual([404, LINK_WITHDRAWN]);
+    }, 30_000);
+
+  it("answers a client whose link's row went while they waited as before", async () => {
+    for (const answer of answersThrough(TOKEN)) {
+      const refused = await whileHeld(async (other) => {
+        await other.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [PROPOSAL]);
+        await other.query("DELETE FROM proposal_share_tokens");
+      }, () => server.inject(answer));
+      expect([refused.statusCode, refused.json()], answer.url).toEqual([404, NOT_FOUND]);
+      await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'client-p')", [PROPOSAL, hashOf(TOKEN)]);
+    }
+    expect(await stored()).toEqual({ status: "sent", moves: [], notes: [] });
+  }, 30_000);
+
+  it("waits for an acceptance on its way, which stands with its history and its name, and the team is told of it", async () => {
+    const link = await linkOf();
+    // The acceptance holds the proposal and waits to write its note; the withdrawal waits behind it.
+    const [accepted, done] = await whileHeld(
+      (other) => other.query("LOCK TABLE proposal_comments IN SHARE MODE"),
+      async () => {
+        const accepting = server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { authorName: "Elaine Crawford" } });
+        await waitingOnTheRow();
+        return Promise.all([accepting, withdraw(link)]);
+      },
+      { waiting: 2 },
+    );
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json<{ data: Withdrawal }>().data.linksLeft).toBe(0);
+    expect(await stored()).toEqual({ status: "accepted", moves: ["accepted"], notes: ["approval_note"] });
+    expect((await row()).accepted_name).toBe("Elaine Crawford");
+    // The withdrawal was next in line for the proposal, before the team was told: the acceptance is theirs to know all the same.
+    expect(await told()).toEqual(EACH_ROLE_ONCE);
+    expect((await open(TOKEN)).json()).toEqual(LINK_WITHDRAWN);
+  }, 30_000);
+
+  it("answers with the time that stands when something else withdraws the link in the same moment, and records nothing", async () => {
+    const link = await linkOf();
+    const at = "2026-09-01T10:00:00.000Z";
+    const revoke = (other: PoolClient) => other.query("UPDATE proposal_share_tokens SET revoked_at = $2 WHERE id = $1", [link, at]);
+    // On the link alone, without the proposal's hold.
+    const pressed = await whileHeld(revoke, () => withdraw(link));
+    expect([pressed.statusCode, pressed.json<{ data: Withdrawal }>().data], pressed.body)
+      .toEqual([200, expect.objectContaining({ link: expect.objectContaining({ id: link, withdrawnAt: at }) as unknown, linksLeft: 0 })]);
+
+    // And under the proposal's hold, after the press began to wait: it waits
+    // holding nothing, or each would wait for the other for ever.
+    await pool.query("UPDATE proposal_share_tokens SET revoked_at = NULL");
+    const behind = await whileHeld(
+      (other) => other.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [PROPOSAL]), () => withdraw(link), { meanwhile: revoke },
+    );
+    expect([behind.statusCode, behind.json<{ data: Withdrawal }>().data.link.withdrawnAt], behind.body).toEqual([200, at]);
+    expect((await revokedAt(link))?.toISOString()).toBe(at);
+    expect(await audited()).toEqual([]);
+  }, 30_000);
+
+  it.each([
+    ["accepted", "sent", "accepted"],
+    ["archived from accepted", "accepted", "archived"],
+    ["withdrawn", "sent", "withdrawn"],
+    ["a draft again", "sent", "draft"],
+  ] as const)("withdraws the link of a proposal that is %s, and changes nothing else of it", async (_, from, to) => {
+    await pool.query(
+      `UPDATE proposals SET status = $2, sent_version = 1, sent_at = '2026-09-01T10:00:00Z', updated_at = '2026-09-02T10:00:00Z',
+       accepted_name = 'Elaine Crawford' WHERE id = $1`,
+      [PROPOSAL, to],
+    );
+    await pool.query("INSERT INTO proposal_status_history (proposal_id, from_status, to_status) VALUES ($1, $2, $3)", [PROPOSAL, from, to]);
+    const everything = async (): Promise<readonly unknown[]> => (await pool.query<Record<string, unknown>>("SELECT * FROM proposals")).rows;
+    const before = [await everything(), await stored()];
+    expect((await withdrawn(await linkOf())).linksLeft).toBe(0);
+    expect([await everything(), await stored()]).toEqual(before);
+    expect(await told()).toEqual([]);
+    expect((await open(TOKEN)).json()).toEqual(LINK_WITHDRAWN);
+  });
+
+  it("says a link was withdrawn whatever became of the proposal since, and answers every other link that opens nothing as before", async () => {
+    const every = async (token: string): Promise<readonly unknown[]> => {
+      const answers = [await open(token)];
+      for (const answer of answersThrough(token)) answers.push(await server.inject(answer));
+      return answers.map((answer) => [answer.statusCode, answer.json<unknown>()]);
+    };
+    const alike = (body: unknown): readonly unknown[] => [[404, body], [404, body], [404, body], [404, body]];
+
+    // A link that never existed, one past its day, and one whose proposal was withdrawn, archived or deleted.
+    expect(await every("neverIssuedToken_0123456789abcdefghijklmnopqrstuv")).toEqual(alike(NOT_FOUND));
+    await pool.query("UPDATE proposal_share_tokens SET expires_at = now() - interval '1 day'");
+    expect(await every(TOKEN)).toEqual(alike(NOT_FOUND));
+    await pool.query("UPDATE proposal_share_tokens SET expires_at = NULL");
+    const became = ["status = 'withdrawn'", "status = 'archived'", "status = 'sent', deleted_at = now()"];
+    for (const change of became) {
+      await pool.query(`UPDATE proposals SET ${change}`);
+      expect(await every(TOKEN), change).toEqual(alike(NOT_FOUND));
+    }
+
+    await pool.query("UPDATE proposals SET status = 'sent', deleted_at = NULL");
+    await withdrawn(await linkOf());
+    for (const change of became) {
+      await pool.query(`UPDATE proposals SET ${change}`);
+      expect(await every(TOKEN), change).toEqual(alike(LINK_WITHDRAWN));
+    }
+  });
+
+  it("lets the venue's commercial team see and withdraw its links, and nobody else", async () => {
+    const link = await linkOf();
+    const refused = [403, { error: "Insufficient permissions", code: "FORBIDDEN" }];
+    const strangers = [
+      ...["staff", "sales", "manager", "admin"].map((role) => headers(OTHER_VENUE, randomUUID(), role)),
+      ...["hallkeeper", "caterer", "planner", "client"].map((role) => headers(VENUE, randomUUID(), role)),
+      // Whoever made it, once they work at another venue.
+      headers(OTHER_VENUE, STAFF),
+    ];
+    for (const who of strangers) {
+      for (const res of [await listLinks(who), await withdraw(link, who)]) expect([res.statusCode, res.json()], who.authorization).toEqual(refused);
+    }
+    expect(await revokedAt(link)).toBeNull();
+    expect(await audited()).toEqual([]);
+
+    for (const role of ["sales", "manager", "admin", "staff"]) {
+      const who = headers(VENUE, randomUUID(), role);
+      expect((await listLinks(who)).statusCode, role).toBe(200);
+      expect((await withdraw(link, who)).statusCode, role).toBe(200);
+      expect(await revokedAt(link), role).not.toBeNull();
+      await pool.query("UPDATE proposal_share_tokens SET revoked_at = NULL");
+    }
+    expect(await audited()).toHaveLength(4);
+  });
+
+  it("finds a link only by its own proposal, and nothing of a proposal deleted, even while the press waits", async () => {
+    const link = await linkOf();
+    // Another proposal of the same venue, with a link of its own.
+    const elsewhere = randomUUID();
+    await pool.query("INSERT INTO proposals (id, venue_id, title, status, current_version, sent_at) VALUES ($1, $2, 'Merchants dinner', 'sent', 1, now())", [elsewhere, VENUE]);
+    const theirs = (await pool.query<{ id: string }>(
+      "INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'theirs') RETURNING id", [elsewhere, "a".repeat(64)],
+    )).rows[0]?.id ?? "";
+    for (const id of [theirs, randomUUID()]) {
+      const missed = await withdraw(id);
+      expect([missed.statusCode, missed.json()]).toEqual([404, LINK_NOT_FOUND]);
+    }
+    expect(await revokedAt(theirs)).toBeNull();
+    expect(await audited()).toEqual([]);
+    // Nor is the other's link in this one's list, or counted among those left.
+    expect((await listLinks()).json<{ data: { links: ShareLink[] } }>().data.links.map(({ id }) => id)).toEqual([link]);
+    expect((await listLinks(headers(), elsewhere)).json<{ data: { links: ShareLink[] } }>().data.links.map(({ id }) => id)).toEqual([theirs]);
+    expect((await withdrawn(link)).linksLeft).toBe(0);
+    await pool.query("UPDATE proposal_share_tokens SET revoked_at = NULL");
+    await pool.query("DELETE FROM general_audit_log");
+    for (const res of [await listLinks(headers(), "not-an-id"), await withdraw(link, headers(), "not-an-id"), await withdraw("not-an-id")]) {
+      expect([res.statusCode, res.json<{ code: string }>().code]).toEqual([400, "VALIDATION_ERROR"]);
+    }
+
+    const waited = await whileHeld((other) => other.query("UPDATE proposals SET deleted_at = now() WHERE id = $1", [PROPOSAL]), () => withdraw(link));
+    expect([waited.statusCode, waited.json()]).toEqual([404, NOT_FOUND]);
+    for (const id of [PROPOSAL, randomUUID()]) {
+      for (const res of [await listLinks(headers(), id), await withdraw(link, headers(), id)]) expect([res.statusCode, res.json()]).toEqual([404, NOT_FOUND]);
+    }
+    expect(await revokedAt(link)).toBeNull();
+    expect(await audited()).toEqual([]);
+  });
+
+  it("previews the link as open while one of its links is, whatever the proposal's status", async () => {
+    const linkOpen = async (): Promise<boolean> => {
+      const res = await server.inject({ method: "GET", url: `/proposals/${PROPOSAL}/preview`, headers: headers() });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<{ data: { linkOpen: boolean } }>().data.linkOpen;
+    };
+    // Two more of the venue, one with an open link and one with none: neither says anything of this one's.
+    const others = [randomUUID(), randomUUID()];
+    await pool.query("INSERT INTO proposals (id, venue_id, title, status, current_version, sent_at) SELECT id, $2, 'Merchants dinner', 'sent', 1, now() FROM unnest($1::uuid[]) AS id", [others, VENUE]);
+    await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'theirs')", [others[0], "a".repeat(64)]);
+    const second = await anotherLink();
+    await withdrawn(await linkOf());
+    expect(await linkOpen()).toBe(true);
+    await withdrawn(await linkOf(second));
+    expect(await linkOpen()).toBe(false);
+    const third = await anotherLink();
+    expect(await linkOpen()).toBe(true);
+
+    // Archived from accepted, the client's page still opens, unless every link to it is withdrawn.
+    await pool.query("UPDATE proposals SET status = 'archived' WHERE id = $1", [PROPOSAL]);
+    await pool.query("INSERT INTO proposal_status_history (proposal_id, from_status, to_status) VALUES ($1, 'accepted', 'archived')", [PROPOSAL]);
+    expect(await linkOpen()).toBe(true);
+    await withdrawn(await linkOf(third));
+    expect(await linkOpen()).toBe(false);
   });
 });

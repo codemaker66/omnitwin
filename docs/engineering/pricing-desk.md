@@ -41,16 +41,17 @@ another way of charging is now read as this one.
 
 Reading a price is never public (Blake, 17 October 2026: suggestions are advice,
 never automatic and never exposed; a visitor is asked to enquire for a quote).
-`GET /venues/:venueId/pricing`, `GET .../pricing/:id`, `POST .../pricing/estimate`
-and `GET /enquiries/:id/quote` all need a sign-in and `canManageCommercial` for
+`GET /venues/:venueId/pricing`, `GET .../pricing/:id` and
+`POST .../pricing/estimate` all need a sign-in and `canManageCommercial` for
 the venue: signed out is 401; a client, an enquirer, a planner, the hallkeeper or
 another venue's team is 403, with no rule, amount or date in the body (the
-`/pricing` routes refuse before any lookup; the quote first finds the enquiry to
-learn its venue). Allowed answers carry `Cache-Control: private, no-store`.
+`/pricing` routes refuse before any lookup). Allowed answers carry
+`Cache-Control: private, no-store`.
 A dated rate saved from a suggestion is an ordinary active rule, so this gate is
 what keeps a venue's high-demand dates and raised prices to its own team. A price
 a client may one day see would be a separate projection that leaves out dated
 and suggested rates, not these routes.
+An enquiry has no price of its own to ask for: it holds no times.
 
 ## A rate for particular dates
 
@@ -71,6 +72,10 @@ adjustments as the rate it is based on; otherwise a "raise" on an adjusted
 Saturday could charge less than today. The desk does not edit adjustments; it
 shows them on the rate and the suggestion, and the consequence line says when a
 dated rate typed in by hand does not carry them.
+
+The estimate prices an evening that ends after midnight, up to 06:00, on the day
+it starts: a dated rate that is valid on that day holds to the end of the
+evening, and the weekday's and the month's adjustments are that day's.
 
 ## How a suggestion is worked out
 
