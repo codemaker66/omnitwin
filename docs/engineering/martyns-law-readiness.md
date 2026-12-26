@@ -36,7 +36,7 @@ it rests on and where they were checked.
 | Field on `EventInstructions` | `packages/types/src/hallkeeper-instructions.ts` (`protectedPremises`) |
 | Editor block ("+ Add Martyn's Law readiness") | `packages/web/src/components/editor/EventDetailsPanel.tsx` |
 | Hallkeeper sheet section (Prepare stage, Brief & contacts, print) | `packages/web/src/components/hallkeeper/ProtectedPremisesBlock.tsx`, `pages/HallkeeperPage.tsx` |
-| PDF section | `packages/api/src/services/hallkeeper-pdf-v2.ts` (`renderProtectedPremisesPdf`) |
+| PDF section | `packages/api/src/services/sheet-pdf/blocks.ts` (`martynsLaw`) |
 
 Storage is `configurations.metadata.instructions.protectedPremises` (JSONB); no
 migration. Every field is optional with no default. A defaulted key would

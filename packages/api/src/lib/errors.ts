@@ -94,11 +94,3 @@ export function forbidden(message = "Insufficient permissions."): ApiErrorBody<"
 export function notFound(message = "Not found."): ApiErrorBody<"NOT_FOUND"> {
   return apiError("NOT_FOUND", message);
 }
-
-/** 409 — review-state transition not allowed from current status. */
-export function invalidTransition(
-  currentStatus: string,
-  message: string,
-): ApiErrorBody<"INVALID_TRANSITION"> {
-  return apiError("INVALID_TRANSITION", message, { currentStatus });
-}

@@ -2,10 +2,9 @@ import type { ClerkProviderProps } from "@clerk/react";
 
 type ClerkAppearance = NonNullable<ClerkProviderProps["appearance"]>;
 
-const GOOGLE_SIGN_IN_ENV = "VITE_CLERK_GOOGLE_SIGN_IN_ENABLED";
-
 export function isClerkGoogleSignInEnabled(): boolean {
-  return import.meta.env[GOOGLE_SIGN_IN_ENV] === "true";
+  // Named outright: read through a variable, the build writes every setting it has into the script.
+  return import.meta.env.VITE_CLERK_GOOGLE_SIGN_IN_ENABLED === "true";
 }
 
 export const VENVIEWER_CLERK_APPEARANCE = {
