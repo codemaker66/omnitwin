@@ -255,8 +255,10 @@ function plainMessage(field: string, issue: SchemaIssue): string {
     // "A provisional hold needs a next action." and its like.
     case "nextAction": return custom ? issue.message : issue.code === "too_big" ? words.nextActionLong : words.nextActionMissing;
     case "ownerUserId": return custom ? issue.message : words.owner;
-    case "decisionAt":
-    case "nextActionDueAt": return custom ? issue.message : words.date;
+    // The enquiry's schema requires both dates, so one left empty comes as a
+    // missing value. A time that cannot be read is answered before the schema.
+    case "decisionAt": return custom ? issue.message : issue.code === "invalid_type" ? words.needsDecision : words.date;
+    case "nextActionDueAt": return custom ? issue.message : issue.code === "invalid_type" ? words.needsNextActionDate : words.date;
     case "notes": return words.notesLong;
     case "kind": return words.commitment;
     default: return words.unreadable;

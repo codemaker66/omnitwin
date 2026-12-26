@@ -113,6 +113,10 @@ function instantForWall(
 
 const WALL_INPUT_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
+/** The `max` of a typed date and time: it ends the year at four digits, where Chrome and Edge
+ *  wait for six before the hour. Not a rule about how far ahead a date may be held. */
+export const LATEST_WALL_INPUT = "9999-12-31T23:59";
+
 /** Parse a `datetime-local` value as venue wall time → instant ms.
  *  Returns null for malformed input. A time that does not occur comes back
  *  as a nearby one that does (readWallInput tells the two apart). */

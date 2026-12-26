@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
-import type { Booking, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
-import { bookings, diaryCommands } from "../db/schema.js";
+import { promotedHoldFromActionPath, type Booking, type DiaryCommand, type DiaryCommandAck } from "@omnitwin/types";
+import { bookings, bookingStatusHistory, diaryCommands, eventPlanNotifications } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { captureBackgroundError } from "../observability/sentry.js";
@@ -20,6 +20,7 @@ import {
   type BookingRow,
   type MutationActor,
 } from "./booking-mutations.js";
+import type { PromotedHold } from "./hold-hygiene.js";
 import type { PromotionNotice } from "./hold-promotion.js";
 
 // ---------------------------------------------------------------------------
@@ -96,6 +97,9 @@ export interface DiaryCommandDeps {
   transitionBooking: typeof transitionBookingCore;
   serialize: (row: BookingRow) => Booking;
   loadBookingById: (db: Database, bookingId: string) => Promise<BookingRow | null>;
+  /** The holds that a recorded step moved up to 1st option and that still
+   *  stand there, by their titles now. Nobody, for any other command. */
+  readPromotedBy: (db: Database, commandId: string) => Promise<readonly PromotedHold[]>;
   /** Told of a command that broke on the server. Its answer is calm, so the
    *  error handler never sees it. Must not throw. */
   reportFailure: (error: unknown, command: FailedCommand) => void;
@@ -304,6 +308,12 @@ export async function executeRecorded(
           recorded.bookingId === null
             ? null
             : await deps.loadBookingById(db, recorded.bookingId);
+        // Who is 1st option now because of it: theirs is the client to ring.
+        // Only a step's answer names them, and only one that was applied.
+        const promoted =
+          row !== null && recorded.outcome === "applied" && command.kind === "booking.transition"
+            ? await deps.readPromotedBy(db, command.commandId)
+            : [];
         return {
           ack: {
             type: "diary.ack",
@@ -312,6 +322,9 @@ export async function executeRecorded(
             replay: true,
             status: recorded.statusCode,
             ...(row === null ? {} : { booking: deps.serialize(row) }),
+            // The old and new option of every hold is not on record, so
+            // `changes` is empty here; the page reads only who is 1st now.
+            ...(promoted.length === 0 ? {} : { resequence: { changes: [], promotedToFirst: [...promoted] } }),
             ...(recorded.errorCode === null ? {} : { code: recorded.errorCode }),
             // The record keeps a refusal's code, not its sentence.
             ...(recorded.outcome === "applied" ? {} : { error: REFUSED_BEFORE }),
@@ -439,6 +452,53 @@ export function realDiaryCommandDeps(db: Database, logger?: FastifyBaseLogger): 
         .where(eq(bookings.id, bookingId))
         .limit(1);
       return row ?? null;
+    },
+    // Read back from the notices the step wrote (services/hold-promotion.ts).
+    // The command, the step's history and the notices each took their time from
+    // the database's now(), the moment their transaction began, so what was
+    // written together carries one time to the microsecond. The three are
+    // compared in the database only: a Date keeps milliseconds, and one sent
+    // back would match nothing. Called after the venue check, as the load above.
+    readPromotedBy: async (database, commandId) => {
+      const notices = await database
+        .select({ venueId: diaryCommands.venueId, actionPath: eventPlanNotifications.actionPath })
+        .from(diaryCommands)
+        // Only a hold that leaves can move another up. A confirmed booking that
+        // goes writes notices that name a hold too: its date is free again.
+        .innerJoin(bookingStatusHistory, and(
+          eq(bookingStatusHistory.bookingId, diaryCommands.bookingId),
+          eq(bookingStatusHistory.createdAt, diaryCommands.receivedAt),
+          eq(bookingStatusHistory.fromState, "hold"),
+        ))
+        .innerJoin(eventPlanNotifications, and(
+          eq(eventPlanNotifications.venueId, diaryCommands.venueId),
+          eq(eventPlanNotifications.createdAt, diaryCommands.receivedAt),
+          isNull(eventPlanNotifications.changeId),
+          isNull(eventPlanNotifications.eventId),
+        ))
+        .where(and(
+          eq(diaryCommands.commandId, commandId),
+          eq(diaryCommands.kind, "booking.transition"),
+          eq(diaryCommands.outcome, "applied"),
+        ));
+      // Each once: a hold with no owner has a notice for every role of the office.
+      const holdIds = [...new Set(notices.flatMap((notice) => promotedHoldFromActionPath(notice.actionPath) ?? []))];
+      const venueId = notices[0]?.venueId;
+      if (venueId === undefined || holdIds.length === 0) return [];
+      // As they stand now: one released, confirmed, deleted or put behind
+      // another since is 1st option no more, and is not named.
+      return database
+        .select({ id: bookings.id, title: bookings.title, ownerUserId: bookings.ownerUserId })
+        .from(bookings)
+        .where(and(
+          inArray(bookings.id, holdIds),
+          eq(bookings.venueId, venueId),
+          eq(bookings.kind, "hold"),
+          eq(bookings.status, "active"),
+          eq(bookings.rank, 1),
+          isNull(bookings.deletedAt),
+        ))
+        .orderBy(asc(bookings.startsAt), asc(bookings.id));
     },
     reportFailure: (error, command) => {
       // A connection the pool refused has its own line, one for each stretch.
