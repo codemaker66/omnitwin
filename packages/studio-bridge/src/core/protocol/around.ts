@@ -1,0 +1,321 @@
+import type { SignInState, TimerId } from "../../ports/index.js";
+import { NOBODY } from "../records/scope.js";
+import { isSent } from "../records/names.js";
+import type { DeviceLook } from "../records/types.js";
+import { meaningOfLoadAnswer, readNewOpenAnswer, readStateAnswer } from "./answers.js";
+import { couldKeepAsNew } from "./offered.js";
+import { goesWithTheTab, hasUnsent, isChoosing, isLocked, isOutOfReach, isOver, phaseOf } from "./phase.js";
+import { due, fault, retryDue, saveNow, sawCopy, sendAgain, stop } from "./saving.js";
+import type { BridgeEvent, BridgeState, TabFacts } from "./state.js";
+import { TIMING } from "./timing.js";
+import { askBeside, askSender, atRest, fly, land, sends, transmit, type Turn } from "./turn.js";
+
+// ---------------------------------------------------------------------------
+// What happens around the saving: the clock, the page, the sign-in, the other
+// tabs at the same plan, and the question whether the plan has moved.
+// ---------------------------------------------------------------------------
+
+type Answered = Extract<BridgeEvent, { readonly type: "answered" }>;
+
+export function answeredBeside(turn: Turn, event: Answered): void {
+  const what = turn.state.side?.what;
+  turn.set({ side: null });
+  if (what === "new-open") turn.set({ newOpen: readNewOpenAnswer(event.answer) });
+  else heardState(turn, event);
+}
+
+/** The state read (3.10). It says only that something differs: what differs is loaded, and judged like any other version. */
+function heardState(turn: Turn, event: Answered): void {
+  const { state } = turn;
+  const data = readStateAnswer(event.answer);
+  if (!state.started) {
+    // Asked at opening when words were last taken out. Without an answer the copy opens as it is, and nothing of it is sent.
+    turn.set(data === null ? { reload: "removed" } : { removal: { count: data.removals, notesAt: data.notesRemovedAt } });
+    // Words were taken out again since the plan was read: what it holds now is read first.
+    if (data !== null && data.removals !== state.read?.base.removals) fly(turn, "load");
+    else turn.look("open");
+    return;
+  }
+  // Asked before a press that is under way now. What differs is found again when that is done.
+  if (state.pressing !== null) return;
+  const { record, theirs, stopped, reload } = state;
+  if (data === null) {
+    // The plan is gone, or is not given to them any more. Nobody has to change something first to be told so.
+    const meaning = meaningOfLoadAnswer(event.answer, event.withToken);
+    if (meaning.kind === "denied" && isOutOfReach(meaning.cause) && atRest(state)) stop(turn, meaning.cause);
+    return;
+  }
+  if (!atRest(state) || record === null || record.base === null) return;
+  const known = isChoosing(state) && theirs !== null ? theirs : { base: record.base, about: record.about };
+  // An answer that was a long way behind: what it says has been overtaken.
+  if (data.revision < known.base.revision) return;
+  // Opened with no word from the platform, and a press that failed has taken the place of the reading that was owed: it is owed still.
+  if (state.unchecked) {
+    fly(turn, "load");
+    return;
+  }
+  const closing = data.access.viewReason !== known.about.viewReason;
+  if (closing || data.revision !== known.base.revision || data.removals !== known.base.removals) {
+    // With a reload waiting and nothing owed, a newer version is met when it comes. Whether the plan can be changed is said now.
+    if (reload === null || reload === "opened" || closing || hasUnsent(state)) fly(turn, "load");
+    return;
+  }
+  // It answers, so the plan is there and this person may read it; and it says whether saving is open.
+  if (stopped === null) return;
+  const { cause } = stopped;
+  if (cause === "signed-out" || cause === "no-access" || cause === "gone" || cause === "sign-in-or-not-found" || (cause === "saving-not-open" && data.access.viewReason !== "saving-not-open")) sendAgain(turn);
+}
+
+/** Once a minute while the page is on screen: with nothing owed, while a choice stands, while the plan is with the venue, and while saving waits or is closed. */
+function minute(turn: Turn): void {
+  const { state } = turn;
+  turn.timer("state", TIMING.stateEveryMs);
+  if (!state.visible) return;
+  askSender(turn);
+  if (!sends(turn) || !atRest(state)) return;
+  // With no lock to be had each tab sends its own; what a closed one left owed is anybody's.
+  if (state.stopped === null && hasUnsent(state) && !isChoosing(state) && !isLocked(state)) saveNow(turn);
+  else askBeside(turn, "state");
+}
+
+export function timerRang(turn: Turn, id: TimerId): void {
+  const { [id]: rang, ...timers } = turn.state.timers;
+  if (rang === undefined) return;
+  turn.set({ timers });
+  switch (id) {
+    case "quiet":
+    case "latest":
+      saveNow(turn);
+      return;
+    case "retry":
+      retryDue(turn);
+      return;
+    case "state":
+      minute(turn);
+      return;
+    case "saving-shown":
+      turn.set({ silent: hasUnsent(turn.state) });
+      return;
+    case "asked":
+      // Nobody has answered. What the tab before it left owed is settled as after one that was closed.
+      if (turn.state.sender !== "waiting" || !turn.state.visible || turn.state.scope === null) return;
+      turn.set({ asksOnceItSends: true });
+      turn.emit({ type: "hold", scope: turn.state.scope, take: true });
+      return;
+    case "sign-in": return;
+  }
+}
+
+export function pageDid(turn: Turn, what: Extract<BridgeEvent, { readonly type: "page" }>["what"]): void {
+  switch (what) {
+    case "hidden":
+      turn.set({ visible: false });
+      turn.timer("asked", null);
+      return;
+    case "offline":
+      turn.set({ online: false });
+      return;
+    case "visible":
+      looksAgain(turn);
+      break;
+    case "online":
+      turn.set({ online: true });
+      if (turn.state.flight?.waits === "turn") {
+        retryDue(turn);
+        return;
+      }
+      // A request that was out when the connection went may fail only now: its next turn comes soon.
+      if (turn.state.flight !== null) turn.set({ flight: { ...turn.state.flight, waited: 0 } });
+      break;
+    case "restored": {
+      const { side, started } = turn.state;
+      // It may have gone without a word that it was hidden.
+      looksAgain(turn);
+      // The browser froze this page and its requests with it. Nothing sent before that is waited for: it is sent again, and it may have arrived.
+      turn.set({ side: null });
+      const { flight } = turn.state;
+      if (flight !== null && flight.request !== null) {
+        turn.set({ flight: { ...flight, tries: flight.tries + 1 } });
+        transmit(turn);
+        return;
+      }
+      if (!started && side !== null) turn.look("open");
+      break;
+    }
+  }
+  if (!sends(turn)) turn.set({ asksOnceItSends: true });
+  else if (turn.state.started && atRest(turn.state)) askBeside(turn, "state");
+}
+
+/** In line before it asks: a tab that lets it send must not find the line empty. What other tabs wrote while it slept may not have been said to it, so it reads what stands on the device. */
+function looksAgain(turn: Turn): void {
+  turn.set({ visible: true });
+  standsInLine(turn);
+  askSender(turn);
+  if (turn.state.started) turn.look("peek");
+}
+
+/** The library's own word on who is signed in (3.1; rows 59 to 62). Loading and failing say nothing. */
+export function signedIn(turn: Turn, now: SignInState): void {
+  const { person, personGone, started, stopped } = turn.state;
+  if (now.kind === "loading" || now.kind === "failing" || turn.state.ended) return;
+  const who = now.kind === "signed-in" ? now.personId : NOBODY;
+  if (who === person) {
+    turn.set({ signedInSince: false });
+    // Their sign-in had ended, by the library's word or by the platform's alone: what waited for it goes now.
+    if (!personGone && stopped?.cause !== "signed-out") return;
+    turn.set({ personGone: false });
+    sendAgain(turn);
+    return;
+  }
+  // What only this page has was made with nobody signed in, and nobody's sign-in has ended: it goes on as it was.
+  if (started && person === NOBODY && goesWithTheTab(turn.state)) {
+    turn.set({ signedInSince: true });
+    return;
+  }
+  // What only this tab has would go with the page, and work nobody has sent waits for its own person.
+  if (started && (goesWithTheTab(turn.state) || (who === NOBODY && hasUnsent(turn.state)))) {
+    turn.set({ personGone: true });
+    return;
+  }
+  leaveFor(turn, who === NOBODY ? "nobody" : "itself");
+}
+
+function leaveFor(turn: Turn, as: "nobody" | "itself"): void {
+  turn.set({ ended: true });
+  turn.emit({ type: "reload", as });
+}
+
+/** After every event: a page whose person has gone, or that was nobody's and has somebody to open for, is over once its last work has been answered for. */
+export function afterwards(turn: Turn): void {
+  standsAlone(turn);
+  standsInLine(turn);
+  // Another tab, loaded again since, has changed the plan: a lock that is over holds none of its work back here.
+  if (isOver(turn.state) && hasUnsent(turn.state)) turn.set({ readOnly: null, reload: turn.state.reload === "opened" ? null : turn.state.reload });
+  const { state } = turn;
+  if (state.personGone && state.started && !state.ended && !hasUnsent(state) && !goesWithTheTab(state)) leaveFor(turn, "nobody");
+  if (state.signedInSince && state.started && !state.ended && !goesWithTheTab(state)) leaveFor(turn, "itself");
+  const now = { ...state, ...phaseOf(state) };
+  if (!couldKeepAsNew(now)) {
+    if (state.newOpen !== null) turn.set({ newOpen: null });
+  } else if (state.newOpen === null && sends(turn)) {
+    askBeside(turn, "new-open");
+  }
+}
+
+export function factsOf(state: BridgeState): TabFacts {
+  const { stopped, paused, silent, lastLoss, unchecked, told, newOpen, readOnly, notice, made } = state;
+  return { stopped, paused, silent, lastLoss, unchecked, told, newOpen, readOnly, notice, made };
+}
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null;
+
+/** What another tab said, or null for anything else: the text on a device may be a later bridge's, or no bridge's at all. */
+export function factsFrom(said: unknown): TabFacts | null {
+  if (!isObject(said)) return null;
+  const { stopped, notice, told, paused, silent, lastLoss, unchecked, newOpen, readOnly, made } = said;
+  const whole = (stopped === null || (isObject(stopped) && typeof stopped["cause"] === "string" && stopped["reason"] !== undefined))
+    && (notice === null || (isObject(notice) && typeof notice["kind"] === "string")) && (told === null || isObject(told))
+    && [paused, silent, unchecked].every((one) => typeof one === "boolean") && typeof lastLoss === "string" && newOpen !== undefined && readOnly !== undefined && (made === null || typeof made === "string");
+  return whole ? { stopped, notice, told, paused, silent, lastLoss, unchecked, newOpen, readOnly, made } as TabFacts : null;
+}
+
+export function otherTab(turn: Turn, names: readonly string[], cleared: boolean): void {
+  if (cleared) {
+    fault(turn);
+    return;
+  }
+  if (turn.state.sender === "held") {
+    // A page that opened may have taken out the words that stand in the way here: what it did is looked at now.
+    if (turn.state.stopped?.reason?.kind === "words-removed") turn.look("peek");
+    // The bridge's own record counts as well: a tab that opened a moment ago may have written over what this one had asked its person.
+    if (!names.some(isSent) && !names.includes("bridge")) return;
+    // While the plan is with the venue nobody changes it here: what stands there now is looked at before it is called theirs.
+    if (isLocked(turn.state) && !isOver(turn.state)) {
+      turn.look("peek");
+      return;
+    }
+    turn.set({ changed: true });
+    due(turn);
+  } else {
+    turn.look("peek");
+  }
+}
+
+/** This tab has become the one that sends, and looks at what the one before it left; or it is that one no longer. */
+export function lockChanged(turn: Turn, has: boolean): void {
+  const { sender } = turn.state;
+  if (has && sender === "waiting") sendsFromNow(turn, "held");
+  else if (!has && sender === "held") {
+    sendsNoMore(turn);
+    askSender(turn);
+  }
+}
+
+/** Another tab asks after the one that sends. One that nobody looks at, with nothing under way, lets it send: its own clock may be a slow one now, and it goes to the end of the line. */
+export function wasAsked(turn: Turn): void {
+  const { sender, scope, started, visible, pressing, flight } = turn.state;
+  if (sender !== "held" || visible || !started || scope === null || pressing !== null || (flight !== null && flight.request !== null)) return;
+  turn.emit({ type: "release" });
+  sendsNoMore(turn);
+  turn.emit({ type: "hold", scope, take: false });
+}
+
+/**
+ * Another tab sends from here on. No answer is waited for: a save that is out stands among the unanswered ones on the
+ * device, and whoever sends next settles it as if this page had been closed. A press under way has chosen nothing yet.
+ */
+function sendsNoMore(turn: Turn): void {
+  turn.set({ sender: "waiting" });
+  if (!turn.state.started) return;
+  land(turn);
+  turn.timer("saving-shown", null);
+  turn.set({ side: null, read: null, landed: null, pressing: null, aside: null, making: null, paused: false, silent: false });
+}
+
+/**
+ * A tab that nobody looks at, and that owes nothing, leaves the sending to the others: the browser may put it to sleep,
+ * and the lock with it. It stands in line again once it is looked at, or sees work that nobody has sent.
+ */
+function standsInLine(turn: Turn): void {
+  const { sender, scope, started, ended, visible, flight, pressing, unchecked, queued } = turn.state;
+  if (sender === "alone" || scope === null || ended) return;
+  const wants = !started || visible || flight !== null || pressing !== null || unchecked || hasUnsent(turn.state);
+  if (wants === queued) return;
+  turn.set({ queued: wants });
+  if (wants) {
+    turn.emit({ type: "hold", scope, take: false });
+    return;
+  }
+  turn.emit({ type: "release" });
+  if (sender === "held") sendsNoMore(turn);
+}
+
+function sendsFromNow(turn: Turn, sender: "held" | "alone"): void {
+  turn.timer("asked", null);
+  turn.set({ sender, stopped: null, paused: false, silent: false });
+  if (turn.state.started && turn.state.flight === null) turn.look("took-over");
+}
+
+/** Work that the device would not keep is in this tab and nowhere else. No other tab can send it: this one does, and leaves the lock to the others. */
+function standsAlone(turn: Turn): void {
+  const { keptOn, sender } = turn.state;
+  if (keptOn !== "tab" || sender === "alone") return;
+  turn.set({ queued: false });
+  turn.emit({ type: "release" });
+  if (sender === "waiting") sendsFromNow(turn, "alone");
+  else turn.set({ sender: "alone" });
+}
+
+/** What was left owed is judged against the server first. With nothing owed there is nothing to ask, but where nobody has asked for a while. */
+export function tookOver(turn: Turn, look: DeviceLook): void {
+  if (look.bridge.kind !== "record") {
+    fault(turn);
+    return;
+  }
+  sawCopy(turn, look, look.bridge.record);
+  const { asksOnceItSends } = turn.state;
+  turn.set({ asksOnceItSends: false, goesAlong: false });
+  if (hasUnsent(turn.state) || turn.state.unchecked) fly(turn, "load");
+  else if (asksOnceItSends) askBeside(turn, "state");
+}

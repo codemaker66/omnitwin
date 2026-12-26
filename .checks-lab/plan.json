@@ -1,0 +1,78 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-kept-sessions-on-the-real-routes",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh the-kept-sessions 1 0 src/__tests__/plan-save-traces-postgres.test.ts"
+    },
+    {
+     "name": "the-kept-sessions-on-the-made-up-platform",
+     "dir": "packages/studio-bridge",
+     "run": "node node_modules/vitest/vitest.mjs run src/__tests__/protocol/traces.test.ts --reporter=verbose"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/plan-save-traces-postgres.test.ts src/scripts/run-platform-postgres-tests.ts"
+    },
+    {
+     "name": "sixteen-hundred-more-are-written",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/export-traces.mjs \"$LAB_OUT/../more-traces\" 2000 && ls \"$LAB_OUT/../more-traces\" | wc -l"
+    },
+    {
+     "name": "and-put-to-the-real-routes",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_TRACES=\"$LAB_OUT/../more-traces\" bash ../../.checks-lab/platform-db.sh sixteen-hundred-more 1 2 src/__tests__/plan-save-traces-postgres.test.ts"
+    },
+    {
+     "name": "a-clean-database-for-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "a-stored-save-is-not-recognised",
+     "run": "bash .checks-lab/fault-db.sh a-stored-save-is-not-recognised same src/__tests__/plan-save-traces-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-copy-is-taken-at-its-word",
+     "run": "bash .checks-lab/fault-db.sh the-copy-is-taken-at-its-word same src/__tests__/plan-save-traces-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "removals-are-not-compared",
+     "run": "bash .checks-lab/fault-db.sh removals-are-not-compared same src/__tests__/plan-save-traces-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-earlier-save-is-not-told",
+     "run": "bash .checks-lab/fault-db.sh an-earlier-save-is-not-told same src/__tests__/plan-save-traces-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-made-up-one-forgets-a-save",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault-db.sh the-made-up-one-forgets-a-save same src/__tests__/protocol/traces.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-made-up-one-does-not-look-at-removals",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault-db.sh the-made-up-one-does-not-look-at-removals same src/__tests__/protocol/traces.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-made-up-one-shows-notes-to-a-link",
+     "run": "FAULT_PKG=studio-bridge bash .checks-lab/fault-db.sh the-made-up-one-shows-notes-to-a-link same src/__tests__/protocol/traces.test.ts",
+     "expect": "fail"
+    }
+   ]
+  }
+ }
+}
