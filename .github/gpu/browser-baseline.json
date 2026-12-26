@@ -1355,6 +1355,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. The server is a stand-in in the browser that keeps what it is sent and takes the author of a write from the token it came with, as the real one does; the sign-in is the suite's own, not the provider's, and no live channel runs. The device's clock is held. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-26",
+      "reason": "A download of the building's model that broke used to take the public tour's page with it. Now the walk goes on, and the dollhouse asks once more, says so and offers another try. The model's loader throws inside the canvas and keeps its failure, so that the page stands, that an old failure does not answer a new press, and that the keyboard keeps its place are the browser's own to show.",
+      "sourceCommit": "ce79937a0a480af05a205d047aff1bca330a540f",
+      "sourceFile": "packages/web/e2e/twin-walk.spec.ts",
+      "sourceFileGitBlobSha256": "1af29511d98dce5fec985dff2dc1cb3fa0ad766f91220b43390198a071174118",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/twin-walk.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "ed97d4edf3e64334db99e8ebeb361af2bbee9d2a6df1c672b384f37823a05a2d",
+      "caseIds": [
+        "13a7f61ee2630e1495c4-3272121268a355550526"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public tour, signed out, in Chromium, at one phone size, 390 by 844, with stand-ins for every picture and an empty model, and the test itself breaks the line. It does not cover a computer, where the walk asks for the model by itself, a download that hangs, a model that cannot be read, or a real phone; the component tests hold the walk. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [
@@ -6618,6 +6632,17 @@
       "suitePath": [
         "floor-work-its-author.spec.ts",
         "One tablet, two people in turn, on a desk"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "13a7f61ee2630e1495c4-3272121268a355550526",
+      "file": "twin-walk.spec.ts",
+      "title": "a building model that does not come leaves the tour standing, says so, and comes when it is asked for again",
+      "suitePath": [
+        "twin-walk.spec.ts",
+        "on a phone, where only the visitor asks for the building's model"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
