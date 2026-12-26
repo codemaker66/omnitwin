@@ -52,7 +52,7 @@ const STANDING: readonly Standing[] = [
   { file: "routes/competitor-watch.ts", where: "POST /page-checks", then: ["loadCompetitorWatch"], why: "The checks fetch pages, so no transaction may hold them; they stand, and the desk shows them when it is opened again." },
   { file: "services/competitor-watch-data.ts", where: "runPageChecks", then: ["transaction"], why: "A page is claimed, fetched, then its result written; a result that cannot be written is read again once the claim lapses." },
   { file: "routes/venue-team.ts", where: "POST /invitations", then: ["deliverInvitation"], why: "The answer says whether the e-mail went, so it waits for it: 201, \"the email did not go out\", and the page sends it again." },
-  { file: "services/email.ts", where: "sendEmail", then: ["update(emailSends)", "recordFailure", "update(emailSends)"], why: "An e-mail's row is written before it is handed over and marked after: only where an answer waits for the e-mail (an invitation), which then says it did not go." },
+  { file: "services/email.ts", where: "sendEmail", then: ["update(emailSends)", "recordFailure", "recordSent"], why: "An e-mail's row is written before it is handed over and marked after: only where an answer waits for the e-mail (an invitation), which then says it did not go." },
 
   // --- The change is still announced or answered ---
   { file: "services/conversation-commands.ts", where: "executeConversationCommand", then: ["record", "readRecorded", "replay", "record", "readRecorded", "replay"], why: "A socket command's ledger row. The applied change is announced and acknowledged even when its row cannot be written; the first three follow a refusal, when nothing was written." },

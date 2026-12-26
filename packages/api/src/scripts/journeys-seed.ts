@@ -16,7 +16,8 @@ import { insertBoundBookings } from "../services/event-binding.js";
 //
 // One venue, marked as a fixture, with three rooms, a rate list, one member of
 // staff for each role, a client, the Diary records the first four journeys
-// start from, and one client with a history, who is on record three times over.
+// start from, one enquiry from the website that waits for its answer, and one
+// client with a history, who is on record three times over.
 // Every person is on a reserved example.test address. Every id is fixed but the
 // events' own, which the Diary's writer gives; the manifest returned here is
 // what the stack hands the journeys, so the web side holds no id of its own.
@@ -87,6 +88,8 @@ export interface JourneysManifest {
   readonly venue: { readonly id: string; readonly name: string; readonly slug: string; readonly timeZone: string };
   readonly rooms: readonly { readonly id: string; readonly name: string }[];
   readonly people: Readonly<Record<keyof typeof PEOPLE, JourneyPerson>>;
+  /** Job 2: an enquiry sent from the website that nobody has answered. It asks for job 3's day, in the room that is taken. */
+  readonly replyToAnEnquiry: { readonly enquiryId: string; readonly name: string; readonly email: string };
   /** Job 3: one day across the rooms. The browser's clock is set to `clock`. */
   readonly checkADate: {
     readonly clock: string;
@@ -136,6 +139,9 @@ const HISTORY = {
 
 /** Every record the venue has of the client, the two events the bookings brought with them among them. */
 export type ClientHistory = Readonly<Record<keyof typeof HISTORY | "dinnerEvent" | "weddingEvent", FiledRecord>>;
+
+/** Job 2. Sent the day before the stack was started, so it waits on the desk among the newest. */
+const WAITING = { enquiryId: id(61), name: "Isla Marchbank", email: "isla.marchbank@example.test" } as const;
 
 const CLIENT = {
   name: "Elspeth Drummond", email: "elspeth.drummond@example.test", phone: "07700 900412",
@@ -302,6 +308,15 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
       venueId: VENUE_ID, spaceId: room.id, name: `${room.name} — Full day`, type: "flat_rate", amount, currency: "GBP", isActive: true,
     })));
 
+  // Job 2. For Saturday 14 June 2031 in the Assembly Hall, which is confirmed that day for somebody else.
+  const sentAt = new Date(nowMs - DAY_MS);
+  await db.insert(enquiries).values({
+    id: WAITING.enquiryId, venueId: VENUE_ID, spaceId: ROOMS.assemblyHall.id, name: WAITING.name, email: WAITING.email,
+    guestName: WAITING.name, guestEmail: WAITING.email, state: "submitted", eventType: "wedding", preferredDate: "2031-06-14",
+    estimatedGuests: 90, message: "We are getting married and would love to have the evening with you.", source: "website",
+    fixtureSource: JOURNEYS_FIXTURE_SOURCE, createdAt: sentAt, updatedAt: sentAt,
+  });
+
   // A hold always carries a decision date, an owner and a dated next action, as the API requires of one.
   const held = (decisionAt: Date, owner: JourneyPerson, nextAction: string): Pick<BookingInsert, "rank" | "decisionAt" | "ownerUserId" | "nextAction" | "nextActionDueAt"> =>
     ({ rank: 1, decisionAt, ownerUserId: owner.id, nextAction, nextActionDueAt: new Date(decisionAt.getTime() - 2 * DAY_MS) });
@@ -366,6 +381,7 @@ export async function seedJourneys(db: Database, nowMs: number): Promise<Journey
     venue: { id: VENUE_ID, name: "Journey House", slug: "journey-house", timeZone: VENUE_TIME_ZONE },
     rooms: Object.values(ROOMS).map((room) => ({ id: room.id, name: room.name })),
     people: PEOPLE,
+    replyToAnEnquiry: WAITING,
     checkADate: {
       clock: "2031-03-03T10:00:00.000Z",
       date: "2031-06-14",

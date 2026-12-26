@@ -47,6 +47,7 @@ bookings: only the erased person's name leaves it.
 | `client_accounts` | a household's name, address, notes, VAT number | the person's own household (they are its only live member); one they belong to with another live member | their own: cleared, row kept. Shared: stays the other member's (one they led is handed to them), their name taken out |
 | `record_merges.snapshot` | a full copy of a merged person, their contact points, fields copied between records | `survivor_id` or `merged_id` in the person's ids | the copy cleared |
 | `enquiries` (and `enquiry_status_history`) | name, email, guest name/email/phone, message | linked to them (`contact_id`), or linked to nobody and sent from an address only they hold, or, with no address on it, from a number only they hold | deleted |
+| `enquiry_replies` | the letters the venue's team sent from the Enquiries desk: the address each went to, its subject and its words | by `enquiry_id` | deleted with the enquiry (the database does it). A letter on somebody else's enquiry that names them stays (**by hand**: read the text) |
 | `guest_leads` | email, phone, name | `lower(email)` = one of their addresses or their enquiries'. No venue: kept while any enquiry anywhere uses the address | deleted |
 | `email_sends` | recipient, subject | receipts about their enquiries (the key carries the enquiry id); others by `lower(recipient) = :email` | enquiry receipts deleted; others **by hand** |
 | `event_plan_notifications` | an enquiry's in-app notice ("Morag Smith enquired about …"); notices about their proposals and their Diary holds | the venue's notices opening with the enquiry's name, address or number within ten minutes of its arrival, or pointing at their proposal, a change copying them, or their booking; the Diary's notices about another hold that say their full name, as the booking that went, moved back or stood over it | deleted, or their name taken out. An enquiry notice another enquiry kept here could equally have written stays (**by hand**) |
@@ -105,9 +106,10 @@ keeps the erased person past the privacy page's promise that backups lose them w
   the database refuses to delete an enquiry that is all a note is on (`activities_linked_check`). Then those on an event
   that was made for such an enquiry and has nothing else left on it: no booking, layout, deal or anything else points at
   it. An event in use keeps its notes, with their name taken out.
-- **Unbooked enquiries:** delete them; their status history goes with them, and links from other tables are set
-  to null. A booked enquiry is kept, with `guest_name`, `guest_email`, `guest_phone` and `message` set to null
-  where the booking does not need them.
+- **Unbooked enquiries:** delete them; their status history and the letters sent about them (`enquiry_replies`) go
+  with them, and links from other tables are set to null. A booked enquiry is kept, with `guest_name`, `guest_email`,
+  `guest_phone` and `message` set to null where the booking does not need them; delete its `enquiry_replies` rows too,
+  unless the booking needs what they say.
 - **`guest_leads`:** delete the row, unless an enquiry anywhere still uses the email.
 - **`email_sends`:** delete the person's rows (they are delivery receipts).
 - **What the client wrote:** delete their `proposal_comments`, the `event_plan_changes` copying them (their
