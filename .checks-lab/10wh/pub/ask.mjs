@@ -1,7 +1,7 @@
 // In which order does each browser ask for the front page's files, by the server's own list? A new browser for every visit, in turns between the documents.
 //   node ask.mjs --engine=webkit --goes=5 --line=oldphone now=https://site.localhost:5660 sheet=https://site.localhost:5664 ...   (the server's list is at the port two further on)
 // Every time is counted by the machine's own clock from the moment the visit is begun, not by the page's own, which may begin late.
-//     --size=desk  a computer's window, not a phone's
+//     --size=desk  a computer's window, not a phone's;   --cpu=6  a processor that many times slower (Chrome's engine alone can do that)
 //     --visits=2   each go is a browser with a folder of its own, as somebody's own browser is; once the first visit has fallen silent it is shut, and "/" is opened a second time in a new tab.
 import { createRequire } from "node:module";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -34,13 +34,16 @@ async function secondVisit(context, first, site, books) {
   const seen = since(begun, await page.evaluate(() => window.__seen)), rows = (await (await fetch(`${books}/log`)).json()).filter((r) => r.what === "site");
   return { seen, asked: rows.map((r) => [r.path, r.status]) };
 }
+/** Every go begins with another of them, and every second go runs backwards, so that none always comes first or last. */
+const turn = (go) => { const by = sites.map((_, i) => sites[(i + go) % sites.length]); return go % 2 === 0 ? by : by.reverse(); };
 const got = Object.fromEntries(sites.map(([n]) => [n, []]));
-for (let go = 0; go < Number(args.goes ?? 5); go += 1) for (const [name, site] of go % 2 === 0 ? sites : [...sites].reverse()) {
+for (let go = 0; go < Number(args.goes ?? 5); go += 1) for (const [name, site] of turn(go)) {
   const books = `http://127.0.0.1:${Number(new URL(site).port) + 2}`;
   const launch = { headless: true, ...(args.engine === "chromium" ? { channel: "chromium" } : {}) }, look = { ...(args.size === "desk" ? { viewport: { width: 1440, height: 900 } } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 }), locale: "en-GB", serviceWorkers: "block", ignoreHTTPSErrors: true };
   const visitor = args.visits === "2", own_folder = visitor ? mkdtempSync(join(tmpdir(), "visitor-")) : null, browser = visitor ? await playwright[args.engine].launchPersistentContext(own_folder, { ...launch, ...look }) : await playwright[args.engine].launch(launch);
   try {
     const context = visitor ? browser : await browser.newContext(look), page = await context.newPage();
+    if (Number(args.cpu ?? 1) > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: Number(args.cpu) });
     await page.addInitScript(eyes); await page.waitForTimeout(500); await (await fetch(`${books}/reset`)).text(); const begun = Date.now();
     await page.goto(`${site}/`, { waitUntil: "load", timeout: 60000 }); await page.waitForFunction(() => window.__seen.page !== null && window.__seen.hall !== null, undefined, { timeout: 30000 }).catch(() => undefined); await page.waitForTimeout(700);
     const html = await page.evaluate(async () => (await fetch("/index.html", { cache: "no-store" })).text()), seen = since(begun, await page.evaluate(() => window.__seen)), rows = (await (await fetch(`${books}/log`)).json()).filter((r) => r.what === "site");
@@ -71,7 +74,9 @@ if (args.visits === "2") for (const [name, all] of Object.entries(got)) {
   const show = (k) => `${mid(rows.map((r) => r.seen[k]))} [${rows.map((r) => r.seen[k]).join(" ")}]`;
   console.log(`ask | ${args.engine} ${args.line} ${name} SECOND VISIT n${rows.length} | words ${show("words")}, page ${show("page")}, photograph ${show("hall")} | the page's own clock begins at ${show("origin")} | asked for again: ${rows.map((r) => r.asked.length).join(" ")} files, ${[...new Set(rows.flatMap((r) => r.asked.map(([p, st]) => `${p.split("/").pop() || "/"} ${st}`)))].slice(0, 12).join(", ")}`);
 }
-if (got.before !== undefined && got.after !== undefined) for (const [visit, of] of [["first", (r) => r.seen], ...(args.visits === "2" ? [["second", (r) => r.again.seen]] : [])]) {
-  for (const what of visit === "first" ? ["words", "page", "hall"] : ["page"]) { const pairs = got.before.map((b, i) => [b, got.after[i]]).filter(([b, a]) => b.failed === undefined && a?.failed === undefined).map(([b, a]) => of(a)[what] - of(b)[what]);
-  console.log(`ask | ${args.engine} ${args.line} ${{ words: "the words", page: "can be used", hall: "the photograph" }[what]}, ${visit} visit, after less before, go by go: ${pairs.join(" ")} ms, middle ${mid(pairs)}, later in ${pairs.filter((d) => d > 0).length} of ${pairs.length}`);
-} }
+// Each against the other, go by go. "%": the middle of the differences, of the first one's own middle.
+const good = (r) => r !== undefined && r.failed === undefined;
+for (const [one, other] of [["before", "after"], ["after", "urgent"], ["before", "urgent"]]) if (got[one] !== undefined && got[other] !== undefined) for (const what of ["words", "page", "hall"]) {
+  const both = got[one].map((b, i) => [b, got[other][i]]).filter(([b, a]) => good(b) && good(a)), apart = both.map(([b, a]) => a.seen[what] - b.seen[what]), was = mid(both.map(([b]) => b.seen[what]));
+  console.log(`pair | ${args.engine} ${args.line}${args.as ?? ""} | ${{ words: "the words", page: "can be used", hall: "the photograph" }[what]} | ${other} less ${one}: middle ${mid(apart)} ms = ${(mid(apart) / was * 100).toFixed(1)} % of ${was}, later in ${apart.filter((d) => d > 0).length} of ${apart.length} [${apart.join(" ")}]`);
+}
