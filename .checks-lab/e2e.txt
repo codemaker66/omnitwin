@@ -1,0 +1,11 @@
+e2e/hallkeeper.spec.ts
+e2e/day-board.spec.ts
+e2e/event-day-offline.spec.ts
+e2e/living-timetable-offline-steps.spec.ts
+e2e/living-timetable-slot.spec.ts
+e2e/sspp-hardening.spec.ts
+e2e/staff-shell.spec.ts
+e2e/navigation.spec.ts
+e2e/front-door-responsive.spec.ts
+e2e/button-action-audit.spec.ts:2597
+e2e/floor-work-its-author.spec.ts

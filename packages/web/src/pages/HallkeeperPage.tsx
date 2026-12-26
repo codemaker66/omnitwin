@@ -20,7 +20,7 @@ import {
   type ReplayResult,
 } from "../lib/progress-sync-queue.js";
 import { forgetShownScope, recallShownScope, rememberShownScope } from "../lib/sheet-scope-memory.js";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type {
   HallkeeperSheetV2,
   Phase,
@@ -41,6 +41,7 @@ import {
 } from "@omnitwin/types";
 import { API_URL } from "../config/env.js";
 import { getAuthToken } from "../api/client.js";
+import { limitReading, readJson, untilStopped } from "../api/reading-limit.js";
 import { SENT_BY_THE_SHEET, useKeptWorkAtSignIn } from "../components/auth/kept-work-at-sign-in.js";
 import { InstructionsBanner, hasPlannerBrief } from "../components/hallkeeper/InstructionsBanner.js";
 import { InteractiveFloorPlan } from "../components/hallkeeper/InteractiveFloorPlan.js";
@@ -56,6 +57,7 @@ import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow, SEND_HOLDS_SYNC_MS } from "../lib/device-answer.js";
 import { openRefusedWork, REFUSED_WORK_DBS, type RefusedWork } from "../lib/refused-work.js";
+import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { progressHeaders, progressUrl } from "../lib/sheet-progress.js";
 import { correctedNowMs } from "../lib/clock-offset.js";
 import { judgeKeptTick, sortKeptTicks } from "../lib/kept-ticks.js";
@@ -98,6 +100,31 @@ interface DownloadNotice {
 
 const APPROVED_SNAPSHOT_UNAVAILABLE = "The approved setup sheet is unavailable.";
 const NO_PERMISSION = "You don't have permission to view this event's sheet.";
+/** The venue could not be reached, gave no answer, or has trouble of its own: nothing is wrong with the link. */
+const NOT_REACHED = "The sheet could not be opened just now.";
+const NOT_OPENED = "The sheet could not be opened.";
+/** The answer came, and is no sheet. */
+const NOT_A_SHEET = "This sheet could not be read.";
+/** The API was asked without a sign-in: the session has ended, or the sign-in service could not be reached and its
+ *  silence reads the same (api/client.ts). A session known to have ended takes the person to the sign-in by itself. */
+const SIGN_IN_UNCHECKED = "We could not check your sign-in.";
+const OTHER_LAYOUT = "The returned sheet does not match this layout. Reload the current handoff link.";
+/** What to do where it is not to look at the link again. */
+const WHAT_TO_DO: Readonly<Record<string, string>> = {
+  [NO_PERMISSION]: "Ask the event manager to share this sheet or open it with a hallkeeper-approved account.",
+  [APPROVED_SNAPSHOT_UNAVAILABLE]: "Contact venue staff before using a replacement. You can try again once the approved sheet is available.",
+  [NOT_REACHED]: "Your link may be fine. Try again in a moment.",
+  [NOT_A_SHEET]: "Reload the page. If it says this again, tell the event manager.",
+  [SIGN_IN_UNCHECKED]: "Try again in a moment. If it says this again, sign in, and this sheet opens.",
+};
+
+/** What a refusal without words for this page means to its reader. */
+function refusalWords(status: number): string {
+  if (status === 401) return SIGN_IN_UNCHECKED;
+  // The server's own trouble, or too many questions at once, passes by itself.
+  return status === 429 || status >= 500 ? NOT_REACHED : NOT_OPENED;
+}
+
 /** A sheet opened without an event, on a layout that serves several, keeps
  *  checks no Day Board line counts; it says so rather than look like tonight's. */
 const UNTIED_CHECKS = "This layout serves more than one event and this sheet wasn't opened from one, so these checks won't count on Today's rooms. To check off a room for an event, open it from";
@@ -351,9 +378,17 @@ async function readProgress(
   eventId: string | null,
   headers: Readonly<Record<string, string>>,
 ): Promise<ServerChecks & { readonly scope: TickScope | null } | null> {
-  const progressRes = await fetch(progressUrl(configId, eventId), { headers });
-  if (!progressRes.ok) return null;
-  const { data } = ProgressResponseSchema.parse(await progressRes.json());
+  const limit = limitReading(undefined);
+  let answer: unknown;
+  try {
+    const progressRes = await fetch(progressUrl(configId, eventId), { headers, signal: limit.signal });
+    if (!progressRes.ok) return null;
+    limit.heard();
+    answer = await readJson(progressRes, limit.signal, limit.heard);
+  } finally {
+    limit.end();
+  }
+  const { data } = ProgressResponseSchema.parse(answer);
   const loaded: Record<string, boolean> = {};
   for (const key of Object.keys(data.checked)) {
     loaded[key] = true;
@@ -418,6 +453,7 @@ function sheetFileName(layoutName: string | undefined): string {
 
 export function HallkeeperPage(): React.ReactElement {
   const { configId } = useParams<{ configId: string }>();
+  const location = useLocation();
   // The corridor carries ?eventId=; a layout reused across events prints the
   // wrong event's hour without it, so both the sheet payload and the PDF ask
   // for the event the hallkeeper actually arrived from.
@@ -718,16 +754,33 @@ export function HallkeeperPage(): React.ReactElement {
     const isCurrent = (): boolean => mountedRef.current
       && thisFetch === fetchCountRef.current && activeConfigRef.current === configId;
     void (async () => {
+      const limit = limitReading(undefined);
       try {
-        const token = await getAuthToken();
+        const token = await untilStopped(getAuthToken(), limit.signal);
         if (!isCurrent()) return;
+        limit.heard();
         const headers: Record<string, string> = {};
         if (token !== null) headers["Authorization"] = `Bearer ${token}`;
 
-        const sheetRes = await fetch(`${API_URL}/hallkeeper/${configId}/v2${eventQuery === "" ? "" : `?${eventQuery}`}`, { headers });
+        const sheetAsked = fetch(`${API_URL}/hallkeeper/${configId}/v2${eventQuery === "" ? "" : `?${eventQuery}`}`, { headers, signal: limit.signal });
+
+        // The shared checks are asked for beside the sheet, not after it: on a
+        // phone that is a fifth of a second. They wait for the sheet they
+        // belong to; one that is refused leaves their answer unread.
+        const since = settledWritesRef.current;
+        let shared = false;
+        const checksAsked = (async () => {
+          const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
+          const askedAt = Date.now();
+          return { queued, askedAt, loaded: await readProgress(configId, eventId, headers) };
+        })();
+        checksAsked.catch(() => undefined);
+
+        const sheetRes = await sheetAsked;
 
         // Stale-request guard
         if (!isCurrent()) return;
+        limit.heard();
 
         if (sheetRes.status === 403) { setError(NO_PERMISSION); return; }
         if (sheetRes.status === 404) {
@@ -739,28 +792,24 @@ export function HallkeeperPage(): React.ReactElement {
         if (!sheetRes.ok) {
           const snapshotUnavailable = await isApprovedSnapshotUnavailable(sheetRes);
           if (!isCurrent()) return;
-          if (snapshotUnavailable) { setError(APPROVED_SNAPSHOT_UNAVAILABLE); return; }
-          throw new Error(`Failed to load (${String(sheetRes.status)})`);
+          setError(snapshotUnavailable ? APPROVED_SNAPSHOT_UNAVAILABLE : refusalWords(sheetRes.status));
+          return;
         }
 
-        const sheetJson = z.object({ data: HallkeeperSheetV2Schema }).parse(await sheetRes.json());
+        const sheetJson = z.object({ data: HallkeeperSheetV2Schema }).parse(await readJson(sheetRes, limit.signal, limit.heard));
         if (!isCurrent()) return;
-        if (sheetJson.data.config.id !== configId) throw new Error("The returned sheet does not match this layout. Reload the current handoff link.");
+        if (sheetJson.data.config.id !== configId) { setError(OTHER_LAYOUT); return; }
         setData(sheetJson.data);
 
         try {
-          const since = settledWritesRef.current;
-          let shared = false;
-          const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
-          const askedAt = Date.now();
-          const loaded = await readProgress(configId, eventId, headers);
+          const { queued, askedAt, loaded } = await checksAsked;
           if (!isCurrent()) return;
           if (loaded === null) {
             setProgressUnavailable(true);
           } else {
             // Ticks still waiting to be sent stand on the sheet: it is this
             // hallkeeper's work, and the badge beside it says it is not saved.
-            const shown = shownChecks(loaded, queued(), configId, eventId, Number.POSITIVE_INFINITY);
+            const shown = shownChecks(loaded, queued(), configId, eventId, since);
             checksRef.current = shown.checks;
             setChecks(checksRef.current);
             learnScope(loaded.scope, shown.sending);
@@ -774,8 +823,11 @@ export function HallkeeperPage(): React.ReactElement {
         }
       } catch (err: unknown) {
         if (!isCurrent()) return;
-        setError(err instanceof Error ? err.message : "Failed to load");
+        // No connection, no answer, one cut short, or a sign-in service that
+        // fails: each has words of its own for that, for nobody to read.
+        setError(err instanceof z.ZodError ? NOT_A_SHEET : NOT_REACHED);
       } finally {
+        limit.end();
         if (isCurrent()) setLoading(false);
       }
     })();
@@ -1567,13 +1619,10 @@ export function HallkeeperPage(): React.ReactElement {
       <SheetNavigation />
       <section className="hk-state-card" aria-labelledby="hallkeeper-error-title">
         <h1 id="hallkeeper-error-title" role="alert">{error ?? "Configuration not found"}</h1>
-        <p>{isPermissionError
-          ? "Ask the event manager to share this sheet or open it with a hallkeeper-approved account."
-          : error === APPROVED_SNAPSHOT_UNAVAILABLE
-            ? "Contact venue staff before using a replacement. You can try again once the approved sheet is available."
-          : "Check that the handoff link is current, then try again."}</p>
+        <p>{WHAT_TO_DO[error ?? ""] ?? "Check that the handoff link is current, then try again."}</p>
         {/* Trying again cannot grant access: the way out is the navigation above. */}
         {isPermissionError ? null : <button type="button" className="hk-button hk-button-primary hk-retry-btn" onClick={loadData}>Try Again</button>}
+        {error === SIGN_IN_UNCHECKED && <Link className="hk-text-button" to={authRouteWithReturnTo("/login", location.pathname + location.search)}>Sign in</Link>}
         {/* Ticks refused for good stay named where the sheet cannot load: a
             sheet whose layout is gone is the one place its ticks are looked for. */}
         <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="hk-notice" buttonClassName="hk-button" />
@@ -1593,7 +1642,7 @@ export function HallkeeperPage(): React.ReactElement {
   return <main className="hk-page hk-focused-page" aria-label={`Hallkeeper sheet for ${data.config.name} at ${data.venue.name}`}>
     <HallkeeperWorkspace key={data.config.id} data={data} eventContext={eventContext} checks={checks} onToggle={handleToggle}
       highlightedRowKey={highlightedRowKey} onHighlight={setHighlightedRowKey} disabled={progressUnavailable}
-      checksReadOnly={checksReadOnly} rowNotes={keptRowNotes(keptTicks, checkedAt, clock)}
+      checksReadOnly={checksReadOnly} rowNotes={keptRowNotes(keptTicks, checkedAt, clock)} outOfForce={standing !== null}
       downloadBusy={downloadBusy} onDownload={handleDownload} onPrint={handlePrint}
       notices={<>
         {standing !== null && <SheetStandingMark standing={standing} onOpen={loadData} />}
@@ -1636,8 +1685,8 @@ export function HallkeeperPage(): React.ReactElement {
       {standing !== null && <SheetStandingMark standing={standing} />}
       {eventNotGoingAhead && <div className="hkf-approval-band is-brick hk-standing"><span>{EVENT_NOT_GOING_AHEAD}</span></div>}
       <p>{formatSheetTimes({ timing: data.timing, instructions: data.instructions }, data.venue.timezone, eventNotGoingAhead)}</p>
-      <HallkeeperStatusBanner key={data.config.id} configId={data.config.id} approved={approval !== null} timeZone={data.venue.timezone} />
-      {approval !== null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
+      {standing === null && <HallkeeperStatusBanner key={data.config.id} configId={data.config.id} approved={approval !== null} timeZone={data.venue.timezone} />}
+      {approval !== null && standing === null && <ApprovalStampBanner approval={approval} timezone={data.venue.timezone} />}
       <p>{progressUnavailable ? "Shared checks unavailable" : `${String(counts.checkedRows)} of ${String(counts.totalRows)} setup rows checked${checksReadAt === null ? "" : `; other people's checks as read at ${checksReadAt}`}`}</p>
       <InteractiveFloorPlan floorPlan={data.floorPlan} room={data.space} phases={data.phases} highlightedRowKey={null} onMarkerClick={() => undefined} />
       {data.phases.map((phase) => <PhaseBlock key={phase.phase} phase={phase} checks={checks} onToggle={handleToggle}
