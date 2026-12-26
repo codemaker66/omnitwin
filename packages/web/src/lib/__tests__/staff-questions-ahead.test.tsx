@@ -124,6 +124,31 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     expect(new Set(days())).toEqual(new Set([right]));
   });
 
+  // Opened on an hour of its own, the board asked for another day first and then for this one again (T-1080).
+  it("has the Day Board that opens before the settings have answered ask for the day its press has asked for", async () => {
+    let answerSettings: () => void = () => undefined;
+    const settingsAnswer = new Promise<void>((resolve) => { answerSettings = resolve; });
+    fetchMock.mockImplementation(async (input) => {
+      if ((input instanceof Request ? input.url : String(input)).endsWith("/operating-settings")) await settingsAnswer;
+      return stand(input);
+    });
+    const days = (): Set<string> => new Set(asked().filter((question) => question.startsWith("/calendar")));
+
+    askStaffPageAhead(new URL("/hallkeeper/today", window.location.href));
+    await vi.waitFor(() => { expect(days().size).toBe(1); });
+    const pressed = days();
+    const askedAtThePress = new Set(asked());
+    render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardRoute /></MemoryRouter>);
+    // It has asked what only an open board asks, and has had the time to ask for a day.
+    await vi.waitFor(() => { expect(asked().some((question) => !askedAtThePress.has(question))).toBe(true); });
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    expect(days()).toEqual(pressed);
+
+    answerSettings();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(days()).toEqual(pressed);
+  });
+
   it.each([
     ["they sign out", (): void => { useAuthStore.getState().logout(); }],
     ["someone else signs in", (): void => { useAuthStore.getState().setUser({ ...ACTOR, id: "10000000-0000-4000-8000-000000000009" }); }],
@@ -133,7 +158,8 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     const questions = (): number => asked().filter((question) => question === `/venues/${VENUE}`).length;
     const press = async (): Promise<void> => {
       askStaffPageAhead(new URL("/hallkeeper/today", window.location.href));
-      await vi.waitFor(() => { expect(notedBoundaryHour(VENUE)).not.toBeNull(); });
+      expect(notedBoundaryHour(VENUE)).not.toBeNull();
+      await vi.waitFor(() => { expect(asked().filter((question) => question.endsWith("/operating-settings"))).not.toHaveLength(0); });
     };
     await press();
     await api.get(`/venues/${VENUE}`);

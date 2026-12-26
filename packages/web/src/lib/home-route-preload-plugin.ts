@@ -191,6 +191,11 @@ export const PLANNER_PATH_PATTERN = "^\\/(?:plan(?:\\/[^/]+)?|v\\/[^/]+\\/plan)\
  * phone, once the front door has finished (planner-intent.ts): the same files
  * are then fetched for the next page, so the planner opens from the cache.
  *
+ * Its caller says how many may be on their way at a time (all, unless it does),
+ * and `__vvPlannerPrefetchWait` asks for no more until they are wanted again,
+ * and says whether any were still to come. What is on its way still arrives, so
+ * nothing is paid for twice.
+ *
  * Those prefetch links carry absolute addresses. Vite's preload helper skips
  * any file a link already names by its written href, so a relative one would
  * stop a later in-page route (the tour) preloading the files it shares with
@@ -206,30 +211,35 @@ export function plannerRoutePreloadScript(preload: HomeRoutePreload, base: strin
   const links = (names: readonly string[]): string => JSON.stringify(names.map((name) => `${prefix}${name}`));
   return [
     "(function () {",
-    `  var modules = ${links(preload.modules)}, styles = ${links(preload.styles)}, prefetched = false;`,
+    `  var modules = ${links(preload.modules)}, styles = ${links(preload.styles)};`,
     '  var relList = document.createElement("link").relList;',
     "  function supports(rel) { return !!(relList && relList.supports && relList.supports(rel)); }",
     "  function add(rel, href, as) {",
     '    var link = document.createElement("link"); link.rel = rel; if (as) link.as = as;',
     '    link.crossOrigin = ""; link.href = href; link.setAttribute("fetchpriority", "low");',
-    "    document.head.appendChild(link);",
+    "    document.head.appendChild(link); return link;",
     "  }",
-    "  window.__vvPlannerPrefetch = function () {",
-    "    if (prefetched) return; prefetched = true;",
+    "  var files = modules.concat(styles), next = 0, coming = 0, most = 0;",
+    "  function ask(href) {",
+    "    coming++;",
+    '    if (supports("prefetch")) { var link = add("prefetch", href); link.onload = link.onerror = came; return; }',
+    '    fetch(href, { credentials: "same-origin", priority: "low" })',
+    "      .then(function (response) { return response.arrayBuffer(); })",
+    "      .catch(function () {}).then(came);",
+    "  }",
+    "  function came() { coming--; more(); }",
+    "  function more() {",
+    "    while (coming < most && next < files.length) ask(new URL(files[next++], document.baseURI).href);",
+    "  }",
+    "  window.__vvPlannerPrefetch = function (atOnce) {",
     "    if (navigator.connection && navigator.connection.saveData) return;",
-    "    var files = modules.concat(styles), next = 0;",
-    '    if (supports("prefetch")) {',
-    '      for (var i = 0; i < files.length; i++) add("prefetch", new URL(files[i], document.baseURI).href);',
-    "      return;",
-    "    }",
-    "    function warm() {",
-    "      if (next >= files.length) return;",
-    "      var href = new URL(files[next++], document.baseURI).href;",
-    '      fetch(href, { credentials: "same-origin", priority: "low" })',
-    "        .then(function (response) { return response.arrayBuffer(); })",
-    "        .catch(function () {}).then(warm);",
-    "    }",
-    "    warm(); warm();",
+    '    most = supports("prefetch") ? atOnce || files.length : 2;',
+    "    more();",
+    "  };",
+    "  window.__vvPlannerPrefetchWait = function () {",
+    "    var left = most > 0 && next < files.length;",
+    "    most = 0;",
+    "    return left;",
     "  };",
     `  if (!new RegExp(${JSON.stringify(PLANNER_PATH_PATTERN)}).test(location.pathname)) return;`,
     '  var modulepreload = supports("modulepreload");',
