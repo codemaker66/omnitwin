@@ -122,6 +122,15 @@ function renderEdit(
   return { onSaved };
 }
 
+/** The last minute of the last year of four digits: with this `max`, the year
+ *  typed into a date-and-time field ends after its fourth digit. */
+const LATEST = "9999-12-31T23:59";
+
+/** The `max` of every date-and-time field on the page, in reading order. */
+function dateTimeLimits(): readonly (string | null)[] {
+  return Array.from(document.querySelectorAll('input[type="datetime-local"]'), (field) => field.getAttribute("max"));
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -611,6 +620,25 @@ describe("BookingDrawer — making interest only provisional asks for the hold (
     expect(transitionBookingMock).not.toHaveBeenCalled();
   });
 
+  it("says to somebody who hears the page which of its fields are required, and that the option is not", () => {
+    renderProspect();
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    const panel = screen.getByRole("group", { name: "Make Law Society dinner provisional?" });
+    for (const field of ["Decision date", "Next action", "Next action due"]) {
+      expect(within(panel).getByLabelText(field).getAttribute("aria-required"), field).toBe("true");
+    }
+    expect(within(panel).getByLabelText("Option").hasAttribute("aria-required")).toBe(false);
+  });
+
+  it("ends the year at four digits in both of its date fields, as in the form's own", () => {
+    renderProspect();
+    fireEvent.click(screen.getByRole("button", { name: "Make it provisional…" }));
+    // The question's decision date and next action due, then the form's Starts and Ends.
+    const limits = dateTimeLimits();
+    expect(limits).toHaveLength(4);
+    expect(limits).toEqual([LATEST, LATEST, LATEST, LATEST]);
+  });
+
   it("makes it provisional with what was given, and says where it stands", async () => {
     transitionBookingMock.mockResolvedValue({ booking: { ...prospect, kind: "hold", state: "hold", rank: 2 }, promotedToFirst: [] });
     const onSaved = renderProspect();
@@ -910,6 +938,24 @@ describe("BookingDrawer — viewings (migration 0100)", () => {
     expect(screen.getByText("A provisional date for Elaine Fraser. The enquiry stays at the stage it is at.")).toBeTruthy();
     expect(screen.getByRole("spinbutton", { name: "Option" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hold the date" })).toBeTruthy();
+  });
+
+  it("ends the year at four digits in every date field of the form that holds a date", () => {
+    renderConvert(true);
+    // Starts, Ends, Decision date, Next action due.
+    const limits = dateTimeLimits();
+    expect(limits).toHaveLength(4);
+    expect(limits).toEqual([LATEST, LATEST, LATEST, LATEST]);
+  });
+
+  it("says what the enquiry's hold still needs, and calls no empty date invalid", () => {
+    renderConvert(true);
+    fireEvent.click(screen.getByRole("button", { name: "Hold the date" }));
+    expect(screen.getByText("A provisional hold needs a decision date.")).toBeDefined();
+    expect(screen.getByText("Write the next action.")).toBeDefined();
+    expect(screen.getByText("A provisional hold needs a date for its next action.")).toBeDefined();
+    expect(screen.queryByText("Enter a valid date and time.")).toBeNull();
+    expect(convertEnquiryMock).not.toHaveBeenCalled();
   });
 
   it("books a viewing for the enquiry: an hour from the same start, its own words, and no hold", async () => {

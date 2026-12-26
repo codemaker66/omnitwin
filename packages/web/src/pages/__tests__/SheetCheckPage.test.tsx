@@ -12,6 +12,7 @@ const SNAPSHOT = "5b8f2c1e-3d4a-4f6b-9c7d-1e2f3a4b5c6d";
 const CONFIG = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const ISSUED = `/sheet-check?s=${SNAPSHOT}&v=7&h=0123456789abcdef&p=2026-10-17T06:02`;
 const DRAFT = `/sheet-check?c=${CONFIG}&p=2026-10-17T06:02`;
+const HOURS_CHANGED = "Not current: the hours have changed.";
 
 function mount(entry: string): void {
   render(<MemoryRouter initialEntries={[entry]}>
@@ -44,6 +45,37 @@ describe("SheetCheckPage answers one question", () => {
     expect(checkSheetPaper).toHaveBeenCalledWith({ s: SNAPSHOT, v: 7, h: "0123456789abcdef" }, expect.any(AbortSignal));
   });
 
+  it("says a copy whose hours changed is not current, and what to do", async () => {
+    answer({ state: "current", version: 7, hours: "changed" });
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: HOURS_CHANGED })).toBeTruthy();
+    expect(screen.getByText("The hours on this copy are no longer the ones on the sheet. Ask the duty manager for a new print before setting up.")).toBeTruthy();
+    const sheet = document.querySelector("article");
+    expect(sheet?.getAttribute("data-tone")).toBe("superseded");
+    // A large "v7" would read as a yes, and so would the headline of one.
+    expect(document.querySelector(".sheet-check__numeral")).toBeNull();
+    expect(screen.queryByText("v7")).toBeNull();
+    expect(sheet?.textContent).not.toContain("This is the current sheet.");
+    expect(sheet?.textContent).not.toContain("In force");
+    // What the paper says of itself still tells which copy was scanned.
+    expect(screen.getByText("Your copy is v7, printed 17 Oct 06:02.")).toBeTruthy();
+  });
+
+  it.each<[string, SheetPaperCheckResult, string]>([
+    ["the hours still stand", { state: "current", version: 7, hours: "as_printed" },
+      "No newer version has been issued for this room, and the hours on this copy still stand."],
+    ["nobody compared them", { state: "current", version: 7 },
+      "No newer version has been issued for this room. This check did not compare the hours: ask the duty manager whether they still stand."],
+  ])("says so when the hours still stand, and when nobody compared them: %s", async (_when, result, lede) => {
+    answer(result);
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: "This is the current sheet." })).toBeTruthy();
+    expect(screen.getByText(lede)).toBeTruthy();
+    expect(screen.getByText("v7")).toBeTruthy();
+    expect(screen.getByText("In force")).toBeTruthy();
+    expect(document.querySelector("article")?.getAttribute("data-tone")).toBe("current");
+  });
+
   it("tells a superseded copy which version to ask for, in words as well as colour", async () => {
     answer({ state: "superseded", currentVersion: 9 });
     mount(ISSUED);
@@ -66,6 +98,7 @@ describe("SheetCheckPage answers one question", () => {
     const issued = { kind: "issued" as const, version: 7, printed: null };
     const draft = { kind: "working" as const, version: null, printed: null };
     const results: [SheetPaperCheckResult, typeof issued | typeof draft][] = [
+      [{ state: "current", version: 7, hours: "changed" }, issued],
       [{ state: "superseded", currentVersion: 9 }, issued],
       [{ state: "not_approved" }, issued],
       [{ state: "not_approved" }, draft],
@@ -84,13 +117,40 @@ describe("SheetCheckPage answers one question", () => {
   it("uses no system words in anything it can say", () => {
     const claim = { kind: "issued" as const, version: 7, printed: null };
     const all: SheetPaperCheckResult[] = [
-      { state: "current", version: 7 }, { state: "superseded", currentVersion: 9 },
+      { state: "current", version: 7 }, { state: "current", version: 7, hours: "as_printed" }, { state: "current", version: 7, hours: "changed" },
+      { state: "superseded", currentVersion: 9 },
       { state: "not_approved" }, { state: "retired" }, { state: "unknown" },
     ];
     for (const result of all) {
       const { headline, lede } = describeSheetCheck(result, claim);
       expect(`${headline} ${lede}`).not.toMatch(/\b(?:hash|snapshot|token|handoff|config(?:uration)?|fingerprint)\b/iu);
     }
+  });
+});
+
+describe("what the check is asked", () => {
+  it("sends the paper's mark of its hours, never its printed minute", async () => {
+    // The real call, with only the network stood in for.
+    const { checkSheetPaper: ask } = await vi.importActual<typeof import("../../api/sheet-paper-check.js")>("../../api/sheet-paper-check.js");
+    vi.mocked(checkSheetPaper).mockImplementation(ask);
+    const asked: Record<string, string>[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
+      asked.push(Object.fromEntries(url.searchParams));
+      return Promise.resolve(new Response(JSON.stringify({ data: { state: "unknown" } }), { status: 200 }));
+    }));
+    const paper = { s: SNAPSHOT, v: "7", h: "0123456789abcdef" };
+    const scanned = async (link: string): Promise<void> => {
+      mount(link);
+      expect(await screen.findByRole("heading", { name: "Can't confirm this copy." })).toBeTruthy();
+      cleanup();
+    };
+    await scanned(`${ISSUED}&t=fedcba9876543210`);
+    expect(asked).toEqual([{ ...paper, t: "fedcba9876543210" }]);
+    // An older print has no mark, and a damaged one is none: nothing is sent in its place.
+    await scanned(ISSUED);
+    await scanned(`${ISSUED}&t=FEDCBA`);
+    expect(asked.slice(1)).toEqual([paper, paper]);
   });
 });
 
@@ -153,6 +213,21 @@ describe("SheetCheckPage left open", () => {
     expect(screen.queryByText("Checking this copy…")).toBeNull();
     await act(async () => { resolve({ state: "superseded", currentVersion: 8 }); await Promise.resolve(); });
     expect(await screen.findByRole("heading", { name: "Superseded." })).toBeTruthy();
+  });
+
+  it("takes back its yes when the hours change while it is open", async () => {
+    vi.mocked(checkSheetPaper).mockResolvedValueOnce({ state: "current", version: 7, hours: "as_printed" });
+    mount(ISSUED);
+    expect(await screen.findByRole("heading", { name: CURRENT })).toBeTruthy();
+    let resolve: (result: SheetPaperCheckResult) => void = () => undefined;
+    vi.mocked(checkSheetPaper).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60_000); });
+    expect(checkSheetPaper).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("heading", { name: CURRENT })).toBeTruthy();
+    // The office has moved the evening: same version, other hours.
+    await act(async () => { resolve({ state: "current", version: 7, hours: "changed" }); await Promise.resolve(); });
+    expect(await screen.findByRole("heading", { name: HOURS_CHANGED })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: CURRENT })).toBeNull();
   });
 
   it("stops saying the copy is current when it can no longer ask", async () => {

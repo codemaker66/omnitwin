@@ -409,6 +409,70 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(byId.get(summer)?.summary).toBe("Diary · Midsummer get-out · viewing · active · 2027-06-11");
   });
 
+  /** A deal of theirs made on 2 March 2026 and edited since, at a stage, with
+   *  the moves its timeline holds, each written as the desk writes it. */
+  async function dealAt(
+    person: string, title: string, stage: string, moves: readonly (readonly [from: string, to: string, at: string])[],
+  ): Promise<string> {
+    const db = drizzle(pool, { schema });
+    const deal = only(await db.insert(schema.opportunities).values({
+      venueId, title, stage, primaryContactId: person,
+      createdAt: new Date("2026-03-02T09:00:00.000Z"), updatedAt: new Date("2026-12-04T11:00:00.000Z"),
+    }).returning({ id: schema.opportunities.id }), title).id;
+    if (moves.length > 0) {
+      await db.insert(schema.opportunityStatusHistory).values(
+        moves.map(([fromStage, toStage, at]) => ({ opportunityId: deal, fromStage, toStage, createdAt: new Date(at) })),
+      );
+    }
+    return deal;
+  }
+
+  /** The row that making a deal writes: from "new" to "new", which is no move. */
+  const MADE = ["new", "new", "2026-03-02T09:00:00.000Z"] as const;
+
+  it("says when a deal came to the stage it stands at, not when it was last edited", async () => {
+    const ours = await clientHere("Elspeth", "Strathyre");
+    const won = await dealAt(ours.person, "Strathyre wedding", "won", [MADE, ["proposal_sent", "won", "2026-11-30T16:20:00.000Z"]]);
+    // Lost, taken up again, and lost once more: the day is the last one's.
+    const lost = await dealAt(ours.person, "Strathyre dinner", "lost", [
+      MADE, ["proposal_sent", "lost", "2026-05-11T09:05:00.000Z"], ["lost", "negotiation", "2026-06-01T10:00:00.000Z"],
+      ["negotiation", "lost", "2026-07-20T13:45:00.000Z"],
+    ]);
+    const { entries } = await read(`contact/${ours.person}`);
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    expect(byId.get(won)).toMatchObject({
+      at: "2026-03-02T09:00:00.000Z", summary: "Deal · Strathyre wedding · won",
+      facts: { state: "won", won: true, stateSince: "2026-11-30T16:20:00.000Z" },
+    });
+    expect(byId.get(lost)).toMatchObject({
+      at: "2026-03-02T09:00:00.000Z", summary: "Deal · Strathyre dinner · lost",
+      facts: { state: "lost", won: false, stateSince: "2026-07-20T13:45:00.000Z" },
+    });
+  });
+
+  it("says no day where the deal's timeline does not say one", async () => {
+    const ours = await clientHere("Torquil", "Pitscottie");
+    const deals = [
+      ["won", "with only the row that made it", await dealAt(ours.person, "Pitscottie wedding", "won", [MADE])],
+      ["won", "with no row at all", await dealAt(ours.person, "Pitscottie dinner", "won", [])],
+      // Put back to won outside the desk, which writes no row.
+      ["won", "with a newest row that went to another stage", await dealAt(ours.person, "Pitscottie ball", "won", [
+        MADE, ["proposal_sent", "won", "2026-11-30T16:20:00.000Z"], ["won", "negotiation", "2026-12-01T09:00:00.000Z"],
+      ])],
+      // A platform administrator may take a deal back out of the archive: that is not the day it was won.
+      ["won", "taken back out of the archive", await dealAt(ours.person, "Pitscottie supper", "won", [
+        MADE, ["proposal_sent", "won", "2026-11-30T16:20:00.000Z"], ["won", "archived", "2026-12-01T09:00:00.000Z"], ["archived", "won", "2026-12-03T09:00:00.000Z"],
+      ])],
+      ["new", "still where it was made", await dealAt(ours.person, "Pitscottie lunch", "new", [MADE])],
+    ] as const;
+    const { entries } = await read(`contact/${ours.person}`);
+    for (const [state, which, deal] of deals) {
+      const facts = entries.find((entry) => entry.id === deal)?.facts;
+      expect(facts, which).toMatchObject({ state });
+      expect(facts, which).not.toHaveProperty("stateSince");
+    }
+  });
+
   it("names every address and number once, though each is written several ways, with their organisation and layouts, and the book's own to the commercial team alone", async () => {
     const db = drizzle(pool, { schema });
     const account = randomUUID();

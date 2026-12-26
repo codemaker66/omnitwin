@@ -991,7 +991,11 @@ export const contacts = pgTable("contacts", {
   postalAddress: text("postal_address"),
   notes: text("notes"),
   ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
-  // The latest enquiry, deal, activity or sent proposal with this person.
+  // The last time an enquiry was linked to this person, a deal was made from
+  // their enquiry, or a call with them was kept. Migration 0098 filled it once
+  // from the records there were. A deal opened by hand, a proposal sent or a
+  // note of another kind does not move it: when somebody was last in touch is
+  // read from the records themselves (lastInTouch, services/people-erasure.ts).
   lastContactAt: timestamp("last_contact_at", { withTimezone: true }),
   // Where an imported record came from; both or neither.
   sourceSystem: varchar("source_system", { length: 40 }),

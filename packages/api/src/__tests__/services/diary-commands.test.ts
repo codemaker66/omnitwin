@@ -6,6 +6,7 @@ import {
   executeDiaryCommand,
   realDiaryCommandDeps,
   type DiaryCommandDeps,
+  type RecordedCommand,
 } from "../../services/diary-commands.js";
 import type {
   BookingDbConn,
@@ -88,6 +89,7 @@ function deps(overrides: Partial<DiaryCommandDeps> = {}): DiaryCommandDeps {
     }),
     serialize: vi.fn().mockReturnValue({ id: BOOKING_ROW.id } as never),
     loadBookingById: vi.fn().mockResolvedValue(BOOKING_ROW),
+    readPromotedBy: vi.fn().mockResolvedValue([]),
     reportFailure: vi.fn(),
     ...overrides,
   };
@@ -339,6 +341,67 @@ describe("executeDiaryCommand", () => {
     expect((await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, again)).ack.replay).toBe(true);
     expect(refused.reportFailure).not.toHaveBeenCalled();
     expect(again.reportFailure).not.toHaveBeenCalled();
+  });
+
+  // A release whose answer was lost is asked about again, and the answer says
+  // which hold is 1st option now. Reading that is for a step that was applied.
+  describe("a command asked about again, and who moved up", () => {
+    const TRANSITION: DiaryCommand = {
+      kind: "booking.transition", commandId: "00000000-0000-4000-8000-000000000013", bookingId: BOOKING_ROW.id, payload: { toState: "released" },
+    };
+    const UPDATE: DiaryCommand = {
+      kind: "booking.update", commandId: "00000000-0000-4000-8000-000000000014", bookingId: BOOKING_ROW.id, payload: { title: "New title" },
+    };
+    const PROMOTED = [{ id: "00000000-0000-4000-8000-000000000015", title: "Robertson ceilidh", ownerUserId: null }];
+
+    /** A command already on record: the step above, applied at this venue, unless told otherwise. */
+    function onRecord(record: Partial<RecordedCommand> = {}, overrides: Partial<DiaryCommandDeps> = {}): DiaryCommandDeps {
+      return deps({
+        recordCommand: vi.fn().mockResolvedValue("duplicate"),
+        readRecordedCommand: vi.fn().mockResolvedValue({
+          commandId: TRANSITION.commandId, venueId: VENUE, userId: ACTOR.id, outcome: "applied", statusCode: 200, errorCode: null, bookingId: BOOKING_ROW.id, ...record,
+        }),
+        readPromotedBy: vi.fn().mockResolvedValue(PROMOTED),
+        ...overrides,
+      });
+    }
+
+    it("asks who moved up only for a step that was applied", async () => {
+      const never: readonly [string, DiaryCommand, DiaryCommandDeps][] = [
+        ["a create", CREATE_COMMAND, onRecord({ commandId: CREATE_COMMAND.commandId, statusCode: 201 })],
+        ["an update", UPDATE, onRecord({ commandId: UPDATE.commandId })],
+        ["a refusal", TRANSITION, onRecord({ outcome: "rejected", statusCode: 409, errorCode: "BOOKING_STATE_CHANGED" })],
+        ["a booking since deleted", TRANSITION, onRecord({}, { loadBookingById: vi.fn().mockResolvedValue(null) })],
+        ["another venue's", TRANSITION, onRecord({ venueId: "00000000-0000-4000-8000-00000000f0f0" })],
+        ["a fresh command", TRANSITION, deps({ readPromotedBy: vi.fn().mockResolvedValue(PROMOTED) })],
+      ];
+      for (const [which, command, d] of never) {
+        const { ack } = await executeDiaryCommand(DB, ACTOR, VENUE, command, d);
+        expect(d.readPromotedBy, which).not.toHaveBeenCalled();
+        expect(ack.resequence ?? null, which).toBeNull();
+      }
+
+      const replayed = onRecord();
+      const { ack, changed } = await executeDiaryCommand(DB, ACTOR, VENUE, TRANSITION, replayed);
+      expect(replayed.readPromotedBy).toHaveBeenCalledExactlyOnceWith(DB, TRANSITION.commandId);
+      expect(ack).toMatchObject({ outcome: "applied", replay: true });
+      expect(ack.resequence).toEqual({ changes: [], promotedToFirst: PROMOTED });
+      expect(ackToHttpReply("booking.transition", ack).body["resequence"]).toEqual({ changes: [], promotedToFirst: PROMOTED });
+      expect(changed).toBeNull();
+    });
+
+    it("leaves the names out when nobody moved up", async () => {
+      const { ack } = await executeDiaryCommand(DB, ACTOR, VENUE, TRANSITION, onRecord({}, { readPromotedBy: vi.fn().mockResolvedValue([]) }));
+      expect(ack).toMatchObject({ outcome: "applied", replay: true });
+      expect(ack).not.toHaveProperty("resequence");
+    });
+
+    it.each(["loadBookingById", "readPromotedBy"] as const)("hands a failed %s to the caller, which answers and reports it", async (read) => {
+      const lost = new Error("connection lost");
+      const d = onRecord({}, { [read]: vi.fn().mockRejectedValue(lost) });
+      await expect(executeDiaryCommand(DB, ACTOR, VENUE, TRANSITION, d)).rejects.toBe(lost);
+      expect(d.reportFailure).not.toHaveBeenCalled();
+    });
   });
 });
 

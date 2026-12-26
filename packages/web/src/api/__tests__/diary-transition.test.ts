@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Booking, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { bookViewing, createBooking, transitionBooking } from "../diary.js";
 import { _resetTokenGetterForTests } from "../auth-bridge.js";
-import { setDiaryCommandChannel } from "../../pages/diary/lib/diary-command-channel.js";
+import { ChannelDispatchError, setDiaryCommandChannel } from "../../pages/diary/lib/diary-command-channel.js";
 
 // ---------------------------------------------------------------------------
 // A transition's promotions reach the drawer (roadmap N3). When a hold
@@ -71,6 +71,22 @@ describe("transitionBooking", () => {
     expect(outcome.promotedToFirst).toEqual([{ id: ROBERTSON, title: "Robertson ceilidh" }]);
     expect(sender.mock.calls[0]?.[0]).toMatchObject({ kind: "booking.transition", bookingId: BOOKING_ID, payload: { toState: "released" } });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // The release was saved and its answer lost: asked for again under the same
+  // id, it is answered from the record, which has no word of the other options.
+  it("returns who became 1st option from an answer that was asked for again", async () => {
+    const sender = vi.fn((_command: DiaryCommand): Promise<DiaryCommandAck> => Promise.reject(new ChannelDispatchError(true, "The live line closed")));
+    setDiaryCommandChannel(sender);
+    fetchMock.mockResolvedValue(new Response(
+      JSON.stringify({ data: releasedRow(), resequence: { changes: [], promotedToFirst: RESEQUENCE.promotedToFirst } }),
+      { headers: { "Idempotency-Replay": "true" } },
+    ));
+    const outcome = await transitionBooking(BOOKING_ID, "released");
+    expect(outcome.booking.state).toBe("released");
+    expect(outcome.promotedToFirst).toEqual([{ id: ROBERTSON, title: "Robertson ceilidh" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Idempotency-Key")).toBe(sender.mock.calls[0]?.[0].commandId);
   });
 
   it("sends why a booking was lost with the loss, and nothing of it when none was chosen (migration 0100)", async () => {

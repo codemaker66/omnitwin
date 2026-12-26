@@ -13,6 +13,7 @@ import { hallkeeperDaySheetRoutes, type HallkeeperDaySheetOptions } from "../rou
 import { DAY_BOOKING_CEILING, assembleDay, listDayUses, loadDayVenue, type DayListing, type DayVenue } from "../services/hallkeeper-day-data.js";
 import { boardOf, cardsOf, sheetsInOrder } from "../services/hallkeeper-day-facts.js";
 import { assembleSheetDataV2 } from "../services/hallkeeper-sheet-v2-data.js";
+import { printedHoursMark, resolveSheetPaperCheck } from "../services/sheet-paper-check.js";
 import { seedCrowdedDay, type SeededCrowdedDay } from "../test-support/crowded-day-seed.js";
 import { CROWDED_BREAKFAST_TITLE, CROWDED_DATE, CROWDED_EXHIBITION_TITLE } from "./fixtures/hallkeeper-day-fixtures.js";
 import { weddingSheet } from "./fixtures/hallkeeper-sheet-fixtures.js";
@@ -28,6 +29,7 @@ import {
   type CrowdedDayLayouts,
 } from "./helpers/crowded-day-layouts.js";
 import { pdfPages, pdfText, plainSpaces } from "./helpers/pdf-text.js";
+import { queryOf } from "./helpers/sheet-paper-reading.js";
 
 // The real module, its calls recorded: a day too large is refused before any sheet is read.
 vi.mock("../services/hallkeeper-sheet-v2-data.js", { spy: true });
@@ -287,6 +289,31 @@ describe.skipIf(target === undefined)("the day's PDF on disposable PostgreSQL", 
     expect(timings.map((timing) => timing?.setupBy)).toEqual([at("11:00"), at("17:00")]);
     const alone = (await assembleSheetDataV2(db, layoutId, BASE, eventId))?.payload.timing;
     expect([alone?.eventStart, alone?.setupBy]).toEqual([at("12:00"), at("11:00")]);
+  });
+
+  it("gives an event's two bookings in one room copies that are each right about their own hours", async () => {
+    const small = await smallVenue({ boundaryHour: 4 });
+    const eventId = await small.event();
+    const layoutId = await insertApprovedLayout(db, { venueId: small.venueId, spaceId: small.roomId, approvedBy: small.userId, sheet: weddingSheet(), name: "Lunch and dinner" });
+    await linkLayout(db, eventId, layoutId);
+    // Far ahead, so that no clock chooses between the two.
+    const date = "2099-11-21";
+    const at = (time: string) => `${date}T${time}:00.000Z`;
+    const { bookingId: lunchId } = await small.book({ title: "Lunch", eventId, from: at("12:00"), to: at("14:00") });
+    await small.book({ title: "Dinner", eventId, from: at("18:00"), to: at("23:00") });
+    const day = await assembleDay(db, await listDayUses(db, small.venue, date), BASE, PRINTED);
+    const [lunch, dinner] = day.uses.map((use) => use.sheets?.printed[0]);
+    if (lunch?.paperCheck === undefined || dinner?.paperCheck === undefined || lunch.timing === null || dinner.timing === null) throw new Error("Each booking prints its sheet, with its hours and its code");
+    // One layout, one approved version, two copies: each code speaks for the hours on its own page.
+    expect([lunch.timing.eventStart, dinner.timing.eventStart]).toEqual([at("12:00"), at("18:00")]);
+    expect(new URL(lunch.paperCheck.url).searchParams.get("t")).toBe(printedHoursMark(layoutId, lunch.timing));
+    expect(new URL(dinner.paperCheck.url).searchParams.get("t")).toBe(printedHoursMark(layoutId, dinner.timing));
+    expect(lunch.paperCheck.url).not.toBe(dinner.paperCheck.url);
+    const checks = () => Promise.all([lunch, dinner].map((sheet) => resolveSheetPaperCheck(db, queryOf(sheet.paperCheck?.url ?? ""))));
+    expect(await checks()).toEqual([{ state: "current", version: 3, hours: "as_printed" }, { state: "current", version: 3, hours: "as_printed" }]);
+    // Lunch moves half an hour: its own copy says so, and dinner's stands.
+    await db.update(schema.bookings).set({ startsAt: new Date(at("12:30")) }).where(eq(schema.bookings.id, lunchId));
+    expect(await checks()).toEqual([{ state: "current", version: 3, hours: "changed" }, { state: "current", version: 3, hours: "as_printed" }]);
   });
 
   it("reads the doors of a hire that starts with its set-up, with a layout and without one", async () => {
