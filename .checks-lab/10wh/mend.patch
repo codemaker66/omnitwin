@@ -104,20 +104,27 @@ index 74847731489..82dc0e51b12 100644
  
    // Pressed before the page and its form are there: the page brings them to it.
 diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
-index 15d1dac7cee..08f2e3c50f9 100644
+index 15d1dac7cee..1d0a9110b3f 100644
 --- a/packages/web/src/lib/front-door-block.ts
 +++ b/packages/web/src/lib/front-door-block.ts
-@@ -43,18 +43,42 @@ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclarat
+@@ -43,18 +43,49 @@ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclarat
    requestAnimationFrame(look);
  }
  
-+/** The page's three types (fresh.css), and every face of each that its words use.
-+ *  A weight is a face of its own, though the file is the same. */
-+const FACES = {
-+  "--fr-display": ["1em Fraunces"],
-+  "--fr-body": ["1em Newsreader", "500 1em Newsreader", "600 1em Newsreader"],
-+  "--fr-ui": ["1em Geist", "500 1em Geist", "600 1em Geist"],
-+};
++/** The page's three types (fresh.css), and the site's family for each. */
++const TYPES = { "--fr-display": "Fraunces", "--fr-body": "Newsreader", "--fr-ui": "Geist" };
++
++/** The faces of a family that the page's words use: upright, in every weight, for
++ *  plain letters. To a browser a weight is a face of its own, though the file is
++ *  the same. Where a later rule replaces one (self-hosted-fonts.ts), the later
++ *  alone counts: document.fonts.load() would fetch both files. */
++function facesOf(family: string): readonly FontFace[] {
++  const faces = new Map<string, FontFace>();
++  for (const face of document.fonts) {
++    if (face.family.replace(/["']/gu, "") === family && face.style === "normal" && /^U\+0*20-/iu.test(face.unicodeRange)) faces.set(face.weight, face);
++  }
++  return [...faces.values()];
++}
 +
 +/** On a first visit the screen stands in the browser's own type (standing.css).
 + *  The page goes on in it until its faces have come: Firefox shows no word at all
@@ -126,10 +133,10 @@ index 15d1dac7cee..08f2e3c50f9 100644
 +function keepType(page: HTMLElement, standing: HTMLElement): void {
 +  if (standing.classList.contains("has-faces") || !("fonts" in document)) return;
 +  const stands = getComputedStyle(standing);
-+  const types = Object.entries(FACES).map(([type, faces]) => ({ type, faces, now: stands.getPropertyValue(type) }));
-+  for (const { type, faces, now } of types) {
++  const types = Object.entries(TYPES).map(([type, family]) => ({ type, family, now: stands.getPropertyValue(type) }));
++  for (const { type, family, now } of types) {
 +    page.style.setProperty(type, now);
-+    void Promise.allSettled(faces.map((face) => document.fonts.load(face))).then(() => { page.style.removeProperty(type); });
++    void Promise.allSettled(facesOf(family).map((face) => face.load())).then(() => { page.style.removeProperty(type); });
 +  }
 +}
 +
@@ -155,10 +162,10 @@ index 15d1dac7cee..08f2e3c50f9 100644
    const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);
    const own = ownPlaces[places.findIndex((element) => element === document.activeElement)];
 diff --git a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
-index 4948addf90f..40303ea7081 100644
+index 4948addf90f..a1382345fdd 100644
 --- a/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
 +++ b/packages/web/src/pages/__tests__/front-door-first-screen.test.tsx
-@@ -236,6 +236,66 @@ describe("the page takes the place of its first screen", () => {
+@@ -236,6 +236,84 @@ describe("the page takes the place of its first screen", () => {
      expect(decode).not.toHaveBeenCalled();
    });
  
@@ -168,13 +175,26 @@ index 4948addf90f..40303ea7081 100644
 +    const BROWSERS_OWN = ["Georgia, serif", "Georgia, serif", "system-ui, sans-serif"];
 +    const SITES = ["", "", ""];
 +
-+    /** A browser that fetches faces when it is asked to. Says how each one that was asked for ends. */
++    const PLAIN = "U+0020-007E, U+00A0";
++    /** The site's faces as a browser lists them. */
++    const LISTED = [
++      ["Fraunces", "italic", "300 700", PLAIN], ["Fraunces", "normal", "300 700", PLAIN],
++      ["Geist", "normal", "400", "U+0100-02BA, U+2020"], ["Geist", "normal", "400", PLAIN], ["Geist", "normal", "600", PLAIN],
++      ["Newsreader", "normal", "400", PLAIN], ["Newsreader", "normal", "600", PLAIN],
++      // Firefox on Windows has a build of its own, whose rules come after the others.
++      ["Geist", "normal", "400", PLAIN, "of Windows"], ["Geist", "normal", "600", PLAIN, "of Windows"],
++    ] as const;
++
++    /** The page takes over in a browser that fetches a face when it is asked to. Says how each one that was asked for ends. */
 +    function takeOverIn(has: "the browser's own type" | "the site's faces"): Map<string, { comes: () => void; fails: () => void }> {
 +      const asked = new Map<string, { comes: () => void; fails: () => void }>();
-+      const load = (face: string): Promise<FontFace[]> => new Promise((resolve, reject) => {
-+        asked.set(face, { comes: () => { resolve([]); }, fails: () => { reject(new Error("no such file")); } });
-+      });
-+      Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
++      Object.defineProperty(document, "fonts", { configurable: true, value: LISTED.map(([family, style, weight, unicodeRange, build = ""]) => ({
++        family: `"${family}"`, style, weight, unicodeRange,
++        load: () => new Promise<void>((resolve, reject) => {
++          asked.set([family, style, weight, unicodeRange === PLAIN ? "" : "other letters", build].filter((word) => !["", "normal"].includes(word)).join(" "),
++            { comes: resolve, fails: () => { reject(new Error("no such file")); } });
++        }),
++      })) });
 +      open("/");
 +      const standing = standingFirstScreen();
 +      // As its own sheet has them (standing.css).
@@ -190,11 +210,11 @@ index 4948addf90f..40303ea7081 100644
 +    it("until the site's faces have come, each type for itself", async () => {
 +      const asked = takeOverIn("the browser's own type");
 +      expect(type()).toEqual(BROWSERS_OWN);
-+      asked.get("1em Fraunces")?.comes();
++      asked.get("Fraunces 300 700")?.comes();
 +      await settled();
 +      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
 +      // One weight is not the whole of it.
-+      asked.get("1em Geist")?.comes();
++      asked.get("Geist 400 of Windows")?.comes();
 +      await settled();
 +      expect(type()).toEqual(["", "Georgia, serif", "system-ui, sans-serif"]);
 +      for (const face of asked.values()) face.comes();
@@ -204,9 +224,14 @@ index 4948addf90f..40303ea7081 100644
 +
 +    it("and lets go of it where a face cannot be had, so that those that came are used", async () => {
 +      const asked = takeOverIn("the browser's own type");
-+      for (const [face, { comes, fails }] of asked) (face === "600 1em Geist" ? fails : comes)();
++      for (const [face, { comes, fails }] of asked) (face === "Geist 600 of Windows" ? fails : comes)();
 +      await settled();
 +      expect(type()).toEqual(SITES);
++    });
++
++    it("and fetches no file that its words do not use", () => {
++      expect([...takeOverIn("the browser's own type").keys()]).toEqual(
++        ["Fraunces 300 700", "Newsreader 400", "Newsreader 600", "Geist 400 of Windows", "Geist 600 of Windows"]);
 +    });
 +
 +    it("which is the site's own for somebody who has been here: nothing to wait for", () => {
