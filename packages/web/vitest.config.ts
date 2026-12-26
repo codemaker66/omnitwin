@@ -21,8 +21,11 @@ export default defineConfig({
     // Under machine load (parallel forks, slow Windows IO) a single import can
     // exceed vitest's 5s default and flake (e.g. "EditorPage exports" timing out
     // at 5000ms). 20s comfortably absorbs load spikes while still catching a
-    // genuinely hung test.
+    // genuinely hung test. A hook that brings the same graph for the cases after
+    // it has the same time: vitest's own ten seconds were not enough on a PC with
+    // a busy disk (26 December 2026).
     testTimeout: 20000,
+    hookTimeout: 20000,
     pool: "forks",
     maxWorkers: 4,
     execArgv: ["--max-old-space-size=8192"],
