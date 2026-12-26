@@ -106,6 +106,22 @@ function unavailableSnapshot(): Response {
   });
 }
 
+describe("HallkeeperPage's name on the tab", () => {
+  it("is its own from the start, then with the venue's, never the event's (titles stay in a shared browser's history), and goes with the sheet", async () => {
+    document.title = "The Day Board · Test venue — Venviewer";
+    const loading = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> =>
+      requestUrl(input).endsWith("/v2") ? loading.promise : Promise.resolve(jsonResponse({ checked: {} }))));
+    mount();
+    expect(document.title).toBe("Hallkeeper sheet — Venviewer");
+    await act(async () => { loading.resolve(jsonResponse(sheet(CONFIG_A, "Ailsa and Rory's wedding"))); await loading.promise; });
+    await screen.findByText("Ailsa and Rory's wedding", { exact: true, selector: "p" });
+    expect(document.title).toBe("Hallkeeper sheet · Test venue — Venviewer");
+    cleanup();
+    expect(document.title).toBe("Venviewer");
+  });
+});
+
 describe("HallkeeperPage approved snapshot failures", () => {
   it("offers no Try Again on a sheet the reader may not see, only the way out", async () => {
     vi.stubGlobal("fetch", vi.fn((): Promise<Response> => Promise.resolve(new Response(null, { status: 403 }))));

@@ -472,18 +472,18 @@ describe("Clerk invitation access policy", () => {
     const existing = userRow({
       id: "77777777-7777-4777-8777-777777777777",
       clerkId: null,
-      email: "blake@venviewer.com",
+      email: "morgan@example.test",
       role: "admin",
       platformRole: "admin",
       venueId: null,
     });
     const { db, state } = makeMockDb({ existingByEmail: existing });
 
-    const user = await getUserByClerkId(db, "clerk_platform_admin", "BLAKE@venviewer.com");
+    const user = await getUserByClerkId(db, "clerk_platform_admin", "MORGAN@example.test");
 
     expect(user).toEqual({
       id: existing.id,
-      email: "blake@venviewer.com",
+      email: "morgan@example.test",
       name: "Invited User",
       role: "admin",
       platformRole: "admin",

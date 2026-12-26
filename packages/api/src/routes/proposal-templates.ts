@@ -12,6 +12,7 @@ import { pricingRules, proposalTemplates, spaces, users, venues } from "../db/sc
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
+import { isUniqueViolation } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
 // Proposal templates (T-635, roadmap X1; Tier B #16; migration 0085).
@@ -82,12 +83,6 @@ function serialize(row: TemplateRow): ProposalTemplate {
 /** Postgres keeps microseconds; the API speaks milliseconds. */
 function sameInstant(column: typeof proposalTemplates.updatedAt, iso: string): SQL {
   return sql`date_trunc('milliseconds', ${column}) = ${new Date(iso).toISOString()}::timestamptz`;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } }).code
-    ?? (error as { cause?: { code?: unknown } }).cause?.code;
-  return code === "23505";
 }
 
 interface Refusal {

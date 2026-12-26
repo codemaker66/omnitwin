@@ -12,12 +12,12 @@ describe("platform admin bootstrap CLI parsing", () => {
       "--email",
       "  Casey@Example.test ",
       "--name",
-      "Blake Faraway",
+      "Morgan Faraway",
     ]);
 
     expect(parsed).toEqual({
       email: "casey@example.test",
-      name: "Blake Faraway",
+      name: "Morgan Faraway",
     });
   });
 

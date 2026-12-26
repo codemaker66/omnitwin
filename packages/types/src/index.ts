@@ -179,6 +179,30 @@ export {
 } from "./event-phase-graph.js";
 
 export {
+  MOST_EVENT_GUESTS,
+  EVENT_NUMBER_FIELDS,
+  EVENT_NUMBERS_CHANGED_SINCE_SEEN,
+  EventHeadcountSchema,
+  EventNumberFieldSchema,
+  EventNumbersSchema,
+  EventNumbersSeenSchema,
+  EventNumbersChangedSinceSeenSchema,
+  EventNumbersCarriedSchema,
+  EventNumbersWrittenSchema,
+  EventNumbersReadingSchema,
+  eventNumbersOf,
+  eventNumbersChangedSinceSeen,
+  type EventNumberField,
+  type EventNumbers,
+  type EventNumbersSeen,
+  type EventNumbersChangedSinceSeen,
+  type CarriedNumber,
+  type EventNumbersCarried,
+  type EventNumbersWritten,
+  type EventNumbersReading,
+} from "./event-numbers.js";
+
+export {
   EVIDENCE_RUNTIME_SCHEMA_VERSION,
   EVIDENCE_PACK_PAYLOAD_SCHEMA_VERSION,
   EVIDENCE_PACK_DIGEST_DOMAIN_PREFIX,
@@ -1166,6 +1190,11 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  PRICING_RULE_CHANGED_SINCE_SEEN,
+  PRICING_RULE_SEEN_FIELDS,
+  PricingRuleSeenSchema,
+  pricingRuleFieldsChangedSinceSeen,
+  pricingRuleFieldsToSay,
   SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
@@ -1178,6 +1207,8 @@ export {
   type Tier,
   type PricingRule,
   type CreatePricingRule,
+  type PricingRuleSeen,
+  type PricingRuleSeenField,
   type PriceEstimateRequest,
   type PriceEstimateResponse,
   type LineItem,
@@ -1573,6 +1604,8 @@ export * from "./changeover.js";
 export * from "./supplier-arrivals.js";
 // Opening and lock-up: the building's own checks, ticked each day (T-693).
 export * from "./building-checks.js";
+// The night's close: what was used, damaged and noted, handed on once for the whole night (T-1065).
+export * from "./night-close.js";
 
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.

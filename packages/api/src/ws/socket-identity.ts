@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { PlatformRoleSchema, type PlatformRole } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { users } from "../db/schema.js";
+import type { LiveLineLimits } from "../middleware/rate-limits.js";
 
 // ---------------------------------------------------------------------------
 // A socket's user, as the database holds them now (release audit configs-4
@@ -9,9 +10,10 @@ import { users } from "../db/schema.js";
 //
 // A socket authenticates once, but its person can be offboarded (Clerk's
 // user.deleted webhook unlinks the row), moved to another venue or given
-// another role while it stays open. Every Diary command a socket sends, and
-// every heartbeat, reads the row again: the role, venue and platform role it acts
-// with are the row's, never the ones it connected with.
+// another role while it stays open. Every Diary command a socket sends reads
+// the row again, and so does a change to its person's access (diary-access.ts):
+// the role, venue and platform role it acts with are the row's, never the ones
+// it connected with.
 // ---------------------------------------------------------------------------
 
 /** Who a socket signed in as: the users row, and the Clerk account it was
@@ -67,7 +69,7 @@ export async function readCurrentSocketUser(
   return currentAuthority(row, identity);
 }
 
-/** Reads many sockets' users in one query, for a heartbeat's re-check. */
+/** Reads many sockets' users in one query, for a re-check of who may listen. */
 export async function readCurrentSocketUsers(
   db: Pick<Database, "select">,
   userIds: readonly string[],
@@ -92,7 +94,18 @@ export const SOCKET_SIGN_IN_DEADLINE_MS = 10_000;
 export interface SocketSignInOptions {
   /** In place of SOCKET_SIGN_IN_DEADLINE_MS, for tests. */
   readonly signInDeadlineMs?: number;
+  /** What the server holds its lines to; a suite about something else gives none. */
+  readonly limits?: LiveLineLimits;
 }
+
+/** Said, before it is closed, on a line whose sign-in is one too many within the
+ *  minute (middleware/rate-limits.ts): the words and the code of any refused
+ *  request. The page tries again as it does when a line cannot be opened. */
+export const TOO_MANY_SIGN_INS = {
+  type: "error",
+  code: "RATE_LIMITED",
+  message: "Too many requests — please slow down.",
+} as const;
 
 /**
  * Calls `onExpired` once if the socket has not begun to sign in by the

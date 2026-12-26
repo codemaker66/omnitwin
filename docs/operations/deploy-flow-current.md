@@ -34,7 +34,12 @@ The API's Railway settings live in `.railway/railway.ts`, Railway's new format, 
 1. A commit reaches `master`.
 2. GitHub Actions starts `CI` for that commit.
 3. The web deployment is expected to be handled by the Vercel project connected
-   to this repository, using `packages/web/vercel.json`.
+   to this repository, using `packages/web/vercel.json`. For some seconds a new
+   page can still be answered for one of its files by the build before, which
+   has not got it: that answer is never to be kept, and the page asks again
+   ([T-1083](../state/tasks/T-1083-open-after-a-release-switches-over.md)). So a
+   new header rule that has files kept for long also needs its rewrite to
+   `packages/web/api/missing-file.js` (`vercel-cache-headers.test.ts` asks for it).
 4. The API deployment is handled by Railway's GitHub integration, using
    Railway's stored settings (declared in `.railway/railway.ts`) and the root
    `Dockerfile`. Railway builds on the push, runs
@@ -156,14 +161,17 @@ container from serving ahead of its schema:
    `DATABASE_URL`, before Railway promotes the container. This is what does
    the work on an ordinary release.
 2. **The readiness probe** (T-653): `GET /health/ready` still runs the
-   `SELECT 1` reachability probe (503 `DB_UNREACHABLE` on failure, as before),
+   `SELECT 1` reachability probe (503 `DB_UNREACHABLE` on failure, with the
+   kind of failure),
    then compares the journal the image ships
    (`packages/api/drizzle/meta/_journal.json`, read once at start) with
    `drizzle.__drizzle_migrations`. While any journal timestamp is not recorded
    it answers 503 `MIGRATIONS_PENDING` with `pendingTags`,
    `migrations.applied` and `migrations.local`; otherwise 200 with the
    counts. A database without the migrations table counts as entirely
-   unmigrated. `/health/db` is unchanged: reachability only.
+   unmigrated. When the table cannot be read for another reason the answer is
+   503 `MIGRATIONS_UNREADABLE`, and the failure is reported. `/health/db` is
+   unchanged: reachability only.
 
 On an ordinary release the pre-deploy has already migrated when the first
 probe arrives, so the probe passes at once and nothing waits. The probe

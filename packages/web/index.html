@@ -7,6 +7,108 @@
          resolve to 0 and full-bleed chrome sits beneath the phone's own
          furniture. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      // The page's own watch over its files until the app runs (T-1066; its tests: src/__tests__/first-file-fails.test.tsx).
+      // It stands before the first link that asks for a file, so it hears them all. Once the app runs,
+      // src/route-error-boundary.tsx answers for a page's parts, by the same rules and in the same words.
+      (function () {
+        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, mended = Promise.resolve(), failed = false, leaving = false;
+
+        // The opening screen: there until the app has started.
+        function opening() { return document.getElementById("vv-bootstrap"); }
+
+        // Safari keeps a file that was asked for ahead and broke off, and hands the broken one to the next page as well. It
+        // lets go once the file is asked for in another way. Nobody needs that answer.
+        function free(address) {
+          if (!apple || !address || freed[address]) return;
+          freed[address] = true;
+          var question = new AbortController();
+          fetch(address, { method: "HEAD", signal: question.signal }).catch(function () {});
+          question.abort();
+        }
+
+        // A browser can keep "there is no such file" as long as it would have kept the file, and hand it to the page at every
+        // reload and every later visit (T-1083). So what will not load is looked up in the browser's own store, which asks
+        // nobody, and a refusal found there is asked for anew, to its end, so that the page that opens next finds the file.
+        // Whoever reloads waits for that, for five seconds at the most: reopen() below, and src/route-error-boundary.tsx.
+        function mend(address) {
+          var question = new AbortController(), limit = setTimeout(function () { question.abort(); }, 5000);
+          var done = fetch(address, { cache: "only-if-cached", mode: "same-origin", signal: question.signal })
+            .then(function (kept) {
+              if (!kept.ok) return fetch(address, { cache: "reload", signal: question.signal }).then(function (answer) { return answer.blob(); });
+            })
+            .catch(function () {})
+            .then(function () { clearTimeout(limit); });
+          mended = Promise.all([mended, done]);
+        }
+        window.__vvFilesMended = function () { return mended; };
+
+        // Words and a way on. A browser gives up a dead line only for a page that has stopped waiting for it, and Firefox
+        // only for a reload past its cache.
+        function say(kind, words) {
+          var place = opening(), note = document.createElement("div");
+          if (!place) return;
+          if (kind === "failed") place.textContent = "";
+          note.className = "vv-boot-" + kind;
+          note.setAttribute("role", "alert");
+          note.innerHTML = words + '<button type="button">Try again</button>';
+          note.lastChild.onclick = function () { failed = true; stop(); location.reload(true); };
+          place.appendChild(note);
+        }
+        function sayFailed() { say("failed", "<h1>Couldn't reach the server</h1><p>Check your internet connection, then try again.</p>"); }
+
+        // One reload a minute for this tab, and only where it would be served.
+        function reopen() {
+          var last = 0, question = new AbortController(), limit;
+          if (!opening()) return;
+          try { last = Number(sessionStorage.getItem(RELOADED)); } catch (_e) { last = Date.now(); }
+          if (navigator.onLine === false || (last > 0 && Date.now() - last < 60000)) { sayFailed(); return; }
+          limit = setTimeout(function () { question.abort(); }, 5000);
+          fetch(location.pathname + location.search, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: question.signal })
+            .then(function (answer) {
+              clearTimeout(limit);
+              if (!answer.ok) throw new Error(String(answer.status));
+              return mended;
+            })
+            .then(function () {
+              if (leaving) throw new Error("on the way to another page");
+              sessionStorage.setItem(RELOADED, String(Date.now()));
+              location.reload();
+            })
+            .catch(sayFailed);
+        }
+
+        // Firefox breaks off whatever is on its way as soon as the visitor sets out for another page. Nothing has failed then,
+        // and a reload would take them back.
+        if (/Firefox\//.test(navigator.userAgent)) addEventListener("beforeunload", function () { leaving = true; });
+
+        addEventListener("error", function (event) {
+          var part = event.target;
+          if (part instanceof HTMLLinkElement && /preload$/.test(part.rel)) free(part.href);
+          if (part instanceof HTMLLinkElement || part instanceof HTMLScriptElement) mend(part.href || part.src);
+          // The site's own style sheet, without which the page would stand there bare: asked for once more, in its place.
+          if (part.rel === "stylesheet" && opening() && !part.dataset.again) mended.then(function () {
+            var sheet = part.cloneNode();
+            sheet.dataset.again = "yes";
+            part.replaceWith(sheet);
+          });
+          // The app's first script, or a piece it cannot start without.
+          if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
+          failed = true;
+          free(part.src);
+          if (document.readyState === "loading") addEventListener("DOMContentLoaded", reopen); else reopen();
+        }, true);
+
+        // Nothing has failed, but the app has not started. A line can die without a word, and Chrome and Edge never notice by
+        // themselves: a new question, ten seconds after the last byte or later, makes them look and ask for every file again.
+        // Whoever still waits after 25 seconds is offered a way on, while the files may still come.
+        function later(seconds, then) { setTimeout(function () { if (opening() && !failed) then(); }, seconds * 1000); }
+        function look() { fetch(location.pathname, { method: "HEAD", cache: "no-store" }).catch(function () {}); }
+        later(12, look);
+        later(24, look);
+        later(25, function () { say("slow", "<p>This is taking longer than usual.</p>"); });
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <!-- Both minted from favicon.svg by scripts/prepare-web-app-icons.mjs. -->
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -174,6 +276,24 @@
         color: #fbf5e9;
       }
 
+      /* The opening screen when the app's first file would not load, and when it is long in coming: then the words stand
+         beside the opening, and nothing moves. */
+      #vv-bootstrap { position: relative; }
+      .vv-boot-failed { max-width: 25rem; text-align: center; text-wrap: balance; }
+      .vv-boot-failed h1 { font: 600 24px/1.25 system-ui, sans-serif; }
+      .vv-boot-failed p { margin: 10px 0 20px; font-size: 16px; }
+      .vv-boot-slow { position: absolute; top: calc(50% + 72px); right: 24px; left: 24px; text-align: center; }
+      .vv-boot-slow p { margin: 0 0 14px; font-size: 16px; }
+      .vv-boot-failed button, .vv-boot-slow button {
+        min-height: 44px; padding: 10px 24px; border: 1px solid currentColor; border-radius: 8px;
+        background: transparent; color: inherit; font: 600 16px/1.4 system-ui, sans-serif; cursor: pointer;
+      }
+      html[data-route-boot="planner"] .vv-boot-failed { text-align: left; }
+      html[data-route-boot="planner"] .vv-boot-slow {
+        top: auto; right: clamp(24px, 3.6vw, 48px); bottom: calc(clamp(24px, 3.6vw, 48px) + 64px); left: clamp(24px, 3.6vw, 48px);
+        text-align: left;
+      }
+
       /* Scrollbar: register furniture, not decoration — a sage thumb that
          darkens to forest on hover, over the surface's own ground. Dark
          subsystems declare `color-scheme: dark` and get the matching track. */
@@ -238,6 +358,7 @@
       </div>
       <noscript><style>#vv-bootstrap { display: none; }</style><p class="vv-activity-boot">Enable JavaScript to open Venviewer.</p></noscript>
     </div>
-    <script type="module" src="/src/main.tsx" onerror="document.getElementById('vv-bootstrap').textContent='Venviewer could not start. Reload this page to try again.'"></script>
+    <!-- No onerror here: the build writes this tag anew and drops it. The first script above answers for it. -->
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

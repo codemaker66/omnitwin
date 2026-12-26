@@ -470,7 +470,8 @@ describe("house-tokens.css — light-register contrast audit", () => {
   it("keeps the ONE focus ring legible on the graphite grounds too", async () => {
     const vv = await readTokens(HOUSE_CSS, "--vv-");
     const house = await readTokens(HOUSE_CSS, "--house-");
-    for (const bg of ["--house-bg-0", "--house-bg-1", "--house-bg-2"] as const) {
+    // And on the warm ivory (--house-text-1): the four figures the ring's note states.
+    for (const bg of ["--house-text-1", "--house-bg-0", "--house-bg-1", "--house-bg-2"] as const) {
       const ratio = contrastRatio(tokenValue(vv, "--vv-focus"), tokenValue(house, bg));
       expect(ratio, `--vv-focus on ${bg}`).toBeGreaterThanOrEqual(3);
     }

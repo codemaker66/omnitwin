@@ -278,13 +278,17 @@ function renderPage(): ReturnType<typeof render> {
   );
 }
 
-/** A colleague's change arrives live and the board reads again, a moment
- *  later: changes that come together are read once. */
+/** A colleague's change arrives live, and the board and its tray read again,
+ *  a moment later: changes that come together are read once. */
 async function colleagueChangeArrives(): Promise<void> {
-  const readsOfTheBoard = (): number => getCalendarMock.mock.calls.length;
-  const before = readsOfTheBoard();
+  const board = getCalendarMock.mock.calls.length;
+  const tray = listEnquiriesMock.mock.calls.length;
   act(() => { void liveState.onChange?.("changed"); });
-  await waitFor(() => { expect(readsOfTheBoard()).toBeGreaterThan(before); }, { timeout: 3_000 });
+  // The board sets out first and the tray in the drawing after it: both are waited for.
+  await waitFor(() => {
+    expect(getCalendarMock.mock.calls.length).toBeGreaterThan(board);
+    expect(listEnquiriesMock.mock.calls.length).toBeGreaterThan(tray);
+  }, { timeout: 3_000 });
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
 }
 

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -20,9 +21,10 @@ import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { reachedButUnread } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
+import { ENQUIRY_ANSWER_LIMIT_MS, enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
+import { VisitContext } from "../../lib/visit.js";
 import {
   FRESH_CONTACT_PHONE_DISPLAY,
   FRESH_CONTACT_PHONE_HREF,
@@ -74,6 +76,7 @@ import {
 } from "./enquiry-fit.js";
 import { ENQUIRY_WAITING_PHOTO, enquiryPhoto } from "./enquiry-photos.js";
 import { roomFromQuery } from "./enquiry-room.js";
+import { enquiryAt, keepAt } from "./kept-enquiry.js";
 import { EnquiryRoomStage } from "./EnquiryRoomStage.js";
 import { LetterInk, tied } from "./letter-ink.js";
 import { LetterGoing, LetterHead, letterMayGo } from "./LetterGoing.js";
@@ -96,6 +99,10 @@ import { LetterGoing, LetterHead, letterMayGo } from "./LetterGoing.js";
 // is not shown as given, and only the email is required (T-1036). Everything
 // said below the fields is computed by enquiry-fit from what they gave and the
 // venue's published figures.
+//
+// The links beside the form open their page inside the app. The form is as it
+// was left when the visitor comes back from one, a confirmation included
+// (kept-enquiry.ts), and a Send goes on to its answer without the form.
 // -----------------------------------------------------------------------------
 
 type EnquirySendState = "idle" | "sending" | "sent" | "error";
@@ -239,6 +246,46 @@ interface WrittenEnquiry {
   /** The whole letter, the Craft's note with it: what the visitor reads is
    *  what is posted and what is copied. */
   readonly letter: string;
+}
+
+/** What became of a Send: null once the hall has the enquiry, or what the
+ *  visitor is told where it did not go or nobody can tell. */
+type SendOutcome = string | null;
+
+/** A Send, which goes on while another page is on the screen. */
+interface MadeSend {
+  /** What was posted, and what the page shows from then on. */
+  readonly copy: WrittenEnquiry;
+  readonly answer: Promise<SendOutcome>;
+  /** That answer, from the moment it is known. */
+  outcome?: SendOutcome;
+}
+
+/** The form as the visitor left it, for when they come back to it. */
+export interface EnquiryAsLeft extends EnquiryFields {
+  /** Whether `room`, the room they came from, is part of it or taken off. */
+  readonly roomKept: boolean;
+  readonly craft: string | null;
+  /** The Send that is under way or that the hall has. */
+  readonly send: MadeSend | null;
+  readonly sendProblem: string;
+  readonly failureWords: (error: unknown) => string;
+}
+
+/** Where the last Send stands as the form opens. */
+interface SendAsLeft {
+  readonly state: EnquirySendState;
+  readonly copy: WrittenEnquiry | null;
+  readonly problem: string;
+}
+
+function sendAsLeft(left: EnquiryAsLeft | null): SendAsLeft {
+  const send = left?.send ?? null;
+  if (send !== null && typeof send.outcome !== "string") {
+    return { state: send.outcome === null ? "sent" : "sending", copy: send.copy, problem: "" };
+  }
+  const problem = send?.outcome ?? left?.sendProblem ?? "";
+  return { state: problem === "" ? "idle" : "error", copy: null, problem };
 }
 
 function writtenFrom(fields: EnquiryFields, craft: string | null): WrittenEnquiry {
@@ -388,32 +435,41 @@ interface FreshEnquiryProps {
 }
 
 export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElement {
+  /** What the visitor left in the form before they looked at another page, read
+   *  once as they come back to it; null for a form that begins empty. */
+  const visit = useContext(VisitContext);
+  const [kept] = useState(() => enquiryAt(visit));
+  const [begun] = useState(() => kept.enquiry);
+  const [left] = useState(() => sendAsLeft(begun));
   /** Null until the visitor presses an occasion, and again when they press it off. */
-  const [eventKey, setEventKey] = useState<EnquiryEventKey | null>(null);
-  const [guestsText, setGuestsText] = useState("");
-  const [dateISO, setDateISO] = useState("");
+  const [eventKey, setEventKey] = useState<EnquiryEventKey | null>(begun?.eventKey ?? null);
+  const [guestsText, setGuestsText] = useState(begun?.guestsText ?? "");
+  const [dateISO, setDateISO] = useState(begun?.dateISO ?? "");
   const [copied, setCopied] = useState(false);
   /** Counts the presses of Copy, and names the one the browser refused (0: none
    *  is on the page), so that a second refusal is new words and heard again. */
   const copyPresses = useRef(0);
   const [refusedPress, setRefusedPress] = useState(0);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
+  const [name, setName] = useState(begun?.name ?? "");
+  const [email, setEmail] = useState(begun?.email ?? "");
+  const [phone, setPhone] = useState(begun?.phone ?? "");
   const [emailTouched, setEmailTouched] = useState(false);
-  const [sendState, setSendState] = useState<EnquirySendState>("idle");
+  const [sendState, setSendState] = useState<EnquirySendState>(left.state);
   /** What the last press of Send took with it: the page shows it while the
    *  enquiry is on its way and once it is sent, whatever is changed in the
    *  fields meanwhile. Null before a Send, and again after one that failed. */
-  const [sentCopy, setSentCopy] = useState<WrittenEnquiry | null>(null);
+  const [sentCopy, setSentCopy] = useState<WrittenEnquiry | null>(left.copy);
   /** What the last Send that did not go is told, while sendState is "error". */
-  const [sendProblem, setSendProblem] = useState("");
+  const [sendProblem, setSendProblem] = useState(left.problem);
   /** Gives those words; it remembers a Send with no answer, which a later refusal must not call unsent. */
-  const failureWords = useRef(enquiryFailureTeller({ refused: FRESH_ENQUIRY_REFUSED, unanswered: FRESH_ENQUIRY_UNANSWERED }));
-  /** Whether a Send is under way: set as it starts, before the page draws
-   *  it, so a second Enter or press while it works sends nothing more. Send
-   *  stays a button the keyboard holds meanwhile, only said to be busy. */
-  const sending = useRef(false);
+  const failureWords = useRef(begun?.failureWords ?? enquiryFailureTeller({ refused: FRESH_ENQUIRY_REFUSED, unanswered: FRESH_ENQUIRY_UNANSWERED }));
+  /** The Send under way: set as it starts, before the page draws it, so a
+   *  second Enter or press while it works sends nothing more. Send stays a
+   *  button the keyboard holds meanwhile, only said to be busy. It stands once
+   *  the hall has the enquiry, too, and is let go only where it did not go. */
+  const send = useRef<MadeSend | null>(left.copy === null ? null : begun?.send ?? null);
+  /** Whether that Send was made here, and not before the visitor looked at another page. */
+  const sentHere = useRef(false);
   /** Counts the sends that found no usable address since the guest last
    *  edited it; each takes focus to the field and says the problem again. */
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
@@ -431,8 +487,10 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const [sheetAsSent, setSheetAsSent] = useState<SheetAsSent | null>(null);
   const guestsCheck = useFieldCheck();
   const dateCheck = useFieldCheck();
-  /** The hidden field no person reaches, and how long the form is open. */
-  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
+  /** The hidden field no person reaches, and how long the form is open. One
+   *  that opens with the visitor's address in it may rightly be sent at once,
+   *  so it sends no time (as the tour's form does). */
+  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap((begun?.email ?? "") === "");
 
   // The form sets noValidate, so the browser neither focuses nor announces a
   // missing or invalid email: Send does it here (a11y-2). Focus moves once the
@@ -444,10 +502,11 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
 
   // A sent enquiry replaces the Send button that held focus. Focus goes to the
   // confirmation, which is named by its own title, rather than falling to the
-  // page with nothing said.
+  // page with nothing said. After a look at another page the button did not
+  // hold it, and the page that has opened keeps it where it is.
   useEffect(() => {
     if (sendState !== "sent") return;
-    sentRef.current?.focus();
+    if (sentHere.current) sentRef.current?.focus();
     const timer = window.setTimeout(() => {
       setConfirmationStands(true);
     }, LATER_CHANGES_SAID_AFTER_MS);
@@ -468,18 +527,19 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
    * Read once, on mount, because the visitor goes on editing the rest of the
    * form; craftFromQuery decides what counts as a Craft.
    */
-  const [craft] = useState<string | null>(() => craftFromQuery(window.location.search));
+  const [craft] = useState<string | null>(() => (begun === null ? craftFromQuery(window.location.search) : begun.craft));
 
   /** The room they came from. It begins as the room of the view-only plan they
    *  were sent, arriving as `?room=` (read once, as the Craft is;
    *  roomFromQuery decides what counts as a room), and a room asked about from
    *  its own window takes its place. */
   const [room, setRoom] = useState<EnquiryRoom | null>(() => {
+    if (begun !== null) return begun.room;
     const slug = roomFromQuery(window.location.search);
     return slug === null ? null : { slug, from: "plan" };
   });
   /** Whether that room is part of the enquiry: its pill takes it off and puts it back. */
-  const [roomKept, setRoomKept] = useState(true);
+  const [roomKept, setRoomKept] = useState(begun?.roomKept ?? true);
   const roomPillRef = useRef<HTMLButtonElement>(null);
   /** The room the answer speaks of, the letter names and the enquiry is filed under. */
   const keptRoom = roomKept ? room : null;
@@ -543,13 +603,77 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         ? null
         : FRESH_ENQUIRY_EMAIL_INVALID;
 
+  // Every drawing leaves the enquiry as it is now where the form finds it when
+  // the visitor comes back.
+  useEffect(() => {
+    kept.enquiry = {
+      eventKey, guestsText, dateISO, room, roomKept, name, email, phone, craft,
+      send: send.current, sendProblem, failureWords: failureWords.current,
+    };
+  });
+  useEffect(() => {
+    if (visit !== null) keepAt(visit, kept);
+  }, [visit, kept]);
+  useEffect(() => {
+    kept.leftAt = null;
+    return () => {
+      kept.leftAt = Date.now();
+    };
+  }, [kept]);
+
+  /** The hall has it. The sheet is measured as it lies, so that it keeps its
+   *  size and the copy that leaves is signed where it was signed. */
+  const taken = useCallback((): void => {
+    const sheet = sheetRef.current;
+    const signature = nameRef.current;
+    setSheetAsSent(sheet === null || signature === null ? null : { height: sheet.offsetHeight, signedFrom: signature.offsetTop });
+    if (!letterMayGo()) {
+      setSendState("sent");
+      return;
+    }
+    setClearing(true);
+    window.setTimeout(() => {
+      setClearing(false);
+      setLetterGoing(true);
+      setSendState("sent");
+    }, SHEET_CLEARS_MS);
+  }, []);
+
+  /** Shows what became of a Send, until the function it returns is called. */
+  const follow = useCallback((made: MadeSend): (() => void) => {
+    let onPage = true;
+    void made.answer.then((problem) => {
+      if (!onPage) return;
+      if (problem === null) {
+        taken();
+        return;
+      }
+      send.current = null;
+      // The page cannot call that copy sent: the letter follows the fields
+      // again, and the next Send posts them as they are then.
+      setSentCopy(null);
+      setSendProblem(problem);
+      setSendState("error");
+    });
+    return () => {
+      onPage = false;
+    };
+  }, [taken]);
+
+  // A Send made before the visitor looked at another page is still under way:
+  // its answer is shown here.
+  useEffect(() => {
+    if (left.state !== "sending" || send.current === null) return;
+    return follow(send.current);
+  }, [left, follow]);
+
   /** Post the enquiry the page has already written. The phone number stays on
    *  screen throughout: if this fails, the visitor still has a working way to
    *  reach the hall, which is the whole point of keeping it. */
   const sendEnquiry = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (sending.current) return;
+      if (send.current !== null) return;
       // All that is wrong is named at once, and the focus goes to the first in
       // the order they stand in: the guests, the date, the email.
       const guestsHold = guestsCheck.holdsSend(guestsRefused(guestsText), true);
@@ -559,29 +683,9 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         if (!guestsHold && !dateHolds) setEmailFocusRequests((count) => count + 1);
       }
       if (guestsHold || dateHolds || emailProblem !== null) return;
-      sending.current = true;
       // The copy is what is posted and what the page shows from here on.
       const { fields, letter } = written;
-      setSentCopy(written);
-      setSendState("sending");
-      /** The hall has it. The sheet is measured as it lies, so that it keeps its
-       *  size and the copy that leaves is signed where it was signed. */
-      const taken = (): void => {
-        const sheet = sheetRef.current;
-        const signature = nameRef.current;
-        setSheetAsSent(sheet === null || signature === null ? null : { height: sheet.offsetHeight, signedFrom: signature.offsetTop });
-        if (!letterMayGo()) {
-          setSendState("sent");
-          return;
-        }
-        setClearing(true);
-        window.setTimeout(() => {
-          setClearing(false);
-          setLetterGoing(true);
-          setSendState("sent");
-        }, SHEET_CLEARS_MS);
-      };
-      void submitGuestEnquiry({
+      const answer = submitGuestEnquiry({
         // The DATABASE slug, never the asset slug: the two namespaces differ
         // and posting the asset slug 404s the enquiry. See TRADES_HALL_ASSET_SLUG.
         venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG,
@@ -597,25 +701,25 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
         roomSlug: fields.room?.slug,
         message: letter,
         ...readHiddenTrap(),
-      })
-        .then(taken)
-        .catch((error: unknown) => {
-          // Answered 2xx, though in a shape this page cannot read: the API
-          // has stored the enquiry, so it is sent, and never asked for again.
-          if (reachedButUnread(error)) {
-            taken();
-            return;
-          }
-          sending.current = false;
-          // The page cannot call that copy sent: the letter follows the fields
-          // again, and the next Send posts them as they are then.
-          setSentCopy(null);
-          // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
-          setSendProblem(failureWords.current(error));
-          setSendState("error");
-        });
+      }, { stopAfterMs: ENQUIRY_ANSWER_LIMIT_MS }).then(
+        () => null,
+        // Answered 2xx, though in a shape this page cannot read: the API has
+        // stored the enquiry, so it is sent, and never asked for again. Not
+        // sent only where the API refused it; a refusal for one of its limits
+        // says which, and when (T-963).
+        (error: unknown) => (reachedButUnread(error) ? null : failureWords.current(error)),
+      );
+      const made: MadeSend = { copy: written, answer };
+      void answer.then((outcome) => {
+        made.outcome = outcome;
+      });
+      send.current = made;
+      sentHere.current = true;
+      setSentCopy(written);
+      setSendState("sending");
+      follow(made);
     },
-    [written, guestsText, dateISO, guestsCheck.holdsSend, dateCheck.holdsSend, emailProblem, readHiddenTrap],
+    [written, guestsText, dateISO, guestsCheck.holdsSend, dateCheck.holdsSend, emailProblem, readHiddenTrap, follow],
   );
 
   /** Copy the enquiry as the page shows it, or say that the browser did not
@@ -919,8 +1023,8 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
                 <span key={refusedPress} className="fr-enq-problem">{FRESH_ENQUIRY_COPY_REFUSED}</span>
               )}
             </div>
-            {/* In a tab of its own: what is typed here is kept nowhere, and
-                this page must not be left for the other. */}
+            {/* In a tab of its own, so that the letter stays on the screen
+                beside what is read about it. */}
             <p className="fr-enq-privacy">
               {FRESH_ENQUIRY_PRIVACY_NOTE}{" "}
               <a href={FRESH_ENQUIRY_PRIVACY_HREF} target="_blank" rel="noopener">

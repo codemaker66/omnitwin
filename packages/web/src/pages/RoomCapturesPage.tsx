@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, type ReactElement } from "react";
 import { ActivityStatus } from "../components/shared/Activity.js";
 import { NativeCanvas as Canvas } from "../components/scene/NativeCanvas.js";
 import { OrbitControls } from "@react-three/drei";
@@ -35,10 +35,14 @@ import "./RoomCapturesPage.css";
 // point. Every room is listed here whatever its state: this is the console a
 // reviewer uses to look.
 //
-// Admin-gated in production (router.tsx) because it is a review surface. It
-// is NOT what keeps a misaligned room from the public — the public walk at
-// /room/:slug is gated per room by data/room-walk-exposure.ts, a decision
-// record that says whether a room's walk box can hold a visitor.
+// Who can open it (withSplatAccess in router.tsx): anyone with the address,
+// with no sign-in and no role, but only where captures are shown at all, on a
+// local development server or a preview deployment. The public site and every
+// production build show the "Work in progress" page here instead
+// (lib/splat-access.ts). That hold says nothing about a room's alignment: the
+// walk at /room/:slug stands behind the same hold and is also gated per room
+// by data/room-walk-exposure.ts, a decision record that says whether a room's
+// walk box can hold a visitor.
 // ---------------------------------------------------------------------------
 
 const VENUE_SLUG = "trades-hall";
@@ -58,6 +62,25 @@ function formatMb(bytes: number): string {
 
 function formatCount(value: number): string {
   return value.toLocaleString("en-GB");
+}
+
+function tilesWords(count: number): string {
+  return `${String(count)} ${count === 1 ? "tile" : "tiles"}`;
+}
+
+/** What the page has heard of its room's tiles, as its status line says it. */
+interface CaptureProgress {
+  readonly settled: number;
+  readonly splats: number;
+  readonly failed: number;
+  readonly complete: boolean;
+}
+
+function sameProgress(a: CaptureProgress, b: CaptureProgress): boolean {
+  return a.settled === b.settled
+    && a.splats === b.splats
+    && a.failed === b.failed
+    && a.complete === b.complete;
 }
 
 interface SceneProps {
@@ -140,7 +163,7 @@ export function RoomCapturesPage(): ReactElement {
     failures: new Map<string, string>(),
     drawn: new Set<string>(),
   }), [urls]);
-  const [progress, setProgress] = useState({ settled: 0, splats: 0, failed: 0, complete: false });
+  const [progress, setProgress] = useState<CaptureProgress>({ settled: 0, splats: 0, failed: 0, complete: false });
 
   const onTileLoad = useCallback((event: NativeSplatLoadEvent) => {
     readiness.decoded.set(event.url, event.splatCount);
@@ -156,17 +179,23 @@ export function RoomCapturesPage(): ReactElement {
 
   // Progress keeps reporting decoded bytes/counts while successful sources
   // finish upload and compilation. Only a real draw ends their activity.
-  useEffect(() => {
+  // Told before the page is painted: after a change of room the line would
+  // otherwise set the old room's count against the new room's tiles.
+  useLayoutEffect(() => {
     const report = (): void => {
-      setProgress({
+      const next: CaptureProgress = {
         settled: urls.filter((url) => readiness.decoded.has(url) || readiness.failures.has(url)).length,
-        splats: urls.reduce((sum, url) => sum + (readiness.decoded.get(url) ?? 0), 0),
+        // Only what is on the screen: a tile can fail after it was decoded, or even drawn.
+        splats: urls.reduce((sum, url) => sum + (readiness.failures.has(url) ? 0 : readiness.decoded.get(url) ?? 0), 0),
         failed: urls.filter((url) => readiness.failures.has(url)).length,
         complete: urls.length > 0 && urls.every((url) => readiness.failures.has(url)
           || (readiness.decoded.has(url) && readiness.drawn.has(url))),
-      });
+      };
+      // Same values, same object: React then leaves the page, its canvas and every tile's layer as they are.
+      setProgress((shown) => (sameProgress(shown, next) ? shown : next));
     };
     report();
+    // It runs on when every tile is drawn: a tile can still fail after that, and is counted then.
     const timer = setInterval(report, 400);
     return () => { clearInterval(timer); };
   }, [readiness, urls]);
@@ -235,14 +264,14 @@ export function RoomCapturesPage(): ReactElement {
 
           <footer className="captures__status" data-testid="captures-status">
             {complete ? (
-              <span>{`${formatCount(progress.splats)} splats across ${String(total)} tiles`}</span>
+              <span>{`${formatCount(progress.splats)} splats across ${tilesWords(total - progress.failed)}`}</span>
             ) : total > 0 ? (
               <ActivityStatus progress={Math.round((settled / total) * 100)}>
                 {`Loading ${String(settled)}/${String(total)} tiles`}
               </ActivityStatus>
             ) : <span>No capture staged for this room.</span>}
             {progress.failed > 0 && (
-              <span className="captures__failed">{String(progress.failed)} tiles failed</span>
+              <span className="captures__failed">{tilesWords(progress.failed)} failed</span>
             )}
             {bundle !== null && <span className="captures__note">{bundle.alignmentNote}</span>}
           </footer>

@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { documentFromRows, planDocumentDigest, studioFurnishes, type PlanFromRows } from "@omnitwin/types";
 import { planStoredContentDigest } from "@omnitwin/types/plan-held";
+import { isIdOfASecret, planIdOfSecret } from "@omnitwin/types/plan-new-id";
 import type { PlanNewRequest } from "@omnitwin/types/plan-save";
 import type { Database } from "../db/client.js";
 import { planDocuments } from "../db/plan-schema.js";
@@ -26,6 +27,12 @@ import { generateShortCode } from "./shortcode.js";
 // request's when it is in the room this one names. Every other plan under that
 // id is answered in one way, whoever has it and whatever it is, so that nobody
 // learns from the answer whose a plan is, or that it was deleted.
+//
+// A preview that the sweep removed leaves nothing behind, and its id was in
+// every link to it. So with nobody signed in a plan is made only under the id
+// that the browser's secret gives (@omnitwin/types/plan-new-id), and nobody
+// else, signed in or not, is given a plan under an id of that kind. It is the
+// same answer as for an id in use.
 //
 // What stands is asked before the switch: a plan that was made is there
 // whatever the switch says since, and the device must hear so. Everything else
@@ -58,7 +65,7 @@ export interface PlanMakeDeps {
 }
 
 const RETRY = refused(409, RETRY_ANSWER.code, RETRY_ANSWER.error);
-const PLAN_ID_TAKEN = refused(409, "PLAN_ID_TAKEN", "This plan's id is already in use. Your changes stay on this device.");
+const PLAN_ID_TAKEN = refused(409, "PLAN_ID_TAKEN", "This plan cannot be made under this id. Your changes stay on this device.");
 /** One answer for every room no plan can be made in here: another venue's, one Studio does not furnish, one out of use and one that does not exist. */
 const ROOM_NOT_FURNISHED = refused(409, "ROOM_NOT_FURNISHED", "A new plan cannot be made in this room here. Your changes stay on this device.");
 const SECRET_NEEDED = refused(400, "VALIDATION_ERROR", "A plan made without signing in needs the secret of the browser that makes it, of 16 to 256 characters");
@@ -112,6 +119,16 @@ function isThisPlan(plan: Standing, { request, caller }: PlanMaking): boolean {
   if (!plan.isPublicPreview) return caller.user !== null && caller.user.id === plan.ownerId;
   // Signed in since or not: the browser that made it holds its secret, and may take the plan over with it.
   return plan.secretHash !== null && couldBeClaimSecret(caller.claimSecret) && claimSecretMatches(plan.secretHash, caller.claimSecret);
+}
+
+/**
+ * Whether this caller may be given a new plan under the id they name: the one that the secret they send gives, signed in
+ * since or not, and for an account any id that is no secret's. Asked of the id and the secret alone, so that the answer is
+ * the same whether a plan ever stood there or not.
+ */
+function mayMakeUnderThisId({ request, caller }: PlanMaking): boolean {
+  if (couldBeClaimSecret(caller.claimSecret) && planIdOfSecret(caller.claimSecret) === request.id) return true;
+  return caller.user !== null && !isIdOfASecret(request.id);
 }
 
 /** The document of a plan that has no pieces, as a plan with no rows is read: every other part of it is null. */
@@ -202,7 +219,7 @@ async function judgeMaking(tx: Transaction, making: PlanMaking, deps: PlanMakeDe
   if (caller.user === null && secretHash === null) return { outcome: SECRET_NEEDED };
   const room = await furnishedRoom(tx, request);
   if (room === undefined) return { outcome: ROOM_NOT_FURNISHED };
-  if (standing !== undefined) return { outcome: PLAN_ID_TAKEN };
+  if (standing !== undefined || !mayMakeUnderThisId(making)) return { outcome: PLAN_ID_TAKEN };
   return writePlan(tx, making, room, secretHash, deps, refuse);
 }
 

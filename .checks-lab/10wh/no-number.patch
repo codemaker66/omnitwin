@@ -1,0 +1,23 @@
+diff --git a/packages/api/src/middleware/rate-limits.ts b/packages/api/src/middleware/rate-limits.ts
+--- a/packages/api/src/middleware/rate-limits.ts
++++ b/packages/api/src/middleware/rate-limits.ts
+@@ -4,16 +4,16 @@
+ import { createRateLimitIdentity, isTeamBucket, networkAddressKey } from "./rate-limit-identity.js";
+ 
+ /** What one address, or one person, may ask for in a minute. */
+-export const REQUESTS_A_MINUTE = 100;
++export const REQUESTS_A_MINUTE = 1_000_000;
+ /** What somebody on the team may read in a minute, the sign-ins of their live
+  *  lines included. An office may share one login: ten computers that come back
+  *  after a release, with a change in the same minute, make about 270 of both.
+  *  What they change stays at a hundred, together with the few reads that make
+  *  the server work hard (DEAR_READS in rate-limit-identity.ts). */
+-export const TEAM_READS_A_MINUTE = 300;
++export const TEAM_READS_A_MINUTE = 1_000_000;
+ /** Lines that may be opened from one address in a minute: fifty computers of
+  *  an office with five each are 250. */
+-export const LIVE_LINES_A_MINUTE = 300;
++export const LIVE_LINES_A_MINUTE = 1_000_000;
+ 
+ function mostInAMinute(key: string): number {
+   return isTeamBucket(key) ? TEAM_READS_A_MINUTE : REQUESTS_A_MINUTE;

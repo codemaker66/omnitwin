@@ -5,6 +5,7 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import { Link } from "react-router-dom";
 import {
   CAPACITY_FORMATS,
   TRADES_HALL_ROOM_CAPACITIES,
@@ -76,6 +77,7 @@ import {
   type FreshRoom,
 } from "./fresh-copy.js";
 import { scrollToTarget, useHashTarget } from "../../lib/use-hash-target.js";
+import type { OpeningPicture } from "../../lib/picture-ahead.js";
 import { RoomDossier } from "./RoomDossier.js";
 // The composer moved to its own module in T-616 so this page and the canonical
 // home at `/` render one form rather than two copies that drift apart.
@@ -272,6 +274,15 @@ const roomCaps = (slug: keyof typeof TRADES_HALL_ROOM_CAPACITIES): string =>
     (f) => `${f.label} ${String(TRADES_HALL_ROOM_CAPACITIES[slug][f.key])}`,
   ).join(" · ");
 
+const HERO_PORTRAIT_SIZES = "calc(100vw - 32px)";
+
+/** The photograph this page opens on, for a link that leads here (lib/picture-ahead.ts). */
+export function aboutPicture(): OpeningPicture {
+  return window.matchMedia(FRESH_HERO_PORTRAIT_MEDIA).matches
+    ? { srcSet: FRESH_HERO_PORTRAIT_SRCSET, sizes: HERO_PORTRAIT_SIZES }
+    : { src: FRESH_HERO_IMAGE, srcSet: ladderSrcSet(FRESH_HERO_IMAGE, FRESH_HERO_LADDER), sizes: FRESH_HERO_SIZES };
+}
+
 export function FreshPage(): ReactElement {
   const [theme, setTheme] = useState<FreshTheme>(() => loadTheme());
   const [dossierRoom, setDossierRoom] = useState<FreshRoom | null>(null);
@@ -368,8 +379,8 @@ export function FreshPage(): ReactElement {
             and it takes a signed-in person straight to their workspace. */}
         <nav className="fr-primary-nav" aria-label="Primary">
           <a className="fr-primary-plan" href="/plan?space=grand-hall">Plan an event</a>
-          <a href="/">Rooms</a>
-          <a className="fr-primary-login" href="/login">Log in</a>
+          <Link to="/">Rooms</Link>
+          <Link className="fr-primary-login" to="/login">Log in</Link>
         </nav>
       </header>
 
@@ -382,7 +393,7 @@ export function FreshPage(): ReactElement {
               <source
                 media={FRESH_HERO_PORTRAIT_MEDIA}
                 srcSet={FRESH_HERO_PORTRAIT_SRCSET}
-                sizes="calc(100vw - 32px)"
+                sizes={HERO_PORTRAIT_SIZES}
                 width={768}
                 height={864}
               />
@@ -430,9 +441,9 @@ export function FreshPage(): ReactElement {
                 {FRESH_CTA_ROOMS}
               </a>
               {FRESH_TOUR_ENABLED && (
-                <a className="fr-cta-quiet" href={FRESH_TOUR_HREF}>
+                <Link className="fr-cta-quiet" to={FRESH_TOUR_HREF}>
                   {FRESH_CTA_TOUR}
-                </a>
+                </Link>
               )}
             </div>
           </div>
@@ -518,9 +529,9 @@ export function FreshPage(): ReactElement {
                 <h3>{FRESH_TOUR_TITLE}</h3>
                 <p>{FRESH_TOUR_LINE}</p>
               </div>
-              <a className="fr-cta" href={FRESH_TOUR_HREF}>
+              <Link className="fr-cta" to={FRESH_TOUR_HREF}>
                 {FRESH_TOUR_CTA}
-              </a>
+              </Link>
             </div>
           </aside>
         </section>
@@ -533,15 +544,17 @@ export function FreshPage(): ReactElement {
           <p className="fr-section-lede">{FRESH_RATES_NOTE}</p>
           <div className="fr-rate-columns">
             {TRADES_HALL_WEDDING_PRICING.seasons.map((season) => (
-              <dl key={season.years} ref={reveal}>
-                <dt>{season.years}</dt>
-                {season.rates.map((rate) => (
-                  <div className="fr-rate" key={rate.packageName} data-rate-row>
-                    <dd>{rate.packageName}</dd>
-                    <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="fr-rate-card" key={season.years} ref={reveal}>
+                <h3 id={`fr-rates-${season.years}`}>{season.years}</h3>
+                <dl aria-labelledby={`fr-rates-${season.years}`}>
+                  {season.rates.map((rate) => (
+                    <div className="fr-rate" key={rate.packageName} data-rate-row>
+                      <dt>{rate.packageName}</dt>
+                      <dd className="fr-price">{formatPriceGBP(rate.priceGBP)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
             ))}
           </div>
           <p className="fr-scope">{TRADES_HALL_WEDDING_PRICING.scope}.</p>
@@ -617,9 +630,9 @@ export function FreshPage(): ReactElement {
         </div>
         <nav className="fr-legal" aria-label="Legal">
           {FRESH_LEGAL_LINKS.map((link) => (
-            <a key={link.href} href={link.href}>
+            <Link key={link.href} to={link.href}>
               {link.label}
-            </a>
+            </Link>
           ))}
         </nav>
         <p className="fr-footer-note">{FRESH_FOOTER_NOTE}</p>

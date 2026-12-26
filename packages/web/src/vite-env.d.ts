@@ -41,6 +41,9 @@ interface ImportMeta {
 declare const __VENVIEWER_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
 interface Window {
+  /** index.html's first script: settles once every "no such file" that the
+   *  browser had kept, and handed to this page, has been asked for anew. */
+  readonly __vvFilesMended?: () => Promise<unknown>;
   /** index.html's planner script (home-route-preload-plugin.ts): fetches the
    *  planner's code for the next page. Absent in development. */
   readonly __vvPlannerPrefetch?: () => void;

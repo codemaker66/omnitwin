@@ -308,23 +308,26 @@ describe("booking mutation cores — source contract (extracted T-537, invariant
 
   it("runs transition, history, and ladder resequence in one transaction", async () => {
     const source = await readFile(resolve("src/services/booking-mutations.ts"), "utf-8");
-    const txStart = source.indexOf("conn.transaction(async (tx) =>");
+    const txStart = source.indexOf("const outcome = await conn.transaction(async (tx) =>");
     expect(txStart).toBeGreaterThan(-1);
     const txBody = source.slice(txStart);
     expect(txBody).toContain("tx.insert(bookingStatusHistory)");
-    expect(txBody).toContain("resequenceLaddersAfterExit(");
+    // The ladder is reckoned and written by services/hold-ladder.ts, on this transaction.
+    expect(txBody).toContain("ladderAfterLeaving(");
+    expect(txBody).toContain("await closeLadder(tx,");
     expect(source).toContain("bookingStateToColumns(toState, row.kind)");
   });
 
   it("serialises concurrent hold exits: ordered FOR UPDATE lock + compare-and-set write (review P1)", async () => {
     const source = await readFile(resolve("src/services/booking-mutations.ts"), "utf-8");
-    const txStart = source.indexOf("conn.transaction(async (tx) =>");
+    const txStart = source.indexOf("const outcome = await conn.transaction(async (tx) =>");
     const txBody = source.slice(txStart);
-    // Deterministic lock order across the space's ladder rows.
-    expect(txBody).toContain('.for("update")');
-    expect(txBody).toContain("orderBy(asc(bookings.id))");
+    // Deterministic lock order across the space's ladder rows, for every writer.
+    const ladder = await readFile(resolve("src/services/hold-ladder.ts"), "utf-8");
+    expect(ladder.slice(ladder.indexOf("export async function lockLadders("))).toMatch(/orderBy\(asc\(bookings\.id\)\)\s*\.for\("update"\)/u);
     // The lock precedes the state write inside the transaction.
-    expect(txBody.indexOf('.for("update")')).toBeLessThan(txBody.indexOf(".update(bookings)"));
+    expect(txBody).toContain("await lockLadders(tx, [row.spaceId])");
+    expect(txBody.indexOf("lockLadders(tx,")).toBeLessThan(txBody.indexOf(".update(bookings)"));
     // CAS: the write re-asserts the kind/status the transition was derived from.
     expect(txBody).toContain("eq(bookings.kind, row.kind)");
     expect(txBody).toContain("eq(bookings.status, row.status)");
@@ -380,7 +383,7 @@ describe("booking mutation cores — source contract (extracted T-537, invariant
     const source = await readFile(resolve("src/services/booking-mutations.ts"), "utf-8");
     // Ink clears the rank; a hold keeps its place, or takes the one given
     // when interest only is made provisional (roadmap N3).
-    expect(source).toContain('rank: toState === "ink" ? null : hygiene?.rank ?? current.rank');
+    expect(source).toContain('rank: columns.kind !== "hold" ? null : place?.rank ?? current.rank');
   });
 
   it("carries no unsupported claim language", async () => {

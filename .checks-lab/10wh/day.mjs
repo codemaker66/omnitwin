@@ -120,6 +120,8 @@ async function browser(work, clock = null) {
     const go = async (name) => {
       if (name === "back") { const t = look(`window.__day.seen(${JSON.stringify(PLACES[cameFrom].seen)}, "back")`); await look("history.back()"); const ms = await t; if (ms === null) throw new Error(`back to ${cameFrom} never came`); await quiet(); return ms; }
       const p = PLACES[name];
+      // The bar with the desks slides away while a page is scrolled down, and the keys that are timed scroll it: up again first, as a person does.
+      if (p.go === undefined) { await look("window.scrollTo(0, 0)"); await wait(450); }
       if (p.more !== undefined) { if (!(await press(button("More")))) throw new Error(`no More button on the way to ${name}`); await wait(60); }
       const t = look(`window.__day.seen(${JSON.stringify(p.seen)}${p.go === undefined ? "" : ', "go"'})`);
       if (p.go !== undefined) await look(`history.pushState({ idx: (history.state?.idx ?? 0) + 1, key: Math.random().toString(36).slice(2, 10), usr: null }, "", ${JSON.stringify(p.go)}); window.dispatchEvent(new PopStateEvent("popstate", { state: history.state })); 1`);

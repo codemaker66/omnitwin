@@ -7,10 +7,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { syncPlacedObjectBatch, type PlacedObjectBatchItem, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import { subscribe } from "../observability/event-bus.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { configurationRoutes } from "../routes/configurations.js";
 import { placedObjectRoutes } from "../routes/placed-objects.js";
 import { publicConfigRoutes } from "../routes/public-configs.js";
+import { RETRY_ANSWER } from "../utils/sql-state.js";
 
 // A real submit, without its emails.
 const email = vi.hoisted(() => vi.fn());
@@ -610,6 +612,98 @@ describe.skipIf(target === undefined)("placed-object batch saves on migrated Pos
       expect(submitted.json<{ code: string }>().code).toBe("RETRY");
       expect(row?.reviewStatus).toBe("draft");
     }
+  });
+
+  describe("a guest's save that PostgreSQL ends while it waits for a piece", () => {
+    /** One guest layout with one piece, moved by a save that has to wait: another transaction holds the piece. */
+    async function waitingSave() {
+      if (target === undefined) throw new Error("Explicit test database required");
+      const configId = await configuration({ guest: true });
+      const first = await save(configId, 1, [item(0)], true);
+      const [piece] = await stored(configId);
+      if (piece === undefined) throw new Error("the first save stored its piece");
+      const announced: number[] = [];
+      const unsubscribe = subscribe("layout.changed", { name: "a guest's ended save",
+        handle: (event) => { if (event.configId === configId) announced.push(event.revision); } });
+      // PostgreSQL looks for a deadlock once a wait has lasted this long, and ends the transaction that looks. The save, on
+      // connections of its own, looks after 3 s, which leaves a busy machine time to close the ring first.
+      const own = new Pool({ connectionString: target, application_name: applicationName, max: 2,
+        options: "-c deadlock_timeout=3s -c statement_timeout=10000" });
+      const app = Fastify();
+      await app.register(publicConfigRoutes, { db: drizzle(own, { schema }), prefix: "/public" });
+      const other = await pool.connect();
+      await other.query("BEGIN");
+      await other.query("SET LOCAL deadlock_timeout = '20s'");
+      await other.query("SELECT id FROM placed_objects WHERE id = $1 FOR UPDATE", [piece.id]);
+      const send = (): Promise<LightMyRequestResponse> => app.inject({ method: "POST",
+        url: `/public/configurations/${configId}/objects/batch`,
+        payload: { expectedRevision: first.revision, objects: [{ ...item(0, { positionX: 5 }), id: piece.id }] } });
+      const saving = send();
+      return {
+        configId, other, saving, send, announced, before: { x: piece.positionX, revision: first.revision },
+        waits: () => waitForLockWaiters(1, "the save never waited for the piece"),
+        kept: async () => {
+          const [layout] = await db.select({ revision: schema.configurations.revision }).from(schema.configurations)
+            .where(eq(schema.configurations.id, configId));
+          const history = await db.select({ revision: schema.configurationLayoutRevisions.revision })
+            .from(schema.configurationLayoutRevisions).where(eq(schema.configurationLayoutRevisions.configurationId, configId))
+            .orderBy(asc(schema.configurationLayoutRevisions.revision));
+          return { pieces: (await stored(configId)).map((row) => [row.id === piece.id, row.positionX]),
+            revision: layout?.revision, history: history.map((row) => row.revision) };
+        },
+        letGo: () => other.query("ROLLBACK"),
+        close: async () => {
+          unsubscribe();
+          await other.query("ROLLBACK").catch(() => undefined);
+          other.release();
+          await saving;
+          await app.close();
+          await own.end();
+        },
+      };
+    }
+
+    it("for a deadlock is asked to try again: nothing of it is kept or announced, and sent again it lands", async () => {
+      const waiting = await waitingSave();
+      try {
+        await waiting.waits();
+        // The save holds the plan and waits for the piece; the other holds the piece and now waits for the plan.
+        const asking = waiting.other.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [waiting.configId]);
+        const [ended] = await Promise.all([waiting.saving, asking]);
+        expect(ended.statusCode, ended.body).toBe(409);
+        expect(ended.json()).toEqual(RETRY_ANSWER);
+        await waiting.letGo();
+        const { x, revision } = waiting.before;
+        expect(await waiting.kept()).toEqual({ pieces: [[true, x]], revision, history: [revision] });
+        expect(waiting.announced).toEqual([]);
+
+        // The very same save, sent again: nothing of the first try stands in its way.
+        const again = await waiting.send();
+        expect(again.statusCode, again.body).toBe(200);
+        expect(await waiting.kept()).toEqual({ pieces: [[true, "5.000"]], revision: revision + 1, history: [revision, revision + 1] });
+        expect(waiting.announced).toEqual([revision + 1]);
+      } finally {
+        await waiting.close();
+      }
+    }, 30_000);
+
+    it("for any other reason is not told that a second try may land", async () => {
+      const waiting = await waitingSave();
+      try {
+        await waiting.waits();
+        await pool.query("SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+          [applicationName]);
+        const ended = await waiting.saving;
+        expect(ended.statusCode, ended.body).toBe(500);
+        expect(ended.body).not.toContain(RETRY_ANSWER.code);
+        await waiting.letGo();
+        const { x, revision } = waiting.before;
+        expect(await waiting.kept()).toEqual({ pieces: [[true, x]], revision, history: [revision] });
+        expect(waiting.announced).toEqual([]);
+      } finally {
+        await waiting.close();
+      }
+    }, 30_000);
   });
 
   it("still lets the layout's venue admin write through a review", async () => {

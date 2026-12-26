@@ -5,6 +5,7 @@
 //     --delay=<ms>       the distance to the database: this many ms for each question and answer (production: about 11)
 //     --connect=<ms>     what a new database connection costs before its first question (production: about 75 to 110)
 //     --clerk=<jwks ms>,<user ms>   real sign-in tokens against a stand-in for the sign-in provider that takes this long
+//     --provider-away    the stand-in refuses every question from the start, until /up is asked of it
 //     --prod-pool[=ms]   keep database connections as production does (60 s idle, or the time you give), not as a local pool does (10 s)
 //
 // It reads no .env file and can reach no real service: this process keeps only what is written below, before any of the
@@ -12,8 +13,8 @@
 import { createServer as createHttpServer } from "node:http";
 import { createServer, connect } from "node:net";
 import { createRequire } from "node:module";
-import { generateKeyPairSync } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, webcrypto } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { HOME } from "./home.mjs";
@@ -41,32 +42,39 @@ Object.assign(process.env, kept, {
 });
 
 // --- A stand-in for the sign-in provider ------------------------------------------------------------------------------
-const seen = { jwks: 0, user: 0 };
+const seen = { jwks: 0, user: 0, team: 0, refused: 0, signaturesChecked: 0 };
+// Every signature that this process checks, whoever asks for it.
+const verify = webcrypto.subtle.verify.bind(webcrypto.subtle);
+webcrypto.subtle.verify = (...asked) => { seen.signaturesChecked += 1; return verify(...asked); };
 if (args.clerk !== undefined) {
   const [jwksMs, userMs] = args.clerk.split(",").map(Number);
-  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  // --signing-key=<file>: the key of an earlier server, because the provider keeps its own over a release.
+  const kept = args["signing-key"] === undefined ? null : readFileSync(args["signing-key"], "utf8");
+  const { publicKey, privateKey } = kept === null ? generateKeyPairSync("rsa", { modulusLength: 2048 }) : { publicKey: createPublicKey(kept), privateKey: createPrivateKey(kept) };
   writeFileSync(`${HOME}/bench/made-up-signing-key-${port}.pem`, privateKey.export({ type: "pkcs8", format: "pem" }));
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "made-up-kid", alg: "RS256", use: "sig" };
-  const state = { down: false, banned: false };
+  const state = { down: args["provider-away"] !== undefined, banned: false };
+  const person = (id) => { const who = /^user_made_up_(\d+)_(\d+)$/u.exec(id); const client = /^client_made_up_(\d+)_(\d+)$/u.exec(id); return { id, object: "user", primary_email_address_id: "e1", banned: state.banned, locked: false,
+    email_addresses: [{ id: "e1", object: "email_address", email_address: client !== null ? `client${client[1]}.${client[2]}@example.test` : who === null ? "nobody@example.test" : `team${who[1]}.${who[2]}@example.test`, verification: { status: "verified", strategy: "email_code" }, linked_to: [] }],
+    phone_numbers: [], web3_wallets: [], external_accounts: [], created_at: 1, updated_at: 1 }; };
   const standIn = createHttpServer((request, response) => {
-    const path = new URL(request.url ?? "/", "http://x").pathname;
+    const { pathname: path, searchParams: asked } = new URL(request.url ?? "/", "http://x");
     const send = (status, body) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(body)); };
     if (path === "/seen") return send(200, seen);
     if (path === "/down") { state.down = true; return send(200, state); }
     if (path === "/up") { state.down = false; return send(200, state); }
     if (path === "/ban") { state.banned = true; return send(200, state); }
     if (path === "/unban") { state.banned = false; return send(200, state); }
-    if (state.down) { return setTimeout(() => { send(503, { errors: [{ code: "service_unavailable", message: "made-up outage" }] }); }, 50); }
+    if (state.down) { seen.refused += 1; return setTimeout(() => { send(503, { errors: [{ code: "service_unavailable", message: "made-up outage" }] }); }, 50); }
     if (path === "/v1/jwks") { seen.jwks += 1; return setTimeout(() => { send(200, { keys: [jwk] }); }, jwksMs); }
+    // A list of people, as the check asks for the whole team; the library asks for its length beside it.
+    if (path === "/v1/users/count") return setTimeout(() => { send(200, { object: "total_count", total_count: 1 }); }, userMs);
+    if (path === "/v1/users") { seen.team += 1; return setTimeout(() => { send(200, asked.getAll("user_id").map(person)); }, userMs); }
     const user = /^\/v1\/users\/([^/]+)$/u.exec(path);
     if (user !== null) {
       seen.user += 1;
       const id = decodeURIComponent(user[1]);
-      const who = /^user_made_up_(\d+)_(\d+)$/u.exec(id);
-      const email = who === null ? "nobody@example.test" : `team${who[1]}.${who[2]}@example.test`;
-      return setTimeout(() => { send(200, { id, object: "user", primary_email_address_id: "e1", banned: state.banned, locked: false,
-        email_addresses: [{ id: "e1", object: "email_address", email_address: email, verification: { status: "verified", strategy: "email_code" }, linked_to: [] }],
-        phone_numbers: [], web3_wallets: [], external_accounts: [], created_at: 1, updated_at: 1 }); }, userMs);
+      return setTimeout(() => { send(200, person(id)); }, userMs);
     }
     return send(404, { errors: [{ code: "resource_not_found", message: "not in the stand-in" }] });
   });
@@ -147,20 +155,20 @@ if (args.setup !== undefined) {
 }
 
 const started = performance.now();
-const [{ validateEnv }, { buildServer }] = await Promise.all([load("src/env.ts"), load("src/index.ts")]);
+const [{ validateEnv }, { buildServer, START_OPTIONS }] = await Promise.all([load("src/env.ts"), load("src/index.ts")]);
 const loaded = performance.now();
-const server = await buildServer(validateEnv(process.env));
+const server = await buildServer(validateEnv(process.env), START_OPTIONS ?? { signInReady: true }); // as the server that people use is started
 if (args["cpu"] !== undefined) say("cpu counters on /tenx/cpu");
 await server.listen({ host: "127.0.0.1", port });
 const ready = performance.now();
-say(JSON.stringify({ ready: true, port, db, tree, loadMs: Math.round(loaded - started), buildMs: Math.round(ready - loaded) }));
-
-// A side door for the measuring scripts, on its own port: processor and memory of this process, and the counts above.
-createHttpServer((request, response) => {
+// A side door for the measuring scripts, on its own port: processor and memory of this process, and the counts above. It is open before anybody is told that the server is ready.
+await new Promise((ready) => { createHttpServer((request, response) => {
   const path = new URL(request.url ?? "/", "http://x").pathname;
   if (path === "/gc" && globalThis.gc) globalThis.gc();
   response.writeHead(200, { "content-type": "application/json" });
   response.end(JSON.stringify({ cpu: process.cpuUsage(), memory: process.memoryUsage(), uptime: process.uptime(), counts, seen, at: performance.now() }));
-}).listen(port + 3000, "127.0.0.1");
+}).listen(port + 3000, "127.0.0.1", ready); });
+say(JSON.stringify({ ready: true, port, db, tree, loadMs: Math.round(loaded - started), buildMs: Math.round(ready - loaded) }));
+
 process.on("SIGINT", () => { void server.close().finally(() => process.exit(0)); });
 process.on("SIGTERM", () => { void server.close().finally(() => process.exit(0)); });

@@ -302,6 +302,25 @@ describe("public copy sweep — the crawlable surface", () => {
 });
 
 describe("public copy sweep — the built bundle", () => {
+  it("says what to do when the app's first file will not load, in every page that the build writes", async () => {
+    // The words used to stand in an attribute of the script's tag. The build writes that tag anew, so no visitor ever
+    // read them and the opening screen stayed for good (T-1066). Only the finished pages can show that.
+    const pages = (await distTextFiles()).filter((file) => /[\\/]dist[\\/](?:index|route-documents[\\/][^\\/]+)\.html$/u.test(file));
+    if (pages.length === 0) {
+      expect(process.env["REQUIRE_WEB_DIST"], "the Build job must sweep the bundle it built").not.toBe("1");
+      return;
+    }
+    expect(pages.length).toBeGreaterThan(1);
+    for (const file of pages) {
+      const html = await readFile(file, "utf8");
+      const watch = html.indexOf("<h1>Couldn't reach the server</h1>");
+      expect(watch, file).toBeGreaterThan(-1);
+      expect(watch, `${file}: the watch stands before the first tag that asks for a file`)
+        .toBeLessThan(html.search(/<link\b|<script\b[^>]*\ssrc=/u));
+      expect(html, file).not.toMatch(/\sonerror=/u);
+    }
+  });
+
   it("ships none of the front door's retired strings in dist/", async () => {
     const files = await distTextFiles();
     if (files.length === 0) {

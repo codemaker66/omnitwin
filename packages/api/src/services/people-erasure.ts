@@ -47,6 +47,7 @@ import { eventNameOfSeed } from "./event-binding.js";
 import { eventsMadeFor, type MadeBy, type MadeForRecords } from "./events-made-for.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
+import { eraseFromNights } from "./night-erasure.js";
 import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames, sheetPayloadWithoutNames } from "./people-erasure-plan.js";
@@ -201,7 +202,9 @@ export interface RemovedCounts {
   /** Proposals whose accepted name was cleared or whose title named them. */
   readonly proposals: number;
   /** Kept rows whose text named them: deals, calls and notes, Diary bookings,
-   *  events, staff comments and notes, change feed entries, notices. */
+   *  events, staff comments and notes, what was written down of a night,
+   *  change feed entries, notices; and a thing of a night whose photographs
+   *  went. */
   readonly reworded: number;
 }
 
@@ -372,6 +375,14 @@ function allOf(...conditions: SQL[]): SQL {
 /** Whether the text holds any of the ids (uuids, which need no escaping). */
 function holdsAnyId(column: SQLWrapper, ids: readonly string[]): SQL {
   return ids.length === 0 ? sql`false` : sql`${column} ~ ${ids.join("|")}`;
+}
+
+/** The Diary's notices whose words may hold one of the names; which of them
+ *  really do, the rewording decides (withoutNames). */
+function diaryNoticesNaming(names: readonly string[]): SQL {
+  const { actionPath, title, body } = eventPlanNotifications;
+  const named = mentionPatterns(names).map((pattern) => sql`(lower(${title}) like lower(${pattern}) or lower(${body}) like lower(${pattern}))`);
+  return allOf(sql`${actionPath} like '/diary?goto=%'`, or(...named) ?? sql`false`);
 }
 
 function distinct(values: readonly string[]): readonly string[] {
@@ -1660,8 +1671,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
       where: allOf(eq(eventPlanChanges.venueId, venueId), eq(eventPlanChanges.actorRole, "client"), touchesWork) },
     { table: "event_plan_changes", columns: { title: 180, summary: null, before_summary: null, after_summary: null },
       where: allOf(eq(eventPlanChanges.venueId, venueId), ne(eventPlanChanges.actorRole, "client"), touchesWork) },
-    // Notices of those events and changes, and those that link to the
-    // proposal's desk or a Diary booking.
+    // Notices of those events and changes, those that link to the proposal's
+    // desk or a Diary booking, and the Diary's own that name them: a notice of
+    // one hold also says the title of the booking that went, moved back or
+    // stands over it, and no id in it points there.
     { table: "event_plan_notifications", columns: { title: 180, body: 1000 },
       where: allOf(
         eq(eventPlanNotifications.venueId, venueId),
@@ -1670,6 +1683,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
           proposalIds.length === 0 ? sql`false` : sql`${outerColumn(eventPlanNotifications.changeId)} in (
             select copy."id" from "event_plan_changes" as copy where ${among(sql`copy."proposal_id"`, proposalIds)})`,
           holdsAnyId(eventPlanNotifications.actionPath, [...bookingIds, ...proposalIds]),
+          diaryNoticesNaming(names),
         ) ?? sql`false`,
       ) },
   ];
@@ -1680,6 +1694,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const reversioned = await rewordVersions(tx, [...records.proposalIds, ...await withoutAgreements(tx, nearby.proposalIds)], names);
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
+  // Every night the venue closed, whoever's booking it was: a colleague's words about a broken chair can name them.
+  // Photographs go from their own bookings alone, and stay when only a kept person's old enquiry goes: that erases nobody.
+  const pictured = ofAKeptPerson(records) ? [] : records.bookingIds;
+  for (const key of await eraseFromNights(tx, { venueId, names, bookingIds: pictured })) changed.add(key);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
   const staying = await notesToKeep(tx, records);
 

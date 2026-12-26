@@ -690,7 +690,36 @@ export async function resolveTiming(
     : servedIds;
   if (eventIds.length === 0) return null;
 
-  const held = await db.select({
+  const held = await bookingsHolding(db, config, eventIds);
+  const booking = bookingForSheet(held, now);
+  return booking === null ? null : timingFor(db, config, eventIds, held, booking);
+}
+
+/**
+ * The same times for one booking the caller already has, whichever the clock
+ * would choose: the day's PDF prints every booking of its day, and an event
+ * may hold one room twice. Read from the booking's own event alone; null when
+ * the booking no longer holds the room for it.
+ */
+export async function resolveBookingTiming(
+  db: Database,
+  booking: { readonly id: string; readonly eventId: string; readonly spaceId: string; readonly venueId: string },
+): Promise<Timing | null> {
+  const eventIds = [booking.eventId];
+  const held = await bookingsHolding(db, booking, eventIds);
+  const own = held.find((candidate) => candidate.id === booking.id);
+  return own === undefined ? null : timingFor(db, booking, eventIds, held, own);
+}
+
+/** The room a sheet is for. */
+interface SheetRoom { readonly spaceId: string; readonly venueId: string }
+
+type HeldBooking = Awaited<ReturnType<typeof bookingsHolding>>[number];
+
+/** The live bookings that hold the room for these events, in the order of their start. */
+function bookingsHolding(db: Database, room: SheetRoom, eventIds: readonly string[]) {
+  return db.select({
+    id: bookings.id,
     eventId: bookings.eventId,
     startsAt: bookings.startsAt,
     endsAt: bookings.endsAt,
@@ -698,18 +727,24 @@ export async function resolveTiming(
   })
     .from(bookings)
     .where(and(
-      inArray(bookings.eventId, eventIds),
-      eq(bookings.spaceId, config.spaceId),
-      eq(bookings.venueId, config.venueId),
+      inArray(bookings.eventId, [...eventIds]),
+      eq(bookings.spaceId, room.spaceId),
+      eq(bookings.venueId, room.venueId),
       eq(bookings.status, "active"),
       ne(bookings.kind, "prospect"),
       isNull(bookings.deletedAt),
     ))
     .orderBy(asc(bookings.startsAt), asc(bookings.id));
+}
 
-  const booking = bookingForSheet(held, now);
-  if (booking === null) return null;
-
+/** One booking's times, from its events' phases in the room and the room's changeover time. `held` is every booking those events hold there. */
+async function timingFor(
+  db: Database,
+  room: SheetRoom,
+  eventIds: readonly string[],
+  held: readonly HeldBooking[],
+  booking: HeldBooking,
+): Promise<Timing | null> {
   // Bound the phase search to the booking's own day, from a day before it
   // until it ends. Without the bound the earliest phase of a multi-day event
   // — or of another event sharing the layout — became this sheet's setup
@@ -732,8 +767,8 @@ export async function resolveTiming(
   })
     .from(eventPhases)
     .where(and(
-      inArray(eventPhases.eventId, eventIds),
-      eq(eventPhases.spaceId, config.spaceId),
+      inArray(eventPhases.eventId, [...eventIds]),
+      eq(eventPhases.spaceId, room.spaceId),
       isNotNull(eventPhases.startsAt),
       gte(eventPhases.startsAt, dayStart),
       lt(eventPhases.startsAt, booking.endsAt),
@@ -753,11 +788,11 @@ export async function resolveTiming(
   })
     .from(turnaroundRules)
     .where(and(
-      eq(turnaroundRules.venueId, config.venueId),
+      eq(turnaroundRules.venueId, room.venueId),
       isNull(turnaroundRules.deletedAt),
     ));
 
-  const rule = resolveTurnaroundRule(rules, config.spaceId, booking.eventType);
+  const rule = resolveTurnaroundRule(rules, room.spaceId, booking.eventType);
 
   return bookingTiming(booking, roomPhases, rule?.minutes ?? null);
 }

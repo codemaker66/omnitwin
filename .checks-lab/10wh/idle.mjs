@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tokenFor } from "./bench/token.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).map((one) => { const [k, ...v] = one.replace(/^--/u, "").split("="); return [k, v.length === 0 ? "yes" : v.join("=")]; }));
 const port = Number(args.port ?? 5690);
@@ -32,8 +33,16 @@ class Wire {
   send(method, params = {}, sessionId = undefined) { this.n += 1; const id = this.n; return new Promise((ok, no) => { this.asked.set(id, [ok, no]); this.ws.send(JSON.stringify({ id, method, params, sessionId })); }); }
 }
 
+// --member=<n> --key=<port of the first server>: the page holds a really signed sign-in token of that member of the team, renewed as the provider's script renews it.
+const signed = args.member === undefined ? null : () => tokenFor(Number(args.key), 1, Number(args.member));
+
 /** Before the page's own scripts: sign-in, and counters for timers, frames and React's draws. */
-function counters(user) {
+function counters(user, token) {
+  if (user && token) {
+    // The browser tests' sign-in gives the page its person as text (main.tsx); here the page is given the signed token in its place.
+    window.__token = token; const text = JSON.stringify; const said = text(Object.fromEntries(["id", "email", "role", "platformRole", "venueId"].map((k) => [k, user[k]])));
+    JSON.stringify = (...a) => { const s = text(...a); return s === said ? window.__token : s; };
+  }
   if (user) {
     Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true }); Object.defineProperty(window, "__OMNITWIN_E2E_LIVE__", { value: true }); Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: user });
     try { localStorage.setItem(`venviewer:diary-welcome-seen:${user.id}`, "1"); } catch { /* none */ }
@@ -81,7 +90,8 @@ async function one(name) {
       else if (d.method === "Runtime.exceptionThrown") events.push({ at: Date.now(), kind: "mistake", words: String(p.exceptionDetails.exception?.description ?? p.exceptionDetails.text).slice(0, 200) });
     });
     await s("Page.enable"); await s("Network.enable"); await s("Performance.enable"); await s("Runtime.enable");
-    await s("Page.addScriptToEvaluateOnNewDocument", { source: `(${counters})(${JSON.stringify(page.as ?? null)})` });
+    await s("Page.addScriptToEvaluateOnNewDocument", { source: `(${counters})(${JSON.stringify(page.as ?? null)}, ${JSON.stringify(signed?.() ?? null)})` });
+    if (signed !== null) setInterval(() => { s("Runtime.evaluate", { expression: `window.__token = ${JSON.stringify(signed())}` }).catch(() => undefined); }, 25_000).unref();
     if (row.cpu > 1) await s("Emulation.setCPUThrottlingRate", { rate: row.cpu });
     if (page.path !== null) await s("Page.navigate", { url: `https://site.localhost:${port}${page.path}` });
     await wait(Number(args.settle ?? 25) * 1000);
@@ -183,6 +193,8 @@ function say(r) {
   if (r.failed) { console.log(`${r.page}: FAILED ${r.failed}`); return; }
   const line = (w, p, f) => p && console.log(`${r.page} ${w} (${p.state}, ${p.seconds} s, processor x${r.cpu}): asks ${p.askedPerMin}/min, ${p.kbPerMin} kB/min; heard ${p.heardPerMin}, said ${p.saidPerMin}; timers ${p.timersPerMin}, frame calls ${p.framesPerMin}, draws ${p.drawsPerMin} /min; main thread ${p.taskMsPerMin} ms/min (script ${p.scriptMsPerMin}, layout ${p.layoutMsPerMin}); processor page ${p.pageCpuMsPerMin} + drawing ${p.drawCpuMsPerMin} + browser ${p.restCpuMsPerMin} ms/min${f === undefined ? "" : `; ${f} frames/s`}; ${p.heapMb} MB; ${Object.entries(p.by).map(([k, v]) => `${k} x${v.n}${v.failed ? ` (${v.failed} failed)` : ""}`).join(", ")}`);
   for (const w of r.watch ?? []) if (w.draws > 5 || w.refused > 0 || w.words !== undefined || w.long > 0 || w.has !== undefined) console.log(`${r.page} ${w.t}: draws ${w.draws}, work ${w.workMs} ms, long ${w.long}, presence frames ${w.presence}, asked ${w.asked}, refused ${w.refused}${w.has === undefined ? "" : `, ${w.has ? "NOW HAS" : "has not"} what is sought (${w.after} s of watching)`}${w.words === undefined ? "" : `, says "${w.words}"`}`);
+  if (r.watch) { const sum = (k) => r.watch.reduce((n, w) => n + (w[k] ?? 0), 0); const words = r.watch.filter((w) => w.words !== undefined); const seen = r.watch.find((w) => w.has === true);
+    console.log(`SUM ${args.label} ${r.page}: asked ${sum("asked")}, refused ${sum("refused")}; what was sought ${seen === undefined ? "NEVER came" : `stood there at ${seen.t}`}; words of trouble shown ${words.filter((w) => w.words !== "").length} times, at the end "${words.at(-1)?.words ?? ""}"`); }
   line("front", r.front, r.shownFrames); line("hidden", r.hidden, r.hiddenFrames); line("hidden, later", r.hiddenLater); line("looked at again", r.back);
 }
 await Promise.all(Array.from({ length: Number(args.together ?? 4) }, next));

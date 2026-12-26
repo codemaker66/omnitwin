@@ -7,11 +7,13 @@ import { STAFF_AUDIENCE_ROLES, USER_ROLES } from "@omnitwin/types";
 import type { Database } from "../../db/client.js";
 import { diaryCommands, users } from "../../db/schema.js";
 import { __resetRegistryForTests, emit } from "../../observability/event-bus.js";
+import { API_LOG_SERIALIZERS } from "../../observability/health-redaction.js";
 import {
   DIARY_READ_ROLES, DiaryAuthMessage, DiaryLiveHub, registerDiaryLive, subscribeConversationFrames, subscribeRequestFrames,
   type DiaryLiveSocket,
 } from "../../ws/diary-live.js";
 import { DIARY_WRITE_ROLES } from "../../services/booking-mutations.js";
+import { DiaryAccess, type ListeningPerson } from "../../ws/diary-access.js";
 import { EscalationScheduler } from "../../services/escalation-scheduler.js";
 
 const { reported } = vi.hoisted(() => ({ reported: vi.fn() }));
@@ -390,39 +392,249 @@ describe("conversation frames reach only the connections the thread's audience a
 });
 
 // ---------------------------------------------------------------------------
+// A real socket (Fastify injectWS) over a stub database, for the cases below.
+// ---------------------------------------------------------------------------
+
+const PERSON = { id: "00000000-0000-4000-8000-0000000000f1", name: "Fiona", role: "staff", venueId: VENUE_A, platformRole: "none", clerkId: null };
+
+/** A read of any shape, answered with what its table holds. */
+function selecting(answer: (table: unknown) => Promise<readonly unknown[]>): () => { from: (table: unknown) => unknown } {
+  return () => ({
+    from: (table) => {
+      const query: unknown = new Proxy({}, {
+        get: (_target, key) => key === "then"
+          ? (...settle: Parameters<Promise<readonly unknown[]>["then"]>) => answer(table).then(...settle)
+          : () => query,
+      });
+      return query;
+    },
+  });
+}
+
+const opened: { terminate(): void }[] = [];
+let server: FastifyInstance | null = null;
+
+afterEach(async () => {
+  for (const socket of opened.splice(0)) socket.terminate();
+  await server?.close();
+  server = null;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  __resetRegistryForTests();
+});
+
+/** The live channel over this database, with the API's own log serializers,
+ *  and one screen signing in to it as Fiona. */
+async function screenOn(db: Database, lines: string[]) {
+  // The sweep of waiting requests starts with the channel; it has its own cases.
+  vi.spyOn(EscalationScheduler.prototype, "start").mockImplementation(() => undefined);
+  reported.mockClear();
+  server = Fastify({ logger: { level: "warn", serializers: API_LOG_SERIALIZERS, stream: { write: (line: string) => { lines.push(line); } } } });
+  await server.register(websocket);
+  await registerDiaryLive(server, db);
+  await server.ready();
+  const socket = await server.injectWS("/ws/diary");
+  opened.push(socket);
+  const frames: Record<string, unknown>[] = [];
+  let isClosed = false;
+  socket.on("message", (raw: Buffer) => { frames.push(JSON.parse(raw.toString("utf-8")) as Record<string, unknown>); });
+  socket.on("close", () => { isClosed = true; });
+  const heard = (type: string): Promise<Record<string, unknown>> => vi.waitFor(() => {
+    const frame = frames.find((candidate) => candidate["type"] === type);
+    if (frame === undefined) throw new Error(`No ${type} frame; received ${JSON.stringify(frames)}`);
+    return frame;
+  }, { timeout: 5_000 });
+  const closed = (): Promise<void> => vi.waitFor(() => { if (!isClosed) throw new Error("The screen is still open"); }, { timeout: 5_000 });
+  socket.send(JSON.stringify({ type: "auth", token: JSON.stringify(PERSON) }));
+  return { socket, heard, closed, isClosed: () => isClosed, log: server.log };
+}
+
+// ---------------------------------------------------------------------------
+// Who may still listen is asked when it can have changed, not every few
+// seconds: a wall display left on overnight kept the database awake all night.
+// ---------------------------------------------------------------------------
+
+describe("/ws/diary — who may still listen", () => {
+  const BEAT_MS = 20_000;
+  const HOUR_MS = 60 * 60_000;
+
+  /** The people's table, counting its reads, answering as `now` says. */
+  function people() {
+    const table = {
+      reads: 0,
+      now: (): Promise<readonly unknown[]> => Promise.resolve([PERSON]),
+    };
+    const db = Object.assign({} as Database, {
+      select: selecting((asked) => {
+        if (asked !== users) return Promise.resolve([]);
+        table.reads += 1;
+        return table.now();
+      }),
+    });
+    return { table, db };
+  }
+  const changed = (log: Parameters<typeof emit>[0], person: { userId: string | null; clerkId: string | null }): void => {
+    emit(log, "access.changed", { ...person, at: new Date().toISOString() });
+  };
+  /** Only the beat and the net run on the made-up clock: the socket is a real one. */
+  const beatsByHand = (): void => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }); };
+
+  it("asks the database nothing while an open screen's person has not changed, but for once an hour", async () => {
+    beatsByHand();
+    const { table, db } = people();
+    const screen = await screenOn(db, []);
+    await screen.heard("conversation.caughtUp");
+    const signedIn = table.reads;
+    await vi.advanceTimersByTimeAsync(10 * BEAT_MS);
+    expect(table.reads - signedIn, "reads in ten beats").toBe(0);
+    // Someone taken off by hand, where nothing says so: the net finds them.
+    table.now = () => Promise.resolve([]);
+    await vi.advanceTimersByTimeAsync(HOUR_MS);
+    expect(table.reads - signedIn, "reads in the hour").toBe(1);
+    await screen.closed();
+  });
+
+  it("ends a person's screen as soon as their access has changed, and asks nothing about anyone else's", async () => {
+    const { table, db } = people();
+    const screen = await screenOn(db, []);
+    await screen.heard("conversation.caughtUp");
+    const signedIn = table.reads;
+    changed(screen.log, { userId: "00000000-0000-4000-8000-0000000000f2", clerkId: null });
+    changed(screen.log, { userId: null, clerkId: "user_someone_else" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(table.reads).toBe(signedIn);
+
+    table.now = () => Promise.resolve([{ ...PERSON, venueId: null }]);
+    changed(screen.log, { userId: PERSON.id, clerkId: null });
+    expect(await screen.heard("error")).toMatchObject({ code: "FORBIDDEN", message: "Your access to this venue's diary has changed" });
+    await screen.closed();
+    expect(table.reads).toBe(signedIn + 1);
+  });
+
+  it("asks again at the next beat when the database could not say, and leaves the screen open until it can", async () => {
+    beatsByHand();
+    const { table, db } = people();
+    const lines: string[] = [];
+    const screen = await screenOn(db, lines);
+    await screen.heard("conversation.caughtUp");
+    const signedIn = table.reads;
+    table.now = () => Promise.reject(new Error("TEST ONLY: the database went away"));
+    changed(screen.log, { userId: PERSON.id, clerkId: null });
+    await vi.waitFor(() => { expect(lines.join("")).toContain("diary-live access re-check failed; retried next beat"); });
+    expect(screen.isClosed()).toBe(false);
+
+    table.now = () => Promise.resolve([]);
+    await vi.advanceTimersByTimeAsync(BEAT_MS);
+    await screen.closed();
+    expect(table.reads).toBe(signedIn + 2);
+  });
+
+  it("asks about a person whose access changed while they were signing in, as their screen joins", async () => {
+    const { table, db } = people();
+    // The sign-in is held where it reads who the person is.
+    let answerSignIn: ((rows: readonly unknown[]) => void) | null = null;
+    table.now = () => new Promise((resolve) => { answerSignIn = resolve; });
+    const screen = await screenOn(db, []);
+    const answer = await vi.waitFor(() => {
+      if (answerSignIn === null) throw new Error("The sign-in has not asked yet");
+      return answerSignIn;
+    });
+    table.now = () => Promise.resolve([]);
+    changed(screen.log, { userId: PERSON.id, clerkId: null });
+    answer([PERSON]);
+    await screen.heard("hello");
+    await screen.closed();
+  });
+
+  it("asks at once about a change told of just as the answer about another one lands", async () => {
+    // However many steps after the first question the second change comes, down to the step in which the answers end.
+    for (let steps = 0; steps <= 12; steps += 1) {
+      const asked: ((person: ListeningPerson) => boolean)[] = [];
+      const failed = vi.fn();
+      const access = new DiaryAccess((about) => { asked.push(about); return Promise.resolve(); }, failed);
+      access.changed({ userId: "first", clerkId: null });
+      for (let step = 0; step < steps; step += 1) await Promise.resolve();
+      access.changed({ userId: "second", clerkId: null });
+      await new Promise((resolve) => { setImmediate(resolve); });
+      expect(asked.some((about) => about({ userId: "second", clerkId: null })), `${String(steps)} steps later`).toBe(true);
+      expect(failed).not.toHaveBeenCalled();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A message that breaks before it is sent, and a sign-in that breaks. Each is
+// answered in a frame, so nothing tells of it but the channel itself.
+// ---------------------------------------------------------------------------
+
+describe("/ws/diary — what breaks is told of", () => {
+  const COMMAND_ID = "00000000-0000-4000-8000-00000000c0de";
+  const WORDS = "Mrs MacLeod is allergic to nuts";
+  /** A write that failed, as Drizzle raises one: its message quotes the values. */
+  const broken = (): Error => new Error(`Failed query: insert into "messages" ("body") values ($1)\nparams: ${WORDS}`,
+    { cause: new Error("TEST ONLY: the database went away") });
+
+  /** Signed in, and from then on the conversation's own tables cannot be used. */
+  async function screenWhoseMessagesBreak(lines: string[]) {
+    const failure = broken();
+    let away = false;
+    const db = Object.assign({} as Database, {
+      select: selecting((table) => away && table !== users ? Promise.reject(failure) : Promise.resolve(table === users ? [PERSON] : [])),
+    });
+    const screen = await screenOn(db, lines);
+    await screen.heard("conversation.caughtUp");
+    away = true;
+    const send = (): void => {
+      screen.socket.send(JSON.stringify({ type: "conversation.command", command: {
+        kind: "message.send", commandId: COMMAND_ID, threadId: "00000000-0000-4000-8000-000000000003",
+        payload: { body: WORDS, idempotencyKey: "00000000-0000-4000-8000-000000000004" },
+      } }));
+    };
+    return { ...screen, send, failure };
+  }
+
+  it("logs and reports a message that broke, once, by its ids and never its words, and answers it as failed", async () => {
+    const lines: string[] = [];
+    const { send, heard, failure } = await screenWhoseMessagesBreak(lines);
+    send();
+    expect(await heard("conversation.ack")).toMatchObject({ commandId: COMMAND_ID, outcome: "rejected", status: 500, code: "COMMAND_FAILED",
+      error: "The message could not be sent — try again" });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({ event: "conversation.command_failed", commandId: COMMAND_ID, kind: "message.send", venueId: VENUE_A });
+    expect(lines[0]).toContain("the database went away");
+    expect(lines[0]).not.toContain("MacLeod");
+    expect(lines[0]).not.toContain("allergic");
+    expect(reported).toHaveBeenCalledExactlyOnceWith(failure, { "conversation.event": "conversation.command_failed", "conversation.command": "message.send" });
+  });
+
+  it("answers a message that broke though the log cannot be written", async () => {
+    const { send, heard, log } = await screenWhoseMessagesBreak([]);
+    vi.spyOn(log, "error").mockImplementation(() => { throw new Error("TEST ONLY: the disk is full"); });
+    send();
+    expect(await heard("conversation.ack")).toMatchObject({ commandId: COMMAND_ID, outcome: "rejected", code: "COMMAND_FAILED" });
+  });
+
+  it("logs and reports a sign-in that broke, and closes the screen with the answer it always gave", async () => {
+    const lines: string[] = [];
+    const away = new Error("TEST ONLY: the database went away");
+    const db = Object.assign({} as Database, { select: selecting(() => Promise.reject(away)) });
+    const screen = await screenOn(db, lines);
+    expect(await screen.heard("error")).toMatchObject({ code: "AUTH_FAILED", message: "Could not authenticate the connection — reconnect and try again" });
+    await screen.closed();
+    expect(lines.map((line) => JSON.parse(line) as { event?: string })).toEqual([expect.objectContaining({ event: "diary-live.sign_in_failed" })]);
+    expect(lines[0]).not.toContain(PERSON.name);
+    expect(reported).toHaveBeenCalledExactlyOnceWith(away, { "diary.event": "diary-live.sign_in_failed" });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // A booking change that breaks before it is carried out. It is answered
-// calmly, so nothing tells of it but the channel itself. A real socket
-// (Fastify injectWS) over a stub database that answers the sign-in, and then
-// can no longer read one of its tables.
+// calmly, so nothing tells of it but the channel itself. The database answers
+// the sign-in, and then can no longer read one of its tables.
 // ---------------------------------------------------------------------------
 
 describe("/ws/diary — a booking change that breaks before it is carried out", () => {
-  const PERSON = { id: "00000000-0000-4000-8000-0000000000f1", name: "Fiona", role: "staff", venueId: VENUE_A, platformRole: "none", clerkId: null };
   const COMMAND_ID = "00000000-0000-4000-8000-00000000c0de";
-  const opened: { terminate(): void }[] = [];
-  let server: FastifyInstance | null = null;
-
-  afterEach(async () => {
-    for (const socket of opened.splice(0)) socket.terminate();
-    await server?.close();
-    server = null;
-    vi.restoreAllMocks();
-    __resetRegistryForTests();
-  });
-
-  /** A read of any shape, answered with what its table holds. */
-  function selecting(answer: (table: unknown) => Promise<readonly unknown[]>): () => { from: (table: unknown) => unknown } {
-    return () => ({
-      from: (table) => {
-        const query: unknown = new Proxy({}, {
-          get: (_target, key) => key === "then"
-            ? (...settle: Parameters<Promise<readonly unknown[]>["then"]>) => answer(table).then(...settle)
-            : () => query,
-        });
-        return query;
-      },
-    });
-  }
 
   it.each([
     ["who asks for it cannot be read", users],
@@ -437,24 +649,8 @@ describe("/ws/diary — a booking change that breaks before it is carried out", 
       // Its id is recorded already, which the ledger's primary key says.
       transaction: () => Promise.reject(Object.assign(new Error("TEST ONLY: recorded before"), { code: "23505" })),
     });
-    // The sweep of waiting requests starts with the channel; it has its own cases.
-    vi.spyOn(EscalationScheduler.prototype, "start").mockImplementation(() => undefined);
-    reported.mockClear();
     const lines: string[] = [];
-    server = Fastify({ logger: { level: "error", stream: { write: (line: string) => { lines.push(line); } } } });
-    await server.register(websocket);
-    await registerDiaryLive(server, db);
-    await server.ready();
-    const socket = await server.injectWS("/ws/diary");
-    opened.push(socket);
-    const frames: Record<string, unknown>[] = [];
-    socket.on("message", (raw: Buffer) => { frames.push(JSON.parse(raw.toString("utf-8")) as Record<string, unknown>); });
-    const heard = (type: string): Promise<Record<string, unknown>> => vi.waitFor(() => {
-      const frame = frames.find((candidate) => candidate["type"] === type);
-      if (frame === undefined) throw new Error(`No ${type} frame; received ${JSON.stringify(frames)}`);
-      return frame;
-    }, { timeout: 5_000 });
-    socket.send(JSON.stringify({ type: "auth", token: JSON.stringify(PERSON) }));
+    const { socket, heard } = await screenOn(db, lines);
     await heard("conversation.caughtUp");
 
     away = true;
@@ -498,7 +694,7 @@ describe("registerDiaryLive — source contract", () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     expect(source).toContain("resolveWsUser");
     expect(source).toContain('"/ws/diary"');
-    expect(source).toContain("{ websocket: true }");
+    expect(source).toContain('server.get("/ws/diary", { websocket: true, exposeHeadRoute: false, ...options.limits?.opening }');
     // Read roles: staff/admin/hallkeeper (hallkeeper is read-facing but sees the diary).
     expect(source).toMatch(/hallkeeper/);
     // Presence is advisory, never a correctness mechanism.
@@ -523,6 +719,7 @@ describe("registerDiaryLive — source contract", () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     expect(source).toContain("20_000");
     expect(source).toContain("heartbeat.unref()");
+    expect(source).toContain("accessNet.unref()");
   });
 
   // Post-review hardening pins (slice-3 review P1/P2): the auth path must
@@ -538,7 +735,7 @@ describe("registerDiaryLive — source contract", () => {
     expect(resolveIndex).toBeGreaterThan(tryIndex);
     // …and the catch answers with an error frame then closes.
     expect(source).toContain('code: "AUTH_FAILED"');
-    const catchIndex = source.indexOf("} catch {", resolveIndex);
+    const catchIndex = source.indexOf("} catch (error) {", resolveIndex);
     expect(catchIndex).toBeGreaterThan(-1);
     expect(source.indexOf("socket.close()", catchIndex)).toBeGreaterThan(catchIndex);
   });
