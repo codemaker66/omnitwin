@@ -1,0 +1,157 @@
+{
+ "the-glide-runs-on": {
+  "file": "packages/web/src/lib/stay-in-sight.ts",
+  "from": "if (document.activeElement === target) show(); else stop();",
+  "to": "if (document.activeElement !== target) stop();"
+ },
+ "the-page-is-held-against-a-person": {
+  "file": "packages/web/src/lib/stay-in-sight.ts",
+  "from": "  for (const kind of BY_HAND) window.addEventListener(kind, stop, { capture: true, passive: true, signal: watch.signal });\n",
+  "to": ""
+ },
+ "the-page-is-held-for-good": {
+  "file": "packages/web/src/lib/stay-in-sight.ts",
+  "from": "  window.setTimeout(stop, GLIDE_MS);\n",
+  "to": ""
+ },
+ "a-panel-that-scrolls-is-not-heard": {
+  "file": "packages/web/src/lib/stay-in-sight.ts",
+  "from": "else stop(); }, { capture: true, passive: true,",
+  "to": "else stop(); }, { passive: true,"
+ },
+ "focus-glides-by-itself": {
+  "file": "packages/web/src/lib/stay-in-sight.ts",
+  "from": "target.focus({ preventScroll: true });",
+  "to": "target.focus();"
+ },
+ "the-form-uses-the-plain-focus": {
+  "file": "packages/web/src/components/shared/guest-numbers/GuestNumbers.tsx",
+  "from": "focusInSight(target);",
+  "to": "target.focus();"
+ },
+ "a-lost-deal-offers-it": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "stage !== null && isOpenOpportunityStage(stage) ? deal.eventId : null",
+  "to": "deal.eventId"
+ },
+ "the-deal-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "opportunity: { ...state.detail.opportunity, guestCount: given } } }",
+  "to": "opportunity: { ...state.detail.opportunity } } }"
+ },
+ "the-deal-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "    afterChange(id);\n  };\n\n  /** Reads the deal to tell",
+  "to": "  };\n\n  /** Reads the deal to tell"
+ },
+ "the-deals-list-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "onGuestNumbers={onGuestNumbers}",
+  "to": "onGuestNumbers={() => undefined}"
+ },
+ "a-declined-enquiry-offers-it": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "eventId={isOver(enquiry) ? null : enquiry.eventId}",
+  "to": "eventId={enquiry.eventId}"
+ },
+ "the-enquiry-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      setOpenedEnquiry((opened) => opened === null ? null : took(opened));\n",
+  "to": ""
+ },
+ "the-list-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      setList((previous) => ({ ...previous, rows: previous.rows.map(took) }));\n",
+  "to": ""
+ },
+ "the-enquiry-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    void enquiriesApi.getEnquiry(id).then((read) => { applyUpdated(fresher(knownRef.current.get(id), read)); }, () => undefined);\n",
+  "to": ""
+ },
+ "an-ended-booking-offers-it": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "eventId={ended ? null : mode.booking.eventId}",
+  "to": "eventId={mode.booking.eventId}"
+ },
+ "the-booking-shows-the-old-number": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "            giveGuests(numbers.headcountExpected);\n",
+  "to": ""
+ },
+ "the-diary-is-not-read-again": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "            onBehind?.();\n          }} />",
+  "to": "          }} />"
+ },
+ "the-booking-reads-its-own-copy": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "(onBoard ?? mode.booking).guestCount",
+  "to": "mode.booking.guestCount"
+ },
+ "the-day-shows-the-old-number": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          showGuests(readyBoard.event.id, numbers.headcountExpected);\n",
+  "to": ""
+ },
+ "the-day-is-not-read-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "numbers.headcountExpected);\n          readBoardAnew();",
+  "to": "numbers.headcountExpected);"
+ },
+ "the-deals-row-shows-the-old-number": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "(row.id === id ? { ...row, guestCount: given } : row)",
+  "to": "(row.id === id ? { ...row } : row)"
+ },
+ "the-booking-forgets-what-the-board-said": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const onBoard = boardCopy ?? lastOnBoard;",
+  "to": "const onBoard = boardCopy;"
+ },
+ "an-older-board-brings-the-old-number-back": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "      else drawn = { ...drawn, event: { ...drawn.event, guestCount: guestsTold.count } };\n",
+  "to": ""
+ },
+ "the-number-goes-under-the-next-events-name": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "    // An event left meanwhile is read anew when it is opened again.\n    if (currentEventRef.current !== forEvent) return;\n    const count = expected ?? 0;",
+  "to": "    const count = expected ?? 0;"
+ },
+ "the-overview-keeps-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "longestWaiting: took(previous.value.longestWaiting) } });",
+  "to": "longestWaiting: previous.value.longestWaiting } });"
+ },
+ "the-counts-are-not-read-again": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    // Read again from now on: a reading already out may hold the number as it was.\n    setCountsVersion((version) => version + 1);\n",
+  "to": ""
+ },
+ "the-overviews-older-copy-is-opened": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    // The overview's copy is as old as the counts it came with.\n    setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));",
+  "to": "    setOpenedEnquiry(enquiry);"
+ },
+ "the-events-other-enquiries-keep-the-old-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "one.id === id || (eventId !== null && one.eventId === eventId && !isOver(one))",
+  "to": "one.id === id"
+ },
+ "a-declined-enquiry-is-shown-the-new-number": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": " && one.eventId === eventId && !isOver(one))",
+  "to": " && one.eventId === eventId)"
+ },
+ "another-events-enquiry-is-shown-it": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "one.eventId === eventId && !isOver(one)",
+  "to": "!isOver(one)"
+ },
+ "an-event-that-is-over-offers-it": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "EVENTS_OVER.has(readyBoard.event.status) ? null : readyBoard.event.id",
+  "to": "readyBoard.event.id"
+ }
+}

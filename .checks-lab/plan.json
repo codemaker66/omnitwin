@@ -1,0 +1,63 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    },
+    {
+     "name": "database-gate-2-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 2/3"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "integration-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_integration_test\" && VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm --filter @omnitwin/api test:integration-db"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=3/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=6/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  }
+ }
+}
