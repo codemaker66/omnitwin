@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 493 union requires 487 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 497 union requires 491 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 493, cpu: 487, builtSite: 1, gpu: 5, ordinaryPasses: 435,
+  assert.deepEqual(result.totals, { inventory: 497, cpu: 491, builtSite: 1, gpu: 5, ordinaryPasses: 439,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 487);
+  assert.equal(result.totals.cpu, 491);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 430);
+  assert.equal(result.totals.ordinaryPasses, 434);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 85);
+  assert.equal(baseline.inventoryAdmissions.length, 86);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2395,4 +2395,33 @@ test('the floor-work admission adds exactly eight ordinary cases to its own spec
     assert.equal(row?.project, 'chromium');
     assert.equal(row?.expectedStatus, 'passed');
   }
+});
+
+const bridgeCases = [
+  ['d6b8fc1a7ed91b570d3e-b4dbc2b6a67d1a290656', "a move is saved, and with no connection the plan opens again from this device and saves later"],
+  ['d6b8fc1a7ed91b570d3e-555a4fcc56446f288302', "two tabs of one plan hold the same room, and one of them saves it"],
+  ['d6b8fc1a7ed91b570d3e-5682985869fe5078ea85', "a choice made in the tab that does not save is carried out by the one that does"],
+  ['d6b8fc1a7ed91b570d3e-58227eae7f7fbde19e6e', "somebody else's plan is not opened, and nothing of it is given to the page"],
+];
+test('the bridge admission adds four ordinary cases in a spec of their own', () => {
+  const admission = baseline.inventoryAdmissions[85];
+  assert.equal(admission.date, '2026-12-26');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/studio-bridge.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, bridgeCases.map(([id]) => id).sort());
+  for (const [id, title] of bridgeCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'studio-bridge.spec.ts');
+    assert.equal(row?.title, title);
+    assert.deepEqual(row?.suitePath, ['studio-bridge.spec.ts']);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'studio-bridge.spec.ts').length, 4);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });

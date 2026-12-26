@@ -1,0 +1,104 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-core",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.core.json"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/studio-bridge",
+     "run": "node --max-old-space-size=6144 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/"
+    },
+    {
+     "name": "build",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json && node -e \"import('./dist/index.js').then((made) => { if (typeof made.createBridge !== 'function') process.exit(1); })\""
+    },
+    {
+     "name": "the-kit-is-packed",
+     "dir": "packages/studio-bridge",
+     "run": "node scripts/pack-kit.mjs \"$LAB_OUT/kit-1\" && ls -l \"$LAB_OUT/kit-1\" \"$LAB_OUT/kit-1/fixtures\""
+    },
+    {
+     "name": "every-case",
+     "dir": "packages/studio-bridge",
+     "run": "node ./node_modules/vitest/vitest.mjs run --reporter=default"
+    },
+    {
+     "name": "browsers",
+     "run": "bash .checks-lab/install-browsers.sh"
+    },
+    {
+     "name": "browser-cases",
+     "dir": "packages/web",
+     "run": "E2E_START_SERVER=false E2E_BASE_URL=http://127.0.0.1:49123 node ./node_modules/@playwright/test/cli.js test e2e/studio-bridge.spec.ts --reporter=list --workers=1 --retries=0 --repeat-each=5 --update-snapshots=none"
+    },
+    {
+     "name": "the-device-keeps-nothing",
+     "run": "bash .checks-lab/fault-page.sh the-device-keeps-nothing e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-other-tab-is-not-heard",
+     "run": "bash .checks-lab/fault-page.sh the-other-tab-is-not-heard e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-choice-in-the-other-tab-is-lost",
+     "run": "bash .checks-lab/fault-page.sh a-choice-in-the-other-tab-is-lost e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "not-yours-asks-to-sign-in",
+     "run": "bash .checks-lab/fault-page.sh not-yours-asks-to-sign-in e2e/studio-bridge.spec.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "under-load",
+     "tests": "load.txt",
+     "pkg": "studio-bridge",
+     "times": 5,
+     "busy": 3
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "sessions",
+     "dir": "packages/studio-bridge",
+     "run": "( for from in 2400001 2430001 9180001; do ( BRIDGE_SESSIONS_FROM=$from BRIDGE_SESSIONS=30000 node --max-old-space-size=4096 ./node_modules/vitest/vitest.mjs run src/__tests__/protocol/sessions.test.ts > \"$LAB_OUT/sessions-$from.log\" 2>&1; echo $? > \"$LAB_OUT/sessions-$from.exit\" ) & done; wait ); cat \"$LAB_OUT\"/sessions-*.log; grep -L '^0$' \"$LAB_OUT\"/sessions-*.exit | grep . && exit 1; exit 0"
+    },
+    {
+     "name": "sessions-on-devices-that-fail",
+     "run": "node .checks-lab/many.mjs 2 failing src/__tests__/records/bad-device.test.ts 40000 30 1000 4"
+    },
+    {
+     "name": "sessions-on-devices-that-work",
+     "run": "node .checks-lab/many.mjs 2 working src/__tests__/records/machine.sessions.test.ts 2400000 15 1000 4"
+    },
+    {
+     "name": "sessions-with-a-wrong-clock",
+     "dir": "packages/studio-bridge",
+     "run": "BRIDGE_SESSIONS=3000 node ./node_modules/vitest/vitest.mjs run src/__tests__/records/wrong-clock.test.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "planted",
+     "run": "node .checks-lab/planted.mjs 0 1 3"
+    }
+   ]
+  }
+ }
+}
