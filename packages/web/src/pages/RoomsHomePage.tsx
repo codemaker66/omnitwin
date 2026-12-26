@@ -1,5 +1,5 @@
 import { roomPosterSources } from "../lib/room-posters.js";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Link, NavigationType, useNavigationType } from "react-router-dom";
 import {
   roomCardFacts,
@@ -9,7 +9,6 @@ import {
 import { isRoomWalkable } from "../data/room-walk-exposure.js";
 import { footprint, stateLine } from "../lib/room-card-copy.js";
 import { gaussianSplatsAvailable } from "../lib/splat-access.js";
-import { pressedOnFirstScreen, standingFirstScreen, takeOverFirstScreen, whenLetGo } from "../lib/front-door-block.js";
 import { useHashTarget } from "../lib/use-hash-target.js";
 import type { OpeningPicture } from "../lib/picture-ahead.js";
 import { usePlannerIdlePrefetch, usePlannerIntent } from "../lib/planner-intent.js";
@@ -59,8 +58,6 @@ import {
   roomCapacityLine,
 } from "./home-copy.js";
 import "./fresh/fresh.css";
-import "./front-door/first-screen.css";
-import "./front-door/walk.css";
 import "./RoomsHomePage.css";
 
 // ---------------------------------------------------------------------------
@@ -229,25 +226,7 @@ export function frontDoorPicture(): OpeningPicture {
 /** Whether this visit has had the front door on the screen already. */
 let frontDoorShown = false;
 
-/**
- * The page. On a whole load its first screen is there already (index.html
- * carries it, lib/front-door-block-plugin.ts), and the page takes its place. If
- * somebody is pressing a link of it just then, the page waits for their press.
- */
-export function RoomsHomePage(): ReactElement | null {
-  const [held, setHeld] = useState(pressedOnFirstScreen);
-  useEffect(() => { if (held) whenLetGo(() => { setHeld(false); }); }, [held]);
-  const wait = useCallback(() => { setHeld(true); }, []);
-  return held ? null : <FrontDoor onHeld={wait} />;
-}
-
-function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
-  const page = useRef<HTMLDivElement>(null);
-  const [stood] = useState(() => standingFirstScreen() !== null);
-  useLayoutEffect(() => {
-    if (page.current !== null && !takeOverFirstScreen(page.current)) onHeld();
-  }, [onHeld]);
-
+export function RoomsHomePage(): ReactElement {
   const slugs = useMemo(() => roomsWithCardFacts(), []);
   const heroBundle = roomCardFacts(HERO_ROOM);
   const heroStill = roomPosterSources(HERO_ROOM);
@@ -288,10 +267,9 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
   // Resolve the page in once, as the visit begins: the house motion rule is
   // that things resolve in place rather than arriving from somewhere. Someone
   // who comes here from another page, or comes back, gets it at once: the fade
-  // would hold a finished page back for half a second each time. So does whoever
-  // has its first screen before them already: that must not fade a second time.
+  // would hold a finished page back for half a second each time.
   const cameFromAPage = useNavigationType() !== NavigationType.Pop;
-  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage || stood);
+  const [resolved, setResolved] = useState(() => frontDoorShown || cameFromAPage);
   useEffect(() => {
     frontDoorShown = true;
     const frame = requestAnimationFrame(() => { setResolved(true); });
@@ -303,7 +281,6 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
     // grammar. It is pinned to its light theme: the page's one dark element is
     // the photographed hall, and the browser chrome takes the same ivory.
     <div
-      ref={page}
       className={`rooms fr-root${resolved ? " rooms--resolved" : ""}`}
       data-theme="light"
       data-testid="rooms-home"
@@ -346,9 +323,7 @@ function FrontDoor({ onHeld }: { readonly onHeld: () => void }): ReactElement {
               // The page's largest paint. Lowercase via spread: react-dom 18.3
               // drops the camelCase prop (see FreshPage's hero).
               {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
-              // Drawn in the same frame as the words around it, as in index.html's first screen, not whenever the
-              // browser likes.
-              decoding="sync"
+              decoding="async"
             />
             <div className="rooms__heroInk" aria-hidden="true" />
             <div className="rooms__heroText">

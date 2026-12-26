@@ -253,22 +253,14 @@ describe("the app's first script, when it will not load", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("waits until the opening screen has been read, so that there is a place for its words", async () => {
-    const read = document.body.innerHTML;
-    document.body.innerHTML = "";
+  it("waits until the page has been read, so that there is a place for its words", async () => {
+    const state = vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
     open({ onLine: false });
     willNotLoad(firstScript());
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(opening()).toBe("Opening Venviewer…");
 
-    document.body.innerHTML = read;
+    state.mockReturnValue("interactive");
     page.dispatchEvent(new Event("DOMContentLoaded"));
-    await expectWords();
-  });
-
-  it("does not wait for what comes after the opening screen, which a style sheet on its way can hold up", async () => {
-    vi.spyOn(document, "readyState", "get").mockReturnValue("loading");
-    open({ onLine: false });
-    willNotLoad(firstScript());
     await expectWords();
   });
 

@@ -37,7 +37,7 @@ const handle = (request, answer) => {
 };
 const lock = { key: readFileSync(`${HOME}/bench/cert/key.pem`), cert: readFileSync(`${HOME}/bench/cert/cert.pem`) };
 const server = args.speak === "2" ? http2.createSecureServer({ ...lock, allowHTTP1: false }, handle) : https.createServer({ ...lock, ALPNProtocols: ["http/1.1"], keepAliveTimeout: 60_000 }, handle);
-server.listen(port, "127.0.0.1", () => {
+server.listen(port, args.host ?? "127.0.0.1", () => {
   http.createServer((request, answer) => {
     const url = new URL(request.url, "http://x"); let say = "yes";
     if (url.pathname === "/hold") parts = url.search.slice(1).split("&").filter(Boolean);

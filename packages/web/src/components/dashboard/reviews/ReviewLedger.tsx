@@ -18,6 +18,8 @@ interface ReviewLedgerProps {
   readonly selectedId: string | null;
   readonly nowMs: number;
   readonly year: number;
+  /** The reader sees every venue's layouts, so each row names its venue. */
+  readonly acrossVenues: boolean;
   readonly onOpen: (entry: PendingReviewEntry) => void;
 }
 
@@ -37,7 +39,7 @@ const STAGE_ENTERED: Readonly<Record<ReviewStage, string>> = {
   with_planner: "changes asked for",
 };
 
-export function ReviewLedger({ rows, selectedId, nowMs, year, onOpen }: ReviewLedgerProps): ReactElement {
+export function ReviewLedger({ rows, selectedId, nowMs, year, acrossVenues, onOpen }: ReviewLedgerProps): ReactElement {
   const ledgerRef = useRef<HTMLDivElement>(null);
   const headingIds = useId();
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -70,7 +72,7 @@ export function ReviewLedger({ rows, selectedId, nowMs, year, onOpen }: ReviewLe
             {group.rows.map((entry) => (
               <li key={entry.id}>
                 <QueueRow entry={entry} selected={entry.id === selectedId} tabbable={entry.id === tabbableId}
-                  nowMs={nowMs} year={year} onOpen={onOpen} onFocus={setFocusId} />
+                  nowMs={nowMs} year={year} acrossVenues={acrossVenues} onOpen={onOpen} onFocus={setFocusId} />
               </li>
             ))}
           </ul>
@@ -86,16 +88,17 @@ interface QueueRowProps {
   readonly tabbable: boolean;
   readonly nowMs: number;
   readonly year: number;
+  readonly acrossVenues: boolean;
   readonly onOpen: (entry: PendingReviewEntry) => void;
   readonly onFocus: (id: string) => void;
 }
 
-function QueueRow({ entry, selected, tabbable, nowMs, year, onOpen, onFocus }: QueueRowProps): ReactElement {
+function QueueRow({ entry, selected, tabbable, nowMs, year, acrossVenues, onOpen, onFocus }: QueueRowProps): ReactElement {
   const stage = reviewStage(entry.reviewStatus);
   const calendarDate = eventCalendarDate(entry);
   const date = eventDateParts(calendarDate);
   const passed = eventLead(calendarDate, nowMs) === "date has passed";
-  const details = queueDetails(entry);
+  const details = queueDetails(entry, acrossVenues);
   const age = queueAge(entry, nowMs);
   // The reviewer's own wait is copper; a layout with its planner waits on them.
   const waitsOnVenue = stage === "to_start" || stage === "in_review";

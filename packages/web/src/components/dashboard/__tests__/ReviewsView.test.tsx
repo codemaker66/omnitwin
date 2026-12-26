@@ -404,6 +404,17 @@ describe("the queue", () => {
     expect(screen.queryByTestId("reviews-load-error")).toBeNull();
   });
 
+  it("reads each venue's name from the API's answer, and a queue from an API that does not name it yet", async () => {
+    const { listPendingReviews } = await vi.importActual<typeof import("../../../api/configuration-reviews.js")>("../../../api/configuration-reviews.js");
+    const entries = [pendingReview({ venueName: "North Hall" }), pendingReview({ id: SECOND_ID, venueName: null }), pendingReview({ id: THIRD_ID })];
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(Response.json({ data: { entries } })));
+    try {
+      expect((await listPendingReviews()).map((entry) => entry.venueName)).toEqual(["North Hall", null, undefined]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("says when nothing is waiting", async () => {
     mocks.listPendingReviews.mockResolvedValue([]);
     render(<ReviewsView />);
@@ -1259,6 +1270,305 @@ describe("a press that no answer comes to", () => {
     const reads = mocks.getAvailableTransitions.mock.calls.length;
     await act(async () => { approval.reject(LOST); await approval.promise.catch(() => undefined); });
     expect(mocks.getAvailableTransitions.mock.calls.length).toBe(reads);
+  });
+});
+
+// The queue is read each minute, so a read can be out while a decision is made, and answer after it.
+describe("a queue asked for before what the desk has learnt since", () => {
+  const second = pendingReview({ id: SECOND_ID, name: "Late submission", stageSince: "2026-06-19T09:30:00.000Z" });
+  const third = pendingReview({ id: THIRD_ID, name: "Burns supper", stageSince: "2026-06-19T09:45:00.000Z" });
+  /** The queue as it stood before the first layout was approved. */
+  const before = [pendingReview({ userId: PLANNER_ID, reviewStatus: "under_review" }), second];
+  const APPROVED = "Approved. The planner and your hallkeepers are being emailed.";
+
+  /** The next read of the queue, which answers when the case lets it. */
+  function holdTheNextRead(): ReturnType<typeof deferred<PendingReviewEntry[]>> {
+    const held = deferred<PendingReviewEntry[]>();
+    mocks.listPendingReviews.mockReturnValueOnce(held.promise);
+    return held;
+  }
+
+  function lookAtTheTab(): void {
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  }
+
+  async function answer(read: ReturnType<typeof holdTheNextRead>, entries: PendingReviewEntry[]): Promise<void> {
+    await act(async () => { read.resolve(entries); await read.promise; });
+  }
+
+  /** The first of two layouts is open with its approval asked for, and nothing has been sent. */
+  async function askToApproveTheFirst(): Promise<void> {
+    mocks.listPendingReviews.mockResolvedValueOnce(before);
+    mocks.getAvailableTransitions.mockImplementation((id: string) => Promise.resolve(id === CONFIG_ID ? IN_REVIEW : TO_START));
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+  }
+
+  async function approve(): Promise<void> {
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    await screen.findByTestId("review-recorded");
+  }
+
+  it("keeps a decision when a queue asked for before it answers after it", async () => {
+    await askToApproveTheFirst();
+    const older = holdTheNextRead();
+    lookAtTheTab();
+    await approve();
+    const newer = holdTheNextRead();
+    await answer(older, before);
+    expect(() => row("Reception Room review pack")).toThrow();
+    expect(screen.getByText(APPROVED)).toBeDefined();
+    // What that answer could not say is asked for again, unseen, and laid down.
+    await waitFor(() => { expect(mocks.listPendingReviews).toHaveBeenCalledTimes(3); });
+    expect(screen.queryByText("Reading the queue again…")).toBeNull();
+    await answer(newer, [second, third]);
+    expect(await findRow("Burns supper")).toBeDefined();
+    expect(() => row("Reception Room review pack")).toThrow();
+    expect(screen.getByText(APPROVED)).toBeDefined();
+    expect(mocks.listPendingReviews).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps a layout that a colleague decided out of the queue when an older queue answers after the refusal", async () => {
+    await askToApproveTheFirst();
+    mocks.approveLayout.mockRejectedValueOnce(new ApiError(409, "Cannot approve from state 'approved'", "INVALID_TRANSITION"));
+    mocks.getAvailableTransitions.mockImplementation((id: string) => Promise.resolve(id === CONFIG_ID ? gates("approved", []) : TO_START));
+    const older = holdTheNextRead();
+    lookAtTheTab();
+    await approve();
+    expect(screen.getByText("Changed while it was open here")).toBeDefined();
+    const newer = holdTheNextRead();
+    await answer(older, before);
+    expect(() => row("Reception Room review pack")).toThrow();
+    await waitFor(() => { expect(mocks.listPendingReviews).toHaveBeenCalledTimes(3); });
+    await answer(newer, [second]);
+    expect(row("Late submission")).toBeDefined();
+    expect(() => row("Reception Room review pack")).toThrow();
+  });
+
+  it("keeps a review it has just started in review when an older queue says it is still to start", async () => {
+    const steps = deferred<ReturnType<typeof gates>>();
+    mocks.listPendingReviews.mockResolvedValueOnce([pendingReview()]);
+    mocks.getAvailableTransitions.mockResolvedValueOnce(TO_START).mockReturnValue(steps.promise);
+    mocks.startReview.mockResolvedValue("under_review");
+    render(<ReviewsView />);
+    await openReview();
+    await screen.findByRole("button", { name: "Start review" });
+    const older = holdTheNextRead();
+    lookAtTheTab();
+    await pressOnceOpen("Start review");
+    const label = (): string | null => row("Reception Room review pack").getAttribute("aria-label");
+    await waitFor(() => { expect(label()).toContain("In review"); });
+    // The next steps are still being read: nothing but the desk's own memory keeps the row right.
+    const newer = holdTheNextRead();
+    await answer(older, [pendingReview()]);
+    expect(label()).toContain("In review");
+    expect(label()).not.toContain("To start");
+    await waitFor(() => { expect(mocks.listPendingReviews).toHaveBeenCalledTimes(3); });
+    // Who moved it, and when, come with the read that was asked for after it.
+    await answer(newer, [pendingReview({ reviewStatus: "under_review", stageByName: "Catherine Tait", stageSince: "2026-06-19T09:58:00.000Z" })]);
+    expect(label()).toContain("review started 2 minutes ago");
+    await act(async () => { steps.resolve(IN_REVIEW); await steps.promise; });
+    expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
+  });
+
+  it("lays down a queue that was asked for after the decision, and asks no more", async () => {
+    await askToApproveTheFirst();
+    await approve();
+    expect(mocks.listPendingReviews).toHaveBeenCalledTimes(1);
+    mocks.listPendingReviews.mockResolvedValueOnce([second, third]);
+    lookAtTheTab();
+    expect(await findRow("Burns supper")).toBeDefined();
+    await act(async () => { await new Promise((done) => { setTimeout(done, 0); }); });
+    expect(mocks.listPendingReviews).toHaveBeenCalledTimes(2);
+  });
+
+  it("says the queue is as last read when the second read fails", async () => {
+    await askToApproveTheFirst();
+    const older = holdTheNextRead();
+    lookAtTheTab();
+    await approve();
+    mocks.listPendingReviews.mockRejectedValueOnce(new Error("offline"));
+    await answer(older, before);
+    expect(() => row("Reception Room review pack")).toThrow();
+    expect(await screen.findByTestId("reviews-behind")).toBeDefined();
+    expect(() => row("Reception Room review pack")).toThrow();
+    expect(row("Late submission")).toBeDefined();
+    expect(mocks.listPendingReviews).toHaveBeenCalledTimes(3);
+  });
+
+  it("goes on saying that it reads the queue the person asked for until the second answer is there", async () => {
+    const READING = "Reading the queue again…";
+    await askToApproveTheFirst();
+    mocks.listPendingReviews.mockRejectedValueOnce(new Error("offline"));
+    lookAtTheTab();
+    const older = holdTheNextRead();
+    fireEvent.click(await screen.findByRole("button", { name: "Read it again" }));
+    await approve();
+    const newer = holdTheNextRead();
+    await answer(older, before);
+    expect(screen.getByText(READING)).toBeDefined();
+    await waitFor(() => { expect(mocks.listPendingReviews).toHaveBeenCalledTimes(4); });
+    expect(screen.getByText(READING)).toBeDefined();
+    await answer(newer, [second]);
+    expect(screen.queryByText(READING)).toBeNull();
+    expect(screen.queryByTestId("reviews-behind")).toBeNull();
+    expect(row("Late submission")).toBeDefined();
+  });
+});
+
+// Only a platform admin has more than one venue's layouts in the queue, so only a platform admin reads whose each one is.
+describe("which venue a layout is for", () => {
+  const SEES_EVERY_VENUE = { ...REVIEWER, platformRole: "admin" as const };
+  const SOUTH_VENUE_ID = "00000000-0000-4000-8000-000000007012";
+  const atNorth = { venueName: "North Hall" };
+  const atSouth = { venueId: SOUTH_VENUE_ID, venueName: "South Hall" };
+
+  function signIn(person: typeof REVIEWER | typeof SEES_EVERY_VENUE): void {
+    act(() => { useAuthStore.getState().setUser(person); });
+  }
+
+  /** The row of one review, for layouts of the same name. */
+  function rowOf(id: string): HTMLElement {
+    const found = document.querySelector<HTMLButtonElement>(`button[data-review-id="${id}"]`);
+    if (found === null) throw new Error(`No queue row for ${id}`);
+    return found;
+  }
+
+  const consequence = (): string | null => screen.getByTestId("approve-consequence").textContent;
+
+  it("tells two layouts that read alike apart for somebody who sees every venue", async () => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview(atNorth), pendingReview({ id: SECOND_ID, ...atSouth })]);
+    signIn(SEES_EVERY_VENUE);
+    render(<ReviewsView />);
+    await findRow("Reception Room review pack");
+    expect(rowOf(CONFIG_ID).getAttribute("aria-label"))
+      .toBe("Reception Room review pack, To start, event Sat 3 Oct 2026, North Hall, Reception Room, 120 guests, submitted 3 hours ago");
+    expect(rowOf(SECOND_ID).getAttribute("aria-label"))
+      .toBe("Reception Room review pack, To start, event Sat 3 Oct 2026, South Hall, Reception Room, 120 guests, submitted 3 hours ago");
+    expect(rowOf(SECOND_ID).querySelector(".enq-row__meta")?.textContent).toBe("South Hall · Reception Room · 120 guests");
+    // The one that has waited longest is offered beside the queue, and names its venue too.
+    expect(screen.getByText("Sat 3 Oct 2026 · North Hall · Reception Room · 120 guests")).toBeDefined();
+
+    fireEvent.click(rowOf(SECOND_ID));
+    const heading = await screen.findByRole("heading", { level: 2, name: "Reception Room review pack" });
+    expect(heading.previousElementSibling?.textContent).toBe("Layout review at South Hall · submitted 3 hours ago");
+  });
+
+  it("names whose hallkeepers an approval emails", async () => {
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview({ ...atNorth, userId: PLANNER_ID, reviewStatus: "under_review" }),
+      pendingReview({ ...atSouth, id: SECOND_ID, name: "Late submission", reviewStatus: "under_review", stageSince: "2026-06-19T09:30:00.000Z" }),
+    ]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    signIn(SEES_EVERY_VENUE);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    expect(consequence()).toBe("Approving emails the planner and the hallkeepers at North Hall.");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText("Approved. The planner and the hallkeepers at North Hall are being emailed.")).toBeDefined();
+    expect(screen.getByText("Next: Late submission, South Hall")).toBeDefined();
+
+    // The next one is another venue's, and has no planner account.
+    fireEvent.click(screen.getByRole("button", { name: "Open the next review" }));
+    expect(await screen.findByText("Approving emails the hallkeepers at South Hall. You will see who hears before anything is sent.")).toBeDefined();
+    await pressOnceOpen("Approve…");
+    expect(consequence()).toBe("Approving emails the hallkeepers at South Hall. This layout has no planner account to email.");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText("Approved. The hallkeepers at South Hall are being emailed.")).toBeDefined();
+  });
+
+  it.each([
+    { to: "somebody who sees every venue", person: SEES_EVERY_VENUE, venue: atSouth, choice: "Email the hallkeepers at South Hall" },
+    { to: "the same where the venue is not named", person: SEES_EVERY_VENUE, venue: {}, choice: "Email the venue's hallkeepers" },
+    { to: "a venue's own reviewer", person: REVIEWER, venue: atSouth, choice: "Email your venue's hallkeepers" },
+    { to: "somebody who sees every venue, for a layout with a planner", person: SEES_EVERY_VENUE, venue: { ...atSouth, userId: PLANNER_ID }, choice: "Email the planner and hallkeepers" },
+  ])("names whose hallkeepers a rehearsal plan's choice emails, to $to", async ({ person, venue, choice }) => {
+    mocks.listPendingReviews.mockResolvedValue([pendingReview({ ...venue, reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(gates("under_review", ["approved"], true));
+    signIn(person);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("checkbox", { name: choice }));
+    expect(consequence()).toBe("Approving records the decision. Nobody is emailed.");
+  });
+
+  it.each([
+    { sent: "nothing", venue: {} },
+    { sent: "null", venue: { venueName: null } },
+    { sent: "only spaces", venue: { venueName: "  " } },
+  ])("says the venue's hallkeepers, and leaves the row as it was, when the API does not name the venue: it sends $sent", async ({ venue }) => {
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview({ ...venue, reviewStatus: "under_review" }),
+      pendingReview({ ...venue, id: SECOND_ID, name: "Late submission", userId: PLANNER_ID, reviewStatus: "under_review", stageSince: "2026-06-19T09:30:00.000Z" }),
+    ]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    signIn(SEES_EVERY_VENUE);
+    render(<ReviewsView />);
+    expect((await findRow("Reception Room review pack")).getAttribute("aria-label"))
+      .toBe("Reception Room review pack, In review, event Sat 3 Oct 2026, Reception Room, 120 guests, review started 3 hours ago");
+    await openReview();
+    expect(screen.getByRole("heading", { level: 2, name: "Reception Room review pack" }).previousElementSibling?.textContent)
+      .toBe("Layout review · submitted 3 hours ago");
+    expect(await screen.findByText("Approving emails the venue's hallkeepers. You will see who hears before anything is sent.")).toBeDefined();
+    await pressOnceOpen("Approve…");
+    expect(consequence()).toBe("Approving emails the venue's hallkeepers. This layout has no planner account to email.");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText("Approved. The venue's hallkeepers are being emailed.")).toBeDefined();
+    expect(screen.getByText("Next: Late submission")).toBeDefined();
+
+    // The same for a layout with a planner account.
+    fireEvent.click(screen.getByRole("button", { name: "Open the next review" }));
+    await screen.findByRole("heading", { level: 2, name: "Late submission" });
+    await pressOnceOpen("Approve…");
+    expect(consequence()).toBe("Approving emails the planner and the venue's hallkeepers.");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText("Approved. The planner and the venue's hallkeepers are being emailed.")).toBeDefined();
+  });
+
+  it("says after an approval whom the press was told it would email, when the queue read meanwhile names the venue otherwise", async () => {
+    const approval = deferred<{ reviewStatus: string; notificationPolicy: string }>();
+    mocks.approveLayout.mockReturnValueOnce(approval.promise);
+    mocks.listPendingReviews
+      .mockResolvedValueOnce([pendingReview({ ...atNorth, reviewStatus: "under_review" })])
+      .mockResolvedValue([pendingReview({ venueName: "North Hall and Garden", reviewStatus: "under_review" })]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    signIn(SEES_EVERY_VENUE);
+    render(<ReviewsView />);
+    await openReview();
+    await pressOnceOpen("Approve…");
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(consequence()).toContain("North Hall and Garden"); });
+    await act(async () => { approval.resolve({ reviewStatus: "approved", notificationPolicy: "team_requested" }); await approval.promise; });
+    expect(await screen.findByText("Approved. The hallkeepers at North Hall are being emailed.")).toBeDefined();
+  });
+
+  it("says nothing new to a venue's own reviewers", async () => {
+    mocks.listPendingReviews.mockResolvedValue([
+      pendingReview({ ...atNorth, reviewStatus: "under_review" }),
+      pendingReview({ ...atNorth, id: SECOND_ID, name: "Late submission" }),
+    ]);
+    mocks.getAvailableTransitions.mockResolvedValue(IN_REVIEW);
+    signIn(REVIEWER);
+    render(<ReviewsView />);
+    // Nowhere in the document: neither in what is shown nor in what is only read aloud.
+    const nowhere = (): void => { expect(document.documentElement.outerHTML).not.toContain("North Hall"); };
+    expect((await findRow("Reception Room review pack")).getAttribute("aria-label"))
+      .toBe("Reception Room review pack, In review, event Sat 3 Oct 2026, Reception Room, 120 guests, review started 3 hours ago");
+    nowhere();
+    await openReview();
+    expect(await screen.findByText("Approving emails your hallkeepers. You will see who hears before anything is sent.")).toBeDefined();
+    nowhere();
+    await pressOnceOpen("Approve…");
+    expect(consequence()).toBe("Approving emails your venue's hallkeepers. This layout has no planner account to email.");
+    nowhere();
+    fireEvent.click(screen.getByRole("button", { name: "Approve and email" }));
+    expect(await screen.findByText("Approved. Your hallkeepers are being emailed.")).toBeDefined();
+    expect(screen.getByText("Next: Late submission")).toBeDefined();
+    nowhere();
   });
 });
 

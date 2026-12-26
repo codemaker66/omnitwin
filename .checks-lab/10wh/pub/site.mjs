@@ -83,7 +83,7 @@ function listen(at, onStream) {
     session.on("error", () => undefined);
   });
   server.on("stream", (stream, headers) => { stream.on("error", () => undefined); onStream(stream, headers); });
-  return new Promise((done, failed) => { server.once("error", failed); server.listen(at, "127.0.0.1", () => { done(server); }); });
+  return new Promise((done, failed) => { server.once("error", failed); server.listen(at, args.host ?? "127.0.0.1", () => { done(server); }); });
 }
 
 await listen(port, (stream, headers) => {

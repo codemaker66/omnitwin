@@ -461,8 +461,7 @@ const routeSpecs: readonly RouteSpec[] = [
     routeName: "public rooms home",
     contrastTarget: "client",
     path: "/",
-    // The hall's own name stands in the document before the rest of the page is there.
-    readyText: "More rooms",
+    readyText: "Grand Hall",
     readyRole: "heading",
     mockRoutes: mockNoRoutes,
   },
