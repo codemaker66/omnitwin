@@ -155,7 +155,7 @@ describe("RoomsHomePage", () => {
     try {
       mount();
       const heroPlan = within(screen.getByRole("region", { name: "Grand Hall" })).getByRole("link", { name: "Plan Grand Hall" });
-      fireEvent.focus(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: "Plan an event" }));
+      act(() => { within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: "Plan an event" }).focus(); });
       fireEvent.pointerDown(heroPlan, { pointerType: "mouse" });
       expect(prefetch).toHaveBeenCalledTimes(2);
       fireEvent.pointerDown(heroPlan, { pointerType: "touch" });

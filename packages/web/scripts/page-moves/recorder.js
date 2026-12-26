@@ -9,7 +9,9 @@
 //   see: a size, inside the window, opaque all the way up, not blurred and not
 //   under something else. A page faded to a tenth or behind a curtain is not
 //   there yet.
-// - The time is read in the first task after that frame, once it is painted.
+// - The time is read right after that frame, once it is painted, and ahead of
+//   whatever the page has put off until then: that work takes nothing from what
+//   is there to see (on the Day Board it came to 30 to 90 ms of a slowed phone).
 // - sessionStorage carries the clock over a whole-page load, on the page's
 //   absolute time (performance.timeOrigin).
 // ---------------------------------------------------------------------------
@@ -54,6 +56,10 @@
   }
   const write = (move) => { sessionStorage.setItem(KEY, JSON.stringify(move)); };
   function afterThisFrame(run) {
+    if (window.scheduler?.postTask !== undefined) {
+      void window.scheduler.postTask(() => { run(performance.now()); }, { priority: "user-blocking" });
+      return;
+    }
     const channel = new MessageChannel();
     channel.port1.onmessage = () => { run(performance.now()); };
     channel.port2.postMessage(null);

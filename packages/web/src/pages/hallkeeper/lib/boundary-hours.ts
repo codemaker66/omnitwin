@@ -1,8 +1,9 @@
 // ---------------------------------------------------------------------------
 // The hour each venue's day runs to, as the last press on a Day Board link
-// read it (lib/staff-questions-ahead.ts). It places the board's day, so a
-// board that opens knowing it reads and draws one day; one that does not
-// begins with midnight and does both again a moment later.
+// read it (lib/staff-questions-ahead.ts), or, until that press has its answer,
+// the hour a venue starts with. It places the board's day, so a board that
+// opens with it reads and draws one day; one that does not begins with
+// midnight and does both again a moment later.
 //
 // A start and no more: the board still reads the venue's settings itself and
 // goes by them. Let go whenever another person signs in, this one signs out,

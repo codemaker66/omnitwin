@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, type FocusEvent, type PointerEvent } from "react";
+import { isPlannerArrivalPath } from "../components/shared/arrival-media.js";
 import { connectionIsSlow, dataSaverOn } from "./connection.js";
 import { currentDeviceContext, deviceFormFactor, type DeviceContext } from "./device-tier.js";
-import { codeAheadSince } from "./route-ahead.js";
+import { focusedByKeyboard } from "./focused-by-keyboard.js";
+import { nextPageOnItsWay } from "./new-page.js";
+import { codeAheadSince, hearDepartures } from "./route-ahead.js";
 
 // ---------------------------------------------------------------------------
 // Fetches the planner's code for the next page when someone reaches for a Plan
@@ -9,12 +12,19 @@ import { codeAheadSince } from "./route-ahead.js";
 // that comes to rest on the link for 100 ms counts, as do keyboard focus and a
 // mouse or pen press; a link that merely scrolls under a still pointer does
 // not, because only a moving pointer starts the wait. A finger landing on the
-// link does not either: it may be the start of a scroll, and a real tap
-// navigates at once, to a page whose own HTML starts the same files. The public
+// link does not either, nor the focus that its tap brings with it: it may be the
+// start of a scroll, and a real tap navigates at once, to a page whose own HTML
+// starts the same files; to ask for a hundred of them first held that back by a
+// tenth of a second. The public
 // Plan links are whole-page loads, so the files go to the browser's cache for
 // the planner page to find; the staff header's opens inside the app. On a slow
 // line only the press counts: 1.3 MB for a link somebody only tabbed past would
-// keep it busy for ten seconds.
+// keep it busy for ten seconds. Whoever reaches for the planner gets all of its
+// files at once; while nobody has (below), they come in portions.
+//
+// A click on a link to another page calls off the files that are still coming:
+// that page needs the line first. They are asked for again once it has come and
+// has finished.
 //
 // index.html defines the fetch (home-route-preload-plugin.ts). In development
 // it does not exist, and this does nothing.
@@ -22,8 +32,23 @@ import { codeAheadSince } from "./route-ahead.js";
 
 export const PLANNER_INTENT_REST_MS = 100;
 
-export function prefetchPlanner(): void {
-  window.__vvPlannerPrefetch?.();
+/** While the files wait for a page to finish: calls that wait off. */
+let waiting: (() => void) | null = null;
+
+/** Fetches the planner's code for the next page, or what is still to come of it. */
+function prefetchPlanner(atOnce: boolean): void {
+  waiting?.();
+  waiting = null;
+  window.__vvPlannerPrefetch?.(atOnce);
+  hearDepartures(stepAside);
+}
+
+const bringPlannerAlong = (): void => { prefetchPlanner(false); };
+
+function stepAside(next: URL): void {
+  if (isPlannerArrivalPath(next.pathname) || window.__vvPlannerPrefetchStop?.() !== true) return;
+  waiting?.();
+  waiting = oncePageHasFinished(bringPlannerAlong);
 }
 
 export interface PlannerIntentHandlers {
@@ -40,7 +65,7 @@ export function usePlannerIntent(): PlannerIntentHandlers {
     if (rest.current !== null) window.clearTimeout(rest.current);
   }, []);
   return useMemo(() => {
-    const reach = (): void => { if (!connectionIsSlow()) prefetchPlanner(); };
+    const reach = (): void => { if (!connectionIsSlow()) prefetchPlanner(true); };
     const cancel = (): void => {
       if (rest.current !== null) window.clearTimeout(rest.current);
       rest.current = null;
@@ -59,9 +84,9 @@ export function usePlannerIntent(): PlannerIntentHandlers {
       onPointerLeave: cancel,
       onPointerDown: (event) => {
         cancel();
-        if (event.pointerType !== "touch") prefetchPlanner();
+        if (event.pointerType !== "touch") prefetchPlanner(true);
       },
-      onFocus: reach,
+      onFocus: (event) => { if (focusedByKeyboard(event.currentTarget)) reach(); },
     };
   }, []);
 }
@@ -80,7 +105,10 @@ export function usePlannerIntent(): PlannerIntentHandlers {
 //   flight shows up only when it ends, so quiet alone cannot tell.
 // At the latest it fetches PLANNER_IDLE_CAP_MS after load. It never fetches
 // from a hidden tab, and never on a phone whose Data Saver is on (Safari has
-// no such setting to read).
+// no such setting to read). While a page that somebody has left this one for is
+// still on its way, nothing counts as finished, the latest moment included:
+// both waits are then counted anew. Files that were called off for that page are
+// asked for again once it has finished in the same sense.
 // ---------------------------------------------------------------------------
 
 export const PLANNER_IDLE_QUIET_MS = 1_500;
@@ -124,68 +152,82 @@ function pictureStillArriving(image: HTMLImageElement): boolean {
   return box.bottom > 0 && box.top < window.innerHeight + below && box.right > 0 && box.left < window.innerWidth;
 }
 
-/** Whether the front door is still bringing in something it started: a picture (above) or a font. */
-function frontDoorStillLoading(): boolean {
+/** Whether the page is still bringing in something it started: a picture (above) or a font. */
+function pageStillLoading(): boolean {
   const fonts = (document as { readonly fonts?: FontFaceSet }).fonts;
   if (fonts !== undefined && fonts.status === "loading") return true;
   return Array.from(document.querySelectorAll("img")).some(pictureStillArriving);
+}
+
+/** Calls `run` once the page on the screen has finished (above). What comes back calls that off. */
+function oncePageHasFinished(run: () => void): () => void {
+  let quiet: number | null = null;
+  let cap: number | null = null;
+  let observer: PerformanceObserver | null = null;
+  let done = false;
+
+  function stop(): void {
+    done = true;
+    if (quiet !== null) window.clearTimeout(quiet);
+    if (cap !== null) window.clearTimeout(cap);
+    observer?.disconnect();
+    window.removeEventListener("load", watch);
+    document.removeEventListener("visibilitychange", runOnceShown);
+  }
+  function runNow(): void {
+    if (done) return;
+    document.removeEventListener("visibilitychange", runOnceShown);
+    if (nextPageOnItsWay()) {
+      waitAnew();
+      return;
+    }
+    // A tab nobody is looking at waits until it is shown.
+    if (document.visibilityState === "hidden") {
+      document.addEventListener("visibilitychange", runOnceShown);
+      return;
+    }
+    stop();
+    run();
+  }
+  function runOnceShown(): void {
+    if (document.visibilityState !== "hidden") runNow();
+  }
+  function onQuiet(): void {
+    quiet = null;
+    if (!nextPageOnItsWay() && pageStillLoading()) waitForQuiet();
+    else runNow();
+  }
+  function waitForQuiet(): void {
+    if (quiet !== null) window.clearTimeout(quiet);
+    quiet = window.setTimeout(onQuiet, PLANNER_IDLE_QUIET_MS);
+  }
+  function waitAnew(): void {
+    if (cap !== null) window.clearTimeout(cap);
+    cap = window.setTimeout(runNow, PLANNER_IDLE_CAP_MS);
+    waitForQuiet();
+  }
+  function watch(): void {
+    // Each file that finishes starts the quiet wait again.
+    try {
+      observer = new PerformanceObserver((files) => {
+        if (files.getEntries().some((file) => file.startTime < codeAheadSince())) waitForQuiet();
+      });
+      observer.observe({ type: "resource" });
+    } catch {
+      observer = null;
+    }
+    waitAnew();
+  }
+
+  if (document.readyState === "complete") watch();
+  else window.addEventListener("load", watch, { once: true });
+  return stop;
 }
 
 /** On a phone, fetches the planner's code once the front door has finished (above); `ready`: the hero has settled. */
 export function usePlannerIdlePrefetch(ready: boolean): void {
   useEffect(() => {
     if (!ready || !plannerIdlePrefetchAllowed(currentDeviceContext(), dataSaverOn())) return;
-    let quiet: number | null = null;
-    let cap: number | null = null;
-    let observer: PerformanceObserver | null = null;
-    let done = false;
-
-    function stop(): void {
-      done = true;
-      if (quiet !== null) window.clearTimeout(quiet);
-      if (cap !== null) window.clearTimeout(cap);
-      observer?.disconnect();
-      window.removeEventListener("load", watch);
-      document.removeEventListener("visibilitychange", fetchOnceShown);
-    }
-    function fetchNow(): void {
-      if (done) return;
-      // A tab nobody is looking at waits until it is shown.
-      if (document.visibilityState === "hidden") {
-        document.addEventListener("visibilitychange", fetchOnceShown);
-        return;
-      }
-      stop();
-      prefetchPlanner();
-    }
-    function fetchOnceShown(): void {
-      if (document.visibilityState !== "hidden") fetchNow();
-    }
-    function onQuiet(): void {
-      quiet = null;
-      if (frontDoorStillLoading()) waitForQuiet();
-      else fetchNow();
-    }
-    function waitForQuiet(): void {
-      if (quiet !== null) window.clearTimeout(quiet);
-      quiet = window.setTimeout(onQuiet, PLANNER_IDLE_QUIET_MS);
-    }
-    function watch(): void {
-      cap = window.setTimeout(fetchNow, PLANNER_IDLE_CAP_MS);
-      // Each file that finishes starts the quiet wait again.
-      try {
-        observer = new PerformanceObserver((files) => {
-          if (files.getEntries().some((file) => file.startTime < codeAheadSince())) waitForQuiet();
-        });
-        observer.observe({ type: "resource" });
-      } catch {
-        observer = null;
-      }
-      waitForQuiet();
-    }
-
-    if (document.readyState === "complete") watch();
-    else window.addEventListener("load", watch, { once: true });
-    return stop;
+    return oncePageHasFinished(bringPlannerAlong);
   }, [ready]);
 }

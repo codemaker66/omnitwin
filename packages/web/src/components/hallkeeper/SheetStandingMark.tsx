@@ -8,6 +8,12 @@ import "./sheet-standing.css";
 // made from it. It says which version is in force, in words, and offers the
 // one step that fixes it. The paper's own check page (SheetCheckPage) says
 // the same states for a printed copy.
+//
+// While it stands it is the only word on where the sheet stands. The review's
+// band (ApprovalBand) and the print's box (HallkeeperStatusBanner) speak of
+// the layout: they said the same a second time, or "Approved" about a version
+// that this sheet is not. The sheet's own stamp ("Approved v3") goes as well:
+// beside "Superseded" it read as leave to set up from it.
 // ---------------------------------------------------------------------------
 
 export interface SheetStanding {

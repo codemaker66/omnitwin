@@ -24,8 +24,9 @@
 //                        phone-slow    the same phone on weak 4G: 1.6 Mbit/s, 150 ms
 //     --runs 10          counted runs of each move, after one that is not
 //     --rest 120         ms the pointer rests on the link before the press
-//     --settle 1500      ms the start page stands finished before the first press. 0 is someone
-//                        who presses at once, before anything can have been fetched ahead
+//     --settle 1500      ms the start page stands finished, scrolled to what is pressed, before the
+//                        first press. 0 is someone who presses at once, before anything can have
+//                        been fetched ahead
 //     --public <folder>  the pictures and media beside the build (default: this package's public/)
 //     --out <folder>     every run's marks, files and long tasks as JSON (default: the temporary folder)
 //     --pictures         a picture of each page as it counted as there
@@ -79,7 +80,7 @@ const PROFILES = {
 const API_MS = 60;
 /** From the press to the lift, for a mouse button and a finger alike. */
 const HELD_MS = 60;
-/** How long the start page stands finished before the first press. */
+/** How long the start page stands finished, scrolled to what is pressed, before the first press. */
 const SETTLE_MS = Number(arg("settle", "1500"));
 /** And each page after it, before the next. */
 const BETWEEN_MS = 600;
@@ -148,6 +149,12 @@ async function atRest(target) {
   throw new Error("What is pressed never came to rest in the window");
 }
 
+/** Nobody scrolls and presses in the same breath: what comes into sight on the way there has begun to load by
+ *  the time of the press. A picture asked for in that very moment shared the line with the next page (26 Dec 2026). */
+async function scrollThere(page, move) {
+  if (move.press.open === undefined) await atRest(page.locator(move.press.sel).first());
+}
+
 async function pressAndTime(page, devtools, move) {
   const target = page.locator(move.press.sel).first();
   if (move.press.open !== undefined) {
@@ -185,7 +192,8 @@ async function backAndTime(page, move) {
 
 /** One new profile, three moves. `keep` is false for the rehearsal, which only fills the server's own file cache. */
 async function run(name, move, got, { keep, picture }) {
-  const context = await browser.newContext({ ...profile.page, reducedMotion: "no-preference" });
+  // The clock and the language of a device in Glasgow: anywhere else the staff pages also say whose clock theirs is.
+  const context = await browser.newContext({ ...profile.page, reducedMotion: "no-preference", locale: "en-GB", timezoneId: "Europe/London" });
   const page = await context.newPage();
   if (keep) page.on("pageerror", (error) => got.faults.push(`the page threw: ${String(error).slice(0, 200)}`));
   await page.addInitScript({ content: recorder });
@@ -205,6 +213,7 @@ async function run(name, move, got, { keep, picture }) {
     await devtools.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
     await page.goto(base + move.start, { waitUntil: "commit", timeout: 20_000 });
     await thereToUse(page, move.ready);
+    await scrollThere(page, move);
     await sleep(SETTLE_MS);
     const cold = await pressAndTime(page, devtools, move);
     if (picture) await page.screenshot({ path: fileFor(name, ".png") });
