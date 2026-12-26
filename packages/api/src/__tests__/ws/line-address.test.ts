@@ -1,29 +1,21 @@
-import Fastify, { type FastifyInstance } from "fastify";
-import websocket from "@fastify/websocket";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Database } from "../../db/client.js";
-import { __resetRegistryForTests } from "../../observability/event-bus.js";
-import { EscalationScheduler } from "../../services/escalation-scheduler.js";
-import { registerDiaryLive } from "../../ws/diary-live.js";
-import { registerLayoutSocket } from "../../ws/layout-socket.js";
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// The address of a live line opens the line and nothing else: every plain request to it is "not found". No database is asked.
+process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
+process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
+
+const { buildServer } = await import("../../index.js");
+
+// The address of a live line opens the line and nothing else: every plain request to it is "not found". The real
+// server is asked, and no database.
 
 let server: FastifyInstance;
 
-beforeEach(async () => {
-  vi.spyOn(EscalationScheduler.prototype, "start").mockImplementation(() => undefined);
-  server = Fastify();
-  await server.register(websocket);
-  await registerDiaryLive(server, {} as Database);
-  await registerLayoutSocket(server, {} as Database);
+beforeAll(async () => {
+  server = await buildServer();
   await server.ready();
 });
-afterEach(async () => {
-  await server.close();
-  vi.restoreAllMocks();
-  __resetRegistryForTests();
-});
+afterAll(async () => { await server.close(); });
 
 describe("the address of a live line", () => {
   it.each(["/ws/diary", "/ws/configurations/00000000-0000-4000-8000-000000000001"])("answers a plain request with not found, at %s", async (url) => {
