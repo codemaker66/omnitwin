@@ -238,6 +238,24 @@ describe("CreateBookingSchema — hold hygiene (Canon §3, §17 universal law)",
     const input = { ...validHoldInput(), kind: "pencilled" };
     expect(CreateBookingSchema.safeParse(input).success).toBe(false);
   });
+
+  it("refuses a decision date after the booking starts, at its field, and takes one at the very start", () => {
+    const start = Date.parse(String(validHoldInput()["startsAt"]));
+    const deciding = (ms: number) => CreateBookingSchema.safeParse({ ...validHoldInput(), decisionAt: new Date(ms).toISOString() });
+    expect(deciding(start).success).toBe(true);
+    const late = deciding(start + 60_000);
+    expect(late.success).toBe(false);
+    expect(late.error?.issues).toEqual([expect.objectContaining({
+      path: ["decisionAt"], message: "The decision date is after the booking starts. Choose an earlier one.",
+    })]);
+    // Read as moments, not as text: 18:30 an hour ahead of UTC is 17:30.
+    expect(CreateBookingSchema.safeParse({ ...validHoldInput(), startsAt: "2026-09-19T18:00:00.000Z", decisionAt: "2026-09-19T18:30:00+01:00" }).success).toBe(true);
+  });
+
+  it("asks nothing of a decision date on a booking that is not provisional", () => {
+    const { rank: _rank, ...rest } = validHoldInput();
+    expect(CreateBookingSchema.safeParse({ ...rest, kind: "ink", decisionAt: "2026-10-01T12:00:00.000Z" }).success).toBe(true);
+  });
 });
 
 describe("UpdateBookingSchema", () => {
@@ -398,6 +416,15 @@ describe("ConvertEnquirySchema — enquiry→hold (T-496)", () => {
         endsAt: "2026-09-19T17:00:00.000Z",
       }).success,
     ).toBe(false);
+  });
+
+  it("refuses a decision date after the booking starts, at its field", async () => {
+    const { ConvertEnquirySchema } = await import("../booking.js");
+    expect(ConvertEnquirySchema.safeParse({ ...validConvertInput(), decisionAt: "2026-09-19T17:00:00.000Z" }).success).toBe(true);
+    const late = ConvertEnquirySchema.safeParse({ ...validConvertInput(), decisionAt: "2026-09-19T17:00:01.000Z" });
+    expect(late.error?.issues.map((issue) => [issue.path, issue.message])).toEqual([
+      [["decisionAt"], "The decision date is after the booking starts. Choose an earlier one."],
+    ]);
   });
 });
 

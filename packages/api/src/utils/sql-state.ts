@@ -39,6 +39,37 @@ export function lockConflictOf(error: unknown): LockConflictCode | null {
   return code === "40P01" || code === "40001" ? code : null;
 }
 
+/** Data exceptions that name a value the statement was given: text with a null
+ *  character (22021; in jsonb 22P05), a date outside the calendar PostgreSQL
+ *  keeps (22008, 22009), a number its column cannot hold (22003). */
+const VALUE_CODES: ReadonlySet<string> = new Set(["22021", "22P05", "22008", "22009", "22003"]);
+
+/** An overflow in a statement's own sums. It names no value, and it is ours. */
+const OWN_SUM = /^(?:smallint|integer|bigint) out of range$/u;
+
+function valueRefusalOn(value: unknown): string | null {
+  const code = codeOn(value);
+  if (code === null || typeof value !== "object" || value === null) return null;
+  // 22P02 is mostly a malformed id, which a route must refuse itself; from the
+  // JSON reader it is half an emoji (a lone surrogate), which jsonb cannot hold.
+  if (code === "22P02") return "routine" in value && typeof value.routine === "string" && value.routine.startsWith("json_") ? code : null;
+  if (code === "22003" && "message" in value && typeof value.message === "string" && OWN_SUM.test(value.message)) return null;
+  return VALUE_CODES.has(code) ? code : null;
+}
+
+/**
+ * The SQLSTATE when PostgreSQL refused a value it was given because it cannot
+ * keep such a value at all, else null. The person's request is at fault, not
+ * the server. The message is read only to tell the kinds apart; never log it.
+ */
+export function valueRefusalOf(error: unknown): string | null {
+  return valueRefusalOn(error) ?? (error instanceof Error ? valueRefusalOn(error.cause) : null);
+}
+
+/** The answer to a value PostgreSQL cannot keep (400), true of a search as of a save. */
+export const VALUE_REFUSAL =
+  "This can't be used as it stands: a number or a date in it is out of range, or its text has a character that can't be kept.";
+
 /** The answer to a write PostgreSQL rolled back for a lock conflict (409). */
 export const RETRY_ANSWER = {
   error: "Someone else changed this at the same moment. Please try again.",

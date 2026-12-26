@@ -3,6 +3,7 @@ import { ConfigurationIdSchema } from "./configuration.js";
 import { VenueIdSchema } from "./venue.js";
 import { UserIdSchema } from "./user.js";
 import { SpaceIdSchema } from "./space.js";
+import { EVENT_NUMBER_FIELDS, EventHeadcountSchema, EventNumbersSchema, EventNumbersSeenSchema, MOST_EVENT_GUESTS } from "./event-numbers.js";
 
 // ---------------------------------------------------------------------------
 // Event Phase Graph v0
@@ -125,6 +126,10 @@ export const EventSchema = z.object({
   startsAt: z.iso.datetime().nullable(),
   endsAt: z.iso.datetime().nullable(),
   guestCount: z.number().int().nonnegative(),
+  /** The event's three numbers (event-numbers.ts). Left out by an API from before they were written, and by a reading that does not carry them. */
+  headcountGuaranteed: EventNumbersSchema.shape.headcountGuaranteed.optional(),
+  headcountExpected: EventNumbersSchema.shape.headcountExpected.optional(),
+  headcountSetFor: EventNumbersSchema.shape.headcountSetFor.optional(),
   clientName: z.string().trim().max(200).nullable(),
   notes: z.string().max(4000).nullable(),
   createdAt: z.iso.datetime(),
@@ -212,7 +217,7 @@ export const CreateEventSchema = z.object({
   status: EventStatusSchema.default("draft"),
   startsAt: z.iso.datetime().nullable().optional(),
   endsAt: z.iso.datetime().nullable().optional(),
-  guestCount: z.number().int().nonnegative().default(0),
+  guestCount: z.number().int().nonnegative().max(MOST_EVENT_GUESTS).default(0),
   clientName: z.string().trim().max(200).nullable().optional(),
   notes: z.string().max(4000).nullable().optional(),
 });
@@ -224,9 +229,24 @@ export const UpdateEventSchema = z.object({
   status: EventStatusSchema.optional(),
   startsAt: z.iso.datetime().nullable().optional(),
   endsAt: z.iso.datetime().nullable().optional(),
-  guestCount: z.number().int().nonnegative().optional(),
+  /** The guest count every desk shows: the same number as headcountExpected, 0 where that one is null. */
+  guestCount: z.number().int().nonnegative().max(MOST_EVENT_GUESTS).optional(),
+  headcountGuaranteed: EventHeadcountSchema.nullable().optional(),
+  headcountExpected: EventHeadcountSchema.nullable().optional(),
+  headcountSetFor: EventHeadcountSchema.nullable().optional(),
+  /** What the person saw of exactly the three numbers this changes; of a guest count, under headcountExpected. */
+  seen: EventNumbersSeenSchema.optional(),
   clientName: z.string().trim().max(200).nullable().optional(),
   notes: z.string().max(4000).nullable().optional(),
+}).superRefine((value, ctx) => {
+  if (value.guestCount !== undefined && value.headcountExpected !== undefined && value.guestCount !== (value.headcountExpected ?? 0)) {
+    ctx.addIssue({ code: "custom", path: ["headcountExpected"], message: "The guest count and the expected number are one number." });
+  }
+  const seen = value.seen;
+  const changes = { ...value, headcountExpected: value.headcountExpected === undefined ? value.guestCount : value.headcountExpected };
+  if (seen !== undefined && EVENT_NUMBER_FIELDS.some((field) => (seen[field] === undefined) !== (changes[field] === undefined))) {
+    ctx.addIssue({ code: "custom", path: ["seen"], message: "Say what was seen of exactly the numbers this changes." });
+  }
 });
 export type UpdateEvent = z.infer<typeof UpdateEventSchema>;
 

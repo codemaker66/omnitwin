@@ -6,14 +6,11 @@ const sets = {
     edit("TwinViewer.tsx", `const onPanoFailure = useCallback((nodeId: string, hasPreview: boolean) => {`, `const onPanoFailure = useCallback((nodeId: string, hasPreview: boolean) => {\n    (window as any).__tiers?.push([nodeId, "failed", performance.now()]);`);
     edit("TwinViewer.tsx", `  activePanoRef.current = {`, `  (window as any).__hopTo = (id: string) => { setUsherQueue([]); walk.hopTo(id); };\n  activePanoRef.current = {`);
     // The building's model stands in the walk from here on: a step has its depth.
-    edit("ParallaxStage.tsx", `const gltf = useGLTF(meshUrl);`, `const gltf = useGLTF(meshUrl);\n  (window as any).__model ??= performance.now();`); },
-  // The change without anything around the building's model: what becomes of a download that breaks.
-  bare: () => { edit("TwinViewer.tsx", `import { MeshErrorBoundary } from "../components/MeshErrorBoundary.js";\n`, `const MeshErrorBoundary = ({ children }: any) => children;\n`); },
-  // The neighbours' small previews between the view's own preview and its own large picture: what does somebody in a hurry gain, and what does the opening pay?
-  previews: () => { edit("useTwinPrefetch.ts", `await Promise.all([arrival(hold(ownId, 512)), arrival(hold(ownId, 4096))]);`, `await arrival(hold(ownId, 512)); if (hasLeft()) return; await Promise.all(neighborIds.map((id) => warm(id, 512))); if (hasLeft()) return; await arrival(hold(ownId, 4096));`); },
-  // The building's model as early as on today's tour: 2.5 seconds after the page stands, whatever is on the line.
-  model: () => { edit("TwinViewer.tsx", `const [meshTurn, setMeshTurn] = useState(false);`, `const [meshTurn, setMeshTurn] = useState(true);`); },
-  // The nearest neighbour's large picture beside the view's own: would the first step be faster, and what does the first picture pay?
-  beside: () => { edit("useTwinPrefetch.ts", `await Promise.all([arrival(hold(ownId, 512)), arrival(hold(ownId, 4096))]);`, `await Promise.all([arrival(hold(ownId, 512)), arrival(hold(ownId, 4096)), ...neighborIds.slice(0, 1).map((id) => arrival(hold(id, 4096)))]);`); },
+    edit("ParallaxStage.tsx", `const gltf = useGLTF(meshUrl);`, `const gltf = useGLTF(meshUrl);\n  (window as any).__model ??= performance.now();`);
+    edit("DollhouseStage.tsx", `const gltf = useGLTF(meshUrl, true, true, configureDollhouseLoader);`, `const gltf = useGLTF(meshUrl, true, true, configureDollhouseLoader);\n  (window as any).__dollhouse ??= performance.now();`); },
+  // A browser that does not know "priority" passes over it: the same request without the word.
+  nopriority: () => { edit("mesh-bytes.ts", `{ signal, priority: "low" }`, `{ signal }`); },
+  // The fetched file is not handed over: its loader has to find it in the browser's own store.
+  store: () => { edit("mesh-bytes.ts", `    come.set(url, URL.createObjectURL(file));\n`, ``); },
 };
 sets[name]();

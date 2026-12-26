@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { cleanup, render } from "@testing-library/react";
 import { LegalPage } from "../../pages/LegalPage.js";
 import {
@@ -112,7 +113,7 @@ describe("route documents", () => {
   it("names each legal page as the page itself does", () => {
     for (const type of ["privacy", "terms", "accessibility"] as const) {
       const document = ROUTE_DOCUMENTS.find((entry) => entry.name === type);
-      const { container } = render(<LegalPage type={type} />);
+      const { container } = render(<LegalPage type={type} />, { wrapper: MemoryRouter });
       const heading = container.querySelector("h1")?.textContent ?? "";
       expect(document?.title.startsWith(`${heading} — `)).toBe(true);
       expect(container.querySelector(".lg-standfirst")?.textContent).toBe(document?.description);

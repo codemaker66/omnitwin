@@ -13,18 +13,22 @@ to current code and useful checks; it is not another layer of instructions.
 | Shared contracts | [types README](../../packages/types/README.md), `packages/types/src/` | Validate at runtime; trace affected consumers before changing a contract |
 | Database | `packages/api/src/db/`, `packages/api/drizzle/` | Constraints, locking, migrations and explicit disposable test targets |
 | Diary bookings and their events | [The bind](the-bind.md), `services/event-binding.ts`, `services/booking-mutations.ts` | Every hold and ink has its event, written in the same transaction; status follows the bookings; never join by guesswork |
+| A hold's option, who moves up, decision dates, conflicts on the calendar, and the Diary's live channel | [The Diary](diary.md), `services/hold-ladder.ts`, `services/hold-option.ts`, `services/hold-promotion.ts`, `services/calendar-conflicts.ts`, `ws/diary-access.ts` | One lock order for every writer: the rooms' options by room id, then their holds, then the booking; nobody is given a place another hold has, and nobody loses one because of a change to another; a new kind of conflict breaks a page that is already open; whatever takes away access emits `access.changed` |
 | Proposals, deals and enquiries and their events (the spine's links) | [The spine's links](the-spine.md), `packages/types/src/event-spine.ts`, `services/event-spine-invariant.ts`, `services/event-rules-check.ts`, `.github/workflows/event-rules.yml` | One definition of what must have an event; a link pinned to its venue, moved never emptied; the join never guesses and leaves a locked row to the next run; the event rules run every night in their own workflow, and by hand, report with the database's migration state, and block nothing |
 | The enquiry funnel (first replies, proposal visits, viewings, lost reasons, attribution, engagement) | [The enquiry funnel](enquiry-funnel.md), [12-month baseline plan](enquiry-baseline-plan.md), `services/enquiry-funnel.ts` | The first reply only moves earlier; engagement belongs to one enquiry or proposal of the venue's and never follows an anonymous visitor; browser-sent attribution and engagement stay dark until the privacy notice describes them |
+| Moving between pages (code ahead of the press, data at it, what the frame does for a new page, timing it) | [Note](moving-between-pages.md), `lib/route-ahead.ts`, `lib/lazy-with-preload.ts`, `lib/staff-questions-ahead.ts`, `api/answers-ahead.ts`, `lib/new-page.tsx`, `components/shared/PageOpening.tsx`, `scripts/page-moves/` | A page names its code on its route (`opens` in `router.tsx`); before the press only code is asked for, never data, and nothing of another company's; a staff page's first questions are asked at the press and its answers never kept; a failure ahead of the press never reloads the page in use; the planner's links have their own way |
 | Field web vitals and the two-minute phone enquiry (goal 07) | [Web vitals](web-vitals.md), `observability/web-vitals.ts`, `routes/public-web-vitals.ts`, `scripts/phone-enquiry-timing.mjs` | A report carries a route's pattern, a device class and four numbers, never an address; off until the privacy page describes it (`VITE_WEB_VITALS_SAMPLE_RATE`, `WEB_VITALS_COLLECTION`) |
 | People Book (people, organisations, merges) | [Design](../superpowers/specs/2026-10-18-people-book-design.md), `packages/api/src/routes/people.ts`, `services/people-*.ts`, `scripts/check-people-book.ts`, `packages/api/drizzle/0098_people_book.sql` | Venue-scoped, with composite keys to the venue. `contacts.email`, `phone` and `client_account_id` mirror the primary contact point or membership: change the point or membership, then `refreshContactMirror`; a blank email cannot be stored (`contacts_email_not_blank`). Locks are taken in one order: advisory locks, then contacts `FOR UPDATE` by ascending id, then the rows that point at them. A merge leaves a tombstone (`merged_into_id` with `deleted_at`), so existing readers drop it unchanged; undo is last-in, first-out per survivor, within 720 hours, and restores to the microsecond. A public enquiry links to its person in a savepoint and answers the same 201 whatever happened. |
 | A call written down as an enquiry (reading the sentence, keeping it, who it may be) | [Record](../state/tasks/T-1024-a-phone-enquiry-kept.md), [the reading](../state/tasks/T-941-one-sentence-becomes-an-enquirys-fields.md), `routes/enquiry-intake.ts`, `services/enquiry-intake.ts`, `services/enquiry-sentence.ts`, `services/enquiry-contact.ts` | The venue's commercial team only. `enquiries.email` can be null for a caller who gave only a number (an email or a number is always there): read the address through `enquiryAddress`. One press is kept once by its key; nobody outside the venue is written to; a number two people share joins the call to neither |
 | Supplier arrivals on the Day Board | [Note](supplier-arrivals.md), `routes/supplier-arrivals.ts`, `services/supplier-arrivals.ts`, `pages/hallkeeper/DayBoardSuppliers.tsx` | Venue-scoped with a composite key to the booking's venue; a booking off the Diary takes its suppliers off the board, and anyone still in stays in the API's read but on no board until the building's list (#365); a move carries everyone not marked in, a change of length no one, and a supplier marked in stays on the day they came; adds and changes hold the booking FOR SHARE; first tap wins; contact and note cleared a year after the booking, door-mark names kept |
+| The night's close (what was used and broken, the last guest, the office's review) | [Note](night-close.md), `routes/night-close.ts`, `services/night-close.ts`, `night-photos.ts`, `night-erasure.ts`, `packages/types/src/night-close.ts` | One night for a venue and a board day; each thing written is a record of its own with an id made on the device; the person's own moment decides whether it was in time, the server's arrival is kept beside it; whoever writes holds the booking, then the night, then what is on it; a review names every thing as it was read; no screen calls it yet |
 | Calls and notes, on a person, an organisation, an enquiry, a deal, an event or a booking | `routes/notes.ts`, `services/notes.ts`, `services/note-links.ts`, `packages/types/src/notes.ts`; the table is `activities`, which held the deals' notes first (migration `activity_notes_anywhere`) | One table says who may write and read on each kind of thing (`NOTE_ON`), and there is no other door: the commercial team a person, organisation, enquiry or deal, the venue's floor an event or booking, a client never. Another venue's record answers as none. Every link is held while the note is written; a call moves the person's last contact forward, never back, and nothing else changes or is sent. For the 24 months a remark is no contact, except on a deal, where every note always counted (`inTouchKind`). A person's notes are the notes on whatever their file finds is theirs (`recordsOfPerson`, `services/client-file.ts`), and whose an event is that their records point at, the erasure says for both (`eventsTheyPointAt`, `services/people-erasure.ts`): do not write a second resolution. A note must be on something, so whatever deletes an enquiry deletes the notes on it alone first, as an erasure does. A new kind of link is added to `NOTE_ON`, and the compiler then asks for it in the erasure; `services/people-retention.ts` and, for one that names a person, the merge's moves have to be told by hand |
 | Deposits and contract signatures (Plan 19 L5) | [Note](deposits-and-signatures.md), `routes/deposits.ts`, `routes/contracts.ts`, `routes/stripe-webhook.ts`, `services/payments/` | Stripe test mode only (startup and every payment route refuse a non-`sk_test_` key); the accepted version (`sent_version` and its hash), never `current_version`; webhooks applied once, in any order, as facts; contract versions and signatures immutable; no IP address kept |
-| What is typed at a staff desk (rota, enquiries, prices, competitors, stock, clients' setup, a drafted email) | `components/dashboard/desk-words.ts`, `record-changes.ts`, `left-save.ts`, `NotSavedYet.tsx`, `answer-unknown.ts`, `lib/page-leave.ts`, each desk's own `*-unsaved.ts` | A form's words are kept under the person, the form and the record until they are saved or let go by a press: closing a panel, opening another row or reading again takes none; kept as changes over the record, so a colleague's newer value shows in every field left alone; a save with no answer is never called saved or failed on the silence alone; on the rota, at Pricing, in a client's setup and on a loadout, a desk that was left tells the one on screen when its save ends; the page's memory only, so a closed browser loses them; Proposals keeps its own (`proposals/proposal-memory.ts`) |
+| What is typed at a staff desk (rota, enquiries, prices, competitors, stock, clients' setup, the venue's details, a drafted email) | `components/dashboard/desk-words.ts`, `record-changes.ts`, `left-save.ts`, `NotSavedYet.tsx`, `answer-unknown.ts`, `lib/page-leave.ts`, each desk's own `*-unsaved.ts` | A form's words are kept under the person, the form and the record until they are saved or let go by a press: closing a panel, opening another row or reading again takes none; kept as changes over the record, so a colleague's newer value shows in every field left alone; a save with no answer is never called saved or failed on the silence alone; on the rota, at Pricing, in a client's setup and on a loadout, a desk that was left tells the one on screen when its save ends; a press of Publish whose answer was lost is settled by the week read after it (`rota/rota-publish.ts`); the page's memory only, so a closed browser loses them; Proposals keeps its own (`proposals/proposal-memory.ts`) |
 | The marked test venue (checks on the live site that write) | [Note](test-venue.md), `services/test-venue.ts`, `services/email-venue.ts`, `routes/venues.ts` | Marked when it is made and never after; in no public list, its business in no platform admin's list or figure; its email goes to one address, and it takes no money. A new list over every venue leaves it out; a new kind of email names its record in `EMAIL_RECORDS` |
 | Venue settings and the venue registry (the venue's details, its rooms and floor plans, changeover times, dates for the public) | `components/dashboard/VenueSettings.tsx`, `AdminPanel.tsx`, `PolygonEditor.tsx`, `changeovers/`, `forward-book/`, `lib/saved-or-yours.ts`; `routes/venues.ts`, `routes/spaces.ts`, `services/booked-ahead.ts`, `services/room-liveness.ts`, `utils/shown-values.ts` | A save sends only what was changed, with what the form was showing: a field someone else changed since is refused and both are shown. A room or a venue still booked ahead is not deleted, and every write that books a room takes the room and the venue first. After an answer that never came the page reads again before it says anything |
 | Deploy ordering and readiness | [Deploy ordering](deploy-ordering.md), [Current deploy flow](../operations/deploy-flow-current.md), `packages/api/src/db/migration-readiness.ts` | The pre-deploy command migrates before Railway promotes (PR #63); `/health/ready` refuses while the image's migration journal is ahead of the database (T-653), the second layer |
+| The sign-in check of every request and of the live lines | [Access policy](../operations/auth-access-policy.md), `middleware/auth.ts`, `middleware/clerk-keys.ts`, `middleware/clerk-email.ts`, `middleware/sign-in-ready.ts`, `ws/layout-socket.ts` | One door for requests and live lines. What the provider answered counts for five minutes at most, from the question; its notice wins over an answer on its way; after a notice, or a refusal of somebody asked for alone, the list of the team says nothing about them; the team's is read ahead every half minute, everybody else's as they come; a live line opens only on an answer about that one person; nobody waits longer than five seconds for an answer, a question without one is put again beside the open one every five, and a late one counts for the next request; no database query on a timer of its own; a provider that cannot be asked is a 503 and lets nobody in; no name, address or id in a log |
 | Venue team and offboarding (invitations, removal from the Team tab, a deleted Clerk account) | [Access notes](live-coediting.md#operating-limits), `routes/venue-team.ts`, `services/workspace-invitations.ts`, `services/venue-team-removal.ts`, `services/offboarding.ts`, `routes/webhooks.ts`, `middleware/auth.ts` | The email's lock before any users row; a removal takes its venue's lock first and judges the remover again from the row; a removal never takes a venue's last administrator (a Clerk account deletion still can); a removal gives the venue only that venue's layouts and enquiries; the allergy notes an account asked us to remember end with it |
 | Work that runs later (the job list) | [The job list](the-job-list.md), `packages/api/src/services/jobs/`, `routes/admin-jobs.ts`, `packages/web/src/components/dashboard/StuckWork.tsx` | At least once, so every handler is safe to repeat; a payload holds ids only; a handler runs outside any transaction, takes locks in the one house order and holds no event or booking lock across an outside call; the database's clock decides what is due; the worker is off unless `JOBS_WORKER=on` |
 | Reconstruction | `packages/reconstruction-foundry/`, `tools/reconstruction-foundry/`, `tools/capture-factory/` | Source provenance, calibration, evaluation separation and current spend gates |
@@ -41,7 +45,7 @@ to current code and useful checks; it is not another layer of instructions.
 | Planner figures (capacity, rigging, power, egress, costs) | [Note](planner-honest-numbers.md), `lib/planner-truth.ts`, `lib/unrecorded-ask.ts`, `hooks/use-planner-truth.ts` | A figure shows who stated it and when; computed counts and example rates are staff-only; facts nobody recorded read "Not recorded" with a person to ask; no within/fits/pass verdict on a safety question (guarded in `public-claim-guard.test.ts` and `banned-verdicts.test.tsx`) |
 | Planner auto-fill and seat shortfall | [Note](planner-auto-fill.md), `lib/auto-fill.ts`, `lib/auto-layout.ts`, `lib/seat-shortfall.ts`, `lib/placement-cap.ts`, `cockpit/AutoFillPrompt.tsx`, `cockpit/SeatShortfallFix.tsx` | Auto-fill asks "How many guests?" and states what it will place before it does; spacing is 0.6 m clear behind every chair, never a capacity, with the published figure beside it; a shortfall gets one action, written once so one undo takes it back; an item at its cap says why |
 | Planner lenses on phones and tablets | `components/editor/cockpit/LensSheet.tsx`, `lens-sheet-motion.ts`, `CockpitRightDock.tsx` (`LENS_PANELS`) | Touch and narrow screens (`PlannerCockpit`'s `mobile`) have no right dock: the same registered panel rises as a modal bottom sheet, open exactly while a lens with a panel is active, and closing it returns to Design; focus trap and return, Escape, scrim tap and swipe down; spring from `lib/springs.ts`, a snap under reduced motion; stands aside during a room timeline preview |
-| Hallkeeper sheet on paper | [Note](paper-version-check.md), [design](../superpowers/specs/2026-10-18-hallkeeper-sheet-redesign-design.md), `services/hallkeeper-pdf-v2.ts`, `services/sheet-pdf/`, `@omnitwin/types` `sheet-brief.ts`, `services/sheet-paper-check.ts`, `pages/SheetCheckPage.tsx` | The version line in words; the public check returns version state only, the same `unknown` for every wrong link, and is rate-limited. The PDF embeds static Newsreader/Inter from `packages/api/assets/fonts` (cut by `scripts/build-sheet-fonts.py`; pdfkit cannot instance WOFF2 variable fonts); tests read its text back through ToUnicode (`__tests__/helpers/pdf-text.ts`) |
+| Hallkeeper sheet on paper | [Note](paper-version-check.md), [design](../superpowers/specs/2026-10-18-hallkeeper-sheet-redesign-design.md), `services/hallkeeper-pdf-v2.ts`, `services/sheet-pdf/`, `@omnitwin/types` `sheet-brief.ts`, `services/sheet-paper-check.ts`, `pages/SheetCheckPage.tsx`; the whole day as one PDF ([as built](../superpowers/specs/2026-11-06-hallkeeper-sheet-a-d-f-design.md#as-built-f-24-december-2026), [task](../state/tasks/T-696-the-day-on-paper.md)): `routes/hallkeeper-day-sheet.ts`, `services/hallkeeper-day-data.ts`, `hallkeeper-day-facts.ts`, `hallkeeper-day-pdf.ts`, `sheet-pdf/day-cover.ts`, `pages/hallkeeper/DayBoardDayPdf.tsx` | The day's PDF draws each event's sheet with the same code as that event's own PDF, for the venue's floor alone, 35 sheets at most, and hands the thread back between pieces. The version line in words; the public check returns version state only, the same `unknown` for every wrong link, and is rate-limited. The PDF embeds static Newsreader/Inter from `packages/api/assets/fonts` (cut by `scripts/build-sheet-fonts.py`; pdfkit cannot instance WOFF2 variable fonts); tests read its text back through ToUnicode (`__tests__/helpers/pdf-text.ts`) |
 | Crafted furniture | [Note](crafted-furniture.md), `packages/web/src/components/meshes/crafted/`, `/dev/furniture` | Catalogue footprints and chair clearance; batchable geometry and named materials; catalogue mesh and preview URLs stay as seeded |
 | Build and tests | [root scripts](../../package.json), [CI](../../.github/workflows/ci.yml), package scripts/configs | Same commands locally and in CI; resource contention; no production fixtures |
 | Product requirements | [current goals](../../GOAL.md), [domain authority map](../strategy/authority-map.md), [ADR index](../architecture/adr/README.md) | Current user direction and evidence supersede dated summaries |
@@ -86,7 +90,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's second Test (database gates) job on a fresh database: it migrates that database to the checkout's
+CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -98,18 +102,31 @@ PostgreSQL row locks, competing requests and rollback through the route handlers
 It intentionally accepts only its loopback test database and never reads
 `DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is six job definitions and twelve runs. Side by side run
-the database gates above in three shards, Vitest for the smaller packages (with the web app's
-claim guard), the web app's Vitest in two shards, and the API's Vitest with its
-PostgreSQL suites in four shards. The platform gate deals its list of files out
-itself (`test:platform-db --shard 1/3`), and each of its shards has a server of its
-own and refuses a run that misses a file. Vitest's `--shard` gives every API test file
-to exactly one shard, so no one report holds every required PostgreSQL suite:
-each shard checks the suites in its own report and writes a receipt, and a job
-then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run
-every test in exactly one shard (`.github/scripts/api-required-suites.mjs`). The
-last job, named Test, passes only when all of those did and the browser gate
-tooling job did too.
+CI's required Test check is six job definitions and eleven runs. Side by side run
+the database gates above, Vitest for the smaller packages (with the web app's
+claim guard), the web app's Vitest in four shards, and the API's Vitest with its
+PostgreSQL suites on three machines.
+
+A PostgreSQL suite accepts one address alone, and its files run one after another, so
+by itself it leaves three of a runner's four cores idle. `.github/scripts/lanes.mjs`
+runs several shards of one side by side on a machine: each lane is a network of its own
+with its own PostgreSQL at exactly that address, so no suite had to change. The database
+gates are six lanes of one job (four for the platform gate, which deals its list of
+files out itself and refuses a run that misses one), and each API machine runs four.
+Which API files a lane runs is decided by measured time
+(`packages/api/src/__tests__/helpers/shards-by-time.ts`): renew its times from a run's
+reports with `.github/scripts/api-shard-times.mjs` when the lanes grow uneven.
+
+Every API test file runs in exactly one lane, so no one report holds every required
+PostgreSQL suite: each machine joins its lanes' reports, checks the suites in them and
+writes a receipt, and a job then requires every suite named in
+`REQUIRED_POSTGRES_TEST_FILES` to have run every test on exactly one machine
+(`.github/scripts/api-required-suites.mjs`). The last job, named Test, passes only when
+all of those did and the browser gate tooling job did too.
+
+Lint and the smaller packages also use a whole machine each: `lint-in-parts.mjs` cuts the
+web app's files into three parts beside every other package's own `lint` script, and
+`side-by-side.mjs` runs commands together and prints each one's output whole.
 
 A pull request into the default branch that changes nothing but the task list,
 the task record files and the session logs skips every job but Test, which
@@ -137,27 +154,42 @@ among the alternatives of a group or a brace list, or the first letters of a
 name written as a plain string, or followed by a letter written as a dot that
 stands for any one or as an escape that spells it. Review holds those.
 
-The browser cases that need no GPU run in eight shards. The number is
+The browser cases that need no GPU run in eight shards. Each builds the app once, as a
+development build with its hooks and checks (`packages/web/e2e/vite.built.config.ts`), and
+serves the files; a case that imports one of the app's modules by its `/src/...` address
+still gets the app's own instance (`e2e/support/case-modules.ts`). The planner is drawn by
+Mesa, as the capture cases always were. To run a case the same way on your own machine:
+
+```
+pnpm --filter @omnitwin/web exec vite build --config e2e/vite.built.config.ts --mode development
+E2E_WEB_SERVER=built pnpm --filter @omnitwin/web e2e e2e/<spec>.spec.ts
+```
+
+The number of shards is
 `BROWSER_POLICY.cpuShards` in `.github/gpu/reconcile-browser.mjs`, and the same
 tooling test holds the workflow's matrix to it. Playwright cuts the ordered
-cases into shards by count, so the workflow gives each shard a share of the
-count (`PWTEST_SHARD_WEIGHTS`), chosen from measured times so that no shard
-holds far more than the rest. They cannot be made equal: a shard's cases
-together take up to half as long again on one runner as on the next. To
-rebalance them after the suite has changed, download the shard results of two
-or three runs and run the reporter `.github/scripts/e2e-shard-weights.mjs` (its
-header gives the command), then put the line it prints into the E2E job. The
+cases into shards by count, so each shard first works out how many cases every
+one of them takes (`PWTEST_SHARD_WEIGHTS`), from the commit's own cases and
+their measured times, so that no shard holds far more than the rest: a case
+that is added needs nothing done. They cannot be made equal: a shard's cases
+together take up to half as long again on one runner as on the next. The times
+are `.github/scripts/e2e-shard-times.json`. To renew them after the suite has
+changed much, download the shard results of two or three runs, run the reporter
+`.github/scripts/e2e-shard-weights.mjs` (its header gives the command) and
+commit the file it writes. The
 variable is one Playwright's runner reads but does not document, so after a
 Playwright upgrade check that the cases per shard in a run's
 `reconciliation.json` still equal the shares. The shares never decide what
 runs: the browser release gate requires every such case from the eight shards,
-each once. The shards start once the gate tooling has passed. A
-full run by itself then uses every runner that may run at once, so one more
-shard anywhere makes another job wait for a runner, and while another run is
-in flight the jobs of both wait.
+each once. The shards start once the gate tooling has passed. The list of cases
+that the gate holds them against is collected beside them by a job of its own
+(`browser-inventory`), because the gate comes last and every change waits for
+each second in it. A full run by itself uses every runner that may run at once,
+so one more shard anywhere makes another job wait for a runner, and while
+another run is in flight the jobs of both wait.
 
 A pull request into the default branch that changes only the web app skips the
-API's jobs: the database gates, the API's Vitest shards, the check across them
+API's jobs: the database gates, the API's Vitest machines, the check across them
 and the API image. One that changes only the API skips the web app's Vitest
 shards, the browser shards, the GPU scope job and the browser release gate.
 Lint, typecheck, build and the smaller packages' tests run on both, and a push

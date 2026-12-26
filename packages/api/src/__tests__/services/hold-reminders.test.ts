@@ -1,9 +1,8 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { WORKSPACE_COLOURS } from "@omnitwin/types";
+import { ROTA_DEFAULT_TIME_ZONE, WORKSPACE_COLOURS } from "@omnitwin/types";
 import {
   HOLD_REMINDER_STALE_WINDOW_MS,
   daysUntilDecision,
-  formatVenueDay,
   selectDueHoldReminders,
   selectOwnerlessDueReminders,
   runHoldReminderPassOnHolds,
@@ -13,6 +12,7 @@ import {
 } from "../../services/hold-reminders.js";
 import { decisionWhen, holdDecisionReminder, provisionalStatus } from "../../services/email-templates.js";
 import type { Database } from "../../db/client.js";
+import { formatVenueDay, formatVenueMoment } from "../../utils/venue-day.js";
 
 // ---------------------------------------------------------------------------
 // Hold-reminder delivery (T-527, Slice 7) — tests written FIRST.
@@ -36,6 +36,7 @@ function hold(overrides: Partial<ReminderHold> & { decisionAt: Date }): Reminder
     jointFlag: false,
     ownerEmail: "fiona@tradeshall.example",
     ownerName: "Fiona",
+    timeZone: "Europe/London",
     ...overrides,
   };
 }
@@ -438,11 +439,40 @@ describe("the reminder email (T-619)", () => {
     // and the next morning's run (09:00 BST) is still inside the window.
     const decisionAt = new Date("2026-07-27T22:30:00.000Z");
     const morning = new Date("2026-07-27T08:00:00.000Z");
-    expect(daysUntilDecision(morning, decisionAt)).toBe(0);
+    expect(daysUntilDecision(morning, decisionAt, "Europe/London")).toBe(0);
     const { subject } = await sentEmail({ decisionAt }, morning);
     expect(subject).toBe("Decision date today — The Hartley wedding, Grand Hall");
     expect(decisionWhen(1)).toBe("tomorrow");
     expect(decisionWhen(3)).toBe("in 3 days");
+  });
+
+  it("counts, says and links the days of a venue with another clock by its own", async () => {
+    process.env["FRONTEND_URL"] = "https://venviewer.example";
+    // 02:00 UTC is the evening before in New York, for the booking and the
+    // decision alike. The pass runs at 01:00 there on the day of the decision,
+    // which in London is still the day before it.
+    const newYork = { timeZone: "America/New_York", startsAt: new Date("2026-11-15T02:00:00.000Z"), decisionAt: new Date("2026-07-28T02:30:00.000Z") };
+    const send = vi.fn().mockResolvedValue(true);
+    const summary = await runHoldReminderPassOnHolds([hold(newYork)], { db: DB, now: new Date("2026-07-27T05:00:00.000Z"), send });
+    expect(summary.reminders).toEqual([expect.objectContaining({
+      holdDate: "Saturday 14 November 2026", decisionDate: "Monday 27 July 2026", daysBefore: 1,
+      idempotencyKey: "hold-reminder:00000000-0000-4000-8000-000000000001:2026-07-27:t-1",
+    })]);
+    const [payload] = send.mock.calls[0] as [{ subject: string; html: string }];
+    expect(payload.subject).toBe("Decision date today — The Hartley wedding, Grand Hall");
+    expect(payload.html).toContain("date=2026-11-14");
+  });
+
+  it("keeps the key of a venue on London's clock, so what went out before this is not sent again", async () => {
+    // The key the day before this went live wrote for the same hold: 23:30 UTC
+    // on 27 July is 28 July in London, and only there.
+    const send = vi.fn().mockResolvedValue(true);
+    const decisionAt = new Date("2026-07-27T23:30:00.000Z");
+    for (const timeZone of ["Europe/London", ROTA_DEFAULT_TIME_ZONE]) {
+      await runHoldReminderPassOnHolds([hold({ decisionAt, timeZone })], { db: DB, now: new Date("2026-07-25T00:00:00.000Z"), send });
+    }
+    expect(send.mock.calls.map((call) => (call as [unknown, { idempotencyKey: string }])[1].idempotencyKey))
+      .toEqual(Array(2).fill("hold-reminder:00000000-0000-4000-8000-000000000001:2026-07-28:t-3"));
   });
 
   it("links to the week the booking sits in", async () => {
@@ -468,6 +498,9 @@ describe("the reminder email (T-619)", () => {
 
   it("formats the house long date in the venue's zone, without a comma", () => {
     // 23:30 UTC on the 13th is already the 14th in London (BST).
-    expect(formatVenueDay(new Date("2026-06-13T23:30:00.000Z"))).toBe("Sunday 14 June 2026");
+    const instant = new Date("2026-06-13T23:30:00.000Z");
+    expect(formatVenueDay(instant, "Europe/London")).toBe("Sunday 14 June 2026");
+    expect(formatVenueDay(instant, "America/New_York")).toBe("Saturday 13 June 2026");
+    expect(formatVenueMoment(instant, "Europe/London")).toBe("00:30 on Sunday 14 June 2026");
   });
 });

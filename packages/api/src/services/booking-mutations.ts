@@ -24,12 +24,12 @@ import type { Database } from "../db/client.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { canReadDiary } from "../utils/query.js";
 import { canTransitionBooking } from "../state-machines/booking.js";
-import {
-  resequenceLaddersAfterExit,
-  type ResequenceResult,
-} from "./hold-hygiene.js";
-import { lockRoomOptions, optionTaken } from "./hold-option.js";
-import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNotice } from "./hold-promotion.js";
+import { refuseLateDecision } from "./decision-date.js";
+import type { ResequenceResult } from "./hold-hygiene.js";
+import { closeLadder, endMarksSharedWith, ladderAfterLeaving, lockLadders, planHoldMove, tellFreedHolds, type LockedLadders } from "./hold-ladder.js";
+import { lockRoomOptions, optionTaken, placePutBack } from "./hold-option.js";
+import type { HoldExit, PromotionNotice, PromotionNoticeRoles } from "./hold-promotion.js";
+import { giveBack, rememberMove, takenBack } from "./hold-undo.js";
 import {
   bindBookingToEvent,
   followBookingToEvent,
@@ -85,8 +85,9 @@ export interface BookingMutationOk {
   readonly booking: BookingRow;
   readonly changeKind: "booking.created" | "booking.updated" | "booking.transitioned" | "enquiry.converted";
   readonly resequence?: ResequenceResult | null;
-  /** Notices written in the transition's transaction for holds that became
-   *  1st option; the transport announces them after commit. */
+  /** Notices written in the change's own transaction, for holds that became
+   *  1st option or whose date is free again; the transport announces them
+   *  after commit. */
   readonly promotionNotices?: readonly PromotionNotice[];
 }
 
@@ -169,6 +170,9 @@ export function canWriteBookings(actor: MutationActor, venueId: string): boolean
  *  D2 took the write from them. The hallkeeper was never in it. */
 export const HOLD_OWNER_ROLES: ReadonlySet<string> = new Set([...DIARY_WRITE_ROLES, "manager", "sales"]);
 
+/** Who a notice about a hold may go to, and who answers it. */
+export const HOLD_NOTICE_ROLES: PromotionNoticeRoles = { diaryWriteRoles: DIARY_WRITE_ROLES, holdOwnerRoles: HOLD_OWNER_ROLES };
+
 export async function ownerWorksAtVenue(conn: BookingDbConn, ownerUserId: string, venueId: string): Promise<boolean> {
   const [owner] = await conn
     .select({ id: users.id })
@@ -249,6 +253,19 @@ class StaleTransition extends Error {
     this.name = "StaleTransition";
   }
 }
+
+/** The booking stood in another room, or had become something else, once its
+ *  rooms' options were locked; thrown so those locks are given up and the
+ *  right ones taken in their order. */
+class LadderMoved extends Error {
+  constructor() {
+    super("Booking changed its place while its ladders were locked");
+    this.name = "LadderMoved";
+  }
+}
+
+/** A booking moved again and again by others while one change waits for it. */
+const LADDER_TRIES = 3;
 
 const BOOKING_STATE_CHANGED: BookingMutationDeny = {
   ok: false,
@@ -491,6 +508,44 @@ export async function createBookingCore(
   }
 }
 
+/**
+ * The rooms whose options a change waits for before it locks any booking. A
+ * live hold that changes its room, time, option or joint mark leaves one
+ * ladder and joins another, so both; a confirmed booking that leaves its room
+ * or time frees the holds under it, so the room it leaves. Any other change
+ * waits for the booking alone.
+ */
+function roomsOfChange(row: Pick<BookingRow, "kind" | "status" | "spaceId" | "startsAt" | "endsAt" | "rank" | "jointFlag">, patch: UpdateBookingInput): readonly string[] {
+  if (row.status !== "active") return [];
+  const elsewhere = (patch.spaceId !== undefined && patch.spaceId !== row.spaceId)
+    || (patch.startsAt !== undefined && new Date(patch.startsAt).getTime() !== row.startsAt.getTime())
+    || (patch.endsAt !== undefined && new Date(patch.endsAt).getTime() !== row.endsAt.getTime());
+  if (row.kind === "ink") return elsewhere ? [row.spaceId] : [];
+  if (row.kind !== "hold") return [];
+  const reordered = (patch.rank !== undefined && patch.rank !== row.rank)
+    || (patch.jointFlag !== undefined && patch.jointFlag !== row.jointFlag);
+  return elsewhere || reordered ? [row.spaceId, patch.spaceId ?? row.spaceId] : [];
+}
+
+/**
+ * The ladders a change of this booking touches, locked in their order before
+ * anything else of the transaction is. A caller that locks the booking itself
+ * before the change is made (a decision being carried out) takes them first,
+ * and the change then finds them held.
+ */
+export async function lockLaddersOfChange(
+  conn: BookingDbConn,
+  bookingId: string,
+  patch: UpdateBookingInput,
+): Promise<LockedLadders | null> {
+  // A change that cannot touch a ladder reads nothing twice.
+  if (patch.spaceId === undefined && patch.startsAt === undefined && patch.endsAt === undefined
+    && patch.rank === undefined && patch.jointFlag === undefined) return null;
+  const [row] = await conn.select().from(bookings).where(and(eq(bookings.id, bookingId), isNull(bookings.deletedAt))).limit(1);
+  const rooms = row === undefined ? [] : roomsOfChange(row, patch);
+  return rooms.length === 0 ? null : lockLadders(conn, rooms);
+}
+
 export async function updateBookingCore(
   conn: BookingDbConn,
   actor: MutationActor,
@@ -504,17 +559,25 @@ export async function updateBookingCore(
     return { ok: false, status: 403, code: "FORBIDDEN", error: "Forbidden" };
   }
 
-  try {
-    // The lock lives through merge, validation and write. Nesting creates a
-    // savepoint so a constraint denial cannot poison an owning decision/Diary
-    // transaction. Only this target booking is locked; ladder exits retain
-    // their existing ordered multi-row lock acquisition.
-    return await conn.transaction((tx) => updateBookingLocked(tx, actor, bookingId, patch, precondition));
-  } catch (error) {
-    const code = pgErrorCode(error);
-    if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;
-    if (code === PG_CHECK_VIOLATION) return INTEGRITY_VIOLATION;
-    throw error;
+  for (let tries = 1; ; tries += 1) {
+    try {
+      // The locks live through merge, validation and write. Nesting creates a
+      // savepoint so a constraint denial cannot poison an owning decision/Diary
+      // transaction, and gives up its locks if the booking turns out to have
+      // moved. A change of place locks the ladders it touches first; any other
+      // locks this booking alone.
+      return await conn.transaction(async (tx) =>
+        updateBookingLocked(tx, actor, bookingId, patch, precondition, await lockLaddersOfChange(tx, bookingId, patch)));
+    } catch (error) {
+      if (error instanceof LadderMoved) {
+        if (tries < LADDER_TRIES) continue;
+        return BOOKING_STATE_CHANGED;
+      }
+      const code = pgErrorCode(error);
+      if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;
+      if (code === PG_CHECK_VIOLATION) return INTEGRITY_VIOLATION;
+      throw error;
+    }
   }
 }
 
@@ -524,6 +587,7 @@ async function updateBookingLocked(
   bookingId: string,
   patch: UpdateBookingInput,
   precondition: BookingUpdatePrecondition | undefined,
+  ladders: LockedLadders | null,
 ): Promise<BookingMutationResult> {
   const row = await loadAccessibleBooking(conn, actor, bookingId, true);
   if ("ok" in row) return row;
@@ -556,6 +620,10 @@ async function updateBookingLocked(
     const refused = changedSinceSeen(row, seen, changes);
     if (refused !== null) return refused;
   }
+
+  // The ladders this change touches, as the booking stands under its lock.
+  const rooms = roomsOfChange(row, patch);
+  if (rooms.some((room) => ladders?.spaceIds.has(room) !== true)) throw new LadderMoved();
 
   if (patch.rank !== undefined && row.kind !== "hold") {
     return validationDeny([{ path: ["rank"], message: "Only a provisional hold has an option number." }]);
@@ -629,6 +697,28 @@ async function updateBookingLocked(
     return validationDeny([{ path: ["endsAt"], message: "endsAt must be after startsAt." }]);
   }
 
+  // A hold's decision date comes before its booking. Judged when either date
+  // is changed: one stored late before this rule may still be edited.
+  if (row.kind === "hold" && (next.startsAt.getTime() !== row.startsAt.getTime() || next.decisionAt?.getTime() !== row.decisionAt?.getTime())) {
+    const late = await refuseLateDecision(conn, {
+      venueId: row.venueId, decisionAt: next.decisionAt, startsAt: next.startsAt, given: patch.decisionAt !== undefined, path: ["decisionAt"],
+    });
+    if (late !== null) return late;
+  }
+
+  // The ladder it leaves closes up behind it, and the option it brings is free
+  // where it goes, or nothing is written. Moved straight back it finds the
+  // ladder as it left it.
+  const reordering = ladders !== null && rooms.length > 0 && row.kind === "hold";
+  const back = reordering && patch.rank === undefined && patch.jointFlag === undefined ? takenBack(row, next, ladders.holds) : null;
+  if (back !== null) next.rank = back.rank;
+  const planned = reordering ? planHoldMove(ladders, row, next, patch.jointFlag, back) : null;
+  if (planned !== null && "ok" in planned) return planned;
+  if (planned !== null) {
+    next.rank = planned.rank;
+    next.jointFlag = planned.jointFlag;
+  }
+
   const hygieneMissing = holdHygieneIssues({ kind: row.kind, status: row.status, ...next });
   if (hygieneMissing.length > 0) {
     return {
@@ -689,6 +779,17 @@ async function updateBookingLocked(
   const timesChanged = updated.startsAt.getTime() !== row.startsAt.getTime()
     || updated.endsAt.getTime() !== row.endsAt.getTime();
   const roomChanged = updated.spaceId !== row.spaceId;
+  let promotionNotices: readonly PromotionNotice[] = [];
+  if (rooms.length > 0 && ladders !== null) {
+    const exit: HoldExit = roomChanged ? "moved_room" : timesChanged ? "moved_time" : "later_option";
+    const left = { venueId: row.venueId, spaceId: row.spaceId, exit, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES };
+    const returned = back === null ? [] : await giveBack(conn, {
+      hold: updated, back, before: ladders.holds, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES,
+    });
+    promotionNotices = planned === null
+      ? await tellFreedHolds(conn, { ...left, gone: row })
+      : [...returned, ...(await closeLadder(conn, { ...left, holds: ladders.holds, closing: planned.closing }))];
+  }
   // Its suppliers' planned times follow it: moved whole, they move with it;
   // a change of length moves none of them; one marked in stays on the day
   // they came (plannedAfterMove, services/supplier-arrivals.ts).
@@ -716,8 +817,21 @@ async function updateBookingLocked(
       now: new Date(),
     });
   }
-  if (updated.eventId !== row.eventId || timesChanged) await syncEventStatuses(conn, [row.eventId, updated.eventId]);
-  return { ok: true, status: 200, booking: updated, changeKind: "booking.updated" };
+  const gaveAway = updated.eventId !== null && updated.eventId !== row.eventId ? row.eventId : null;
+  if (updated.eventId !== row.eventId || timesChanged) await syncEventStatuses(conn, [row.eventId, updated.eventId], gaveAway);
+  if (planned !== null && back === null && (timesChanged || roomChanged)) {
+    rememberMove({ from: row, to: updated, before: ladders?.holds.filter((hold) => hold.id !== row.id) ?? [], after: planned.others });
+  }
+  return {
+    ok: true,
+    status: 200,
+    booking: updated,
+    changeKind: "booking.updated",
+    ...(planned === null ? {} : {
+      resequence: { ...planned.closing.resequence, changes: [...(back?.changes ?? []), ...planned.closing.resequence.changes] },
+    }),
+    promotionNotices,
+  };
 }
 
 export async function transitionBookingCore(
@@ -808,7 +922,9 @@ export async function transitionBookingCore(
     nextAction: given.nextAction ?? base.nextAction,
     nextActionDueAt: given.nextActionDueAt === undefined ? base.nextActionDueAt : new Date(given.nextActionDueAt),
     rank: given.rank ?? base.rank,
-    jointFlag: given.jointFlag ?? base.jointFlag,
+    // The mark it had was for the option it had, as a hold: with another option
+    // given, or on interest that was a hold once, it says nothing.
+    jointFlag: given.jointFlag ?? (given.rank === undefined && base.kind === "hold" && base.jointFlag),
   });
   if (becomesLiveHold) {
     const missing = holdHygieneIssues({ kind: "hold", status: "active", ...mergedHygiene(row) });
@@ -821,44 +937,49 @@ export async function transitionBookingCore(
         details: missing,
       };
     }
+    // Judged when the date is given with the step; the one it already had is
+    // the office's from before.
+    if (given.decisionAt !== undefined) {
+      const late = await refuseLateDecision(conn, {
+        venueId: row.venueId, decisionAt: new Date(given.decisionAt), startsAt: row.startsAt, given: true, path: ["hold", "decisionAt"],
+      });
+      if (late !== null) return late;
+    }
   }
 
+  // Every way a live hold stops being one closes its ladder: its endings, an
+  // administrator's cancel, and being put back to interest only or a house
+  // block. Confirmed, it stands over the holds behind it, and they keep their
+  // places until it goes.
   const holdExit: HoldExit | null =
-    row.kind === "hold" && row.status === "active"
-      && (toState === "released" || toState === "expired" || toState === "lost")
+    row.kind === "hold" && row.status === "active" && !becomesLiveHold && toState !== "ink" && toState !== "viewing"
       ? toState
       : null;
-  const holdExited = holdExit !== null;
+  // The mark of a hold it shared its option with ends, so it takes the ladder too.
+  const holdConfirmed = row.kind === "hold" && row.status === "active" && toState === "ink";
+  // A confirmed booking that goes frees the holds under it.
+  const inkExit: HoldExit | null =
+    row.kind === "ink" && row.status === "active" && toState !== "ink" && toState !== "viewing" ? toState : null;
 
   try {
     const outcome = await conn.transaction(async (tx) => {
       // Interest made provisional with an option given takes a place as a new
-      // hold does. A called-off hold put back keeps the option it had.
+      // hold does. A called-off hold put back takes the one it had, if that is
+      // still free.
       const optionAsked = becomesLiveHold ? given.rank : undefined;
-      if (optionAsked !== undefined) await lockRoomOptions(tx, row.spaceId);
-      let ladderRows: BookingRow[] = [];
-      if (holdExited) {
-        // Deterministic lock acquisition (id order) across ALL of this
-        // space's active ladder rows: concurrent exits serialize instead
-        // of deadlocking, and the waiter re-reads committed state
-        // (READ COMMITTED + FOR UPDATE re-evaluation).
-        ladderRows = await tx
-          .select()
-          .from(bookings)
-          .where(
-            and(
-              eq(bookings.spaceId, row.spaceId),
-              eq(bookings.kind, "hold"),
-              eq(bookings.status, "active"),
-              isNull(bookings.deletedAt),
-            ),
-          )
-          .orderBy(asc(bookings.id))
-          .for("update");
+      let ladderRows: readonly BookingRow[] = [];
+      if (holdExit !== null || holdConfirmed) {
+        // The room's options, then ALL of its live holds in id order:
+        // concurrent exits, moves and new holds serialize instead of
+        // deadlocking, and the waiter re-reads committed state (READ
+        // COMMITTED + FOR UPDATE re-evaluation).
+        ladderRows = (await lockLadders(tx, [row.spaceId])).holds;
         // A move/exit/delete can remove the target while the ordered query
         // waits. Do not follow it into another ladder and acquire an unordered
         // extra lock after already locking this space's survivors.
         if (!ladderRows.some((candidate) => candidate.id === row.id)) return "stale" as const;
+      } else if (becomesLiveHold || inkExit !== null) {
+        await lockRoomOptions(tx, row.spaceId);
       }
 
       // A partial edit can commit while this transition waits for its ladder.
@@ -904,6 +1025,16 @@ export async function transitionBookingCore(
         });
         if (taken !== null) return taken;
       }
+      const place = becomesLiveHold && optionAsked === undefined && hygiene !== null && hygiene.rank !== null
+        ? await placePutBack(tx, {
+          spaceId: current.spaceId,
+          startsAt: current.startsAt,
+          endsAt: current.endsAt,
+          rank: hygiene.rank,
+          jointFlag: hygiene.jointFlag,
+          exceptId: current.id,
+        })
+        : hygiene;
 
       // The bind: interest only made provisional or confirmed takes its event
       // now, in this transaction (its enquiry's event when it has one).
@@ -935,9 +1066,12 @@ export async function transitionBookingCore(
           kind: columns.kind,
           status: columns.status,
           eventId,
-          // Promotion to ink resolves the ladder; the rank is cleared
-          // (bookings_rank_hold_only backs this at the DB).
-          rank: toState === "ink" ? null : hygiene?.rank ?? current.rank,
+          // Only a hold has an option (bookings_rank_hold_only backs this at
+          // the DB): confirmed, or put back to interest only, it has none. A
+          // hold that ended keeps the one it had, as its record.
+          rank: columns.kind !== "hold" ? null : place?.rank ?? current.rank,
+          // And only a hold shares one.
+          ...(columns.kind === "hold" ? {} : { jointFlag: false }),
           // The lost reason (migration 0100) is written with the loss and
           // cleared by any other move, so it only ever sits on a lost booking
           // (bookings_lost_reason_check).
@@ -947,7 +1081,7 @@ export async function transitionBookingCore(
             ownerUserId: hygiene.ownerUserId,
             nextAction: hygiene.nextAction,
             nextActionDueAt: hygiene.nextActionDueAt,
-            jointFlag: hygiene.jointFlag,
+            jointFlag: place?.jointFlag ?? hygiene.jointFlag,
           }),
           updatedAt: new Date(),
         })
@@ -971,56 +1105,20 @@ export async function transitionBookingCore(
         note: body.note ?? null,
       });
 
+      // The ladder closes up behind a hold that went, and the new 1st option's
+      // owner is told in the app, in THIS transaction (hold-ladder.ts); the
+      // owner of a hold a confirmed booking stood over is told when it goes.
       let resequence: ResequenceResult | null = null;
-      if (holdExited) {
-        const survivors = ladderRows.filter((survivor) => survivor.id !== row.id);
-        resequence = resequenceLaddersAfterExit(
-          survivors.map((survivor) => ({
-            id: survivor.id,
-            title: survivor.title,
-            ownerUserId: survivor.ownerUserId,
-            rank: survivor.rank,
-            jointFlag: survivor.jointFlag,
-            createdAt: survivor.createdAt,
-            startsAt: survivor.startsAt,
-            endsAt: survivor.endsAt,
-          })),
-          { startsAt: row.startsAt, endsAt: row.endsAt },
-        );
-        for (const change of resequence.changes) {
-          await tx
-            .update(bookings)
-            .set({ rank: change.toRank, updatedAt: new Date() })
-            .where(eq(bookings.id, change.id));
-        }
-      }
-
-      // Blake's 26 September decision: the new 1st option's owner is told in
-      // the app, in THIS transaction, so a promotion is never silent and a
-      // notice never outlives a rolled-back exit. Nothing is emailed here.
       let promotionNotices: readonly PromotionNotice[] = [];
-      if (holdExit !== null && resequence !== null && resequence.promotedToFirst.length > 0) {
-        const survivorById = new Map(ladderRows.map((survivor) => [survivor.id, survivor]));
-        const promoted = resequence.promotedToFirst.flatMap((hold) => {
-          const survivor = survivorById.get(hold.id);
-          return survivor === undefined ? [] : [survivor];
-        });
-        const joint = jointlyPromoted(promoted);
-        promotionNotices = await writePromotionNotices(tx, {
-          venueId: row.venueId,
-          spaceId: row.spaceId,
-          exit: holdExit,
-          actorUserId: actor.id,
-          promoted: promoted.map((survivor) => ({
-            id: survivor.id,
-            title: survivor.title,
-            ownerUserId: survivor.ownerUserId,
-            jointFlag: joint.has(survivor.id),
-            startsAt: survivor.startsAt,
-            endsAt: survivor.endsAt,
-          })),
-          roles: { diaryWriteRoles: DIARY_WRITE_ROLES, holdOwnerRoles: HOLD_OWNER_ROLES },
-        });
+      const left = { venueId: row.venueId, spaceId: row.spaceId, actorUserId: actor.id, roles: HOLD_NOTICE_ROLES };
+      if (holdExit !== null) {
+        const closing = ladderAfterLeaving(ladderRows.filter((survivor) => survivor.id !== row.id), current);
+        resequence = closing.resequence;
+        promotionNotices = await closeLadder(tx, { ...left, exit: holdExit, holds: ladderRows, closing });
+      } else if (holdConfirmed) {
+        await endMarksSharedWith(tx, row.id, ladderRows);
+      } else if (inkExit !== null) {
+        promotionNotices = await tellFreedHolds(tx, { ...left, exit: inkExit, gone: current });
       }
 
       // The event follows its bookings: confirmed once inked, lost when its
@@ -1048,6 +1146,7 @@ export async function transitionBookingCore(
     // The joint-first race, lost: another coordinator inked this slot
     // between our read and our write. The exclusion constraint arbitrated.
     if (code === PG_EXCLUSION_VIOLATION) return INK_SLOT_TAKEN;
+    if (code === PG_CHECK_VIOLATION) return INTEGRITY_VIOLATION;
     throw error;
   }
 }

@@ -651,7 +651,7 @@ describe("TwinEnquiryModal — after a send", () => {
 describe("TwinEnquiryModal — a send with no answer", () => {
   const UNANSWERED =
     "We have not heard back, so your enquiry may or may not have arrived. What you typed is still in the form. "
-    + "Check your connection and send it again, and the team may then get it twice.";
+    + "Check your connection and send it again: unchanged, it goes to the team once.";
   const NOT_SENT =
     "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
   const EARLIER = "An earlier one you sent may have arrived.";

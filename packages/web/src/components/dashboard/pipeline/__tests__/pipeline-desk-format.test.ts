@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { StageMove } from "../../../../api/crm.js";
+import type { Activity, StageMove } from "../../../../api/crm.js";
 import { summaryText } from "../../enquiries/enquiry-desk-format.js";
 import {
-  dealStageTone, dealStageWords, dealTimeline, dueKey, dueWords, groupByDue, pipelineSummary, stagePath, stageSteps, typedBesideOpened,
+  dealStageTone, dealStageWords, dealTimeline, dueKey, dueWords, groupByDue, pipelineSummary, stagePath, stageSince, stageSteps, typedBesideOpened,
 } from "../pipeline-desk-format.js";
 
 // 11:00 in Glasgow on Friday 2 October 2026 (British Summer Time).
@@ -154,5 +154,83 @@ describe("the timeline", () => {
       ["It was marked lost.", null],
       ["The deal was opened.", null],
     ]);
+  });
+
+  // The server records the opening itself: a stage row from New to New, and, for a deal from an enquiry, an activity
+  // of its own. Both are the one moment the deal was opened, which nobody moved and nobody wrote a note about.
+  const OPENED_AT = "2026-09-20T10:00:00.000Z";
+  const opening = (overrides: Partial<StageMove> = {}): StageMove =>
+    move({ id: "opening", toStage: "new", note: "Created from enquiry", createdAt: OPENED_AT, ...overrides });
+  const activity = (overrides: Partial<Activity>): Activity =>
+    ({ id: "n", opportunityId: "o", type: "note", body: "Prefers a later start.", createdBy: "u1", createdAt: OPENED_AT, ...overrides });
+  const FROM_ENQUIRY = activity({ id: "system", type: "system",
+    body: "Opportunity created from enquiry. Planning details still require venue-team review." });
+  const told = (history: readonly StageMove[], notes: readonly Activity[]): (string | null)[][] =>
+    dealTimeline({ createdAt: OPENED_AT }, history, notes).map((moment) => [moment.sentence, moment.quote]);
+
+  it("says once that a deal was opened from an enquiry, and by whom", () => {
+    expect(dealTimeline({ createdAt: OPENED_AT }, [opening()], [FROM_ENQUIRY])).toEqual([
+      { key: "opened", at: OPENED_AT, sentence: "Catherine Tait opened the deal from an enquiry.", quote: null },
+    ]);
+  });
+
+  for (const { what, history, notes, sentence } of [
+    { what: "a named person, from an enquiry", history: [opening()], notes: [], sentence: "Catherine Tait opened the deal from an enquiry." },
+    { what: "a named person, from an enquiry that only the server's activity tells of", history: [opening({ note: null })], notes: [FROM_ENQUIRY],
+      sentence: "Catherine Tait opened the deal from an enquiry." },
+    { what: "a named person, by hand", history: [opening({ note: "Created manually" })], notes: [], sentence: "Catherine Tait opened the deal." },
+    { what: "nobody known, from an enquiry", history: [opening({ changedByName: null, note: " Created from enquiry " })], notes: [],
+      sentence: "The deal was opened from an enquiry." },
+    { what: "nobody known, by hand", history: [opening({ changedByName: null, note: "Created manually" })], notes: [], sentence: "The deal was opened." },
+    { what: "no opening row, from an enquiry", history: [], notes: [FROM_ENQUIRY], sentence: "The deal was opened from an enquiry." },
+    { what: "no opening row and nothing said of an enquiry", history: [], notes: [], sentence: "The deal was opened." },
+  ]) {
+    it(`says who opened a deal and where it came from: ${what}`, () => {
+      expect(told(history, notes)).toEqual([[sentence, null]]);
+    });
+  }
+
+  it("keeps a move back to New, another note on the opening, and the system's other words", () => {
+    expect(told([
+      move({ id: "back", fromStage: "qualified", toStage: "new", createdAt: "2026-09-24T10:00:00.000Z" }),
+      move({ id: "on", createdAt: "2026-09-23T10:00:00.000Z" }),
+      opening({ note: " Brought over from the old diary " }),
+    ], [
+      activity({ id: "other", type: "system", body: "The client opened the proposal.", createdAt: "2026-09-26T10:00:00.000Z" }),
+      // The same words from a person are their note: only the server's own record is the opening.
+      activity({ id: "typed", body: FROM_ENQUIRY.body, createdAt: "2026-09-25T10:00:00.000Z" }),
+      activity({ id: "call", type: "call", body: "Rang about the piper.", createdAt: "2026-09-22T10:00:00.000Z" }),
+      activity({ id: "email", type: "email", body: "Sent the menus.", createdAt: "2026-09-21T10:00:00.000Z" }),
+    ])).toEqual([
+      ["The client opened the proposal.", null],
+      ["Note", FROM_ENQUIRY.body],
+      ["Catherine Tait moved it to New.", null],
+      ["Catherine Tait moved it to Qualified.", null],
+      ["Note", "Rang about the piper."],
+      ["Note", "Sent the menus."],
+      ["Catherine Tait opened the deal.", "Brought over from the old diary"],
+    ]);
+  });
+
+  it("names nobody as the opener of a deal whose oldest moves were not sent", () => {
+    expect(told([move({ id: "kept", createdAt: "2026-09-23T10:00:00.000Z" })], [])).toEqual([
+      ["Catherine Tait moved it to Qualified.", null],
+      ["The deal was opened.", null],
+    ]);
+  });
+
+  it("draws the system's words that only begin as the opening's do", () => {
+    const longer = `${FROM_ENQUIRY.body} Its date is taken.`;
+    expect(told([opening({ note: "Created manually" })], [activity({ type: "system", body: longer, createdAt: "2026-09-21T10:00:00.000Z" })])).toEqual([
+      [longer, null],
+      ["Catherine Tait opened the deal.", null],
+    ]);
+  });
+
+  it("still knows how long a new deal has been new", () => {
+    const history = [opening({ createdAt: "2026-09-20T10:00:01.000Z" })];
+    // The entry itself stands at the deal's own moment, not at its row's.
+    expect(dealTimeline({ createdAt: OPENED_AT }, history, [FROM_ENQUIRY]).map((moment) => moment.at)).toEqual([OPENED_AT]);
+    expect(stageSince("new", history)).toBe("2026-09-20T10:00:01.000Z");
   });
 });

@@ -4,6 +4,7 @@ import { ProposeWindowSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { emit } from "../observability/event-bus.js";
+import { announcePromotionNotices } from "../services/hold-promotion.js";
 import { proposeWindowCore, type ProposalActor } from "../services/window-proposals.js";
 import { canEverProposeWindow } from "../utils/query.js";
 import { withHeaderKey } from "./conversations.js";
@@ -55,6 +56,7 @@ export async function windowProposalRoutes(server: FastifyInstance, opts: { db: 
       emit(request.log, "diary.changed", {
         venueId: result.venueId, kind: result.changeKind, bookingId: result.slot.bookingId, actorUserId: actor.id, at: new Date().toISOString(),
       });
+      announcePromotionNotices(request.log, result.promotionNotices);
     }
     return reply
       .status(result.replay ? 200 : result.status)

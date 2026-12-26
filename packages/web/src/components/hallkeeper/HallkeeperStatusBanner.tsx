@@ -1,31 +1,26 @@
 import { useEffect, useState } from "react";
 import type { ConfigurationReviewStatus } from "@omnitwin/types";
-import {
-  getAvailableTransitions,
-  getLatestSnapshot,
-  type SnapshotEnvelope,
-} from "../../api/configuration-reviews.js";
+import { getLatestSnapshot, type SnapshotEnvelope } from "../../api/configuration-reviews.js";
+import { useSheetReviewStatus } from "./useSheetReviewStatus.js";
 
 // ---------------------------------------------------------------------------
 // HallkeeperStatusBanner
 //
-// Compact banner that tells the hallkeeper, at a glance:
+// The printed sheet's box (the screen has ApprovalBand.tsx), which tells the
+// hallkeeper at a glance:
 //   - Is this sheet approved? (source-of-truth) or awaiting approval?
 //   - Which snapshot version are they looking at?
 //   - When was it approved + by whom (surfaced as a terse "v3 · approved
 //     Sat 14:42" summary)
 //
-// This sits ABOVE the existing header so it's the first thing the
-// hallkeeper sees on page load. A red ribbon for "awaiting" statuses
-// signals "do not rely on this yet"; a green ribbon for approved means
-// "trust this".
+// A red ribbon for "awaiting" statuses signals "do not rely on this yet"; a
+// green ribbon for approved means "trust this".
 //
-// The banner gracefully no-ops when:
-//   - The configId hasn't been submitted at all (snapshot fetch 404s)
-//   - The user lacks permission to read the snapshot (401/403)
-//
-// In both cases it falls back to the legacy "no banner" UX so the page
-// never regresses for a config that pre-dates the review workflow.
+// Paper cannot catch up, and a sheet without this box reads as one with
+// nothing against it. So a sheet that carries no approval always has it: also
+// when the page could not tell, or has not been told yet, where the layout
+// stands (useSheetReviewStatus.ts). An approved sheet carries its own stamp;
+// there the box stands only while the venue's answer says approved as well.
 // ---------------------------------------------------------------------------
 
 interface StatusMeta {
@@ -134,49 +129,57 @@ function describeStatus(
   }
 }
 
+/** The page had not been told where the layout stands when it was printed. */
+const NOT_KNOWN: StatusMeta = {
+  label: "Approval not known",
+  detail: "When this was printed, the page could not tell whether the venue had approved or rejected this layout. Ask the duty manager before you prepare the room.",
+  background: "#fbf0ec",
+  borderColor: "#8e3a2c",
+  color: "#8e3a2c",
+  critical: true,
+};
+
+/** The layout is approved, but this is the sheet from before that. */
+const FROM_BEFORE_THE_APPROVAL: StatusMeta = {
+  label: "Not the approved sheet",
+  detail: "The venue approved this layout after this sheet was opened. Print the approved one before you set up from it.",
+  background: "#fdecec",
+  borderColor: "#a02020",
+  color: "#a02020",
+  critical: true,
+};
+
 interface HallkeeperStatusBannerProps {
   readonly configId: string;
+  /** Whether the sheet this box stands on carries the venue's approval. */
+  readonly approved: boolean;
   /** The venue's IANA zone, for the approval time. */
   readonly timeZone: string;
   readonly compact?: boolean;
 }
 
 export function HallkeeperStatusBanner(
-  { configId, timeZone, compact = false }: HallkeeperStatusBannerProps,
+  { configId, approved, timeZone, compact = false }: HallkeeperStatusBannerProps,
 ): React.ReactElement | null {
-  const [status, setStatus] = useState<ConfigurationReviewStatus | null>(null);
+  const review = useSheetReviewStatus(configId);
   const [snapshot, setSnapshot] = useState<SnapshotEnvelope | null>(null);
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    // Typed as `boolean` not the literal `false` so the lint rule doesn't
-    // flag !cancelled guards as dead branches (mutated in cleanup).
-    let cancelled: boolean = false;
-    void (async () => {
-      try {
-        const { currentStatus } = await getAvailableTransitions(configId);
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mutated by cleanup closure
-        if (!cancelled) setStatus(currentStatus);
-      } catch {
-        // Not authenticated or config not found — skip the banner entirely.
-      }
-      try {
-        const snap = await getLatestSnapshot(configId);
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mutated by cleanup closure
-        if (!cancelled) setSnapshot(snap);
-      } catch {
-        // No snapshot yet — that's fine, banner still renders from status.
-      } finally {
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- mutated by cleanup closure
-        if (!cancelled) setLoaded(true);
-      }
-    })();
+    let cancelled = false;
+    getLatestSnapshot(configId).then((snap) => {
+      if (!cancelled) setSnapshot(snap);
+    }, () => {
+      // No version to name: the box stands without one.
+    });
     return () => { cancelled = true; };
   }, [configId]);
 
-  if (!loaded || status === null) return null;
+  if (approved && review !== "approved") return null;
 
-  const meta = describeStatus(status, snapshot, timeZone);
+  let meta: StatusMeta;
+  if (review === null || review === "unknown") meta = NOT_KNOWN;
+  else if (review === "approved" && !approved) meta = FROM_BEFORE_THE_APPROVAL;
+  else meta = describeStatus(review, snapshot, timeZone);
 
   return (
     <div

@@ -20,7 +20,7 @@ import { GPU_SCOPE_POLICY } from './gpu-scope.mjs';
 // gate reads the same list, requires each line to name one case of the reviewed inventory, and
 // requires those cases from that job alone: the third partition, beside the CPU and GPU ones.
 export const BROWSER_POLICY = Object.freeze({ version: 'venviewer-browser-partition-v2',
-  playwright: '1.59.1', project: 'chromium', total: 479, cpu: 473, gpu: 5, builtSite: 1,
+  playwright: '1.59.1', project: 'chromium', total: 494, cpu: 488, gpu: 5, builtSite: 1,
   skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts',
   builtSiteList: 'built-site-tests.txt', cpuShards: 8 });
 // The built-site job's server, as its report records it: Vite's preview of a built dist, on
@@ -270,7 +270,7 @@ function builtSiteRows(input, original, expected) {
 }
 
 export function requireSuccessfulJobs(env, gpuRequired = true) {
-  requireThat(env.TOOLING_JOB_RESULT === 'success' && env.CPU_JOB_RESULT === 'success'
+  requireThat(env.TOOLING_JOB_RESULT === 'success' && env.INVENTORY_JOB_RESULT === 'success' && env.CPU_JOB_RESULT === 'success'
     && env.BUILD_JOB_RESULT === 'success' && env.BUILT_SITE_JOB_RESULT === 'success'
     && env.GPU_SCOPE_JOB_RESULT === 'success', 'all required upstream browser jobs must succeed');
   requireThat(env.GPU_SCOPE_OUTPUT === String(gpuRequired), 'the GPU scope job and the independent scope decision disagree');

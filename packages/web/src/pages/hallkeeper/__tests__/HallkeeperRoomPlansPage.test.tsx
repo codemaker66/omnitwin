@@ -7,6 +7,7 @@ import { HallkeeperRoomPlansPage } from "../HallkeeperRoomPlansPage.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { RoomPlanReference } from "../../../components/hallkeeper/RoomPlanReference.js";
 import { getHallkeeperRoomPlan, HALLKEEPER_ROOM_PLANS } from "../../../data/hallkeeper-room-plans.js";
+import { imageSize, publicAsset } from "../../../test/image-header.js";
 
 const { getVenueMock } = vi.hoisted(() => ({ getVenueMock: vi.fn() }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: getVenueMock }));
@@ -42,7 +43,7 @@ describe("HallkeeperRoomPlansPage", () => {
     renderLibrary("?room=south-gallery&from=sheet");
     await screen.findByRole("heading", { name: "South Gallery" });
     expect(screen.getByRole("button", { name: "South Gallery" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByAltText("South Gallery cleaned reference plan").getAttribute("src")).toBe("/room-plans/cleaned/south-gallery.png");
+    expect(screen.getByAltText("South Gallery cleaned reference plan").getAttribute("src")).toBe("/room-plans/cleaned/ladder/south-gallery-1131.webp");
     for (const room of HALLKEEPER_ROOM_PLANS) expect(screen.getByRole("button", { name: room.name })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Saloon" }));
     expect(screen.getByRole("heading", { name: "Saloon" })).toBeTruthy();
@@ -150,11 +151,58 @@ describe("HallkeeperRoomPlansPage", () => {
 });
 
 describe("RoomPlanReference", () => {
+  it("shows no drawing heavier than 72 kB, each as many pixels wide and high as its file of record", () => {
+    for (const room of HALLKEEPER_ROOM_PLANS) {
+      render(<RoomPlanReference room={room} />);
+      const shown = (): Buffer => publicAsset(screen.getByAltText(/reference plan/u).getAttribute("src") ?? "");
+      expect(shown().length, room.name).toBeLessThanOrEqual(72 * 1024);
+      expect(imageSize(shown()), room.name).toEqual(imageSize(publicAsset(room.cleanedSrc ?? room.originalSrc)));
+      fireEvent.click(screen.getByRole("button", { name: "Original" }));
+      expect(shown().length, `${room.name}, original`).toBeLessThanOrEqual(72 * 1024);
+      cleanup();
+    }
+  });
+
+  it("keeps every cleaned PNG, stamp and all, as the source of the copy that is shown", () => {
+    const { images } = JSON.parse(publicAsset("/room-plans/cleaned/ladder/provenance.json").toString("utf8")) as {
+      readonly images: readonly { readonly source: { readonly path: string }; readonly variants: readonly { readonly path: string }[] }[];
+    };
+    const cleaned = HALLKEEPER_ROOM_PLANS.filter((room) => room.cleanedSrc !== null);
+    expect(images.map(({ source, variants }) => [source.path, variants.map((variant) => variant.path)]))
+      .toEqual(cleaned.map((room) => [room.cleanedSrc, [room.cleanedCopySrc]]));
+    for (const { source } of images) expect(publicAsset(source.path).includes("c2pa"), source.path).toBe(true);
+  });
+
+  it("repeats in every copy what its PNG states about how it was made", () => {
+    for (const { cleanedSrc, cleanedCopySrc } of HALLKEEPER_ROOM_PLANS) {
+      if (cleanedSrc === null || cleanedCopySrc === null) continue;
+      const stated = /http:\/\/cv\.iptc\.org\/newscodes\/digitalsourcetype\/[A-Za-z]+/u.exec(publicAsset(cleanedSrc).toString("latin1"))?.[0];
+      expect(stated, cleanedSrc).toBeDefined();
+      const copy = publicAsset(cleanedCopySrc).toString("latin1");
+      expect(copy, cleanedCopySrc).toContain(`<Iptc4xmpExt:DigitalSourceType>${stated ?? ""}</Iptc4xmpExt:DigitalSourceType>`);
+      expect(copy, cleanedCopySrc).toContain(`<dc:source>${cleanedSrc}</dc:source>`);
+    }
+  });
+
+  it("asks for the drawing itself when its light copy will not load", async () => {
+    const room = getHallkeeperRoomPlan("grand-hall");
+    if (room === null) throw new Error("Missing fixture reference");
+    render(<RoomPlanReference room={room} />);
+    fireEvent.error(screen.getByAltText("Grand Hall cleaned reference plan"));
+    expect(screen.getByAltText("Grand Hall cleaned reference plan").getAttribute("src")).toBe(room.cleanedSrc);
+    expect(screen.getByText("Loading room reference…")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.load(screen.getByAltText("Grand Hall cleaned reference plan"));
+    await waitFor(() => { expect(screen.queryByText("Loading room reference…")).toBeNull(); });
+  });
+
   it("uses shared image activity and recovers through the other source after an image failure", async () => {
     const room = getHallkeeperRoomPlan("south-gallery");
     if (room === null) throw new Error("Missing fixture reference");
     render(<RoomPlanReference room={room} compact />);
     expect(screen.getByText("Loading room reference…").closest("[role='status']")?.querySelector("[data-activity-indicator]")).not.toBeNull();
+    // The light copy, then the drawing itself.
+    fireEvent.error(screen.getByAltText("South Gallery cleaned reference plan"));
     fireEvent.error(screen.getByAltText("South Gallery cleaned reference plan"));
     expect(screen.getByRole("alert").textContent).toContain("could not load");
     expect(screen.getByRole("link", { name: "Open the original source" }).getAttribute("href")).toBe(room.originalSrc);

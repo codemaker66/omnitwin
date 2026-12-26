@@ -211,7 +211,8 @@ SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM first_resp
        count(*) FILTER (WHERE first_response_at IS NULL) AS unanswered
 FROM arrived WHERE arrived_at >= $2 AND arrived_at < $3;
 
--- Enquiry completeness: arrived with a date, a guest count and a room.
+-- Enquiry completeness: arrived with a date, a guest count and a room. One that came with no guest count and was
+-- given the event's number later (docs/engineering/the-bind.md) counts as complete here.
 SELECT avg((preferred_date IS NOT NULL AND estimated_guests IS NOT NULL AND room_chosen)::int) AS complete_share
 FROM enquiries WHERE venue_id = $1 AND fixture_source IS NULL AND state <> 'draft' AND created_at >= $2 AND created_at < $3;
 

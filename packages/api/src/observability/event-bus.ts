@@ -140,6 +140,16 @@ export interface EventMap {
     readonly source: "authenticated_batch" | "public_batch";
     readonly at: string;
   };
+  /** What a person may see here may have changed: taken off a venue's team, or
+   *  their sign-in account changed or deleted. Emitted AFTER the change
+   *  commits, by the routes that make it, with whichever id the route knows;
+   *  the Diary's live channel then asks the database about that person's open
+   *  screens, and no others (ws/diary-access.ts). */
+  readonly "access.changed": {
+    readonly userId: string | null;
+    readonly clerkId: string | null;
+    readonly at: string;
+  };
   readonly "notification.created": {
     readonly venueId: string;
     readonly audienceRoles: readonly string[];
@@ -200,6 +210,9 @@ function setListFor<K extends EventName>(event: K, list: Subscriber<K>[]): void 
       return;
     case "observation.changed":
       registry["observation.changed"] = list as Subscriber<"observation.changed">[];
+      return;
+    case "access.changed":
+      registry["access.changed"] = list as Subscriber<"access.changed">[];
       return;
     case "layout.changed":
       registry["layout.changed"] = list as Subscriber<"layout.changed">[];

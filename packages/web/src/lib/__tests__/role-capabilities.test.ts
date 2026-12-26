@@ -37,6 +37,7 @@ import {
   compilesHandoffPack,
   diaryVenueOf,
   hasRole,
+  invitesToVenue,
   opensDashboard,
   opensDiary,
   replyVenueOf,
@@ -371,6 +372,23 @@ describe("venue administration (dash-ops-2)", () => {
     expect(administersVenue({ role: "planner", venueId: null, platformRole: "admin" }, "venue-2")).toBe(true);
     expect(administersVenue({ role: "admin", venueId: "venue-1", platformRole: "none" }, null)).toBe(false);
     expect(administersVenue(null, "venue-1")).toBe(false);
+  });
+});
+
+describe("who invites people to a venue's team", () => {
+  // The Enquiries desk sends an access request's reader to Team, which works
+  // on the reader's own venue: only somebody it opens for, at that venue.
+  it("is the venue's own administrators and a platform admin at their own venue, where the Team tab opens for them", () => {
+    for (const role of USER_ROLES) {
+      for (const platformRole of ["none", "operator", "admin"] as const) {
+        const who = `${role} (platformRole ${platformRole})`;
+        const user = { role, venueId: "venue-1", platformRole };
+        expect(invitesToVenue(user, "venue-1"), `${who} at their own venue`).toBe(canOpenDashboardView("team", role, platformRole));
+        expect(invitesToVenue(user, "venue-2"), `${who} at another venue`).toBe(false);
+        expect(invitesToVenue({ ...user, venueId: null }, "venue-1"), `${who} with no venue`).toBe(false);
+      }
+    }
+    expect(invitesToVenue(null, "venue-1")).toBe(false);
   });
 });
 

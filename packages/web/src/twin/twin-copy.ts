@@ -41,7 +41,7 @@ export const TWIN_RETRY_LABEL = "Try again";
 /** The building's model was asked for (dollhouse or plan) and did not come. */
 export const TWIN_MODEL_ERROR_LINE = "The building model could not load.";
 
-/** It is being asked for once more. */
+/** It is on its way to somebody who stands in the dollhouse or the plan. */
 export const TWIN_MODEL_LOADING_LINE = "Loading the building model…";
 
 /** Production posture while the bundle host is not yet published (Task 12). */
@@ -174,7 +174,7 @@ export const TWIN_ENQUIRE_GENERIC_ERROR = "Something went wrong — please try a
 /** Said beside Send of one with no answer, which may have arrived. */
 export const TWIN_ENQUIRE_UNANSWERED =
   "We have not heard back, so your enquiry may or may not have arrived. What you typed is still in the form. "
-  + "Check your connection and send it again, and the team may then get it twice.";
+  + "Check your connection and send it again: unchanged, it goes to the team once.";
 export const TWIN_ENQUIRE_CLOSE = "Close";
 export const TWIN_ENQUIRE_DONE = "Back to the walkthrough";
 

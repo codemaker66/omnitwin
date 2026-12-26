@@ -288,6 +288,7 @@ export async function bookingRoutes(
     const result = await updateBookingCore(db, request.user, params.data.id, parsed.data);
     if (!result.ok) return sendDeny(reply, result);
     publishDiaryChanged(request, result.booking.venueId, result.changeKind, result.booking.id);
+    announcePromotionNotices(request.log, result.promotionNotices);
     return { data: serializeBooking(result.booking) };
   });
 

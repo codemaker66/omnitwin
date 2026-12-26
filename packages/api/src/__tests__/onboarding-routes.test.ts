@@ -112,10 +112,27 @@ describe("onboarding routes", () => {
       payload: {
         billingProvider: "stripe",
         providerVerificationStatus: "pending",
+        providerCustomerRef: null,
+        providerEntitlementRef: null,
+        providerEvidenceRef: null,
         accessEnforced: true,
       },
     });
     expect(invalid.statusCode).toBe(400);
+
+    // The whole record or none of it: a reference left out was cleared unsaid.
+    const partial = await server.inject({
+      method: "PATCH",
+      url: `/onboarding/entitlements/${ENTITLEMENT_ID}/provider-verification`,
+      headers: { authorization: `Bearer ${platformAdminToken()}` },
+      payload: {
+        billingProvider: "manual_invoice",
+        providerVerificationStatus: "provider_verified",
+        providerEvidenceRef: "invoice-2026-001",
+        accessEnforced: true,
+      },
+    });
+    expect(partial.statusCode).toBe(400);
 
     const validShape = await server.inject({
       method: "PATCH",
@@ -124,6 +141,8 @@ describe("onboarding routes", () => {
       payload: {
         billingProvider: "manual_invoice",
         providerVerificationStatus: "provider_verified",
+        providerCustomerRef: null,
+        providerEntitlementRef: null,
         providerEvidenceRef: "invoice-2026-001",
         accessEnforced: true,
       },

@@ -8,9 +8,9 @@ import { venueCalendarDate, venueDate, venueSince } from "./enquiries/enquiry-de
 // typed is lost: what was saved stands beside it.
 // ---------------------------------------------------------------------------
 
-/** What was changed: a deal on the Pipeline desk, a venue in the set, a
- *  client's setup review or billing record. */
-export type ChangedRecord = "deal" | "venue" | "setup review" | "billing record";
+/** What was changed: a deal on the Pipeline desk, a venue in the set or a rate
+ *  on the Pricing desk, a client's setup review or billing record. */
+export type ChangedRecord = "deal" | "venue" | "rate" | "setup review" | "billing record";
 
 /** "at 15:32" when the change was on the venue's today, else
  *  "on Tue 22 Sep at 15:32"; empty when the moment cannot be read. */
@@ -30,6 +30,12 @@ function changedElsewhere(record: ChangedRecord, iso: string, nowMs: number, zon
  *  values shown beside them. */
 export function notSavedWords(record: ChangedRecord, iso: string, nowMs: number, zone?: string): string {
   return `${changedElsewhere(record, iso, nowMs, zone)}, so nothing was saved. The saved version is shown beside yours.`;
+}
+
+/** The same where what changed is not a field the person typed in, but what
+ *  their words are read with: `now` says how that stands. */
+export function notSavedNowWords(record: ChangedRecord, iso: string, nowMs: number, now: string, zone?: string): string {
+  return `${changedElsewhere(record, iso, nowMs, zone)}, so nothing was saved. ${now}`;
 }
 
 /** A press with nothing typed (a figure taken from a quote) refused: the

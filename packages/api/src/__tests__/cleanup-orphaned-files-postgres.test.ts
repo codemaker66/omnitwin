@@ -53,7 +53,7 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
   let pool: Pool;
   let db: Database;
   const fixtureSchema = `orphaned_files_${randomUUID().replaceAll("-", "")}`;
-  const tables: PgTable[] = [schema.files, schema.referencePhotos];
+  const tables: PgTable[] = [schema.files, schema.referencePhotos, schema.venueNights, schema.venueNightItems, schema.venueNightItemPhotos];
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: testUrl, application_name: fixtureSchema, max: 4, options: `-c search_path=${fixtureSchema}` });
@@ -103,6 +103,33 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     return id;
   }
 
+  /** Puts the photograph with a thing written on a night. */
+  async function keepWithNight(fileId: string): Promise<void> {
+    await pool.query("INSERT INTO venue_night_item_photos (item_id, file_id, sort_order) VALUES ($1, $2, 0)", [randomUUID(), fileId]);
+  }
+
+  /** One pass on a connection of its own, with `then` done between its first read and its second. */
+  async function passWith(store: FakeStore, then: () => Promise<unknown>) {
+    const client = await pool.connect();
+    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+    let meanwhile = 0;
+    client.query = (async (...args: unknown[]) => {
+      const answer = await query(...args);
+      const [asked] = args;
+      const text = typeof asked === "string" ? asked : (asked as { readonly text?: string } | undefined)?.text ?? "";
+      if (/ for update/iu.test(text)) {
+        meanwhile += 1;
+        await then();
+      }
+      return answer;
+    }) as typeof client.query;
+    try {
+      return { result: await cleanupOrphanedFiles(drizzle(client, { schema }), store, NOW), meanwhile };
+    } finally {
+      client.release(true);
+    }
+  }
+
   async function rows(): Promise<string[]> {
     return (await pool.query<{ file_key: string }>("SELECT file_key FROM files ORDER BY file_key")).rows.map((row) => row.file_key);
   }
@@ -140,27 +167,21 @@ describe.skipIf(testUrl === undefined)("orphaned uploads on isolated PostgreSQL"
     const store = new FakeStore();
     // The pass runs on a connection of its own, and the photo is stored between its first read and its second.
     // The tables here have no foreign keys, so no lock on the file holds the photo back.
-    const client = await pool.connect();
-    const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
-    let meanwhile = 0;
-    client.query = (async (...args: unknown[]) => {
-      const answer = await query(...args);
-      const [asked] = args;
-      const text = typeof asked === "string" ? asked : (asked as { readonly text?: string } | undefined)?.text ?? "";
-      if (/ for update/iu.test(text)) {
-        meanwhile += 1;
-        await attach(attached.id);
-      }
-      return answer;
-    }) as typeof client.query;
-    try {
-      expect(await cleanupOrphanedFiles(drizzle(client, { schema }), store, NOW)).toEqual({ deleted: 1, kept: 0 });
-    } finally {
-      client.release(true);
-    }
-    expect(meanwhile).toBe(1);
+    expect(await passWith(store, () => attach(attached.id))).toEqual({ result: { deleted: 1, kept: 0 }, meanwhile: 1 });
     expect(store.removed).toEqual([orphan.key]);
     expect(await rows()).toEqual([attached.key]);
+  });
+
+  it("lets go of a night's photograph that nobody kept, and keeps one that is with its night, put there however late", async () => {
+    const abandoned = await upload("night-abandoned", 2 * DAY, "night_close");
+    const kept = await upload("night-kept", 2 * DAY, "night_close");
+    const late = await upload("night-late", 2 * DAY, "night_close");
+    const fresh = await upload("night-fresh", 2 * 60 * 60 * 1000, "night_close");
+    await keepWithNight(kept.id);
+    const store = new FakeStore();
+    expect(await passWith(store, () => keepWithNight(late.id))).toEqual({ result: { deleted: 1, kept: 0 }, meanwhile: 1 });
+    expect(store.removed).toEqual([abandoned.key]);
+    expect(await rows()).toEqual([fresh.key, kept.key, late.key]);
   });
 
   it("keeps an orphan whose object could not be deleted, and deletes it on the next run", async () => {

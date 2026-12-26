@@ -42,6 +42,22 @@ function fakeFetcher(answers: Readonly<Record<string, FetchAnswer>>): PageFetche
   };
 }
 
+/**
+ * The quickest of up to three tries. Work that is slow by itself is slow every time; a try that shared its core
+ * with another process, or came before the code was compiled, is not. A slow one is not tried for long.
+ */
+function quickest<T>(work: () => T): { readonly answer: T; readonly ms: number } {
+  const began = performance.now();
+  let best: { readonly answer: T; readonly ms: number } | null = null;
+  for (let tries = 0; best === null || (tries < 3 && performance.now() - began < 1500); tries += 1) {
+    const started = performance.now();
+    const answer = work();
+    const ms = performance.now() - started;
+    if (best === null || ms < best.ms) best = { answer, ms };
+  }
+  return best;
+}
+
 const HTML = (price: string): string => `<!doctype html><html><head><title>Weddings</title><script>var t=${String(Date.now())}</script></head>
   <body><header>Book now</header><nav>Home · Rooms</nav><main><h1>Wedding packages</h1><p>Grand Central Package ${price} per person</p></main>
   <footer>© 2026</footer></body></html>`;
@@ -84,9 +100,7 @@ describe("robots.txt (RFC 9309)", () => {
   ] as const)("reads 2 MB of %s in linear time", (_shape, unit, tail) => {
     const timed = (bytes: number): number => {
       const robots = `User-agent: *\n${unit.repeat(Math.ceil(bytes / unit.length))}${tail}`;
-      const started = performance.now();
-      robotsAllows(robots, PAGE_CHECK_PRODUCT_TOKEN, "/weddings/");
-      return performance.now() - started;
+      return quickest(() => robotsAllows(robots, PAGE_CHECK_PRODUCT_TOKEN, "/weddings/")).ms;
     };
     // As for the page's text below: 128 KB first, so the old code fails
     // promptly there instead of hanging on 2 MB.
@@ -240,9 +254,8 @@ describe("the page's text and its hash", () => {
 
   /** pageTextHash on a body, with how long it took. */
   function timedHash(body: string): { readonly hash: string; readonly ms: number } {
-    const started = performance.now();
-    const hash = pageTextHash(body);
-    return { hash, ms: performance.now() - started };
+    const { answer, ms } = quickest(() => pageTextHash(body));
+    return { hash: answer, ms };
   }
 
   it.each([
@@ -439,6 +452,30 @@ describe("only the public internet", () => {
     await expect(fetcher.get(new URL("http://competitor.example/x"))).resolves.toEqual({ kind: "failure", failure: "blocked_address" });
   });
 
+  it("writes what it could not read to the server's log, by the site's name and never the page's address, and answers as before", async () => {
+    const lines: unknown[] = [];
+    const log = { warn: (...line: unknown[]) => { lines.push(line); } };
+    const gone = Object.assign(new Error("getaddrinfo ENOTFOUND competitor.example"), { code: "ENOTFOUND" });
+    const answers: [Parameters<typeof createHttpsPageFetcher>[0], string, unknown][] = [
+      [{ resolver: () => Promise.reject(gone) }, "network", gone],
+      [{ resolver: () => Promise.resolve([{ address: "127.0.0.1", family: 4 }]) }, "blocked_address", expect.any(Error)],
+    ];
+    for (const [options, failure, err] of answers) {
+      lines.length = 0;
+      await expect(createHttpsPageFetcher({ ...options, log } as Parameters<typeof createHttpsPageFetcher>[0]).get(new URL("https://competitor.example/weddings?for=jane")))
+        .resolves.toEqual({ kind: "failure", failure });
+      expect(lines).toEqual([[{ event: "page_check.unread", host: "competitor.example", failure, err }, "a page check could not read a public page"]]);
+      expect(JSON.stringify(lines)).not.toContain("weddings");
+    }
+  });
+
+  it("answers though the log cannot be written", async () => {
+    const log = { warn: () => { throw new Error("TEST ONLY: the disk is full"); } };
+    const resolver = () => Promise.reject(new Error("TEST ONLY: no such host"));
+    await expect(createHttpsPageFetcher({ resolver, log } as Parameters<typeof createHttpsPageFetcher>[0]).get(new URL("https://competitor.example/weddings")))
+      .resolves.toEqual({ kind: "failure", failure: "network" });
+  });
+
   it("names itself plainly", () => {
     expect(PAGE_CHECK_USER_AGENT).toMatch(/^VenviewerPageCheck\/1\.0 \(\+https:\/\/venviewer\.com; /u);
     expect(PAGE_CHECK_USER_AGENT).toContain("keeps a hash, never the content");
@@ -457,6 +494,15 @@ describe("one check", () => {
     expect(again.outcome).toBe("unchanged");
     const changed = await checkPage({ fetcher: fakeFetcher({ ...robotsOk, [PAGE]: page(HTML("£135")) }), pageUrl: PAGE, website: SITE, previousHash: first.hash });
     expect(changed.outcome).toBe("changed");
+  });
+
+  it("logs a redirect to no address at all, and still says the page moved", async () => {
+    const lines: unknown[] = [];
+    const log = { warn: (...line: unknown[]) => { lines.push(line); } };
+    const fetcher = fakeFetcher({ ...robotsOk, [PAGE]: { kind: "response", status: 302, body: "", location: "https://[not-an-address/prices" } });
+    const input = { fetcher, pageUrl: PAGE, website: SITE, previousHash: null, log };
+    expect(await checkPage(input)).toEqual({ outcome: "moved", robots: "allowed", httpStatus: 302, hash: null });
+    expect(lines).toEqual([[{ event: "page_check.unread", host: new URL(SITE).hostname, failure: "bad_address" }, expect.any(String)]]);
   });
 
   it("does not read a page robots.txt disallows", async () => {

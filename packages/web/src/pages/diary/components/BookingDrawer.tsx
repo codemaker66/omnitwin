@@ -835,7 +835,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             at,
             title,
             // Signed out, or stopped by a limit: what to put right first.
-            message: settlesNothing(caught) ? `${caught.message}. ${words}` : words,
+            message: settlesNothing(caught) ? `${caught.message.replace(/\.$/u, "")}. ${words}` : words,
             times: (unheardNowRef.current?.times ?? 0) + 1,
             ask: () => { ask(true); },
           };

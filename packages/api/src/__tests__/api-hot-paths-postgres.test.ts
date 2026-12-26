@@ -15,7 +15,8 @@ import { analyticsRoutes } from "../routes/revenue-analytics.js";
 import { calendarRoutes } from "../routes/calendar.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { insertBoundBookings } from "../services/event-binding.js";
-import { formatVenueDay, runHoldReminderPass } from "../services/hold-reminders.js";
+import { runHoldReminderPass } from "../services/hold-reminders.js";
+import { formatVenueDay } from "../utils/venue-day.js";
 import { __resetResendClientForTests, sendEmail, type EmailLogger } from "../services/email.js";
 
 // ---------------------------------------------------------------------------
@@ -813,12 +814,12 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       expect(mine).toEqual([
         {
           bookingId: f.id("In range, decision in 3 days"), holdTitle: "In range, decision in 3 days", spaceName: "Room 0",
-          holdDate: formatVenueDay(new Date(f.now + 2 * DAY)), decisionDate: formatVenueDay(new Date(f.now + 3 * DAY)),
+          holdDate: formatVenueDay(new Date(f.now + 2 * DAY), "Europe/London"), decisionDate: formatVenueDay(new Date(f.now + 3 * DAY), "Europe/London"),
           daysBefore: 3, ownerName: "Fiona", idempotencyKey: expect.stringMatching(/:t-3$/u), outcome: "dry_run",
         },
         {
           bookingId: f.id("Nobody owns this, decision tomorrow"), holdTitle: "Nobody owns this, decision tomorrow", spaceName: "Room 1",
-          holdDate: formatVenueDay(new Date(f.now + 60 * DAY)), decisionDate: formatVenueDay(new Date(f.now + DAY)),
+          holdDate: formatVenueDay(new Date(f.now + 60 * DAY), "Europe/London"), decisionDate: formatVenueDay(new Date(f.now + DAY), "Europe/London"),
           daysBefore: 1, ownerName: null, idempotencyKey: expect.stringMatching(/:t-1$/u), outcome: "no_owner",
         },
       ]);

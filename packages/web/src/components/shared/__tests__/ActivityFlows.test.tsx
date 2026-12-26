@@ -135,6 +135,90 @@ describe("shared operation feedback", () => {
     });
   });
 
+  describe("an upload is read out once, and not again at every percent", () => {
+    interface Upload {
+      readonly report: (percent: number) => void;
+      readonly fail: (error: Error) => void;
+    }
+
+    /** Picks photographs. Each upload that begins is caught, in turn, and stays out until it is failed. */
+    function startUploads(...names: readonly string[]): readonly Upload[] {
+      const uploads: Upload[] = [];
+      vi.mocked(uploadFile).mockImplementation((_file, _context, _id, onProgress) => new Promise((_resolve, reject) => {
+        uploads.push({
+          report: (percent) => { act(() => { onProgress?.({ loaded: percent, total: 100, percent }); }); },
+          fail: reject,
+        });
+      }));
+      const { container } = render(<FileUploader context="venue" contextId="venue-1" onUploaded={vi.fn()} />);
+      const input = container.querySelector("input");
+      if (input === null) throw new Error("Upload input missing");
+      fireEvent.change(input, { target: { files: names.map((name) => new File(["image"], name, { type: "image/jpeg" })) } });
+      return uploads;
+    }
+
+    function upload(uploads: readonly Upload[], index: number): Upload {
+      const one = uploads[index];
+      if (one === undefined) throw new Error(`Upload ${String(index)} has not begun`);
+      return one;
+    }
+
+    /** What a screen reader is given to read of a status: its text without what is hidden from it. */
+    function readOut(status: HTMLElement): string {
+      const copy = status.cloneNode(true) as HTMLElement;
+      for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+      return (copy.textContent ?? "").trim();
+    }
+
+    it("says once that a photograph is uploading, while the figure on the screen goes up", () => {
+      const uploads = startUploads("hall.jpg");
+      const { report } = upload(uploads, 0);
+      const said = new Set([readOut(screen.getByRole("status"))]);
+      for (let percent = 1; percent <= 100; percent += 1) {
+        report(percent);
+        const status = screen.getByRole("status");
+        said.add(readOut(status));
+        expect(status.textContent).toBe(`Uploading ${String(percent)}%`);
+        expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(String(percent));
+      }
+      expect([...said]).toEqual(["Uploading"]);
+      expect(screen.getByRole("progressbar", { name: "Uploading" }).getAttribute("aria-valuenow")).toBe("100");
+    });
+
+    it("shows a whole number, whatever part of the photograph has gone", () => {
+      const uploads = startUploads("hall.jpg");
+      upload(uploads, 0).report(33.4);
+      expect(screen.getByRole("status").textContent).toBe("Uploading 33%");
+    });
+
+    it("says each photograph's upload once when two go up together", () => {
+      const uploads = startUploads("hall.jpg", "stairs.jpg");
+      const said = new Set<string>();
+      for (const [first, second] of [[10, 5], [40, 35], [90, 70]] as const) {
+        upload(uploads, 0).report(first);
+        upload(uploads, 1).report(second);
+        const statuses = screen.getAllByRole("status");
+        expect(statuses.map((status) => status.textContent)).toEqual([`Uploading ${String(first)}%`, `Uploading ${String(second)}%`]);
+        for (const status of statuses) said.add(readOut(status));
+      }
+      expect([...said]).toEqual(["Uploading"]);
+    });
+
+    it("says again that it is uploading after a retry", async () => {
+      const uploads = startUploads("hall.jpg");
+      upload(uploads, 0).report(45);
+      await act(async () => { upload(uploads, 0).fail(new Error("Connection lost")); await Promise.resolve(); });
+      expect((await screen.findByRole("alert")).textContent).toBe("Connection lost");
+      expect(screen.queryByRole("status")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(uploads).toHaveLength(2);
+      expect(screen.queryByRole("alert")).toBeNull();
+      const status = screen.getByRole("status");
+      expect(status.textContent).toBe("Uploading 0%");
+      expect(readOut(status)).toBe("Uploading");
+    });
+  });
+
   it("marks confirmation work busy and clears the indicator after settling", () => {
     const props = { title: "Confirm change", message: "Apply this change?", onConfirm: vi.fn(), onCancel: vi.fn() };
     const { rerender } = render(<ConfirmModal {...props} inFlight />);
