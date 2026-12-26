@@ -552,6 +552,38 @@ describe.skipIf(testUrl === undefined)("the Pricing desk on isolated PostgreSQL"
     });
   });
 
+  // The evening slot's own hours, with the rates' times as PostgreSQL gives
+  // them ("00:30:00"): the day an evening starts decides its rate to the end.
+  it("prices an evening that ends after midnight on the day it starts, by a dated rate read from the database", async () => {
+    const daysFromTarget = (days: number): string => isoDate(Date.parse(`${dates.target}T00:00:00Z`) + days * DAY);
+    await pool.query(`INSERT INTO pricing_rules (venue_id, space_id, name, type, amount, currency, is_active, applies_from, applies_until, valid_from, valid_to, created_at)
+      VALUES ($1, $2, 'Grand Hall — Evening, raised', 'flat_rate', '3150.00', 'GBP', true, '19:00', '00:30', $3, $4, $5)`,
+    [VENUE, HALL, daysFromTarget(-2), dates.target, new Date("2026-02-01T09:00:00Z")]);
+    const held = await pool.query<{ applies_until: string }>("SELECT applies_until FROM pricing_rules WHERE name = 'Grand Hall — Evening, raised'");
+    expect(held.rows).toEqual([{ applies_until: "00:30:00" }]);
+
+    const evening = async (eventDate: string): Promise<unknown> => {
+      const res = await server.inject({
+        method: "POST", url: `/venues/${VENUE}/pricing/estimate`, headers: asSales,
+        payload: { spaceId: HALL, eventDate, startTime: "19:00", endTime: "00:30", guestCount: 120 },
+      });
+      expect(res.statusCode, `${eventDate}: ${res.body}`).toBe(200);
+      const estimate = PriceEstimateResponseSchema.safeParse(res.json<{ data: unknown }>().data);
+      if (!estimate.success) throw new Error(estimate.error.message);
+      return estimate.data;
+    };
+    const oneRate = (ruleName: string, amount: number) => ({
+      lineItems: [{ ruleName, description: "Flat rate", amount }],
+      subtotal: amount, modifiers: [], total: amount, currency: "GBP", otherCurrencyRates: [],
+    });
+    // Its last day: £3,150 to the end, though half an hour lies on the day after.
+    expect(await evening(dates.target)).toEqual(oneRate("Grand Hall — Evening, raised", 3150));
+    expect(await evening(daysFromTarget(-2))).toEqual(oneRate("Grand Hall — Evening, raised", 3150));
+    expect(await evening(daysFromTarget(1))).toEqual(oneRate("Grand Hall — Evening", 2800));
+    // The day before its first: £2,800, though half an hour lies on that first day.
+    expect(await evening(daysFromTarget(-3))).toEqual(oneRate("Grand Hall — Evening", 2800));
+  });
+
   // A rate is saved only with what its columns hold: ten digits of pounds
   // and whole pence for the amount, whole numbers for the least hours and guests,
   // and pounds as the currency. Past those PostgreSQL itself refuses the row,

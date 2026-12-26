@@ -324,6 +324,7 @@ export interface NewEnquiryData {
   readonly contactName: string;
   readonly contactEmail: string;
   readonly contactPhone: string | null;
+  /** The stored calendar date, YYYY-MM-DD: the email words it (formatCalendarDay). */
   readonly eventDate: string | null;
   readonly guestCount: number | null;
   readonly message: string | null;
@@ -350,7 +351,7 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
             <MetaRow label="Room" value={props.roomName ?? "Not chosen"} />
             <MetaRow label="From" value={props.source === null ? null : ENQUIRY_SOURCE_WORDS[props.source]} />
             <MetaRow label="Event type" value={props.eventType} />
-            <MetaRow label="Date" value={props.eventDate} />
+            <MetaRow label="Date" value={formatCalendarDay(props.eventDate)} />
             <MetaRow
               label="Guests"
               value={props.guestCount === null ? null : String(props.guestCount)}

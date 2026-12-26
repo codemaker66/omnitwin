@@ -92,16 +92,17 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
     if (files === null) return;
     const person = viewerId;
     const given = Array.from(files);
+    // No row is ever made for what is turned away here, so its notice is all there is: it stays until it is dismissed.
     if (given.length === 0) {
       // Something was dropped that is no file, such as a picture out of a web page.
-      addToast("Nothing was added: that was not a file. Use JPEG, PNG or WebP photographs of up to 10 MB each.", "error", { person });
+      addToast("Nothing was added: that was not a file. Use JPEG, PNG or WebP photographs of up to 10 MB each.", "error", { person, stay: true });
       return;
     }
     const otherKinds = given.filter((file) => !ACCEPTED_TYPES.includes(file.type));
     const photographs = given.filter((file) => ACCEPTED_TYPES.includes(file.type));
     const tooLarge = photographs.filter((file) => file.size > MAX_FILE_SIZE);
-    if (otherKinds.length > 0) addToast(`Skipped ${named(otherKinds)}: use JPEG, PNG or WebP photographs.`, "error", { person });
-    if (tooLarge.length > 0) addToast(tooLarge.length === 1 ? `${named(tooLarge)} exceeds 10 MB limit` : `${named(tooLarge)} exceed the 10 MB limit`, "error", { person });
+    if (otherKinds.length > 0) addToast(`Skipped ${named(otherKinds)}: use JPEG, PNG or WebP photographs.`, "error", { person, stay: true });
+    if (tooLarge.length > 0) addToast(tooLarge.length === 1 ? `${named(tooLarge)} exceeds 10 MB limit` : `${named(tooLarge)} exceed the 10 MB limit`, "error", { person, stay: true });
 
     for (const file of photographs.filter((photograph) => photograph.size <= MAX_FILE_SIZE)) {
       rowsGiven += 1;

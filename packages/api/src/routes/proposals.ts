@@ -60,6 +60,7 @@ import {
 } from "../state-machines/proposal.js";
 import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
+import { answerMayBeTold, shareLinkStanding } from "../services/proposal-share-links.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
 import {
   PROPOSAL_EVENT_FIXED,
@@ -168,6 +169,15 @@ const ListQuery = z.object({
 });
 
 /**
+ * Whether a proposal of the outer query has at least one link and every one of
+ * them is withdrawn, by the venue or by the erasure of a person. False with no
+ * link of this kind: one sent only with the older share code has none.
+ */
+const linksWithdrawn = sql<boolean>`COALESCE((
+  SELECT bool_and(${proposalShareTokens.revokedAt} IS NOT NULL) FROM ${proposalShareTokens}
+  WHERE ${proposalShareTokens.proposalId} = ${outerColumn(proposals.id)}), false)`;
+
+/**
  * A proposal with who it is for, their event's date, guests and occasion, and
  * what its latest version comes to. The deal, its contact and the enquiry
  * (the proposal's own, or its deal's) are read only at the proposal's own
@@ -234,8 +244,16 @@ function selectDeskProposals(db: Pick<ProposalTransaction, "select">) {
     // Whether any of its links is the kind that records being opened; one sent
     // only with the older share code has none.
     hasLink: sql<boolean>`EXISTS (SELECT 1 FROM ${proposalShareTokens} WHERE ${proposalShareTokens.proposalId} = ${outerColumn(proposals.id)})`,
-    // Whether the client's link still opens, as presentedStatus decides it.
-    linkOpen: sql<boolean>`(${outerColumn(proposals.status)} IN ('sent', 'changes_requested', 'accepted', 'declined', 'expired')
+    // Whether every link it was sent by is withdrawn.
+    linksWithdrawn,
+    // Whether the client's link still opens, as presentedStatus decides it,
+    // and not with every link withdrawn. An archived proposal goes by its
+    // status alone: there the desk reads this as "archived from accepted" and
+    // shows the contract and the deposit by it (recordsShown in the web's
+    // proposals-desk-format.ts), and a withdrawn link must not hide what the
+    // client signed and paid. linksWithdrawn says the rest.
+    linkOpen: sql<boolean>`((${outerColumn(proposals.status)} IN ('sent', 'changes_requested', 'accepted', 'declined', 'expired')
+        AND NOT ${linksWithdrawn})
       OR (${outerColumn(proposals.status)} = 'archived' AND COALESCE((
         SELECT ${proposalStatusHistory.fromStatus} FROM ${proposalStatusHistory}
         WHERE ${proposalStatusHistory.proposalId} = ${outerColumn(proposals.id)} AND ${proposalStatusHistory.toStatus} = 'archived'
@@ -391,7 +409,9 @@ async function recordProposalLifecycleChange(
   // other. Read again under that lock: a title the erasure has reworded since
   // is announced as it now reads, and a client's act it has erased (their
   // link revoked, or what they wrote deleted or without their name) is not
-  // copied at all. A client's answer on someone else's proposal that commits
+  // copied at all. An act through a link that the venue itself withdrew in
+  // that moment is announced: it was kept, and the team has to know of it.
+  // A client's answer on someone else's proposal that commits
   // after an erasure's reads is outside that erasure: it counts as made after
   // it. A busy minute delays the announcement rather than dropping it, and it
   // never holds the answer past the request's own time (db/connection-wait.ts).
@@ -400,7 +420,7 @@ async function recordProposalLifecycleChange(
       await db.transaction(async (tx) => {
         const [held] = await tx.select({ id: proposals.id, title: proposals.title }).from(proposals)
           .where(eq(proposals.id, proposal.id)).for("key share");
-        if (act !== undefined && (!(await linkStillOpen(tx, act.linkTokenId)) || !(await stillAsWritten(tx, act.written)))) return;
+        if (act !== undefined && (!(await answerMayBeTold(tx, act.linkTokenId)) || !(await stillAsWritten(tx, act.written)))) return;
         const title = held?.title ?? proposal.title;
         const now = (text: string): string => (title === proposal.title || proposal.title === "" ? text : text.split(proposal.title).join(title));
         await announceProposalChange(tx, { ...proposal, title }, { ...input, title: now(input.title), summary: now(input.summary) });
@@ -769,11 +789,13 @@ export async function proposalRoutes(
       request.log.error({ proposalId: proposal.id }, "stored proposal payload failed client-safe build");
       return reply.status(422).send({ error: "Save a version before previewing it", code: "PROPOSAL_HAS_NO_VERSION" });
     }
+    const [links] = await db.select({ withdrawn: linksWithdrawn }).from(proposals).where(eq(proposals.id, proposal.id)).limit(1);
     return { data: {
       ...clientSafe,
       accepted: sent ? clientSafe.accepted : null,
       sentVersion: proposal.sentVersion,
-      linkOpen: presented !== null,
+      // For every status, an archived one's too: the desk shows and hides nothing by this one.
+      linkOpen: presented !== null && links?.withdrawn !== true,
     } };
   });
 
@@ -1722,16 +1744,15 @@ async function holdProposal(tx: ProposalTransaction, id: string): Promise<Propos
   return row;
 }
 
-/** Whether the client's link still opens the proposal, read again under the
- *  proposal's lock. An erasure revokes the person's links in the same
- *  transaction as it takes their words (services/people-erasure.ts), so an
- *  answer that waited on it is refused instead of written after it. */
-async function linkStillOpen(tx: ProposalTransaction | Database, tokenId: string): Promise<boolean> {
-  const [token] = await tx.select({ revokedAt: proposalShareTokens.revokedAt }).from(proposalShareTokens)
-    .where(eq(proposalShareTokens.id, tokenId))
-    .limit(1);
-  return token !== undefined && token.revokedAt === null;
-}
+/** A link that opens nothing: one that never existed, one past its day, or one whose proposal is not to be shown. */
+const LINK_OPENS_NOTHING = { error: "Proposal not found", code: "NOT_FOUND" } as const;
+
+/** A link that was withdrawn, by the venue or by the erasure of a person. It says that alone: nothing of the proposal, the
+ *  venue, the day or anybody. */
+const LINK_WITHDRAWN = {
+  error: "This link was withdrawn. Please ask the venue team who sent it for a current one.",
+  code: "PROPOSAL_LINK_WITHDRAWN",
+} as const;
 
 const STATUS_CHANGED = {
   error: "The proposal changed while this was on its way. Reload it to see where it stands.",
@@ -1894,6 +1915,16 @@ export async function resolveProposalShareToken(
   if (proposal === undefined) return null;
   const presented = await presentedStatus(db, proposal);
   return presented === null ? null : { shareToken, proposal, presented };
+}
+
+/** What whoever holds a link is told when resolveProposalShareToken gives
+ *  null: that it was withdrawn, whatever became of its proposal since, or else
+ *  only that there is nothing to open. */
+async function closedLinkAnswer(db: Database, token: string): Promise<typeof LINK_WITHDRAWN | typeof LINK_OPENS_NOTHING> {
+  const [link] = await db.select({ revokedAt: proposalShareTokens.revokedAt }).from(proposalShareTokens)
+    .where(eq(proposalShareTokens.tokenHash, hashShareToken(token)))
+    .limit(1);
+  return link !== undefined && link.revokedAt !== null ? LINK_WITHDRAWN : LINK_OPENS_NOTHING;
 }
 
 /** The version a client's link shows: the one last sent. A version saved
@@ -2148,9 +2179,7 @@ export async function proposalShareRoutes(
     }
 
     const resolved = await resolveProposalShareToken(db, params.data.token);
-    if (resolved === null) {
-      return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
-    }
+    if (resolved === null) return reply.status(404).send(await closedLinkAnswer(db, params.data.token));
 
     // Answered before any version was saved: there is nothing it was shown.
     const shown = sentVersionOf(resolved.proposal);
@@ -2234,9 +2263,7 @@ export async function proposalShareRoutes(
     }
 
     const resolved = await resolveProposalShareToken(db, params.data.token);
-    if (resolved === null) {
-      return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
-    }
+    if (resolved === null) return reply.status(404).send(await closedLinkAnswer(db, params.data.token));
     const kind = parsed.data.kind;
     const { messageId } = parsed.data;
     const sent = { proposalId: resolved.proposal.id, shareTokenId: resolved.shareToken.id, kind, body: parsed.data.body };
@@ -2257,7 +2284,9 @@ export async function proposalShareRoutes(
       // read. A second request for changes at once is kept as it would have
       // been a moment later, without moving the proposal again.
       const held = await holdProposal(tx, resolved.proposal.id);
-      if (!(await linkStillOpen(tx, resolved.shareToken.id))) return "gone" as const;
+      const link = await shareLinkStanding(tx, resolved.shareToken.id);
+      if (link === "withdrawn") return "link withdrawn" as const;
+      if (link === "unknown") return "gone" as const;
       // The same message at the same moment waited here for the first to commit.
       if (messageId !== undefined) {
         const now = await heldUnderMessageId(tx, messageId, sent);
@@ -2311,7 +2340,8 @@ export async function proposalShareRoutes(
       const version = kind === "comment" && reading !== undefined && shows !== null && reading <= shows ? reading : shows;
       return { comment, moved: moves, version };
     });
-    if (result === "gone") return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
+    if (result === "link withdrawn") return reply.status(404).send(LINK_WITHDRAWN);
+    if (result === "gone") return reply.status(404).send(LINK_OPENS_NOTHING);
     if (result === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (result === "version") return reply.status(409).send(VERSION_CHANGED);
     if (result === "taken") return reply.status(409).send(MESSAGE_ID_TAKEN);
@@ -2362,9 +2392,7 @@ export async function proposalShareRoutes(
     }
 
     const resolved = await resolveProposalShareToken(db, params.data.token);
-    if (resolved === null) {
-      return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
-    }
+    if (resolved === null) return reply.status(404).send(await closedLinkAnswer(db, params.data.token));
     // Only the version the client read: a newer one sent since is theirs to
     // read before it can be accepted, even when someone has accepted it.
     const read = parsed.data.version;
@@ -2381,8 +2409,11 @@ export async function proposalShareRoutes(
       // arrives with the first is answered as the first was, and recorded
       // once; anything else that landed since the read (a withdrawal) stands.
       const held = await holdProposal(tx, resolved.proposal.id);
+      const link = await shareLinkStanding(tx, resolved.shareToken.id);
+      // Said before anything of the proposal, which may have gone with it.
+      if (link === "withdrawn") return "link withdrawn" as const;
       if (held === undefined) return "changed" as const;
-      if (!(await linkStillOpen(tx, resolved.shareToken.id))) return "gone" as const;
+      if (link === "unknown") return "gone" as const;
       if (read !== undefined && read !== sentVersionOf(held)) return "version" as const;
       if (held.status === "accepted") return "already" as const;
       if (held.status !== resolved.proposal.status) return "changed" as const;
@@ -2411,7 +2442,8 @@ export async function proposalShareRoutes(
       return { accepted: sentVersionOf(held), note };
     });
     if (outcome === "already") return { data: { status: "accepted", already: true } };
-    if (outcome === "gone") return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
+    if (outcome === "link withdrawn") return reply.status(404).send(LINK_WITHDRAWN);
+    if (outcome === "gone") return reply.status(404).send(LINK_OPENS_NOTHING);
     if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (outcome === "version") return reply.status(409).send(VERSION_CHANGED);
     await moveDealFor(db, resolved.proposal, "accepted", null, request.log);

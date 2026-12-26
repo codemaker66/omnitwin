@@ -111,6 +111,10 @@ export const ClientFileFactsSchema = z.object({
   /** What a request or a conversation is about. */
   eventId: z.string().optional(),
   bookingId: z.string().optional(),
+  /** When a deal came to the stage it stands at, ISO 8601, from the deal's own
+   *  timeline. Absent where the timeline does not say, and from an API from
+   *  before it said. */
+  stateSince: z.string().optional(),
 });
 export type ClientFileFacts = z.infer<typeof ClientFileFactsSchema>;
 

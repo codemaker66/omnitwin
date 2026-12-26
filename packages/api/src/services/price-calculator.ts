@@ -18,6 +18,7 @@ import {
   sumMinor,
   type Minor,
 } from "./money.js";
+import { EVENING_OVER_BY_MINUTE } from "./pricing-advice.js";
 export type { PricingType, LineItem, Modifier, OtherCurrencyRate };
 
 /** A pricing rule as received from DB (parsed). */
@@ -95,14 +96,13 @@ const DAY_NAMES = [
   "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 ] as const;
 
-/** Compute hours between two HH:MM time strings. */
+/** The hours from one HH:MM time to another, past midnight where the end is
+ *  the next morning's (spanEndMinute); 0 where the two make no event. They are
+ *  the clock's hours, as the price list is written in clock times: 19:00 to
+ *  03:00 is 8 on the two nights a year when the clocks change as well. */
 export function computeHours(startTime: string, endTime: string): number {
-  const [sh, sm] = startTime.split(":").map(Number) as [number, number];
-  const [eh, em] = endTime.split(":").map(Number) as [number, number];
-  const startMinutes = sh * 60 + sm;
-  const endMinutes = eh * 60 + em;
-  const diff = endMinutes - startMinutes;
-  return diff > 0 ? diff / 60 : 0;
+  const end = spanEndMinute(startTime, endTime);
+  return end === null ? 0 : (end - minutesOfDay(startTime)) / 60;
 }
 
 /** Get the lowercase day name for a YYYY-MM-DD date string. */
@@ -151,6 +151,25 @@ function minutesOfDay(hhmm: string): number {
   return h * 60 + m;
 }
 
+/**
+ * When an event ends, in minutes from the midnight that begins the day it
+ * starts, or null when the two times make no event. Everything that reads an
+ * event's times reads its end here.
+ *
+ * An end later on the clock is the same day's, 24:00 being the midnight that
+ * ends it. An end earlier on the clock, up to and including 06:00, is the next
+ * morning's, so 00:00 is the same as 24:00. The same time twice is null: nobody
+ * can tell no time at all from a whole day. So is an earlier end after 06:00,
+ * far more likely two times the wrong way round than an event of 23 hours.
+ */
+export function spanEndMinute(startTime: string, endTime: string): number | null {
+  const start = minutesOfDay(startTime);
+  const end = minutesOfDay(endTime);
+  if (end > start) return end;
+  if (end === start || end > EVENING_OVER_BY_MINUTE) return null;
+  return end + MINUTES_PER_DAY;
+}
+
 interface RuleWindow {
   readonly fromMinute: number;
   /** Past 1440 when the window runs past midnight. */
@@ -165,13 +184,15 @@ export function ruleWindow(rule: Pick<PricingRuleInput, "appliesFrom" | "applies
   return { fromMinute, untilMinute: until > fromMinute ? until : until + MINUTES_PER_DAY };
 }
 
-/** Whether [startTime, endTime) of one day lies inside the window. A span in
- *  the small hours ("00:00"–"00:30") sits inside a past-midnight window
+/** Whether the event [startTime, endTime) lies inside the window. One that
+ *  runs past midnight does when it starts no earlier than the window and ends
+ *  no later than the window's own end past midnight. A span wholly in the
+ *  small hours ("00:00"–"00:30") sits inside a past-midnight window
  *  ("19:00"–"00:30") as that window's second day. */
 export function windowHolds(window: RuleWindow, startTime: string, endTime: string): boolean {
   const start = minutesOfDay(startTime);
-  const end = minutesOfDay(endTime);
-  if (end <= start) return false;
+  const end = spanEndMinute(startTime, endTime);
+  if (end === null) return false;
   if (start >= window.fromMinute && end <= window.untilMinute) return true;
   const crossesMidnight = window.untilMinute > MINUTES_PER_DAY;
   return crossesMidnight && start + MINUTES_PER_DAY >= window.fromMinute && end + MINUTES_PER_DAY <= window.untilMinute;
@@ -315,6 +336,11 @@ function tieredCharge(rule: PricingRuleInput, guestCount: number): Charge | null
 /**
  * Calculate the price for an event based on pricing rules.
  * Pure function — receives all data as arguments.
+ *
+ * An evening that ends after midnight is priced on the day it starts, and this
+ * is meant: `eventDate` is that day, and it alone decides which dated rates
+ * hold and which weekday's and month's adjustments apply, to the end of the
+ * evening. Only the hours run on into the next morning.
  */
 export function calculatePrice(input: PriceCalculationInput): PriceResult {
   const { rules, spaceId, eventDate, startTime, endTime, guestCount } = input;

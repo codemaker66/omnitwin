@@ -261,6 +261,34 @@ describe("an estimate for a day and times that exist", () => {
     expect(res.json<{ data: { total: number } }>().data.total).toBe(total);
   });
 
+  // The evening slot's own hours, 19:00 to 00:30. The raised rate holds on its
+  // Saturday alone, so that is its first day and its last: the whole evening
+  // that begins on it is raised, and the two evenings beside it are not.
+  it.each([
+    { eventDate: "2027-06-11", endTime: "00:30", ruleName: "Grand Hall — Evening", amount: 2800 },
+    { eventDate: RAISED_DATE, endTime: "00:30", ruleName: RAISED_NAME, amount: 3150 },
+    { eventDate: RAISED_DATE, endTime: "00:00", ruleName: RAISED_NAME, amount: 3150 },
+    { eventDate: "2027-06-13", endTime: "00:30", ruleName: "Grand Hall — Evening", amount: 2800 },
+    { eventDate: NEXT_SATURDAY, endTime: "00:30", ruleName: "Grand Hall — Evening", amount: 2800 },
+  ])("prices an evening past midnight on the day it starts: $eventDate, 19:00 to $endTime, £$amount", async ({ eventDate, endTime, ruleName, amount }) => {
+    const res = await ask(stockedServer, { eventDate, startTime: "19:00", endTime });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json<{ data: unknown }>().data).toMatchObject({
+      lineItems: [{ ruleName, description: "Flat rate", amount }], total: amount,
+    });
+  });
+
+  it("answers an evening that ends by 06:00 the next morning, with no line when no slot holds it", async () => {
+    const res = await ask(stockedServer, { startTime: "20:00", endTime: "06:00" });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json<{ data: unknown }>().data).toMatchObject({ lineItems: [], total: 0 });
+  });
+
+  it("refuses midnight to midnight, which may be no time at all or a whole day", async () => {
+    const res = await ask(stockedServer, { startTime: "00:00", endTime: "00:00" });
+    expect(res.statusCode, res.body).toBe(400);
+  });
+
   it("prices the last minute of the day and a leap day", async () => {
     const res = await ask(stockedServer, { eventDate: "2028-02-29", startTime: "19:00", endTime: "23:59" });
     expect(res.statusCode, res.body).toBe(200);
@@ -273,9 +301,11 @@ describe("an estimate for a day and times that exist", () => {
     expect(res.json()).toEqual(REFUSAL);
   });
 
-  it.each(["19:00", "20:00"])("still says when the start is not before the end: 20:00 to %s", async (endTime) => {
+  it.each(["19:00", "20:00", "06:01"])("still says when the start is not before the end: 20:00 to %s", async (endTime) => {
     const res = await ask(stockedServer, { startTime: "20:00", endTime });
     expect(res.statusCode).toBe(400);
-    expect(res.json()).toEqual({ error: "startTime must be before endTime", code: "VALIDATION_ERROR" });
+    expect(res.json()).toEqual({
+      error: "The end must be later than the start, or by 06:00 the next morning", code: "VALIDATION_ERROR",
+    });
   });
 });

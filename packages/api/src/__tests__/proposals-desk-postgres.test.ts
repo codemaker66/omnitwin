@@ -53,6 +53,7 @@ interface DeskRow {
   readonly lastSentAt: string | null;
   readonly hasLink: boolean;
   readonly linkOpen: boolean;
+  readonly linksWithdrawn: boolean;
   readonly layoutRoomName: string | null;
   readonly layoutFromEnquiry: boolean;
   readonly enquiryLayoutId: string | null;
@@ -283,6 +284,46 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
     expect(byId.get(archivedAccepted)?.linkOpen).toBe(true);
     expect(byId.get(archivedUnrecorded)?.linkOpen).toBe(false);
     expect(byId.get(shareCodeOnly)).toMatchObject({ linkOpen: true, hasLink: false });
+  });
+
+  // T-1102. An archived proposal's `linkOpen` says it was archived from
+  // accepted, and the desk shows what the client signed and paid by it, so a
+  // link withdrawn is said by `linksWithdrawn` alone there.
+  it("says when every link of a proposal is withdrawn, and that its link no longer opens, except on an archived one", async () => {
+    const at = "2026-09-05T10:00:00Z";
+    const withLinks = async (title: string, status: string, links: readonly ("open" | "withdrawn")[]): Promise<string> => {
+      const id = await proposal(title, status, at, { version: 1 });
+      for (const link of links) {
+        await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix, revoked_at) VALUES ($1, $2, 'link', $3)",
+          [id, randomUUID(), link === "withdrawn" ? at : null]);
+      }
+      return id;
+    };
+    const archived = await withLinks("Archived from accepted", "archived", ["withdrawn"]);
+    const archivedUnaccepted = await withLinks("Archived from sent", "archived", ["withdrawn"]);
+    await pool.query("INSERT INTO proposal_status_history (proposal_id, from_status, to_status) VALUES ($1, 'accepted', 'archived'), ($2, 'sent', 'archived')",
+      [archived, archivedUnaccepted]);
+    // [linksWithdrawn, linkOpen]
+    const cases: readonly (readonly [string, readonly [boolean, boolean]])[] = [
+      [await withLinks("One of two withdrawn", "sent", ["withdrawn", "open"]), [false, true]],
+      [await withLinks("Both withdrawn", "sent", ["withdrawn", "withdrawn"]), [true, false]],
+      [await withLinks("Changes asked, withdrawn", "changes_requested", ["withdrawn"]), [true, false]],
+      [await withLinks("Accepted, withdrawn", "accepted", ["withdrawn"]), [true, false]],
+      [await withLinks("Declined, withdrawn", "declined", ["withdrawn"]), [true, false]],
+      [await withLinks("Expired, withdrawn", "expired", ["withdrawn"]), [true, false]],
+      [archived, [true, true]],
+      [archivedUnaccepted, [true, false]],
+      [await withLinks("Older code only", "sent", []), [false, true]],
+      [await withLinks("Draft", "draft", []), [false, false]],
+    ];
+    const byId = new Map((await desk()).data.map((row) => [row.id, row]));
+    for (const [id, expected] of cases) {
+      const row = byId.get(id);
+      expect([row?.linksWithdrawn, row?.linkOpen], row?.title).toEqual(expected);
+      const opened = await server.inject({ method: "GET", url: `/proposals/${id}`, headers: headers() });
+      const { data } = opened.json<{ data: DeskRow }>();
+      expect([data.linksWithdrawn, data.linkOpen], data.title).toEqual(expected);
+    }
   });
 
   it("gives the figure the client was sent once it is out, and the booker's latest while in hand", async () => {

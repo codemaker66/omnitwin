@@ -1,0 +1,152 @@
+[
+ {
+  "name": "an event from noon past midnight is refused",
+  "file": "packages/api/src/services/price-calculator.ts",
+  "old": "if (end === start || end > EVENING_OVER_BY_MINUTE) return null;",
+  "new": "if (end === start || end > EVENING_OVER_BY_MINUTE || start < 18 * 60) return null;",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/price-calculator.test.ts",
+   "src/__tests__/pricing-rules-read-guard.test.ts"
+  ]
+ },
+ {
+  "name": "midnight to midnight is a whole day",
+  "file": "packages/api/src/services/price-calculator.ts",
+  "old": "  if (end > start) return end;",
+  "new": "  if (end > start || start < EVENING_OVER_BY_MINUTE) return end;",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/price-calculator.test.ts",
+   "src/__tests__/pricing-rules-read-guard.test.ts"
+  ]
+ },
+ {
+  "name": "00:00 is a minute later than 24:00",
+  "file": "packages/api/src/services/price-calculator.ts",
+  "old": "return end + MINUTES_PER_DAY;",
+  "new": "return Math.max(end, 1) + MINUTES_PER_DAY;",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/price-calculator.test.ts",
+   "src/__tests__/pricing-rules-read-guard.test.ts"
+  ]
+ },
+ {
+  "name": "the small hours take the day before's adjustment",
+  "file": "packages/api/src/services/price-calculator.ts",
+  "old": "const dayOfWeek = getDayOfWeek(eventDate);",
+  "new": "const dayOfWeek = getDayOfWeek(startTime < \"06:00\" ? new Date(Date.parse(eventDate) - 86_400_000).toISOString().slice(0, 10) : eventDate);",
+  "cwd": "packages/api",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/price-calculator.test.ts",
+   "src/__tests__/pricing-rules-read-guard.test.ts"
+  ]
+ },
+ {
+  "name": "the links left are every proposal's",
+  "file": "packages/api/src/services/proposal-share-links.ts",
+  "old": ".where(and(eq(proposalShareTokens.proposalId, held.id), isNull(proposalShareTokens.revokedAt)));",
+  "new": ".where(isNull(proposalShareTokens.revokedAt));",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/proposal-client-page-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the list shows every proposal's links",
+  "file": "packages/api/src/services/proposal-share-links.ts",
+  "old": ".where(eq(proposalShareTokens.proposalId, proposalId))",
+  "new": ".where(sql`${proposalId}::text <> ''`)",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/proposal-client-page-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "an answer kept before the withdrawal is told to nobody",
+  "file": "packages/api/src/services/proposal-share-links.ts",
+  "old": "return byTheVenue !== undefined;",
+  "new": "return byTheVenue === undefined && false;",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/proposal-client-page-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the preview reads another proposal's links",
+  "file": "packages/api/src/routes/proposals.ts",
+  "old": "from(proposals).where(eq(proposals.id, proposal.id)).limit(1);\n    return { data: {",
+  "new": "from(proposals).limit(1);\n    return { data: {",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/proposal-client-page-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a contract is signed through a link that is no longer there",
+  "file": "packages/api/src/routes/contracts.ts",
+  "old": "if ((await shareLinkStanding(tx, shareToken.id)) !== \"open\") return \"link closed\" as const;",
+  "new": "if ((await shareLinkStanding(tx, shareToken.id)) === \"withdrawn\") return \"link closed\" as const;",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/contract-signatures-postgres.test.ts"
+  ]
+ }
+]

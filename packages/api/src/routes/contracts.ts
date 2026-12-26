@@ -31,6 +31,7 @@ import {
 } from "../services/contracts.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { proposalDeskPath } from "../services/client-answer-notice.js";
+import { shareLinkStanding } from "../services/proposal-share-links.js";
 import { resolveProposalShareToken } from "./proposals.js";
 
 // ---------------------------------------------------------------------------
@@ -277,6 +278,9 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
       // whichever holds the proposal first decides.
       const kept = await db.transaction(async (tx) => {
         const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1).for("update");
+        // Asked again under the hold, which a withdrawal of the link takes
+        // first: a signature that waited for one is not kept.
+        if ((await shareLinkStanding(tx, shareToken.id)) !== "open") return "link closed" as const;
         const now = await latestContractVersion(tx, proposal.id);
         if (now?.id !== latest.id) return "changed" as const;
         if (held === undefined || held.deletedAt !== null || !signable(held, now, document)) return "not signable" as const;
@@ -294,6 +298,7 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
         if (row === undefined) throw new Error("signature insert returned no row");
         return row.signedAt;
       });
+      if (kept === "link closed") return await reply.status(404).send({ error: "Not found", code: "NOT_FOUND" });
       if (kept === "changed") return await reply.status(409).send(CONTRACT_CHANGED);
       if (kept === "not signable") return await reply.status(409).send(NOT_SIGNABLE);
       signedAt = kept;

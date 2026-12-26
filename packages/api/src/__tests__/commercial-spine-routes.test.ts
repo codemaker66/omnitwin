@@ -136,6 +136,15 @@ describe("proposal-share and quote extension routes", () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it("answers for a proposal's links and for withdrawing one: signed in only, and by ids alone", async () => {
+    for (const [method, path] of [["GET", "share-links"], ["POST", `share-links/${QUOTE_ID}/withdraw`]] as const) {
+      const signedOut = await server.inject({ method, url: `/proposals/${PROPOSAL_ID}/${path}` });
+      expect(signedOut.statusCode, path).toBe(401);
+      const noId = await server.inject({ method, url: `/proposals/not-an-id/${path}`, headers: { authorization: `Bearer ${staffAToken()}` } });
+      expect([noId.statusCode, noId.json<{ code: string }>().code], path).toEqual([400, "VALIDATION_ERROR"]);
+    }
+  });
+
   it("validates token share routes without auth", async () => {
     const malformed = await server.inject({ method: "GET", url: "/proposal-share/bad" });
     expect(malformed.statusCode).toBe(400);

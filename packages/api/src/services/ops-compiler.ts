@@ -71,6 +71,7 @@ import {
   taskGroups,
   venues,
 } from "../db/schema.js";
+import { heldTogether } from "./event-day-staff-words.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import {
@@ -248,8 +249,27 @@ function toIsoOrNull(value: Date | null): string | null {
  *  4,000 characters (SafeOpsTextSchema). */
 const LONGEST_TEXT = 3800;
 
-function opsWording(text: string): string {
-  return safePlanningLanguage(text).replace(/\s+\n/gu, "\n").trim();
+/**
+ * How a text of a pack is worded, by who reads it.
+ *   - The venue's own team: heldTogether (event-day-staff-words.ts). The pack
+ *     of an event is the crew's working paper and only the team opens it
+ *     (eventAccessResponse, routes/ops-handoff.ts), so what the planner and the
+ *     client wrote stands there as they wrote it.
+ *   - Anybody else: safePlanningLanguage, the house's wording. A supplier's
+ *     pass shows the supplier lines, the pack's source label and the count of
+ *     what changed (routes/supplier-coordination.ts), and the pack's summary is
+ *     handed to the draft of a supplier's message (OpsHandoffPage.tsx), so
+ *     these keep it in every pack, and so do the supplier tasks, which copy the
+ *     lines. A pack without an event keeps it throughout: the layout's own
+ *     owner can open that one, and may be a client.
+ * Text held together slips past the rule that stops the venue making claims in
+ * public (SafeOpsTextSchema), so it must never reach a supplier, a client or
+ * the public.
+ */
+type Wording = (text: string) => string;
+
+function opsWording(text: string, wording: Wording): string {
+  return wording(text).replace(/\s+\n/gu, "\n").trim();
 }
 
 /** Where a long text may be parted, the best place first: between two pieces'
@@ -285,8 +305,8 @@ export function inParts(text: string, first: number, then: number): readonly str
   return rest.length === 0 ? parts : [...parts, rest];
 }
 
-function safeOpsText(text: string, maxLength = LONGEST_TEXT): string {
-  const trimmed = opsWording(text);
+function safeOpsText(text: string, wording: Wording, maxLength = LONGEST_TEXT): string {
+  const trimmed = opsWording(text, wording);
   const fallback = trimmed.length > 0 ? trimmed : "No additional operations note was captured.";
   const bounded = fallback.length <= maxLength ? fallback : `${fallback.slice(0, maxLength - 3).trim()}...`;
   return SafeOpsTextSchema.parse(bounded);
@@ -592,7 +612,7 @@ function compileSnapshotDiff(
       addedCount: 0,
       removedCount: 0,
       changedCount: 0,
-      summary: safeOpsText("No previous approved snapshot is available for comparison."),
+      summary: safeOpsText("No previous approved snapshot is available for comparison.", safePlanningLanguage),
       payload,
     };
   }
@@ -641,17 +661,17 @@ function compileSnapshotDiff(
     addedCount,
     removedCount,
     changedCount,
-    summary: safeOpsText(summary),
+    summary: safeOpsText(summary, safePlanningLanguage),
     payload,
   };
 }
 
-function compilePickList(snapshot: ConfigurationSheetSnapshot): readonly DraftPickListItem[] {
+function compilePickList(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftPickListItem[] {
   return [...placedCounts(snapshot.payload)]
     .sort((a, b) => `${a.category}:${a.name}`.localeCompare(`${b.category}:${b.name}`))
     .map((entry, index) => ({
-      name: safeOpsText(entry.name, 180),
-      category: safeOpsText(entry.category, 70),
+      name: safeOpsText(entry.name, wording, 180),
+      category: safeOpsText(entry.category, wording, 70),
       quantity: entry.qty,
       sourcePhase: null,
       sourceZone: null,
@@ -663,7 +683,7 @@ function compilePickList(snapshot: ConfigurationSheetSnapshot): readonly DraftPi
 /** Said where a row's notes go on in the next task. */
 const MORE_BELOW = " Its notes go on in the next task.";
 
-function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly DraftOpsTask[] {
+function compileSetupTasks(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
   const tasks: DraftOpsTask[] = [];
   for (const phase of snapshot.payload.phases) {
     for (const zone of phase.zones) {
@@ -673,15 +693,15 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly Draft
         const phaseLabel = titleCase(phase.phase);
         const title = `Set ${String(row.qty)} x ${row.name}`;
         const place = `Place in ${zoneLabel} during ${phaseLabel}.`;
-        const [notes, ...moreNotes] = inParts(opsWording(row.notes), LONGEST_TEXT - place.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
+        const [notes, ...moreNotes] = inParts(opsWording(row.notes, wording), LONGEST_TEXT - place.length - MORE_BELOW.length - 10, LONGEST_TEXT - 200);
         tasks.push({
           groupKey: "setup",
           phaseId: null,
           kind: "setup",
-          title: safeOpsText(title, 220),
+          title: safeOpsText(title, wording, 220),
           // The notes stand last, after "Notes: ": when their time is up they
           // are taken from there on (piece-note-retention.ts).
-          detail: safeOpsText(`${place}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`),
+          detail: safeOpsText(`${place}${moreNotes.length > 0 ? MORE_BELOW : ""}${notes === undefined ? "" : ` Notes: ${notes}`}`, wording),
           sortOrder: tasks.length,
           dueLabel: null,
           sourceRef: row.key,
@@ -693,7 +713,7 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly Draft
             xM: position.x,
             zM: position.z,
             floorLabel: null,
-            label: safeOpsText(`${row.name} - ${zoneLabel}`, 200),
+            label: safeOpsText(`${row.name} - ${zoneLabel}`, wording, 200),
             source: "frozen_snapshot",
           })),
         });
@@ -702,8 +722,8 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly Draft
             groupKey: "setup",
             phaseId: null,
             kind: "setup",
-            title: `${safeOpsText(title, 190)}: more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`,
-            detail: safeOpsText(`The same pieces as in the task before, not more of them. Notes: ${part}`),
+            title: `${safeOpsText(title, wording, 190)}: more notes (${String(index + 2)} of ${String(moreNotes.length + 1)})`,
+            detail: safeOpsText(`The same pieces as in the task before, not more of them. Notes: ${part}`, wording),
             sortOrder: tasks.length,
             dueLabel: null,
             sourceRef: row.key,
@@ -716,15 +736,15 @@ function compileSetupTasks(snapshot: ConfigurationSheetSnapshot): readonly Draft
   return tasks;
 }
 
-function compileBreakdownTasks(snapshot: ConfigurationSheetSnapshot): readonly DraftOpsTask[] {
+function compileBreakdownTasks(snapshot: ConfigurationSheetSnapshot, wording: Wording): readonly DraftOpsTask[] {
   return [...placedCounts(snapshot.payload)]
     .sort((a, b) => `${a.category}:${a.name}`.localeCompare(`${b.category}:${b.name}`))
     .map((entry, index) => ({
       groupKey: "breakdown",
       phaseId: null,
       kind: "breakdown" as const,
-      title: safeOpsText(`Break down ${entry.name}`, 220),
-      detail: safeOpsText(`Account for ${String(entry.qty)} x ${entry.name} from the approved handoff pack.`),
+      title: safeOpsText(`Break down ${entry.name}`, wording, 220),
+      detail: safeOpsText(`Account for ${String(entry.qty)} x ${entry.name} from the approved handoff pack.`, wording),
       sortOrder: index,
       dueLabel: null,
       sourceRef: `${entry.category}:${entry.name}`,
@@ -732,15 +752,15 @@ function compileBreakdownTasks(snapshot: ConfigurationSheetSnapshot): readonly D
     }));
 }
 
-function compileSequences(snapshot: ConfigurationSheetSnapshot, kind: "load_in" | "breakdown"): readonly DraftSequenceStep[] {
+function compileSequences(snapshot: ConfigurationSheetSnapshot, kind: "load_in" | "breakdown", wording: Wording): readonly DraftSequenceStep[] {
   const phases = kind === "load_in" ? snapshot.payload.phases : [...snapshot.payload.phases].reverse();
   const steps = phases
     .map((phase, index) => {
       const rowCount = phase.zones.reduce((count, zone) => count + zone.rows.length, 0);
       return {
         stepNumber: index + 1,
-        title: safeOpsText(`${kind === "load_in" ? "Load in" : "Break down"} ${titleCase(phase.phase)}`, 180),
-        detail: safeOpsText(`${String(rowCount)} row(s) from the approved snapshot are grouped in this phase.`),
+        title: safeOpsText(`${kind === "load_in" ? "Load in" : "Break down"} ${titleCase(phase.phase)}`, wording, 180),
+        detail: safeOpsText(`${String(rowCount)} row(s) from the approved snapshot are grouped in this phase.`, wording),
         sortOrder: index,
       };
     })
@@ -840,14 +860,14 @@ function compileSupplierInstructions(snapshot: ConfigurationSheetSnapshot): read
 
   return drafts.map((draft, index) => ({
     ...draft,
-    category: safeOpsText(draft.category, 70),
-    title: safeOpsText(draft.title, 180),
-    detail: safeOpsText(draft.detail),
+    category: safeOpsText(draft.category, safePlanningLanguage, 70),
+    title: safeOpsText(draft.title, safePlanningLanguage, 180),
+    detail: safeOpsText(draft.detail, safePlanningLanguage),
     sortOrder: index,
   }));
 }
 
-function compileRoomFlipPlans(eventGraph: EventPhaseGraph | null): readonly DraftRoomFlipPlan[] {
+function compileRoomFlipPlans(eventGraph: EventPhaseGraph | null, wording: Wording): readonly DraftRoomFlipPlan[] {
   if (eventGraph === null) return [];
   // Phases can tie on sortOrder (two added at once); the id settles the
   // order, so a flip's neighbours never depend on the order rows arrive in.
@@ -867,20 +887,20 @@ function compileRoomFlipPlans(eventGraph: EventPhaseGraph | null): readonly Draf
       durationMinutes: phase.durationMinutes,
       taskCount: Math.max(phase.opsTasksCount, 1),
       reviewGateCount: phase.reviewGatesCount,
-      notes: safeOpsText(`${phase.name} is an internal planning handoff phase. Confirm reset scope against the approved snapshot before staff execution.`),
+      notes: safeOpsText(`${phase.name} is an internal planning handoff phase. Confirm reset scope against the approved snapshot before staff execution.`, wording),
     });
   });
 
   return plans;
 }
 
-function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[]): readonly DraftOpsTask[] {
+function compileRoomFlipTasks(plans: readonly DraftRoomFlipPlan[], wording: Wording): readonly DraftOpsTask[] {
   return plans.map((plan, index) => ({
     groupKey: "room_flip",
     phaseId: plan.phaseId,
     kind: "room_flip" as const,
-    title: safeOpsText(`Prepare room flip ${String(index + 1)}`, 220),
-    detail: safeOpsText(`${plan.fromPhaseLabel ?? "Prior phase"} -> ${plan.toPhaseLabel ?? "next phase"}; target duration ${String(plan.durationMinutes)} min. ${plan.notes}`),
+    title: safeOpsText(`Prepare room flip ${String(index + 1)}`, wording, 220),
+    detail: safeOpsText(`${plan.fromPhaseLabel ?? "Prior phase"} -> ${plan.toPhaseLabel ?? "next phase"}; target duration ${String(plan.durationMinutes)} min. ${plan.notes}`, wording),
     sortOrder: index,
     dueLabel: plan.durationMinutes > 0 ? `${String(plan.durationMinutes)} min planning window` : null,
     sourceRef: plan.phaseId,
@@ -958,13 +978,13 @@ function partInstructions(special: string, notes: string, others: number): { rea
 }
 
 /** The parts of a long text that its document could not hold, as tasks to read before the room is set. */
-function compileReadingTasks(what: string, parts: readonly string[], sourceRef: string): readonly DraftOpsTask[] {
+function compileReadingTasks(what: string, parts: readonly string[], sourceRef: string, wording: Wording): readonly DraftOpsTask[] {
   return parts.slice(1).map((part, index) => ({
     groupKey: "setup",
     phaseId: null,
     kind: "setup" as const,
     title: `Read the rest of the ${what} (${String(index + 2)} of ${String(parts.length)})`,
-    detail: safeOpsText(part),
+    detail: safeOpsText(part, wording),
     sortOrder: index,
     dueLabel: null,
     sourceRef,
@@ -978,33 +998,34 @@ export function compileOpsHandoffDraft(input: {
   readonly eventGraph: EventPhaseGraph | null;
   readonly clientNotes: string | null;
 }): DraftOpsHandoff {
-  const pickListItems = compilePickList(input.snapshot);
+  const wording: Wording = input.eventGraph === null ? safePlanningLanguage : heldTogether;
+  const pickListItems = compilePickList(input.snapshot, wording);
   const supplierInstructions = compileSupplierInstructions(input.snapshot);
-  const rowTasks = compileSetupTasks(input.snapshot);
+  const rowTasks = compileSetupTasks(input.snapshot, wording);
   const beo = {
     snapshot: input.snapshot,
     eventGraph: input.eventGraph,
     pickList: pickListItems,
     supplierInstructionCount: supplierInstructions.length,
   };
-  const special = opsWording(input.snapshot.payload.instructions?.specialInstructions ?? "");
-  const notes = opsWording(input.clientNotes ?? "");
+  const special = opsWording(input.snapshot.payload.instructions?.specialInstructions ?? "", wording);
+  const notes = opsWording(input.clientNotes ?? "", wording);
   // The document without either text, but with what it says of one that is
   // missing: a digest is 64 characters, and a few tasks to read can add a
   // figure to the count of them.
   const others = opsWording(beoBodyOf({
     ...beo, specialInstructions: special === "" ? [] : [""], clientNotes: notes === "" ? [] : [""],
     digest: "0".repeat(64), setupTaskCount: rowTasks.length,
-  })).length + 4;
+  }), wording).length + 4;
   const texts = partInstructions(special, notes, others);
   const setupTasks = [
-    ...compileReadingTasks("special instructions", texts.special, SPECIAL_INSTRUCTIONS_SOURCE),
-    ...compileReadingTasks("client's notes", texts.notes, CLIENT_NOTES_SOURCE),
+    ...compileReadingTasks("special instructions", texts.special, SPECIAL_INSTRUCTIONS_SOURCE, wording),
+    ...compileReadingTasks("client's notes", texts.notes, CLIENT_NOTES_SOURCE, wording),
     ...rowTasks,
   ].map((task, index) => ({ ...task, sortOrder: index }));
-  const breakdownTasks = compileBreakdownTasks(input.snapshot);
-  const roomFlipPlans = compileRoomFlipPlans(input.eventGraph);
-  const roomFlipTasks = compileRoomFlipTasks(roomFlipPlans);
+  const breakdownTasks = compileBreakdownTasks(input.snapshot, wording);
+  const roomFlipPlans = compileRoomFlipPlans(input.eventGraph, wording);
+  const roomFlipTasks = compileRoomFlipTasks(roomFlipPlans, wording);
   const taskGroups: readonly DraftTaskGroup[] = [
     { key: "setup", title: "Setup tasks", kind: "setup", sortOrder: 0 },
     { key: "room_flip", title: "Room flip tasks", kind: "room_flip", sortOrder: 1 },
@@ -1041,24 +1062,25 @@ export function compileOpsHandoffDraft(input: {
   const summary = safeOpsText(
     `${input.snapshot.payload.space.name} handoff compiled from approved snapshot v${String(input.snapshot.version)}: ` +
     `${String(pickListItems.length)} pick-list line(s), ${String(allTasks.length)} task(s), ${String(supplierInstructions.length)} supplier note(s).`,
+    safePlanningLanguage,
   );
 
   return {
     summary,
-    sourceLabel: safeOpsText(`Approved configuration snapshot v${String(input.snapshot.version)}`, 180),
+    sourceLabel: safeOpsText(`Approved configuration snapshot v${String(input.snapshot.version)}`, safePlanningLanguage, 180),
     digest,
     taskGroups,
     opsTasks: allTasks,
-    pickListTitle: safeOpsText(`${input.snapshot.payload.space.name} furniture pick list`, 180),
+    pickListTitle: safeOpsText(`${input.snapshot.payload.space.name} furniture pick list`, wording, 180),
     pickListItems,
     supplierInstructions,
-    loadInSequence: compileSequences(input.snapshot, "load_in"),
-    breakdownSequence: compileSequences(input.snapshot, "breakdown"),
+    loadInSequence: compileSequences(input.snapshot, "load_in", wording),
+    breakdownSequence: compileSequences(input.snapshot, "breakdown", wording),
     roomFlipPlans,
-    beoTitle: safeOpsText(`${input.snapshot.payload.config.name} BEO internal handoff`, 180),
+    beoTitle: safeOpsText(`${input.snapshot.payload.config.name} BEO internal handoff`, wording, 180),
     beoBody: safeOpsText(beoBodyOf({
       ...beo, specialInstructions: texts.special, clientNotes: texts.notes, digest, setupTaskCount: setupTasks.length,
-    })),
+    }), wording),
     snapshotDiff,
   };
 }

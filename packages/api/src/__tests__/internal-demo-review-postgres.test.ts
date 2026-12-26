@@ -486,6 +486,7 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     const entries = response.json<{ data: { entries: Record<string, unknown>[] } }>().data.entries;
     expect(entries.find((entry) => entry["id"] === f.configId)).toMatchObject({
       reviewStatus: "under_review",
+      venueName: "Disposable venue",
       spaceName: "Room",
       plannerName: "Test actor",
       eventStartsAt: "2030-03-07T18:00:00.000Z",
@@ -501,6 +502,35 @@ describe.skipIf(target === undefined)("supported internal review routes on dispo
     expect(listed.find((entry) => entry["id"] === unlinked.configId)).toMatchObject({
       reviewStatus: "submitted", spaceName: "Room", plannerName: "Test actor", eventStartsAt: null, stageByName: "Test actor",
     });
+  });
+
+  it("names each layout's own venue to somebody who sees every venue, and shows a venue's reviewers theirs alone", async () => {
+    const north = { ...await fixture({ name: "Winter dinner", eventName: "Winter dinner" }), venueName: "North Hall" };
+    const south = { ...await fixture({ name: "Winter dinner", eventName: "Winter dinner" }), venueName: "South Hall" };
+    for (const f of [north, south]) {
+      await db.update(schema.venues).set({ name: f.venueName }).where(eq(schema.venues.id, f.venueId));
+      expect((await post(f, "submit")).statusCode).toBe(200);
+    }
+    const pending = async (headers: Fixture["headers"]): Promise<Record<string, unknown>[]> => {
+      const response = await server.inject({ method: "GET", url: "/configurations/reviews/pending", headers });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { entries: Record<string, unknown>[] } }>().data.entries;
+    };
+
+    const overseer = randomUUID();
+    const token = { id: overseer, name: "Test overseer", email: `${overseer}@example.test`, role: "admin", platformRole: "admin", venueId: null };
+    const everyVenue = await pending({ authorization: `Bearer ${JSON.stringify(token)}` });
+    for (const f of [north, south]) {
+      expect(everyVenue.find((entry) => entry["id"] === f.configId), f.venueName)
+        .toMatchObject({ name: "Winter dinner", venueId: f.venueId, venueName: f.venueName });
+    }
+
+    for (const [own, other] of [[north, south], [south, north]] as const) {
+      const listed = await pending(own.headers);
+      expect(listed.map((entry) => entry["id"]), own.venueName).toContain(own.configId);
+      expect(listed.map((entry) => entry["id"]), own.venueName).not.toContain(other.configId);
+      for (const entry of listed) expect(entry).toMatchObject({ venueId: own.venueId, venueName: own.venueName });
+    }
   });
 
   it("dates a layout in review by the booking still to come, and by the last one once all are over", async () => {

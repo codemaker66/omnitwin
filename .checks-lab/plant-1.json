@@ -1,0 +1,478 @@
+[
+ {
+  "name": "a refusal counts as a press that was never answered",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "refused(error, unansweredBefore);\n        return;\n      }\n      const now = await spacesApi.listVenues()",
+  "new": "refused(error, [...unansweredBefore, sent.slug]);\n        return;\n      }\n      const now = await spacesApi.listVenues()",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a wrong height forgets the press that was never answered",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "      tell(person, \"createSpace\", \"Height must be a positive number\");",
+  "new": "      spacesUnanswered.current = [];\n      tell(person, \"createSpace\", \"Height must be a positive number\");",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "whoever is signed in is shown another person's refusal",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "else if (stillSignedIn(person)) setDoubt({ about, words });",
+  "new": "else setDoubt({ about, words });",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a late answer to Undo wipes out what an open form says",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "if (!onScreen.current || noPlace) addToast(left",
+  "new": "if (!onScreen.current) addToast(left",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the page behind New Space says it as well",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "{undoSpace !== null && !showCreateSpace && doubt?.about",
+  "new": "{undoSpace !== null && doubt?.about",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a rule nobody can answer for is called not saved",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "ruleSaveUnanswered.current ||= saveMayHaveLanded(error);",
+  "new": "ruleSaveUnanswered.current = saveMayHaveLanded(error);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a rule that was not deleted is said for four seconds",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "addToast(actionError(error, \"Failed to delete pricing rule\"), \"error\", { person, stay: true });",
+  "new": "addToast(actionError(error, \"Failed to delete pricing rule\"), \"error\", { person });",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a photograph that is too large is said for four seconds",
+  "file": "packages/web/src/components/shared/FileUploader.tsx",
+  "old": "exceed the 10 MB limit`, \"error\", { person, stay: true });",
+  "new": "exceed the 10 MB limit`, \"error\", { person });",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/shared/__tests__/ActivityFlows.test.tsx"
+  ]
+ },
+ {
+  "name": "another name's refusal is taken for the unanswered press",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "!(earlier !== undefined && isSlugTaken(error))) {\n        // This press",
+  "new": "!(unansweredBefore.length > 0 && isSlugTaken(error))) {\n        // This press",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "another person is offered the deleted room by name",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "setSlugHolder(stillSignedIn(person) ? spacesApi.deletedRoomHoldingSlug(error) : null);",
+  "new": "setSlugHolder(spacesApi.deletedRoomHoldingSlug(error));",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a rule being deleted takes the reason away unread",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "deletingRuleId === null ? deletedRule : null",
+  "new": "deletedRule",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the strips are thought in sight behind Edit Space",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "deletingSpaceId !== null || editingSpace !== null || ruleForm !== null;",
+  "new": "deletingSpaceId !== null || ruleForm !== null;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a space that may be saved is called not saved",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "editSpaceUnanswered.current.length > 0 ? LEFT_BEFORE_ANSWER.editSpace : `Your changes",
+  "new": "`Your changes",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a rule that was not deleted is said to whoever is signed in",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "addToast(actionError(error, \"Failed to delete pricing rule\"), \"error\", { person, stay: true });",
+  "new": "addToast(actionError(error, \"Failed to delete pricing rule\"), \"error\", { person: useAuthStore.getState().user?.id ?? null, stay: true });",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the next rule inherits an unanswered save",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "    ruleSaveUnanswered.current = false;",
+  "new": "    ruleSaveUnanswered.current ||= false;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a second lost venue forgets the first",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "remember(venuesUnanswered, person, [...others, {",
+  "new": "remember(venuesUnanswered, person, [{",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a second lost space forgets the first",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "remember(spacesUnanswered, person, [...others, {",
+  "new": "remember(spacesUnanswered, person, [{",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a venue's name that is settled forgets the others",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "venue.slug === sent.slug) ? unansweredBefore : others);",
+  "new": "venue.slug === sent.slug) ? unansweredBefore : []);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a venue with another address is never the earlier press's own",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "venue.slug === sent.slug) ? unansweredBefore : others);",
+  "new": "venue.slug === sent.slug) ? others : others);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a space of another height is never the earlier press's own",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "space.slug === sent.slug) === true ? unansweredBefore : others);",
+  "new": "space.slug === sent.slug) === true ? others : others);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "any unanswered space makes any taken name doubtful",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "    } catch (error: unknown) {\n      if (!saveMayHaveLanded(error) && !(earlier !== undefined && isSlugTaken(error))) {",
+  "new": "    } catch (error: unknown) {\n      if (!saveMayHaveLanded(error) && !(unansweredBefore.length > 0 && isSlugTaken(error))) {",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a colleague's change says not saved over an unanswered save",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "addToast(editSpaceUnanswered.current.length > 0 ? LEFT_BEFORE_ANSWER.editSpace : LEFT_BEFORE_ANSWER.editSpaceChanged,",
+  "new": "addToast(LEFT_BEFORE_ANSWER.editSpaceChanged,",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "nobody hears of a new rule whose answer was lost",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "        else tell(person, \"saveRule\", RULE_UNCONFIRMED);\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a new rule read again as absent is called not created",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "        ruleSaveUnanswered.current = true;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "one person's unanswered venue is matched with another's press",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "venuesUnanswered.current.filter((press) => press.person === person);",
+  "new": "venuesUnanswered.current;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "one person's unanswered space is matched with another's press",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "spacesUnanswered.current.filter((press) => press.person === person);",
+  "new": "spacesUnanswered.current;",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a settled space's name is never forgotten",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "refused(error, now?.spaces.some((space) => !known.has(space.id) && space.slug === sent.slug) === true ? unansweredBefore : others);",
+  "new": "refused(error, unansweredBefore);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "New Space opens with the last form's unanswered names",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "                spacesUnanswered.current = [];\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "New Venue opens with the last form's unanswered names",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "            venuesUnanswered.current = [];\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a new space is sent while the deleted room comes back",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": " || (restoringSpace && slugHolder !== null) ||",
+  "new": " ||",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "the deleted room is asked back while a new space is sent",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "disabled={restoringSpace || creatingSpace}",
+  "new": "disabled={restoringSpace}",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a rule that is gone is one to open again",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "gone ? words : left);",
+  "new": "left);",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "a venue refused after an unanswered one is called not created",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "unanswered.length > 0 ? LEFT_BEFORE_ANSWER.createVenue",
+  "new": "unanswered.length > 1 ? LEFT_BEFORE_ANSWER.createVenue",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ },
+ {
+  "name": "what stood there is read at the second press",
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "old": "const known = earlier?.known ?? new Set(venues",
+  "new": "const known = new Set(venues",
+  "cwd": "packages/web",
+  "cmd": [
+   "pnpm",
+   "exec",
+   "vitest",
+   "run",
+   "src/components/dashboard/__tests__/AdminPanel.test.tsx"
+  ]
+ }
+]
