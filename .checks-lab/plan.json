@@ -1,0 +1,330 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "database-gate-1-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 1/3"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=1/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=2/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    },
+    {
+     "name": "database-gate-2-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 2/3"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "integration-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_integration_test\" && VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm --filter @omnitwin/api test:integration-db"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=3/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=6/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/enquiry-intake.test.ts src/enquiry-intake.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-home-postgres.test.ts src/__tests__/enquiry-sentence.test.ts src/__tests__/enquiry-summary-draft-postgres.test.ts src/__tests__/hold-promotion.test.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/__tests__/proposal-message-draft-postgres.test.ts src/__tests__/room-day-postgres.test.ts src/services/client-event-schedule.ts src/services/enquiry-contact.ts src/services/enquiry-event.ts src/services/enquiry-intake.ts src/services/enquiry-sentence.ts src/services/enquiry-summary-draft.ts src/services/hold-promotion.ts src/services/people-erasure-text.ts src/services/people-link.ts src/services/proposal-message-draft.ts src/services/room-day.ts"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/enquiries-log-call.spec.ts e2e/guest-numbers.spec.ts e2e/journeys/job-01-log-a-call.journey.ts e2e/journeys/support/stack.ts e2e/support/guest-numbers-server.ts src/__tests__/EventDayOpsPage.test.tsx src/api/client.ts src/api/crm.ts src/api/enquiries.ts src/api/enquiry-intake.ts src/api/events.ts src/components/dashboard/DashboardLayout.tsx src/components/dashboard/EnquiriesView.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/CallIntake.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/call-draft.test.ts src/components/dashboard/enquiries/call-draft.ts src/components/dashboard/enquiries/desk-focus.ts src/components/dashboard/enquiries/use-settled-read.ts src/components/dashboard/find/__tests__/FindPalette.test.tsx src/components/dashboard/find/find-model.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/proposals/AIMessageDraft.tsx src/components/shared/guest-numbers/GuestNumbers.tsx src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx src/components/shared/guest-numbers/__tests__/guest-number-words.test.ts src/components/shared/guest-numbers/__tests__/use-guests-shown.test.ts src/components/shared/guest-numbers/guest-number-words.ts src/components/shared/guest-numbers/use-guests-shown.ts src/lib/__tests__/stay-in-sight.test.ts src/lib/stay-in-sight.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx src/pages/LegalPage.tsx src/pages/__tests__/DashboardPage.reply-venue.test.tsx src/pages/__tests__/LegalPage.test.tsx src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/pages/hallkeeper/lib/__tests__/board-title.test.ts src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts src/pages/hallkeeper/lib/board-title.ts src/pages/hallkeeper/lib/day-board-state.ts src/test/event-numbers.ts"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=4/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=5/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "the-checks-own-tests",
+     "dir": ".",
+     "run": "node --test --test-concurrency=2 .github/gpu/*.test.mjs .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "planted-faults-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    },
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "database-gate-3-of-3",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 3/3"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "pnpm exec playwright install chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "the-app-the-cases-open-built",
+     "dir": "packages/web",
+     "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+    },
+    {
+     "name": "browser-shares-worked-out",
+     "dir": "packages/web",
+     "run": "rm -f /tmp/shares.env; GITHUB_ENV=/tmp/shares.env pnpm exec playwright test --list --test-list-invert=/tmp/not-cpu-tests.txt --reporter=../../.github/scripts/e2e-shard-weights.mjs && grep PWTEST_SHARD_WEIGHTS /tmp/shares.env"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=7/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 env $(cat /tmp/shares.env) E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=8/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "the-button-stays-in-sight-fifteen-times-beside-busy-processes",
+     "dir": "packages/web",
+     "run": "for n in 1 2 3; do (timeout 420 sh -c 'while :; do :; done' &) ; done; E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/guest-numbers.spec.ts --repeat-each=15 --workers=1 --retries=0 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "planted-faults-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "g": {
+   "steps": [],
+   "faults": {
+    "against": "against-g.txt",
+    "pkg": "web",
+    "names": [
+     "the-glide-runs-on",
+     "the-page-is-held-against-a-person",
+     "the-page-is-held-for-good",
+     "a-panel-that-scrolls-is-not-heard",
+     "focus-glides-by-itself",
+     "the-form-uses-the-plain-focus"
+    ]
+   }
+  },
+  "h": {
+   "steps": [],
+   "faults": {
+    "against": "against-h.txt",
+    "pkg": "web",
+    "only": "guest numbers",
+    "names": [
+     "a-lost-deal-offers-it",
+     "the-deal-shows-the-old-number",
+     "the-deal-is-not-read-again",
+     "the-deals-list-is-not-read-again",
+     "a-declined-enquiry-offers-it",
+     "the-enquiry-shows-the-old-number",
+     "the-list-shows-the-old-number",
+     "the-enquiry-is-not-read-again",
+     "an-ended-booking-offers-it",
+     "the-booking-shows-the-old-number",
+     "the-diary-is-not-read-again",
+     "the-booking-reads-its-own-copy",
+     "the-day-shows-the-old-number",
+     "the-day-is-not-read-again",
+     "the-deals-row-shows-the-old-number",
+     "the-booking-forgets-what-the-board-said",
+     "an-older-board-brings-the-old-number-back",
+     "the-number-goes-under-the-next-events-name",
+     "the-overview-keeps-the-old-number",
+     "the-counts-are-not-read-again",
+     "the-overviews-older-copy-is-opened",
+     "the-events-other-enquiries-keep-the-old-number",
+     "a-declined-enquiry-is-shown-the-new-number",
+     "another-events-enquiry-is-shown-it",
+     "an-event-that-is-over-offers-it"
+    ]
+   }
+  }
+ }
+}

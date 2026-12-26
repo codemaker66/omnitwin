@@ -87,6 +87,8 @@ describe.skipIf(testUrl === undefined)("the client's own home on isolated Postgr
   const tables: PgTable[] = [
     schema.users, schema.venues, schema.spaces, schema.configurations, schema.placedObjects,
     schema.events, schema.eventConfigurationLinks, schema.layoutVariants, schema.eventPhases, schema.bookings,
+    // An event's page reads who asked for a booking, so that it never shows a caller's number as the booking's name.
+    schema.enquiries,
   ];
 
   beforeAll(async () => {

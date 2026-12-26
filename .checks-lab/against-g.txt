@@ -1,0 +1,2 @@
+src/lib/__tests__/stay-in-sight.test.ts
+src/components/shared/guest-numbers/__tests__/GuestNumbers.test.tsx
