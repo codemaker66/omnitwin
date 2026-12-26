@@ -1,0 +1,18 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "twelve-seeds-seven-times",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh twelve-seeds-seven-times 7 0 src/__tests__/plan-save-history-postgres.test.ts"
+    },
+    {
+     "name": "twelve-seeds-five-times-beside-three-busy",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh twelve-seeds-five-times-beside-three-busy 5 3 src/__tests__/plan-save-history-postgres.test.ts"
+    }
+   ]
+  }
+ }
+}
