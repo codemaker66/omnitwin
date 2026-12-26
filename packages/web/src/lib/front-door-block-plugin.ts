@@ -116,6 +116,8 @@ export function frontDoorBlockPlugin(): Plugin {
     name: "venviewer-front-door-block",
     configResolved(config) {
       root = config.root;
+      // The page asks for the host as well, and offers no walk at the live one whatever the build (splat-access.ts). Here
+      // nobody knows it: a preview's build served there would change these words for the tour as its page comes.
       const deployed: unknown = config.define?.["import.meta.env.VITE_DEPLOY_ENV"];
       offers = gaussianSplatsAvailable({
         DEV: config.env["DEV"] === true,

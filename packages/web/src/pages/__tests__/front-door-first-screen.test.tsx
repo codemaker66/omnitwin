@@ -164,12 +164,17 @@ describe("the page takes the place of its first screen", () => {
     expect(ownPage()?.classList.contains("rooms--resolved")).toBe(true);
   });
 
-  it.each(["has been drawn", "could not be"])("keeps the photograph on the screen until the page's own %s", async (end) => {
+  it.each([
+    ["until the page's own has been drawn", true, 1_535],
+    ["until the page's own is there, though the browser could not say when it was drawn", false, 1_535],
+    ["for good where the page's own has no picture", false, 0],
+  ] as const)("keeps the photograph on the screen %s", async (_when, drawn, width) => {
     vi.useFakeTimers();
     let tell = (): void => undefined;
     vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(() => new Promise((ready, fail) => {
-      tell = () => { if (end === "has been drawn") ready(); else fail(new Error("no picture")); };
+      tell = () => { if (drawn) ready(); else fail(new Error("no picture")); };
     }));
+    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
     // The browser has the file already, which does not say that it can draw it in this frame.
     vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
     open("/");
@@ -184,7 +189,7 @@ describe("the page takes the place of its first screen", () => {
     expect(shown?.isConnected).toBe(true);
     tell();
     await vi.advanceTimersByTimeAsync(100);
-    expect(shown?.isConnected).toBe(false);
+    expect(shown?.isConnected).toBe(width === 0);
     expect(pictures[1]?.isConnected).toBe(true);
   });
 

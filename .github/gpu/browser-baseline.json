@@ -1358,12 +1358,12 @@
     },
     {
       "date": "2026-12-25",
-      "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
-      "sourceCommit": "ab48d8e6b18ab7d6b9aa4bcb1c83e1247488a292",
+      "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name or its photograph, that a link under the keyboard or a resting mouse keeps its colours, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
+      "sourceCommit": "09982dd675bfda4380a1321352c3e43aed8510d0",
       "sourceFile": "packages/web/e2e/front-door-first-screen.spec.ts",
-      "sourceFileGitBlobSha256": "403e07d7d2a667a0b6e2cf6854db0bcefee2637cb99c4f56dec2c229976947a7",
+      "sourceFileGitBlobSha256": "03b1b626c8068348d3b4ff00592ab278610544602b2a9dc2fb27c7131bb74114",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "02ce9b3a66fb2768d0c2ceec0e6daeb0922661d4c06f97bda3e64ee454c8c1c8",
+      "inventorySha256": "0a5675b4156b55226aec3ec842f54535d46a64c4f3e88779e55f4118a61d11b9",
       "caseIds": [
         "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc"
       ],

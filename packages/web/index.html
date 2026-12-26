@@ -201,8 +201,9 @@
         }
       }
     </script>
-    <!-- The build writes the home route's chunk preloads here, before the page's
-         stylesheet links so the script does not wait for them
+    <!-- The build writes here, in this order: the names of the style sheets, the
+         app's scripts and the home route's own files. The sheets themselves
+         stand at the end of <head>, so no script here waits for them
          (src/lib/home-route-preload-plugin.ts). -->
     <!-- home-route-preload -->
     <script>

@@ -18,7 +18,11 @@ needs the document and the site's own style sheet, and none of the scripts.
   A build that may draw the hall itself (development, a preview) writes the walk where the live site has the tour, as its page does.
 - The screen stands behind the opening screen in the file, so the watch over a dead line (T-1066) works at every address as before.
   That watch now asks for the opening screen, not for the whole document: a style sheet on its way can hold up the rest of it.
-- `lib/front-door-block.ts` and `RoomsHomePage.tsx`: the page takes its place when it has come, before the browser paints.
+- `lib/front-door-block.ts` and `RoomsHomePage.tsx`: the page takes its place when it has come, before the browser paints. The
+  photograph on the screen stays beneath until the browser has drawn the page's own.
+- `lib/home-route-preload-plugin.ts` and `index.html`: the files are asked for in the order in which they are needed, at every address
+  that `index.html` serves: the style sheets, the app, the page's own code, and the photograph of the hall last. The sheets used to
+  stand behind 140 KB of scripts, and the photograph, larger than all the rest, in front of the page's code.
 - `pages/front-door/first-screen.css` has the rules for that screen, moved out of `RoomsHomePage.css`: page and document use the
   one file.
 - The check of the live site, the photographs of it and `scripts/page-moves` ask for the app's own page at "/": the hall alone no
@@ -37,18 +41,28 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
   address was compared with the site as it was. The project's browser suite has Chrome only, which does not do this.
 - Its words are the page's own. A build that cannot write them stops.
 - Nothing holds up the opening screen while a style sheet is on its way.
-- The page can be used no later than before: no web font is asked for ahead of the app.
+- The page can be used no later than before on a phone, first visit and second: no web font is asked for ahead of the app. In an
+  office a second visit comes about 10 ms later, which nobody can see.
+- The style sheets are asked for before the app, and the photograph behind the app and the page's code, in Chrome, Safari's engine
+  and Firefox. Safari's engine asks as it comes to them, so the document itself has that order. A build that cannot make it stops.
+- As the page takes over, nobody sees it: the hall's name and photograph are there in every frame, and the link under the keyboard or
+  a resting mouse keeps its colours.
 - A press on the screen before the page is there does what it says.
 - What went wrong is said below it as soon as it is known; only the wait holds its words back for a moment.
 
 ## Held by
 
 - `front-door-first-screen.test.tsx`: the words against the rendered page of both kinds of build, the addresses, the other
-  documents, the build that stops, nothing to fetch in the built document, whose rules stand where, the keyboard, a press just then, the wait below, the message that is not held back.
-- `public-copy-sweep.test.ts`, on the built pages: no script that waits for a style sheet stands before the opening screen.
+  documents, the build that stops, nothing to fetch in the built document, whose rules stand where, the keyboard, a press just
+  then, the photograph that stays, the wait below, the message that is not held back.
+- `home-route-preload-plugin.test.ts`: the order of the files, and the build that stops. `planner-boot-prefetch.test.ts`: the
+  photograph's script is one of the document's own, and does nothing at a planner's address.
+- `public-copy-sweep.test.ts`, on the built pages: no script that waits for a style sheet stands before the opening screen; the sheets
+  are named before the app, and the photograph last.
 - `first-file-fails.test.tsx`: the watch acts as soon as the opening screen is there.
 - `e2e/front-door-first-screen.spec.ts`: the same screen in a browser, property by property, on a phone and a computer; never a
-  frame without the hall's name; "Ask about a date" pressed before the form is there; another address.
+  frame without the hall's name or its photograph, or in which a way in changes its colours; "Ask about a date" pressed before the
+  form is there; another address.
 
 ## Measurements
 

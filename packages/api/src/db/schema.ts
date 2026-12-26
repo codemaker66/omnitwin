@@ -602,6 +602,8 @@ export const configurations = pgTable("configurations", {
   index("configurations_space_state_idx").on(table.spaceId, table.state),
   index("configurations_venue_visibility_idx").on(table.venueId, table.visibility),
   index("configurations_venue_review_status_idx").on(table.venueId, table.reviewStatus),
+  // The layouts of one person: their own list, and whether they are a client of the venue.
+  index("configurations_user_idx").on(table.userId).where(sql`${table.userId} IS NOT NULL`),
   // Vocabularies added by migration 0073. The unions live in
   // @omnitwin/types (CONFIGURATION_STATUSES, CONFIGURATION_REVIEW_STATUSES,
   // VISIBILITY_OPTIONS, LAYOUT_STYLES); these keep the column from holding
@@ -900,6 +902,8 @@ export const enquiries = pgTable("enquiries", {
   check("enquiries_state_check", sql`${table.state} IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'withdrawn', 'archived')`),
   check("enquiries_source_check", sql`${table.source} IS NULL OR ${table.source} IN ('website', 'walkthrough', 'planner', 'phone', 'email', 'listing', 'assistant')`),
   index("enquiries_contact_idx").on(table.contactId).where(sql`${table.contactId} IS NOT NULL`),
+  // The enquiries under one guest's address, asked once for each guest lead shown or searched.
+  index("enquiries_guest_email_idx").on(table.guestEmail).where(sql`${table.guestEmail} IS NOT NULL`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -1136,6 +1140,8 @@ export const opportunities = pgTable("opportunities", {
   index("opportunities_venue_stage_idx").on(table.venueId, table.stage),
   index("opportunities_account_idx").on(table.clientAccountId),
   index("opportunities_source_enquiry_idx").on(table.sourceEnquiryId),
+  // The deals of one person.
+  index("opportunities_primary_contact_idx").on(table.primaryContactId).where(sql`${table.primaryContactId} IS NOT NULL`),
   index("opportunities_next_action_idx").on(table.venueId, table.nextActionDueAt),
   unique("opportunities_id_venue_unique").on(table.id, table.venueId),
   foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "opportunities_event_venue_fk" })
@@ -1344,6 +1350,8 @@ export const guestLeads = pgTable("guest_leads", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("guest_leads_email_idx").on(table.email),
+  // The guest leads that became one account.
+  index("guest_leads_converted_user_idx").on(table.convertedToUserId).where(sql`${table.convertedToUserId} IS NOT NULL`),
 ]);
 
 // ---------------------------------------------------------------------------

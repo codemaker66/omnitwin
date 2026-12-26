@@ -477,10 +477,11 @@ the CPU partition from 479 to 487.
 On 25 December 2026 one ordinary case is admitted in a spec of its own for the
 front door's first screen, which stands in the document before the page is
 there. On a phone and a computer the page takes its place with every property of
-every element as it was, never a frame without the hall's name and the keyboard
-on the same link; "Ask about a date" pressed before the page is there leads to
-the form; and another address shows none of it
-(`front-door-first-screen.spec.ts`). This changes the inventory from 493 to 494
+every element as it was, never a frame without the hall's name or its photograph,
+the keyboard on the same link and the link under a resting mouse still lit;
+"Ask about a date" pressed before the page is there leads to the form; and
+another address shows none of it (`front-door-first-screen.spec.ts`).
+This changes the inventory from 493 to 494
 and the CPU partition from 487 to 488.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with

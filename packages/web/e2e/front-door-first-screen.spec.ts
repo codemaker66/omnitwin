@@ -12,13 +12,14 @@ const PAGE = "[data-testid='rooms-home']";
 /** The page's own script, by the name each server gives it: the development server, and the app built for these cases. */
 const PAGE_SCRIPT = /\/(?:src\/pages\/RoomsHomePage\.tsx|assets\/RoomsHomePage-[\w-]+\.js)/u;
 
-/** The way in that lights up slowly, under a mouse or the keyboard. */
+/** The ways in light up slowly: this one is under the keyboard here, the other under a resting mouse. */
 const WAY_IN = "Walk the room";
+const OTHER_WAY_IN = "Plan Grand Hall";
 
 interface Watched { frames: number; without: number; bare: number; moved: number; faded: number; shift: number }
 declare global { interface Window { __watched: Watched } }
 
-/** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does the link with the keyboard change its colours?
+/** From now on, frame by frame: is the hall's name ever gone, or elsewhere? Does one of the ways in change its colours?
  *  Does the page ever stand there with a photograph of its own alone that the browser cannot draw yet? */
 function watch(): void {
   const seen: Watched = { frames: 0, without: 0, bare: 0, moved: 0, faded: 0, shift: 0 };
@@ -33,10 +34,10 @@ function watch(): void {
   };
   const names = (): Element[] => [...document.querySelectorAll("h1.rooms__heroName")].filter((name) => name.checkVisibility({ opacityProperty: true }));
   const first = names()[0]?.getBoundingClientRect().top;
-  const lit = (): string => {
-    const { color, backgroundColor } = getComputedStyle(document.activeElement ?? document.body);
+  const lit = (): string => [...document.querySelectorAll(".rooms__heroActions a")].map((way) => {
+    const { color, backgroundColor } = getComputedStyle(way);
     return `${color} on ${backgroundColor}`;
-  };
+  }).join(", ");
   const was = lit();
   const look = (): void => {
     const now = names();
@@ -106,6 +107,7 @@ test("the front door's first screen stands before its page is there, and the pag
     // The keyboard: past the skip link, the head's three links and the planner.
     for (let step = 0; step < 6; step += 1) await page.keyboard.press("Tab");
     await expect(standing.getByRole("link", { name: WAY_IN })).toBeFocused();
+    await standing.getByRole("link", { name: OTHER_WAY_IN }).hover();
 
     const before = await drawn(page, STANDING);
     expect(before.length).toBeGreaterThan(12);
@@ -115,6 +117,8 @@ test("the front door's first screen stands before its page is there, and the pag
     await expect(standing).toHaveCount(0);
     // The photograph that stood there goes once the browser has drawn the page's own.
     await expect(page.locator(`${PAGE} .rooms__hero img`)).toHaveCount(1);
+    // The link under the mouse is let go once the browser has found the mouse on it.
+    await expect.poll(() => page.locator(PAGE).getByRole("link", { name: OTHER_WAY_IN }).evaluate((way) => way.style.length)).toBe(0);
     expect.soft(await drawn(page, PAGE), `the same screen ${at}`).toEqual(before);
     await expect(page.locator(PAGE).getByRole("link", { name: WAY_IN })).toBeFocused();
     await expect(page.getByRole("heading", { name: "More rooms" })).toBeVisible();
