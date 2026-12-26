@@ -148,7 +148,14 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
   `Activity.css` keeps the opening screen unseen for its first second, so it never flashes up.
 - **It asks for no web font on a first visit.** The app does: fonts asked for
   earlier hold the app back on a weak line, and the page could be used later than without
-  the screen. The words stand in the face the page itself shows until its fonts have come.
+  the screen. The words stand in the browser's own type.
+- **The page goes on in that type until its own faces have come** (`keepType` in
+  `lib/front-door-block.ts`). In place of a word whose face is on its way Firefox shows nothing for the
+  first 100 ms, with `font-display: swap` as well: every word was gone for a moment as the page took
+  over. The page asks for every upright weight itself and waits for them; an italic, or a family of
+  its own, would have to be added there. The browser case fails for a word set in a face whose file has
+  not come; the unit cases hold that every weight is waited for, which Chrome cannot show: it takes a
+  weight that nobody asked for from the file it has, where Firefox asks anew.
 - **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
   keyboard stays on its link, the link under a resting mouse stays lit, and a link that somebody
   is pressing just then is left alone until the press has done its work.
