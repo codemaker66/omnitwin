@@ -10,20 +10,20 @@ const { engine, site, name } = args, out = args.out; mkdirSync(out, { recursive:
 const browser = await playwright[engine].launch({ headless: true, ...(engine === "chromium" ? { channel: "chromium" } : {}) });
 const eyes = await (await (await playwright.chromium.launch({ headless: true, channel: "chromium" })).newContext()).newPage();
 const tell = async (what) => (await fetch(`${site}/__${what}`)).text(), sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
-const PAGE = "RoomsHomePage-";
+const PAGE = args.hold ?? "RoomsHomePage-", FONTS = args.fonts === "free" ? "" : "&.woff2";
 const SIZES = { phone: { width: 390, height: 844 }, desk: { width: 1440, height: 900 } };
 function clock() {
   const notes = window.__notes = [];
   const note = (what) => notes.push([Math.round(performance.now()), what]);
   new MutationObserver((list) => { for (const m of list) { for (const n of m.removedNodes) if (n.id === "vv-front-door") note("the first screen goes"); for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches?.("#root .rooms, #root .rooms *") || n.querySelector?.(".rooms"))) { if (n.closest("#root")) note(`the page: ${n.className || n.tagName}`.slice(0, 60)); } } }).observe(document, { childList: true, subtree: true });
 }
-for (const [size, viewport] of Object.entries(SIZES)) for (const kind of ["taken", "stays"]) {
+for (const [size, viewport] of Object.entries(SIZES).filter(([one]) => (args.sizes ?? "phone,desk").split(",").includes(one))) for (const kind of (args.kinds ?? "taken,stays").split(",")) {
   const goes = kind === "taken" ? Number(args.goes ?? 8) : 3;
   for (let go = 1; go <= goes; go += 1) {
     const context = await browser.newContext({ viewport, locale: "en-GB", timezoneId: "Europe/London", serviceWorkers: "block", recordVideo: { dir: `${out}/films`, size: viewport } });
     const page = await context.newPage(); page.setDefaultTimeout(20_000); await page.addInitScript(clock);
     const born = Date.now();
-    await tell(`hold?${PAGE}&.woff2`); await page.goto(`${site}/`, { waitUntil: "commit" });
+    await tell(`hold?${PAGE}${FONTS}`); await page.goto(`${site}/`, { waitUntil: "commit" });
     await page.waitForFunction(() => { const i = document.querySelector("#vv-front-door img"); return i !== null && i.complete && i.naturalWidth > 0; }); await sleep(900);
     const bottom = await page.evaluate(() => document.querySelector(".rooms__hero").getBoundingClientRect().bottom);
     if (kind === "taken") { await tell(`go?${PAGE}`); await page.waitForFunction(() => document.querySelector("#root .rooms--resolved") !== null && document.querySelector("#vv-front-door") === null); }
