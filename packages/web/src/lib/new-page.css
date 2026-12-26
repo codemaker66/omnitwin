@@ -1,8 +1,6 @@
-/* Said, never seen (with .vv-sr-only). Fixed, so that it never makes a page
-   that fits the window scroll; and never on paper, where a fixed element is
-   printed on every page. */
+/* Said, never seen (with .vv-sr-only). In the page's top corner, so that it
+   never makes a page that fits the window scroll; and never on paper. */
 .vv-new-page-title {
-  position: fixed;
   top: 0;
   left: 0;
   margin: 0;
