@@ -1373,16 +1373,16 @@
     {
       "date": "2026-12-25",
       "reason": "The first screen of the public front door now stands in index.html, and the page takes its place when it has come. Its words are held to the page's by a unit test. That the two screens are the same in every property the browser draws them by, that no frame goes without the hall's name or its photograph, that a link under the keyboard or a resting mouse keeps its colours, and that a press before the page is there still leads to the form, are the browser's to show, so one browser case holds them.",
-      "sourceCommit": "5dd97b71f5b0b061e0c42862a0c21de8fce7a6b4",
+      "sourceCommit": "571ed438c7958294a9aa59ea427c12514a25bb23",
       "sourceFile": "packages/web/e2e/front-door-first-screen.spec.ts",
-      "sourceFileGitBlobSha256": "88dba637cdb5da4df8dda0f4169c9bf31e3789f44ab6f9e54c640ee8b9ead888",
+      "sourceFileGitBlobSha256": "59b82074bd85020172bb81e165100696f2bfc394dce6aa3b76fc14a2ce7e8a14",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "d58bfe3c6f9ded911abfff240ce5d6777dbe50939c78b98eeb9c781761e80d88",
+      "inventorySha256": "c2c5055a3264eede7bd09dfbc332f5b1d0207a9661549793fccbca375b9d7857",
       "caseIds": [
         "03b37dc17a6fa6fcf135-e620ab96ad5aa1e9cddc"
       ],
       "expectedStatus": "passed",
-      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public front door, signed out, in Chromium, at 390 by 844 and at 1440 by 900, against the development server, with the page's own file held back by the test and its web fonts kept away. It does not cover Firefox, Safari, a real phone, the built site or the time any of it takes. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs on the public front door, signed out, in Chromium, at 390 by 844 and at 1440 by 900, against the development server, with the page's own file and its photograph held back by the test and its web fonts kept away. It does not cover Firefox, Safari, a real phone, the built site or the time any of it takes. The listing's bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires fresh observed results in the browser verification of the change."
     }
   ],
   "cases": [

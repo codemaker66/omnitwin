@@ -156,8 +156,10 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
   document and the page's own, say `decoding="sync"`: they are drawn in the same frame as the words
   around them. With `async` a browser may draw the words first. Safari's engine did, and the hall was
   dark for some frames as the page took over. And the photograph on the screen stays beneath until
-  the browser has drawn the page's own (for good only where that never comes): a browser that may not
-  use the picture it has any more asks for it anew, and until then the page's own is empty.
+  the page's own has come (for good only where it never does): on a slow line it is still on its way,
+  and a browser that may not use the picture it has any more asks for it anew. The page listens for
+  its `load` and never calls `decode()`: while a decoding that this asked for runs, Safari's engine
+  draws nothing for the photograph, and the two share one picture, so both go dark.
 - **The files are asked for in this order:** the site's style sheets, then the app and the page's
   own code, then the photograph. They are sent in the order they are asked for, and the photograph
   is larger than the rest together: in front of the page's code it kept an old phone on a weak line

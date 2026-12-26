@@ -1,0 +1,22 @@
+--- a/packages/web/src/pages/RoomsHomePage.tsx
++++ b/packages/web/src/pages/RoomsHomePage.tsx
+@@ -348,7 +348,7 @@
+               {...({ fetchpriority: "high" } as { readonly fetchpriority: string })}
+               // In the same frame as the words around it. With "async" a browser may draw those first, and the hall
+               // went dark for some frames as this page took the place of index.html's first screen.
+-              decoding="sync"
++              decoding="async"
+             />
+             <div className="rooms__heroInk" aria-hidden="true" />
+             <div className="rooms__heroText">
+--- a/packages/web/src/pages/front-door/first-screen.html
++++ b/packages/web/src/pages/front-door/first-screen.html
+@@ -17,7 +17,7 @@
+ <main id="main-content" class="rooms__main" tabindex="-1">
+ <div class="rooms__stage">
+ <section class="rooms__hero" aria-labelledby="rooms-hero-name">
+-<img class="rooms__heroPoster" src="/images/venue/ladder/grand-hall-room-1535.webp" srcset="/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w" sizes="100vw" alt="The Grand Hall set for a wedding beneath its chandeliers" width="1280" height="720" fetchpriority="high" decoding="sync">
++<img class="rooms__heroPoster" src="/images/venue/ladder/grand-hall-room-1535.webp" srcset="/images/venue/ladder/grand-hall-room-480.webp 480w, /images/venue/ladder/grand-hall-room-768.webp 768w, /images/venue/ladder/grand-hall-room-1120.webp 1120w, /images/venue/ladder/grand-hall-room-1535.webp 1535w" sizes="100vw" alt="The Grand Hall set for a wedding beneath its chandeliers" width="1280" height="720" fetchpriority="high" decoding="async">
+ <div class="rooms__heroInk" aria-hidden="true">
+ </div>
+ <div class="rooms__heroText">
