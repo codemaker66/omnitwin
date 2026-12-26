@@ -181,7 +181,7 @@ describe("plannerRoutePreloadScript", () => {
       return element;
     });
     vi.stubGlobal("fetch", fetchMock);
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
     new Function(script)();
     return [...document.head.querySelectorAll("link")];
   }
@@ -282,6 +282,34 @@ describe("plannerRoutePreloadScript", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  const asked = (): HTMLLinkElement[] => [...document.head.querySelectorAll("link")];
+
+  it("has as many on their way at a time as it is told to, the next one once one has come or failed", () => {
+    run("/");
+    window.__vvPlannerPrefetch?.(1);
+    expect(asked()).toHaveLength(1);
+    asked()[0]?.dispatchEvent(new Event("load"));
+    expect(asked()).toHaveLength(2);
+    asked()[1]?.dispatchEvent(new Event("error"));
+    expect(asked()).toHaveLength(3);
+  });
+
+  it("asks for no more while it is told to wait, says whether any were still to come, and goes on with those", () => {
+    run("/");
+    const wait = (): boolean | undefined => window.__vvPlannerPrefetchWait?.();
+    expect(wait()).toBe(false);
+    window.__vvPlannerPrefetch?.(1);
+    expect(wait()).toBe(true);
+    asked()[0]?.dispatchEvent(new Event("load"));
+    expect(asked()).toHaveLength(1);
+    // They wait already.
+    expect(wait()).toBe(false);
+    window.__vvPlannerPrefetch?.();
+    expect(asked().map((link) => link.getAttribute("href"))).toEqual(
+      ["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"].map(absolute));
+    expect(wait()).toBe(false);
+  });
+
   it("asks for the files instead where the browser has no rel=prefetch, as Safari ships: two at a time, each read whole", async () => {
     let bodiesRead = 0;
     fetchMock.mockImplementation(() => {
@@ -298,6 +326,17 @@ describe("plannerRoutePreloadScript", () => {
     expect(document.head.querySelectorAll("link")).toHaveLength(0);
     expect(fetchMock.mock.calls).toEqual(["/assets/EditorPage-g.js", "/assets/three-k.js", "/assets/EditorPage-l.css"]
       .map((path) => [absolute(path), { credentials: "same-origin", priority: "low" }]));
+  });
+
+  it("waits in that way too: the two on their way are read whole, and the third is asked for when it goes on", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response("planner bytes")));
+    run("/", new Set(["modulepreload"]));
+    window.__vvPlannerPrefetch?.();
+    expect(window.__vvPlannerPrefetchWait?.()).toBe(true);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    window.__vvPlannerPrefetch?.();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("keeps asking for the rest when one file fails or its body breaks off, leaving nothing unhandled", async () => {
