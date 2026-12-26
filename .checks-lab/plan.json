@@ -1,0 +1,11 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    { "name": "api-lint", "dir": "packages/api", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/erasure-plan-document-postgres.test.ts src/__tests__/long-request.test.ts src/routes/people.ts src/services/people-erasure.ts" },
+    { "name": "api-typecheck", "dir": "packages/api", "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit" },
+    { "name": "long-requests", "dir": "packages/api", "run": "node ./node_modules/vitest/vitest.mjs run src/__tests__/long-request.test.ts" }
+   ]
+  }
+ }
+}

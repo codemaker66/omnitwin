@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
+import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, VENUE_TEAM_ROLES, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import { z } from "zod";
 import {
   accountMemberships,
@@ -37,6 +37,7 @@ import {
   recordMerges,
   requests,
   threads,
+  users,
   venues,
 } from "../db/schema.js";
 import { planDocuments } from "../db/plan-schema.js";
@@ -83,7 +84,11 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 //     deals and proposals point at themselves (the spine's links: one the
 //     join of old records made, or a writer linked) when no other live
 //     person's record points at it too (tiedToAnotherPerson), and the
-//     bookings from their enquiries or on those events.
+//     bookings from their enquiries or on those events;
+//   - when they asked for it, the layouts they made under an account of their
+//     own, whether or not anything else here leads to one
+//     (layoutsUnderTheirAccount). The 24-month pass leaves those: their
+//     account goes on, and they may be planning in it.
 // A deal made from their enquiry that another live person leads (a PA
 // enquired, her director became the main contact) is that person's, with its
 // proposals, the events of its deal and of its proposals' layouts (a hold
@@ -101,7 +106,8 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 // waits for the erasure or is seen by it. Residues the doc names: a decision
 // prepared on one of their bookings in the same moment keeps its reason; an
 // answer on someone else's proposal written after the reads counts as written
-// after the erasure; a booking written, a deal or proposal made for them, one
+// after the erasure; a booking written, a deal or proposal made for them, a
+// layout made or taken over under their account, one
 // of their records linked to an event, or one of their enquiries edited (its name, an address, its guest's
 // details, whose it is), between the reads and the locks makes the erasure
 // answer RETRY itself (ErasureMovedOn, not a deadlock); and these
@@ -332,7 +338,8 @@ export interface ErasureRecords extends WorkRecords {
   /** Of those, the ones they are the main contact of, and who takes over. */
   readonly handedOver: readonly { readonly householdId: string; readonly to: string }[];
   /** The layouts of their enquiries and of the proposals around them (their
-   *  own and nearby): the day-of contact and notes there name people. */
+   *  own and nearby), and of an account of theirs when they asked to be
+   *  erased: the day-of contact and notes there name people. */
   readonly layoutIds: readonly string[];
   /** Of those layouts, the pieces and saved revisions whose text names them. */
   readonly pieceIds: readonly string[];
@@ -463,6 +470,34 @@ export async function heldByOthers(
       inArray(lower(contactPoints.value), [...addressList]),
     ));
   return new Set([...onRecord, ...asPoint].map((row) => row.address));
+}
+
+/**
+ * The layouts at the venue that an account of theirs owns now: a plan they
+ * made and never sent stands on no enquiry, proposal or event, so nothing else
+ * here leads to it. Only their name and addresses leave it; the plan, its
+ * owner and the account stay.
+ *
+ * An account is theirs by its sign-in address: one on their own record here,
+ * that no other live person at the venue holds. One that stands only on an
+ * enquiry of theirs is not enough: whoever plans for them may have sent it
+ * from an account of their own. A record made from such an enquiry has that
+ * address on it, though, and nothing here can tell: the office looks at whose
+ * addresses stand on a record first (the same document). An account on this venue's own team, and a platform
+ * administrator's, is left out: its layouts are the house's, made for other
+ * people's events, where somebody on the team is rightly named. Those are read
+ * by hand (docs/operations/erasure-requests.md).
+ */
+async function layoutsUnderTheirAccount(tx: PeopleTx, venueId: string, addressList: readonly string[]): Promise<readonly string[]> {
+  if (addressList.length === 0) return [];
+  return idsOf(await tx.select({ id: configurations.id }).from(configurations)
+    .innerJoin(users, eq(users.id, configurations.userId))
+    .where(allOf(
+      eq(configurations.venueId, venueId),
+      inArray(lower(users.email), [...addressList]),
+      eq(users.platformRole, "none"),
+      or(isNull(users.venueId), ne(users.venueId, venueId), notInArray(users.role, [...VENUE_TEAM_ROLES])) ?? sql`false`,
+    )));
 }
 
 /** Their phone numbers as written: on their records and among their points. */
@@ -785,15 +820,15 @@ export async function eventsTheyPointAt(conn: PeopleConn, venueId: string, recor
   }).own;
 }
 
-/** A booking was written, one of their records was linked to an event, or one
- *  of their enquiries was edited, between the erasure's reads and its locks:
+/** A booking was written, a layout came under their account, one of their records
+ *  was linked to an event, or one of their enquiries was edited, between the erasure's reads and its locks:
  *  it would be locked out of order, or its text missed, so the erasure is
  *  rolled back and answered RETRY (SQLSTATE 40001, as lockConflictOf reads
  *  it), or tried again the next night. */
 export class ErasureMovedOn extends Error {
   readonly code = "40001";
   constructor() {
-    super("A booking, an event link or an enquiry of theirs was written while the erasure was finding their records; try again");
+    super("A booking, a layout, an event link or an enquiry of theirs was written while the erasure was finding their records; try again");
     this.name = "ErasureMovedOn";
   }
 }
@@ -969,7 +1004,11 @@ function sameRows(before: readonly Readonly<Record<string, string | null>>[], no
  * on those locks; one written between the reads and the locks would be
  * locked out of order, so the erasure answers RETRY (ErasureMovedOn).
  */
-async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock: boolean }): Promise<ErasureRecords> {
+async function around(
+  tx: PeopleTx,
+  base: RecordsBase,
+  options: { readonly lock: boolean; readonly accountAddresses?: readonly string[] },
+): Promise<ErasureRecords> {
   const enquiryIds = base.enquiries.map((row) => row.id);
   const dealsOfTheirs = allOf(
     eq(opportunities.venueId, base.venueId),
@@ -1077,7 +1116,8 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   const eventLayouts = eventIds.length + nearEventIds.length === 0 ? [] : await tx
     .select({ id: eventConfigurationLinks.configurationId }).from(eventConfigurationLinks)
     .where(inArray(eventConfigurationLinks.eventId, [...eventIds, ...nearEventIds]));
-  const layoutIds = distinct([...proposalLayoutIds, ...once.layoutIds, ...eventLayouts.map((row) => row.id)]);
+  const readAccountLayouts = () => layoutsUnderTheirAccount(tx, base.venueId, options.accountAddresses ?? []);
+  const layoutIds = distinct([...proposalLayoutIds, ...once.layoutIds, ...eventLayouts.map((row) => row.id), ...await readAccountLayouts()]);
   const sheetIds = layoutIds.length === 0 ? [] : (await tx.select({ id: configurationSheetSnapshots.id })
     .from(configurationSheetSnapshots).where(inArray(configurationSheetSnapshots.configurationId, layoutIds))).map((row) => row.id);
   // Their names, with every casing they typed on someone else's proposal.
@@ -1141,6 +1181,9 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     }
     await lockRows(tx, "events", [...eventIds, ...nearEventIds]);
     await lockRows(tx, "configurations", layoutIds);
+    // A plan they made, or took over, between the reads and these locks holds
+    // their name and is not among them: the erasure is tried again (RETRY).
+    if ((await readAccountLayouts()).some((id) => !layoutIds.includes(id))) throw new ErasureMovedOn();
     named = await findNamed();
     await lockRows(tx, "placed_objects", named.pieceIds);
     await lockRows(tx, "configuration_layout_revisions", named.revisionIds);
@@ -1188,8 +1231,15 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
 }
 
 /** Everything that is theirs at the venue, locked. The caller has locked the
- *  person (`SELECT … FOR UPDATE`), who is neither merged nor erased. */
-export async function findPersonRecords(tx: PeopleTx, person: ContactRow): Promise<ErasureRecords> {
+ *  person (`SELECT … FOR UPDATE`), who is neither merged nor erased.
+ *  `accountPlans`: the plans under an account of theirs too, for an erasure
+ *  they asked for. The 24-month pass does not take those: nobody asked, and
+ *  the account they are kept in goes on. */
+export async function findPersonRecords(
+  tx: PeopleTx,
+  person: ContactRow,
+  options: { readonly accountPlans: boolean } = { accountPlans: false },
+): Promise<ErasureRecords> {
   const venueId = person.venueId;
   const chain = await tx.execute<{ id: string }>(sql`
     with recursive chain(id) as (
@@ -1207,11 +1257,8 @@ export async function findPersonRecords(tx: PeopleTx, person: ContactRow): Promi
     .where(allOf(inArray(contactPoints.contactId, ids), eq(contactPoints.kind, "email")));
   const linked = await tx.select({ id: enquiries.id, email: enquiries.email, guestEmail: enquiries.guestEmail }).from(enquiries)
     .where(allOf(eq(enquiries.venueId, venueId), inArray(enquiries.contactId, ids)));
-  const known = addresses([
-    ...people.map((row) => row.email),
-    ...points.map((row) => row.value),
-    ...linked.flatMap((row) => [row.email, row.guestEmail]),
-  ]);
+  const onRecord = addresses([...people.map((row) => row.email), ...points.map((row) => row.value)]);
+  const known = addresses([...onRecord, ...linked.flatMap((row) => [row.email, row.guestEmail])]);
   const shared = await heldByOthers(tx, venueId, ids, known);
   const own = known.filter((address) => !shared.has(address));
   // The numbers that are theirs alone: a caller who gave no address and is
@@ -1270,7 +1317,7 @@ export async function findPersonRecords(tx: PeopleTx, person: ContactRow): Promi
     accountIds,
     ...await ownHouseholds(tx, ids, accountIds),
     names,
-  }, { lock: true });
+  }, { lock: true, accountAddresses: options.accountPlans ? onRecord.filter((address) => !shared.has(address)) : [] });
 }
 
 /**
@@ -1793,6 +1840,9 @@ async function notesToKeep(tx: PeopleTx, records: ErasureRecords): Promise<{ rea
 /** The name the join gives an event when its record gives none. */
 const UNNAMED_EVENT = "Event";
 
+/** Saved versions of layouts read and reworded together. One holds a whole room, about 70 KB with 150 pieces. */
+const REVISIONS_AT_ONCE = 40;
+
 /** What the join of old records named an event made for an enquiry, and its
  *  client, from the enquiry's name: the name trimmed as JavaScript's trim()
  *  trims (the join's js_whitespace is that set) and cut to 200 characters (the
@@ -2289,7 +2339,8 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
 
 /**
  * The layouts of their enquiries, proposals and events (their own, and those
- * around another person's deal made from their enquiry), the pieces placed
+ * around another person's deal made from their enquiry) and of an account of
+ * theirs (layoutsUnderTheirAccount), the pieces placed
  * on them, the stored document of a layout kept as one (plan_documents), the
  * layout's saved revisions (a piece's note and label), and every event sheet
  * issued from them: a sheet freezes the layout's name and planner
@@ -2363,15 +2414,19 @@ async function rewordLayouts(tx: PeopleTx, records: ErasureRecords, names: reado
     changed.push(`plan_documents:${plan.configurationId}`);
     touched.add(plan.configurationId);
   }
-  const revisions = records.revisionIds.length === 0 ? [] : await tx
-    .select({ id: configurationLayoutRevisions.id, configurationId: configurationLayoutRevisions.configurationId, payload: configurationLayoutRevisions.payload })
-    .from(configurationLayoutRevisions).where(inArray(configurationLayoutRevisions.id, [...records.revisionIds])).for("no key update");
-  for (const revision of revisions) {
-    const payload = planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names);
-    if (payload === revision.payload) continue;
-    await tx.update(configurationLayoutRevisions).set({ payload }).where(eq(configurationLayoutRevisions.id, revision.id));
-    changed.push(`configuration_layout_revisions:${revision.id}`);
-    touched.add(revision.configurationId);
+  // A few at a time: every save is kept, whole, and an account can have thousands.
+  for (let from = 0; from < records.revisionIds.length; from += REVISIONS_AT_ONCE) {
+    const revisions = await tx
+      .select({ id: configurationLayoutRevisions.id, configurationId: configurationLayoutRevisions.configurationId, payload: configurationLayoutRevisions.payload })
+      .from(configurationLayoutRevisions).where(inArray(configurationLayoutRevisions.id, records.revisionIds.slice(from, from + REVISIONS_AT_ONCE)))
+      .for("no key update");
+    for (const revision of revisions) {
+      const payload = planRevisionWithoutNames(revision.payload, documentWithoutThem(revision.payload, names, records.phones), names);
+      if (payload === revision.payload) continue;
+      await tx.update(configurationLayoutRevisions).set({ payload }).where(eq(configurationLayoutRevisions.id, revision.id));
+      changed.push(`configuration_layout_revisions:${revision.id}`);
+      touched.add(revision.configurationId);
+    }
   }
   const sheets = await tx
     .select({ id: configurationSheetSnapshots.id, configurationId: configurationSheetSnapshots.configurationId, payload: configurationSheetSnapshots.payload })
@@ -2495,16 +2550,16 @@ export type ErasureOutcome =
   | { readonly ok: false; readonly refusal: ErasureRefusal };
 
 /**
- * Erase a person the caller has locked (`SELECT … FOR UPDATE`), who is
- * neither merged into someone else nor already erased. Returns the counts,
- * or why it refused; a refusal has changed nothing.
+ * Erase a person who asked for it, whom the caller has locked (`SELECT … FOR
+ * UPDATE`) and who is neither merged into someone else nor already erased.
+ * Returns the counts, or why it refused; a refusal has changed nothing.
  */
 export async function eraseLockedPerson(
   tx: PeopleTx,
   person: ContactRow,
   input: { readonly actorUserId: string | null; readonly now: Date },
 ): Promise<ErasureOutcome> {
-  return eraseFoundPerson(tx, person, await findPersonRecords(tx, person), input);
+  return eraseFoundPerson(tx, person, await findPersonRecords(tx, person, { accountPlans: true }), input);
 }
 
 /** As eraseLockedPerson, with the records already found in this transaction. */
