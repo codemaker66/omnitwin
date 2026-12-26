@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Rollup } from "vite";
 import {
   HOME_ROUTE_PRELOAD_MARKER,
   PLANNER_PATH_PATTERN,
+  filesInOrder,
   homeRoutePreload,
   homeRoutePreloadScript,
   injectHomeRoutePreload,
@@ -101,6 +103,34 @@ describe("injectHomeRoutePreload", () => {
   });
 });
 
+// A line sends files in the order they are asked for. In another order the page can be used seconds later on a weak phone,
+// and nothing on the screen says why.
+describe("the order in which a page's files are asked for", () => {
+  const entry = '<script type="module" crossorigin src="/assets/index-a.js"></script>';
+  const shared = '<link rel="modulepreload" crossorigin href="/assets/react-vendor-b.js">';
+  const sheet = (name: string): string => `<link rel="stylesheet" crossorigin href="/assets/${name}.css">`;
+  const named = (name: string): string => `<link rel="preload" as="style" crossorigin href="/assets/${name}.css">`;
+  const mark = HOME_ROUTE_PRELOAD_MARKER;
+
+  it("names every style sheet first, in their own order, then the app's scripts, and leaves the sheets where they are", () => {
+    const html = filesInOrder(`<head>${mark}<script>photograph()</script>\n    ${entry}\n    ${shared}\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
+    expect(html).toBe(`<head>${named("shared-c")}\n    ${named("index-d")}\n    ${entry}\n    ${shared}\n    ${mark}<script>photograph()</script>\n    ${sheet("shared-c")}\n    ${sheet("index-d")}\n  </head>`);
+  });
+
+  it("stops the build when the files are not where it puts them, rather than shipping the slower page", () => {
+    const files = `${entry}${shared}${sheet("index-d")}`;
+    for (const page of [`${mark}${entry}${shared}`, `${mark}${shared}${sheet("index-d")}`, `${mark}${sheet("shared-c")}${entry}${sheet("index-d")}`, `${files}${mark}`]) {
+      expect(() => filesInOrder(`<head>${page}</head>`), page).toThrow(/home-route-preload: \d of the page's \d style sheets/u);
+    }
+  });
+
+  it("asks for the hall's photograph behind the front door's own files", () => {
+    const index = readFileSync("index.html", "utf8");
+    expect(index.split("heroPreload.setAttribute(\"imagesrcset\"")).toHaveLength(2);
+    expect(index.indexOf("heroPreload")).toBeGreaterThan(index.indexOf(HOME_ROUTE_PRELOAD_MARKER));
+  });
+});
+
 describe("homeRoutePreloadScript", () => {
   const script = homeRoutePreloadScript({ modules: ["assets/a.js"], styles: ["assets/a.css"] }, "/");
 
@@ -181,7 +211,7 @@ describe("plannerRoutePreloadScript", () => {
       return element;
     });
     vi.stubGlobal("fetch", fetchMock);
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
     new Function(script)();
     return [...document.head.querySelectorAll("link")];
   }
