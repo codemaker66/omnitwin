@@ -1,0 +1,38 @@
+[
+ {
+  "name": "another event's phase opens the set-up",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "!eventIds.includes(phase.eventId) || ",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/sheet-paper-check-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the hours of the layout's events read together are left out",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "      timingFromRows(config, servedIds, held, booking, rows),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/sheet-paper-check-postgres.test.ts"
+  ]
+ }
+]

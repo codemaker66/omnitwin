@@ -17,7 +17,8 @@ arrival is the floor's record of the door.
 | Rules | `packages/api/src/services/supplier-arrivals.ts` (the move rule: `plannedAfterMove`) |
 | Retention pass | `packages/api/src/services/supplier-arrival-retention.ts`, run by `scripts/run-cleanup.ts` and `POST /admin/cleanup`; dry run at `POST /admin/retention/supplier-contacts` |
 | Board | `packages/web/src/pages/hallkeeper/DayBoardSuppliers.tsx`, `lib/use-supplier-arrivals.ts`, `lib/supplier-times.ts`, `lib/supplier-notices.ts` |
-| Proof | `packages/api/src/__tests__/supplier-arrivals-postgres.test.ts` (on PostgreSQL), `supplier-arrivals-move.test.ts` (the move rule) |
+| Event-day board (`/ops/events/<id>`) | `listEventArrivals` in `services/supplier-arrivals.ts`, said by `supplierArrivalLine` in `services/event-day-ops.ts`: read only, the arrivals of the event's own bookings, with no contact or note, and no marking there |
+| Proof | `packages/api/src/__tests__/supplier-arrivals-postgres.test.ts` (on PostgreSQL), `supplier-arrivals-move.test.ts` (the move rule), `event-day-ops.test.ts` (the event-day board's words) |
 
 ## Rules the code holds
 
@@ -26,6 +27,10 @@ arrival is the floor's record of the door.
   read and write is scoped by venue, and the composite key onto
   `bookings(id, venue_id)` keeps any writer from filing one venue's supplier
   under another venue's booking. The wall reads none: it shows no contacts.
+  The event-day board reads its event's arrivals behind the same
+  `canManageVenue`, which its route checks for the event's venue, and leaves
+  out what the next rule leaves out. It never reads their contact or note:
+  those are shown on the Day Board alone.
 - **Off the Diary.** A booking deleted, or released, expired, cancelled or
   lost (`isLiveBooking`), takes its suppliers off the floor's read and steps,
   and the office adds and changes none (409 `BOOKING_NOT_ACTIVE`). So does a
@@ -247,8 +252,9 @@ own day, where the booking has no slot: until the office puts them on one of
 the booking's days or removes them, no board marks them in or calls them
 late. The API keeps everyone marked in and not out in the floor's read, but
 this release has no board view that reads across days or across bookings off
-the board, so two kinds of supplier still in the building are shown nowhere,
-and no board can mark them gone:
+the board, so two kinds of supplier still in the building are in no panel of
+it, and no board can mark them gone. The event-day board of the booking's
+event does list them, but only to be read, and only one event at a time:
 
 - **Marked in on an earlier board day.** Overnight security due at 22:00 on
   Friday and marked in leaves the board when it turns to Saturday at the
@@ -259,7 +265,7 @@ and no board can mark them gone:
 - **Marked in for a booking that has left the board.** A booking cancelled,
   released, lost, expired or deleted, or turned back to interest only, has no
   slot, so a florist marked in for a wedding called off at 15:00 appears
-  nowhere.
+  nowhere on the Day Board.
 
 The record keeps such a supplier as in the building until a board marks them
 gone. The building's "Marked in, not out" list, which reads a day and a half
