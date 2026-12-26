@@ -1,0 +1,43 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "web-types",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web typecheck"
+    },
+    {
+     "name": "web-tests-of-the-join",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/web exec vitest run src/__tests__/EventDayOpsPage.test.tsx"
+    },
+    {
+     "name": "api-suites-with-their-own-databases",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash .checks-lab/own-databases.sh pnpm --filter @omnitwin/api exec vitest run --no-file-parallelism src/__tests__/admin-jobs-postgres.test.ts src/__tests__/client-event-schedule-postgres.test.ts src/__tests__/client-file-postgres.test.ts src/__tests__/client-search-indexes-postgres.test.ts src/__tests__/client-search-postgres.test.ts src/__tests__/contract-signatures-postgres.test.ts src/__tests__/conversation-commands-postgres.test.ts src/__tests__/conversation-reply-push-postgres.test.ts src/__tests__/crowded-day-postgres.test.ts src/__tests__/db-client-connection-wait-neon-postgres.test.ts src/__tests__/db-client-connection-wait-postgres.test.ts src/__tests__/db-client-refused-begin-neon-postgres.test.ts src/__tests__/db-client-refused-begin-postgres.test.ts src/__tests__/deposits-postgres.test.ts src/__tests__/email.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/enquiry-funnel-postgres.test.ts src/__tests__/event-capability-coherence-postgres.test.ts src/__tests__/event-day-ops.test.ts src/__tests__/event-planning-context-postgres.test.ts src/__tests__/hallkeeper-day-postgres.test.ts src/__tests__/hallkeeper-long-notes-postgres.test.ts src/__tests__/hallkeeper-progress-postgres.test.ts src/__tests__/hallkeeper-timing-postgres.test.ts src/__tests__/health-readiness-postgres.test.ts src/__tests__/internal-demo-review-postgres.test.ts src/__tests__/jobs-runtime-postgres.test.ts src/__tests__/lists-together.test.ts src/__tests__/observations-postgres.test.ts src/__tests__/onboarding-postgres.test.ts src/__tests__/one-event-pain-points-postgres.test.ts src/__tests__/ops-handoff-recompile-postgres.test.ts src/__tests__/ops-phase-postgres.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts src/__tests__/pricing-public-read-postgres.test.ts src/__tests__/proposal-archive-due-postgres.test.ts src/__tests__/protected-premises-postgres.test.ts src/__tests__/public-enquiry-trap-postgres.test.ts src/__tests__/public-enquiry-venue-slug-postgres.test.ts src/__tests__/reference-loadouts-private-postgres.test.ts src/__tests__/requests-living-postgres.test.ts src/__tests__/requests-offline-replay-postgres.test.ts src/__tests__/requests-postgres.test.ts src/__tests__/requests-reach-postgres.test.ts src/__tests__/requests-reopen-escalation-postgres.test.ts src/__tests__/room-day-postgres.test.ts src/__tests__/room-delete-writers-postgres.test.ts src/__tests__/rooms-and-venues-postgres.test.ts src/__tests__/sheet-paper-check-postgres.test.ts src/__tests__/sheet-paper-check.test.ts src/__tests__/sheet-release-identity-postgres.test.ts src/__tests__/sheet-release-identity.test.ts src/__tests__/supplier-arrivals-postgres.test.ts src/__tests__/venue-team-postgres.test.ts src/__tests__/web-vitals-postgres.test.ts src/__tests__/window-proposals-postgres.test.ts"
+    },
+    {
+     "name": "what-was-skipped",
+     "dir": ".",
+     "run": "sed 's/\\x1b\\[[0-9;]*m//g' \"$LAB_OUT\"/api-suites-with-their-own-databases.log | grep -E 'src/__tests__/.*(skipped|todo)' || echo 'nothing was skipped'"
+    },
+    {
+     "name": "planted-faults",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    }
+   ]
+  }
+ }
+}

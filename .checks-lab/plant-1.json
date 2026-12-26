@@ -1,0 +1,92 @@
+[
+ {
+  "name": "a phase of the day before opens the set-up",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "at < dayStartMs || at >= endMs",
+  "new": "at >= endMs",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hallkeeper-timing-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a phase after the booking opens the set-up",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "at < dayStartMs || at >= endMs",
+  "new": "at < dayStartMs",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hallkeeper-timing-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "a clear-down of the visit before opens the set-up",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "return phase.templateKey !== \"breakdown\" || at >= startMs;",
+  "new": "return true;",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hallkeeper-timing-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "the visit before does not end the search",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "    ...held.map((other) => other.endsAt.getTime()).filter((end) => end <= startMs),\n",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hallkeeper-timing-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "another event's phase opens the set-up",
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "old": "!eventIds.includes(phase.eventId) || ",
+  "new": "",
+  "cwd": ".",
+  "cmd": [
+   "bash",
+   ".checks-lab/platform-database.sh",
+   "pnpm",
+   "--filter",
+   "@omnitwin/api",
+   "exec",
+   "vitest",
+   "run",
+   "src/__tests__/hallkeeper-timing-postgres.test.ts"
+  ]
+ }
+]
