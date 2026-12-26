@@ -48,6 +48,25 @@ test('the Docker default satisfies the repository minimum within supported Node 
   assert.equal([...dockerfile.matchAll(/^FROM node:\$\{NODE_VERSION\}-alpine AS /gm)].length, 3);
 });
 
+/** The program and its arguments, however the file writes them down. */
+function startOf(name, text, pattern) {
+  const written = pattern.exec(text)?.[1];
+  assert(written, `${name} no longer says how the API is started in the way this test reads`);
+  return written.startsWith('[') ? JSON.parse(written) : written.split(' ');
+}
+
+// Without --conditions=omnitwin-dist the foundry packages resolve to TypeScript source, and the API cannot start.
+test('the image, Railway and the package\'s own script start the API with one command', () => {
+  const railway = readFileSync(resolve(root, '.railway/railway.ts'), 'utf8');
+  const api = readFileSync(resolve(root, 'packages/api/package.json'), 'utf8');
+  const image = startOf('Dockerfile', dockerfile, /^CMD (\[.*\])\s*$/m);
+  assert.deepEqual(image, ['node', '--conditions=omnitwin-dist', 'dist/index.js']);
+  assert.deepEqual(startOf('.railway/railway.ts', railway, /^\s*start: "([^"]+)",\s*$/m), image);
+  assert.deepEqual(startOf('packages/api/package.json', api, /^\s*"start": "([^"]+)",?\s*$/m), image);
+  // The migrations before a release run in the same image, from the same packages.
+  assert.deepEqual(startOf('.railway/railway.ts', railway, /^\s*preDeploy: "([^"]+)",\s*$/m).slice(0, 2), image.slice(0, 2));
+});
+
 test('every declared patch is copied before the dependency-stage frozen install', () => {
   for (const patch of Object.values(manifest.pnpm.patchedDependencies)) {
     assert(statSync(resolve(root, patch)).isFile());

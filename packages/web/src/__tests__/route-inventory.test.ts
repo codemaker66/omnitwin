@@ -37,11 +37,14 @@ interface VercelRule {
   readonly missing?: readonly unknown[];
 }
 
-const root = join(import.meta.dirname, "..", "..");
-const vercel = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")) as {
+interface VercelRules {
   readonly redirects: readonly VercelRule[];
+  readonly headers: readonly { readonly source: string }[];
   readonly rewrites: readonly VercelRule[];
-};
+}
+
+const root = join(import.meta.dirname, "..", "..");
+const vercel = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")) as VercelRules;
 const routerSource = readFileSync(join(root, "src", "router.tsx"), "utf8").replace(/\r\n/gu, "\n");
 
 function devFixtureBounds(): { readonly start: number; readonly end: number } {
@@ -95,17 +98,25 @@ const ROUTER_PATHS = productionRouterPaths();
 // --- Vercel's source syntax --------------------------------------------------
 // Vercel matches `source` with path-to-regexp 6 (strict, case-sensitive). The
 // rules here use only this subset, and anything else fails the test rather
-// than be guessed at: literal segments, and `:name` with an optional `?`, `*`
-// or `+` (the `/` before it is its prefix). A trailing slash is its own rule
+// than be guessed at: literal segments, `:name` with an optional `?`, `*` or
+// `+` (the `/` before it is its prefix), and a pattern in brackets, with a name
+// before it or without. A trailing slash is its own rule
 // (`/plan/:code` and `/plan/:code/`), the form this file already used before
 // the allowlist, rather than a `{/}?` group whose handling by Vercel nobody
 // here has seen on a deploy.
 const SEGMENT = "[^/#?]+?";
+const GROUP = /^(\/:[A-Za-z_]\w*)?\(([^()]*)\)/u;
 
 function sourcePattern(source: string): RegExp {
   let pattern = "";
   let rest = source;
   while (rest.length > 0) {
+    const group = GROUP.exec(rest);
+    if (group !== null) {
+      pattern += `${group[1] === undefined ? "" : "/"}(${group[2] ?? ""})`;
+      rest = rest.slice(group[0].length);
+      continue;
+    }
     const named = /^\/:([A-Za-z_]\w*)([?*+]?)/u.exec(rest);
     if (named !== null) {
       const modifier = named[2] ?? "";
@@ -250,6 +261,90 @@ describe("nothing outside the router is served the app", () => {
     "/assets/index-missing.js",
   ])("answers %s with a real 404", (path) => {
     expect(serve(path)).toEqual({ kind: "404" });
+  });
+});
+
+// --- Rules that can never act -----------------------------------------------
+// Vercel reads vercel.json in one order, whatever the file's own: redirects,
+// headers, published files, rewrites. A redirect that fits ends it, and so does
+// the first rewrite that fits. A rule whose every address has its answer before
+// its turn comes does nothing, and yet reads as if it did: eleven rewrites
+// opened the app at addresses that a redirect had long sent elsewhere.
+const FILLED = "x1Y2";
+const LENGTHS = { some: [`/${FILLED}`, `/${FILLED}/${FILLED}`, `/${FILLED}`.repeat(5)], one: [`/${FILLED}`] } as const;
+const TEXTS: Readonly<Record<string, readonly string[]>> = {
+  ".*": ["", FILLED, `${FILLED}/${FILLED}`],
+  ".+": [FILLED, `${FILLED}/${FILLED}`],
+  "[0-9a-f]{16}\\.mp3": ["0123456789abcdef.mp3"],
+};
+
+/** Texts that stand for all a pattern in brackets fits: known ones above, or each of the plain names it lists. */
+function textsFor(pattern: string): readonly string[] {
+  const known = TEXTS[pattern];
+  if (known !== undefined) return known;
+  const names = pattern.split("|").map((name) => name.replaceAll("\\.", "."));
+  if (!names.every((name) => /^[A-Za-z0-9_.-]+$/u.test(name))) throw new Error(`vercel.json pattern this test does not model: ${pattern}`);
+  return names;
+}
+
+/** Addresses that stand for all a source fits: a name filled with what no rule spells out, and several lengths of what may repeat. */
+function addressesOf(source: string): string[] {
+  let addresses = [""];
+  let rest = source;
+  const follow = (endings: readonly string[]): void => { addresses = addresses.flatMap((address) => endings.map((ending) => address + ending)); };
+  while (rest.length > 0) {
+    const group = GROUP.exec(rest);
+    const named = /^\/:[A-Za-z_]\w*([?*+]?)/u.exec(rest);
+    if (group !== null) {
+      const prefix = group[1] === undefined ? "" : "/";
+      follow(textsFor(group[2] ?? "").map((text) => prefix + text));
+      rest = rest.slice(group[0].length);
+    } else if (named !== null) {
+      const modifier = named[1] ?? "";
+      const lengths = modifier === "*" || modifier === "+" ? LENGTHS.some : LENGTHS.one;
+      follow(modifier === "*" || modifier === "?" ? ["", ...lengths] : lengths);
+      rest = rest.slice(named[0].length);
+    } else {
+      follow([rest.slice(0, 1)]);
+      rest = rest.slice(1);
+    }
+  }
+  return addresses;
+}
+
+/** The rules whose every address is answered before their turn. One with a condition (`has`, `missing`) answers for none. */
+function rulesThatNeverAct({ redirects, headers, rewrites }: VercelRules): string[] {
+  const answers = (rules: readonly VercelRule[], path: string): boolean => rules.filter(unconditional).some((rule) => sourcePattern(rule.source).test(path));
+  const never = (kind: string, { source }: { readonly source: string }, answered: (path: string) => boolean): string[] =>
+    addressesOf(source).every(answered) ? [`${kind} ${source}`] : [];
+  return [
+    ...redirects.flatMap((rule, index) => never("redirect", rule, (path) => answers(redirects.slice(0, index), path))),
+    ...headers.flatMap((rule) => never("header", rule, (path) => answers(redirects, path))),
+    ...rewrites.flatMap((rule, index) => never("rewrite", rule, (path) => answers([...redirects, ...rewrites.slice(0, index)], path) || publicFileExists(path))),
+  ];
+}
+
+describe("every rule of vercel.json can act", () => {
+  const to = (source: string, destination = "/index.html"): VercelRule => ({ source, destination });
+
+  it("has none that an earlier one always answers for", () => {
+    expect(rulesThatNeverAct(vercel)).toEqual([]);
+  });
+
+  it("finds one that a redirect, an earlier rewrite or a published file answers for", () => {
+    const old = { redirects: [to("/tour", "/twin"), to("/old/:path*", "/")], headers: [], rewrites: [] };
+    expect(rulesThatNeverAct({ ...old, rewrites: [to("/tour"), to("/tour/"), to("/old/:path*"), to("/old/:path*/"), to("/old/:one/:two?")] }))
+      .toEqual(["rewrite /tour", "rewrite /old/:path*", "rewrite /old/:one/:two?"]);
+    expect(rulesThatNeverAct({ ...old, headers: [{ source: "/tour" }, { source: "/:page(tour|plan)" }, { source: "/old/:file(a\\.png|b\\.png)" }, { source: "/old/(.*)" }] }))
+      .toEqual(["header /tour", "header /old/:file(a\\.png|b\\.png)"]);
+    expect(rulesThatNeverAct({ ...old, redirects: [...old.redirects, to("/old/hall", "/hall"), to("/tour", "/")] })).toEqual(["redirect /old/hall", "redirect /tour"]);
+    expect(rulesThatNeverAct({ redirects: [], headers: [], rewrites: [to("/plan/:code"), to("/plan/new"), to("/plan/:code/guests"), to("/robots.txt"), to("/plan/:other")] }))
+      .toEqual(["rewrite /plan/new", "rewrite /robots.txt", "rewrite /plan/:other"]);
+  });
+
+  it("does not call a rule idle for one that answers only on a condition, or for fewer addresses than it has", () => {
+    const onOneHost = { ...to("/:path*", "https://venviewer.com/:path*"), has: [{ type: "host", value: "elsewhere.example" }] };
+    expect(rulesThatNeverAct({ redirects: [onOneHost, to("/plan/:code", "/")], headers: [{ source: "/(.*)" }], rewrites: [to("/login"), to("/plan/:code?"), to("/plan/:path*")] })).toEqual([]);
   });
 });
 

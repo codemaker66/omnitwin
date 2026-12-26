@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url';
 // required when a change can reach what that run measures: the renderer, the
 // tour, the benchmark and the toolchain that serves them (Blake's decision,
 // 26 September 2026). Other changes ship on the CPU browser gate alone. When
-// the change cannot be compared with a base commit, the run is required. A
+// the change cannot be compared with a base commit, or git cannot read a file
+// that it changes, the run is required. A
 // change to the gate's own tooling under .github/gpu/ is in scope too, so that
 // it proves itself on its own GPU run (release lead's review of T-795, 3 Dec 2026).
 // That rule works by exclusion, so any new file there is in by default. Only
@@ -21,6 +22,10 @@ const PATH_RULES = Object.freeze([
   ['benchmark', /^packages\/web\/e2e\/twin-performance\.spec\.ts$/u],
   ['benchmark configuration', /^packages\/web\/(?:playwright|vite)\.config\.ts$/u],
   ['tour', /^packages\/web\/src\/twin\//u],
+  // Two files of the tour that stand outside its folder: the page that /tour opens, and the names and
+  // sizes of the pictures it loads, which the benchmark reads too. Neither imports three.
+  ['tour', /^packages\/web\/src\/pages\/TwinPage\.tsx$/u],
+  ['tour', /^packages\/types\/src\/twin\.ts$/u],
   ['renderer', /^packages\/web\/src\/components\/(?:scene|rooms|meshes|cloth)\//u],
   ['renderer', /^packages\/web\/src\/(?:lib|hooks|data)\/[^/]*splat[^/]*$/iu],
   ['renderer', /^packages\/web\/src\/workers\//u],
@@ -38,7 +43,8 @@ const requireThat = (condition, message) => { if (!condition) throw new Error(me
  * `changes` lists `{ status, path }` rows (A, M, D, T, …); `readBase`/`readHead`
  * return a file's text at the base/head commit (or null), and
  * `changedLines(path)` returns only the added and removed lines of a toolchain
- * file's diff.
+ * file's diff. One that throws could not read a file it was asked for: nobody
+ * knows what that file holds, so the change needs the run.
  */
 export function gpuScope({ changes, readBase, readHead, changedLines }) {
   requireThat(Array.isArray(changes), 'change list missing');
@@ -48,12 +54,15 @@ export function gpuScope({ changes, readBase, readHead, changedLines }) {
     for (const [rule, pattern] of PATH_RULES) {
       if (pattern.test(path)) { reasons.push({ path, rule }); break; }
     }
+    const read = (reader) => {
+      try { return reader(path); } catch { reasons.push({ path, rule: 'could not be read' }); return null; }
+    };
     if (SOURCE_FILE.test(path)) {
-      const texts = [status === 'D' ? null : readHead(path), status === 'A' ? null : readBase(path)];
+      const texts = [status === 'D' ? null : read(readHead), status === 'A' ? null : read(readBase)];
       if (texts.some((text) => typeof text === 'string' && RENDERER_IMPORT.test(text)))
         reasons.push({ path, rule: 'imports three or React Three' });
     }
-    if (TOOLCHAIN_FILES.has(path) && changedLines(path).some((line) => TOOLCHAIN_CHANGE.test(line)))
+    if (TOOLCHAIN_FILES.has(path) && read(changedLines)?.some((line) => TOOLCHAIN_CHANGE.test(line)))
       reasons.push({ path, rule: 'renderer or benchmark toolchain dependency' });
   }
   const unique = [...new Map(reasons.map((reason) => [`${reason.path}\u0000${reason.rule}`, reason])).values()];
@@ -69,9 +78,8 @@ function isCommit(sha, cwd) {
   try { git(['cat-file', '-e', `${sha}^{commit}`], cwd); return true; } catch { return false; }
 }
 
-function textAt(commit, path, cwd) {
-  try { return git(['show', `${commit}:${path}`], cwd); } catch { return null; }
-}
+// Asked only for a side of the comparison on which git's own list of changes has the file: a failure here is never a missing file.
+const textAt = (commit, path, cwd) => git(['show', `${commit}:${path}`], cwd);
 
 export function decideFromGit(base, head, cwd = process.cwd()) {
   requireThat(COMMIT.test(head) && isCommit(head, cwd), 'head must be an existing full commit');
@@ -106,22 +114,23 @@ export function commitParents(raw) {
  * parent is the base branch as merged, so the comparison is exactly the pull request's change. Not
  * pull_request.base.sha: that can be an older base (#421, 13 Nov 2026, was charged with master's own
  * later Twin files). Anything but a two-parent merge fails closed: no base, so the GPU run is
- * required. A push compares with the previous head.
+ * required. A push compares with the last commit before it whose run was green
+ * (last-green.mjs), which the caller names; none is no base.
  */
-export function selectBase({ event, before, mergeCommit }) {
+export function selectBase({ event, lastGreen, mergeCommit }) {
   if (event === 'pull_request') {
     const parents = typeof mergeCommit === 'string' ? commitParents(mergeCommit) : [];
     return parents.length === 2 ? parents[0] : '';
   }
-  return typeof before === 'string' ? before : '';
+  return typeof lastGreen === 'string' ? lastGreen : '';
 }
 
-export function baseFromGit(event, before, head, cwd = process.cwd()) {
-  if (event !== 'pull_request') return selectBase({ event, before });
+export function baseFromGit(event, lastGreen, head, cwd = process.cwd()) {
+  if (event !== 'pull_request') return selectBase({ event, lastGreen });
   if (!COMMIT.test(head)) return '';
   let mergeCommit = null;
   try { mergeCommit = git(['cat-file', 'commit', head], cwd); } catch { return ''; }
-  return selectBase({ event, before, mergeCommit });
+  return selectBase({ event, lastGreen, mergeCommit });
 }
 
 function args(argv) {
@@ -139,9 +148,9 @@ function main() {
   if (values.has('--event')) {
     // Base selection only: print the commit to compare with, or an empty line when there is none.
     const head = values.get('--head');
-    requireThat(typeof head === 'string' && values.has('--before') && values.size === 3,
-      'expected --event, --before and --head');
-    process.stdout.write(`${baseFromGit(values.get('--event'), values.get('--before'), head)}\n`);
+    requireThat(typeof head === 'string' && values.has('--last-green') && values.size === 3,
+      'expected --event, --last-green and --head');
+    process.stdout.write(`${baseFromGit(values.get('--event'), values.get('--last-green'), head)}\n`);
     return;
   }
   const base = values.get('--base') ?? '', head = values.get('--head'), output = values.get('--output');

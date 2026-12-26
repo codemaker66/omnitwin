@@ -280,17 +280,21 @@ const NOT_WEB_ONLY = `${PLAIN} && needs.changes.outputs.web_only != 'true'`;
 const NOT_API_ONLY = `${PLAIN} && needs.changes.outputs.api_only != 'true'`;
 const PACKAGE_STEP = 'Does the change lie in the web app alone, or in the API alone?';
 const TRUST_STEP = 'Is this a pull request into the default branch that leaves .github as it was on its base?';
+const LAST_GREEN_STEP = 'Which commit before this push was the last one whose run was green?';
 const PUBLIC_STEP = "Does an added line name a folder on someone's own computer?";
 const PUBLIC_CONDITION = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'revert-')";
 const [ON_PULL_REQUEST, TO_DEFAULT_BRANCH, TRUSTED] = ["github.event_name == 'pull_request'",
   'github.ref_name == github.event.repository.default_branch', "steps.trust.outputs.trusted == 'true'"];
-// The scope job's steps in order, each with its condition and its id. A push to a release branch runs none of them.
+// The scope job's steps in order, each with its condition and its id. A push to a release branch runs three of them: it only
+// asks which commit it is compared with.
 const CHANGES_STEPS = [
-  ['Checkout the head commit', `${ON_PULL_REQUEST} || ${TO_DEFAULT_BRANCH}`, null],
+  ['Checkout the head commit', null, null],
   ['Which tree does this run test?', ON_PULL_REQUEST, 'tree'],
   ['This run tests the tree ${{ steps.tree.outputs.sha }}', ON_PULL_REQUEST, null],
   [TRUST_STEP, ON_PULL_REQUEST, 'trust'],
-  ['Setup Node.js', `${TRUSTED} || github.event_name == 'push' && ${TO_DEFAULT_BRANCH}`, null],
+  ['Setup Node.js', `${TRUSTED} || github.event_name == 'push'`, null],
+  // Skipped for a pull request, which is compared with its own base.
+  [LAST_GREEN_STEP, "github.event_name == 'push'", 'last-green'],
   ['Does the change touch anything but plain record files?', TRUSTED, 'scope'],
   [PACKAGE_STEP, TRUSTED, 'package'],
   // Run wherever the browser release gate, which otherwise runs the policy, is skipped.
@@ -355,6 +359,7 @@ test('every job waits for the scope decision, and the two gates that must never 
   const tooling = JOBS.get('gate-tooling');
   assert.ok(stepOf(tooling, 'Verify receipt, authenticated bridge and inventory boundaries').includes('        run: node --test .github/gpu/*.test.mjs'));
   assert.ok(stepOf(tooling, "Verify the scope rules, the shard checks and this workflow's use of them").includes('        run: node --test .github/scripts/*.test.mjs'));
+  assert.ok(stepOf(tooling, 'Verify what the API image is built with and started by').includes('        run: node --test tools/deployment/*.test.mjs'));
   // And every Python test of the committed-source policy and the worker, which the scope job now runs in the release gate's place.
   assert.ok(scriptOf(tooling, 'Verify committed source and isolated worker boundaries').includes("suite = unittest.defaultTestLoader.discover('.github/gpu', pattern='test_*.py')\n"));
   // No shell is set for the whole workflow or a whole job: each step runs under the runner's own `bash -e`, or says otherwise itself.
@@ -371,6 +376,8 @@ test('the scope job gives each of its answers on all of that answer\'s condition
     "      record_only: ${{ steps.trust.outputs.trusted == 'true' && steps.scope.outputs.record_only == 'true' && steps.source.outputs.passed == 'true' }}",
     "      web_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'web' }}",
     "      api_only: ${{ steps.trust.outputs.trusted == 'true' && steps.package.outputs.package_scope == 'api' && steps.source.outputs.passed == 'true' }}",
+    // No answer about a pull request: the commit that a push is compared with.
+    '      last_green: ${{ steps.last-green.outputs.commit }}',
     "      tested_before: ${{ steps.before.outputs.tested_before == 'true' }}",
   ]);
   const conditionOf = (name) => stepOf(job, name).find((line) => line.startsWith('        if: '))?.slice(12) ?? null;
@@ -1142,7 +1149,11 @@ test('the inventory job decides the GPU scope for itself in a one-commit checkou
   const script = scriptOf(JOBS.get('browser-inventory'), SCOPE_AGAIN);
   const origin = repository('inventory-scope-'); t.after(origin.cleanup);
   origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
-  origin.commit({ '.github/gpu/gpu-scope.mjs': readFileSync(join(HERE, '..', 'gpu', 'gpu-scope.mjs'), 'utf8'), 'packages/web/src/twin/tour.ts': 'one\n' }, 'start');
+  // GitHub's part is a stand-in: it confirms the commit it is given, unless the case says that it answers otherwise.
+  const confirms = 'if (process.argv[2] !== "--confirm") process.exit(2);\nif (process.env.CONFIRMS === "nothing") process.exit(1);\n'
+    + 'process.stdout.write(`${process.env.CONFIRMS ?? process.argv[3]}\\n`);\n';
+  origin.commit({ '.github/gpu/gpu-scope.mjs': readFileSync(join(HERE, '..', 'gpu', 'gpu-scope.mjs'), 'utf8'), '.github/gpu/last-green.mjs': confirms,
+    'packages/web/src/twin/tour.ts': 'one\n' }, 'start');
   const trunk = origin.git('rev-parse', '--abbrev-ref', 'HEAD');
   // Two pull requests, each joined with a master that has meanwhile changed the tour itself.
   const joined = (branch, files) => {
@@ -1154,12 +1165,12 @@ test('the inventory job decides the GPU scope for itself in a one-commit checkou
     return { base, head: origin.git('rev-parse', 'HEAD') };
   };
   const words = joined('words', { 'docs/notes.md': 'a line\n' }), tour = joined('tour', { 'packages/web/src/twin/shell.ts': 'a line\n' });
-  const answer = (head, event, before, edited = (text) => text) => {
+  const answer = (head, event, lastGreen, { edited = (text) => text, env = {} } = {}) => {
     const checkout = repository('inventory-scope-checkout-'); t.after(checkout.cleanup);
     checkout.git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
     checkout.git('fetch', '--quiet', '--no-tags', '--depth=1', 'origin', head);
     checkout.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
-    const ran = runStep(edited(script.replace('sleep 5', 'sleep 0')), checkout.root, { GITHUB_EVENT_NAME: event, EVENT_BEFORE: before, GITHUB_SHA: head });
+    const ran = runStep(edited(script.replace('sleep 5', 'sleep 0')), checkout.root, { GITHUB_EVENT_NAME: event, LAST_GREEN: lastGreen, GITHUB_SHA: head, ...env });
     assert.equal(ran.status, 0, ran.stderr);
     const decision = JSON.parse(readFileSync(join(checkout.root, 'browser-gate-evidence', 'gpu-scope.json'), 'utf8'));
     assert.deepEqual(ran.outputs, { required: String(decision.required) });
@@ -1170,12 +1181,16 @@ test('the inventory job decides the GPU scope for itself in a one-commit checkou
   const loud = answer(tour.head, 'pull_request', '');
   assert.deepEqual([loud.base, loud.required, loud.reasons], [tour.base, true, [{ path: 'packages/web/src/twin/shell.ts', rule: 'tour' }]]);
   assert.deepEqual([answer(words.head, 'push', words.base).base, answer(words.head, 'push', words.base).required], [words.base, false]);
+  // The first job named a commit that GitHub does not confirm, or GitHub says nothing: in scope.
+  assert.deepEqual([answer(words.head, 'push', words.base, { env: { CONFIRMS: '' } }).required, answer(words.head, 'push', words.base, { env: { CONFIRMS: 'nothing' } }).required], [true, true]);
+  // A pull request is compared with its own base, and GitHub is not asked.
+  assert.equal(answer(words.head, 'pull_request', '', { env: { CONFIRMS: 'nothing' } }).base, words.base);
   // No base, and one that the origin does not have.
   assert.equal(answer(words.head, 'push', '0'.repeat(40)).required, true);
   assert.equal(answer(words.head, 'push', 'e'.repeat(40)).required, true);
   // The question for the base fails by itself: in scope too, and never the change compared with itself.
   const fails = (text) => { const asked = text.replace('$(node .github/gpu/gpu-scope.mjs --event', '$(false --event'); assert.notEqual(asked, text); return asked; };
-  assert.equal(answer(words.head, 'push', words.base, fails).required, true);
+  assert.equal(answer(words.head, 'push', words.base, { edited: fails }).required, true);
 });
 
 /** The words of a step's folded command (`run: >-`), one for each option as written. */
@@ -1313,8 +1328,13 @@ test('the survey tools job looks at every file its proof of the Grand Hall reads
   assert.ok(read.length > 0);
   // Every use of the folder is one of those, so none is read in a way this would miss.
   assert.equal([...proof.matchAll(/\bweb\b(?=[,)\]])/gu)].length, read.length, 'the proof reads the web app in a way this does not follow');
-  assert.deepEqual(surveyPaths().sort(), ['tools/surveyed-rooms', 'tools/grand-hall-survey',
-    'packages/web/src/components/surveyed-room/survey-record.ts', ...new Set(read)].sort());
+  // The furniture's lighting is tested against two records and a picture of the web app, each named in its test by its folders.
+  const lighting = readFileSync(join(REPO_ROOT, 'tools/furniture-lighting/test_reflection_panorama.py'), 'utf8');
+  const ofLighting = [...lighting.matchAll(/ROOT \/ "([^"]+)"/gu)].map((match) => match[1]);
+  assert.ok(ofLighting.length > 0);
+  assert.equal([...lighting.matchAll(/\bROOT\b/gu)].length, ofLighting.length + 1, 'that test reads the repository in a way this does not follow');
+  assert.deepEqual(surveyPaths().sort(), ['tools/surveyed-rooms', 'tools/grand-hall-survey', 'tools/xgrids-xbag', 'tools/furniture-lighting',
+    '.github/python-packages.txt', 'packages/web/src/components/surveyed-room/survey-record.ts', ...new Set([...read, ...ofLighting])].sort());
   for (const path of surveyPaths()) assert.ok(existsSync(join(REPO_ROOT, path)), `${path} is gone: the list watches nothing there`);
 });
 
@@ -1324,21 +1344,21 @@ test('the workflow\'s own survey step runs the tests for each path it lists, and
   const origin = repository('record-scope-survey-'); t.after(origin.cleanup);
   origin.git('config', 'uploadpack.allowAnySHA1InWant', 'true');
   origin.git('remote', 'add', 'origin', pathToFileURL(origin.root).href);
-  const fileIn = (path) => (path.endsWith('.ts') ? path : `${path}/README.md`);
+  const fileIn = (path) => (/\.[a-z]+$/u.test(path) ? path : `${path}/README.md`);
   const other = 'packages/web/src/components/grand-hall/hall-walls.ts';
   const before = origin.commit(Object.fromEntries([...surveyPaths().map(fileIn), other].map((path) => [path, 'one\n'])), 'start');
-  // As on a push to master: the head before it is named by the event.
+  // As on a push to master: the first job names the last green commit before it.
   const runFor = (files, base = before) => {
     origin.git('checkout', '--quiet', '--detach', before);
     origin.commit(files, 'change');
-    const result = runStep(script, origin.root, { GITHUB_EVENT_NAME: 'push', EVENT_BEFORE: base });
+    const result = runStep(script, origin.root, { GITHUB_EVENT_NAME: 'push', LAST_GREEN: base });
     assert.equal(result.status, 0, result.stderr);
     return result.outputs.run;
   };
   for (const path of surveyPaths()) assert.equal(runFor({ [fileIn(path)]: 'two\n' }), 'true', path);
   assert.equal(runFor({ [other]: 'two\n', 'docs/state/tasks.md': 'row\n' }), 'false');
-  // With no head to compare with, the tests run.
-  assert.equal(runFor({ [other]: 'two\n' }, '0'.repeat(40)), 'true');
+  // With no commit to compare with, the tests run.
+  for (const none of ['', '0'.repeat(40)]) assert.equal(runFor({ [other]: 'two\n' }, none), 'true');
 });
 
 test('the web app\'s shards are one number in the job and its run', () => {
@@ -1420,7 +1440,7 @@ test('no step is skipped by a condition that nobody has looked at', () => {
   const SCOPE_RAN = "steps.scope.outputs.run == 'true'";
   const NO_FIXTURES = "steps.capture-fixtures.outputs.cache-hit != 'true'";
   const expected = {
-    changes: CHANGES_STEPS.map(([name, condition]) => [name, condition]),
+    changes: CHANGES_STEPS.filter(([, condition]) => condition !== null).map(([name, condition]) => [name, condition]),
     'native-image': [['Upload native image receipts', 'always()']],
     'test-db-gates': [["Upload the gates' receipts", 'always()']],
     // These two run after a failed step, never less often than without a condition.
@@ -1432,7 +1452,8 @@ test('no step is skipped by a condition that nobody has looked at', () => {
       ['Upload the built-site results and evidence', 'always()']],
     // The survey tools job decides by itself whether its tests are needed.
     'survey-tools': [['Install pnpm', SCOPE_RAN], ['Setup Node.js', SCOPE_RAN], ['Install dependencies', SCOPE_RAN], ['Setup Python', SCOPE_RAN],
-      ['Python deps', SCOPE_RAN], ['Static, unit and gate tests (T0, T1, T4)', SCOPE_RAN]],
+      ['Python deps', SCOPE_RAN], ['Static, unit and gate tests (T0, T1, T4)', SCOPE_RAN],
+      ["Tests of the decoder of the scanner's recordings", SCOPE_RAN], ["Tests of the furniture's lighting", SCOPE_RAN]],
     'gpu-scope': [['Preserve the scope decision', 'always()']],
     'gpu-required': [['Preserve GPU request and received evidence', 'always()']],
     // The gate downloads GPU evidence only inside the GPU scope, and then requires it.

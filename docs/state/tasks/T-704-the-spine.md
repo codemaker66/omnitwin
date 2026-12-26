@@ -86,15 +86,16 @@
 - The database gate's halves: this change's five new files would have put too much in the first, so the slowest file and
   the matrix of what an enquiry reaches each sit one place further on. Both halves then come to about 316 s by the
   hosted times of 23 December, the new files' estimated from local runs.
-- A database slot not near 01:23 or 02:00 UTC, when the nightly runs use the repository's own checkout.
+- A database slot with no nightly run queued or under way, because those use the repository's own checkout. They are
+  scheduled for 01:23 and 02:00 UTC, but GitHub often starts them hours later: read the list of runs, not the clock.
 
 ## Before part one merged
 
 - The database gate's two halves (T-807) hold this change's six files: 288 s and 131 s on GitHub on 22 December, with
   no test skipped and before the suites that landed on the 23rd. The script stops a half at 480 s. The migration suite
   alone takes 113 s; if a half passes 360 s, its line moves by one in the list, which puts it in the other half.
-- A database slot of its own, with nothing else merging until its release is live and read, and not near 01:23 or 02:00
-  UTC: the nightly Event rules and clean-up runs use the repository's own checkout, not the deployed release, so between
+- A database slot of its own, with nothing else merging until its release is live and read, and no nightly Event rules or
+  clean-up run queued or under way: those use the repository's own checkout, not the deployed release, so between
   the merge and the migration they would ask for what is not there yet, fail, and wait a night.
 
 ## Follow-ups

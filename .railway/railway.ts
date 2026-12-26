@@ -6,9 +6,10 @@
 // difference to production. Railway itself never reads this folder when it
 // deploys. See README.md beside this file.
 //
-// Until railway.json is deleted, both files hold the same values. While
-// railway.json exists, Railway reads it on every deploy, so change the two
-// together. A CI step fails if their watch lists differ.
+// Railway builds and deploys on a push to master itself, without waiting for
+// CI (checkSuites below), and only when a watched path has changed. The
+// command under preDeploy migrates the database before the new build goes
+// live. railway.json, which used to hold these settings, is gone (T-722).
 //
 // A setting changes only by a reviewed pull request, and then a reviewed apply
 // from a pinned plan, with the founder's yes at that moment.
@@ -18,8 +19,8 @@
 // will show it as a deletion.
 import { defineRailway, github, project, service } from "railway/iac";
 // The paths whose change makes Railway rebuild the API: one list, also read by
-// .github/workflows/production-receipt.yml and checked against railway.json by
-// .github/workflows/ci.yml.
+// .github/workflows/production-receipt.yml. .github/workflows/ci.yml checks
+// that it is a list of paths.
 import watchPatterns from "./watch-patterns.json" with { type: "json" };
 
 export default defineRailway(() => {
