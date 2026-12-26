@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { useParams } from "react-router-dom";
 import { AlertCircle, Bell, Check, CircleDashed, Clock, NotebookPen, RefreshCw, Send, ShieldAlert, Truck } from "lucide-react";
 import {
+  eventDaySetupProgress,
   eventDisplayName,
   MAX_EARLIER_PRESS_KEYS,
   UpdateOpsTaskStatusConflictSchema,
@@ -897,26 +898,9 @@ async function replayQueuedTaskStatus(
 
 function updateTaskInBoard(board: EventDayOpsBoard, updated: OpsTask): EventDayOpsBoard {
   if (board.handoffPack === null) return board;
-  return {
-    ...board,
-    handoffPack: {
-      ...board.handoffPack,
-      opsTasks: board.handoffPack.opsTasks.map((task) => task.id === updated.id ? updated : task),
-    },
-    setupProgress: {
-      ...board.setupProgress,
-      doneTasks: board.handoffPack.opsTasks.map((task) => task.id === updated.id ? updated : task)
-        .filter((task) => task.status === "done").length,
-      blockedTasks: board.handoffPack.opsTasks.map((task) => task.id === updated.id ? updated : task)
-        .filter((task) => task.status === "blocked").length,
-      activeTasks: board.handoffPack.opsTasks.map((task) => task.id === updated.id ? updated : task)
-        .filter((task) => task.status !== "done" && task.status !== "blocked" && task.status !== "waived").length,
-      percent: board.handoffPack.opsTasks.length === 0
-        ? 0
-        : Math.round((board.handoffPack.opsTasks.map((task) => task.id === updated.id ? updated : task)
-          .filter((task) => task.status === "done").length / board.handoffPack.opsTasks.length) * 100),
-    },
-  };
+  const opsTasks = board.handoffPack.opsTasks.map((task) => task.id === updated.id ? updated : task);
+  // Counted as the server counts, so the bar holds still when its next reading lands, and while a press waits for a connection.
+  return { ...board, handoffPack: { ...board.handoffPack, opsTasks }, setupProgress: eventDaySetupProgress(opsTasks) };
 }
 
 function statusLabel(status: OpsTaskStatus): string {
