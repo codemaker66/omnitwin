@@ -1,0 +1,582 @@
+{
+ "somebody-new-is-looked-for-all-the-same": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "      if (call.newPerson) {",
+  "to": "      if (false) {"
+ },
+ "a-second-press-for-somebody-new-gets-the-known-one": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": " || (input.call.newPerson && logged.person?.isNew !== true)) {",
+  "to": ") {"
+ },
+ "whoever-was-heard-from-last-comes-anywhere": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "sql`${contacts.lastContactAt} desc nulls last`, ",
+  "to": ""
+ },
+ "somebody-never-heard-from-comes-first": {
+  "file": "packages/api/src/services/enquiry-intake.ts",
+  "from": "desc nulls last`",
+  "to": "desc nulls first`"
+ },
+ "somebody-new-is-joined-to-a-holder": {
+  "file": "packages/api/src/services/people-link.ts",
+  "from": "  await makePerson(tx, enquiry, null, true);\n}\n\n/**",
+  "to": "  await linkEnquiryToPerson(tx, enquiry, { whenShared: \"create\" });\n}\n\n/**"
+ },
+ "somebody-known-and-somebody-new-at-once": {
+  "file": "packages/types/src/enquiry-intake.ts",
+  "from": ".refine((call) => !(call.newPerson && call.contactId !== null), {",
+  "to": ".refine((call) => call !== null, {"
+ },
+ "the-summary-is-given-the-note": {
+  "file": "packages/api/src/services/enquiry-summary-draft.ts",
+  "from": "isNoteOfACall(enquiry) ? null : clientWords(enquiry.message)",
+  "to": "clientWords(enquiry.message)"
+ },
+ "the-letter-is-given-the-note": {
+  "file": "packages/api/src/services/proposal-message-draft.ts",
+  "from": "enquiry === undefined || isNoteOfACall(enquiry) ? null",
+  "to": "enquiry === undefined ? null"
+ },
+ "a-guests-own-words-are-held-back": {
+  "file": "packages/api/src/services/enquiry-contact.ts",
+  "from": "return enquiry.source === \"phone\";",
+  "to": "return enquiry.source !== \"\";"
+ },
+ "a-number-is-the-clients-name-to-the-ai": {
+  "file": "packages/api/src/services/proposal-message-draft.ts",
+  "from": " && !isNumberForAName(name)",
+  "to": ""
+ },
+ "the-clients-schedule-shows-the-callers-number": {
+  "file": "packages/api/src/services/client-event-schedule.ts",
+  "from": "title: bookingNameForTheClient(slot.title, { email: askedByEmail, guestPhone: askedByPhone }, context.event, context.venue.timezone),",
+  "to": "title: slot.title,"
+ },
+ "the-clients-day-shows-the-callers-number": {
+  "file": "packages/api/src/services/room-day.ts",
+  "from": "const title = bookingNameForTheClient(row.title, { email: row.askedByEmail, guestPhone: row.askedByPhone }, context, timeZone);",
+  "to": "const title = row.title;"
+ },
+ "an-address-in-the-title-stands": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "said === title && !holdsEmailAddress(title) ? title",
+  "to": "said === title ? title"
+ },
+ "only-an-address-is-taken-for-one": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone)",
+  "to": "titleWithoutEnquiryEmail(title, askedBy.email)"
+ },
+ "a-title-somebody-wrote-is-replaced": {
+  "file": "packages/api/src/services/enquiry-event.ts",
+  "from": "return said === title && !holdsEmailAddress(title) ? title : eventDisplayName(event, timeZone);",
+  "to": "return eventDisplayName(event, timeZone);"
+ },
+ "an-extension-makes-a-number-a-name": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "(?:,?\\s*\\(?(?:extension|extn|ext|x)\\.?\\s*\\d+\\s*\\)?)?$/iu",
+  "to": "(?:(?:ext|x)\\.?\\s*\\d+)?$/iu"
+ },
+ "a-title-is-greeted-alone": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (!TITLE.test(first)) return first;\n",
+  "to": "  if (first !== \"\") return first;\n"
+ },
+ "a-title-with-no-name-is-greeted": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "return words.length > 1 ? words.join(\" \") : null;",
+  "to": "return words.join(\" \");"
+ },
+ "a-number-is-greeted": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (!readsAsAName(name)) return null;\n",
+  "to": ""
+ },
+ "nobody-is-greeted-by-name": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (NOT_A_FIRST_NAME.test(first)) return null;\n",
+  "to": ""
+ },
+ "the-board-shows-the-callers-number": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "bookings.push({ ...entry, title: shown });",
+  "to": "bookings.push(entry);"
+ },
+ "a-number-after-a-name-stays-on-the-board": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+  "from": "  if (dash === null) return \"\";\n",
+  "to": "  if (dash === null) return title;\n"
+ },
+ "whoever-is-beside-the-number-stays": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+  "from": "holdsANumber(title.slice(0, dash.index)) ? `— ${title.slice(dash.index + dash[0].length)}` : title",
+  "to": "title"
+ },
+ "the-changeovers-words-quote-the-number": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "words.replace(`\"${title.written}\"`, () => `\"${title.shown}\"`)",
+  "to": "words"
+ },
+ "a-day-in-figures-is-a-number": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+  "from": ".length >= 6 && !A_DAY_IN_FIGURES.test(title))",
+  "to": ".length >= 6)"
+ },
+ "a-few-figures-are-a-number": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+  "from": ".length >= 6 && !A_DAY",
+  "to": ".length >= 1 && !A_DAY"
+ },
+ "an-address-stays-on-the-board": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+  "from": "if (said === entry.title && !holdsEmailAddress(said)) return entry.title;",
+  "to": "if (said === entry.title) return entry.title;"
+ },
+ "a-viewing-is-an-event-on-the-board": {
+  "file": "packages/web/src/pages/hallkeeper/lib/board-title.ts",
+  "from": "entry.kind === \"viewing\" ? \"Viewing\" : ",
+  "to": ""
+ },
+ "a-local-number-is-not-read": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (first === undefined) return readLocalNumber(sentence);",
+  "to": "  if (first === undefined) return null;"
+ },
+ "a-number-of-guests-is-a-local-number": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    .filter((hit) => !BEFORE_GUEST_NOUN.test(sentence.open.slice(hit.index + hit[0].length)));\n  if (first === undefined) return null;\n  sentence.cover(first.index, first.index + first[0].length);\n  return field(`${first[1]",
+  "to": ";\n  if (first === undefined) return null;\n  sentence.cover(first.index, first.index + first[0].length);\n  return field(`${first[1]"
+ },
+ "weds-is-no-weekday": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": ".replace(/^weds$/u, \"wed\")",
+  "to": ""
+ },
+ "a-place-is-a-sure-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  return MAY_BE_ORGANISATION.has(last) && words.length > (last === \"chambers\" ? 1 : 2);",
+  "to": "  return MAY_BE_ORGANISATION.has(last) && words.length > 99;"
+ },
+ "whoever-they-ring-for-is-the-caller": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: RINGS_FOR.test(sentence.words(0, titled.index)) ? \"The caller may be somebody who rings for them.\" : null,",
+  "to": "why: null,"
+ },
+ "the-brides-name-is-the-callers": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (whose !== null) return `Said as",
+  "to": "  if (whose !== null && cue === \"\") return `Said as"
+ },
+ "may-is-surely-a-person": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "return monthNumber(only) === null ? \"One word on its own may be a person, a company or a place.\" : `\"${only}\" may be the month.`;",
+  "to": "return monthNumber(only) === null ? \"One word on its own may be a person, a company or a place.\" : null;"
+ },
+ "one-word-is-surely-a-person": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "return monthNumber(only) === null ? \"One word on its own may be a person, a company or a place.\" :",
+  "to": "return monthNumber(only) === null ? null :"
+ },
+ "a-bare-year-is-any-number": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "year === null || year > today.year + BARE_YEARS_AHEAD ? null",
+  "to": "year === null ? null"
+ },
+ "a-bare-year-is-said-plainly": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: reasons(why, reading.why) }",
+  "to": "why: reading.why }"
+ },
+ "a-day-failing-that-is-next-january": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (!OR_ELSE.test(open.slice(previous.end, hit.start))) return hit;\n",
+  "to": "  if (OR_ELSE.test(open.slice(previous.end, hit.start))) return hit;\n"
+ },
+ "a-day-to-ring-back-is-the-events": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(IN_TOUCH_NEXT.test(before.replace(/(\\s)on\\s+(?:the\\s+)?$/iu, \"$1\")) ? \"next\" : gone ? \"gone\" : undefined)",
+  "to": "(gone ? \"gone\" : undefined)"
+ },
+ "a-day-gone-by-is-the-coming-one": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "? \"next\" : gone ? \"gone\" : undefined)",
+  "to": "? \"next\" : undefined)"
+ },
+ "children-are-not-counted": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(adults, children) => adults + children",
+  "to": "(adults) => adults"
+ },
+ "tables-are-the-guests": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(tables, seats) => tables * seats",
+  "to": "(_tables, seats) => seats"
+ },
+ "one-of-her-clients-is-one-guest": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (isYear(reading.value) || reading.value === 1) continue;",
+  "to": "if (isYear(reading.value)) continue;"
+ },
+ "a-budget-is-the-guests": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    if (ROUGH_CUES.test(cue) && MONEY_BEFORE.test(sentence.open.slice(0, hit.index))) continue;\n",
+  "to": ""
+ },
+ "a-range-alone-keeps-the-smaller": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (range !== undefined) {\n    const reading = guestReading(range.index",
+  "to": "  if (range !== undefined && ranges.length > 99) {\n    const reading = guestReading(range.index"
+ },
+ "hours-of-the-day-are-guests": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "reading.value < LONE_RANGE_FEWEST ||",
+  "to": "reading.value < 1 ||"
+ },
+ "a-golden-wedding-is-a-wedding": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  { pattern: phrase(\"(?:silver|golden|ruby|pearl|diamond)\\\\s+wedding(?:\\\\s+(?:party|dinner|celebration|do))?\"), key: \"private\" },\n",
+  "to": ""
+ },
+ "a-note-opens-with-no-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const opening = found.length === 0 ? openingName(sentence, reachedAt) : null;",
+  "to": "const opening = null as NameHit | null;"
+ },
+ "one-word-that-opens-a-note-is-read-plainly": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: !plain || words.length === 1 || two !== null ?",
+  "to": "why: !plain || two !== null ?"
+ },
+ "two-people-are-read-plainly": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "why: !plain || words.length === 1 || two !== null ?",
+  "to": "why: !plain || words.length === 1 ?"
+ },
+ "a-comma-makes-one-word-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (!plain && !(words.length > 1 && ",
+  "to": "if (!plain && !(words.length > 0 && "
+ },
+ "who-they-are-to-the-event-is-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || NOTE_OPENERS.has(word.toLowerCase())",
+  "to": ""
+ },
+ "an-occasion-that-opens-a-note-is-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (OCCASIONS.some((occasion) => matches(said, occasion.pattern).next().done !== true)) return null;\n",
+  "to": ""
+ },
+ "a-month-that-opens-a-note-is-a-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (words.length === 1 && monthNumber(words[0] ?? \"\") !== null) return null;\n",
+  "to": ""
+ },
+ "somebodys-mum-goes-by-their-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (one === null || one.possessive) return null;",
+  "to": "if (one === null) return null;"
+ },
+ "a-number-written-first-hides-the-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "let start = opens === undefined ? first :",
+  "to": "let start = opens !== null ? first :"
+ },
+ "a-surname-with-two-small-words-is-cut": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const named = NAME_PARTICLES.has(following) ?",
+  "to": "const named = following === \"\" ?"
+ },
+ "a-company-is-taken-for-the-caller": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "if (opening !== null && /^from\\s/iu",
+  "to": "if (opening !== null && /^nothing\\s/iu"
+ },
+ "who-they-ring-for-hides-the-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || THEIR_COMPANY.test(after)",
+  "to": ""
+ },
+ "a-visits-day-is-read-as-the-events": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "dayOrGetInTouch(text, at, dayOrVisit(text, at, date))",
+  "to": "dayOrGetInTouch(text, at, date)"
+ },
+ "a-day-after-other-words-is-the-events": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "return saidOfTheEvent(sentence, at, end, spans) ? date :",
+  "to": "return end > 0 ? date :"
+ },
+ "a-day-that-was-is-the-events": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (WAS_AFTER.test(sentence.original.slice(end))) return",
+  "to": "  if (end < 0) return"
+ },
+ "a-day-to-talk-is-the-events": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "  if (DAY_THEN_TALK.test(sentence.original.slice(end))) return",
+  "to": "  if (end < 0) return"
+ },
+ "the-day-after-whoever-rang-is-doubted": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "    if (span === undefined) break;\n",
+  "to": "    break;\n"
+ },
+ "another-count-beside-it-is-not-said": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "isYear(instead) ? beside?.value ?? first.value : instead",
+  "to": "isYear(instead) ? first.value : instead"
+ },
+ "the-vegetarians-are-another-count": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(?!\\\\s+${NOT_THE_COUNT})${NOT_GUESTS_AFTER}",
+  "to": "${NOT_GUESTS_AFTER}"
+ },
+ "a-house-number-is-a-count": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": " || THEN_A_STREET.test(sentence.original.slice(end))) return [];",
+  "to": ") return [];"
+ },
+ "an-initials-full-stop-ends-the-name": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "const gap = word.endsWith(\".\") ? /^ ?(?=\\S)/u.exec(after) :",
+  "to": "const gap = word.endsWith(\"!\") ? /^ ?(?=\\S)/u.exec(after) :"
+ },
+ "a-visit-anywhere-doubts-the-day": {
+  "file": "packages/api/src/services/enquiry-sentence.ts",
+  "from": "(?![\\\\w])[^.,;!?]*$`",
+  "to": "(?![\\\\w]).*$`"
+ },
+ "not-logged-is-said-of-any-call": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "calls.some((call) => call.earlier !== null)",
+  "to": "calls.some((call) => call.sending)"
+ },
+ "another-call-goes-under-the-same-key": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "return { ...words, key: crypto.randomUUID(), earlier: null, caller:",
+  "to": "return { ...words, earlier: null, caller:"
+ },
+ "somebody-new-is-said-twice-over": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "caller: words.caller?.who === \"new\" ? null : words.caller };",
+  "to": "caller: words.caller };"
+ },
+ "a-guess-is-shown-as-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "?.why ?? null;\n}",
+  "to": "?.why === \"\" ? \"\" : null;\n}"
+ },
+ "the-note-writes-over-what-was-put-right": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "return { ...readFields(words.read?.reading ?? null), ...words.own };",
+  "to": "return { ...words.own, ...readFields(words.read?.reading ?? null) };"
+ },
+ "a-late-reading-is-kept-for-another-note": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "return words.sentence.trim() === sentence ? { ...words, read: { sentence, reading } } : words;",
+  "to": "return { ...words, read: { sentence, reading } };"
+ },
+ "a-half-typed-date-is-sent-as-none": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "if (words.dateUnfinished) problems.push",
+  "to": "if (words.dateUnfinished && fields.date !== \"\") problems.push"
+ },
+ "a-note-too-long-is-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "if (long > 0) problems.push",
+  "to": "if (long > 99_999) problems.push"
+ },
+ "somebody-with-another-name-is-the-holder": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "  if (name.trim() !== \"\") return \"new\";\n",
+  "to": ""
+ },
+ "two-who-fit-and-the-first-is-taken": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "return one !== undefined && people.length === 1 ? { contactId: one.contactId } : null;",
+  "to": "return one !== undefined ? { contactId: one.contactId } : null;"
+ },
+ "a-holder-of-the-number-before-one-of-the-address": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "const holders = byAddress.length > 0 ? byAddress : known.people;",
+  "to": "const holders = known.people;"
+ },
+ "a-choice-that-is-gone-is-sent": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": ": known.people.some((person) => person.contactId === who.contactId);",
+  "to": ": true;"
+ },
+ "somebody-else-stands-for-another-number": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "? caller.at === reachedAt(words) || (!known.more && known.people.every(wasShown))",
+  "to": "? true"
+ },
+ "the-box-names-the-wrong-record": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "known.people.find((person) => person.contactId === caller.contactId);\n  return holder",
+  "to": "known.people[0];\n  return holder"
+ },
+ "more-in-the-number-than-the-number": {
+  "file": "packages/web/src/components/dashboard/enquiries/call-draft.ts",
+  "from": "return normalisePhone(phone.from) === phone.value && phone.from.length",
+  "to": "return phone.from.length"
+ },
+ "a-second-press-is-a-second-call": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "const logged = await logCall(venueId, callRequest(words, known), words.key);",
+  "to": "const logged = await logCall(venueId, callRequest(words, known), crypto.randomUUID());"
+ },
+ "two-presses-at-once-are-two-calls": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "    if (words.sending || lookingUp) return;\n",
+  "to": ""
+ },
+ "a-lost-answer-is-said-to-be-a-failure": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "  if (answerUnknown(error) || !(error instanceof ApiError)) return \"unanswered\";",
+  "to": "  if (!(error instanceof ApiError)) return \"unanswered\";"
+ },
+ "the-words-go-when-no-answer-comes": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "(current) => ({ ...current, sending: false, earlier, ...(gone ? { caller: null } : {}) }));",
+  "to": "() => ({ ...newCall(venueId), earlier }));"
+ },
+ "it-is-logged-before-the-note-is-read": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "    if (stillReading) {\n      setOutcome",
+  "to": "    if (stillReading && problems.length > 99) {\n      setOutcome"
+ },
+ "it-is-logged-before-they-are-looked-up": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "    if (lookup.status === \"waiting\") setPressed(Symbol(\"press\"));\n    // Said",
+  "to": "    if (lookup.status === \"waiting\") void send();\n    // Said"
+ },
+ "whoever-was-found-is-joined-unseen": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "if (known === null || known.people.length === 0 || choiceStanding(words, known) !== null) {",
+  "to": "if (known === null || known.people.length >= 0) {"
+ },
+ "a-press-goes-past-somebody-not-shown": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "words.caller !== null && choiceStanding(words, known) === null) stopForWhoRang();",
+  "to": "words.caller !== null && words.sending) stopForWhoRang();"
+ },
+ "a-choice-made-before-is-asked-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "known.people.length === 0 || choiceStanding(words, known) !== null) {",
+  "to": "known.people.length === 0) {"
+ },
+ "a-press-outlives-a-change": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "    setOutcome(null);\n    setPressed(null);\n    setLetGo(null);",
+  "to": "    setOutcome(null);\n    setLetGo(null);"
+ },
+ "the-room-they-want-is-not-answered": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "rooms.some((room) => !room.free) ? rooms.find",
+  "to": "rooms.every((room) => !room.free) ? rooms.find"
+ },
+ "a-day-gone-by-is-not-said": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "today !== null && day < today;",
+  "to": "today !== null && day > today;"
+ },
+ "they-are-not-looked-up-again": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "      if (gone) lookup.again();\n",
+  "to": ""
+ },
+ "a-discard-cannot-be-undone": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "onClick={() => { keepWords(person, \"call\", record, letGo); setLetGo(null); }}",
+  "to": "onClick={() => { setLetGo(null); }}"
+ },
+ "nobody-there-hears-nothing-of-it": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "      if (!here.current) {\n",
+  "to": "      if (!here.current && earlier === null) {\n"
+ },
+ "a-reading-that-never-answers-holds-the-box": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-settled-read.ts",
+  "from": "        controller.abort();\n        setAnswered({ key, value: null });",
+  "to": "        controller.abort();"
+ },
+ "an-earlier-answer-lands-on-a-later-note": {
+  "file": "packages/web/src/components/dashboard/enquiries/use-settled-read.ts",
+  "from": "if (!controller.signal.aborted) setAnswered({ key, value });",
+  "to": "setAnswered({ key, value });"
+ },
+ "anybody-is-offered-the-box": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "              {replyVenueId !== null && (\n                <button ref={logCallRef}",
+  "to": "              {(\n                <button ref={logCallRef}"
+ },
+ "a-call-put-away-is-not-named": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "const callsNotLogged = callsKept.filter(({ record, words }) => !words.sending && ",
+  "to": "const callsNotLogged = callsKept.filter(({ record, words }) => words.sending && "
+ },
+ "a-call-that-lands-late-is-not-listed": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    setReloadCount((count) => count + 1);\n    setAlarmVersion((version) => version + 1);\n  }, [callsKept, sentBefore]);",
+  "to": "  }, [callsKept, sentBefore]);"
+ },
+ "the-list-is-read-while-it-is-on-its-way": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    if (onTheirWay.length === sentBefore.length) return;\n    setSentBefore",
+  "to": "    if (onTheirWay.length > 99) return;\n    setSentBefore"
+ },
+ "a-new-call-takes-the-open-ones-place": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (open !== null && recallWords(viewerId ?? \"\", \"call\", open) === null) {",
+  "to": "if (open !== null) {"
+ },
+ "another-call-keeps-the-old-key": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "words === null ? null : asAnotherCall(words)",
+  "to": "words"
+ },
+ "a-refusal-forgets-the-earlier-press": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "return NEVER_LOGGED.has(error.code) ? null : earlier;",
+  "to": "return null;"
+ },
+ "a-settled-press-stays-in-doubt": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "return NEVER_LOGGED.has(error.code) ? null : earlier;",
+  "to": "return earlier;"
+ },
+ "nothing-was-logged-is-said-in-doubt": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "const so = earlier === null ? ",
+  "to": "const so = error.status > 0 ? "
+ },
+ "a-call-in-the-list-is-said-to-be-unanswered": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "says: inTheList === null ? LOST : IN_THE_LIST",
+  "to": "says: LOST"
+ },
+ "come-back-to-it-says-nothing-of-the-press": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "?? (words.earlier === null || words.sending ? null",
+  "to": "?? (words.earlier === null || words.sending || !tried ? null"
+ },
+ "a-discarded-call-may-be-listed-unsaid": {
+  "file": "packages/web/src/components/dashboard/enquiries/CallIntake.tsx",
+  "from": "{letGo?.earlier === \"unanswered\" && ",
+  "to": "{letGo?.sending === true && "
+ },
+ "a-logged-call-is-not-in-the-list": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "{ ...previous, rows: [enquiry, ...previous.rows],",
+  "to": "{ ...previous, rows: [...previous.rows],"
+ },
+ "find-opens-it-again-and-again": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    startCall();\n    onLogCallShown?.();",
+  "to": "    startCall();"
+ }
+}

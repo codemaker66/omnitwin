@@ -537,6 +537,15 @@ describe("the privacy policy", () => {
     expect(text).not.toContain("visible only to signed-in venue staff who hold the events role");
   });
 
+  it("says what the team writes down of a call, who wrote it, and how long it is kept", () => {
+    const text = textOf("privacy");
+    expect(text).toContain("What we write down when you ring us or speak to us");
+    expect(text).toContain("may write down your name, your phone number or email address, the date, how many guests you expect");
+    expect(text).toContain("We keep the name of the member of staff who wrote each note, and when.");
+    expect(text).toContain("Notes about you or your enquiry are deleted on the same 24-month rule as the enquiry itself.");
+    expect(text).toContain("Notes about an event stay with the venue's record of it, with your full name and email address taken out.");
+  });
+
   // T-963: the route came to take sixty an hour from one address while the page
   // still promised ten. The page's two numbers are the route's own, so a change
   // of either there fails here until the policy says it (and is re-dated).

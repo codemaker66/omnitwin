@@ -1,0 +1,2 @@
+src/pages/__tests__/LegalPage.test.tsx
+src/lib/__tests__/route-documents.test.tsx

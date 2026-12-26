@@ -4,8 +4,10 @@ import {
   EnquiryStatusSchema,
   OPEN_OPPORTUNITY_STAGES,
   enquiryMayBecomeEvent,
+  eventDisplayName,
   holdsEmailAddress,
   occasionLabel,
+  type NamedEvent,
 } from "@omnitwin/types";
 import { z } from "zod";
 import { enquiries, events } from "../db/schema.js";
@@ -266,6 +268,23 @@ export function enquiryEventSeed(enquiry: EnquiryFiledUnder & { readonly eventTy
   const naming = enquiryEventNaming(enquiry);
   const title = titleWithoutCallersNumber(titleWithoutEnquiryEmail(naming.title, enquiry.email), enquiry.guestPhone);
   return { title, eventType: enquiry.eventType, clientName: naming.clientName };
+}
+
+/**
+ * What an event's booking is called on its client's own pages. Staff title a
+ * hold by whoever asked, so one made for somebody who gave no name opens with
+ * their email address or the number they rang from ("0141 552 2418 — Wedding").
+ * The desk works from that; the page of anybody signed in as the event's
+ * client shows the event's name there. A title somebody wrote stays as it is.
+ */
+export function bookingNameForTheClient(
+  title: string,
+  askedBy: { readonly email: string | null; readonly guestPhone: string | null },
+  event: NamedEvent,
+  timeZone: string,
+): string {
+  const said = titleWithoutCallersNumber(titleWithoutEnquiryEmail(title, askedBy.email), askedBy.guestPhone);
+  return said === title && !holdsEmailAddress(title) ? title : eventDisplayName(event, timeZone);
 }
 
 /**

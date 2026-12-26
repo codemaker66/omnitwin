@@ -35,7 +35,7 @@ export function isAddress(value: string): boolean {
  *  gave no name is filed under the number they rang from (T-1024). */
 export function isNumberForAName(value: string): boolean {
   const digits = value.replace(/\D/gu, "").length;
-  return digits >= 6 && digits <= 15 && /^\+?[\d\s().-]+(?:(?:ext|x)\.?\s*\d+)?$/iu.test(value);
+  return digits >= 6 && digits <= 15 && /^\+?[\d\s().-]+(?:,?\s*\(?(?:extension|extn|ext|x)\.?\s*\d+\s*\)?)?$/iu.test(value);
 }
 
 /**

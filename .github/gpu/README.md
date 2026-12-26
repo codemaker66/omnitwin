@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 493 cases. Eight hosted CPU shards execute
-487 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 495 cases. Eight hosted CPU shards execute
+489 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures. What it holds the others against, the list of every
@@ -473,6 +473,12 @@ about a room, checks on the setup sheet, and work without a name are each kept
 with no connection, told to the next person and sent once under the one who did
 them, on a phone and at a desk. This changes the inventory from 485 to 493 and
 the CPU partition from 479 to 487.
+
+On 26 December 2026 two ordinary cases join in `enquiries-log-call.spec.ts` for
+logging a phone call from the Enquiries desk (T-1024). A call whose answer was
+lost on a phone is offered again from the list and kept once, and a call is
+written, put right and logged with the keyboard alone. This changes the inventory
+from 493 to 495 and the CPU partition from 487 to 489.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

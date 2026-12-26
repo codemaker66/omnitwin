@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 493 union requires 487 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 495 union requires 489 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 493, cpu: 487, builtSite: 1, gpu: 5, ordinaryPasses: 435,
+  assert.deepEqual(result.totals, { inventory: 495, cpu: 489, builtSite: 1, gpu: 5, ordinaryPasses: 437,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 487);
+  assert.equal(result.totals.cpu, 489);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 430);
+  assert.equal(result.totals.ordinaryPasses, 432);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 85);
+  assert.equal(baseline.inventoryAdmissions.length, 86);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2390,6 +2390,31 @@ test('the floor-work admission adds exactly eight ordinary cases to its own spec
   for (const entry of floorWorkCases) {
     const row = baseline.cases.find((one) => one.id === entry.id);
     assert.equal(row?.file, 'floor-work-its-author.spec.ts');
+    assert.equal(row?.title, entry.title);
+    assert.deepEqual(row?.suitePath, entry.suitePath);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+});
+
+const logCallCases = [
+  { id: '7726687b6e640c626aa2-1cd9bb06a8feb9f08b01', title: 'keeps a call whose answer was lost on a phone, offers it from the list, and logs it once',
+    suitePath: ['enquiries-log-call.spec.ts', 'Log a call on the Enquiries desk'] },
+  { id: '7726687b6e640c626aa2-87ea07c53e4f0828652f', title: 'is written, put right and logged with the keyboard alone, and Escape keeps what was typed',
+    suitePath: ['enquiries-log-call.spec.ts', 'Log a call on the Enquiries desk'] },
+];
+test('the log-a-call admission adds exactly two ordinary cases to its own spec', () => {
+  const admission = baseline.inventoryAdmissions[85];
+  assert.equal(admission.date, '2026-12-26');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/enquiries-log-call.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, logCallCases.map((entry) => entry.id).sort());
+  for (const entry of logCallCases) {
+    const row = baseline.cases.find((one) => one.id === entry.id);
+    assert.equal(row?.file, 'enquiries-log-call.spec.ts');
     assert.equal(row?.title, entry.title);
     assert.deepEqual(row?.suitePath, entry.suitePath);
     assert.equal(row?.project, 'chromium');
