@@ -71,23 +71,19 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
   if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
 
   // Both are drawn in the same frame as the words (decoding="sync"), but the
-  // page's own may have no picture yet: a browser that may not use the one it has
-  // any more asks for it anew. Until it has drawn the page's own, the one on the
-  // screen stays beneath; and for good where the page's own never gets a picture.
+  // page's own may have no picture yet: it is still on its way, or the browser
+  // asks for it anew. Until it has come, the one on the screen stays beneath;
+  // and for good where it never comes.
   const shown = standing.querySelector("img");
   const photograph = page.querySelector("img");
   if (shown !== null && photograph !== null) {
     shown.alt = "";
     photograph.before(shown);
-    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
-    const wait = (): void => {
-      photograph.decode().then(ready, () => {
-        // Refused although it is there, or because it is still on its way: Chrome fetches it anew if it has not kept it.
-        if (photograph.naturalWidth > 0) ready();
-        else photograph.addEventListener("load", wait, { once: true });
-      });
-    };
-    wait();
+    const gone = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
+    // Never decode(): while a decoding that it asked for runs, Safari's engine draws
+    // nothing for the photograph, and the two share one picture, so both go dark.
+    if (photograph.complete && photograph.naturalWidth > 0) gone();
+    else photograph.addEventListener("load", gone, { once: true });
   }
   standing.remove();
   return true;

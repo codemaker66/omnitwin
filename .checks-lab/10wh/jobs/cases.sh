@@ -23,7 +23,7 @@ spoil() { local file=$1 rule=$2 what=$3 own=$4 told; shift 4; cp "$file" "$LAB/k
     [ -n "$told" ] && echo "SPOILT $what: red, as it has to be: $told" || { echo "SPOILT $what: RED FOR ANOTHER REASON: $(sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/spoilt.log" | grep -m3 -E 'Error:|^ *[-+] ' | tr -s ' ' | tr '\n' ';' | cut -c1-240)"; failed=1; }
   fi; cp "$LAB/keep" "$file"; }
 timed spoil src/lib/front-door-block.ts '/photograph\.before\(shown\);/d' "the photograph on the screen goes before the page's own can be drawn" '^ *\+ +"bare": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
-timed spoil src/lib/front-door-block.ts '/addEventListener\("load", wait/d' "a photograph that the browser fetches anew is not waited for" 'Received: +2' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
+timed spoil src/lib/front-door-block.ts 's/photograph\.addEventListener\("load", gone, \{ once: true \}\)/gone()/' "a photograph that comes late is not waited for" '^ *\+ +"bare": [1-9]' pnpm exec playwright test front-door-first-screen --retries=0 --reporter=list
 timed go others front-door-responsive navigation enquiry-letter public-acquisition-visual-performance || failed=1
 # The check of the live site, its case of the front door alone, played on this machine: neither address is the live one.
 PROD_SMOKE=1 SMOKE_BASE_URL=http://localhost:5173 SMOKE_API_URL=http://localhost:3001 timed go smoke production-smoke -g "the front door stands" || failed=1

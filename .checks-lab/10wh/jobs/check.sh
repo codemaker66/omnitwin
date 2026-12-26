@@ -22,8 +22,9 @@ early() {
       && echo "PLANTED, $what: red, as it has to be" || { echo "PLANTED, $what: NOT RED, or for another reason"; sed 's/\x1b\[[0-9;]*m//g' "$LAB/logs/planted.log" | grep -E "^ *(×|FAIL) |Tests " | head -5; bad=1; }
   }
   planted "the photograph on the screen goes at once" src/lib/front-door-block.ts '/photograph\.before\(shown\);/d' src/pages/__tests__/front-door-first-screen.test.tsx "keeps the photograph on the screen"
-  planted "the photograph on the screen goes though the page's own has none" src/lib/front-door-block.ts 's/if \(photograph\.naturalWidth > 0\) ready\(\);/if (photograph.naturalWidth >= 0) ready();/' src/pages/__tests__/front-door-first-screen.test.tsx "has no picture"
-  planted "a photograph that comes later is not waited for" src/lib/front-door-block.ts '/addEventListener\("load", wait/d' src/pages/__tests__/front-door-first-screen.test.tsx "has to fetch that anew"
+  planted "a photograph that comes late is not waited for" src/lib/front-door-block.ts 's/photograph\.addEventListener\("load", gone, \{ once: true \}\)/gone()/' src/pages/__tests__/front-door-first-screen.test.tsx "own has come, on a slow line"
+  planted "the photograph on the screen goes though the page's own never comes" src/lib/front-door-block.ts 's/photograph\.complete && photograph\.naturalWidth > 0/photograph.complete/' src/pages/__tests__/front-door-first-screen.test.tsx "for good where the page"
+  planted "decode() is asked again" src/lib/front-door-block.ts 's/^( *)const gone = .*$/&\n\1void photograph.decode().then(gone);/' src/pages/__tests__/front-door-first-screen.test.tsx "never calls decode"
   planted "the page's photograph may be drawn after the words" src/pages/RoomsHomePage.tsx 's/decoding="sync"/decoding="async"/' src/pages/__tests__/front-door-first-screen.test.tsx "asks for both photographs to be drawn in the same frame"
   (cd "$web" && f=src/lib/front-door-block-plugin.ts && cp $f "$LAB/keep-plugin" && sed -i -E '/ data-\$1=|has no address|\["srcset", "src"\]/d' $f && { cmp -s $f "$LAB/keep-plugin" && echo "PLANTED: NOTHING WAS TAKEN AWAY"; \
     bare pnpm exec vitest run --maxWorkers=2 src/pages/__tests__/front-door-first-screen.test.tsx > "$LAB/logs/planted.log" 2>&1; s=$?; cp "$LAB/keep-plugin" $f; git diff --quiet -- $f || echo "PLANTED: THE FILE IS NOT AS IT WAS"; \
