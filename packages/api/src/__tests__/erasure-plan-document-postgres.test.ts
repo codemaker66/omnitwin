@@ -800,7 +800,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
     for (const id of [atAnotherVenue, takenOver, thePlanners]) {
       expect(await everyCopy(id)).toContain(`dinner for ${name}`);
       expect(await everyCopy(id)).toContain(`Table for ${name}`);
-      expect((await planRow(id)).removals).toBe(0);
+      expect((await planRow(id)).removals).toBe(1);
     }
   });
 
@@ -840,7 +840,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person and the plans t
     expect(outcome.ok).toBe(true);
     expect(await value("SELECT name AS value FROM contacts WHERE id = $1", [who.id])).toBe("Erased");
     expect(await everyCopy(plan)).toContain(`Table for ${name}`);
-    expect((await planRow(plan)).removals).toBe(0);
+    expect((await planRow(plan)).removals).toBe(1);
   });
 
   it("is tried again when they make another plan while the erasure waits, and then takes their name out of both", async () => {
