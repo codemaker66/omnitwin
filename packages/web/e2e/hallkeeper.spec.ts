@@ -401,7 +401,7 @@ test.describe("Hallkeeper Page — the facts in view", () => {
 });
 
 test.describe("Hallkeeper Page — route protection", () => {
-  test("unauthenticated navigation redirects to /login", async ({ page }) => {
+  test("unauthenticated navigation redirects to /login", async ({ browser, page }) => {
     // Explicitly seed the dev-only E2E auth bridge with no user so remote CI
     // cannot hang on Clerk's async loading state before ProtectedRoute runs.
     await seedUnauthenticatedE2E(page);
@@ -409,6 +409,27 @@ test.describe("Hallkeeper Page — route protection", () => {
     // ProtectedRoute calls <Navigate to="/login" replace />
     await page.waitForURL(/\/login/, { timeout: 10_000 });
     expect(page.url()).toMatch(/\/login/);
+
+    // A visitor whom nobody ever tells who is signed in, nor sends the sign-in form (T-1096): whatever the page asks of
+    // another host stays without an answer, as on a line that has died. Both pages say so after 25 seconds, and a press
+    // begins again.
+    const visitor = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
+    await visitor.route((url) => url.hostname !== "localhost" && url.hostname !== "127.0.0.1", () => undefined);
+    await visitor.clock.install();
+    for (const [address, waits] of [[`/hallkeeper/${CONFIG_ID}`, "Checking access…"], ["/login", "Loading secure sign-in."]] as const) {
+      await visitor.goto(address, { waitUntil: "commit" });
+      await expect(visitor.getByText(waits, { exact: true })).toBeVisible({ timeout: 10_000 });
+      const again = visitor.getByRole("button", { name: "Try again" });
+      await expect(again).toHaveCount(0);
+      await visitor.clock.fastForward(25_000);
+      await expect(visitor.getByText("This is taking longer than usual.", { exact: true })).toBeVisible();
+      const askedAgain = visitor.waitForRequest((request) => request.isNavigationRequest());
+      await again.click();
+      expect(new URL((await askedAgain).url()).pathname).toBe(address);
+      await expect(again).toHaveCount(0, { timeout: 10_000 });
+      await expect(visitor.getByText(waits, { exact: true })).toBeVisible({ timeout: 10_000 });
+    }
+    await visitor.context().close();
   });
 });
 
