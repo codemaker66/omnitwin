@@ -11,6 +11,7 @@ import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { poundsTyped } from "../pricing/competitor-watch-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
+import { useOpenRecord } from "../notes/note-records.js";
 import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
 import {
   CLOSE_REASONS, asStage, dealStageWords, dealTimeline, dueIsPressing, dueWords, isClosingMove, stagePath, stageSince, stageSteps,
@@ -149,6 +150,8 @@ function valueWords(minor: number, currency: string): string | null {
 export function DealPanel(props: DealPanelProps): ReactElement {
   const { detail, nowMs, navigation, headingRef } = props;
   const deal = detail.opportunity;
+  // "Write down" in the header is about this deal while it is open.
+  useOpenRecord({ kind: "deal", id: deal.id });
   const headingId = useId();
   const occasion = occasionLabel(deal.eventType);
   const since = stageSince(deal.stage, detail.history);

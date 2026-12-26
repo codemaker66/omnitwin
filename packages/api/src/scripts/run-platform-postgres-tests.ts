@@ -183,6 +183,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/supplier-arrivals-postgres.test.ts",
   // A call or a note kept from anywhere (migration activity_notes_anywhere): each thing it can be on, each role, pressed twice, the last contact.
   "src/__tests__/notes-postgres.test.ts",
+  // What a note is about, looked up from its own words: two of one name, another venue's, merged, erased, each role; and a note taken back.
+  "src/__tests__/notes-about-postgres.test.ts",
   // Opening and lock-up (migration venue_building_checks): the venue's lists, each change from the list seen; one tick a day.
   "src/__tests__/building-checks-postgres.test.ts",
   // The night's close (migration night_close): what was used, damaged or seen, once each; one press closes; the office's look; photographs for a year.

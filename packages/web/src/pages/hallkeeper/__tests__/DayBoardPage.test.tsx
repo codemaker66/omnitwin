@@ -78,6 +78,11 @@ vi.mock("@clerk/react", () => ({
 vi.mock("../../../api/spaces.js", () => ({
   getVenue: getVenueMock,
 }));
+// The calls and notes on what is open are proven by themselves (dashboard/notes): here, only what they are of.
+vi.mock("../../../components/dashboard/notes/NotesOn.js", () => ({
+  NotesOn: ({ venueId, thing }: { readonly venueId: string; readonly thing: { readonly kind: string; readonly id: string } }) =>
+    <p data-testid="notes-on">{`${venueId} ${thing.kind} ${thing.id}`}</p>,
+}));
 vi.mock("../../../components/dashboard/NotificationCenter.js", () => ({
   NotificationCenter: () => null,
 }));
@@ -964,7 +969,8 @@ describe("DayBoardPage", () => {
     await waitFor(() => { expect(container.querySelector(".dayboard-announcer")?.textContent).toMatch(/^Grand Hall · LIVE/u); });
     expect(container.querySelector(".dayboard-announcer")?.getAttribute("aria-live")).toBe("polite");
     fireEvent.click(line);
-    expect(screen.getByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeTruthy();
+    // What was written down about the booking stands on its slot.
+    expect(within(screen.getByRole("region", { name: "Grand Hall: Chamber dinner" })).getByTestId("notes-on").textContent).toBe(`${VENUE} booking ${liveBooking().id}`);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeNull();
   });

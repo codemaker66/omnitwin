@@ -31,6 +31,8 @@ export interface FileReader {
   /** An event's day, and with it requests and conversations; a client's own
    *  saved layout, which the API opens to the venue floor alone, goes with it. */
   readonly events: boolean;
+  /** Their calls and notes are listed beside this history, so it leaves them out. */
+  readonly notesApart?: boolean;
 }
 
 export type FileOpening =
@@ -546,6 +548,8 @@ export function fileView(file: LiveClientFile, reader: FileReader, nowMs: number
   const toCome: FileLine[] = [];
   const past: { readonly line: FileLine; readonly at: string }[] = [];
   for (const entry of file.entries) {
+    // Shown whole, with who wrote it, in the notes of their own.
+    if (reader.notesApart === true && entry.kind === "deal-note" && entry.facts?.type !== "system") continue;
     const place = placeOf(entry, nowMs);
     const line = lineOf(entry, place, reader, startOf, nowMs);
     if (place.where === "to-come") toCome.push(line);

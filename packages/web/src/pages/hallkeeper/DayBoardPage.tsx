@@ -1316,6 +1316,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         timeZone={timeZone}
         slotRequests={slotRequestsComponent}
         observations={wall ? null : observationsApi}
+        notesVenueId={wall ? null : venueId}
         onClose={closeOpened}
         closeLabel={beside ? "Close, back to the requests" : "Close, back to the rooms"}
         changes={selectedChanges}

@@ -1,0 +1,285 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/job-10-find-a-client.journey.ts e2e/journeys/job-11-write-down-a-call.journey.ts e2e/journeys/support/stack.ts e2e/write-down.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/api/__tests__/notes-api.test.ts src/api/client.ts src/api/crm.ts src/api/notes.ts src/components/dashboard/DashboardLayout.tsx src/components/dashboard/EnquiriesView.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/__tests__/ClientsDesk.test.tsx src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx src/components/dashboard/__tests__/DashboardLayout.write-down.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/clients/ClientPanel.tsx src/components/dashboard/clients/__tests__/ClientPanel.test.tsx src/components/dashboard/clients/__tests__/client-file-format.test.ts src/components/dashboard/clients/client-file-format.ts src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/notes/NoteBox.tsx src/components/dashboard/notes/NotesOn.tsx src/components/dashboard/notes/__tests__/NoteBox.test.tsx src/components/dashboard/notes/__tests__/NotesOn.test.tsx src/components/dashboard/notes/__tests__/note-draft.test.ts src/components/dashboard/notes/__tests__/note-people.ts src/components/dashboard/notes/__tests__/note-records.test.ts src/components/dashboard/notes/__tests__/notes-css.test.ts src/components/dashboard/notes/note-draft.ts src/components/dashboard/notes/note-records.ts src/components/dashboard/notes/note-words.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pipeline/pipeline-desk-format.ts src/lib/__tests__/role-capabilities.test.ts src/lib/role-capabilities.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx src/pages/__tests__/DashboardPage.clients-search.test.tsx src/pages/__tests__/DashboardPage.reply-venue.test.tsx src/pages/diary/__tests__/DiaryBoardPage.render.test.tsx src/pages/diary/__tests__/DiaryBoardPage.test.tsx src/pages/diary/components/BookingDrawer.tsx src/pages/diary/components/__tests__/BookingDrawer.test.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/__tests__/DayBoardLive.test.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/__tests__/DayBoardRequests.test.tsx src/pages/hallkeeper/__tests__/DayBoardRoomsInUse.test.tsx"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/names-in-words.test.ts src/__tests__/notes-about-postgres.test.ts src/__tests__/notes-postgres.test.ts src/__tests__/notes-readers-guard.test.ts src/__tests__/notes-routes.test.ts src/routes/enquiry-intake.ts src/routes/notes.ts src/routes/opportunities.ts src/scripts/journeys-seed.ts src/scripts/journeys-stack.ts src/scripts/run-platform-postgres-tests.ts src/services/enquiry-sentence.ts src/services/names-in-words.ts src/services/note-about.ts src/services/notes.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/note-about.test.ts src/index.ts src/note-about.ts src/notes.ts"
+        },
+        {
+          "name": "planted-faults-g",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+        },
+        {
+          "name": "planted-faults-h",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "web",
+          "tests": "web.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-database",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-note.spec.ts packages/web/e2e/; (cd packages/web && node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-note.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-note.spec.ts; exit $c"
+        },
+        {
+          "name": "the-app-the-cases-open-built",
+          "dir": "packages/web",
+          "run": "pnpm exec vite build --config e2e/vite.built.config.ts --mode development"
+        },
+        {
+          "name": "browser-specs",
+          "dir": "packages/web",
+          "run": "E2E_WEB_SERVER=built E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/write-down.spec.ts e2e/find-anything.spec.ts e2e/button-action-audit.spec.ts e2e/enquiries-log-call.spec.ts e2e/day-board.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "every-journey-against-the-real-api",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "planted-faults-i",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs i"
+        },
+        {
+          "name": "planted-faults-j",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs j"
+        },
+        {
+          "name": "planted-faults-k",
+          "dir": ".",
+          "run": "node .checks-lab/run.mjs k"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "g": {
+      "steps": [],
+      "faults": {
+        "against": "against-g.txt",
+        "pkg": "api",
+        "names": [
+          "the-first-of-two-who-fit-alike-is-taken",
+          "somebody-is-found-by-half-their-name-and-taken",
+          "another-venues-person-is-named-by-their-id",
+          "people-of-every-venue-are-looked-through",
+          "somebody-merged-away-still-counts-as-one-of-the-name",
+          "the-hallkeeper-is-told-of-people",
+          "sales-are-told-of-events-in-the-words",
+          "sales-find-events-by-searching",
+          "a-record-that-is-open-is-described-to-whoever-asks",
+          "with-several-open-the-note-goes-on-the-nearest",
+          "the-day-in-the-words-chooses-nothing",
+          "a-bookings-note-is-not-its-events",
+          "a-new-enquiry-is-offered-to-whoever-logs-no-calls",
+          "the-list-does-not-say-that-there-are-more",
+          "the-answer-may-be-kept-by-whatever-stands-between",
+          "two-of-one-name-who-read-alike-are-listed-alike",
+          "somebody-with-neither-occasion-nor-day-is-a-name-alone",
+          "the-clients-of-two-deals-that-read-alike-are-not-told-apart",
+          "a-lost-deal-is-listed-as-if-it-were-open"
+        ]
+      }
+    },
+    "h": {
+      "steps": [],
+      "faults": {
+        "against": "against-h.txt",
+        "pkg": "api",
+        "names": [
+          "a-press-sent-again-is-kept-twice",
+          "anybody-of-the-team-takes-a-note-back",
+          "a-note-can-be-taken-back-for-ever",
+          "a-note-is-only-said-to-be-taken-back",
+          "everybody-is-offered-to-take-it-back",
+          "a-booking-does-not-read-its-events-notes"
+        ]
+      }
+    },
+    "i": {
+      "steps": [],
+      "faults": {
+        "against": "against-i.txt",
+        "pkg": "web",
+        "names": [
+          "the-first-of-two-who-fit-alike-is-taken-on-the-screen",
+          "the-names-in-the-words-win-over-the-record-that-is-open",
+          "a-note-is-said-to-count-as-being-in-touch",
+          "a-call-we-made-is-one-they-made",
+          "the-words-looked-up-stand-in-the-address",
+          "the-words-of-a-new-enquiry-are-handed-on-as-its-name",
+          "a-press-sent-again-has-a-key-of-its-own",
+          "two-presses-send-two-notes",
+          "a-press-goes-to-whoever-is-found-after-it",
+          "a-lost-answer-is-said-to-have-kept-nothing",
+          "a-key-used-before-is-said-to-have-kept-nothing",
+          "more-than-one-note-holds-is-sent",
+          "somebody-joined-to-another-record-is-not-followed",
+          "what-one-person-kept-is-offered-to-the-next",
+          "words-taken-back-are-lost",
+          "words-taken-back-overwrite-what-is-being-written",
+          "a-note-that-had-gone-already-takes-its-words-along",
+          "a-note-whose-taking-back-had-no-answer-is-offered-no-more",
+          "whoever-left-the-box-is-not-told-how-a-taking-back-ended",
+          "whoever-left-the-page-is-not-told-how-a-taking-back-ended",
+          "a-taking-back-waits-for-as-long-as-the-browser",
+          "a-lookup-that-failed-leaves-the-earlier-match-unsaid",
+          "enter-in-the-search-sends-the-note",
+          "the-page-is-left-unasked-with-a-note-on-its-way-back",
+          "two-notes-on-their-way-back-are-kept-in-one-place",
+          "a-note-nobody-can-tell-the-end-of-is-let-go",
+          "a-note-known-to-stand-is-still-asked-about",
+          "words-left-on-purpose-come-back-with-a-late-answer",
+          "a-note-taken-back-is-asked-about-in-two-places",
+          "a-deal-that-is-over-is-not-said-to-be",
+          "a-press-waits-for-the-sign-in-without-end",
+          "keep-waits-for-as-long-as-the-browser",
+          "how-many-were-found-is-put-in-a-line-that-was-not-there",
+          "that-it-was-taken-back-is-put-in-a-line-that-was-not-there",
+          "the-focus-in-the-box-goes-with-the-ten-minutes"
+        ]
+      }
+    },
+    "j": {
+      "steps": [],
+      "faults": {
+        "against": "against-j.txt",
+        "pkg": "web",
+        "names": [
+          "a-role-that-may-not-read-them-is-shown-the-notes",
+          "the-older-ones-take-the-place-of-the-newest",
+          "what-venviewer-records-of-itself-is-a-note",
+          "taking-back-is-offered-on-every-note",
+          "a-notes-time-has-no-year",
+          "who-rang-whom-is-not-said",
+          "the-clients-page-shows-the-notes-to-every-role",
+          "the-history-tells-every-note-again",
+          "the-history-loses-what-venviewer-recorded",
+          "the-deals-timeline-names-nobody",
+          "an-open-deal-is-not-read-again",
+          "the-enquiry-shows-something-elses-notes",
+          "the-drawer-shows-the-rooms-notes",
+          "the-day-boards-slot-shows-the-rooms-notes",
+          "that-it-was-taken-back-is-put-in-a-line-that-was-not-on-the-page",
+          "the-focus-on-the-page-goes-with-the-ten-minutes",
+          "the-heading-comes-to-rest-under-the-staff-header"
+        ]
+      }
+    },
+    "k": {
+      "steps": [],
+      "faults": {
+        "against": "against-k.txt",
+        "pkg": "web",
+        "names": [
+          "a-customer-is-offered-write-down",
+          "the-record-that-is-open-is-passed-over",
+          "the-box-stays-over-the-next-page",
+          "the-box-stays-open-for-the-next-person",
+          "nothing-says-that-a-note-waits",
+          "a-hallkeeper-is-offered-a-new-enquiry",
+          "a-call-handed-over-opens-empty",
+          "the-call-that-is-named-is-taken-for-a-new-one",
+          "sales-are-told-they-may-write-on-events"
+        ]
+      }
+    }
+  }
+}

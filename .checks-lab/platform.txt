@@ -1,0 +1,5 @@
+src/__tests__/notes-about-postgres.test.ts
+src/__tests__/notes-postgres.test.ts
+src/__tests__/people-erasure-postgres.test.ts
+src/__tests__/client-file-postgres.test.ts
+src/__tests__/client-search-postgres.test.ts

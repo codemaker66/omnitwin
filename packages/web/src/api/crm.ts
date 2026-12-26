@@ -55,6 +55,9 @@ export const ActivitySchema = z.object({
   body: z.string(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
+  // Who rang whom, and who wrote it: the deal's own page says both.
+  direction: z.enum(["in", "out"]).nullish(),
+  createdByName: z.string().nullish(),
 });
 
 export type Activity = z.infer<typeof ActivitySchema>;

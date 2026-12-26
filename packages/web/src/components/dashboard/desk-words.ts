@@ -2,8 +2,10 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { PromotionDraft } from "@omnitwin/types";
 import { holdPage } from "../../lib/page-leave.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { isCallWritten, type CallWords } from "./enquiries/call-draft.js";
 import type { DecisionNote } from "./enquiries/decision-note.js";
 import type { CaptionWords } from "./loadout-captions.js";
+import { isNoteWritten, type NoteGoingBack, type NoteWords } from "./notes/note-draft.js";
 import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
 import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
 import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
@@ -44,6 +46,12 @@ export interface DeskWords {
   readonly leave: LeaveWords;
   /** The note for a decision on an enquiry, by noteRecord(). */
   readonly decision: DecisionNote;
+  /** A phone call being written down, by the key it is sent with. */
+  readonly call: CallWords;
+  /** A call or a note being written down from any page, by the venue it is for. */
+  readonly note: NoteWords;
+  /** A note being taken back, by its id: until an answer says what became of it, its words may be on no record. */
+  readonly back: NoteGoingBack;
   /** A rate being added or changed, by rateRecord(). */
   readonly rate: RateWords;
   /** A venue being added to the competitor set or changed, by competitorRecord(). */
@@ -95,6 +103,9 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   staff: kept(({ changes }) => changes.length > 0, counted("a staff record", "staff records")),
   leave: kept(() => true, counted("leave for someone on the rota", "people's leave")),
   decision: kept((note) => !note.setAside, counted("a note on an enquiry", "notes on enquiries")),
+  call: kept(isCallWritten, counted("a phone call", "phone calls")),
+  note: kept(isNoteWritten, counted("a note you were writing down", "notes you were writing down")),
+  back: kept(() => true, counted("a note you were taking back", "notes you were taking back")),
   rate: kept(() => true, counted("a rate on the price list", "rates on the price list")),
   competitor: kept(() => true, counted("a venue in the competitor set", "venues in the competitor set")),
   figure: kept(() => true, counted("a competitor's figure", "competitors' figures")),
@@ -105,7 +116,7 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   caption: kept(() => true, counted("a photo's caption", "photos' captions")),
   venue: kept(isVenueUnsaved, counted("the venue's details", "venues' details")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "call", "note", "back", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue"];
 
 const listeners = new Set<() => void>();
 
@@ -199,6 +210,13 @@ export function useDeskWords<Form extends DeskForm>(form: Form, record: string):
   const words = useSyncExternalStore(subscribe, () => recallWords(person, form, record));
   const keep = useCallback((next: DeskWords[Form] | null): void => { keepWords(person, form, record, next); }, [person, form, record]);
   return [words, keep];
+}
+
+/** Whether the person signed in has words here that are not kept yet: for a
+ *  page that only says so, and is not drawn again with every letter. */
+export function useHasUnsavedWords(form: DeskForm, record: string): boolean {
+  const person = useAuthStore((store) => store.user?.id ?? "");
+  return useSyncExternalStore(subscribe, () => hasUnsavedWords(person, form, record));
 }
 
 export interface KeptRecord<Form extends DeskForm> {

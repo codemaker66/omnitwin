@@ -547,11 +547,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     expect(call.statusCode, call.body).toBe(201);
     expect(await lastContact(t.contact)).not.toBeNull();
 
-    // The deal reads them as before, and they are her notes and the venue's.
+    // The deal reads them with whose they are, and they are her notes and the venue's.
     const deal = await f.server.inject({ method: "GET", url: `/opportunities/${t.deal}`, headers: f.bearer("sales") });
     expect(deal.statusCode, deal.body).toBe(200);
     const activities = deal.json<{ data: { activities: Record<string, unknown>[] } }>().data.activities;
-    expect(activities).toEqual([data, call.json<{ data: Record<string, unknown> }>().data]);
+    const written = { direction: null, createdByName: "People Book sales" };
+    expect(activities).toEqual([{ ...data, ...written }, { ...call.json<{ data: Record<string, unknown> }>().data, ...written }]);
     const shown = await page("sales", `contact=${t.contact}`);
     expect(shown.notes.map((note) => [note.kind, note.direction, note.words])).toEqual([
       ["call", null, "Rang about the menus"], ["email", null, "Sent the menus"],

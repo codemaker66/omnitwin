@@ -1,0 +1,432 @@
+{
+ "the-first-of-two-who-fit-alike-is-taken": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "clear: leaders.length === 1, known: true",
+  "to": "clear: true, known: true"
+ },
+ "somebody-is-found-by-half-their-name-and-taken": {
+  "file": "packages/api/src/services/names-in-words.ts",
+  "from": "map((fit) => fit.key), clear: false, known: false",
+  "to": "map((fit) => fit.key), clear: true, known: false"
+ },
+ "another-venues-person-is-named-by-their-id": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "    const person = await readPersonState(db, venueId, on.id);\n    if (person.state === \"merged\") return mergedAway(person.mergedIntoId);\n  }\n  const found = await describe(reader, [on]);\n",
+  "to": "    const [there] = await db.select({ venueId: contacts.venueId }).from(contacts).where(eq(contacts.id, on.id)).limit(1);\n    if (there !== undefined && there.venueId !== venueId) return refuse(404, \"NOT_FOUND\", `Not at this venue, but at ${there.venueId}`);\n    const person = await readPersonState(db, venueId, on.id);\n    if (person.state === \"merged\") return mergedAway(person.mergedIntoId);\n  }\n  const found = await describe(reader, [on]);\n"
+ },
+ "people-of-every-venue-are-looked-through": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": ".where(and(eq(contacts.venueId, venueId), liveContact(), people.where))",
+  "to": ".where(and(liveContact(), people.where))"
+ },
+ "somebody-merged-away-still-counts-as-one-of-the-name": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": ".where(and(eq(contacts.venueId, venueId), liveContact(), people.where))",
+  "to": ".where(and(eq(contacts.venueId, venueId), people.where))"
+ },
+ "the-hallkeeper-is-told-of-people": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const office = may(reader, \"contact\") ? await commercialFits",
+  "to": "const office = may(reader, \"event\") ? await commercialFits"
+ },
+ "sales-are-told-of-events-in-the-words": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "if (!chosen.known && may(reader, \"event\")) {",
+  "to": "if (!chosen.known) {"
+ },
+ "sales-find-events-by-searching": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "may(reader, \"event\") ? db.select({ id: events.id }).from(events)",
+  "to": "may(reader, \"deal\") ? db.select({ id: events.id }).from(events)"
+ },
+ "a-record-that-is-open-is-described-to-whoever-asks": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "if (kind !== null && !may({ actor, venueId }, kind)) return notAllowed(kind);",
+  "to": "if (kind !== null && !may({ actor, venueId }, kind) && !may({ actor, venueId }, \"event\")) return notAllowed(kind);"
+ },
+ "with-several-open-the-note-goes-on-the-nearest": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "if (matters.length === 1) return matters[0] ?? null;",
+  "to": "if (matters.length > 0) return matters[0] ?? null;"
+ },
+ "the-day-in-the-words-chooses-nothing": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "return thatDay.length === 1 ? thatDay[0] ?? null : null;",
+  "to": "return null;"
+ },
+ "a-bookings-note-is-not-its-events": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "links: { booking: row.id, ...(row.eventId === null ? {} : { event: row.eventId }) }",
+  "to": "links: { booking: row.id }"
+ },
+ "a-new-enquiry-is-offered-to-whoever-logs-no-calls": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "newEnquiry: !chosen.known && isVenueCommercialMember(actor, venueId) && ",
+  "to": "newEnquiry: !chosen.known && "
+ },
+ "the-list-does-not-say-that-there-are-more": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "more: lists.flat().length > listed.length",
+  "to": "more: false"
+ },
+ "the-answer-may-be-kept-by-whatever-stands-between": {
+  "file": "packages/api/src/routes/notes.ts",
+  "from": "  server.post(\"/:venueId/notes/about\", { preHandler: [authenticate] }, async (request, reply) => {\n    reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": "  server.post(\"/:venueId/notes/about\", { preHandler: [authenticate] }, async (request, reply) => {\n"
+ },
+ "two-of-one-name-who-read-alike-are-listed-alike": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "told.filter((other) => other.reads === reads).length === 1 ? shown",
+  "to": "told.length > 0 ? shown"
+ },
+ "somebody-with-neither-occasion-nor-day-is-a-name-alone": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "const shown = bare ? { ...subject, detail: ways[0] ?? null } : subject;",
+  "to": "const shown = subject;"
+ },
+ "the-clients-of-two-deals-that-read-alike-are-not-told-apart": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "person: contacts.name, email: contacts.email, phone: contacts.phone, account: clientAccounts.name,",
+  "to": "person: contacts.name, email: sql<string | null>`NULL`, phone: sql<string | null>`NULL`, account: clientAccounts.name,"
+ },
+ "a-lost-deal-is-listed-as-if-it-were-open": {
+  "file": "packages/api/src/services/note-about.ts",
+  "from": "closed: CLOSED_OPPORTUNITY_STAGES.find((stage) => stage === row.stage), links",
+  "to": "links"
+ },
+ "a-press-sent-again-is-kept-twice": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "    idempotencyKey: key,\n",
+  "to": "    idempotencyKey: null,\n"
+ },
+ "anybody-of-the-team-takes-a-note-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "eq(activities.venueId, venueId), eq(activities.createdBy, actor.id), inArray",
+  "to": "eq(activities.venueId, venueId), inArray"
+ },
+ "a-note-can-be-taken-back-for-ever": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "if (!row.inTime) return refuse(409",
+  "to": "if (!row.inTime && row.note.venueId !== venueId) return refuse(409"
+ },
+ "a-note-is-only-said-to-be-taken-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "    await tx.delete(activities).where(eq(activities.id, noteId));\n",
+  "to": ""
+ },
+ "everybody-is-offered-to-take-it-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "takeBackUntil: row.writerId === reader.id && isWrittenHere(row.type) ?",
+  "to": "takeBackUntil: isWrittenHere(row.type) ?"
+ },
+ "a-booking-does-not-read-its-events-notes": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "      if (event !== undefined) things = { booking: [id], event: [event.id] };\n",
+  "to": ""
+ },
+ "the-first-of-two-who-fit-alike-is-taken-on-the-screen": {
+  "file": "packages/web/src/components/dashboard/notes/note-draft.ts",
+  "from": "if (note.open !== null || note.read?.about.clear !== true) return null;",
+  "to": "if (note.open !== null || note.read === null) return null;"
+ },
+ "the-names-in-the-words-win-over-the-record-that-is-open": {
+  "file": "packages/web/src/components/dashboard/notes/note-draft.ts",
+  "from": "return { ...note, open: null, on: subject === null ? null : { subject, by: \"open\" } };",
+  "to": "return { ...note, open: null };"
+ },
+ "a-note-is-said-to-count-as-being-in-touch": {
+  "file": "packages/web/src/components/dashboard/notes/note-draft.ts",
+  "from": "return sort === \"note\" || subject.inTouch === null ? null",
+  "to": "return subject.inTouch === null ? null"
+ },
+ "a-call-we-made-is-one-they-made": {
+  "file": "packages/web/src/components/dashboard/notes/note-draft.ts",
+  "from": "if (doer !== undefined && US.has(doer)) return \"out\";",
+  "to": "if (doer !== undefined && US.has(doer)) return \"in\";"
+ },
+ "the-words-looked-up-stand-in-the-address": {
+  "file": "packages/web/src/api/notes.ts",
+  "from": "return api.post(`${notesPath(venueId)}/about`, asked,",
+  "to": "return api.post(`${notesPath(venueId)}/about${\"words\" in asked ? `?words=${encodeURIComponent(asked.words)}` : \"\"}`, asked,"
+ },
+ "the-words-of-a-new-enquiry-are-handed-on-as-its-name": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "    onNewEnquiry(record);\n",
+  "to": "    onNewEnquiry(note.words);\n"
+ },
+ "a-press-sent-again-has-a-key-of-its-own": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "noteRequest(from, on), from.key)",
+  "to": "noteRequest(from, on), crypto.randomUUID())"
+ },
+ "two-presses-send-two-notes": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (note.sending || held !== null) return;",
+  "to": "if (held !== null) return;"
+ },
+ "a-press-goes-to-whoever-is-found-after-it": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "else if (sameSubject(subject, held.subject)) void send(note, subject);",
+  "to": "else if (sameSubject(subject, subject)) void send(note, subject);"
+ },
+ "a-lost-answer-is-said-to-have-kept-nothing": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (answerUnknown(error) || !(error instanceof ApiError)) return \"unanswered\";",
+  "to": "if (answerUnknown(error) || !(error instanceof ApiError)) return null;"
+ },
+ "a-key-used-before-is-said-to-have-kept-nothing": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (error.code === \"IDEMPOTENCY_KEY_REUSED\") return \"differs\";",
+  "to": "if (error.code === \"IDEMPOTENCY_KEY_REUSED\") return null;"
+ },
+ "more-than-one-note-holds-is-sent": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (!written || tooLong > 0) {",
+  "to": "if (!written) {"
+ },
+ "somebody-joined-to-another-record-is-not-followed": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (into !== null && steps > 0) return lookAtOpen",
+  "to": "if (into !== null && steps > 9) return lookAtOpen"
+ },
+ "what-one-person-kept-is-offered-to-the-next": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "all.filter((one) => one.person === person && one.venueId === venueId)",
+  "to": "all.filter((one) => one.venueId === venueId)"
+ },
+ "words-taken-back-are-lost": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "  if (words !== null) keepWords(person, \"note\", venueId, { ...newNote(venueId, null), ...words });",
+  "to": "  if (words?.words === \"\") keepWords(person, \"note\", venueId, { ...newNote(venueId, null), ...words });"
+ },
+ "words-taken-back-overwrite-what-is-being-written": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "  if (writing !== null && (writing.sending || isNoteWritten(writing))) return",
+  "to": "  if (writing !== null && writing.words === null) return"
+ },
+ "a-note-that-had-gone-already-takes-its-words-along": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "    if (!(error instanceof ApiError) || error.status !== 404) {",
+  "to": "    if (error !== undefined) {"
+ },
+ "a-note-whose-taking-back-had-no-answer-is-offered-no-more": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "      else offerAgain(unsure ? { ...one, untilMs: null } : one);",
+  "to": "      else tell();"
+ },
+ "whoever-left-the-box-is-not-told-how-a-taking-back-ended": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "                  addToast(end.away, end.taken ? \"success\" : \"error\", { person, stay: !end.taken });\n",
+  "to": ""
+ },
+ "whoever-left-the-page-is-not-told-how-a-taking-back-ended": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.tsx",
+  "from": "      addToast(end.away, end.taken ? \"success\" : \"error\", { person, stay: !end.taken });\n",
+  "to": ""
+ },
+ "a-taking-back-waits-for-as-long-as-the-browser": {
+  "file": "packages/web/src/api/notes.ts",
+  "from": "await inTime((signal) => api.delete(`${notesPath(venueId)}/${noteId}`, TakenBackSchema, { signal }));",
+  "to": "await api.delete(`${notesPath(venueId)}/${noteId}`, TakenBackSchema);"
+ },
+ "a-lookup-that-failed-leaves-the-earlier-match-unsaid": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "const unread = reading.status === \"failed\" && (subject === null ? !looking : note.on === null);",
+  "to": "const unread = reading.status === \"failed\" && subject === null && !looking;"
+ },
+ "enter-in-the-search-sends-the-note": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "          // It is a search, never a press of the note.\n          event.preventDefault();\n",
+  "to": "          // It is a search, never a press of the note.\n"
+ },
+ "the-page-is-left-unasked-with-a-note-on-its-way-back": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "back: kept(() => true, counted(",
+  "to": "back: kept(() => false, counted("
+ },
+ "two-notes-on-their-way-back-are-kept-in-one-place": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "keepWords(one.person, \"back\", one.note.id, {",
+  "to": "keepWords(one.person, \"back\", one.venueId, {"
+ },
+ "a-note-nobody-can-tell-the-end-of-is-let-go": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "if (!unsure) keepWords(person, \"back\", note.id, null);",
+  "to": "keepWords(person, \"back\", note.id, null);"
+ },
+ "a-note-known-to-stand-is-still-asked-about": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "if (!unsure) keepWords(person, \"back\", note.id, null);",
+  "to": "if (gone) keepWords(person, \"back\", note.id, null);"
+ },
+ "words-left-on-purpose-come-back-with-a-late-answer": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "  const words = recallWords(person, \"back\", note.id);",
+  "to": "  const words = recallWords(person, \"back\", note.id) ?? { words: note.words, sort: one.sort };"
+ },
+ "a-note-taken-back-is-asked-about-in-two-places": {
+  "file": "packages/web/src/components/dashboard/notes/note-records.ts",
+  "from": "  keepWords(person, \"back\", note.id, null);\n  noteSettled(note.id);\n",
+  "to": "  noteSettled(note.id);\n"
+ },
+ "a-deal-that-is-over-is-not-said-to-be": {
+  "file": "packages/web/src/components/dashboard/notes/note-draft.ts",
+  "from": "const called = subject.closed === undefined ? CALLED[subject.kind] : `${subject.closed} deal`;",
+  "to": "const called = CALLED[subject.kind];"
+ },
+ "a-press-waits-for-the-sign-in-without-end": {
+  "file": "packages/web/src/api/notes.ts",
+  "from": "return await untilStopped(ask(limit), limit);",
+  "to": "return await ask(limit);"
+ },
+ "keep-waits-for-as-long-as-the-browser": {
+  "file": "packages/web/src/api/notes.ts",
+  "from": "return inTime((signal) => api.post(notesPath(venueId), note, undefined, NoteSchema, { idempotencyKey: key, signal }));",
+  "to": "return api.post(notesPath(venueId), note, undefined, NoteSchema, { idempotencyKey: key });"
+ },
+ "how-many-were-found-is-put-in-a-line-that-was-not-there": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.css",
+  "from": ".note-find__said:empty { position: absolute; }",
+  "to": ".note-find__said:empty { display: none; }"
+ },
+ "that-it-was-taken-back-is-put-in-a-line-that-was-not-there": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.css",
+  "from": ".note-look:empty { position: absolute; }",
+  "to": ".note-look:empty { display: none; }"
+ },
+ "the-focus-in-the-box-goes-with-the-ten-minutes": {
+  "file": "packages/web/src/components/dashboard/notes/NoteBox.tsx",
+  "from": "if (!end.taken && !end.over) return;",
+  "to": "if (!end.taken) return;"
+ },
+ "a-role-that-may-not-read-them-is-shown-the-notes": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.tsx",
+  "from": "if (!allowed || user === null) return null;",
+  "to": "if (user === null) return null;"
+ },
+ "the-older-ones-take-the-place-of-the-newest": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.tsx",
+  "from": "notes: [...now.notes, ...next.notes.filter(",
+  "to": "notes: [...next.notes.filter("
+ },
+ "what-venviewer-records-of-itself-is-a-note": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.tsx",
+  "from": "note.kind !== \"system\"",
+  "to": "note.kind !== null"
+ },
+ "taking-back-is-offered-on-every-note": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.tsx",
+  "from": "const mayTakeBack = Date.parse(note.takeBackUntil ?? \"\") > nowMs;",
+  "to": "const mayTakeBack = nowMs > 0;"
+ },
+ "a-notes-time-has-no-year": {
+  "file": "packages/web/src/components/dashboard/notes/note-words.ts",
+  "from": "return venueMoment(at)?.replace(\",\", ` ${String(venueYear(Date.parse(at)))},`) ?? at;",
+  "to": "return venueMoment(at) ?? at;"
+ },
+ "who-rang-whom-is-not-said": {
+  "file": "packages/web/src/components/dashboard/notes/note-words.ts",
+  "from": "return direction === \"in\" ? \"They rang us\" : \"We rang them\";",
+  "to": "return \"Call\";"
+ },
+ "the-clients-page-shows-the-notes-to-every-role": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "mayNoteOn(\"contact\", auth.user, venueId) ? {",
+  "to": "auth.user !== null ? {"
+ },
+ "the-history-tells-every-note-again": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "if (reader.notesApart === true && entry.kind",
+  "to": "if (reader.notesApart === null && entry.kind"
+ },
+ "the-history-loses-what-venviewer-recorded": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": " && entry.kind === \"deal-note\" && entry.facts?.type !== \"system\") continue;",
+  "to": " && entry.kind === \"deal-note\") continue;"
+ },
+ "the-deals-timeline-names-nobody": {
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "from": "const who = note.createdByName ?? null;",
+  "to": "const who: string | null = null;"
+ },
+ "an-open-deal-is-not-read-again": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (openIdRef.current !== null) readAgain(openIdRef.current, true);",
+  "to": "if (openIdRef.current === \"\") readAgain(openIdRef.current, true);"
+ },
+ "the-enquiry-shows-something-elses-notes": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "thing={{ kind: \"enquiry\", id: enquiry.id }}",
+  "to": "thing={{ kind: \"enquiry\", id: enquiry.venueId }}"
+ },
+ "the-drawer-shows-the-rooms-notes": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "thing={{ kind: \"booking\", id: mode.booking.id }}",
+  "to": "thing={{ kind: \"booking\", id: mode.booking.spaceId }}"
+ },
+ "the-day-boards-slot-shows-the-rooms-notes": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardSlotDetail.tsx",
+  "from": "thing={{ kind: \"booking\", id: slot.bookingId }}",
+  "to": "thing={{ kind: \"booking\", id: notesVenueId }}"
+ },
+ "that-it-was-taken-back-is-put-in-a-line-that-was-not-on-the-page": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.css",
+  "from": ".notes-on__quiet:empty { position: absolute; }",
+  "to": ".notes-on__quiet:empty { display: none; }"
+ },
+ "the-focus-on-the-page-goes-with-the-ten-minutes": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.tsx",
+  "from": "      if (end.over) headingRef.current?.focus();\n",
+  "to": ""
+ },
+ "the-heading-comes-to-rest-under-the-staff-header": {
+  "file": "packages/web/src/components/dashboard/notes/NotesOn.css",
+  "from": ".notes-on h3 { scroll-margin-top: 190px; }\n",
+  "to": ""
+ },
+ "a-customer-is-offered-write-down": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "return user.platformRole === \"admin\" || hasRole(VENUE_MEMBER_ROLES, user.role) ? user.venueId : null;",
+  "to": "return user.venueId;"
+ },
+ "the-record-that-is-open-is-passed-over": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "onClick={() => { writeOn(openRecord()); }}",
+  "to": "onClick={() => { writeOn(openRecord() === null ? null : null); }}"
+ },
+ "the-box-stays-over-the-next-page": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "if (writing !== null && navigationType !== NavigationType.Replace) setWriting(null);",
+  "to": "if (writing === undefined) setWriting(null);"
+ },
+ "the-box-stays-open-for-the-next-person": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "useEffect(() => { setFindOpen(false); setWriting(null); }, [user?.id, user?.venueId]);",
+  "to": "useEffect(() => { setFindOpen(false); }, [user?.id, user?.venueId]);"
+ },
+ "nothing-says-that-a-note-waits": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "aria-label={noteWaits ? \"Write down, a note is waiting to be kept\" : \"Write down\"}",
+  "to": "aria-label=\"Write down\""
+ },
+ "a-hallkeeper-is-offered-a-new-enquiry": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "logsCalls={canLogCalls} onClose",
+  "to": "logsCalls onClose"
+ },
+ "a-call-handed-over-opens-empty": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "recallWords(viewerId ?? \"\", \"call\", logCallAsked) !== null) openCall(logCallAsked);",
+  "to": "recallWords(viewerId ?? \"\", \"call\", logCallAsked) !== null) openCall(\"\");"
+ },
+ "the-call-that-is-named-is-taken-for-a-new-one": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "callAsked === null || callAsked === \"new\" ? callAsked === \"new\" : callAsked;",
+  "to": "callAsked !== null;"
+ },
+ "sales-are-told-they-may-write-on-events": {
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "from": "hasRole(kind === \"event\" || kind === \"booking\" ? VENUE_FLOOR_ROLES : COMMERCIAL_ROLES, user.role)",
+  "to": "hasRole(VENUE_MEMBER_ROLES, user.role)"
+ }
+}
