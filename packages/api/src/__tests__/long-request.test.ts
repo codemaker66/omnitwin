@@ -158,7 +158,7 @@ describe("Check the pages now, on a venue's own Pricing desk", () => {
 describe("a person's own erasure", () => {
   it("answers with its counts though it searches for longer than the socket's limit", async () => {
     const personId = "82828282-8282-4282-8282-828282828282";
-    const db = { transaction: () => slowly({ kind: "erased", personId, counts: {} }) } as unknown as Database;
+    const db = Object.assign({} as Database, { transaction: () => slowly({ kind: "erased", personId, counts: {} }) });
     await server.register(peopleRoutes, { db, prefix: "/people" });
     expect(await call(`/people/${personId}/erase`)).toBe(200);
   });
