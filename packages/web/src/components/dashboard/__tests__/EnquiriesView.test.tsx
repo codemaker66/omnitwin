@@ -233,6 +233,11 @@ function activeElement(): Element | null {
   return document.activeElement;
 }
 
+/** With every timer played: lets that much time pass, and all that it sets off. */
+async function pass(ms: number): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
 /** Lays the desk out as a wide screen does: the list and the panel side by side. */
 function wideDesk(): void {
   vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
@@ -1025,14 +1030,70 @@ describe("EnquiriesView decisions", () => {
     await waitFor(() => { expect(calls).toHaveLength(2); });
     await settle(calls[1], page(serverList(25), { offset: 15, limit: 25 }));
     expect(mocks.getVenue).toHaveBeenCalledTimes(1);
-    expect(mocks.getVenue).toHaveBeenCalledWith("venue-1");
+    expect(mocks.getVenue).toHaveBeenCalledWith("venue-1", expect.any(AbortSignal));
 
     cleanup();
-    mocks.getVenue.mockRejectedValue(new Error("Unavailable"));
+    mocks.getVenue.mockResolvedValue({ ...venue("trades-hall"), spaces: [] });
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
     render(<EnquiriesView />);
     fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
     expect(await screen.findByText("Not known")).toBeDefined();
+  });
+
+  // T-1096: the venue was asked once, so an enquiry stood without its room,
+  // its photograph and the room's figure until the page was loaded again.
+  it("says that the rooms could not be read, and names the room as soon as they can be", async () => {
+    mocks.getVenue.mockRejectedValueOnce(new Error("Unavailable"));
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3, "under_review"), preferredDate: "2027-05-14" }, enquiry(2)], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    const panel = screen.getByRole("region", { name: /Client 3/u });
+    expect(await within(panel).findByText("Could not be read")).toBeDefined();
+    fireEvent.click(within(panel).getByRole("button", { name: "Approve…" }));
+    const consequence = (room: string): string =>
+      `Approving emails client3@example.com to say you would like to take the enquiry for ${room} on Friday 14 May 2027 further. It does not book or hold a date.`;
+    expect(within(panel).getByText(consequence("their chosen room"))).toBeDefined();
+
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await within(panel).findByText("Grand Hall")).toBeDefined();
+    expect(within(panel).queryByText("Could not be read")).toBeNull();
+    // An open question keeps the words it was asked with; asked again, it names the room.
+    expect(within(panel).getByText(consequence("their chosen room"))).toBeDefined();
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Approve…" }));
+    expect(within(panel).getByText(consequence("the Grand Hall"))).toBeDefined();
+    expect(mocks.getVenue).toHaveBeenCalledTimes(2);
+    // Its photograph would push "Approve and email" down as somebody reaches for it: the next enquiry opens with one.
+    expect(document.querySelector(".enq-room-photo img")).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(panel, { key: "j" });
+    await screen.findByRole("region", { name: /Client 2/u });
+    expect(document.querySelector(".enq-room-photo img")).not.toBeNull();
+  });
+
+  it("gives an open panel its photograph in the first second, and none after it", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3), enquiry(2)], {}));
+    const photographs = (): number => document.querySelectorAll(".enq-room-photo img").length;
+    for (const [after, shown] of [[999, 1], [1_000, 0]] as const) {
+      const rooms = deferred<VenueDetail>();
+      mocks.getVenue.mockReturnValueOnce(rooms.promise);
+      render(<EnquiriesView />);
+      await pass(0);
+      fireEvent.click(row("Client 3"));
+      await pass(after);
+      expect(photographs()).toBe(0);
+      await act(async () => { rooms.resolve(venue("trades-hall")); await rooms.promise; });
+      expect(document.querySelector(".enq-facts__room")?.textContent).toBe("Grand Hall");
+      expect(photographs(), `read after ${String(after)} ms`).toBe(shown);
+      // The next enquiry opens with its own.
+      fireEvent.keyDown(screen.getByRole("region", { name: /Client 3/u }), { key: "j" });
+      await pass(0);
+      expect(screen.getByRole("region", { name: /Client 2/u })).toBeDefined();
+      expect(photographs()).toBe(1);
+      cleanup();
+    }
   });
 
   it("pictures the requested room only with the venue's own photographs", async () => {
@@ -1102,7 +1163,7 @@ describe("EnquiriesView decisions", () => {
     render(<EnquiriesView />);
     const overview = await screen.findByRole("complementary", { name: "Desk overview" });
     expect(await within(overview).findByText(/Date to be confirmed/u)).toBeDefined();
-    await waitFor(() => { expect(mocks.getVenue).toHaveBeenCalledWith("venue-1"); });
+    await waitFor(() => { expect(mocks.getVenue).toHaveBeenCalledWith("venue-1", expect.any(AbortSignal)); });
     expect(within(overview).queryByText(/Grand Hall/u)).toBeNull();
     expect(overview.querySelector(".enq-room-photo")).toBeNull();
   });
@@ -1227,6 +1288,198 @@ describe("EnquiriesView in the Diary", () => {
     await waitFor(() => { expect(fact()).toBe("Free"); });
     expect(mocks.getCalendar).toHaveBeenCalledTimes(3);
     expect(within(confirm).getByText(taken)).toBeDefined();
+  });
+
+  it("says that the Diary could not be read when the read that Approve asks for fails, until a later one mends it", async () => {
+    mocks.getCalendar
+      .mockResolvedValueOnce(dayRead())
+      .mockRejectedValueOnce(new ApiError(500, "Down", "INTERNAL"))
+      .mockResolvedValue(dayRead([dayEntry("00000000-0000-4000-9000-000000000006")]));
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    await openWedding();
+    await waitFor(() => { expect(fact()).toBe("Free"); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    const confirm = screen.getByRole("group", { name: "Approve Elaine Fraser’s enquiry?" });
+    // What was kept from before does not stand as if it had been read just now.
+    expect(await within(confirm).findByText("The Diary could not be read, so this does not say whether the Grand Hall is free.")).toBeDefined();
+    expect(within(confirm).queryByText(/is free that day/u)).toBeNull();
+
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    const taken = "That day the Diary has the Grand Hall: Confirmed, Law Society dinner, 12:00–23:00. The email does not mention it.";
+    expect(await within(confirm).findByText(taken)).toBeDefined();
+  });
+
+  // T-1096: "The Grand Hall is free that day" with nothing about its size,
+  // for 200 guests in a room that seats 180, because one reading had failed.
+  it("says that it cannot tell yet whether the room is large enough, and takes the figure in when the rooms are read", async () => {
+    mocks.getVenue.mockRejectedValueOnce(new Error("Unavailable")).mockRejectedValueOnce(new Error("Unavailable"));
+    const theDay = deferred<CalendarResponse>();
+    mocks.getCalendar.mockReturnValueOnce(theDay.promise).mockResolvedValueOnce(dayRead())
+      .mockRejectedValueOnce(new ApiError(500, "Down", "INTERNAL"));
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    mocks.listEnquiryPage.mockResolvedValue(page([wedding({ estimatedGuests: 200 })], {}));
+    render(<MemoryRouter><EnquiriesView diaryVenueId="venue-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    await waitFor(() => { expect(mocks.getCalendar).toHaveBeenCalledTimes(1); });
+    // The Diary names the room while the venue does not, and is still being read.
+    expect(screen.queryByText("Could not be read")).toBeNull();
+    await act(async () => { theDay.resolve(dayRead()); await theDay.promise; });
+    await waitFor(() => { expect(fact()).toBe("Free · cannot tell yet whether it seats 200 for dinner"); });
+    expect(document.querySelector(".enq-facts__room")?.textContent).toBe("Grand Hall");
+    const inTheDiary = screen.getByRole("region", { name: "In the Diary" });
+    const unread = "How many each room holds could not be read yet. This page asks again by itself.";
+    expect(within(inTheDiary).getByText(unread)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    const confirm = screen.getByRole("group", { name: "Approve Elaine Fraser’s enquiry?" });
+    const unsure = "The Grand Hall is free that day. This page cannot tell yet whether it seats 200 for dinner. Nothing holds it for this enquiry yet.";
+    expect(within(confirm).getByText(unsure)).toBeDefined();
+    // The read that Approve asks for lands; the sentence is not settled by it.
+    await waitFor(() => { expect(mocks.getCalendar).toHaveBeenCalledTimes(2); });
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(within(confirm).getByText(unsure)).toBeDefined();
+    // Back on the page both are asked for again, and neither can be read: that
+    // takes nothing back of what Approve's own read has found.
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(await within(inTheDiary).findByRole("button", { name: "Try again" })).toBeDefined();
+    expect(within(confirm).getByText(unsure)).toBeDefined();
+    expect(mocks.getVenue).toHaveBeenCalledTimes(2);
+
+    act(() => { window.dispatchEvent(new Event("online")); });
+    const settled = "The Grand Hall is free that day and seats 180 for dinner. Nothing holds it for this enquiry yet.";
+    expect(await within(confirm).findByText(settled)).toBeDefined();
+    expect(fact()).toBe("Free · seats 180 for dinner");
+    expect(within(inTheDiary).getByText("seats 180 for dinner")).toBeDefined();
+    expect(within(inTheDiary).queryByText(unread)).toBeNull();
+    // The line keeps its place: nothing below it moves.
+    expect(within(inTheDiary).getByText("How many each room holds has been read now.")).toBeDefined();
+    // Said again, because the answer has changed.
+    expect(screen.getByText("In the Diary: Free · seats 180 for dinner.")).toBeDefined();
+
+    // Settled now: a later read changes the fact, never the sentence.
+    mocks.getCalendar.mockResolvedValue(dayRead([dayEntry("00000000-0000-4000-9000-000000000004")]));
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(fact()).toBe("Confirmed, Law Society dinner, 12:00–23:00"); });
+    expect(within(confirm).getByText(settled)).toBeDefined();
+  });
+
+  it("says that the room could not be read when the Diary cannot name it either", async () => {
+    mocks.getVenue.mockRejectedValueOnce(new Error("Unavailable"));
+    const theDay = deferred<CalendarResponse>();
+    mocks.getCalendar.mockReturnValueOnce(theDay.promise).mockReturnValueOnce(new Promise<CalendarResponse>(() => undefined));
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    await openWedding();
+    const room = (): string | null | undefined => document.querySelector(".enq-facts > div:nth-child(3) dd")?.textContent;
+    await waitFor(() => { expect(mocks.getCalendar).toHaveBeenCalledTimes(1); });
+    // The Diary may still name it.
+    expect(room()).toBe("Reading…");
+    await act(async () => { theDay.reject(new ApiError(500, "Down", "INTERNAL")); await theDay.promise.catch(() => undefined); });
+    await waitFor(() => { expect(fact()).toBe("The Diary could not be read for that day."); });
+    expect(room()).toBe("Could not be read");
+    // Asked for again, with an answer that never comes: what was said stands.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(mocks.getCalendar).toHaveBeenCalledTimes(2); });
+    expect(room()).toBe("Could not be read");
+  });
+
+  it("does not call the room free before the venue's rooms have been read or given up", async () => {
+    const rooms = deferred<VenueDetail>();
+    mocks.getVenue.mockReturnValueOnce(rooms.promise);
+    mocks.getCalendar.mockResolvedValueOnce(dayRead()).mockResolvedValueOnce(dayRead([dayEntry("00000000-0000-4000-9000-000000000005")]))
+      .mockResolvedValue(dayRead());
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    mocks.listEnquiryPage.mockResolvedValue(page([wedding({ estimatedGuests: 200 })], {}));
+    render(<MemoryRouter><EnquiriesView diaryVenueId="venue-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    const waiting = "Reading the venue’s rooms…";
+    await waitFor(() => { expect(fact()).toBe(waiting); });
+    const inTheDiary = screen.getByRole("region", { name: "In the Diary" });
+    expect(within(inTheDiary).queryByText("Grand Hall")).toBeNull();
+    // A room that is taken is said at once, whatever it holds. The list still waits for its figures.
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(fact()).toBe("Confirmed, Law Society dinner, 12:00–23:00"); });
+    expect(within(inTheDiary).queryByText("Grand Hall")).toBeNull();
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => { expect(fact()).toBe(waiting); });
+    await act(async () => { rooms.resolve(venue("trades-hall")); await rooms.promise; });
+    expect(fact()).toBe("Free · seats 180 for dinner");
+    expect(within(inTheDiary).getByText("Grand Hall")).toBeDefined();
+    expect(within(inTheDiary).getByText("seats 180 for dinner")).toBeDefined();
+  });
+
+  it("gives up rooms that never come after five seconds, says what it cannot tell, and asks anew", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    mocks.getVenue.mockReturnValueOnce(new Promise<VenueDetail>(() => undefined));
+    mocks.getCalendar.mockResolvedValue(dayRead());
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    mocks.listEnquiryPage.mockResolvedValue(page([wedding({ estimatedGuests: 200 })], {}));
+    render(<MemoryRouter><EnquiriesView diaryVenueId="venue-1" /></MemoryRouter>);
+    await pass(0);
+    fireEvent.click(row("Elaine Fraser"));
+    await pass(250);
+    expect(fact()).toBe("Reading the venue’s rooms…");
+    await pass(4_749);
+    expect(fact()).toBe("Reading the venue’s rooms…");
+    await pass(1);
+    expect(fact()).toBe("Free · cannot tell yet whether it seats 200 for dinner");
+    expect(screen.getByText("In the Diary: Free · cannot tell yet whether it seats 200 for dinner.")).toBeDefined();
+
+    // The question is on a line that has died: it is let go, and asked anew.
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(fact()).toBe("Free · seats 180 for dinner");
+    expect(screen.getByText("In the Diary: Free · seats 180 for dinner.")).toBeDefined();
+    expect(mocks.getVenue).toHaveBeenCalledTimes(2);
+    expect(mocks.getVenue.mock.calls.map((call) => (call[1] as AbortSignal).aborted)).toEqual([true, false]);
+  });
+
+  it("says the answer when the rooms change one that was kept from before, though the day cannot be read again", async () => {
+    mocks.getVenue.mockRejectedValueOnce(new Error("Unavailable"));
+    mocks.getCalendar.mockResolvedValueOnce(dayRead()).mockRejectedValueOnce(new ApiError(500, "Down", "INTERNAL"));
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    mocks.listEnquiryPage.mockResolvedValue(page([wedding({ estimatedGuests: 200 })], {}));
+    render(<MemoryRouter><EnquiriesView diaryVenueId="venue-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    const unsure = "Free · cannot tell yet whether it seats 200 for dinner";
+    expect(await screen.findByText(`In the Diary: ${unsure}.`)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
+
+    vi.setSystemTime(NOW + 60_000);
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    expect(fact()).toBe(unsure);
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeDefined();
+    // Kept from before, it stood there as the enquiry opened: nobody is told of it twice.
+    expect(screen.queryByText(`In the Diary: ${unsure}.`)).toBeNull();
+    act(() => { window.dispatchEvent(new Event("online")); });
+    expect(await screen.findByText("In the Diary: Free · seats 180 for dinner.")).toBeDefined();
+  });
+
+  it("keeps the rooms in the order they were first shown in when their figures come, until the enquiry is opened again", async () => {
+    mocks.getVenue.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValueOnce({
+      ...venue("trades-hall"), spaces: [GRAND_HALL, { ...GRAND_HALL, id: "space-2", name: "Saloon", slug: "saloon" }],
+    });
+    mocks.getCalendar.mockResolvedValue({
+      ...dayRead(),
+      rooms: [{ id: "space-2", name: "Saloon", slug: "saloon", sortOrder: 0 }, { id: "space-1", name: "Grand Hall", slug: "grand-hall", sortOrder: 1 }],
+    });
+    mocks.listEnquiryBookings.mockResolvedValue([]);
+    mocks.listEnquiryPage.mockResolvedValue(page([wedding({ roomChosen: false })], {}));
+    render(<MemoryRouter><EnquiriesView diaryVenueId="venue-1" /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    const listed = (): string[] => [...document.querySelectorAll(".enq-diary__room dt")].map((room) => room.textContent ?? "");
+    await waitFor(() => { expect(listed()).toEqual(["Saloon", "Grand Hall"]); });
+    expect(fact()).toContain("cannot tell yet whether one seats 140 for dinner");
+
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => { expect(fact()).toBe("Free and seats 140 for dinner: Grand Hall"); });
+    expect(listed()).toEqual(["Saloonseats 60 for dinner", "Grand Hallseats 180 for dinner"]);
+
+    // Opened again, the room that holds them leads.
+    fireEvent.click(screen.getByRole("button", { name: "Back to enquiries" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Elaine Fraser,/u }));
+    expect(listed()).toEqual(["Grand Hallseats 180 for dinner", "Saloonseats 60 for dinner"]);
   });
 
   it("says when the Diary could not be read, and Try again reads it again", async () => {

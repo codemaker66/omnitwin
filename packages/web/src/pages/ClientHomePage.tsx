@@ -2,7 +2,8 @@ import { useState, type ReactElement } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useClerk } from "@clerk/react";
 import { eventDisplayName, type ClientHomeEvent, type ClientHomePlan } from "@omnitwin/types";
-import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
+import { ActivityIndicator } from "../components/shared/Activity.js";
+import { LongWaitStatus } from "../components/shared/LongWait.js";
 import { useClientHome, type ClientHomeResult } from "../hooks/use-client-home.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { isE2EAuthBypassEnabled } from "../lib/e2e-auth-bypass.js";
@@ -233,7 +234,7 @@ function LocalSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
 
 function HomeBody({ result }: { readonly result: ClientHomeResult }): ReactElement {
   if (result.status === "loading") {
-    return <ActivityStatus variant="panel" className="client-home__activity">Opening your events…</ActivityStatus>;
+    return <LongWaitStatus variant="panel" className="client-home__activity">Opening your events…</LongWaitStatus>;
   }
   if (result.status === "sign-in-required") {
     return (
