@@ -23,10 +23,10 @@
 #   1. Generate a token of at least 32 random characters (for example
 #      `openssl rand -base64 48`) and set it, byte for byte, in two places:
 #      the Railway API service's environment variable
-#      COMPETITOR_WATCH_CRON_TOKEN, and this repository's Actions secret of
-#      the same name. Optionally set the repository variable
-#      VENVIEWER_API_URL (the API origin, no trailing slash; default
-#      https://api.venviewer.com).
+#      COMPETITOR_WATCH_CRON_TOKEN, and the secret of the same name of the
+#      GitHub environment `scheduled-jobs`, which only master may use.
+#      Optionally set the repository variable VENVIEWER_API_URL (the API
+#      origin, no trailing slash; default https://api.venviewer.com).
 #   2. Run this workflow by hand (Actions → Competitor page check → Run
 #      workflow) and read the summary.
 #   3. Only after Blake approves, uncomment the schedule below.
@@ -58,6 +58,10 @@ jobs:
     name: Page-check pass
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Where its secret is. It deploys nothing, so it leaves no deployment record.
+    environment:
+      name: scheduled-jobs
+      deployment: false
     steps:
       - name: Run the page-check pass
         env:
@@ -67,7 +71,7 @@ jobs:
           set -euo pipefail
 
           if [ -z "${CRON_TOKEN}" ]; then
-            echo "::error title=COMPETITOR_WATCH_CRON_TOKEN is not set::The repository secret is missing, so the pass cannot authenticate. Nothing was read. Set the same value on the Railway API service and as this repository's Actions secret."
+            echo "::error title=COMPETITOR_WATCH_CRON_TOKEN is not set::The secret is missing from the GitHub environment scheduled-jobs, so the pass cannot authenticate. Nothing was read. Set the same value there and on the Railway API service."
             exit 1
           fi
           if [ "${#CRON_TOKEN}" -lt 32 ]; then
@@ -97,7 +101,7 @@ jobs:
           if [ "${http_status}" != "200" ]; then
             reason=$(jq -r '[.code, .error] | map(select(type == "string")) | join(": ")' response.json 2>/dev/null || true)
             case "${http_status}" in
-              401) hint="The API did not accept the token. COMPETITOR_WATCH_CRON_TOKEN must be set on the Railway API service and match this repository's secret exactly." ;;
+              401) hint="The API did not accept the token. COMPETITOR_WATCH_CRON_TOKEN must be the same on the Railway API service and in the GitHub environment scheduled-jobs." ;;
               403) hint="The API read the request as a signed-in user without platform-admin rights." ;;
               *) hint="The API refused or failed the pass. A page it had begun is held for 15 minutes; run it again after that." ;;
             esac
