@@ -28,13 +28,15 @@
 # never a name, an address or a database message (packages/api/src/scripts/
 # run-cleanup.ts).
 #
-# Can also be triggered manually from the GitHub Actions UI (workflow_dispatch).
+# Can also be triggered manually from the GitHub Actions UI (workflow_dispatch),
+# from master: a run started from another branch does nothing.
 #
-# Requires the DATABASE_URL secret to be set in the repository settings, and
-# the four PRIVATE_UPLOADS_R2_* secrets to delete orphaned uploads' objects;
-# without those, orphaned uploads are kept and counted, never forgotten. The
-# optional PEOPLE_RETENTION_STARTS_ON variable (YYYY-MM-DD) starts the 24-month
-# pass; unset, it is off.
+# Its secrets are in the GitHub environment `scheduled-jobs`, which only master
+# may use: DATABASE_URL, and the four PRIVATE_UPLOADS_R2_* to delete orphaned
+# uploads' objects; without those four, orphaned uploads are kept and counted,
+# never forgotten. The optional PEOPLE_RETENTION_STARTS_ON variable
+# (YYYY-MM-DD), a variable of the repository, starts the 24-month pass; unset,
+# it is off.
 # =============================================================================
 
 name: Scheduled Cleanup
@@ -52,8 +54,14 @@ env:
 jobs:
   cleanup:
     name: Run cleanup
+    # Master's code only, by hand as on the schedule (which runs on master).
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Where its secrets are. It deploys nothing, so it leaves no deployment record.
+    environment:
+      name: scheduled-jobs
+      deployment: false
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -67,7 +75,8 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
-          cache: pnpm
+          # A job that holds a secret takes its packages from the registry, not from a cache that other runs fill.
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
