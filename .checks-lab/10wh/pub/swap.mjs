@@ -3,6 +3,7 @@
 // server, untouched. A goes through the same steps as B. The live app does not know the new first screen, so only the clock counts here, not how the page takes over.
 //   node swap.mjs --engine=chromium|webkit --line=oldphone|phone|office --as=A|B --go=1 --site=https://host[:port] --ip=<its address> --change=<index.html of the change's build>
 // Chrome: the answer is taken where it has arrived (Fetch, response stage), so the line, the connection and the wait for the document are real.
+// --called=C gives a visit another letter: the change's whole build on our own server, to see how far "B with the files of today" stands in for it.
 // Safari's engine cannot do that: there the test answers "/" itself with the document that Chrome was given, after robots.txt has opened the connection. Only the differences count there.
 // The public address is only read: GET and HEAD of its own files. Any other method, any other host, a beacon and a socket are refused in the page before they leave, no other name can be found in
 // this room, and its firewall lets nothing else out. Nothing is pressed, nothing is filled in, nobody signs in. One visit a call, and no second try.
@@ -51,7 +52,7 @@ function guard() {
   requestAnimationFrame(look);
 }
 // The small servers have a certificate of their own. Chrome has to take it as good from the first: where a tool only passes over the fault, Chrome makes every connection twice.
-const row = { engine: args.engine, line: args.line, as: args.as, go: Number(args.go) };
+const called = args.called ?? args.as, row = { engine: args.engine, line: args.line, as: called, go: Number(args.go) };
 const context = await playwright[args.engine].launchPersistentContext(join(folder, "own"), { headless: true, ...(args.line === "office" ? { viewport: { width: 1440, height: 900 } } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 }), locale: "en-GB", serviceWorkers: "block", ignoreHTTPSErrors: !live && !chrome,
   ...(chrome ? { channel: "chromium", args: [`--host-resolver-rules=MAP ${site.hostname} ${args.ip}, MAP * ~NOTFOUND, EXCLUDE ${args.ip}`, `--log-net-log=${log}`, "--disable-background-networking", "--disable-quic", ...(live ? [] : [`--ignore-certificate-errors-spki-list=${readFileSync(`${HOME}/bench/cert/spki.txt`, "utf8")}`])] } : {}) });
 let begun = 0;
@@ -99,6 +100,6 @@ if (chrome) {
   }
   row.streams = [...streams.values()];
 }
-writeFileSync(`${RESULTS}/swap-${args.engine}-${args.line}-${args.as}-${args.go}.json`, JSON.stringify(row)); rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+writeFileSync(`${RESULTS}/swap-${args.engine}-${args.line}-${called}-${args.go}.json`, JSON.stringify(row)); rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 const missed = (row.streams ?? []).filter((f) => f["x-vercel-cache"] === "MISS").length;
-console.log(`visit | ${args.engine} ${args.line} ${args.as} ${args.go} | ${row.failed ?? `status ${row.status}, words ${row.seen.words}, can be used ${row.seen.page}, photograph ${row.seen.hall}, refused before leaving ${row.held}${row.unfinished ? ", NOT FINISHED" : ""}${chrome ? `, asked by ${[...new Set(row.methods)].join("+")}, the document there at ${row.answered}, put in place at ${row.put}, not kept at the edge ${missed}` : `, new connections ${row.timing.filter((f) => f.joined > 0).length}`}, document ${row.document.came} came, A ${row.document.A}, B ${row.document.B} bytes (compressed the same way), A is what came: ${row.document.same}, ${row.document.files} files named, without a partner: ${row.document.alone.join(" ") || "none"}`}`);
+console.log(`visit | ${args.engine} ${args.line} ${called} ${args.go} | ${row.failed ?? `status ${row.status}, words ${row.seen.words}, can be used ${row.seen.page}, photograph ${row.seen.hall}, refused before leaving ${row.held}${row.unfinished ? ", NOT FINISHED" : ""}${chrome ? `, asked by ${[...new Set(row.methods)].join("+")}, the document there at ${row.answered}, put in place at ${row.put}, not kept at the edge ${missed}` : `, new connections ${row.timing.filter((f) => f.joined > 0).length}`}, document ${row.document.came} came, A ${row.document.A}, B ${row.document.B} bytes (compressed the same way), A is what came: ${row.document.same}, ${row.document.files} files named, without a partner: ${row.document.alone.join(" ") || "none"}`}`);
