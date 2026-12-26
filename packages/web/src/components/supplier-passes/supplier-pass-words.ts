@@ -50,11 +50,16 @@ export function updatedWords(iso: string | null | undefined, timeZone: string = 
   return day === null || time === null ? null : `Updated ${time}, ${day}`;
 }
 
+/** Joined as a person would say them: "a", "a and b", "a, b and c"; null for none. */
+function saidTogether(things: readonly string[]): string | null {
+  if (things.length === 0) return null;
+  if (things.length === 1) return things[0] ?? null;
+  return `${things.slice(0, -1).join(", ")} and ${things[things.length - 1] ?? ""}`;
+}
+
 /** "Grand Hall", "Grand Hall and Saloon", "Saloon, Grand Hall and Hall of Fame". */
 export function roomList(rooms: readonly string[]): string | null {
-  if (rooms.length === 0) return null;
-  if (rooms.length === 1) return rooms[0] ?? null;
-  return `${rooms.slice(0, -1).join(", ")} and ${rooms[rooms.length - 1] ?? ""}`;
+  return saidTogether(rooms);
 }
 
 /** "1 part" / "3 parts". */
@@ -79,7 +84,7 @@ export function linkWords(pass: SupplierPassSummary, timeZone: string): string {
   switch (passState(pass)) {
     case "withdrawn": {
       const when = dayAndTime(pass.revokedAt, timeZone);
-      return when === null ? "Withdrawn. The link no longer opens." : `Withdrawn ${when}. The link no longer opens.`;
+      return `${when === null ? "Withdrawn." : `Withdrawn ${when}.`} ${pass.link === null ? "No link was ever made for it." : "The link no longer opens."}`;
     }
     case "draft":
       return "Not sent: no link made yet.";
@@ -93,6 +98,13 @@ export function linkWords(pass: SupplierPassSummary, timeZone: string): string {
       return until === null ? "The link opens." : `Works until ${until}${assumed}.`;
     }
   }
+}
+
+/** What withdrawing the pass does, asked before it is done: it cannot be undone. */
+export function withdrawQuestion(pass: SupplierPassSummary): string {
+  return passState(pass) === "draft"
+    ? `Withdraw ${pass.title}'s pass? No link was made for it, so nobody can open it. A withdrawn pass never gets one.`
+    : `Withdraw ${pass.title}'s pass? Their link stops opening at once, and a withdrawn pass never gets a new link.`;
 }
 
 /** Whether the holder has opened it and said they have read it. The name is
@@ -154,13 +166,18 @@ export function seeSentence(input: {
   readonly day: string | null;
   readonly rooms: string | null;
   readonly parts: number;
+  /** How many of those parts have an arrival time. */
+  readonly arrivals: number;
   readonly hasAddress: boolean;
   readonly contact: { readonly name: string; readonly phone: string | null } | null;
 }): { readonly will: string; readonly willNot: string } {
   const when = [input.day, input.rooms].filter((part): part is string => part !== null).join(", ");
+  const ticked = `the ${partCount(input.parts)} you ticked`;
   const facts = [
     when.length > 0 ? when : "the day and room once the Diary has them",
-    `the ${partCount(input.parts)} you ticked, with any arrival times`,
+    input.parts > 0 && input.arrivals === 0
+      ? `${ticked} (no arrival time is written on ${input.parts === 1 ? "it" : "them"})`
+      : `${ticked}, with any arrival times`,
     ...(input.hasAddress ? ["the venue's address"] : []),
     input.contact === null
       ? "the venue team as their contact"
@@ -236,6 +253,26 @@ export function passMessage(input: {
   lines.push(`Your brief: ${input.url}`);
   if (input.until !== null) lines.push(`The link works until ${input.until}.`);
   return lines.join("\n");
+}
+
+/** What is said over the message once a pass is ready: only what the message
+ *  holds, and that no arrival time is in it when none is. */
+export function messageCarries(
+  input: Pick<Parameters<typeof passMessage>[0], "day" | "rooms" | "address" | "arrivals" | "contact">,
+): string {
+  const arrivals = input.arrivals.length;
+  const held = saidTogether([
+    ...(input.day !== null ? ["the day"] : input.rooms !== null ? ["the room"] : []),
+    // passMessage gives three at most.
+    ...(arrivals === 0 ? [] : [arrivals === 1 ? "the arrival time" : arrivals <= 3 ? "the arrival times" : "the first three arrival times"]),
+    ...(input.address === null ? [] : ["the address"]),
+    ...(input.contact === null ? [] : ["who to ask for"]),
+  ]);
+  return [
+    "Copy the message and send it by text, WhatsApp or email.",
+    ...(held === null ? [] : [`It carries ${held}, so it still helps with no signal.`]),
+    ...(arrivals === 0 ? ["No arrival time is written on these parts, so the message gives none: tell them when to arrive."] : []),
+  ].join(" ");
 }
 
 /** The calendar day of an instant on the venue's clock, as a date input

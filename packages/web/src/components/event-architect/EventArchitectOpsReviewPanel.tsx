@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Check, CircleAlert, FileCheck2, LockKeyhole, ShieldCheck } from "lucide-react";
+import { msToWallInput, readWallInput } from "../../pages/diary/lib/board-time.js";
+import { useVenueTimezone } from "../../pages/hallkeeper/lib/use-venue-timezone.js";
+import { deviceZone, zoneNote } from "../hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import type {
-  EventArchitectCandidate,
-  EventArchitectOpsEvidenceKind,
-  EventArchitectOpsReviewDecision,
-  EventArchitectOpsReviewGate,
+import {
+  EVENT_ARCHITECT_OPS_EVIDENCE_KINDS,
+  type EventArchitectCandidate,
+  type EventArchitectOpsEvidenceKind,
+  type EventArchitectOpsEvidenceWitness,
+  type EventArchitectOpsReviewDecision,
+  type EventArchitectOpsReviewGate,
 } from "@omnitwin/types";
 import {
   createEventArchitectOpsReview,
@@ -13,17 +18,22 @@ import {
 } from "../../api/event-architect.js";
 import { ApiError } from "../../api/client.js";
 
+/** A date nobody has typed in is null. It is no text but a moment, taken from
+ *  the one the panel was opened at, and is shown on the clock in force. What
+ *  somebody typed stays as they typed it, and is read by the venue's clock. */
+type TypedDate = string | null;
+
 interface WitnessDraft {
   readonly sourceLabel: string;
   readonly sourceReference: string;
   readonly contentDigest: string;
-  readonly observedAt: string;
+  readonly observedAt: TypedDate;
 }
 
 interface ReviewDraft {
   readonly decision: EventArchitectOpsReviewDecision;
   readonly note: string;
-  readonly validUntil: string;
+  readonly validUntil: TypedDate;
   readonly witnesses: Readonly<Record<EventArchitectOpsEvidenceKind, WitnessDraft>>;
 }
 
@@ -59,31 +69,29 @@ function gateAt(gate: EventArchitectOpsReviewGate | null, now: number): EventArc
   return { ...gate, status: "expired", blockingForOpsCompilation: true };
 }
 
-function localDateTime(date: Date): string {
-  const offsetMs = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+/** A moment on the venue's clock, like "10 Dec 2026, 17:00". */
+function venueTime(iso: string, zone: string): string {
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone,
+  });
 }
 
-function initialDraft(): ReviewDraft {
-  const now = new Date();
-  const observedAt = localDateTime(now);
-  const validUntil = localDateTime(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000));
-  const emptyWitness = (): WitnessDraft => ({
-    sourceLabel: "",
-    sourceReference: "",
-    contentDigest: "",
-    observedAt,
-  });
-  return {
-    decision: "approved",
-    note: "",
-    validUntil,
-    witnesses: {
-      surveyed_door_positions: emptyWitness(),
-      reviewed_route_model: emptyWitness(),
-      venue_operations_signoff: emptyWitness(),
-    },
-  };
+const EMPTY_WITNESS: WitnessDraft = { sourceLabel: "", sourceReference: "", contentDigest: "", observedAt: null };
+const EMPTY_DRAFT: ReviewDraft = {
+  decision: "approved",
+  note: "",
+  validUntil: null,
+  witnesses: {
+    surveyed_door_positions: EMPTY_WITNESS,
+    reviewed_route_model: EMPTY_WITNESS,
+    venue_operations_signoff: EMPTY_WITNESS,
+  },
+};
+
+/** The evidence a refusal names, read from details that could be anything. */
+function evidenceNamedIn(details: unknown): EventArchitectOpsEvidenceKind | undefined {
+  const named = typeof details === "object" && details !== null && "kind" in details ? details.kind : undefined;
+  return EVENT_ARCHITECT_OPS_EVIDENCE_KINDS.find((kind) => kind === named);
 }
 
 function statusCopy(gate: EventArchitectOpsReviewGate | null): string {
@@ -95,13 +103,20 @@ function statusCopy(gate: EventArchitectOpsReviewGate | null): string {
 
 export function EventArchitectOpsReviewPanel(props: {
   readonly candidate: ReviewedCandidate;
+  /** Whose clock the panel's dates and times are written and read by. */
+  readonly venueId: string;
   readonly requestDigest: string;
   readonly canReview: boolean;
 }): ReactElement {
   const [readGate, setReadGate] = useState<EventArchitectOpsReviewGate | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const gate = gateAt(readGate, now);
-  const [draft, setDraft] = useState<ReviewDraft>(initialDraft);
+  const zone = useVenueTimezone(props.venueId);
+  const otherClock = zoneNote(zone, deviceZone());
+  const [draft, setDraft] = useState<ReviewDraft>(EMPTY_DRAFT);
+  // To the minute, as the fields show it.
+  const [openedAt] = useState(() => Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS);
+  const weekFromOpening = openedAt + 7 * DAY_MS;
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,15 +193,41 @@ export function EventArchitectOpsReviewPanel(props: {
     }));
   };
 
+  /** The moment a date of the form is. Null when it is none, once the panel
+   *  has said why and the focus is there: a review cannot be put right later,
+   *  so a time that does not happen is never sent as one near it. */
+  const momentOf = (typed: TypedDate, untouched: number, label: string, field: HTMLInputElement | null | undefined, seen = false): string | null => {
+    const read = typed === null ? { kind: "instant" as const, ms: untouched } : readWallInput(typed, zone);
+    if (read.kind === "instant") {
+      // On the night the clocks go back an hour comes twice, and is read as the second. What was seen is past, so then it was the first.
+      const first = read.ms - HOUR_MS;
+      const wasFirst = seen && read.ms > Date.now() && msToWallInput(first, zone) === typed;
+      return new Date(wasFirst ? first : read.ms).toISOString();
+    }
+    setError(read.kind === "skipped"
+      ? `${label}: the clocks go forward at the venue that night and skip this time. Choose an earlier or a later one. Nothing was recorded.`
+      : `${label} is not a date and a time. Nothing was recorded.`);
+    field?.focus();
+    return null;
+  };
+
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const witnesses = WITNESS_KINDS.map((kind) => ({
-      kind,
-      sourceLabel: draft.witnesses[kind].sourceLabel.trim(),
-      sourceReference: draft.witnesses[kind].sourceReference.trim(),
-      contentDigest: draft.witnesses[kind].contentDigest.trim().toLowerCase(),
-      observedAt: new Date(draft.witnesses[kind].observedAt).toISOString(),
-    }));
+    const validUntil = momentOf(draft.validUntil, weekFromOpening, "Valid until", validUntilRef.current);
+    if (validUntil === null) return;
+    const witnesses: EventArchitectOpsEvidenceWitness[] = [];
+    for (const kind of WITNESS_KINDS) {
+      const witness = draft.witnesses[kind];
+      const observedAt = momentOf(witness.observedAt, openedAt, `${WITNESS_LABELS[kind]}, Observed at`, observedRefs.current.get(kind), true);
+      if (observedAt === null) return;
+      witnesses.push({
+        kind,
+        sourceLabel: witness.sourceLabel.trim(),
+        sourceReference: witness.sourceReference.trim(),
+        contentDigest: witness.contentDigest.trim().toLowerCase(),
+        observedAt,
+      });
+    }
     const envelope = {
       expectedRequestDigest: props.requestDigest,
       expectedSnapshotDigest: props.candidate.snapshotDigest,
@@ -194,7 +235,7 @@ export function EventArchitectOpsReviewPanel(props: {
       expectedGuestFlowArtifactHash: props.candidate.guestFlowEvidence.artifactHash,
       decision: draft.decision,
       note: draft.note.trim(),
-      validUntil: new Date(draft.validUntil).toISOString(),
+      validUntil,
       witnesses,
     };
     const fingerprint = JSON.stringify(envelope);
@@ -216,25 +257,26 @@ export function EventArchitectOpsReviewPanel(props: {
         setError("We could not confirm whether the review was recorded. Record it again: unchanged, it is recorded once.");
         return;
       }
-      if (caught.code !== "INVALID_REVIEW_VALIDITY") {
-        setError(`${caught.message.replace(/\.$/u, "")}. Nothing was recorded.`);
+      if (caught.code === "INVALID_REVIEW_VALIDITY") {
+        setError("Valid until must be between one hour and 90 days from now. Nothing was recorded.");
+        validUntilRef.current?.focus();
         return;
       }
-      // The server gives one reason for two dates: evidence seen in the
-      // future, and a review that runs for too short or too long a time.
-      const early = witnesses.find((witness) => Date.parse(witness.observedAt) > Date.now());
-      setError(early === undefined
-        ? "Valid until must be between one hour and 90 days from now. Nothing was recorded."
-        : `${WITNESS_LABELS[early.kind]}: Observed at cannot be later than now. Nothing was recorded.`);
-      (early === undefined ? validUntilRef.current : observedRefs.current.get(early.kind))?.focus();
+      const seenLater = caught.code === "EVIDENCE_OBSERVED_LATER" ? evidenceNamedIn(caught.details) : undefined;
+      if (seenLater !== undefined) {
+        setError(`${WITNESS_LABELS[seenLater]}: Observed at is later than now. Check that time and this device's clock. Nothing was recorded.`);
+        observedRefs.current.get(seenLater)?.focus();
+        return;
+      }
+      setError(`${caught.message.replace(/\.$/u, "")}. Nothing was recorded.`);
     }).finally(() => { setSubmitting(false); });
   };
 
   // The dates the server takes, as of this drawing: every keystroke draws again.
   const drawnAt = Date.now();
-  const earliestUntil = localDateTime(new Date(drawnAt + HOUR_MS + 5 * MINUTE_MS));
-  const latestUntil = localDateTime(new Date(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS));
-  const latestObserved = localDateTime(new Date(drawnAt));
+  const earliestUntil = msToWallInput(drawnAt + HOUR_MS + 5 * MINUTE_MS, zone);
+  const latestUntil = msToWallInput(drawnAt + 90 * DAY_MS - 5 * MINUTE_MS, zone);
+  const latestObserved = msToWallInput(drawnAt, zone);
 
   const latest = gate?.history[0] ?? null;
   const digestLabel = latest?.artifactDigest.slice(0, 12) ?? "none";
@@ -263,12 +305,14 @@ export function EventArchitectOpsReviewPanel(props: {
       {loading ? <ActivityStatus className="event-architect-ops-loading">Loading review history…</ActivityStatus> : null}
       {error === null ? null : <p className="event-architect-ops-error" role="alert"><CircleAlert aria-hidden="true" /> {error}</p>}
 
+      {otherClock === null ? null : <p className="event-architect-ops-readonly">{`Times here are ${otherClock}, by the venue's clock.`}</p>}
+
       {latest === null ? null : (
         <dl className="event-architect-ops-latest">
           <div><dt>Latest decision</dt><dd>{latest.decision}</dd></div>
           <div><dt>Reviewer authority</dt><dd>{latest.reviewerAuthority.replaceAll("_", " ")}</dd></div>
-          <div><dt>Reviewed</dt><dd>{new Date(latest.reviewedAt).toLocaleString("en-GB")}</dd></div>
-          <div><dt>Valid until</dt><dd>{new Date(latest.validUntil).toLocaleString("en-GB")}</dd></div>
+          <div><dt>Reviewed</dt><dd>{venueTime(latest.reviewedAt, zone)}</dd></div>
+          <div><dt>Valid until</dt><dd>{venueTime(latest.validUntil, zone)}</dd></div>
         </dl>
       )}
 
@@ -276,7 +320,7 @@ export function EventArchitectOpsReviewPanel(props: {
         <form className="event-architect-ops-form" onSubmit={submit}>
           <div className="event-architect-ops-decision-row">
             <label><span>Decision</span><select value={draft.decision} onChange={(event) => { setDraft((current) => ({ ...current, decision: event.target.value === "rejected" ? "rejected" : "approved" })); }}><option value="approved">Approve for Ops admission</option><option value="rejected">Reject for Ops admission</option></select></label>
-            <label><span>Valid until</span><input ref={validUntilRef} type="datetime-local" min={earliestUntil} max={latestUntil} value={draft.validUntil} onChange={(event) => { setDraft((current) => ({ ...current, validUntil: event.target.value })); }} required /></label>
+            <label><span>Valid until</span><input ref={validUntilRef} type="datetime-local" min={earliestUntil} max={latestUntil} value={draft.validUntil ?? msToWallInput(weekFromOpening, zone)} onChange={(event) => { setDraft((current) => ({ ...current, validUntil: event.target.value })); }} required /></label>
           </div>
 
           <div className="event-architect-ops-witnesses">
@@ -286,7 +330,7 @@ export function EventArchitectOpsReviewPanel(props: {
                 <label><span>Source label</span><input value={draft.witnesses[kind].sourceLabel} onChange={(event) => { updateWitness(kind, { sourceLabel: event.target.value }); }} minLength={3} maxLength={200} required /></label>
                 <label><span>Source reference</span><input value={draft.witnesses[kind].sourceReference} onChange={(event) => { updateWitness(kind, { sourceReference: event.target.value }); }} minLength={3} maxLength={500} placeholder="Document URL, registry ID, or controlled path" required /></label>
                 <label><span>SHA-256 content digest</span><input value={draft.witnesses[kind].contentDigest} onChange={(event) => { updateWitness(kind, { contentDigest: event.target.value }); }} pattern="[a-fA-F0-9]{64}" maxLength={64} spellCheck={false} required /></label>
-                <label><span>Observed at</span><input ref={(input) => { if (input === null) observedRefs.current.delete(kind); else observedRefs.current.set(kind, input); }} type="datetime-local" max={latestObserved} value={draft.witnesses[kind].observedAt} onChange={(event) => { updateWitness(kind, { observedAt: event.target.value }); }} required /></label>
+                <label><span>Observed at</span><input ref={(input) => { if (input === null) observedRefs.current.delete(kind); else observedRefs.current.set(kind, input); }} type="datetime-local" max={latestObserved} value={draft.witnesses[kind].observedAt ?? msToWallInput(openedAt, zone)} onChange={(event) => { updateWitness(kind, { observedAt: event.target.value }); }} required /></label>
               </fieldset>
             ))}
           </div>

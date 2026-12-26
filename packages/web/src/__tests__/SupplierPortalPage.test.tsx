@@ -170,6 +170,21 @@ describe("SupplierPortalPage", () => {
     expect(text).not.toContain("quantity changed");
   });
 
+  it("shows the same brief when the venue's record of the plan does not come", async () => {
+    const textOf = async (pack: SupplierSafePackView): Promise<string> => {
+      mockGetSupplierShare.mockResolvedValue(pack);
+      renderSupplierPortal();
+      await screen.findByRole("heading", { level: 1, name: "Bloom & Co" });
+      const text = document.body.textContent ?? "";
+      cleanup();
+      return text;
+    };
+    const { source: _source, changesSincePreviousHandoff: _changes, ...without } = fixturePack();
+    const shown = await textOf(fixturePack());
+    expect(shown).toContain("Table centrepieces");
+    expect(await textOf(without)).toBe(shown);
+  });
+
   it("says when the plan moved on after the brief was made, and who to check with", async () => {
     mockGetSupplierShare.mockResolvedValue(fixturePack({ passDetails: details({ planChangedAt: "2026-12-03T16:10:00.000Z" }) }));
     renderSupplierPortal();
@@ -493,13 +508,12 @@ describe("SupplierSafePackViewSchema boundary validation", () => {
   it("accepts the portal fixture and rejects malformed supplier-safe payloads", () => {
     expect(SupplierSafePackViewSchema.safeParse(fixturePack()).success).toBe(true);
     expect(SupplierSafePackViewSchema.safeParse(fixturePack({ passDetails: undefined })).success).toBe(true);
+    // The page reads neither of these, so it opens once the API stops sending them.
+    expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), changesSincePreviousHandoff: undefined }).success).toBe(true);
+    expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), source: undefined }).success).toBe(true);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), status: "sent" }).success).toBe(false);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), createdBy: "00000000-0000-4000-8000-000000000704" }).success).toBe(false);
     expect(SupplierSafePackViewSchema.safeParse({ ...fixturePack(), passDetails: { ...details(), tokenHash: "a".repeat(64) } }).success).toBe(false);
-    expect(SupplierSafePackViewSchema.safeParse({
-      ...fixturePack(),
-      changesSincePreviousHandoff: undefined,
-    }).success).toBe(false);
   });
 });
 

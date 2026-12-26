@@ -4,6 +4,7 @@ import {
   boardSummary,
   endOfVenueDay,
   linkWords,
+  messageCarries,
   offerableScope,
   partsSummary,
   passMessage,
@@ -73,7 +74,10 @@ describe("the board's words", () => {
     expect(linkWords(pass({ expiryAssumed: true }), LONDON)).toBe("Works until Sat 12 Dec (7 days after the event).");
     expect(linkWords(pass({ live: false }), LONDON)).toBe("Stopped working Sat 12 Dec.");
     expect(linkWords(pass({ status: "draft", link: null, live: false }), LONDON)).toBe("Not sent: no link made yet.");
-    expect(passState(pass({ status: "revoked", revokedAt: "2026-12-02T10:00:00.000Z" }))).toBe("withdrawn");
+    const withdrawn = { status: "revoked", live: false, revokedAt: "2026-12-02T10:00:00.000Z" } as const;
+    expect(passState(pass(withdrawn))).toBe("withdrawn");
+    expect(linkWords(pass(withdrawn), LONDON)).toBe("Withdrawn Wed 2 Dec, 10:00. The link no longer opens.");
+    expect(linkWords(pass({ ...withdrawn, link: null }), LONDON)).toBe("Withdrawn Wed 2 Dec, 10:00. No link was ever made for it.");
   });
 
   it("reports an opened pass that is not yet marked read, and never invents a reader", () => {
@@ -133,15 +137,24 @@ describe("one holder, one open pass", () => {
 
 describe("what is said before and after a pass is made", () => {
   it("promises the address only when there is one, and names the venue team when no one is named", () => {
-    const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 2, hasAddress: false, contact: null });
+    const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 2, arrivals: 1, hasAddress: false, contact: null });
     expect(sentence.will).toBe("Piper Jo will see the day and room once the Diary has them, the 2 parts you ticked, with any arrival times and the venue team as their contact.");
     expect(sentence.will).not.toContain("address");
+  });
+
+  it("says that no arrival time is written on the ticked parts when none is, and promises one again when nothing is ticked", () => {
+    const will = (parts: number, arrivals: number): string =>
+      seeSentence({ holder: "Piper Jo", day: "Saturday 5 December", rooms: "Grand Hall", parts, arrivals, hasAddress: true, contact: null }).will;
+    expect(will(1, 0)).toBe("Piper Jo will see Saturday 5 December, Grand Hall, the 1 part you ticked (no arrival time is written on it), the venue's address and the venue team as their contact.");
+    expect(will(2, 0)).toBe("Piper Jo will see Saturday 5 December, Grand Hall, the 2 parts you ticked (no arrival time is written on them), the venue's address and the venue team as their contact.");
+    expect(will(2, 2)).toContain("the 2 parts you ticked, with any arrival times,");
+    expect(will(0, 0)).toContain("the 0 parts you ticked, with any arrival times,");
   });
 
   // A part is a note somebody wrote for the plan and goes on the pass as it
   // stands, so no sentence may promise what the note itself does not hold.
   it("says a ticked part goes word for word, and promises only what the rest of the pass leaves out", () => {
-    const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 1, hasAddress: false, contact: null });
+    const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 1, arrivals: 0, hasAddress: false, contact: null });
     expect(sentence.willNot).toBe("Each part goes word for word, so read it first: a price or a client's details written in one goes too. "
       + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.");
   });
@@ -163,5 +176,37 @@ describe("what is said before and after a pass is made", () => {
       "Questions: Kerry Mackay.",
       "Your brief: https://example.test/supplier-share/abc",
     ].join("\n"));
+  });
+
+  type Facts = Parameters<typeof messageCarries>[0];
+  const arrivals = (count: number): Facts["arrivals"] =>
+    Array.from({ length: count }, (_, index) => ({ title: `Part ${String(index + 1)}`, window: "15:00-15:30" }));
+  const EVERYTHING: Facts = {
+    day: "Saturday 5 December",
+    rooms: "Grand Hall",
+    address: "85 Glassford Street, Glasgow G1 1UH",
+    arrivals: arrivals(2),
+    contact: { name: "Kerry Mackay", phone: null },
+  };
+  const COPY = "Copy the message and send it by text, WhatsApp or email.";
+  const NO_ARRIVAL = "No arrival time is written on these parts, so the message gives none: tell them when to arrive.";
+
+  it.each<[string, Partial<Facts>, string]>([
+    ["everything there", {}, `${COPY} It carries the day, the arrival times, the address and who to ask for, so it still helps with no signal.`],
+    ["nothing there", { day: null, rooms: null, address: null, arrivals: [], contact: null }, `${COPY} ${NO_ARRIVAL}`],
+    ["no arrival", { arrivals: [] }, `${COPY} It carries the day, the address and who to ask for, so it still helps with no signal. ${NO_ARRIVAL}`],
+    ["one arrival", { arrivals: arrivals(1) }, `${COPY} It carries the day, the arrival time, the address and who to ask for, so it still helps with no signal.`],
+    ["three arrivals", { arrivals: arrivals(3) }, `${COPY} It carries the day, the arrival times, the address and who to ask for, so it still helps with no signal.`],
+    ["four arrivals", { arrivals: arrivals(4) }, `${COPY} It carries the day, the first three arrival times, the address and who to ask for, so it still helps with no signal.`],
+    ["no address", { address: null }, `${COPY} It carries the day, the arrival times and who to ask for, so it still helps with no signal.`],
+    ["rooms without a day", { day: null }, `${COPY} It carries the room, the arrival times, the address and who to ask for, so it still helps with no signal.`],
+    ["one thing alone", { day: null, rooms: null, address: null, contact: null }, `${COPY} It carries the arrival times, so it still helps with no signal.`],
+  ])("promises over the message only what the message holds: %s", (_case, held, words) => {
+    expect(messageCarries({ ...EVERYTHING, ...held })).toBe(words);
+  });
+
+  it("counts the arrivals as the message gives them", () => {
+    const message = passMessage({ ...EVERYTHING, arrivals: arrivals(4), venueName: null, url: "https://example.test/supplier-share/abc", until: null });
+    expect(message.match(/^Arrive /gmu)).toHaveLength(3);
   });
 });

@@ -337,6 +337,7 @@
 .event-architect-inline-state svg,
 .event-architect-selection-error svg {
   color: var(--ea-mint);
+  flex: none;
   height: 20px;
   width: 20px;
 }
@@ -936,6 +937,8 @@
 .event-architect-ops-latest dd { font-size: 0.78rem; margin: 6px 0 0; text-transform: capitalize; }
 
 .event-architect-ops-form { border-top: 1px solid var(--ea-line); padding-top: 22px; }
+.event-architect-ops-readonly + .event-architect-ops-form,
+.event-architect-ops-readonly + .event-architect-ops-latest { margin-top: 14px; }
 .event-architect-ops-decision-row { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
 .event-architect-ops-form label { display: grid; gap: 7px; }
 .event-architect-ops-form label > span { color: var(--ea-muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
