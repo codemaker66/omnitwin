@@ -29,15 +29,22 @@ the GPU scope.
 
 **GPU scope (Blake, 26 September 2026).** The GPU run is required only when a
 change can reach what it measures: the renderer, the tour, the benchmark and
-the toolchain that serves them. A change to the gate's own tooling under
+the toolchain that serves them. The tour includes the page that `/tour` opens
+(`packages/web/src/pages/TwinPage.tsx`) and the shared names and sizes of its
+pictures (`packages/types/src/twin.ts`). A change to the gate's own tooling under
 `.github/gpu/` is in scope too, so it proves itself on its own GPU run (release
 lead, 3 Dec 2026). That rule works by exclusion, so anything new there is in.
 Only top-level files that never run in the GPU gate stay out: its `*.md`, the
 CPU browser gate's `browser-baseline.json` and `reconcile-browser*.mjs`, and
 unit tests (`*.test.mjs`, `test_*.py`). `gpu-scope.mjs` holds the rules; its tests list
-examples on both sides. A change it cannot compare with a base commit is always
-in scope. Inside the scope, the final job requires both paths, and a missing GPU
-result is a failed gate, never an exemption. Outside it, the GPU job is skipped
+examples on both sides. A pull request is compared with its own base. A push is
+compared with the last commit before it whose run was green
+(`last-green.mjs`), so what a cancelled or failed run still owed is asked for
+again; the first job names that commit once, and the inventory job below checks
+it with GitHub. A change that cannot be compared with a base commit, or a
+changed file that cannot be read, is always in scope. Inside the scope, the final job
+requires both paths, and a missing GPU result is a failed gate, never an
+exemption. Outside it, the GPU job is skipped
 and the final job requires the complete CPU partition. It records the five GPU
 cases as not in scope, never as passed (`cpu-browser-gate-passed-gpu-not-in-scope`).
 The inventory job makes the scope decision again on its own, and the final job
@@ -569,6 +576,10 @@ without an available operator expire and fail; this is not an unattended service
    `--pnpm` and `--lease` paths. Serialize benchmark work on this workstation.
    `--pnpm` is the self-contained installed 9.15.4 tool directory, not its binary.
    Use the same lease for every participating local benchmark controller.
+   It takes only a whole request: each of the three files a plain one of 2 MiB at
+   most, and `READY.json` naming the digests of the other two. It looks at the
+   expiry when it starts and again when the source is checked, and gives the run
+   no longer than the request has left.
 6. Inspect the retained log, source checks and actual before/after runtime
    observations. Run `publish-result.mjs` with the explicit request/output/repo,
    run ID, attempt and admitted source SHA. It independently authenticates the

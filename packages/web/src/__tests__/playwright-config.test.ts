@@ -17,6 +17,8 @@ const snapshotSchema = z.object({
 const resultsSchema = z.record(z.string(), z.union([snapshotSchema, z.object({ error: z.string() })]));
 /** Each scenario's global setup, or null where the configuration names none. */
 const globalSetupsSchema = z.record(z.string(), z.string().nullable());
+/** How often each scenario tries a failing case again, and on which try it keeps a trace. */
+const triesSchema = z.record(z.string(), z.object({ again: z.number(), trace: z.string() }));
 const invalidPorts = ["", "0", "65536", "-1", "5199.5", "abc", "5199 && echo injected"];
 const environments: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   default: {},
@@ -39,6 +41,7 @@ const environments: Readonly<Record<string, Readonly<Record<string, string>>>> =
 };
 let results: z.infer<typeof resultsSchema>;
 let globalSetups: z.infer<typeof globalSetupsSchema>;
+let tries: z.infer<typeof triesSchema>;
 
 beforeAll(() => {
   // One isolated process loads the actual config with a unique module URL per
@@ -58,6 +61,7 @@ beforeAll(() => {
      } });
      const results = {};
      const globalSetups = {};
+     const tries = {};
      for (const [name, overrides] of Object.entries(${JSON.stringify(environments)})) {
        for (const key of ["CI", "E2E_PORT", "E2E_BASE_URL", "E2E_START_SERVER", "E2E_WEB_SERVER", "E2E_BROWSER_CHANNEL", "E2E_WARM_UP"])
          delete process.env[key];
@@ -68,17 +72,19 @@ beforeAll(() => {
          const { default: config } = await import(url.href);
          results[name] = { baseURL: config.use?.baseURL, webServer: config.webServer ?? null };
          globalSetups[name] = config.globalSetup ?? null;
+         tries[name] = { again: config.retries, trace: config.use?.trace };
        } catch (error) {
          results[name] = { error: error instanceof Error ? error.message : String(error) };
        }
      }
-     process.stdout.write(JSON.stringify({ results, globalSetups }));`,
+     process.stdout.write(JSON.stringify({ results, globalSetups, tries }));`,
   ], { env: process.env, encoding: "utf8", timeout: 15_000 });
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
-  const read = z.object({ results: resultsSchema, globalSetups: globalSetupsSchema }).parse(JSON.parse(result.stdout));
+  const read = z.object({ results: resultsSchema, globalSetups: globalSetupsSchema, tries: triesSchema }).parse(JSON.parse(result.stdout));
   results = read.results;
   globalSetups = read.globalSetups;
+  tries = read.tries;
 // The child has its own 15-second deadline. Allow it to return the bounded
 // result before the outer hook times out on a cold Windows module cache.
 }, 20_000);
@@ -156,6 +162,14 @@ describe("Playwright server configuration", () => {
   it("sends the dev server's own output to the CI job log, and leaves it out locally", () => {
     expect(snapshot("ci").webServer?.stdout).toBe("pipe");
     expect(snapshot("selected").webServer?.stdout).toBeUndefined();
+  });
+});
+
+describe("Playwright's second try", () => {
+  // The browser release gate takes no case that needed one, so more tries only cost minutes.
+  it("tries a failing case once more in CI, which is the try that keeps a trace, and never on a computer of one's own", () => {
+    for (const name of ["ci", "warmed-ci", "warmed-built"]) expect(tries[name], name).toEqual({ again: 1, trace: "on-first-retry" });
+    for (const name of ["default", "selected", "preview", "external"]) expect(tries[name]?.again, name).toBe(0);
   });
 });
 

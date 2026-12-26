@@ -1,0 +1,5 @@
+src/__tests__/playwright-config.test.ts
+src/__tests__/route-inventory.test.ts
+src/__tests__/vercel-cache-headers.test.ts
+src/__tests__/vercel-redirects.test.ts
+src/__tests__/public-copy-sweep.test.ts

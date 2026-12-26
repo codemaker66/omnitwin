@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { baseFromGit, commitParents, decideFromGit, gpuScope, selectBase } from './gpu-scope.mjs';
+import { baseFromGit, commitParents, decideFromGit, GPU_SCOPE_POLICY, gpuScope, selectBase } from './gpu-scope.mjs';
 
 function decide(changes, { base = {}, head = {}, lines = {} } = {}) {
   return gpuScope({ changes,
@@ -59,6 +59,8 @@ for (const [path, rule] of [
   ['packages/web/vite.config.ts', 'benchmark configuration'],
   ['packages/web/src/twin/TwinViewer.tsx', 'tour'],
   ['packages/web/src/twin/__fixtures__/twin-fixture.ts', 'tour'],
+  ['packages/web/src/pages/TwinPage.tsx', 'tour'],
+  ['packages/types/src/twin.ts', 'tour'],
   ['packages/web/src/components/scene/NativeSplatLayer.tsx', 'renderer'],
   ['packages/web/src/lib/native-splat-decode.ts', 'renderer'],
   ['packages/web/src/hooks/use-room-runtime-splat.ts', 'renderer'],
@@ -71,6 +73,14 @@ for (const [path, rule] of [
     assert.deepEqual(result.reasons[0], { path, rule });
   });
 }
+
+test('of the pages and of the shared types only the tour\'s own are in GPU scope, however they change', () => {
+  for (const path of ['packages/web/src/pages/TwinPage.tsx', 'packages/types/src/twin.ts']) {
+    for (const status of ['A', 'M', 'D', 'T']) assert.deepEqual(decide([{ status, path }]), { required: true, reasons: [{ path, rule: 'tour' }], changedFiles: 1 }, `${status} ${path}`);
+  }
+  for (const path of ['packages/web/src/pages/diary/TwinPage.tsx', 'packages/web/src/pages/TwinPageNotes.tsx', 'packages/web/src/__tests__/TwinPage.test.tsx',
+    'packages/types/src/contracts.ts', 'packages/types/src/twin-notes.ts', 'packages/types/src/__tests__/twin.test.ts']) outOfScope(path);
+});
 
 test('a web source file that imports three or React Three needs the GPU run', () => {
   const path = 'packages/web/src/components/editor/FurnitureGhost.tsx';
@@ -85,6 +95,23 @@ test('removing the last three import, or deleting a renderer file, still needs t
   const path = 'packages/web/src/lib/room-lighting.ts';
   assert.equal(decide([{ status: 'M', path }], { base: { [path]: 'import { Color } from "three";' }, head: { [path]: 'export {};' } }).required, true);
   assert.equal(decide([{ status: 'D', path }], { base: { [path]: 'import { Color } from "three";' } }).required, true);
+});
+
+test('a file that cannot be read asks for the GPU run, and one that is not there does not', () => {
+  const path = 'packages/web/src/lib/room-lighting.ts', broken = () => { throw new Error('no such object'); };
+  const reasons = [{ path, rule: 'could not be read' }];
+  const readable = () => 'export {};';
+  const ask = (status, readBase, readHead) => gpuScope({ changes: [{ status, path }], readBase, readHead, changedLines: () => [] });
+  assert.deepEqual(ask('M', broken, readable), { required: true, reasons, changedFiles: 1 });
+  assert.deepEqual(ask('M', readable, broken).reasons, reasons);
+  assert.deepEqual(ask('D', broken, readable).reasons, reasons);
+  assert.deepEqual(ask('A', readable, broken).reasons, reasons);
+  // Neither side is read where the change says that there is none.
+  assert.equal(ask('A', broken, readable).required, false);
+  assert.equal(ask('D', readable, broken).required, false);
+  // The changed lines of a toolchain file are read as well.
+  const lock = gpuScope({ changes: [{ status: 'M', path: 'pnpm-lock.yaml' }], readBase: readable, readHead: readable, changedLines: broken });
+  assert.deepEqual(lock.reasons, [{ path: 'pnpm-lock.yaml', rule: 'could not be read' }]);
 });
 
 test('only renderer, benchmark and serving dependencies in lockfile changes need the GPU run', () => {
@@ -147,6 +174,19 @@ test('git comparison: a change to the publisher and the task list alone requires
   assert.deepEqual(result.reasons, [{ path: '.github/gpu/publish-result.mjs', rule: 'GPU gate tooling' }]);
 });
 
+test('git comparison: a file whose old text is damaged in the checkout requires the run', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const path = 'packages/web/src/lib/room-lighting.ts';
+  const base = repo.commit({ [path]: 'import { Color } from "three";\n' }, 'three');
+  const head = repo.commit({ [path]: 'export {};\n' }, 'without three');
+  const imports = { path, rule: 'imports three or React Three' };
+  assert.deepEqual(decideFromGit(base, head, repo.root).reasons, [imports]);
+  const oid = repo.git('rev-parse', `${base}:${path}`), object = join(repo.root, '.git', 'objects', oid.slice(0, 2), oid.slice(2));
+  chmodSync(object, 0o644); rmSync(object);
+  assert.deepEqual(decideFromGit(base, head, repo.root), { schemaVersion: 1, policy: GPU_SCOPE_POLICY, base, head,
+    required: true, reasons: [{ path, rule: 'could not be read' }], changedFiles: 1 });
+});
+
 test('git comparison: a missing, zero or unknown base requires the run; an unknown head is refused', (t) => {
   const repo = repository(); t.after(repo.cleanup);
   const head = repo.commit({ 'docs/note.md': 'note\n' }, 'docs');
@@ -171,11 +211,11 @@ test('base selection reads parents from the commit header alone', () => {
 });
 
 test('a pull request compares with its merge commit\'s first parent; anything but a two-parent merge fails closed', () => {
-  assert.equal(selectBase({ event: 'pull_request', before: C, mergeCommit: commitObject([A, B], 'merge') }), A);
+  assert.equal(selectBase({ event: 'pull_request', lastGreen: C, mergeCommit: commitObject([A, B], 'merge') }), A);
   for (const parents of [[], [A], [A, B, C]])
-    assert.equal(selectBase({ event: 'pull_request', before: C, mergeCommit: commitObject(parents, 'x') }), '', parents.length);
-  assert.equal(selectBase({ event: 'pull_request', before: C, mergeCommit: null }), '');
-  assert.equal(selectBase({ event: 'push', before: C }), C);
+    assert.equal(selectBase({ event: 'pull_request', lastGreen: C, mergeCommit: commitObject(parents, 'x') }), '', parents.length);
+  assert.equal(selectBase({ event: 'pull_request', lastGreen: C, mergeCommit: null }), '');
+  assert.equal(selectBase({ event: 'push', lastGreen: C }), C);
   assert.equal(selectBase({ event: 'push' }), '');
 });
 

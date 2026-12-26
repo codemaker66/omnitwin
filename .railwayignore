@@ -1,8 +1,8 @@
 # Trim the `railway up` upload to what the API Docker build consumes.
 # The web package ballooned with committed splat assets (~hundreds of MB),
-# which pushed the upload past the CLI's timeout. The Docker build needs
-# every workspace member's package.json (frozen install) but only the
-# types/api/foundry sources.
+# which pushed the upload past the CLI's timeout. Of the web app, the capture
+# factory and the twin forge the Docker build copies only the package.json, for
+# its install; the sources it builds are the types', the API's and the foundry's.
 .git/
 docs/
 state/

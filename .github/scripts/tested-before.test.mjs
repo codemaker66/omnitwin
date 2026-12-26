@@ -144,6 +144,14 @@ test('a landing that changes the checks, the database, how the product is put li
   assert.notEqual(alwaysWhole('pnpm-lock.yaml'), null);
 });
 
+test('whatever the survey tools\' tests are run for always gets the whole run, so that no landing after it can leave them out', () => {
+  const [, list] = /git diff --quiet "\$BASE_SHA" HEAD -- (tools\/surveyed-rooms[^;]*); then/u.exec(WORKFLOW);
+  const watched = list.split(/[\s\\]+/u).filter((name) => name !== '');
+  assert.ok(watched.length > 5);
+  // A folder is written without its slash there: what lies in it counts.
+  for (const name of watched) assert.notEqual(alwaysWhole(/\.\w+$/u.test(name) ? name : `${name}/deep/file.py`), null, name);
+});
+
 test('a run left something out when any job but the graphics card\'s did not pass', () => {
   assert.equal(leftOut(jobs()), null);
   assert.equal(leftOut(jobs([CARD, 'success'])), null);

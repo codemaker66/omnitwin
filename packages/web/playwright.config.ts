@@ -69,7 +69,9 @@ export default defineConfig({
   ...(WARM_UP ? { globalSetup: IS_BUILT_MODE ? "./e2e/support/warm-the-graphics.ts" : "./e2e/support/warm-the-server.ts" } : {}),
   fullyParallel: true,
   forbidOnly: IS_CI,
-  retries: process.env["CI"] !== undefined ? 2 : 0,
+  // One more try in CI, for its trace (below). It cannot save the run: the browser release gate takes a case only if its
+  // first try passed. A second one would add minutes and no other trace.
+  retries: process.env["CI"] !== undefined ? 1 : 0,
   workers: process.env["CI"] !== undefined ? 1 : undefined,
   // The GitHub reporter emits failure annotations only when the run ends.
   // Print each case immediately, and leave time for reports and artifact upload
