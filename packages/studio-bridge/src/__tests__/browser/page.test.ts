@@ -1,0 +1,111 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { addressOf } from "../../browser/addresses.js";
+import { browserPage, type Leave, type PageWindow } from "../../browser/page.js";
+import type { PageTarget } from "../../ports/index.js";
+
+const PLAN = "11111111-1111-4111-8111-111111111111";
+const OTHER = "33333333-3333-4333-8333-333333333333";
+const PAGE = `https://venue.example/studio/index.html?plan=ABC234&view=room&draft=local-7&tables=12#seat`;
+const web = (path: string): URL => new URL(`../../../../web/src/${path}`, import.meta.url);
+
+class MadeUpPage extends EventTarget {
+  readonly went: string[] = [];
+  readonly document = Object.assign(new EventTarget(), { visibilityState: "visible" as DocumentVisibilityState });
+  readonly navigator = { onLine: true, storage: { persist: (): Promise<boolean> => { this.went.push("asked to keep"); return Promise.reject(new Error("no")); } } };
+  readonly location = { href: PAGE, assign: (to: string): void => { this.went.push(to); }, reload: (): void => { this.went.push("reload"); } };
+
+  become(state: DocumentVisibilityState): void {
+    this.document.visibilityState = state;
+    this.document.dispatchEvent(new Event("visibilitychange"));
+  }
+  /** Whether the browser would ask the person before it lets the page go. */
+  asks(): boolean {
+    const event = Object.defineProperty(new Event("beforeunload", { cancelable: true }), "returnValue", { value: "", writable: true });
+    this.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(event.returnValue as unknown === true);
+    return event.defaultPrevented;
+  }
+}
+const windowOf = (page: object): PageWindow => page as PageWindow;
+const adapt = (page: MadeUpPage, leave?: Leave): ReturnType<typeof browserPage> => browserPage(windowOf(page), leave);
+
+describe("where a page can be sent", () => {
+  const addresses: readonly (readonly [PageTarget, string])[] = [
+    [{ kind: "plan", ref: OTHER }, `/studio/index.html?view=room&tables=12&plan=${OTHER}`],
+    [{ kind: "device-draft" }, "/studio/index.html?view=room&tables=12"],
+    [{ kind: "sign-in" }, `/login?returnTo=${encodeURIComponent("/studio/index.html?plan=ABC234&view=room&draft=local-7&tables=12")}`],
+    [{ kind: "earlier-planner", planId: PLAN }, `/plan/${PLAN}`],
+  ];
+  it.each(addresses)("each of the four targets gives the address the table has: %o", (to, address) => {
+    expect(addressOf(to, PAGE)).toBe(address);
+  });
+
+  it("the web application takes the way back from its sign-in as it is given", async () => {
+    const { getAuthReturnTo } = await import(web("lib/auth-return.ts").href) as { readonly getAuthReturnTo: (search: string) => string | null };
+    const address = new URL(addressOf({ kind: "sign-in" }, PAGE), PAGE);
+    expect(getAuthReturnTo(address.search)).toBe("/studio/index.html?plan=ABC234&view=room&draft=local-7&tables=12");
+  });
+
+  it("the sign-in and the older planner are where the web application's own router has them", () => {
+    const paths = [...readFileSync(web("router.tsx"), "utf8").matchAll(/^\s+path: "([^"]+)"/gmu)].map((match) => match[1]);
+    expect(paths).toEqual(expect.arrayContaining(["/login", "/plan/:code"]));
+  });
+});
+
+describe("the page", () => {
+  it("says when it is seen, hidden, going, back, on the line and off it", () => {
+    const page = new MadeUpPage();
+    const heard: string[] = [];
+    const stops = (["visible", "hidden", "online", "offline", "restored"] as const).map((what) => adapt(page).on(what, () => { heard.push(what); }));
+    page.become("hidden");
+    page.become("visible");
+    page.dispatchEvent(new Event("offline"));
+    page.dispatchEvent(new Event("online"));
+    page.dispatchEvent(new Event("pagehide"));
+    page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+    expect(heard).toEqual(["hidden", "visible", "offline", "online", "hidden", "restored"]);
+    // Hidden first and then gone is one going, not two.
+    page.become("hidden");
+    page.dispatchEvent(new Event("pagehide"));
+    expect(heard.slice(6)).toEqual(["hidden"]);
+    for (const stop of stops) stop();
+    page.become("visible");
+    expect(heard).toHaveLength(7);
+  });
+
+  it("has the browser ask before it goes only while it is told to", () => {
+    const page = new MadeUpPage();
+    const port = adapt(page);
+    expect(page.asks()).toBe(false);
+    port.askBeforeLeaving(true);
+    port.askBeforeLeaving(true);
+    expect(page.asks()).toBe(true);
+    port.askBeforeLeaving(false);
+    expect(page.asks()).toBe(false);
+  });
+
+  it("is left the way its opener asks for, and by itself where nobody does", () => {
+    const [plain, told] = [new MadeUpPage(), new MadeUpPage()];
+    adapt(plain).reload();
+    adapt(plain).go({ kind: "earlier-planner", planId: PLAN });
+    expect(plain.went).toEqual(["reload", `/plan/${PLAN}`]);
+    const waiting: (readonly [() => void, string | null])[] = [];
+    const port = adapt(told, (go, to) => { waiting.push([go, to]); });
+    port.reload();
+    port.go({ kind: "earlier-planner", planId: PLAN });
+    // An opener that goes there by a link of its own is told where, and never has to read it from the function.
+    expect([told.went, waiting.map(([, to]) => to)]).toEqual([[], [null, `/plan/${PLAN}`]]);
+    for (const [go] of waiting) go();
+    expect(told.went).toEqual(["reload", `/plan/${PLAN}`]);
+  });
+
+  it("asks the browser to keep the storage, and a browser that will not, or cannot be asked, changes nothing", async () => {
+    const page = new MadeUpPage();
+    adapt(page).askToKeepStorage();
+    await Promise.resolve();
+    expect(page.went).toEqual(["asked to keep"]);
+    expect(() => { adapt(Object.defineProperty(new MadeUpPage(), "navigator", { value: { onLine: true } })).askToKeepStorage(); }).not.toThrow();
+  });
+});

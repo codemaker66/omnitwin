@@ -1,0 +1,37 @@
+{
+ "a-stored-save-is-not-recognised": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "  if (isThatSave && !(record.notesInId",
+  "to": "  if (false && isThatSave && !(record.notesInId"
+ },
+ "the-copy-is-taken-at-its-word": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": ") !== request.baseDigest) return revisionConflict(",
+  "to": ") === \"\" ) return revisionConflict("
+ },
+ "removals-are-not-compared": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "if (request.removals !== plan.removals) {",
+  "to": "if (request.removals === -1) {"
+ },
+ "an-earlier-save-is-not-told": {
+  "file": "packages/api/src/services/plan-document-write.ts",
+  "from": "return { state: \"landed\", saveId: record.saveId, revision };",
+  "to": "return { state: \"none\" };"
+ },
+ "the-made-up-one-forgets-a-save": {
+  "file": "packages/studio-bridge/src/model/protocol/server.ts",
+  "from": "  if (first !== undefined) {\n    return only(",
+  "to": "  if (first !== undefined && plan.review === \"archived\") {\n    return only("
+ },
+ "the-made-up-one-does-not-look-at-removals": {
+  "file": "packages/studio-bridge/src/model/protocol/server.ts",
+  "from": "  if (body.removals !== plan.removals) return only(",
+  "to": "  if (body.removals < 0) return only("
+ },
+ "the-made-up-one-shows-notes-to-a-link": {
+  "file": "packages/studio-bridge/src/model/protocol/server.ts",
+  "from": "(reader === \"link\" ? [\"notes\", \"brief\"] : [])",
+  "to": "(reader === \"link\" ? [\"brief\"] : [])"
+ }
+}
