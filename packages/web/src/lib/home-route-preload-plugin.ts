@@ -18,6 +18,19 @@ import type { Plugin, Rollup } from "vite";
 // stylesheet link: a parser-inserted script waits for the stylesheets above it,
 // so one injected at the end of <head> would start a CSS round trip late.
 //
+// Files are sent in the order they are asked for, so that order is the build's
+// to keep (measured 26 December 2026 on a weak phone's line, seven visits each):
+// - the site's style sheets first. Nothing is painted before they are there, and
+//   behind 140 KB of scripts that was a second later;
+// - then the entry script, its shared code and the home route's files;
+// - the photograph of the hall last (index.html has its script behind the
+//   marker). It is larger than all of them together, and in front of them it kept
+//   the page from being used until 5.5 seconds instead of 3.0.
+// The document itself has to have that order (filesInOrder). Chrome and Firefox
+// read ahead for files while the scripts in <head> have yet to run, but Safari's
+// engine asks for them as it comes to them: there the page waited behind the
+// photograph in three of five visits, 4.4 seconds instead of 1.9.
+//
 // Fonts are deliberately NOT preloaded: Chrome holds rendering for font
 // preloads in <head>, and on the front door they delayed first paint and the
 // app's own download more than they saved (measured 2026-09-24).
@@ -257,6 +270,28 @@ export function injectHomeRoutePreload(
     `<script>\n${homeRoutePreloadScript(preload, base)}\n</script>${plannerScript}`);
 }
 
+/**
+ * Names the page's style sheets at the marker, and moves its entry script and the
+ * code that shares to it, so that the document asks for them in that order.
+ *
+ * Vite writes the entry, then its shared code, then the sheets, at the end of
+ * <head>. The sheets themselves stay there: a plain script behind one waits for
+ * it. A page that does not look like that is an error, not a silent skip: it
+ * would be as slow as before and say nothing.
+ */
+export function filesInOrder(html: string): string {
+  const all = html.match(/<link rel="stylesheet"[^>]*>/gu)?.length ?? 0;
+  const files = /<script type="module"[^>]* src="[^"]*"[^>]*><\/script>(?:\s*<link [^>]*>)*/u.exec(html)?.[0] ?? "";
+  const sheets = files.match(/<link rel="stylesheet"[^>]*>/gu) ?? [];
+  if (all === 0 || sheets.length !== all || html.indexOf(files) < html.indexOf(HOME_ROUTE_PRELOAD_MARKER)) {
+    throw new Error(`home-route-preload: ${String(sheets.length)} of the page's ${String(all)} style sheets stand behind its entry script at the end of <head>, where the build puts them`);
+  }
+  const named = sheets.map((sheet) => sheet.replace('rel="stylesheet"', 'rel="preload" as="style"'));
+  const scripts = files.replace(/\s*<link rel="stylesheet"[^>]*>/gu, "");
+  return html.replace(files, () => sheets.join("\n    "))
+    .replace(HOME_ROUTE_PRELOAD_MARKER, () => [...named, scripts, HOME_ROUTE_PRELOAD_MARKER].join("\n    "));
+}
+
 export function homeRoutePreloadPlugin(): Plugin {
   let base = "/";
   return {
@@ -270,7 +305,7 @@ export function homeRoutePreloadPlugin(): Plugin {
       handler(html, context) {
         if (context.bundle === undefined || context.chunk === undefined) return html;
         return injectHomeRoutePreload(
-          html,
+          filesInOrder(html),
           homeRoutePreload(context.bundle, context.chunk),
           base,
           plannerRoutePreload(context.bundle, context.chunk),

@@ -104,7 +104,8 @@ Rules that keep this safe:
   browser's own glide took three quarters of a second. Back still returns to where the
   person was.
 - **No fade on arrival.** A fade holds a finished page back for as long as it lasts, on
-  every visit. The front door fades in once, as a visit begins.
+  every visit. The front door fades in once, as a visit begins, and only where its first
+  screen did not stand there already (below).
 
 `app-frame.test.tsx` fails when a piece of what stands around every page is taken out, or
 when a public page's link loads the app again; `front-door-routes.test.tsx` when a public
@@ -112,6 +113,60 @@ page links to an address whose route
 names no code, `DashboardLayout.test.tsx` when a header button does not say where it
 leads, and `GuardedPagePreload.test.tsx` when the staff pages stop bringing each other's
 code.
+
+## The front door's first screen
+
+A whole load of "/" shows the head, the hall's photograph and name and the ways in before
+any script has come: `index.html` carries them, and the page takes their place. The build
+writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib/front-door-block-plugin.ts)).
+
+- **To change that screen, change the page** (`RoomsHomePage.tsx`, and
+  `pages/front-door/first-screen.css` for the rules both use). `front-door-first-screen.test.tsx`
+  then fails and says how to write the words anew. Never edit `first-screen.html` by hand.
+  A line that only one kind of build has ends with whose it is: `walk` where the hall may be
+  drawn (development, a preview), `tour` on the live site. The measured line's rules are in
+  `walk.css`, which only the first kind carries.
+- **Every rule in `first-screen.css` is on the line before the first word is,** and at every
+  other address that `index.html` is served for: the tour, the sign-in, the staff pages. The
+  whole screen is about 2.5 kB there, compressed. So what only the rest of the page needs
+  belongs in `RoomsHomePage.css`. The test fails for a rule that nothing on the screen uses, and
+  for a rule about that screen in `RoomsHomePage.css`, which only the page would have.
+- **It stands at "/" alone,** though `index.html` is served for every address without a
+  document of its own. It lies in a `<template>`, which shows nothing. Firefox reads
+  ahead in there for pictures, so the photograph's address waits under `data-src` and `data-srcset`;
+  a small script brings it out at "/" and takes it away everywhere else, and the titled
+  copies (`route-documents.ts`) are written without it.
+- **It stays behind the opening screen in the file.** Its script waits for the style sheets and
+  holds up whatever is below it, and the watch over a dead line (T-1066) does nothing before
+  the opening screen is there. `public-copy-sweep.test.ts` holds the built pages to it. At "/"
+  `Activity.css` keeps the opening screen unseen for its first second, so it never flashes up.
+- **It asks for no web font on a first visit.** The app does: fonts asked for
+  earlier hold the app back on a weak line, and the page could be used later than without
+  the screen. The words stand in the face the page itself shows until its fonts have come.
+- **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
+  keyboard stays on its link, the link under a resting mouse stays lit, and a link that somebody
+  is pressing just then is left alone until the press has done its work.
+- **Both photographs of the hall say `decoding="sync"`,** the one in the document and the page's own:
+  they are drawn in the same frame as the words around them. With `async` a browser may draw the
+  words first. Safari's engine did, and the hall was dark for some frames as the page took over.
+- **The files are asked for in this order:** the site's style sheets, then the app and the page's
+  own code, then the photograph. They are sent in the order they are asked for, and the photograph
+  is larger than the rest together: in front of the page's code it kept an old phone on a weak line
+  from using the page for two and a half seconds more. The document itself has that order, because
+  not every browser reads ahead: a server's own list of five visits each shows Chrome and Firefox
+  asking for the sheets and the app before the scripts in `<head>` have run, and Safari's engine as
+  it comes to them. So the build names the sheets first and moves the app's scripts to the page's
+  (`filesInOrder` in `home-route-preload-plugin.ts`, for every address), and `index.html` has the
+  photograph's script behind them. The build stops if a file is not where it looks for it.
+  Over HTTP/1.1 Firefox asks for no picture while a style sheet is still on its way: if a sheet is
+  held up there, the words and links stand and the photograph follows once it has come.
+- **The wait and what went wrong stand below it** (`standing.css`), in the words that
+  `index.html` and the app have for them.
+
+`e2e/front-door-first-screen.spec.ts` compares the two screens in a browser, element by
+element and property by property, once nothing fades any more; the typefaces' names and what
+only the boxes around the hall have are left out. It counts the frames without the hall's
+name, and those in which the link under the keyboard or the mouse changes its colours.
 
 ## Measuring it
 

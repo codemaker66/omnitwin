@@ -7,7 +7,8 @@
 // the front door's canonical address on every page. The build writes a copy of
 // index.html for each public page below, with that page's own title,
 // description and canonical address (route-documents-plugin.ts), and
-// vercel.json serves each path its copy. The app inside is unchanged.
+// vercel.json serves each path its copy. The app inside is unchanged. The front
+// door's first screen (front-door-block-plugin.ts) stays with the front door.
 //
 // Only pages a person can open without signing in, and that have one fixed
 // title, belong here. The route inventory test proves every path here is a
@@ -148,18 +149,21 @@ function removeLineOnce(html: string, pattern: RegExp, what: string): string {
 
 const CANONICAL_LINK = /<link rel="canonical" href="[^"]*" \/>/u;
 const OG_URL = /<meta property="og:url" content="[^"]*" \/>/u;
+const FRONT_DOOR_BLOCK = /<!-- front-door-block -->[\s\S]*?<!-- \/front-door-block -->/u;
 
 /** index.html as one route's document: its title, description, canonical
  *  address and the matching Open Graph tags. An unlisted document drops the
  *  canonical address and og:url (a scraper keeps the address it was given) and
- *  adds noindex. Everything else is unchanged. */
+ *  adds noindex. The front door's first screen goes. Everything else is
+ *  unchanged. */
 export function routeDocumentHtml(indexHtml: string, document: RouteDocument): string {
   const url = `${SITE_ORIGIN}${document.paths[0]}`;
   const title = escapeAttribute(document.title);
   const description = escapeAttribute(document.description);
   const newline = indexHtml.includes("\r\n") ? "\r\n" : "\n";
   const robots = document.unlisted === true ? `${newline}    <meta name="robots" content="noindex, nofollow" />` : "";
-  let html = replaceOnce(indexHtml, /<title>[^<]*<\/title>/u, `<title>${escapeText(document.title)}</title>`, "<title>");
+  let html = replaceOnce(indexHtml, FRONT_DOOR_BLOCK, "", "place for the front door's first screen");
+  html = replaceOnce(html, /<title>[^<]*<\/title>/u, `<title>${escapeText(document.title)}</title>`, "<title>");
   html = replaceOnce(html, /<meta name="description" content="[^"]*" \/>/u,
     `<meta name="description" content="${description}" />${robots}`, "description");
   html = document.unlisted === true
