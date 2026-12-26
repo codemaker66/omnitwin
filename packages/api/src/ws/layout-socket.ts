@@ -7,12 +7,14 @@ import type { Database } from "../db/client.js";
 import { clerkTokenVerificationOptions, getUserByClerkId } from "../middleware/auth.js";
 import { resolveVerifiedClerkEmailWithFallback } from "../middleware/clerk-email.js";
 import { verifySessionToken } from "../middleware/clerk-keys.js";
+import { LONGEST_TOKEN } from "../middleware/rate-limit-identity.js";
 import { subscribe } from "../observability/event-bus.js";
 import { LayoutLiveHub, type LayoutLiveConnection } from "./layout-live.js";
 import {
   currentAuthority,
   readCurrentSocketUsers,
   startSignInDeadline,
+  TOO_MANY_SIGN_INS,
   type SocketSignInOptions,
 } from "./socket-identity.js";
 
@@ -31,7 +33,7 @@ const LIVE_HEARTBEAT_INTERVAL_MS = 20_000;
 
 export const AuthMessage = z.object({
   type: z.literal("auth"),
-  token: z.string().min(1),
+  token: z.string().min(1).max(LONGEST_TOKEN),
 });
 
 const PingMessage = z.object({ type: z.literal("ping") });
@@ -191,7 +193,8 @@ export async function registerLayoutSocket(
     unsubscribeLayoutChanged();
   });
 
-  server.get("/ws/configurations/:configId", { websocket: true, exposeHeadRoute: false }, async (socket, request) => {
+  server.get("/ws/configurations/:configId", { websocket: true, exposeHeadRoute: false, ...options.limits?.opening }, async (socket, request) => {
+    const address = request.ip;
     const parsedParams = z.object({ configId: z.uuid() }).safeParse(request.params);
     if (!parsedParams.success) {
       socket.send(JSON.stringify({ type: "error", code: "VALIDATION_ERROR", message: "Invalid configId" }));
@@ -208,17 +211,6 @@ export async function registerLayoutSocket(
     function send(payload: Record<string, unknown>): void {
       if (socket.readyState === 1) socket.send(JSON.stringify(payload));
     }
-
-    // A socket that has not begun to sign in by the deadline is closed: the
-    // hub's ping and stale sweep reach only sockets that have joined a room.
-    const cancelSignInDeadline = startSignInDeadline(
-      options,
-      () => signedIn || authenticationInFlight || closed,
-      () => {
-        send({ type: "error", code: "UNAUTHORIZED", message: "Authentication required" });
-        socket.close();
-      },
-    );
 
     socket.on("message", (raw: Buffer | string) => {
       let data: unknown;
@@ -241,9 +233,16 @@ export async function registerLayoutSocket(
           return;
         }
 
+        const { token } = parsedAuth.data;
         authenticationInFlight = true;
-        void resolveWsUser(db, parsedAuth.data.token).then((resolved) => {
+        void (options.limits?.mayJudgeSignIn(address, token) ?? Promise.resolve(true)).then(async (mayJudge) => {
+          const resolved = mayJudge ? await resolveWsUser(db, token) : null;
           authenticationInFlight = false;
+          if (!mayJudge) {
+            send(TOO_MANY_SIGN_INS);
+            socket.close();
+            return;
+          }
           if (resolved === null) {
             send({ type: "error", code: "UNAUTHORIZED", message: "Invalid token" });
             socket.close();
@@ -300,5 +299,17 @@ export async function registerLayoutSocket(
         liveConnection = null;
       }
     });
+
+    // A socket that has not begun to sign in by the deadline is closed: the
+    // hub's ping and stale sweep reach only sockets that have joined a room.
+    // Begun last, when the socket's handlers stand.
+    const cancelSignInDeadline = startSignInDeadline(
+      options,
+      () => signedIn || authenticationInFlight || closed,
+      () => {
+        send({ type: "error", code: "UNAUTHORIZED", message: "Authentication required" });
+        socket.close();
+      },
+    );
   });
 }

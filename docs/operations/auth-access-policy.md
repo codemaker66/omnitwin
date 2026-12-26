@@ -33,6 +33,12 @@ process (`packages/api/src/middleware/clerk-email.ts`, `clerk-keys.ts` and
   request, and whoever left it is no longer asked for. A day after the last
   request nobody is, and the list of their ids is let go of. Clients and planners
   are asked for as they come.
+- The request limiter reads the same keys and the same list of the team, asks
+  nobody, and counts somebody on the team as themselves from their first request
+  (`middleware/rate-limit-identity.ts`, `team-token.ts`). That lets nobody in:
+  the check that follows is the same with it or without it. A token that has
+  not been let in before and is not a colleague's is counted for its network
+  address, on a live line too.
 - Clerk's webhook ends a person's verdict at once, and an answer asked for before
   the notice is not kept after it. For five minutes from then on only an answer
   about that person alone counts, not what the question about the team says. The

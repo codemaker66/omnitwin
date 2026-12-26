@@ -274,7 +274,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
 
   // Rate limiting: per user where signed in, per address otherwise, with each
   // route's own limits (middleware/rate-limits.ts).
-  await registerRateLimits(server);
+  const liveLineLimits = await registerRateLimits(server);
 
   // Response compression. Railway's edge forwards an encoded body as-is but
   // does not compress API responses itself, so layouts (130 KB for 300
@@ -745,8 +745,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
       }, SOCKET_CLOSE_GRACE_MS).unref();
       done();
     });
-    await registerLayoutSocket(websocketScope, db);
-    await registerDiaryLive(websocketScope, db);
+    await registerLayoutSocket(websocketScope, db, { limits: liveLineLimits });
+    await registerDiaryLive(websocketScope, db, { limits: liveLineLimits });
   });
 
   // Register default event-bus subscribers (structured-logging /
