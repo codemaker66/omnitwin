@@ -112,6 +112,10 @@ const ConfigurationResponseSchema = z.object({
   // Absent from an API before this, and from the signed-in routes; anything
   // but true is "not said", never "included".
   notesIncluded: z.boolean().optional().catch(undefined),
+  // Where the plan opens when that is not here: one that was saved in Trades
+  // Hall Studio (lib/studio-open.ts). A word this client does not know
+  // reads as absent, and the plan opens here.
+  openIn: z.literal("studio").optional().catch(undefined),
   // The rest of the row that a write can change (the signed-in read returns
   // all of it). Shown nowhere: Event details holds two readings of a layout
   // against each other by them (lib/event-details-put-back, T-1016).
