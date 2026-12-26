@@ -6,6 +6,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { resolveEventLinkedLayouts, type EventLinkedLayouts } from "../../lib/event-linked-layouts.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
+import { LongWaitStatus } from "../shared/LongWait.js";
 import { canReadInternalEventData, customerEventPath, isCustomerRole } from "../../lib/event-access.js";
 import { authRouteWithReturnTo } from "../../lib/auth-return.js";
 import { EVENT_WRITE_ROLES, hasRole } from "../../lib/role-capabilities.js";
@@ -546,7 +547,7 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
       <p className="vv-state-kicker">Event planner</p>
       {auth.isLoading ? <>
         <h1 id="event-layout-heading">Opening the event's layouts</h1>
-        <ActivityStatus>Checking your account…</ActivityStatus>
+        <LongWaitStatus>Checking your account…</LongWaitStatus>
       </> : !auth.isAuthenticated || auth.user === null ? <>
         <h1 id="event-layout-heading">Sign in to open this event's layouts</h1>
         <p>This link opens saved venue plans. Sign in, then return to the event link.</p>

@@ -45,10 +45,10 @@ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclarat
 
 /**
  * Puts the page in the place of the standing first screen, with the keyboard on
- * the link it was on and the link under a mouse still lit. Both photographs are
- * drawn in the same frame as the words (decoding="sync"), so the hall stays.
- * False while somebody is pressing on that screen: their press would come to
- * nothing. Then nothing has happened yet, and `whenLetGo` says when to try again.
+ * the link it was on, the link under a mouse still lit and the photograph never
+ * gone. False while somebody is pressing on that screen: their press would come
+ * to nothing. Then nothing has happened yet, and `whenLetGo` says when to try
+ * again.
  */
 export function takeOverFirstScreen(page: HTMLElement): boolean {
   const standing = standingFirstScreen();
@@ -70,6 +70,25 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
   const ownLit = ownPlaces[underMouse];
   if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
 
+  // Both are drawn in the same frame as the words (decoding="sync"), but the
+  // page's own may have no picture yet: a browser that may not use the one it has
+  // any more asks for it anew. Until it has drawn the page's own, the one on the
+  // screen stays beneath; and for good where the page's own never gets a picture.
+  const shown = standing.querySelector("img");
+  const photograph = page.querySelector("img");
+  if (shown !== null && photograph !== null) {
+    shown.alt = "";
+    photograph.before(shown);
+    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
+    const wait = (): void => {
+      photograph.decode().then(ready, () => {
+        // Refused although it is there, or because it is still on its way: Chrome fetches it anew if it has not kept it.
+        if (photograph.naturalWidth > 0) ready();
+        else photograph.addEventListener("load", wait, { once: true });
+      });
+    };
+    wait();
+  }
   standing.remove();
   return true;
 }

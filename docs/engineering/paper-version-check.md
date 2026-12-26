@@ -14,10 +14,16 @@ upgrade brief (`final__judge.json`,
   approval reads `Draft, printed 17 Oct 06:02`. Dates are included because a
   sheet is usually issued days before the morning it is printed. One function
   writes it: `describeSheetCopy` in `packages/types/src/sheet-paper-check.ts`.
-- QR code: an approved copy encodes `/sheet-check?s=<snapshot id>&v=<version>&h=<16 hex of the source hash>&p=<printed minute>`;
+- QR code: an approved copy encodes `/sheet-check?s=<snapshot id>&v=<version>&h=<16 hex of the source hash>&t=<mark of the printed hours>&p=<printed minute>`;
   a draft copy encodes `/sheet-check?c=<working-copy handle>&p=…`. The PDF adds
   its own printed minute; the browser print's QR comes from the payload
-  (`paperCheck.qr`, a module matrix) and carries no printed minute.
+  (`paperCheck.qr`, a module matrix) and carries no printed minute. `t` is 16
+  hex of a SHA-256 digest of the layout's id and of the two times that very copy
+  prints from, when guests come in and when set-up opens, in whole minutes
+  (`printedHoursMark` in `services/sheet-paper-check.ts`). The id is in it so
+  that nobody can work the hours out from a link alone. Like the handle below,
+  the way it is made is fixed for good. A sheet that has no hours carries no
+  `t`, and neither does an approved copy printed before the mark.
 - A draft copy printed now carries a working-copy handle, not the
   configuration id: a guest's preview layout is read and saved by whoever holds
   its id, and paper leaves the building. The handle is a one-way SHA-256 digest
@@ -64,9 +70,13 @@ upgrade brief (`final__judge.json`,
 ## What the check answers
 
 `GET /public/sheet-check` (`packages/api/src/routes/public-sheet-check.ts`,
-rule in `services/sheet-paper-check.ts`) returns version state only:
+rule in `services/sheet-paper-check.ts`) returns version state:
 `current`, `superseded` (with the version to ask for), `not_approved`,
-`retired` (archived or withdrawn; a rejected layout can return to draft, so it is `not_approved`) or `unknown`. It never returns
+`retired` (archived or withdrawn; a rejected layout can return to draft, so it is `not_approved`) or `unknown`. With
+`current` alone it also returns `hours`: `as_printed` when the hours the copy
+was printed with are still on record, `changed` when they are not, and nothing
+when the copy carries no mark of its hours, or a damaged one, and so nobody
+compared them. It never returns
 event, room, guest or contact content. Every wrong link (unknown id, wrong
 version or fingerprint, deleted layout, damaged approval) gets the same
 `unknown`, and the route is limited to 30 checks a minute per caller, so it
@@ -74,15 +84,27 @@ cannot be used to enumerate sheets. "Current" uses the same rule the sheet is
 served by: the layout is approved and its newest approved snapshot carries the
 layout's own approval time.
 
-"Current" is about the layout, not the hours. Approval freezes the layout, and
-the sheet's times (Setup from, Ready by, Guests in) are read from the Diary
-booking and the event's phases at every read (`resolveTiming` in
-`services/hallkeeper-sheet-v2-data.ts`), so a printed copy can be current and
-still carry hours the Diary has since moved. For an event booked on several
-days, or a layout that serves several events, these are the hours of the
-booking not yet over when the sheet is opened, so a copy printed on the first
-day carries the first day's. Nothing on the check, the sheet or the reviews
-desk says that the hours have moved since a copy was printed.
+The version is about the layout, not the hours, so the check compares the hours
+for itself. Approval freezes the layout, and the sheet's times (Setup from,
+Ready by, Guests in) are read from the Diary booking and the event's phases at
+every read (`resolveTiming` in `services/hallkeeper-sheet-v2-data.ts`), so an
+evening can move while the version stays. When a copy of the version in force
+carries `t`, the check works out every set of hours a sheet of that layout can
+print now (`hoursOnRecord` in the same file): for each live booking that holds
+the room for the layout's events, its hours read for its own event alone and
+for all the layout's events together. If one of them has the copy's mark, the
+hours stand. For an event booked on several days, or a layout that serves
+several events, a sheet opened by itself carries the hours of the booking not
+yet over, so a copy printed on the first day carries the first day's; a copy of
+any one of the layout's bookings stands as long as that booking's hours do. A
+copy is `changed` once its booking is moved, retimed or cancelled, its event is
+cancelled, its doors or set-up phase move, the changeover time moves its Setup
+from, or the layout no longer serves its event; moved back, the same copy is
+right again. The page then says "Not current: the hours have changed." and shows
+no version number. A copy without a mark is told that the hours were not
+compared, and to ask the duty manager. Neither the paper nor the check says
+WHAT changed. Nothing on an open sheet or the reviews desk says that the hours
+have moved since a copy was printed.
 
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").

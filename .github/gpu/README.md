@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 494 cases. Eight hosted CPU shards execute
-488 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 495 cases. Eight hosted CPU shards execute
+489 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures. What it holds the others against, the list of every
@@ -474,6 +474,14 @@ with no connection, told to the next person and sent once under the one who did
 them, on a phone and at a desk. This changes the inventory from 485 to 493 and
 the CPU partition from 479 to 487.
 
+On 26 December 2026 one ordinary case joins the tour's walk spec for a building
+model that does not come (T-1070). On a phone the tour stands though the
+model's download breaks unseen; a press on Dollhouse asks once more and then
+says so; "Try again" brings the model and leaves the keyboard on the mode; and
+a failure from a line that has come back does not answer a new press
+(`twin-walk.spec.ts`). This changes the inventory from 493 to 494 and the CPU
+partition from 487 to 488.
+
 On 25 December 2026 one ordinary case is admitted in a spec of its own for the
 front door's first screen, which stands in the document before the page is
 there. On a phone and a computer the page takes its place with every property of
@@ -481,8 +489,8 @@ every element as it was, never a frame without the hall's name or its photograph
 the keyboard on the same link and the link under a resting mouse still lit;
 "Ask about a date" pressed before the page is there leads to the form; and
 another address shows none of it (`front-door-first-screen.spec.ts`).
-This changes the inventory from 493 to 494
-and the CPU partition from 487 to 488.
+This changes the inventory from 494 to 495
+and the CPU partition from 488 to 489.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

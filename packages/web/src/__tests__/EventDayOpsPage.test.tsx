@@ -1553,6 +1553,39 @@ describe("EventDayOpsPage", () => {
     });
   });
 
+  // The page counts for itself from a press until the board is next read, and
+  // offline that is as long as the connection is away. It must not count the
+  // lines nobody can tick there.
+  it("reads 100% as the last line is ticked without a connection, whatever lines the board has no button for", async () => {
+    const board = boardFixture();
+    if (board.handoffPack === null) throw new Error("The board has a handoff");
+    const other = (id: string, kind: OpsTask["kind"], status: OpsTask["status"]): OpsTask => ({
+      ...task(status), id: `00000000-0000-4000-8000-0000000031${id}`, kind, title: `Line ${id}`, sourceRef: `line|${id}`,
+    });
+    const opsTasks = [task(), other("01", "room_flip", "done"), other("02", "setup", "waived"), other("03", "supplier", "todo"), other("04", "breakdown", "blocked")];
+    mockGetEventDayOpsBoard.mockResolvedValue({
+      ...board,
+      handoffPack: { ...board.handoffPack, opsTasks },
+      // As the server counts these five.
+      setupProgress: { totalTasks: 2, doneTasks: 1, blockedTasks: 0, activeTasks: 1, percent: 50 },
+    });
+    mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderPage();
+
+    const row = (await screen.findByText("Set 12 x Round Table")).closest("article");
+    if (row === null) throw new Error("The task has a row");
+    expect(screen.getByText("1 of 2 tasks done.")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Done" }));
+
+    expect(await screen.findByText("2 of 2 tasks done.")).toBeTruthy();
+    expect(screen.getByText("100% done")).toBeTruthy();
+    expect(screen.getByText("0 active")).toBeTruthy();
+    expect(screen.getByText("0 blocked")).toBeTruthy();
+    // Still so once the press is kept on the device.
+    await screen.findByText("Task saved on this device and will sync when the connection returns.");
+    expect(screen.getByText("100% done")).toBeTruthy();
+  });
+
   // An ended session (401) on a status pressed now is not queued: the page
   // says at once that it was not saved, and why, and the status is one press
   // away again. A replay meeting a 401 keeps its row. An issue is words

@@ -21,6 +21,7 @@ import { removeVenueTeamMember } from "../services/venue-team-removal.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { PLAN_ASKERS, disposablePlatformDatabase, type PlanAsker, type PlantedPlan } from "./helpers/plan-readers.js";
 import { race, watchedDatabase, type StatementRef, type WatchedDatabase } from "./helpers/plan-race.js";
+import { askedAbout, composeSend, forgetWhoAsked, sendPlan, whileSending } from "./helpers/plan-sending.js";
 import { WHOLE_RUN, composeSave, copyOf, everythingStoredOf, nudged, savingBench, withPieces, type Answered, type ComposedSave, type PlantOptions, type SavingBench } from "./helpers/plan-saving.js";
 import { STORED_NOTE, storedPlan, type StoredPlan } from "./helpers/stored-plans.js";
 
@@ -141,7 +142,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     await mine?.close();
     await theirs?.close();
     if (bench === undefined) return;
-    for (const table of ["proposals", "enquiries", "contacts"]) await bench.pool.query(`DELETE FROM ${table} WHERE venue_id = $1`, [bench.them.venueId]);
+    await forgetWhoAsked(bench);
     await bench.close();
   });
 
@@ -150,9 +151,12 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
     others.inject({ method, url: path, headers: bench.them.headersFor(asker, scene.plan), ...(payload === undefined ? {} : { payload }) });
   const onPlan = (method: "POST" | "PATCH" | "DELETE", asker: PlanAsker, path: string, payload?: object) => async ({ plan }: Pick<Scene, "plan">): Promise<string> =>
     word(await send(method, asker, { plan }, `/configurations/${plan.id}${path}`, payload));
+  /** The owner sends the plan to the venue, as they have it on screen. */
+  const sentByTheOwner = async ({ plan, envelope }: Scene): Promise<string> =>
+    word(await sendPlan(others, plan.id, composeSend(copyOf(envelope)), bench.them.headersFor(OWNER, plan)));
   /** A plan that is with the venue, and with `started` one whose review has begun: only that one can be approved. */
   const withTheVenue = (started: boolean) => async (plan: PlantedPlan): Promise<void> => {
-    expect(await onPlan("POST", OWNER, "/review/submit", {})({ plan })).toBe("done");
+    expect(await sentByTheOwner({ plan, envelope: await bench.open(plan.id, bench.them.headersFor(OWNER, plan)) })).toBe("done");
     if (started) expect(await onPlan("POST", MANAGER, "/review/start-review", {})({ plan })).toBe("done");
   };
   /** Work that is no request: a pass, or an account deleted. */
@@ -193,7 +197,8 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
       ends: ["done done", "PLAN_NOT_FOUND done"], judgedAgain: "PLAN_NOT_FOUND",
     },
     "a submit": {
-      saver: OWNER, run: onPlan("POST", OWNER, "/review/submit", {}), ends: ["done done", "CONFIG_LOCKED done"], judgedAgain: "CONFIG_LOCKED",
+      // A send names the version it was made from, so of the two only one is done: the other finds the plan changed, or sent.
+      saver: OWNER, run: sentByTheOwner, ends: ["done PLAN_MOVED", "CONFIG_LOCKED done"], judgedAgain: "CONFIG_LOCKED",
     },
     "an approval, while the venue's admin saves": {
       saver: ADMIN, prepare: withTheVenue(true), run: onPlan("POST", MANAGER, "/review/approve", {}), ends: ["done done"], judgedAgain: "done",
@@ -360,7 +365,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   };
   const LEAVING = ["an account deleted that owns the plan", "its owner taken off the venue's team"];
 
-  it.each(Object.keys(OTHERS).filter((name) => !LEAVING.includes(name) && name !== "a save by the older planner"))("%s", async (name) => bench.whileOpen(async () => {
+  it.each(Object.keys(OTHERS).filter((name) => !LEAVING.includes(name) && name !== "a save by the older planner"))("%s", async (name) => whileSending(bench, async () => {
     const writer = OTHERS[name];
     if (writer === undefined) throw new Error(`No writer: ${name}`);
     await everyPlace(writer);
@@ -392,7 +397,6 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   }));
 
   it("an erasure of somebody the plan names: their name is in no copy, whichever came first", async () => bench.whileOpen(async () => {
-    const { venueId, hallId } = bench.them;
     // Somebody else in each race: an erasure takes one person's name out, wherever theirs is written.
     let name = "";
     let person = "";
@@ -405,18 +409,7 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
         return { ...table, stored: { ...table.stored, room: { ...table.stored.room, pieces } } };
       },
       prepare: async (plan) => {
-        const email = `${randomUUID()}@example.test`;
-        const only = (rows: readonly { readonly id: string }[]): string => {
-          const [row] = rows;
-          if (row === undefined) throw new Error("Nothing was planted");
-          return row.id;
-        };
-        person = only(await bench.db.insert(schema.contacts).values({ venueId, name, email }).returning({ id: schema.contacts.id }));
-        await bench.pool.query(
-          "INSERT INTO contact_points (venue_id, contact_id, kind, value, display_value, is_primary) VALUES ($1, $2, 'email', people_normalise_email($3), $3, true)", [venueId, person, email]);
-        const enquiryId = only(await bench.db.insert(schema.enquiries)
-          .values({ venueId, spaceId: hallId, name, guestName: name, email, guestEmail: email, contactId: person }).returning({ id: schema.enquiries.id }));
-        await bench.db.insert(schema.proposals).values({ venueId, enquiryId, title: "TEST ONLY proposal", configurationId: plan.id });
+        person = (await askedAbout(bench, plan.id, name)).personId ?? "";
       },
       run: async ({ plan }) => word(await send("POST", ADMIN, { plan }, `/people/${person}/erase`, {})),
       ends: ["done done", "WORDS_REMOVED done"], judgedAgain: "WORDS_REMOVED",
