@@ -4,11 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client.js";
 import { keepIssueWhileSending } from "../../../lib/event-day-kept.js";
 import { enqueueEventDayObservation, enqueueEventDayTaskStatus, listPendingEventDayOps } from "../../../lib/event-day-offline-queue.js";
+import { readNightRows } from "../../../lib/night-kept.js";
 import { enqueueProgress, listPendingProgress } from "../../../lib/progress-sync-queue.js";
-// Read here already, so that no case waits for the shell to load it.
+// Read here already, so that no case waits for the shell to load them.
+import "../../../lib/night-outbox.js";
 import "../../../lib/send-kept-work.js";
 import { emptyDeviceStores } from "../../../test/device-store.js";
 import { ELAINE, GRAHAM, signIn, workOf } from "../../../test/floor-people.js";
+import { keepClose } from "../../../test/night-rows.js";
+import { nightVenue } from "../../../test/night-venue.js";
 import { forgetKnownVenueNames, PersistentStaffShell } from "../../dashboard/DashboardLayout.js";
 
 // ---------------------------------------------------------------------------
@@ -21,7 +25,10 @@ import { forgetKnownVenueNames, PersistentStaffShell } from "../../dashboard/Das
 
 vi.mock("../../../lib/idb-cache.js", async (importOriginal) =>
   (await import("../../../test/device-store.js")).withDeviceStores(await importOriginal()));
-const api = vi.hoisted(() => ({ status: vi.fn(), issue: vi.fn(), observe: vi.fn(), venue: vi.fn(), unreadCount: vi.fn() }));
+const api = vi.hoisted(() => ({ status: vi.fn(), issue: vi.fn(), observe: vi.fn(), venue: vi.fn(), unreadCount: vi.fn(), closeNight: vi.fn() }));
+vi.mock("../../../api/night-close.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/night-close.js")>(), closeNight: api.closeNight,
+}));
 vi.mock("../../../api/event-day-ops.js", () => ({ updateOpsTaskStatus: api.status, createEventDayIssue: api.issue }));
 vi.mock("../../../api/observations.js", () => ({ recordVenueObservation: api.observe }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: api.venue }));
@@ -88,6 +95,17 @@ describe("what a person left on this device goes when they sign in here", () => 
     open("/dashboard");
     await waitFor(async () => { expect(await listPendingProgress()).toEqual([]); });
     expect(writes).toEqual([{ rowKey: "table", checked: true }]);
+  });
+
+  it("sends the close she left on a night, also where her sign-in lands on the dashboard, and leaves a colleague's", async () => {
+    const venue = nightVenue(ELAINE);
+    api.closeNight.mockReset().mockImplementation(venue.sender.close);
+    await keepClose(ELAINE, "her-close");
+    await keepClose(GRAHAM, "his-close");
+    signIn(ELAINE);
+    open("/dashboard");
+    await waitFor(async () => { expect((await readNightRows()).map((row) => row.authorUserId)).toEqual([GRAHAM.id]); });
+    expect(venue.arrived).toEqual(["close"]);
   });
 
   it.each([

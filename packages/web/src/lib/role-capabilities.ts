@@ -163,6 +163,17 @@ export const CRM_PIPELINE_ROLES = COMMERCIAL_ROLES;
  */
 export const TEAM_TAB_ROLES: readonly string[] = VENUE_TEAM_INVITER_ROLES;
 
+/**
+ * The office's nights: the list of nights, looking one through and what is
+ * charged for each thing used or damaged. Mirrors `canAdministerVenue` on
+ * `GET /venues/:venueId/nights` and `POST …/nights/:day/review`
+ * (`routes/night-close.ts`). The floor writes and closes a night on the Day
+ * Board; a hallkeeper and sales are refused the list, so neither is led to it.
+ * A platform admin passes that gate as it passes every venue gate, so each
+ * consumer checks `platformRole` beside this set.
+ */
+export const NIGHTS_ROLES = VENUE_ADMIN_ROLES;
+
 /** A caterer is event-scoped: it reaches an event through a share, never a venue surface. */
 export const EVENT_SCOPED_ROLES = ["caterer"] as const;
 

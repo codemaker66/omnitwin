@@ -5,6 +5,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import type { DecisionNote } from "./enquiries/decision-note.js";
 import type { CaptionWords } from "./loadout-captions.js";
 import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
+import { isNightReviewUnsaved, type NightReviewWords } from "./nights/night-review-draft.js";
 import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
 import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
 import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
@@ -62,6 +63,8 @@ export interface DeskWords {
   readonly caption: CaptionWords;
   /** The venue's own details as their form stands, by the venue's id. */
   readonly venue: VenueWords;
+  /** What to charge for the things on a night, by nightReviewRecord(). */
+  readonly night: NightReviewWords;
 }
 export type DeskForm = keyof DeskWords;
 
@@ -104,8 +107,9 @@ const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
   billing: kept(({ changes }) => changes.length > 0, counted("a client's billing record", "clients' billing records")),
   caption: kept(() => true, counted("a photo's caption", "photos' captions")),
   venue: kept(isVenueUnsaved, counted("the venue's details", "venues' details")),
+  night: kept(isNightReviewUnsaved, counted("what to charge for a night", "nights with what to charge for them")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing", "caption", "venue", "night"];
 
 const listeners = new Set<() => void>();
 

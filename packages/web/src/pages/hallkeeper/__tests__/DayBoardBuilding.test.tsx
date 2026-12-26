@@ -648,6 +648,25 @@ describe("BuildingSection", () => {
     expect(document.activeElement).toBe(screen.getByRole("group", { name: "Lock-up checks" }));
   });
 
+  it("says on the page that last night's lock-up is done, until it is open again or the board moves on", () => {
+    const night = (mark: BuildingCheck["mark"]): BuildingChecksApi => api({ day: { day: "2026-11-13", opening: [], lockup: [check("5", "lockup", "Keys in the safe", mark)] } });
+    const doneNight = night(tick("2026-11-14T05:10:00.000Z"));
+    const { props, view } = show({ lastNight: { api: night(null), canTick: true } });
+    expect(screen.queryByText("Last night’s lock-up is done.")).toBeNull();
+    view.rerender(<BuildingSection {...props} lastNight={{ api: doneNight, canTick: true }} />);
+    const said = screen.getByText("Last night’s lock-up is done.");
+    expect([said.className, said.getAttribute("role")]).toEqual(["dayboard-building-said", "status"]);
+    // Taken back from the office's own screen, the list stands here again, and the words go.
+    view.rerender(<BuildingSection {...props} lastNight={{ api: night(null), canTick: true }} />);
+    expect(screen.getByRole("group", { name: "Last night’s lock-up, Fri 13 Nov" })).toBeTruthy();
+    expect(screen.queryByText("Last night’s lock-up is done.")).toBeNull();
+    // Done again, and then the next day on the board: these words were about the night before.
+    view.rerender(<BuildingSection {...props} lastNight={{ api: doneNight, canTick: true }} />);
+    expect(screen.getByText("Last night’s lock-up is done.")).toBeTruthy();
+    view.rerender(<BuildingSection {...props} boardDate="2026-11-15" lastNight={null} />);
+    expect(screen.queryByText("Last night’s lock-up is done.")).toBeNull();
+  });
+
   it("keeps the keyboard on a moved check, and says where it went", () => {
     show({ canPlan: true });
     fireEvent.click(screen.getByRole("button", { name: "Change the lock-up checks" }));
@@ -691,9 +710,31 @@ describe("BuildingSection", () => {
     expect(props.api.replace).not.toHaveBeenCalled();
   });
 
+  it("says once above each list why its boxes do not answer, for everybody and not only for a screen reader", () => {
+    const why = "Checks are ticked on the day itself, and last night’s the morning after.";
+    show({ canTick: false });
+    for (const name of ["Opening checks", "Lock-up checks"]) {
+      const list = screen.getByRole("group", { name });
+      expect(within(list).getAllByText(why).map((note) => note.className)).toEqual(["dayboard-checks-note"]);
+    }
+    cleanup();
+    // Elaine may tick, and not take back what others ticked: said of the list, however many are theirs.
+    const both = api({ day: { ...DAY, opening: [check("1", "opening", "Alarm unset", tick("2026-11-14T06:52:00.000Z")), check("2", "opening", "Fire exits unlocked and clear", tick("2026-11-14T06:55:00.000Z", "Ngozi", "00000000-0000-4000-8000-0000000000aa"))] } });
+    const back = "Only whoever ticked a check, or the office, can take it back.";
+    show({ userId: ELAINE, api: both });
+    expect(screen.getAllByText(back).map((note) => note.className)).toEqual(["dayboard-checks-note"]);
+    cleanup();
+    // The office may take back anyone's, and Jamie his own: there is nothing to explain.
+    show({ userId: ELAINE, canPlan: true, api: both });
+    expect(screen.queryByText(back)).toBeNull();
+    cleanup();
+    show({ userId: JAMIE });
+    expect(screen.queryByText(back)).toBeNull();
+  });
+
   it("reads who ticked a check, and why a box cannot be ticked, with the box", () => {
     show({ userId: ELAINE });
-    expect(description(screen.getByRole("checkbox", { name: "Alarm unset" }))).toBe("Jamie · 06:52 Jamie ticked this. Only they, or the office, can take it back.");
+    expect(description(screen.getByRole("checkbox", { name: "Alarm unset" }))).toBe("Jamie · 06:52 Only whoever ticked a check, or the office, can take it back.");
     expect(description(screen.getByRole("checkbox", { name: "Fire exits unlocked and clear" }))).toBe("");
     cleanup();
     show({ canTick: false });

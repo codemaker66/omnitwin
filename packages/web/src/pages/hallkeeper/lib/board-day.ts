@@ -3,6 +3,7 @@ import { getOperatingSettings } from "../../../api/operating-settings.js";
 import { VENUE_TIME_ZONE, boardRange, msToWallInput, wallInputToMs, type BoardRange } from "../../diary/lib/board-time.js";
 import { boardDate, shiftWallDate } from "./board-day-date.js";
 import { notedBoundaryHour } from "./boundary-hours.js";
+import { keepBoundaryHour, keptBoundaryHour } from "./kept-boundary-hour.js";
 
 // ---------------------------------------------------------------------------
 // The board's day (goal 19 S8 item 14; people matrix §6 `day_boundary_hour`).
@@ -51,13 +52,17 @@ export function soonerOf(slotBoundaryMs: number | null, rolloverMs: number): num
 }
 
 /** A read that failed (the wall booted before its network, an API deploy)
- *  is tried again this often until it settles; midnight stands meanwhile. */
+ *  is tried again this often until it settles; meanwhile the hour this device
+ *  last read stands, or midnight where it never read one. */
 export const BOUNDARY_RETRY_MS = 30_000;
+/** A read that nobody answers for this long has failed: a half-open connection never answers. */
+export const BOUNDARY_ANSWER_MS = 25_000;
 
 /** The venue's day boundary hour, and whether it stands yet: "reading" until
- *  the venue's first answer, "retrying" after a read failed (midnight stands
- *  meanwhile, and the read is tried again), "known" once read. Whatever
- *  places a typed time on the board's night waits for "known". */
+ *  the venue's first answer, "retrying" after a read failed (the hour this
+ *  device last read stands meanwhile, or else midnight, and the read is tried
+ *  again), "known" once read. Whatever places a typed time on the board's
+ *  night waits for "known". */
 export interface DayBoundary {
   readonly hour: number;
   readonly state: "reading" | "retrying" | "known";
@@ -73,15 +78,25 @@ export function useDayBoundary(venueId: string | null): DayBoundary {
     if (venueId === null) return;
     let disposed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    let limit: ReturnType<typeof setTimeout> | null = null;
     const read = (): void => {
-      getOperatingSettings(venueId)
+      const asking = new AbortController();
+      const bound = setTimeout(() => { asking.abort(); }, BOUNDARY_ANSWER_MS);
+      limit = bound;
+      getOperatingSettings(venueId, asking.signal)
         .then((settings) => {
+          clearTimeout(bound);
           if (disposed) return;
-          setHour(settings === null ? 0 : settings.dayBoundaryHour);
+          const known = settings === null ? 0 : settings.dayBoundaryHour;
+          keepBoundaryHour(venueId, known);
+          setHour(known);
           setSettled({ venueId, state: "known" });
         })
         .catch(() => {
+          clearTimeout(bound);
           if (disposed) return;
+          const kept = keptBoundaryHour(venueId);
+          if (kept !== null) setHour(kept);
           setSettled({ venueId, state: "retrying" });
           retry = setTimeout(read, BOUNDARY_RETRY_MS);
         });
@@ -90,9 +105,21 @@ export function useDayBoundary(venueId: string | null): DayBoundary {
     return () => {
       disposed = true;
       if (retry !== null) clearTimeout(retry);
+      if (limit !== null) clearTimeout(limit);
     };
   }, [venueId]);
   return { hour, state: settled !== null && settled.venueId === venueId ? settled.state : "reading" };
+}
+
+/**
+ * Whether the board's day is the venue's own by that hour. While it is not
+ * read, and this device never read it before, midnight stands in for it: from
+ * noon on that is the same day at every venue, but after midnight it could be
+ * the one before.
+ */
+export function boardDayStands(venueId: string | null, boundary: DayBoundary, nowMs: number, timeZone: string): boolean {
+  if (boundary.state !== "retrying") return boundary.state === "known";
+  return keptBoundaryHour(venueId) !== null || Number(msToWallInput(nowMs, timeZone).slice(11, 13)) >= 12;
 }
 
 /** The venue's day boundary hour alone. */

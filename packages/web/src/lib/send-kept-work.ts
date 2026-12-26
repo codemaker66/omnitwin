@@ -8,7 +8,9 @@ import { removeKeptRow } from "./event-day-kept.js";
 import { listPendingEventDayOps, type QueuedEventDayOp } from "./event-day-offline-queue.js";
 import { judgeKeptTick } from "./kept-ticks.js";
 import { isTheirs } from "./kept-work.js";
+import { nightWorkOf } from "./night-kept.js";
 import { ackProgressIf, inRowOrder, isStillQueued, listPendingProgress, type QueuedProgressOp } from "./progress-sync-queue.js";
+import { loadOptional } from "../route-error-boundary.js";
 import { progressHeaders, progressUrl } from "./sheet-progress.js";
 import { settleTakenIssue } from "./taken-issues.js";
 
@@ -22,6 +24,10 @@ import { settleTakenIssue } from "./taken-issues.js";
 // the server takes leaves the device. Whatever else comes back (no connection,
 // a refusal, a sheet that has moved on) leaves the row where it was, for the
 // page it belongs to, which tells its author what became of it.
+//
+// What was pressed on a night goes by the night's own outbox, in its order and
+// with its photographs (night-outbox.ts): the same one that the Day Board
+// drives, so nothing goes twice where that page is the one that is open.
 // ---------------------------------------------------------------------------
 
 /** What a kept row is: one of the event-day queue's kinds, or a check on a
@@ -97,10 +103,26 @@ async function sendTicks(ops: readonly QueuedProgressOp[], configId: string, eve
   }
 }
 
+/** What they pressed on any night. The code that sends it is read only where there is some. */
+async function sendNights(personId: string): Promise<void> {
+  try {
+    if ((await nightWorkOf(personId)).waiting === 0) return;
+    const { nightOutbox } = await loadOptional(() => import("./night-outbox.js"));
+    await nightOutbox().send();
+  } catch {
+    // No connection for the code, or a device that failed: what waits still waits.
+  }
+}
+
 /** Tries to send everything that waits here under the name of the person
  *  signed in, but for the kinds the open page is sending by itself
  *  (`sentHere`). Never rejects: what is left is counted afresh by who asked. */
 export async function sendKeptWork(personId: string, sentHere: readonly KeptKind[] = []): Promise<void> {
+  // Neither is held up by the other, or left out because the other ended early.
+  await Promise.all([sendQueues(personId, sentHere), sendNights(personId)]);
+}
+
+async function sendQueues(personId: string, sentHere: readonly KeptKind[]): Promise<void> {
   const landed = { any: false };
   const didLand = (): void => { landed.any = true; };
   try {

@@ -289,7 +289,7 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   readonly userId: string | null;
   /** The floor may tick this day's checks now. */
   readonly canTick: boolean;
-  /** Why not, when it may not: read with each box that cannot be ticked. */
+  /** Why not, when it may not: said once above the list, and read with each box that cannot be ticked. */
   readonly tickNote: string;
   /** The office: takes back anyone's tick, and writes the lists. */
   readonly canPlan: boolean;
@@ -327,6 +327,12 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
   // The list is written on today's board or a later one, never from a past day's list.
   const canChange = canPlan && current && title === undefined;
   const closeEditor = (): void => { setEditing(false); setStale(false); setBackToChange((count) => count + 1); };
+  // A tick is taken back by whoever made it, or by the office.
+  const isMine = (check: BuildingCheck): boolean => check.mark !== null && (canPlan || (userId !== null && check.mark.doneByUserId === userId));
+  // Why a box here does not answer, in one sentence for the whole list: who ticked each stands in its own row.
+  const whyId = `${id}-why`;
+  const why = !canTick ? tickNote
+    : checks.some((check) => check.mark !== null && !isMine(check)) ? "Only whoever ticked a check, or the office, can take it back." : null;
   const none = !current
     ? `No ${words.short} checks were set up for this day.`
     : canPlan ? `No ${words.short} checks yet. Write the building’s own.` : `No ${words.short} checks are set up. The office can write the building’s own.`;
@@ -358,45 +364,43 @@ function ChecksList({ kind, title, day, api, clock, userId, canTick, tickNote, c
           {checks.length === 0 ? (
             <p className="dayboard-checks-none">{none}</p>
           ) : (
-            <ul className="dayboard-checks-list">
-              {checks.map((check) => {
-                const busy = api.busy.has(check.id);
-                // A tick is taken back by whoever made it, or by the office.
-                const mine = check.mark !== null && (canPlan || (userId !== null && check.mark.doneByUserId === userId));
-                const enabled = canTick && (check.mark === null ? !check.retired : mine);
-                const whoId = `${id}-${check.id}-who`;
-                const whyId = `${id}-${check.id}-why`;
-                const why = enabled ? null
-                  : !canTick ? tickNote
-                    : check.mark !== null ? `${check.mark.doneByName} ticked this. Only they, or the office, can take it back.` : null;
-                const described = [check.mark === null ? null : whoId, why === null ? null : whyId].filter((part) => part !== null).join(" ");
-                return (
-                  <li key={check.id} className={check.mark === null ? undefined : "is-done"}
-                    onFocus={() => { focusedRow.current = check.id; }}
-                    onBlur={(event) => { if (event.relatedTarget !== null) focusedRow.current = null; }}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={check.mark !== null}
-                        disabled={!enabled}
-                        aria-busy={busy}
-                        aria-describedby={described === "" ? undefined : described}
-                        onChange={(event) => {
-                          if (busy) return;
-                          setLetGo(new Set(vanished));
-                          void api.tick(check, event.target.checked);
-                        }}
-                      />
-                      <span className="dayboard-checks-label">{check.label}{check.retired ? " (since taken off the list)" : ""}</span>
-                    </label>
-                    {busy && <ActivityIndicator size={14} />}
-                    {check.mark !== null && <span id={whoId} className="dayboard-checks-who">{tickWords(check, day.day, clock)}</span>}
-                    {why !== null && <span id={whyId} className="dayboard-sr">{why}</span>}
-                    <p className="dayboard-checks-problem" role="status">{api.failures.get(check.id) ?? ""}</p>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              {why !== null && <p id={whyId} className="dayboard-checks-note">{why}</p>}
+              <ul className="dayboard-checks-list">
+                {checks.map((check) => {
+                  const busy = api.busy.has(check.id);
+                  const enabled = canTick && (check.mark === null ? !check.retired : isMine(check));
+                  const whoId = `${id}-${check.id}-who`;
+                  // A check since taken off the list says so in its own words.
+                  const explained = !canTick || (check.mark !== null && !isMine(check));
+                  const described = [check.mark === null ? null : whoId, explained ? whyId : null].filter((part) => part !== null).join(" ");
+                  return (
+                    <li key={check.id} className={check.mark === null ? undefined : "is-done"}
+                      onFocus={() => { focusedRow.current = check.id; }}
+                      onBlur={(event) => { if (event.relatedTarget !== null) focusedRow.current = null; }}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={check.mark !== null}
+                          disabled={!enabled}
+                          aria-busy={busy}
+                          aria-describedby={described === "" ? undefined : described}
+                          onChange={(event) => {
+                            if (busy) return;
+                            setLetGo(new Set(vanished));
+                            void api.tick(check, event.target.checked);
+                          }}
+                        />
+                        <span className="dayboard-checks-label">{check.label}{check.retired ? " (since taken off the list)" : ""}</span>
+                      </label>
+                      {busy && <ActivityIndicator size={14} />}
+                      {check.mark !== null && <span id={whoId} className="dayboard-checks-who">{tickWords(check, day.day, clock)}</span>}
+                      <p className="dayboard-checks-problem" role="status">{api.failures.get(check.id) ?? ""}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
           {canChange && (
             <button ref={changeRef} type="button" className="dayboard-checks-change"
@@ -556,7 +560,7 @@ export function BuildingSection({
   readonly userId: string | null;
   /** The floor may tick this board day's checks now. */
   readonly canTick: boolean;
-  /** Why a box cannot be ticked here, read with it. */
+  /** Why a box cannot be ticked here, said above its list and read with it. */
   readonly tickNote?: string;
   /** The office: takes back anyone's tick, and writes the lists. */
   readonly canPlan: boolean;
@@ -568,7 +572,10 @@ export function BuildingSection({
 }): ReactElement | null {
   const [retried, setRetried] = useState(false);
   const [suppliersRetried, setSuppliersRetried] = useState(false);
-  const [said, setSaid] = useState("");
+  // What the section says at its foot. It is drawn, so it goes once it is no
+  // longer so: with the board's day, with last night's lock-up open again, or
+  // with somebody marked in again.
+  const [said, setSaid] = useState<{ readonly day: string; readonly words: string; readonly about: "lockup" | "suppliers" } | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
   // Suppliers marked gone from this board, once each, kept named with Undo
   // while it shows the day: each as the board last read them gone, so a read
@@ -615,12 +622,12 @@ export function BuildingSection({
     const was = wasOpen.current;
     wasOpen.current = lastNightOpen;
     if (!was || lastNightOpen || lastNightDay === null) return;
-    setSaid("Last night’s lock-up is done.");
+    setSaid({ day: boardDate, words: "Last night’s lock-up is done.", about: "lockup" });
     const active = document.activeElement;
     if (active !== null && active !== document.body) return;
     const section = sectionRef.current;
     (section?.querySelector<HTMLElement>("[data-checks=\"lockup\"]") ?? section?.querySelector<HTMLElement>("summary"))?.focus();
-  }, [lastNightOpen, lastNightDay]);
+  }, [lastNightOpen, lastNightDay, boardDate]);
 
   const suppliersState = suppliers === null || suppliers.status === "idle" ? "ready" : suppliers.status;
   // A read left nobody marked in while the keyboard was on a row: it goes on
@@ -628,14 +635,15 @@ export function BuildingSection({
   const stillInEmptied = useCallback((failure: string | null): void => {
     const section = sectionRef.current;
     (section?.querySelector<HTMLElement>("[data-checks=\"lockup\"]") ?? section?.querySelector<HTMLElement>("summary"))?.focus();
-    if (failure !== null) setSaid(failure);
-  }, []);
+    if (failure !== null) setSaid({ day: boardDate, words: failure, about: "suppliers" });
+  }, [boardDate]);
   // Drawn from the latest read that carries them, else from the copy kept.
   const goneRows = [...goneKept.values()].flatMap((kept) => {
     const now = known.find((arrival) => arrival.id === kept.id) ?? kept;
     return isGone(now) ? [now] : [];
   });
   const stillRows = [...building.stillIn, ...goneRows.filter((gone) => !building.stillIn.some((still) => still.id === gone.id))].sort(byIn);
+  const saidStands = said !== null && said.day === boardDate && !(said.about === "lockup" ? lastNightOpen : stillRows.length > 0);
 
   // Last night's lock-up, while the night it closes is not yet out: after a
   // time, or only not before one, as tonight's.
@@ -772,7 +780,7 @@ export function BuildingSection({
           )}
         </div>
       </details>
-      <p className="dayboard-sr" role="status">{said}</p>
+      <p className="dayboard-building-said" role="status">{saidStands ? said.words : ""}</p>
     </section>
   );
 }
