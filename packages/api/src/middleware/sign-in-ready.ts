@@ -39,15 +39,20 @@ const DATABASE_LIMIT_MS = 5_000;
 /** Past this many, whoever is not among them is asked for as they come. */
 export const TEAM_LIMIT = 500;
 
-async function readTeam(db: Pick<Database, "select">): Promise<readonly string[]> {
-  const rows = await db.select({ clerkId: users.clerkId }).from(users)
+/** Our own ids of the people on the team, by the provider's. */
+type Team = ReadonlyMap<string, string>;
+
+async function readTeam(db: Pick<Database, "select">): Promise<Team> {
+  const rows = await db.select({ id: users.id, clerkId: users.clerkId }).from(users)
     .where(and(
       isNotNull(users.clerkId),
       or(notInArray(users.role, [...CLIENT_SIDE_ROLES]), ne(users.platformRole, "none")),
     ))
     .orderBy(users.id)
     .limit(TEAM_LIMIT);
-  return rows.flatMap((row) => row.clerkId === null ? [] : [row.clerkId]);
+  const named = new Map<string, string>();
+  for (const row of rows) if (row.clerkId !== null) named.set(row.clerkId, row.id);
+  return named;
 }
 
 export interface SignInReadyOptions {
@@ -59,23 +64,29 @@ export interface SignInReadyOptions {
 }
 
 let stopRunning: (() => void) | null = null;
+/** The team as it was last read; nobody before that, and a day after the last request. */
+let team: Team = new Map();
+
+/** Our own id of somebody on the team, or undefined for anybody else. Asks nobody. */
+export function teamUserId(clerkId: string): string | undefined {
+  return team.get(clerkId);
+}
 
 /** Starts it, in place of one that still runs, and returns what stops it. */
 export function startSignInReady(options: SignInReadyOptions): () => void {
   stopRunning?.();
   const startedAt = Date.now();
-  let team: readonly string[] = [];
   let failing = false;
   let stopped = false;
 
   const lookAtTeam = async (): Promise<void> => {
     const quietFor = Date.now() - Math.max(startedAt, lastStir());
-    if (quietFor >= TEAM_KEPT_FOR_MS) team = [];
+    if (quietFor >= TEAM_KEPT_FOR_MS) team = new Map();
     try {
       if (quietFor < TEAM_READ_FOR_MS) team = await withinLimit(DATABASE_LIMIT_MS, () => readTeam(options.db));
     } finally {
       // Also when the database did not answer: the list is then as it was.
-      await refreshTeamVerdicts(team);
+      await refreshTeamVerdicts([...team.keys()]);
     }
   };
 
@@ -108,7 +119,9 @@ export function startSignInReady(options: SignInReadyOptions): () => void {
   const stop = (): void => {
     stopped = true;
     clearInterval(timer);
-    if (stopRunning === stop) stopRunning = null;
+    if (stopRunning !== stop) return;
+    stopRunning = null;
+    team = new Map();
   };
   stopRunning = stop;
   return stop;
