@@ -36,6 +36,9 @@ On a slow line their own view shared the line with all of those. On a computer t
   until it is there. The stage used to be empty without a word, on a phone at every first visit. A model that is there within
   the second brings no words: they would only flicker. The walk never says it.
 - The box with "Retry view" and "Try again" no longer covers part of Enquire on a phone, and its button is 44 px high.
+- `neighbour-warm.ts`: a decoded picture no longer waits for the opening's camera move to end before it goes onto the graphics
+  card. A step of that upload was put off in every slice of idle time under 12 ms, and each time the wait of one second began
+  again, so it never ended while the page moved. Now it runs on, 250 ms for each step of at most 8 MiB.
 
 ## What must hold
 
@@ -65,13 +68,15 @@ On a slow line their own view shared the line with all of those. On a computer t
 - `mesh-bytes.test.ts`: the model's real loader takes the file that is handed over. If an upgrade of three, drei or fiber ends
   that, the tour still works and every computer downloads the model twice: this is where it shows.
 - `ParallaxStage.arrival.test.tsx`: the model that lands in the middle of a step.
+- `neighbour-warm.test.ts`: the upload goes on, a step every 250 ms, while every slice of idle time is short.
 - `pano-bytes.test.ts`: one request shared, stopped by the last holder, asked afresh after a failure.
 - `useEquirectTexture.test.ts`: a stage reads on from a picture that is already coming.
 
 ## Measured
 
 On hosted Linux machines with Chrome, today's tour and this one in the same job and in turns, with the real pictures and a line
-made narrow. No graphics card. "Before" is the tour of master at `0d692ed0b20` (#837), on which this change stands.
+made narrow. No graphics card. "Before" is the tour of master at `0d692ed0b20` (#837), on which this change stands. All of it but
+the goes on the real card came before the last mend (`neighbour-warm.ts`), which acts on computers only.
 
 Somebody who looks around for four seconds before each step (seconds, the middle, before and after; runs 51958854085 and
 51966737238):
@@ -89,11 +94,26 @@ eight pairs: first picture 1.4 and 1.4, sharp 2.4 to 1.8. A first measuring had 
 and 5.5): three of its six goes with the change began while another page was opening, none of those before the change. Alone it is
 sooner in seven of seven pairs.
 
-**The first step on a computer with a good line is slower**, and was drawn without a graphics card. At 50 Mbit/s the glide takes as
-long as before, but in three of five goes the next view's sharp picture, long fetched, was not ready for drawing: they arrive at
-the small one, and it sharpens 0.8 to 1.1 seconds later. It used to be prepared before the visitor's own view was sharp; now it
-comes after that, in the opening's camera move, which leaves few idle moments (that reason is from reading `NeighborWarmer`).
-At 25 the model landed in the middle of the step in two of four goes.
+**The first step on a computer with a good line** was slower there (the two numbers in bold), and on a real card too: an RTX 4090
+through D3D11 on a Windows computer that was busy with other work, first step after four seconds. The next view's sharp picture was
+long fetched but not on the card, so they arrived at the small one. It used to be put there before the visitor's own view was sharp;
+now it comes after that, in the opening's camera move, and there it waited for idle time that never came (see "What changed"). At 25
+the model also landed in the middle of the step in two of four hosted goes. On the card, in milliseconds until sharp:
+
+| line | before the change | the change without the last mend | with it |
+|---|---|---|---|
+| 50 Mbit/s | 692, 1052, 709, 693; second run 986, 695 | 1186, 1027, 1020 | 693, 694, 699, 695 |
+| 25 Mbit/s | 993, 989, 1002 | not measured | 689, 839, 694 |
+
+At 25 the model lands 0.15 to 0.54 seconds after that step began, where it was there a second before it. So the step is a plain fade
+(three of three goes, and two of four at 50), and in one go unpacking the model held the glide up: the 839.
+
+Frames over 25 ms in the four seconds of the opening: 5 to 7 before the change, where the model landed in those seconds every time.
+With the change 10 and 8 where it did, the longest 120 to 190 ms in both versions; 1 to 3 in the five goes where it did not, about
+one of 28 ms for each picture made ready. Not measured again without a card, nor on a slower one.
+
+`whenTextureResident`, which puts the visitor's own sharp picture on the card, does not have that fault: it refuses no slice. But a
+short slice sends one strip of 2 MiB, sixteen for a picture, and it has no time limit, so a page that never idles would never end it.
 
 Dollhouse, from the press until the model stands (seconds; four or five pairs, the old phone three):
 
@@ -141,8 +161,7 @@ Each measured against the change as it is, on the lines where it could have help
 
 ## Left for later
 
-- The first step at 25 and 50 Mbit/s: measure it on a real graphics card first. If it is slower there too, let the next view's sharp
-  picture be made ready during the opening's camera move.
+- The first step on a computer without a good graphics card: measure it again, now that a waiting upload no longer waits for ever.
 - The moving sign beside "Loading the building model…": whether it holds up the unpacking of the model on a phone.
 - After "Retry view" the keyboard's place is lost, as before this change.
 - On a computer, somebody who rests, steps to a neighbour whose large picture is half here and walks on at once: that picture is
