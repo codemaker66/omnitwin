@@ -18,6 +18,11 @@ a token without one, which is what Clerk sends by default, the API asks Clerk fo
 the account and refuses it when it is banned or locked, or when its primary
 address is not verified.
 
+Somebody whose sign-in is not linked to an account here yet, and for whom none of
+the three is true, is answered 403 `INVITATION_REQUIRED`, from one read of the
+database. Nothing about that answer is remembered, so an invitation counts at
+their first request after it is saved.
+
 ## What the check holds in memory, and for how long
 
 Nothing here is written down: it lives in the API's memory and ends with the

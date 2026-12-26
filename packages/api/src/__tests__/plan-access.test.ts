@@ -43,7 +43,7 @@ const TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const CHAIR = "ea8b110e-b4a6-5185-8ee3-932d77508721";
 
 const switches = (saveRoute: PlanSwitches["saveRoute"], adoption: PlanSwitches["adoption"], named: readonly string[] = []): PlanSwitches =>
-  ({ saveRoute, adoption, adoptionPlanIds: new Set(named) });
+  ({ ...SWITCHES_CLOSED, saveRoute, adoption, adoptionPlanIds: new Set(named) });
 
 const OPEN = switches("open", "open");
 const TO_NONE = switches("open", "closed");

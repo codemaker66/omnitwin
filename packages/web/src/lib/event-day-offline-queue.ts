@@ -6,7 +6,7 @@ import type {
   UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { openCache, type CacheHandle } from "./idb-cache.js";
-import { deviceStamp, issueOperationId, queuedIssueRow, type QueuedIssue } from "./event-day-kept.js";
+import { authorFields, deviceStamp, issueOperationId, queuedIssueRow, type QueuedIssue } from "./event-day-kept.js";
 
 /** The most earlier-press keys a task's row keeps: the API's bound
  *  (MAX_EARLIER_PRESS_KEYS in @omnitwin/types), copied here rather than
@@ -27,33 +27,41 @@ export const MAX_EARLIER_PRESS_KEYS = 20;
 // task (input.earlierPressKeys): the server refuses its replay once the task
 // has moved on, unless its last write was one of those presses (#418). Issue
 // creation keeps every queued issue; a step on a floor request keeps every
-// press, in the order pressed, each under its own key. A queued status or
-// issue keeps who pressed it and when (QueueAuthor; a status's pressedAt, an
-// issue's queuedAt): it is sent under whoever is signed in when it replays.
+// press, in the order pressed, each under its own key. Every row keeps who did
+// it, when, and at which venue (QueueAuthor): it is sent only while that person
+// is the one signed in (kept-work.ts), and whoever else is signed in is told
+// that it waits. A row that a page of before this rule wrote may lack any of
+// them, and that page still reads and sends the rows written here: what is new
+// in a row stands beside its input, never in it.
 // ---------------------------------------------------------------------------
 
 /** The keys a task's new row carries: those the replaced row carried, the
  *  replaced press's own, then the ones the page names, each once, never the
- *  new press's own, the newest MAX_EARLIER_PRESS_KEYS kept. */
-function earlierPressKeysFor(replaced: QueuedEventDayOp | undefined, input: UpdateOpsTaskStatusInput, ownKey: string): readonly string[] {
-  const fromRow = replaced?.kind === "task_status"
+ *  new press's own, the newest MAX_EARLIER_PRESS_KEYS kept. Of another
+ *  person's row it carries none: that press waited for them and was not sent,
+ *  so no write of the server's is under its keys, and this person's press is
+ *  not written over theirs by one. */
+function earlierPressKeysFor(replaced: QueuedEventDayOp | undefined, input: UpdateOpsTaskStatusInput, ownKey: string, author: QueueAuthor | null): readonly string[] {
+  const fromRow = replaced?.kind === "task_status" && replaced.authorUserId === author?.authorUserId
     ? [...(replaced.input.earlierPressKeys ?? []), ...(replaced.input.idempotencyKey === undefined ? [] : [replaced.input.idempotencyKey])]
     : [];
   const keys = [...new Set([...fromRow, ...(input.earlierPressKeys ?? [])])].filter((key) => key !== ownKey);
   return keys.slice(-MAX_EARLIER_PRESS_KEYS);
 }
 
-/** Who pressed a queued status or logged a queued issue. Such a row is sent
- *  under whoever is signed in when it replays, which on a shared tablet may
- *  be the next person on shift; the row keeps its author, with the time it
- *  was pressed (a status's pressedAt) or queued (an issue's queuedAt), so
- *  the record can say who queued it and when.
- *  Rows queued before rows carried this have neither field. */
+/** Who did what a row holds. The row is sent only while that person is signed
+ *  in; on a shared tablet the next person on shift is told that it waits, with
+ *  the time it was pressed (a status's pressedAt, a fact's observedAt) or
+ *  queued (an issue's queuedAt). Rows queued before rows carried this have none
+ *  of these, and are sent or removed on a person's press alone. */
 export interface QueueAuthor {
   readonly authorUserId: string;
   /** Absent when the account has no name. Never the sign-in email: the row
    *  sits on the device, readable by whoever uses it next, until it is sent. */
   readonly authorName?: string;
+  /** The venue whose work it is: somebody of another venue is not told what it
+   *  says or whose it is. */
+  readonly venueId?: string;
 }
 
 export type QueuedEventDayOp =
@@ -86,9 +94,12 @@ export type QueuedEventDayOp =
      *  page that knows it (EventDayOpsPage, sendIssue). Rows queued before
      *  issues carried one have none. */
     readonly issueId?: string;
+    /** The queue key of a colleague's issue that this one was written from:
+     *  once this one is logged, theirs goes and they are told. */
+    readonly standsFor?: string;
     readonly queuedAt: string;
   } & Partial<QueueAuthor>)
-  | {
+  | ({
     /** Goal 19 S5: a fact about the room, tapped while offline. The key was
      *  minted at the tap, so the replay is the same fact; observedAt is the
      *  tap's own (corrected) time, never the replay's. */
@@ -97,7 +108,7 @@ export type QueuedEventDayOp =
     readonly venueId: string;
     readonly input: RecordObservation;
     readonly queuedAt: string;
-  }
+  } & Partial<QueueAuthor>)
   | QueuedRequestStep;
 
 /** L9: a step on a floor request (Seen, I'll do it, Done …) pressed with no
@@ -156,14 +167,6 @@ function observationKey(idempotencyKey: string): string {
 
 function requestStepKey(commandId: string): string {
   return `request:${commandId}`;
-}
-
-/** A row's author fields: none when no author is known. */
-function authorFields(author: QueueAuthor | null): Partial<QueueAuthor> {
-  if (author === null) return {};
-  return author.authorName === undefined
-    ? { authorUserId: author.authorUserId }
-    : { authorUserId: author.authorUserId, authorName: author.authorName };
 }
 
 function makeClientOperationId(prefix: string): string {
@@ -236,9 +239,10 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
 
   return {
     /** The task's one row, now this press. A press made against a status
-     *  (expectedStatus) keeps the keys of the device's earlier presses for
-     *  the task: the replaced row's, read and written in the same step of
-     *  the store (#418, ruling A). */
+     *  (expectedStatus) keeps the keys of this person's earlier presses for
+     *  the task on the device: the replaced row's, read and written in the
+     *  same step of the store (#418, ruling A). A row of another person's
+     *  that says something else is set aside for them first, by the board. */
     async enqueueTaskStatus(
       opsTaskId: string,
       input: UpdateOpsTaskStatusInput,
@@ -250,7 +254,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       const idempotencyKey = input.idempotencyKey ?? makeClientOperationId("task");
       await handle.upsert(key, (replaced): QueuedEventDayOp => {
         const { earlierPressKeys: _named, ...pressed } = input;
-        const earlierPressKeys = input.expectedStatus === undefined ? [] : earlierPressKeysFor(replaced?.value, input, idempotencyKey);
+        const earlierPressKeys = input.expectedStatus === undefined ? [] : earlierPressKeysFor(replaced?.value, input, idempotencyKey, author);
         return {
           kind: "task_status",
           queueKey: key,
@@ -276,23 +280,25 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       report: CreateEventDayIssueInput,
       clientOperationId = makeClientOperationId("issue"),
       author: QueueAuthor | null = null,
+      standsFor?: string,
     ): Promise<QueuedIssue> {
       refuseUnlessKept();
-      const row = queuedIssueRow(eventId, report, clientOperationId, author);
+      const row = queuedIssueRow(eventId, report, clientOperationId, author, standsFor);
       await handle.put(row.queueKey, row);
       return row;
     },
 
     /** A tap about the room (goal 19 S5). Keyed by the tap's own key, so the
      *  same tap pressed twice while offline is one op, and the replay is the
-     *  same fact the server would have had online. */
-    async enqueueObservationRecord(venueId: string, input: RecordObservation): Promise<void> {
+     *  same fact the server would have had online. With who tapped it. */
+    async enqueueObservationRecord(venueId: string, input: RecordObservation, author: QueueAuthor | null = null): Promise<void> {
       const key = observationKey(input.idempotencyKey);
       // A second press keeps the first press's place in the replay order.
       const existing = await handle.get(key);
       await handle.put(key, {
         kind: "observation_record",
         queueKey: key,
+        ...authorFields(author),
         venueId,
         input,
         queuedAt: existing?.value.queuedAt ?? new Date().toISOString(),
@@ -362,12 +368,13 @@ export function enqueueEventDayIssueCreate(
   eventId: string,
   input: CreateEventDayIssueInput,
   author: QueueAuthor | null = null,
+  standsFor?: string,
 ): Promise<QueuedIssue> {
-  return defaultQueue.enqueueIssueCreate(eventId, input, input.id === undefined ? undefined : issueOperationId(input.id), author);
+  return defaultQueue.enqueueIssueCreate(eventId, input, input.id === undefined ? undefined : issueOperationId(input.id), author, standsFor);
 }
 
-export function enqueueEventDayObservation(venueId: string, input: RecordObservation): Promise<void> {
-  return defaultQueue.enqueueObservationRecord(venueId, input);
+export function enqueueEventDayObservation(venueId: string, input: RecordObservation, author: QueueAuthor | null = null): Promise<void> {
+  return defaultQueue.enqueueObservationRecord(venueId, input, author);
 }
 
 export function enqueueEventDayRequestStep(step: RequestStepInput): Promise<void> {

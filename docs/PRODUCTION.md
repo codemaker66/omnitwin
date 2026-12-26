@@ -14,7 +14,7 @@ This file is written so a non-engineer can follow it. Every step says exactly wh
 - **🤖 Claude does** — I execute via MCPs, CLI, or code. You don't need to do anything beyond telling me "go".
 
 
-**A secret never goes through a chat.** Set each key and password yourself, on the site of the service that needs it: Railway for the API, Vercel for the web app, GitHub for the workflows. This guide is from April 2026, before the first launch. Where a step below still says to paste or send one to Claude, or has Claude hand one back, do this instead.
+**A secret never goes through a chat.** Set each key and password yourself, on the site of the service that needs it: Railway for the API, Vercel for the web app, GitHub for the workflows. On GitHub it goes in the environment that the job names (**Settings** → **Environments**), never among the repository's own secrets: `scheduled-jobs` for the jobs that run on a schedule, `Production` for the Deploy workflow. This guide is from April 2026, before the first launch. Where a step below still says to paste or send one to Claude, or has Claude hand one back, do this instead.
 
 
 ---
@@ -163,7 +163,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
    - **Manage R2 API tokens** → **Create API token**: `Object Read & Write`, scoped to `omnitwin-private-uploads` only. Not an Admin token, and not the token above or any token kept in a developer `.env`.
    - In Railway `@omnitwin/api` production, enter `PRIVATE_UPLOADS_R2_ACCESS_KEY_ID` and `PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY` yourself. Claude sets `PRIVATE_UPLOADS_R2_ACCOUNT_ID` and `PRIVATE_UPLOADS_R2_BUCKET`.
    - All four `PRIVATE_UPLOADS_R2_*` variables must exist before the change that requires them is deployed. If it merges without them, the new image fails its health check, so production stays on the previous image while later merges' migrations still run. To recover, add the variables and redeploy.
-   - The nightly clean-up (`.github/workflows/cleanup.yml`) needs the same four values as GitHub Actions **repository secrets**, with the same names. It uses them to delete an abandoned upload's file as well as its record. Without them it keeps the record, counts it in its log and tries again the next night.
+   - The nightly clean-up (`.github/workflows/cleanup.yml`) needs the same four values, with the same names, as secrets of the GitHub environment `scheduled-jobs`. It uses them to delete an abandoned upload's file as well as its record. Without them it keeps the record, counts it in its log and tries again the next night.
    - After the first deploy with this bucket, move any private uploads the API wrote to the public bucket (the one `R2_BUCKET_NAME` names) with `src/scripts/move-private-uploads.ts`. Start fifteen minutes after the previous release has stopped serving, so its ten-minute upload links have expired. Then run a dry run, `--apply`, and a final dry run that must find nothing. If the dry run says the public token can open the private bucket, finish the move anyway, then replace `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with an Object Read & Write token scoped to the public bucket only (developer `.env` files and any CI secret too) and dry-run again until it says no ([how](operations/upload-access-policy.md#moving-private-uploads-out-of-the-public-bucket)).
 
 
@@ -510,6 +510,18 @@ Before you send the first paying customer a link, every box on this list must be
 
 
 These aren't one-off. Build a weekly / monthly cadence.
+
+
+### The two switches of the new planner
+Saving a plan in the new planner, and sending one to its venue, are each closed until somebody opens them. A release never does. Each is a value in one row of the database, turned by an operator's command, and each time only on the owner's word for that time.
+
+1. Read the two standing rules on these switches in [the deploy flow](operations/deploy-flow-current.md) first. From the first time one is opened, the API is never rolled back past the release that brought it.
+2. The command runs in the API's container, with the service's own `DATABASE_URL`, and never from a laptop. This shows how the switches stand, and changes nothing:
+   `node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <database host>`
+3. Name the change and who makes it, in words and with no address: `--save open --by "the release owner"`, or `--send open --by "the release owner"`. It is printed and not made.
+4. The same with `--apply` makes it. Then show the switches again.
+5. Open sending only once `/plan/<id>` opens such a plan in the new planner: the venue's emails lead its organiser there. The first send reaches the venue's real reviewers by email, so tell them the hour first.
+6. To take it back: `--send closed` or `--save closed`, the same way. No plan is lost, what the venue has stays with it, and closing one leaves the other as it is.
 
 
 ### Weekly

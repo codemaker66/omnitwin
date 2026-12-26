@@ -10,13 +10,14 @@ import {
   ClientFileSchema,
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   contractDocumentDigest,
+  normaliseEmail,
   proposalVersionPayloadDigest,
   type LiveClientFile,
   type ProposalVersionPayload,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
-import { FILE_ENTRY_KINDS } from "../services/client-file.js";
+import { FILE_ENTRY_KINDS, linkPeople } from "../services/client-file.js";
 import { contractDocument } from "../services/contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -407,6 +408,70 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(byId.get(winter)?.facts).toMatchObject({ startsAt: "2027-12-07T00:30:00.000Z", endsAt: "2027-12-07T02:00:00.000Z" });
     // The line an older page shows is as it was.
     expect(byId.get(summer)?.summary).toBe("Diary · Midsummer get-out · viewing · active · 2027-06-11");
+  });
+
+  /** A deal of theirs made on 2 March 2026 and edited since, at a stage, with
+   *  the moves its timeline holds, each written as the desk writes it. */
+  async function dealAt(
+    person: string, title: string, stage: string, moves: readonly (readonly [from: string, to: string, at: string])[],
+  ): Promise<string> {
+    const db = drizzle(pool, { schema });
+    const deal = only(await db.insert(schema.opportunities).values({
+      venueId, title, stage, primaryContactId: person,
+      createdAt: new Date("2026-03-02T09:00:00.000Z"), updatedAt: new Date("2026-12-04T11:00:00.000Z"),
+    }).returning({ id: schema.opportunities.id }), title).id;
+    if (moves.length > 0) {
+      await db.insert(schema.opportunityStatusHistory).values(
+        moves.map(([fromStage, toStage, at]) => ({ opportunityId: deal, fromStage, toStage, createdAt: new Date(at) })),
+      );
+    }
+    return deal;
+  }
+
+  /** The row that making a deal writes: from "new" to "new", which is no move. */
+  const MADE = ["new", "new", "2026-03-02T09:00:00.000Z"] as const;
+
+  it("says when a deal came to the stage it stands at, not when it was last edited", async () => {
+    const ours = await clientHere("Elspeth", "Strathyre");
+    const won = await dealAt(ours.person, "Strathyre wedding", "won", [MADE, ["proposal_sent", "won", "2026-11-30T16:20:00.000Z"]]);
+    // Lost, taken up again, and lost once more: the day is the last one's.
+    const lost = await dealAt(ours.person, "Strathyre dinner", "lost", [
+      MADE, ["proposal_sent", "lost", "2026-05-11T09:05:00.000Z"], ["lost", "negotiation", "2026-06-01T10:00:00.000Z"],
+      ["negotiation", "lost", "2026-07-20T13:45:00.000Z"],
+    ]);
+    const { entries } = await read(`contact/${ours.person}`);
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    expect(byId.get(won)).toMatchObject({
+      at: "2026-03-02T09:00:00.000Z", summary: "Deal · Strathyre wedding · won",
+      facts: { state: "won", won: true, stateSince: "2026-11-30T16:20:00.000Z" },
+    });
+    expect(byId.get(lost)).toMatchObject({
+      at: "2026-03-02T09:00:00.000Z", summary: "Deal · Strathyre dinner · lost",
+      facts: { state: "lost", won: false, stateSince: "2026-07-20T13:45:00.000Z" },
+    });
+  });
+
+  it("says no day where the deal's timeline does not say one", async () => {
+    const ours = await clientHere("Torquil", "Pitscottie");
+    const deals = [
+      ["won", "with only the row that made it", await dealAt(ours.person, "Pitscottie wedding", "won", [MADE])],
+      ["won", "with no row at all", await dealAt(ours.person, "Pitscottie dinner", "won", [])],
+      // Put back to won outside the desk, which writes no row.
+      ["won", "with a newest row that went to another stage", await dealAt(ours.person, "Pitscottie ball", "won", [
+        MADE, ["proposal_sent", "won", "2026-11-30T16:20:00.000Z"], ["won", "negotiation", "2026-12-01T09:00:00.000Z"],
+      ])],
+      // A platform administrator may take a deal back out of the archive: that is not the day it was won.
+      ["won", "taken back out of the archive", await dealAt(ours.person, "Pitscottie supper", "won", [
+        MADE, ["proposal_sent", "won", "2026-11-30T16:20:00.000Z"], ["won", "archived", "2026-12-01T09:00:00.000Z"], ["archived", "won", "2026-12-03T09:00:00.000Z"],
+      ])],
+      ["new", "still where it was made", await dealAt(ours.person, "Pitscottie lunch", "new", [MADE])],
+    ] as const;
+    const { entries } = await read(`contact/${ours.person}`);
+    for (const [state, which, deal] of deals) {
+      const facts = entries.find((entry) => entry.id === deal)?.facts;
+      expect(facts, which).toMatchObject({ state });
+      expect(facts, which).not.toHaveProperty("stateSince");
+    }
   });
 
   it("names every address and number once, though each is written several ways, with their organisation and layouts, and the book's own to the commercial team alone", async () => {
@@ -1099,6 +1164,44 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(people).toHaveLength(4);
   });
 
+  it("keeps two people who share an inbox apart however its address was written, and follows one person's own", async () => {
+    const db = drizzle(pool, { schema });
+    // A blank that is no space at the end of an address, and a letter that JavaScript and PostgreSQL write small in two ways.
+    for (const [n, write] of [(at: string) => `${at}\u00a0`, (at: string) => `\t${at}`, (at: string) => `\u03a3\u0391\u03a3${at}`].entries()) {
+      const inbox = write(`@writeright-${String(n)}-${venueId}.invalid`);
+      const holds = async (name: string, address: string): Promise<string> => {
+        const made = only(await db.insert(schema.contacts).values({ venueId, name }).returning({ id: schema.contacts.id }), name).id;
+        await db.insert(schema.contactPoints).values({ venueId, contactId: made, kind: "email", value: normaliseEmail(address) ?? "", displayValue: address, isPrimary: true });
+        return made;
+      };
+      const enquire = async (address: string, from: { contactId?: string; userId?: string }): Promise<string> => only(await db.insert(schema.enquiries).values({
+        venueId, spaceId: id("space"), name: "Writeright", email: `${randomUUID()}@file.invalid`, guestEmail: address, guestName: "Writeright", state: "submitted", ...from,
+      }).returning({ id: schema.enquiries.id }), "an enquiry").id;
+      const moira = await holds("Moira Writeright", inbox);
+      await holds("Neil Writeright", inbox);
+      const neils = randomUUID();
+      await db.insert(schema.users).values({ id: neils, email: `${neils}@file.invalid`, name: "Neil Writeright", role: "client" });
+      const hers = await enquire(inbox, { contactId: moira });
+      const his = await enquire(inbox, { userId: neils });
+      await db.insert(schema.guestLeads).values({ email: inbox, name: "Writeright" });
+      for (const [ref, records, entries] of [[`contact/${moira}`, [{ kind: "contact", id: moira }], [hers]], [`user/${neils}`, [{ kind: "user", id: neils }], [his]]] as const) {
+        const opened = await file(ref);
+        expect(opened.person.records, `${String(n)} ${ref}`).toEqual(records);
+        expect(opened.entries.map((entry) => entry.id), `${String(n)} ${ref}`).toEqual(entries);
+      }
+    }
+    // One person's own address is followed with a blank at its end as without: from her record to the enquiry nobody filed.
+    const own = `una-${venueId}@writeright.invalid\u00a0`;
+    const una = only(await db.insert(schema.contacts).values({ venueId, name: "Una Writeright" }).returning({ id: schema.contacts.id }), "Una").id;
+    await db.insert(schema.contactPoints).values({ venueId, contactId: una, kind: "email", value: normaliseEmail(own) ?? "", displayValue: own, isPrimary: true });
+    const enquiry = { venueId, spaceId: id("space"), name: "Una Writeright", email: `${randomUUID()}@file.invalid`, guestEmail: own, guestName: "Una Writeright", state: "submitted" as const };
+    const sent = await db.insert(schema.enquiries).values([{ ...enquiry, contactId: una }, enquiry]).returning({ id: schema.enquiries.id });
+    await db.insert(schema.guestLeads).values({ email: own, name: "Una Writeright" });
+    const opened = await file(`contact/${una}`);
+    expect(opened.person.records.map((record) => record.kind)).toEqual(["contact", "lead"]);
+    expect(opened.entries.map((entry) => entry.id).sort()).toEqual(sent.map((row) => row.id).sort());
+  });
+
   it("tells of an enquiry sent signed in from an address that is a person's too, while the account is not known to be theirs", async () => {
     const db = drizzle(pool, { schema });
     // Wren is in the book. Somebody signed in with Wren's address and enquired; nobody has filed it, and nothing says the
@@ -1294,6 +1397,30 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const found = await server.inject({ method: "GET", url: "/clients/search?q=busyfield", headers: bearer("staff") });
     expect(found.statusCode).toBe(200);
     expect(found.json<{ data: { peopleComplete: boolean } }>().data.peopleComplete).toBe(false);
+  }, 60_000);
+
+  it("follows nothing from the first enquiry past what one read gathers", async () => {
+    const db = drizzle(pool, { schema });
+    const busy = randomUUID();
+    const inbox = `pastlimit-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: busy, email: `${busy}@file.invalid`, name: "Catriona Pastlimit", role: "client" });
+    const other = only(await db.insert(schema.contacts).values({ venueId, name: "Somebody Else" }).returning({ id: schema.contacts.id }), "person").id;
+    // A thousand from her account; the next one is filed under somebody, and gave an address that a lead stands for.
+    await pool.query(
+      `INSERT INTO enquiries (venue_id, space_id, user_id, contact_id, name, email, guest_email, state, created_at)
+       SELECT $1, $2, $3, CASE WHEN n = 1001 THEN $4::uuid END, 'Catriona Pastlimit', $5, CASE WHEN n = 1001 THEN $6 END, 'submitted',
+         timestamptz '2026-01-01 00:00Z' + n * interval '1 minute' FROM generate_series(1, 1001) AS n`,
+      [venueId, id("space"), busy, other, `${busy}@file.invalid`, inbox],
+    );
+    await db.insert(schema.guestLeads).values({ email: inbox, name: "Catriona Pastlimit" });
+    const opened = await file(`user/${busy}`);
+    expect(opened.complete).toBe(false);
+    expect(opened.entries.filter((entry) => entry.kind === "enquiry")).toHaveLength(1000);
+    expect(opened.person.records).toEqual([{ kind: "user", id: busy }]);
+    // The page leaves out whoever no link holds, so the walk itself is asked too.
+    const reached = await linkPeople(db, venueId, [{ kind: "user", id: busy }]);
+    expect({ people: [...reached.contacts], leads: [...reached.leads.values()], enquiries: reached.enquiries.size, complete: reached.complete })
+      .toEqual({ people: [], leads: [], enquiries: 1000, complete: false });
   }, 60_000);
 
   it("answers a person merged away with where they went, and an erased one as no such person", async () => {
