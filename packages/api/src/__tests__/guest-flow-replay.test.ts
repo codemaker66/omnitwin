@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GuestFlowReplayInput } from "@omnitwin/types";
-import { generateGuestFlowReplayV0, replayDisclosureSummary } from "../services/guest-flow-replay.js";
+import { generateGuestFlowReplayV0 } from "../services/guest-flow-replay.js";
 
 const INPUT: GuestFlowReplayInput = {
   scenarioType: "bar_queue",
@@ -44,12 +44,9 @@ describe("guest flow replay service", () => {
     expect(first.evidenceStatus).toBe("simulated_planning_support");
     expect(first.navmesh.algorithm).toBe("grid_navmesh_fallback_v0");
     expect(first.navmesh.limitations.join(" ")).toMatch(/human review/i);
-    expect(replayDisclosureSummary(first)).toContain("Human review required");
   });
 
   it("does not emit unsafe approval language", () => {
-    const summary = replayDisclosureSummary(generateGuestFlowReplayV0(INPUT));
-
-    expect(summary).not.toMatch(/certified safe|legally compliant|approved for occupancy/iu);
+    expect(JSON.stringify(generateGuestFlowReplayV0(INPUT))).not.toMatch(/certified safe|legally compliant|approved for occupancy/iu);
   });
 });

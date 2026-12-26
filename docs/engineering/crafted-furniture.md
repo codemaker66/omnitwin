@@ -14,7 +14,7 @@ in the rooms changes.
 ## What it is modelled from
 
 Trades Hall's own photographs (tradeshallglasgow.co.uk) and its equipment
-inventory (`trades-hall-equipment-source-review-2026-09-05.md`),
+inventory (the review of 5 September 2026, which is not in this repository),
 then Blake's supplied models and maker data. The photographs settle what the
 venue's events look like: gold Chiavari chairs with ivory pads at every round of
 a Grand Hall dinner or wedding (200 in stock), rounds in floor-length ivory

@@ -1,0 +1,157 @@
+{
+ "$schema": "https://unpkg.com/knip@5/schema.json",
+ "ignoreExportsUsedInFile": true,
+ "workspaces": {
+  ".": {
+   "entry": [
+    ".github/scripts/*.mjs",
+    ".github/gpu/**/*.mjs",
+    "scripts/*",
+    "tools/zod4-modernize.mjs",
+    "tools/deployment/*.mjs"
+   ],
+   "project": [
+    ".github/**/*.mjs",
+    "tools/*.mjs",
+    "tools/deployment/**",
+    "venviewer_training/*.ts",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "packages/api": {
+   "entry": [
+    "src/index.ts",
+    "src/scripts/*.ts",
+    "scripts/**/*.{ts,mjs}",
+    "drizzle.config.ts",
+    "src/db/seed.ts",
+    "src/db/schema.ts",
+    "emails/**/*.tsx",
+    "vitest.config.ts",
+    "vitest.integration.config.ts"
+   ],
+   "project": [
+    "src/**/*.{ts,tsx}",
+    "emails/**/*.{ts,tsx}",
+    "scripts/**/*",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "packages/types": {
+   "entry": [
+    "src/index.ts"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "packages/reconstruction-foundry": {
+   "entry": [
+    "src/index.ts"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "packages/web": {
+   "entry": [
+    "index.html",
+    "src/main.tsx",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright*.ts",
+    "e2e/**/*.ts",
+    "scripts/**/*.{mjs,ts,js}",
+    "server/*.mjs",
+    "api/*.js"
+   ],
+   "project": [
+    "src/**/*.{ts,tsx}",
+    "e2e/**/*.ts",
+    "scripts/**/*.{mjs,ts}",
+    "server/**/*.mjs",
+    "api/*.js",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "tools/capture-factory": {
+   "entry": [
+    "src/cli.ts"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "tools/credit-runner": {
+   "entry": [
+    "src/sandbox/cli-entry.ts",
+    "sandbox/**/*"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "sandbox/**/*",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "tools/reconstruction-foundry": {
+   "entry": [
+    "src/index.ts",
+    "src/entry.ts",
+    "src/lcc2-frontier-entry.ts"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "tools/twin-forge": {
+   "entry": [
+    "src/cli.ts",
+    "*.mts",
+    "scripts/*"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "*.mts",
+    "scripts/*",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  },
+  "tools/xgrids-lcc2": {
+   "entry": [
+    "src/cli.ts"
+   ],
+   "project": [
+    "src/**/*.ts",
+    "!**/*.test.{ts,tsx,mjs}",
+    "!**/__tests__/**"
+   ],
+   "vitest": false
+  }
+ },
+ "ignoreWorkspaces": [
+  "packages/studio"
+ ],
+ "vitest": false
+}

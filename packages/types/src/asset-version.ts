@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RuntimePackageStatusSchema } from "./runtime-package-status.js";
 import { TRADES_HALL_RUNTIME_ROOM_SLUGS, TRADES_HALL_VENUE_SLUG } from "./trades-hall-runtime-rooms.js";
 import {
   RuntimeTransformAlignmentMethodSchema,
@@ -72,9 +73,11 @@ export const ASSET_RUNTIME_STATUSES = ["staged", "usable", "rejected", "archived
 export const AssetRuntimeStatusSchema = z.enum(ASSET_RUNTIME_STATUSES);
 export type AssetRuntimeStatus = z.infer<typeof AssetRuntimeStatusSchema>;
 
-export const RUNTIME_PACKAGE_STATUSES = ["draft", "internal_ready", "published", "archived"] as const;
-export const RuntimePackageStatusSchema = z.enum(RUNTIME_PACKAGE_STATUSES);
-export type RuntimePackageStatus = z.infer<typeof RuntimePackageStatusSchema>;
+export {
+  RUNTIME_PACKAGE_STATUSES,
+  RuntimePackageStatusSchema,
+  type RuntimePackageStatus,
+} from "./runtime-package-status.js";
 
 export const SIGNED_RUNTIME_TRANSFORM_ALIGNMENT_METHODS = [
   "manual_alignment",

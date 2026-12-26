@@ -1,0 +1,104 @@
+# T-1058: a release costs a returning visitor only what changed, and what nobody uses is gone
+
+- Status: In review
+- In the pull request that adds this file. The web app's build, the API's unused code, the notes. No database change.
+- Impact: 3. Effort: one day. Dependencies: none.
+- Source: The owner asked on 24 December for the whole project to be read for what is broken, inconsistent, slow or no longer
+  needed. This part is what is no longer needed, the size of what a page sends, and notes that say what is no longer so.
+  T-1007 had taken out what the web app itself does not use; this does not repeat it.
+
+## What has changed
+
+**What a page sends.**
+
+- A script is kept by a browser for a year, under a name made from its contents. The error reporter's build step wrote the
+  release's commit into every script, so every release gave all of them new names and a returning visitor downloaded the
+  whole app again. The page names the release now (`<meta name="venviewer-release">`) and no script does. Error reports still
+  carry it, read from the page.
+- Vercel hands each build its commit, message, author and address under the app's own prefix, and the sign-in library takes
+  the settings whole, so its file, the planner's and the dashboard's still changed every time. Those settings go into no
+  script now (`settingsThatNameARelease`).
+- What the first script shares with the pages has a file of its own (`app-shared`), and so has the schema library (`zod`).
+  Before, every page imported the first script, which names every page's file: one changed word on one desk renamed them all.
+- The error reporter marks each script, so that a report finds its source map. It makes the mark from the script's code while
+  the names of the other scripts are still stand-ins that the bundler counts up, so one page more in a release gave every
+  script that names another a new mark, and with it a new name. The mark is made again from the script's own code and from
+  what each script holds (`steady-marks-plugin.ts`). No two scripts can share one, which would send a report to the wrong
+  source map; and neither the folder of the build nor a package installed beside another moves it. It is made after the
+  bundler has named the styles that a script opens by address, because until then the script holds their path on the machine
+  that builds.
+- The shared file brings the opening screen's style sheet with it, ahead of the typefaces' sheet that used to come first. No
+  other sheet changed places. The typefaces' sheet holds typefaces and no rule, so the order of those two decides nothing.
+- The performance profiler comes only with `?profiler=1`, or in development.
+- The dashboard no longer brings the asset registry for one list of four words (`runtime-package-status.ts`).
+
+**What is gone.**
+
+- API: the older check beside the gate over a layout that may no longer be changed, the seeds of managed email templates,
+  and thirteen functions nothing calls.
+- 22 pictures and browser logs left in the repository's root, the first set of setup pictures (replaced in November) and
+  two older sets of furniture pictures (replaced in October).
+
+**What the notes say.** The runbook, the production playbook, the READMEs, the release checklist, the deploy flow and the
+settings templates were checked against the code and the live site. Where they tell somebody how to go back to an older
+release, they now send the reader to the rules first, and say how far the API's Redeploy reaches: back to the newest
+database change and no further. The runbook had left out one of the three sign-in events
+the server needs: without `user.deleted`, someone removed at the sign-in service keeps their role here.
+`settings-templates.test.ts` starts the API's settings from its production template, so a template it would not start with fails a test.
+
+## Checked
+
+Compressed as the live host sends it, on a real build of the site as it was on 24 December with Vercel's settings imitated.
+The first three pages were visited by Chromium with its cache kept, and the server counted what it sent; the last two are
+worked out from the built files.
+
+| Page | Back after a release that changed no web code | After one that changed one desk | First visit |
+|---|---|---|---|
+| Front page | 163 KiB, now 0 | 163, now 11 KiB | 180, now 174 KiB |
+| Planner | 1,322 KiB, now 0 | 1,322, now 11 KiB | 1,366, now 1,364 KiB |
+| Sign-in | 178 KiB, now 0 | 178, now 11 KiB | 189, now 183 KiB |
+| Staff dashboard | 502 KiB, now 0 | 502, now 205 KiB | 544, now 527 KiB |
+| Hallkeeper's sheet | 206 KiB, now 0 | 206, now 11 KiB | 223, now 216 KiB |
+
+- One line changed on one desk of the dashboard, and released: somebody back on the dashboard downloaded 71 files, 502 KiB,
+  and now downloads 2 files, 205 KiB (the first script and the dashboard's own). Back on the front page it was 19 files,
+  163 KiB; on the planner 96 files, 1,321 KiB; on the hallkeeper's sheet 45 files, 206 KiB. On each it is now 1 file, 11 KiB.
+  In the whole app 200 of 257 files got new names, and now 2 of 265 do.
+- Two real versions that followed each other, 6c20f24c0 and 691f1569b (the public enquiry form laid out anew), each built as it
+  was and with this change's settings: 202 of 258 files had new names, 2,221 KiB, and now 25 of 266 have, 670 KiB. With no
+  marks at all it would be the same 25 files. Somebody back downloads:
+
+  | Page | Before | Now |
+  |---|---|---|
+  | Front page | 175 KiB | 36 KiB |
+  | Planner | 1,322 KiB | 458 KiB |
+  | Staff dashboard | 505 KiB | 11 KiB |
+  | Hallkeeper's sheet | 206 KiB | 11 KiB |
+
+- 93 of the 220 releases between 10 and 24 December changed no web or shared code. One of that kind was watched live as it went
+  out, on 25 December (551dfad2d, the API alone): 107 of the 114 files that the front page names had new names all the same. For
+  about four seconds at the switch the host answered "not found" for ten of the new ones, and the old ones were gone at once,
+  also for a page that was already open. A name that stays is there before, during and after.
+- The site that CI's own test builds is given all of the host's settings, and two releases that differ in nothing else give
+  every file, styles and source maps too, the name it had.
+- `shared-chunk.test.ts` builds a small site twice with the real bundler and the real reporter and compares the files' names;
+  `hud-chunk-isolation.test.ts` checks the site CI built. The old faults were put back, one at a time, and each turned its
+  test red.
+- The front page, the planner and the sign-in page look the same as before, on a phone and a desktop. The signed-in pages
+  open from a built site (12 browser cases).
+- `bash scripts/check.sh` passes in a fresh clone: lint, types and the tests that the change touches. The API's test files
+  that need a database were skipped there; no query, migration or access rule is changed.
+- Not checked: the live site, a real upload of source maps, a real sign-in, a real phone. After the release: the page names
+  its commit, an error report carries it, and a second release leaves the names of the unchanged files as they were.
+
+## Not in this change
+
+- The dashboard still sends all its desks at once. Splitting them is the largest saving left there; it needs every desk
+  looked at, because the desks' styles lean on the order in which they load.
+- Two furniture experiments that only a development build can open are still sent with the planner: a parked draft uses them.
+- No switch was removed. The one that is settled, the end date of the older proposal links (18 October), stands in a file
+  that another task is changing.
+- About 14,400 lines of shared contracts and the whole provider lane of the reconstruction foundry are reached only by their
+  own tests. They read as plans, so they wait for the owner.
+- Unused packages stay in `package.json` until somebody can run an install: `@clerk/fastify` in the API, and `@eslint/js` and
+  `typescript-eslint` in the API and the shared types.

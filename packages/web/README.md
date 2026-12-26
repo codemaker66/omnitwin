@@ -64,9 +64,12 @@ FUZZ_SEED=7 pnpm --filter @omnitwin/web exec playwright test -c playwright.fuzz.
 For the internal Trades Hall visual route:
 
 ```bash
-pnpm --filter @omnitwin/web test -- TradesHallVisualPage runtime-visual-asset native-splat-stack bundle-splitting
-pnpm --filter @omnitwin/web e2e -- e2e/trades-hall-visual.spec.ts --workers=1
+pnpm --filter @omnitwin/web exec vitest run TradesHallVisualPage runtime-visual-asset native-splat-stack bundle-splitting
+pnpm --filter @omnitwin/web e2e e2e/trades-hall-visual.spec.ts --workers=1
 ```
+
+Leave out the `--` that npm needs: pnpm hands it on, and Vitest then ignores the names after it
+and runs the whole suite.
 
 ## Runtime Asset Rules
 

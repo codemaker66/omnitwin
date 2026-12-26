@@ -7,7 +7,6 @@ import {
   canTransitionProposal,
   canTransitionQuote,
   getAvailableProposalTransitions,
-  getAvailableQuoteTransitions,
   isStructuralProposalTransition,
   isStructuralQuoteTransition,
   proposalRolePolicyKeys,
@@ -157,9 +156,8 @@ describe("proposal state machine role policy", () => {
     expect(canTransitionQuote("expired", "issued", "admin", false)).toBe(true);
     expect(canTransitionQuote("draft", "issued", "admin", false)).toBe(true);
     expect(canTransitionQuote("issued", "superseded", "admin", false)).toBe(true);
-    expect(getAvailableQuoteTransitions("accepted", "admin", false)).toEqual([]);
-    expect(getAvailableQuoteTransitions("superseded", "admin", true)).toEqual([]);
-    expect(getAvailableQuoteTransitions("issued", "staff", false)).toEqual(["accepted", "declined", "superseded", "expired"]);
+    for (const next of ["accepted", "declined", "superseded", "expired"]) expect(canTransitionQuote("issued", next, "staff", false)).toBe(true);
+    expect(canTransitionQuote("issued", "draft", "staff", false)).toBe(false);
   });
 });
 
