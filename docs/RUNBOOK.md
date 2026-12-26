@@ -80,6 +80,120 @@ Railway → Deployments → find the last green deployment → "..." menu →
 
 ---
 
+## Older plans in the new planner
+
+A plan made in the older planner is kept as rows, one for each piece. Its first
+save in the new planner takes it over: from then on the new planner keeps it,
+and the older one shows it and can no longer change its layout. This is closed,
+and no release opens it. Opening it is the owner's decision each time, and the
+standing rules on these switches are in
+[the deploy flow](operations/deploy-flow-current.md).
+
+### Letting named plans be taken over
+
+**Which plans.** The team's own test plans, and no others, until every condition
+under "The guard on opening" in
+[the contract](engineering/studio-bridge.md#85-the-order-of-release-and-the-guard-on-opening)
+holds: naming one plan opens a write as much as opening to all does. The command
+does not ask for them. Whoever names a plan does.
+
+**What else has to be open.** Saving in the new planner. And sending, from the
+release that gives sending a switch of its own: from then on the older planner
+cannot send a plan that was taken over to its venue, so with sending closed
+nobody could.
+
+The command runs in the API's container, with the service's own `DATABASE_URL`,
+and never from a laptop.
+
+1. See how the switches stand. This changes nothing:
+   `node --conditions=omnitwin-dist dist/scripts/set-plan-switches.js --host <database host>`
+2. Name the plans by their ids, and who opens it, in words and with no address:
+   `--adoption named --plans <id>,<id> --by "the release owner"`. It is printed
+   and not made. The ids are the whole list: a plan named before and left out
+   now is closed to it again. It refuses an id under which no plan stands, and a
+   visitor's plan that belongs to nobody yet, and says which of them it is by
+   its place in the list.
+3. The same with `--apply` makes it. See the switches again.
+4. Open each of the plans in the new planner. It can be changed there, or it says
+   that it can only be looked at: a room the new planner does not furnish, a
+   visitor's plan, and a plan with something in it that would not come through as
+   it is, are not taken over, whatever the switch says. The likeliest reason is a
+   dining table without a name of its own. The older planner's list may show
+   "Table 3" beside it, but works that number out on the screen and stores none,
+   and the new planner would number the tables in another order. Name every dining
+   table in the older planner, with a right click on it, and nothing else by a
+   table's number; save, and open the plan in the new one again. Words will always
+   do ("Top table"). A number will do where it is the one the new planner gives.
+5. To stop: `--adoption closed`, the same way. No plan is changed by it. One that
+   was taken over stays with the new planner; every other is as it was. An API
+   from before the release that brought this takes no plan over, whatever the
+   switch says, and goes on saving those that were taken over.
+
+There is no `--adoption open` in this version, and the command says why.
+
+### Putting one plan back
+
+A plan that was taken over goes back to the older planner only by hand. The
+version that took it over holds it as it stood then: every row whole, its guest
+count, how the room was arranged, and the review of its gangways if it had one.
+What was done to it in the new planner since then is left out. It stays in the
+plan's history, and nobody loses it, but the older planner does not show it. So
+first ask whoever works on the plan to stop and close it, in both planners.
+
+This changes the live database by hand: it needs the owner's yes for that plan.
+
+1. Close adoption, or take the plan off the list (above). Otherwise its next
+   save in the new planner takes it over again.
+2. Put the plan's id in place of `THE-PLAN-ID`, and run this as one piece. When
+   it reports an error, nothing of it was done. When the change of the plan
+   itself (`UPDATE`) reports 0, the plan is not one that was taken over, and
+   nothing was changed.
+
+```sql
+BEGIN;
+SELECT set_config('venviewer.put_back', 'THE-PLAN-ID', true), set_config('venviewer.plan_rows_writer', 'document', true);
+
+-- Held as a save holds it, so that nobody saves in between.
+SELECT id FROM configurations WHERE id = current_setting('venviewer.put_back')::uuid FOR UPDATE;
+
+-- The version that took the plan over: only that one says what its guest count was. A plan made in the new planner has none.
+CREATE TEMPORARY TABLE as_it_stood ON COMMIT DROP AS
+  SELECT h.configuration_id AS plan_id, h.payload
+  FROM configuration_layout_revisions h JOIN configurations c ON c.id = h.configuration_id
+  WHERE c.id = current_setting('venviewer.put_back')::uuid AND c.plan_format = 2 AND h.payload #> '{earlier,guestCount}' IS NOT NULL
+  ORDER BY h.revision DESC LIMIT 1;
+
+DELETE FROM placed_objects p USING as_it_stood s WHERE p.configuration_id = s.plan_id;
+INSERT INTO placed_objects (id, configuration_id, asset_definition_id, position_x, position_y, position_z,
+    rotation_x, rotation_y, rotation_z, scale, sort_order, metadata, coordinate_write_token)
+  SELECT piece.id, s.plan_id, "assetDefinitionId", "positionX", "positionY", "positionZ",
+    "rotationX", "rotationY", "rotationZ", scale, "sortOrder", metadata, gen_random_uuid()
+  FROM as_it_stood s, jsonb_to_recordset(s.payload -> 'objects') AS piece(id uuid, "assetDefinitionId" uuid,
+    "positionX" numeric, "positionY" numeric, "positionZ" numeric, "rotationX" numeric, "rotationY" numeric, "rotationZ" numeric,
+    scale numeric, "sortOrder" integer, metadata jsonb);
+
+UPDATE configurations c
+  SET plan_format = 1, revision = c.revision + 1, updated_at = now(),
+    guest_count = (s.payload #>> '{earlier,guestCount}')::integer,
+    layout_style = coalesce(s.payload #>> '{earlier,layoutStyle}', 'custom'),
+    metadata = CASE WHEN s.payload #> '{earlier,gangwayReview}' IS NULL THEN c.metadata - 'gangwayReview'
+      ELSE coalesce(c.metadata, '{}') || jsonb_build_object('gangwayReview', s.payload #> '{earlier,gangwayReview}') END
+  FROM as_it_stood s WHERE c.id = s.plan_id;
+
+-- The nightly check counts a document beside the rows of an older plan as a mismatch.
+DELETE FROM plan_documents d USING as_it_stood s WHERE d.configuration_id = s.plan_id;
+COMMIT;
+```
+
+3. Open the plan in the older planner: it is there, and it can be changed.
+
+An error that names `placed_objects_pkey` says that one of its pieces stands in
+another plan by now. That is for whoever knows the two plans to settle first.
+Words that were removed from the plan for privacy since it was taken over are
+gone from that version too, so they do not come back.
+
+---
+
 ## Logs
 
 ### API runtime

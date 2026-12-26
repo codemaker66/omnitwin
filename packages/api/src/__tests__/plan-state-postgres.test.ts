@@ -259,7 +259,9 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
             // Written down here, not taken from either: who may change it.
             const held = HELD.includes(PLAN_KINDS[name].review) && asker !== "the venue's admin" && asker !== "a platform administrator";
             const furnished = !name.includes("not furnished");
-            expect(access.mode, where).toBe(openTo(name) && furnished && !held ? "edit" : "view");
+            // A visitor's plan is not adopted while it belongs to nobody, whatever the switch says and whoever opens it.
+            const visitors = "preview" in PLAN_KINDS[name];
+            expect(access.mode, where).toBe(openTo(name) && !visitors && furnished && !held ? "edit" : "view");
           }
         }
         expect(opened, setting).toBe(PLAN_MEETINGS_OPEN);

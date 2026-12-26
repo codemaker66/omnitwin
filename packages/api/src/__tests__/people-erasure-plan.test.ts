@@ -113,12 +113,27 @@ describe("a plan's saved revision without an erased person's names", () => {
 
   it("keeps the stored document it holds one that can be read, and the rest as the erasure reworded it", () => {
     const table = piece({ label: filled(80), chairStyle: filled(40) });
-    const payload = { document: documentOf(table), objects: [{ id: table.id, metadata: { notes: filled(500) } }] };
+    const payload = { document: documentOf(table), objects: [{ id: table.id, metadata: { notes: filled(500) } }], earlier: { gangwayReview: { by: filled(900) } } };
     const kept = planRevisionWithoutNames(payload, deep(payload), SHORT);
     expect(kept).toEqual({
       document: documentOf({ ...table, label: reworded(80).slice(0, 80), chairStyle: reworded(40).slice(0, 40) }),
-      objects: [{ id: table.id, metadata: { notes: reworded(500) } }],
+      objects: [{ id: table.id, metadata: { notes: reworded(500).slice(0, 500) } }],
+      earlier: { gangwayReview: { by: reworded(900) } },
     });
+  });
+
+  it("rewords the rows it holds as the plan's own rows are, so a plan put back from them is what it would have been", () => {
+    // The entry that took an older plan over: each row whole, as it stood.
+    const rows = [
+      { notes: filled(500), displayLabel: filled(80), groupId: "Jo Li top table", seating: { host: "Jo Li" } },
+      { displayLabel: filled(81) }, { displayLabel: "Table for Isla Brown" }, null, "Jo Li",
+    ].map((metadata, sortOrder) => ({ id: randomUUID(), positionX: "1.250", sortOrder, metadata }));
+    const payload = { document: documentOf(piece()), objects: rows };
+    expect(planRevisionWithoutNames(payload, deep(payload), SHORT))
+      .toEqual({ ...payload, objects: rows.map((row) => ({ ...row, metadata: pieceDetailsWithoutNames(row.metadata, SHORT) })) });
+    // A note that fitted still fits, and a label that was over its length is whole, as on the plan's rows.
+    expect(rows.slice(0, 2).map((row) => pieceDetailsWithoutNames(row.metadata, SHORT)))
+      .toEqual([{ notes: reworded(500).slice(0, 500), displayLabel: reworded(80).slice(0, 80), groupId: "Erased top table", seating: { host: "Erased" } }, { displayLabel: reworded(81) }]);
   });
 
   it("leaves what it holds beside a readable document, or without one, to the rewording it already had", () => {

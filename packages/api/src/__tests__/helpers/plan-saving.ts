@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { PlanEnvelopeV1Schema, planDocumentDigest, type PlanDocumentV1, type PlanEnvelopeV1, type PlanWithheldSection } from "@omnitwin/types";
 import { planIdOfSecret } from "@omnitwin/types/plan-new-id";
 import type { PlanNewRequest, PlanSaveRequest, PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
@@ -12,12 +14,13 @@ import * as schema from "../../db/schema.js";
 import { hashClaimSecret } from "../../services/configuration-claim-secrets.js";
 import { setPlanSwitches } from "../../services/plan-switches.js";
 import { plantDocumentPlan, withDocumentPlans } from "./document-plan.js";
-import { plantPlansAndReaders, serverOn, type PlantedPlan, type PlansAndReaders } from "./plan-readers.js";
+import { PLAN_CHAIR, plantPlansAndReaders, serverOn, type PlantedPlan, type PlansAndReaders } from "./plan-readers.js";
 import type { StoredPlan } from "./stored-plans.js";
 
 // ---------------------------------------------------------------------------
-// A device that makes, opens and saves a plan kept as one document, and the
-// database and the API it does so on (tests only).
+// A device that makes, opens and saves a plan kept as one document, or one
+// kept as rows that its save adopts, and the database and the API it does so
+// on (tests only).
 //
 // What a device sends is composed here from what the load answered it and from
 // nothing else, as the bridge composes it: the digest, the revision, the count
@@ -78,6 +81,38 @@ export function newPlanFor(headers: Readonly<Record<string, string>>, change: Pa
   return newPlan({ ...(headers["authorization"] === undefined && secret !== undefined ? { id: planIdOfSecret(secret) } : {}), ...change });
 }
 
+/** One piece as the older planner's row holds it: its numbers as the text its columns answer. */
+export type RowAsLeft = Omit<typeof schema.placedObjects.$inferInsert, "configurationId" | "coordinateWriteToken"> & { readonly id: string };
+/** What the older planner left of a plan: its rows, and the guest count beside them. */
+export interface RowsAsLeft { readonly rows: readonly RowAsLeft[]; readonly guestCount: number }
+
+/** One chair of an older plan, with these details on its row, or another piece by `change`. */
+export const rowLeft = (positionX: number, metadata: unknown, change: Partial<RowAsLeft> = {}): RowAsLeft => ({
+  id: randomUUID(), assetDefinitionId: PLAN_CHAIR, positionX: String(positionX), positionY: "0", positionZ: "1.5", rotationX: "0", rotationY: "0", rotationZ: "0",
+  scale: "1", sortOrder: 0, metadata, ...change,
+});
+
+interface RowFixture extends Pick<RowsAsLeft, "rows"> {
+  readonly plan: { readonly guestCount: number };
+  readonly carried: readonly { readonly pieceId: string; readonly carried: Readonly<Record<string, unknown>> }[];
+}
+
+/**
+ * A plan of the older planner from the fixtures of its rows, each row under an id of this call's own, in the fixture's
+ * order; and what of each row no document has a place for, as the fixture has it written down.
+ */
+export function rowsAsLeft(name: "dinner" | "theatre" | "empty" | "odd-values"): RowsAsLeft & { readonly carried: Readonly<Record<string, unknown>> } {
+  const { rows, plan, carried } = JSON.parse(readFileSync(resolve("../types/src/__tests__/plan-fixtures", `${name}.json`), "utf8")) as RowFixture;
+  // A tie in sort order goes by id, so the new ids stand in the order of the old.
+  const prefix = randomUUID().slice(0, 24);
+  const fresh = new Map(rows.map(({ id }) => id).sort().map((id, n) => [id, `${prefix}${n.toString(16).padStart(12, "0")}`]));
+  const now = (id: string): string => fresh.get(id) ?? id;
+  return {
+    rows: rows.map((row) => ({ ...row, id: now(row.id) })), guestCount: plan.guestCount,
+    carried: Object.fromEntries(carried.map((one) => [now(one.pieceId), one.carried])),
+  };
+}
+
 export type Answered = Awaited<ReturnType<FastifyInstance["inject"]>>;
 
 /** Everything the database holds of a plan, as text, so that two readings can be compared whole. The picture is left out. */
@@ -92,6 +127,23 @@ export async function everythingStoredOf(pool: Pool | PoolClient, planId: string
     [planId],
   );
   return JSON.stringify(rows[0]?.held);
+}
+
+/** Takes out what was frozen of a plan for its events. Nobody can change or remove that, so the plan itself could not be removed after its case. */
+export async function withoutFrozenLayouts(pool: Pool, planId: string): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("ALTER TABLE phase_layout_snapshots DISABLE TRIGGER phase_layout_snapshots_frozen_immutable");
+    await client.query("DELETE FROM phase_layout_snapshots WHERE configuration_id = $1", [planId]);
+    await client.query("ALTER TABLE phase_layout_snapshots ENABLE TRIGGER phase_layout_snapshots_frozen_immutable");
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /**
@@ -113,10 +165,19 @@ export interface SavingBench {
   readonly nextMinute: () => void;
   /** An hour on: so is that of the limit on making plans. */
   readonly nextHour: () => void;
-  /** Runs a case alone with its document plans, with the save route open, and closes it again. */
+  /** Runs a case alone with its document plans, with the save route open and adoption closed, and closes both again. */
   readonly whileOpen: <T>(work: () => Promise<T>) => Promise<T>;
+  /** The same with adoption open to every plan, which no operator's command does. */
+  readonly whileAdopting: <T>(work: () => Promise<T>) => Promise<T>;
+  /** Writes what the row says of adoption: any word it admits, beside any list of plans. */
+  readonly adoption: (word: "closed" | "named" | "open", planIds?: readonly string[]) => Promise<void>;
   /** A document plan of the hall, with the secret of the browser that made it. The venue's own unless said. */
   readonly plant: (plan: StoredPlan, options?: PlantOptions) => Promise<PlantedPlan>;
+  /**
+   * A plan of the hall kept as rows, as the older planner leaves it, at version 7: the plan's words, picture and
+   * instructions of `insertPlan`, for 48 guests with its two pieces unless `left` is given. The venue's own unless said.
+   */
+  readonly plantRows: (options?: PlantOptions, left?: RowsAsLeft) => Promise<PlantedPlan>;
   /** What a reader is answered when they open the plan, which must open. */
   readonly open: (planId: string, headers: Record<string, string>) => Promise<PlanEnvelopeV1>;
   readonly send: (planId: string, save: ComposedSave, headers: Record<string, string>, on?: FastifyInstance) => Promise<Answered>;
@@ -149,17 +210,25 @@ export async function savingBench(target: string, name: string): Promise<SavingB
     return `10.9.${String(Math.floor(addresses / 250))}.${String(1 + addresses % 250)}`;
   };
 
+  const adoption = async (word: "closed" | "named" | "open", planIds: readonly string[] = []): Promise<void> => {
+    await pool.query("UPDATE plan_save_switches SET adoption = $1, adoption_plan_ids = $2::uuid[]", [word, planIds]);
+  };
+  const whileOpen = <T>(work: () => Promise<T>): Promise<T> => withDocumentPlans(pool, async () => {
+    await setPlanSwitches(db as never, { saveRoute: "open", adoption: "closed" }, "TEST ONLY saving suite");
+    try {
+      return await work();
+    } finally {
+      await setPlanSwitches(db as never, { saveRoute: "closed", adoption: "closed" }, "TEST ONLY saving suite");
+    }
+  });
+
   return {
-    pool, db, server, them, lines,
+    pool, db, server, them, lines, adoption, whileOpen,
     nextMinute: () => { later(MINUTE_MS); },
     nextHour: () => { later(HOUR_MS); },
-    whileOpen: (work) => withDocumentPlans(pool, async () => {
-      await setPlanSwitches(db as never, { saveRoute: "open" }, "TEST ONLY saving suite");
-      try {
-        return await work();
-      } finally {
-        await setPlanSwitches(db as never, { saveRoute: "closed" }, "TEST ONLY saving suite");
-      }
+    whileAdopting: (work) => whileOpen(async () => {
+      await adoption("open");
+      return work();
     }),
     plant: async (plan, options = {}) => {
       const id = randomUUID();
@@ -173,6 +242,25 @@ export async function savingBench(target: string, name: string): Promise<SavingB
         .set({ reviewStatus: options.review ?? "draft", removals: options.removals ?? 1, updatedAt: options.savedAt ?? new Date(started - 2 * MINUTE_MS) })
         .where(eq(schema.configurations.id, id));
       return { id, code: "", secret };
+    },
+    plantRows: async (options = {}, left) => {
+      const plan = await them.insertPlan({
+        ownerId: options.ownerId ?? null, preview: options.preview ?? false, venueId: options.venueId ?? them.venueId, spaceId: options.spaceId ?? them.hallId,
+      });
+      await db.update(schema.configurations)
+        .set({
+          reviewStatus: options.review ?? "draft", removals: options.removals ?? 1, updatedAt: options.savedAt ?? new Date(started - 2 * MINUTE_MS),
+          ...(left === undefined ? {} : { guestCount: left.guestCount }),
+        })
+        .where(eq(schema.configurations.id, plan.id));
+      if (left === undefined) return plan;
+      await db.delete(schema.placedObjects).where(eq(schema.placedObjects.configurationId, plan.id));
+      if (left.rows.length === 0) return plan;
+      await db.insert(schema.assetDefinitions)
+        .values([...new Set(left.rows.map((row) => row.assetDefinitionId))].map((id) => ({ id, name: `TEST ONLY ${id}`, category: "other", widthM: "1", depthM: "1", heightM: "1" })))
+        .onConflictDoNothing();
+      await db.insert(schema.placedObjects).values(left.rows.map((row) => ({ ...row, configurationId: plan.id, coordinateWriteToken: randomUUID() })));
+      return plan;
     },
     open: async (planId, headers) => {
       const answer = await server.inject({ method: "GET", url: `/plans/${planId}`, headers });

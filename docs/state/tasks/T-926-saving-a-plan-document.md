@@ -2,9 +2,10 @@
 
 - Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751), "Stored
   chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767), the writer, shipped
-  closed (#789), and the making of a new plan, shipped closed too (#802). In review, in the pull request that adds its
-  section here: two safeguards that saving may not be opened without. The figures of each (the checks, their counts and
-  their times) are in its own pull request's description.
+  closed (#789), the making of a new plan, shipped closed too (#802), and two safeguards that saving may not be opened
+  without (#806). In review, in the pull request that adds its section here: the adoption of a plan of the older planner,
+  shipped closed. The figures of each (the checks, their counts and their times) are in its own pull request's
+  description.
 - Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
   platform on the Studio planner), of which this is the second slice's platform side.
 - Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
@@ -425,20 +426,136 @@ the standard library's hash for every length of secret, and to three values that
 **What the bridge does for it.** It makes the secret first and takes the id from it when nobody is signed in. That is part of
 its browser half, which is not built yet; no page asks for a plan until then.
 
+## An older plan, taken over by its first save (a release of its own, shipped closed)
+
+**For a person: nothing yet.** A plan of the older planner is kept as rows. When this is opened to a plan, its first save in
+the new planner turns it into a plan kept as one document, in that save's own transaction. It is closed after the deploy, to
+every plan, and no release opens it. While it is closed every answer is the one before.
+
+**What it is for people once it is opened.**
+
+- **The organiser who planned in the older planner** finds every piece, note and label they left, and the guest count, and
+  keeps them after the first save. What the new planner has no place for is kept on the server beside its piece.
+- **Somebody else who has the same plan open in the older planner.** A colleague at the venue is told of the new version the
+  moment it is stored; a customer's page, which is in no live room, learns it at its next save or when the plan is opened
+  again. What either had not saved of the layout yet is refused with "This plan was last saved in the new planner. Open it
+  there to change it.", and nothing of it is stored by halves. If theirs came first, the new planner's save is the one refused,
+  as changed elsewhere.
+- **The venue** reads the plan's sheet, its versions, its review and what was frozen for an event as before. Every piece is
+  called on the sheet what it was called, so an allergy note that names a table still rings the same one. A sheet the venue
+  approved stays the sheet it approved, and being taken over makes no version of the sheet.
+
+**What it adds.**
+
+- **The writer** (`services/plan-document-write.ts`) stores such a save by the same lines as any other. Three things are its
+  own: the plan's rows are read once, under the plan's lock, and that one reading is judged, compared with the copy the save
+  was made from, and kept; the plan's row takes the new format; and the version in the history holds the rows whole, as they
+  stood.
+- **What is not taken over** (`rowPlanAdoptable`, `services/plan-access.ts`): a plan with a stored number that the read had to
+  replace, with a note no document can hold, with a group named by free text, with more than 1,000 pieces, or with a name that
+  the first save would change; and any plan in a room the new planner does not furnish. The load says beforehand that such a
+  plan can only be looked at, the save is refused, and the older planner goes on changing it.
+- **The names** are the ones the venue's sheet prints from the plan's rows. A first save would change one where a dining table
+  wears another number than the new planner's, where it wears none (the older planner stores none for a table placed in its
+  default frame, and works out the number people see beside it on their screen), and where another piece wears a table's
+  number, which the new planner gives to dining tables alone. Such a plan is taken over once its tables are named in the
+  older planner.
+- **A visitor's plan**, which belongs to nobody yet, is not taken over whatever the switch says, and the operator's command
+  refuses to name one, until the new planner can take a plan into an account itself (`can.claim`, slice S3 of the contract).
+- **The switch** is the row that was there: closed, open to the plans named, or open. The operator's command
+  (`scripts/set-plan-switches.ts`) closes it, or opens it to plans named by their ids. It has no way to open it to all.
+- **The way back for one plan**, by hand and with the owner's yes, is one piece of SQL in [the runbook](../../RUNBOOK.md). The
+  tests run that very text.
+
+There is no migration.
+
+**Decisions**, 25 and 26 December 2026.
+
+- No new refusal and no new reason. A plan that is not taken over as it stands is answered as one the switch is closed to
+  (`SAVING_NOT_OPEN`, `saving-not-open`), because the person can do the same about either.
+- A visitor's plan stays in the planner it was made in. That one can take it into the visitor's account and goes on saving it;
+  the new one cannot yet, and a plan it had taken over could no longer be saved in the planner the visitor has open. Once the
+  plan is in an account it is taken over like any other.
+- The names of a plan's pieces are compared as the first save would write them, letter for letter, and not only where a table
+  wears a number. The first draft took over a dinner whose tables wore none and numbered them in the order of their random ids,
+  so the venue's sheet named tables nobody had named, and an allergy note that said "Table 1" could have put its ring on
+  another table. A plan whose one dining table wears no name is not taken over either: one rule, with no exception to remember.
+- A piece that is no dining table and wears a table's number keeps its plan out even where the number is free. The new planner
+  shows no such name and would give the number to the next dining table that is added, in the very save that takes the plan over
+  if it is added there.
+- A plan of more pieces than a save may hold is said beforehand to be one that can only be looked at, as the contract has it
+  (1.10, item 6). The first draft said that it could be changed, and then refused every save of all its pieces.
+- A note no document can hold keeps its plan out. Nobody in the new planner is shown it, no save could store it or leave its
+  piece out, and the planner that does show it could no longer change it. No plan kept as a document can come to hold one.
+- The version that takes a plan over keeps the guest count, how the room was arranged and the gangway review that the plan's
+  row had, whether that save changes them or not. The first draft kept what that save changed, so a guest count changed by the
+  second save stood nowhere any more, and the plan could not have been put back as it was.
+- A guest count changed in the older planner makes no version of the plan, as before. One changed while the plan is open in the
+  new planner stands, unless the person typed one there; the version keeps the earlier one.
+- A conflict at the very version both have (the older planner can move one piece without making a version) names nobody and no
+  time: whoever made that version did not make this change.
+- The ids named for the operator's command are the whole list each time, and an id under which no plan stands is refused by its
+  place in the list: a slip of the hand would open nothing, and nobody would see it.
+- A name shorter than "Erased", in a note at its full length, came out of an erasure one or two characters too long in the
+  version that took the plan over: put back from it, the plan could never have been taken over again. An erasure now rewords
+  those rows by the rule of the plan's own.
+
+**Every place that asks what kind a plan is** was read again for a plan that changes kind just before, during and just after:
+the older write routes, the live layout, the claim, the review's moves, the sweep, the freeze, the sheet and its versions, the
+day's and the event's readers, the retention passes and the erasure. Three things were wrong and are mended, all told among the
+decisions: the guest count that was lost at the second save, the note that an erasure made too long, and the sheet that called
+by a number tables that nobody had named. The others hold, each by the plan's row, by the write's own test of the format, or
+because they read rows, which every plan has.
+
+**How it is proven**, on a migrated PostgreSQL in the platform's own gate:
+
+- `plan-adoption-postgres.test.ts`: plans as the older planner leaves them (a dinner, a theatre, an empty room, odd values)
+  taken over and read back in both planners; what is not taken over, and the same plan once it is mended; a visitor's plan,
+  and the same plan once it is in an account; the switch and its list; the way back, twice, by the runbook's text.
+- `plan-adoption-around-postgres.test.ts`: two colleagues in the plan's live room, and the customer who planned it, who is in
+  none; the sheet, its version, the history, a frozen phase and the day's timeline before and after; an allergy note that names
+  a table, on the sheet of a plan whose tables wear no name and of the same plan once they are named; an approved plan; and the
+  words of people in the version that took the plan over, taken out by the keeping date of notes, by an erasure and by the
+  24-month pass.
+- `plan-access.test.ts`, without a database: over 4,000 made plans of every mixture of names, a plan can be taken over exactly
+  when the rows its first save would write wear the names they wore and no other piece wears a table's number.
+- `plan-save-races-postgres.test.ts`: the save that takes a plan over against every writer of the list above, and against the
+  older planner's own: its save of the whole layout, one piece moved, a guest count, and the switch as it closes. In the longer
+  run also one piece added and one taken out. And a visitor's plan against its claim, the sweep and its own browser's save.
+- The mode, failure and switch suites have the older plan among their kinds.
+- 39 planted faults, one changed decision each and each on a database of its own: a case catches every one.
+- Measured on a hosted machine, its database beside it, over twenty plans of 1,000 pieces: the save that takes one over took
+  0.27 seconds in the middle and 0.36 at most, 0.30 and 0.42 with three busy processes beside it, and the next save of the same
+  plan took about as long.
+
+**How it is taken back.** By the operator's command, `--adoption closed`: no plan is changed by that, and no further plan is
+taken over. A plan that was taken over stays with the new planner, saved there as any other while saving is open; one goes back
+only by hand, from that one version, as the runbook says. While the switch has never been opened, a revert that goes forward is
+safe.
+
 ## Open
 
 - **After the deploy of the writer.** The checks below still hold: every answer is the one before. The switches' row,
   read with the operator's command, says closed and closed.
 - **Before a switch is opened on production**: the guard on opening of 8.5 whole, a schedule for the nightly check, and
   the owner's word.
-- **Two writers of a plan's row are not raced against a save**: the keeping date of an allergy note
+- **Two writers of a plan's row are not raced against a save**: the keeping date of an allergy note of Event details
   (`services/dietary-retention.ts`) and a public preview's picture (`routes/public-configs.ts`). Each is one change of the
-  row, and safe by reading. Today's planner has to be raced for real by the part that adopts older plans, because only there
-  do the two write the same plan.
-- **A piece whose note no document can hold** (too long, or not text) cannot be left out of a save by anybody, not even by
-  somebody who is shown notes: the writer refuses with `HELD_PIECE_OMITTED`. The contract says that the server's rule lets it
-  be removed (4.6) and lists the question as open. No save can store such a note, so only an older plan that is adopted can
-  hold one. To be settled with Studio's side before older plans are adopted.
+  row, and safe by reading.
+- **An older plan that is not taken over does not say why.** The person reads that it can only be looked at in the new
+  planner. Whether they are to be told which of its pieces keeps it out, so that they can mend it in the older one, is for the
+  Studio side to say.
+- **Sending a plan that was taken over** goes by the new planner's sending (T-1052) once the two stand together. The older
+  planner's "submit" is then refused in words, so with sending closed nobody could send it: sending has to be open before a plan
+  is named, and whether the operator's command is to ask for that is for whoever joins the two. The first version sent from the
+  new one is a new version though nothing was changed, because the version before it holds no document of the plan.
+- **Naming a plan asks for the guard as opening to all does** (8.5): until all of it stands, the plans named are the team's own
+  test plans. The command does not know which those are.
+- **Work in an older planner somewhere else** that was not saved when the plan is taken over stays on its device and can no
+  longer be saved to the plan (the contract's row 76). It is refused in words, and the page keeps it. Asking first, where the
+  same device holds such work, is the bridge's (row 15), and named plans are not to be opened before it does.
+- **A single piece changed or removed in the older planner after the save that took it out** is answered 404, "Placed object
+  not found", before the plan's kind is asked. The older planner's own pages use only the save of the whole layout.
 - **A plan made with an account, asked for again with no token.** When the first answer was lost and the sign-in ended before
   the same request was sent again, that request comes from nobody, and the id is taken. A device that then makes a new id ends
   with two plans, one of them empty in the account. The contract's note tells the device to ask again as it asked first; it is
@@ -465,14 +582,24 @@ its browser half, which is not built yet; no page asks for a plan until then.
   the next change will try again, and its save line says that the last save did not reach the server. Neither can help
   with a document plan. No such plan can exist while the save route stays closed; the words are to be put right before it is
   opened.
-- **Left for the adoption of older plans**, each with its case: the entry an adoption writes; a row plan whose table numbers
-  would change is not adopted; the other ways round the two lists.
+- **The table numbers people saw on an older plan** are not settled with the Studio side. A plan in which a name would change is
+  not taken over, and the operator's command opens the switch to no plan but those named. The older planner stores no name for a
+  table placed in its default frame, so until this is settled a dinner planned there stays there unless somebody names its
+  tables. How many plans that is, nobody has counted: no stored plan was read.
+- **The test written for the bridge** (`tableNumbering`, `packages/types/src/plan-projection.ts`) speaks only of numbers that are
+  worn. It says nothing of a table that wears none, where the server keeps the plan out. A page that goes by it cannot tell the
+  person why such a plan is only looked at.
+- **A visitor's plan that the venue has taken into its work** before the visitor claimed it can no longer be claimed
+  (`routes/claim-config.ts`), so it belongs to nobody for good, and is never taken over.
+- **A name that a document's piece wears and Studio does not show** can still be a table's number where the document was made in
+  the new planner: `tableLabel` keeps it only while no dining table takes the number (1.9). Whether such a name is refused at a
+  save is the contract's to say.
+- **Older than this part**: freezing a phase for an event answers a deadlock with another writer as a server error, where the
+  save of a document tries again (`routes/phase-layout-snapshots.ts`).
 - **For the contract's next draft:**
   - its header still says that T-925 is not on master;
   - 3.10: the state answer has `serverNow`, and its `guests` is null only; whether `notesRemovedAt` belongs in it for a
     reader by link; and that the address takes no query;
-  - 4.3, 4.5 and 10: a row plan that cannot be adopted as it stands is refused as `SAVING_NOT_OPEN`, with the view reason
-    `saving-not-open`;
   - 4.3: a history entry keeps the stored document under `payload.document`;
   - 4.6: a group's id is among the listed texts; a name used as a key under `carried` is not reworded, in a document or in
     a row;
@@ -481,4 +608,4 @@ its browser half, which is not built yet; no page asks for a plan until then.
     the marks of unreadable notes off before it sends;
   - 8.5: the retention and the erasure are a release of their own, straight after this one;
   - the evidence of E12 is from before T-993: the note-keeping pass and the erasure now hold a plan FOR NO KEY UPDATE;
-  - what the build's notes of 24 December settle in 1.9, 4.3, 8.1 and 8.5.
+  - what the build's notes of 24 and 25 December settle in 1.9, 3.4, 4.3, 8.1, 8.5 and 10.

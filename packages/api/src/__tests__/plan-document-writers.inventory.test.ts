@@ -9,13 +9,11 @@ import {
 // engineering/studio-bridge.md, I1 and 8).
 //
 // One file makes such a plan, its first document and its format, and one
-// writer stores its saves, each in one transaction. Two others touch what they
-// made: an erasure rewords a stored document, and the nightly work deletes
-// save records that have passed their day (helpers/plan-writers.inventory.ts
-// holds the list).
-//
-// Nothing in this version turns a row plan into a document plan, the writer
-// included. The change that brings adoption ends the case that says so.
+// writer stores its saves, each in one transaction. The writer is also the one
+// place where a plan kept as rows becomes one, at its first save. Two others
+// touch what they made: an erasure rewords a stored document, and the nightly
+// work deletes save records that have passed their day (helpers/
+// plan-writers.inventory.ts holds the list).
 // ---------------------------------------------------------------------------
 
 const TREE = planTree(resolve(import.meta.dirname, ".."), resolve("drizzle"));
@@ -37,12 +35,13 @@ describe("the writers of a plan document", () => {
     expect(planDocumentFindings(TREE)).toEqual([]);
   });
 
-  it("the database admits a document plan, and one file makes one, as a new plan: nothing turns a row plan into one, the writer included", () => {
+  it("the database admits a document plan, and two files make one: a new plan where plans are made, and a plan kept as rows in the writer of its save", () => {
     expect(migrationThatAdmitsDocumentPlans(TREE.migrations)).toMatch(/_plan_format_two$/u);
     expect(documentPlansMadeIn(TREE).map((place) => place.replace(/:\d+/u, ""))).toEqual([
-      "services/plan-document-make.ts insert plan_documents", "services/plan-document-make.ts sets a plan's format",
+      "services/plan-document-make.ts insert plan_documents", "services/plan-document-write.ts insert plan_documents",
+      "services/plan-document-make.ts sets a plan's format", "services/plan-document-write.ts sets a plan's format",
     ]);
-    // The format is set in the plan's own insert, and in no change of a plan that is there.
+    // Where plans are made, the format is set in the plan's own insert, and in no change of a plan that is there.
     const making = TREE.source.get("services/plan-document-make.ts") ?? "";
     expect(making).toContain("tx.insert(configurations)");
     expect(making).not.toMatch(/\.update\(|\bupdate\b.*\bset\b|onConflictDoUpdate/iu);

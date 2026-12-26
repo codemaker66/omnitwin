@@ -1,0 +1,61 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { PLAN_ASKERS, PLAN_TABLE, disposablePlatformDatabase } from "./helpers/plan-readers.js";
+import { composeSave, copyOf, nudged, rowLeft, savingBench, type SavingBench } from "./helpers/plan-saving.js";
+
+// A measurement, in no gate: how long the first save of an older plan of 1,000 pieces takes, beside the load before it
+// and an ordinary save of the same plan after it.
+
+process.env["NODE_ENV"] = "test";
+const target = disposablePlatformDatabase("The measurement");
+const PLANS = 20;
+const PIECES = 1_000;
+let bench: SavingBench;
+beforeAll(async () => {
+  if (target === undefined) throw new Error("Explicit test database required");
+  bench = await savingBench(target, "measure_adoption");
+}, 180_000);
+afterAll(async () => { await bench.close(); });
+
+const timed = async <T>(into: number[], work: () => Promise<T>): Promise<T> => {
+  const began = performance.now();
+  const answer = await work();
+  into.push(performance.now() - began);
+  return answer;
+};
+const said = (values: readonly number[]): { median: number; slowest: number } => {
+  const order = [...values].sort((one, other) => one - other);
+  return { median: Math.round(order[Math.floor(order.length / 2)] ?? 0), slowest: Math.round(order.at(-1) ?? 0) };
+};
+
+it("adopts plans of 1,000 pieces, each at its first save", async () => bench.whileAdopting(async () => {
+  const headers = bench.them.headersFor(PLAN_ASKERS["the venue's staff"]);
+  const times = { load: [] as number[], adoptingSave: [] as number[], laterSave: [] as number[] };
+  const sizes = { request: 0, entry: 0 };
+  for (let n = 0; n < PLANS; n += 1) {
+    bench.nextMinute();
+    const rows = Array.from({ length: PIECES }, (_, at) => {
+      const table = at % 10 === 0;
+      const place = { positionZ: String(((at % 40) - 20) * 0.22), sortOrder: at };
+      const x = (Math.floor(at / 40) - 12.5) * 0.7;
+      return table
+        ? rowLeft(x, { clothed: true, clothStyle: "white", tableSetting: "dinner", displayLabel: `Table ${String(at / 10 + 1)}`, notes: "TEST ONLY by the door" }, { ...place, assetDefinitionId: PLAN_TABLE })
+        : rowLeft(x, { clothed: false }, place);
+    });
+    const plan = await bench.plantRows({}, { rows, guestCount: 900 });
+    const copy = copyOf(await timed(times.load, () => bench.open(plan.id, headers)));
+    const first = composeSave(copy, nudged(copy.document, 0.01));
+    const adopted = await timed(times.adoptingSave, () => bench.send(plan.id, first, headers));
+    expect(adopted.statusCode, adopted.body.slice(0, 400)).toBe(200);
+    const next = copyOf(await bench.open(plan.id, headers));
+    const later = await timed(times.laterSave, () => bench.send(plan.id, composeSave(next, nudged(next.document, 0.01)), headers));
+    expect(later.statusCode, later.body.slice(0, 400)).toBe(200);
+    const { rows: [entry] } = await bench.pool.query<{ bytes: number }>("SELECT octet_length(payload::text) AS bytes FROM configuration_layout_revisions WHERE configuration_id = $1 AND payload #> '{earlier,guestCount}' IS NOT NULL", [plan.id]);
+    sizes.request = JSON.stringify(first.body).length;
+    sizes.entry = entry?.bytes ?? 0;
+  }
+  const measured = { plans: PLANS, pieces: PIECES, milliseconds: { load: said(times.load), adoptingSave: said(times.adoptingSave), laterSave: said(times.laterSave) }, bytes: sizes };
+  console.log(`MEASURED ${JSON.stringify(measured)}`);
+  writeFileSync(join(process.env["LAB_OUT"] ?? ".", `measured-${String(Date.now())}.json`), JSON.stringify(measured, null, 1));
+}), 600_000);

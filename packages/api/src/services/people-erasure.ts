@@ -2290,8 +2290,9 @@ function documentWithoutThem<T>(document: T, names: readonly string[], phones: r
  * same and keeps its digest. When it was saved, and by whom, stay: an erasure
  * is not a save. A layout with no stored document is given none. A saved
  * revision that holds a stored document has it reworded by the same rule, and
- * so has a sheet that holds the plan as it was sent, whose digest stays, being
- * the version's name (sheetPayloadWithoutNames).
+ * the rows it holds by the rule of the pieces themselves; so has a sheet that
+ * holds the plan as it was sent, whose digest stays, being the version's name
+ * (sheetPayloadWithoutNames).
  * Each layout in which any of these changed has its count of removals
  * advanced by one, once however many of its rows changed, on the row held
  * since around(): the save of a stored document compares the count with the

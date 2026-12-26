@@ -26,6 +26,22 @@ describe("the switches that open saving, when they cannot be read", () => {
     }
   });
 
+  it("adoption is read as it stands, whatever the save route says: closed, open to the plans named, or open; any other word closes it", async () => {
+    const plans = ["5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f", "0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601"];
+    for (const saveRoute of ["closed", "open"] as const) {
+      const read = async (adoption: string) => {
+        const { adoption: word, adoptionPlanIds, ...rest } = await readPlanSwitches(reading(() => Promise.resolve([{ saveRoute, adoption, adoptionPlanIds: plans }])));
+        expect(rest).toMatchObject({ saveRoute });
+        return [word, [...adoptionPlanIds]];
+      };
+      expect(await read("closed")).toEqual(["closed", []]);
+      expect(await read("named")).toEqual(["named", plans]);
+      // Open to every plan needs no list, and one left beside the word means nothing.
+      expect(await read("open")).toEqual(["open", []]);
+      for (const word of ["some", "", "OPEN", "Named"]) expect(await read(word), word).toEqual(["closed", []]);
+    }
+  });
+
   it.each([["42P01", "the table is not there"], ["42703", "a column is not there"], ["42501", "it may not be read"], ["XX001", "it is damaged"]])(
     "%s says that they cannot be read: %s", async (code) => {
       const error = failure(code);

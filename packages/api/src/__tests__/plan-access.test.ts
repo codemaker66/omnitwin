@@ -2,17 +2,21 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   CONFIGURATION_REVIEW_STATUSES,
+  PLAN_DOCUMENT_LIMITS,
   documentFromRows,
   isPlannerEditable,
   type ConfigurationReviewStatus,
   type PlanRow,
   type PlanViewReason,
 } from "@omnitwin/types";
+import { projectPlanDocument } from "@omnitwin/types/plan-projection";
 import { describe, expect, it } from "vitest";
 import type { JwtUser } from "../middleware/auth.js";
 import {
   SWITCHES_CLOSED,
   openPlanFor,
+  planAccessOf,
+  planSaveFactsOf,
   planSaveVerdict,
   planSavedAt,
   rowPlanAdoptable,
@@ -39,8 +43,12 @@ import {
 
 const PLAN = "5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f";
 const OTHER_PLAN = "0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601";
+const VENUE = "3c1d9b52-8e07-4f6a-b2d4-71a05c9e8f13";
+const ROOM = "6b2f8a14-3d5c-4e79-a01b-c2d3e4f5a6b7";
 const TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const CHAIR = "ea8b110e-b4a6-5185-8ee3-932d77508721";
+/** The catalogue's poseur-table: a table to the older planner and on the venue's sheet, and none that Studio numbers. */
+const STANDING = "19d030aa-bc18-5665-8561-1e26e0679fe3";
 
 const switches = (saveRoute: PlanSwitches["saveRoute"], adoption: PlanSwitches["adoption"], named: readonly string[] = []): PlanSwitches =>
   ({ saveRoute, adoption, adoptionPlanIds: new Set(named) });
@@ -117,6 +125,16 @@ function table(n: number, label: string | null): PlanRow {
 }
 const chair = (n: number, metadata: unknown = { clothed: false }): PlanRow => ({ ...table(n, null), assetDefinitionId: CHAIR, metadata });
 
+const PLAN_OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "Owner", role: "client", platformRole: "none", venueId: null };
+/** A plan of the older planner in a furnished room, as its row and its room's are read. */
+const record = (roomsVenue: string = VENUE): PlanRecord => ({
+  id: PLAN, code: "abc234", name: "A dinner", ownerId: PLAN_OWNER.id, isPublicPreview: false, planFormat: 1,
+  revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, submittedAt: null,
+  updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
+  venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
+  space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
+});
+
 describe("whether a save of a plan would be accepted", () => {
   it.each(TABLE_OF_FACTS)("the verdict, one case for each row of the table of facts: the code by 4.3 step 5, adoption before the lock, and the view reason by 3.4, the review first (%s)", (_what, given, verdict) => {
     expect(planSaveVerdict(given)).toEqual(verdict);
@@ -191,6 +209,81 @@ describe("whether a save of a plan would be accepted", () => {
     expect(rowPlanAdoptable([], PLAN)).toBe(true);
   });
 
+  it("a row plan whose tables wear no number is not adoptable: the first save would number them, and the venue's sheet would name tables nobody named", () => {
+    // As the older planner stores them unless a device asks for its newer frame. The number people see beside such a table is
+    // worked out on their screen, front to back, and Studio's goes by the order of the pieces, which is that of random ids.
+    expect(rowPlanAdoptable([table(0, null), table(1, null), chair(2)], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([table(0, null), chair(1)], PLAN)).toBe(false);
+    // One that wears the number Studio gives it says nothing for the others.
+    expect(rowPlanAdoptable([table(0, "Table 1"), table(1, null), chair(2)], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([table(0, null), table(1, "Table 2")], PLAN)).toBe(false);
+    // Nor does a name no document can hold, or a number in other letters than the save would write: the sheet prints them as they are.
+    for (const displayLabel of [null, "", 12, "A long name ".repeat(8), "table 1", " Table 1", "Table 01"]) {
+      const one = { ...table(0, null), metadata: { clothed: true, displayLabel } };
+      expect(rowPlanAdoptable([one, chair(1)], PLAN), JSON.stringify(displayLabel)).toBe(false);
+    }
+    for (const metadata of [null, "loose words", ["not", "a", "record"]]) expect(rowPlanAdoptable([{ ...table(0, null), metadata }], PLAN), JSON.stringify(metadata)).toBe(false);
+    // Named in the older planner, each table by its number or by words of its own, the same plan is adoptable. Tables of one
+    // sort order, as its 3D room leaves them, stand in the order of the numbers they wear.
+    expect(rowPlanAdoptable([table(0, "Table 1"), table(1, "Top table"), table(2, "Table 3"), chair(3)], PLAN)).toBe(true);
+    expect(rowPlanAdoptable([table(0, "Table 2"), table(1, "Table 1"), chair(2)].map((row) => ({ ...row, sortOrder: 0 })), PLAN)).toBe(true);
+  });
+
+  it("a row plan is not adoptable when a piece that is no dining table wears a table's number: Studio shows no such name, and gives the number to a dining table", () => {
+    const standing = (n: number, label: string | null): PlanRow => ({ ...table(n, label), assetDefinitionId: STANDING });
+    // The first save would take the name off the standing table, and the first of these would put it on the dining table.
+    expect(rowPlanAdoptable([standing(0, "Table 1"), table(1, null)], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([standing(0, "Table 1"), table(1, "Top table")], PLAN)).toBe(false);
+    // Two of them wear one number, and the second would lose it.
+    expect(rowPlanAdoptable([standing(0, "Table 7"), standing(1, "Table 7")], PLAN)).toBe(false);
+    // The number is free as the plan stands, and the next dining table that is added in Studio would take it.
+    expect(rowPlanAdoptable([table(0, "Table 1"), standing(1, "Table 2")], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([standing(0, "table 9"), chair(1)], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { displayLabel: `${" ".repeat(80)}Table 2` })], PLAN)).toBe(false);
+    // A name in words, and no name, stay as they are: every such row keeps its own.
+    expect(rowPlanAdoptable([table(0, "Table 1"), standing(1, null), standing(2, "Bar"), chair(3, { displayLabel: "Table 1, seat 4" })], PLAN)).toBe(true);
+  });
+
+  it("over older plans of every mixture of names, a plan is adoptable exactly when the rows its first save writes wear the names they wore, and no other piece a table's number", () => {
+    const words = [undefined, null, "", 12, "Top table", "Bar", "Table 1", "Table 2", "Table 3", "table 2", "Table 4 by the window", "Table 02", " Top table ", { words: "Table 1" }, "x".repeat(81)];
+    // A small generator of its own, so that a failure is the same one every time.
+    let seed = 20_261_226;
+    const next = (below: number): number => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return Math.floor((seed / 2 ** 32) * below);
+    };
+    const wears = (details: unknown): unknown => (typeof details === "object" && details !== null && "displayLabel" in details ? details.displayLabel : undefined);
+    const seen = { adoptable: 0, dining: 0, not: 0 };
+    for (let round = 0; round < 4_000; round += 1) {
+      let dining = 0;
+      let numbered = false;
+      const rows = Array.from({ length: next(5) }, (_, n): PlanRow => {
+        const kind = [TABLE, TABLE, STANDING, CHAIR][next(4)] ?? CHAIR;
+        if (kind === TABLE) dining += 1;
+        // Half the dining tables wear the number their place gives them, so that whole plans agree often enough to say something.
+        const displayLabel = kind === TABLE && next(2) === 0 ? `Table ${String(dining)}` : words[next(words.length)];
+        numbered ||= kind !== TABLE && typeof displayLabel === "string" && /^table \d+$/iu.test(displayLabel);
+        return { ...table(n, null), assetDefinitionId: kind, metadata: displayLabel === undefined ? { clothed: true } : { clothed: true, displayLabel } };
+      });
+      // What the first save writes when nothing is changed. A piece keeps its place, so the two lists are in one order.
+      const written = projectPlanDocument(documentFromRows(rows, PLAN).stored).map(({ metadata }) => wears(metadata));
+      const kept = JSON.stringify(written) === JSON.stringify(rows.map(({ metadata }) => wears(metadata)));
+      const adoptable = rowPlanAdoptable(rows, PLAN);
+      expect(adoptable, JSON.stringify(rows.map(({ assetDefinitionId, metadata }) => [assetDefinitionId.slice(0, 4), wears(metadata)]))).toBe(kept && !numbered);
+      if (adoptable && dining > 0) seen.dining += 1;
+      seen[adoptable ? "adoptable" : "not"] += 1;
+    }
+    // Both ends were met often, and plans with dining tables among those that are adoptable.
+    expect(Math.min(seen.adoptable, seen.dining, seen.not), JSON.stringify(seen)).toBeGreaterThan(300);
+  });
+
+  it("a row plan of more pieces than a document may be saved with is not adoptable: it is loaded whole, to look at", () => {
+    // Contract 1.10, item 6. Only the older planner's route for one piece can make one.
+    const chairs = Array.from({ length: PLAN_DOCUMENT_LIMITS.pieces + 1 }, (_, n) => chair(n));
+    expect(rowPlanAdoptable(chairs, PLAN)).toBe(false);
+    expect(rowPlanAdoptable(chairs.slice(1), PLAN)).toBe(true);
+  });
+
   it("a row plan with a group under an opaque id is not adoptable, while no stored copy may hold such an id", () => {
     // Contract section 10. The stored document would have to name the group, and the id is made from a person's words.
     const odd = fixture("group-id-odd");
@@ -199,7 +292,39 @@ describe("whether a save of a plan would be accepted", () => {
     expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "north@set" })], PLAN)).toBe(false);
     // A group both planners make, and a value kept on the server for any other reason, hold nothing back.
     expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "9f1c2a44-6d0b-4a8e-b0c7-2e5d7f3a1b6c" })], PLAN)).toBe(true);
-    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { displayLabel: "x".repeat(200), notes: 42 })], PLAN)).toBe(true);
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { displayLabel: "x".repeat(200), clothed: "yes", assignedTo: { words: "Isla" } })], PLAN)).toBe(true);
+  });
+
+  it("a row plan with a note that no document can hold is not adoptable: once adopted, no planner could show it and change it", () => {
+    const noted = (notes: unknown): boolean => rowPlanAdoptable([table(0, "Table 1"), chair(1, { notes })], PLAN);
+    for (const notes of ["x".repeat(501), 42, true, { words: "by the door" }, ["by the door"], "half a pair \ud83d"]) expect(noted(notes), JSON.stringify(notes)).toBe(false);
+    // A note a document holds, up to its longest, and what is no note at all.
+    for (const notes of ["by the door", "x".repeat(500), "", null, undefined]) expect(noted(notes), JSON.stringify(notes)).toBe(true);
+    // Whoever is not shown the plan's notes is refused by it too, and learns no more than that saving is not open.
+    expect(planSaveVerdict(facts({ adoptable: noted(42) }))).toEqual({ accept: false, code: "SAVING_NOT_OPEN", viewReason: "saving-not-open" });
+  });
+
+  it("a visitor's plan is not taken over by anybody's save, whatever the switch says, until it is somebody's", async () => {
+    // The new planner cannot take such a plan into an account yet, and once it is kept as a document the older one, which
+    // can, shows it and saves nothing more in it.
+    const rows = [table(0, "Table 1"), chair(1)];
+    const admin: JwtUser = { ...PLAN_OWNER, id: "user-admin", email: "admin@example.test", role: "admin", venueId: VENUE };
+    // The rows are given, so nothing is asked of the database.
+    const none: Transaction = {} as never;
+    const visitors: PlanRecord = { ...record(), ownerId: null, isPublicPreview: true };
+    for (const position of [OPEN, TO_THIS]) {
+      for (const [reader, user] of [["maker", null], ["link", null], ["link", PLAN_OWNER], ["venue", admin]] as const) {
+        const caller = { user, claimSecret: null };
+        expect(planSaveVerdict(await planSaveFactsOf(none, visitors, caller, reader, position, rows)), reader).toEqual(refused("SAVING_NOT_OPEN", "saving-not-open"));
+        expect((await planAccessOf(none, visitors, caller, reader, position, rows)).access, reader).toMatchObject({ mode: "view", viewReason: "saving-not-open" });
+      }
+      // The same plan once its maker has taken it into their account, and a plan an account left to the venue.
+      for (const ownerId of [PLAN_OWNER.id, null]) {
+        expect(planSaveVerdict(await planSaveFactsOf(none, { ...record(), ownerId }, { user: admin, claimSecret: null }, "venue", position, rows))).toEqual({ accept: true });
+      }
+    }
+    // One made in the new planner is no older plan: it is its document from the start, and is saved while it is nobody's.
+    expect(planSaveVerdict(await planSaveFactsOf(none, { ...visitors, planFormat: 2 }, { user: null, claimSecret: null }, "maker", TO_NONE))).toEqual({ accept: true });
   });
 
   it("a row plan whose stored group is itself written as an opaque id is not adoptable, though its read reports nothing", () => {
@@ -228,20 +353,11 @@ describe("when a plan was last saved", () => {
 });
 
 describe("finding a plan for a caller", () => {
-  const VENUE = "3c1d9b52-8e07-4f6a-b2d4-71a05c9e8f13";
   const OTHER_VENUE = "9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
-  const ROOM = "6b2f8a14-3d5c-4e79-a01b-c2d3e4f5a6b7";
-  const OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "Owner", role: "client", platformRole: "none", venueId: null };
+  const OWNER = PLAN_OWNER;
   const STRANGER: JwtUser = { ...OWNER, id: "user-stranger", email: "stranger@example.test" };
   const OTHER_FLOOR: JwtUser = { ...OWNER, id: "user-floor", email: "floor@example.test", role: "staff", venueId: OTHER_VENUE };
 
-  const record = (roomsVenue: string): PlanRecord => ({
-    id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
-    revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, submittedAt: null,
-    updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
-    venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
-    space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
-  });
   /** A transaction in which one plan is found, whatever is asked for, with its format as its row holds it. */
   function finding(plan: PlanRecord, planFormat: number = plan.planFormat): Transaction {
     const query = { from: () => query, innerJoin: () => query, where: () => query, limit: () => Promise.resolve([{ ...plan, planFormat }]) };

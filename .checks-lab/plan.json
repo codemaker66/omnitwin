@@ -1,0 +1,396 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js --max-warnings 0 src/__tests__/helpers/plan-people.ts src/__tests__/helpers/plan-put-back.ts src/__tests__/helpers/plan-saving.ts src/__tests__/people-erasure-plan.test.ts src/__tests__/plan-access.test.ts src/__tests__/plan-adoption-around-postgres.test.ts src/__tests__/plan-adoption-postgres.test.ts src/__tests__/plan-document-writers.inventory.test.ts src/__tests__/plan-save-failures-postgres.test.ts src/__tests__/plan-save-mode-postgres.test.ts src/__tests__/plan-save-postgres.test.ts src/__tests__/plan-save-races-postgres.test.ts src/__tests__/plan-state-postgres.test.ts src/__tests__/plan-switches-postgres.test.ts src/__tests__/plan-switches-unreadable.test.ts src/__tests__/set-plan-switches.test.ts src/scripts/run-platform-postgres-tests.ts src/scripts/set-plan-switches.ts src/services/people-erasure-plan.ts src/services/people-erasure.ts src/services/plan-access.ts src/services/plan-document-write.ts src/services/plan-switches.ts"
+    },
+    {
+     "name": "cases-without-a-database-on-the-code-before",
+     "tests": "plain-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "expect": "fail",
+     "old": {
+      "commit": "223acad48dcd571d1034135a0c9bb5e97f0a4d44",
+      "paths": [
+       "packages/api/src/services/plan-document-write.ts",
+       "packages/api/src/services/plan-access.ts",
+       "packages/api/src/services/plan-switches.ts",
+       "packages/api/src/scripts/set-plan-switches.ts",
+       "packages/api/src/services/people-erasure-plan.ts",
+       "packages/api/src/services/people-erasure.ts"
+      ]
+     }
+    },
+    {
+     "name": "the-new-cases-on-the-code-before",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && EXPECT=fail bash ../../.checks-lab/platform-db.sh the-new-cases-on-the-code-before 1 0 src/__tests__/plan-adoption-postgres.test.ts src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail",
+     "old": {
+      "commit": "223acad48dcd571d1034135a0c9bb5e97f0a4d44",
+      "paths": [
+       "packages/api/src/services/plan-document-write.ts",
+       "packages/api/src/services/plan-access.ts",
+       "packages/api/src/services/plan-switches.ts",
+       "packages/api/src/scripts/set-plan-switches.ts",
+       "packages/api/src/services/people-erasure-plan.ts",
+       "packages/api/src/services/people-erasure.ts"
+      ]
+     }
+    },
+    {
+     "name": "a-clean-database",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "only-the-version-is-compared",
+     "run": "bash .checks-lab/fault.sh only-the-version-is-compared fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-entry-holds-only-the-notes",
+     "run": "bash .checks-lab/fault.sh the-entry-holds-only-the-notes fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-format-is-not-set",
+     "run": "bash .checks-lab/fault.sh the-format-is-not-set fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "what-the-server-keeps-is-not-taken-from-the-rows",
+     "run": "bash .checks-lab/fault.sh what-the-server-keeps-is-not-taken-from-the-rows fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-conflict-names-who-made-the-version",
+     "run": "bash .checks-lab/fault.sh the-conflict-names-who-made-the-version fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-earlier-guest-count-is-lost",
+     "run": "bash .checks-lab/fault.sh the-earlier-guest-count-is-lost fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-earlier-guest-count-only-when-this-save-changes-it",
+     "run": "bash .checks-lab/fault.sh the-earlier-guest-count-only-when-this-save-changes-it fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "how-the-room-was-arranged-only-when-something-moved",
+     "run": "bash .checks-lab/fault.sh how-the-room-was-arranged-only-when-something-moved fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-review-of-the-gangways-goes-though-nothing-moved",
+     "run": "bash .checks-lab/fault.sh the-review-of-the-gangways-goes-though-nothing-moved fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-way-back-forgets-the-guest-count",
+     "run": "bash .checks-lab/fault.sh the-way-back-forgets-the-guest-count fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-way-back-leaves-the-document",
+     "run": "bash .checks-lab/fault.sh the-way-back-leaves-the-document fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-way-back-makes-no-new-version",
+     "run": "bash .checks-lab/fault.sh the-way-back-makes-no-new-version fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-way-back-takes-any-plan",
+     "run": "bash .checks-lab/fault.sh the-way-back-takes-any-plan fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "nobody-in-the-room-is-told",
+     "run": "bash .checks-lab/fault.sh nobody-in-the-room-is-told fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-older-planner-goes-on-writing",
+     "run": "bash .checks-lab/fault.sh the-older-planner-goes-on-writing fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-refusal-says-something-else",
+     "run": "bash .checks-lab/fault.sh the-refusal-says-something-else fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-keeping-date-passes-over-the-version",
+     "run": "bash .checks-lab/fault.sh the-keeping-date-passes-over-the-version fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-erasure-passes-over-the-version",
+     "run": "bash .checks-lab/fault.sh an-erasure-passes-over-the-version fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-note-comes-out-of-an-erasure-too-long",
+     "run": "bash .checks-lab/fault.sh a-note-comes-out-of-an-erasure-too-long fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-note-comes-out-of-an-erasure-too-long-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh a-note-comes-out-of-an-erasure-too-long-by-the-rule-alone fresh src/__tests__/people-erasure-plan.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "adoption-ignores-its-switch",
+     "run": "bash .checks-lab/fault.sh adoption-ignores-its-switch fresh src/__tests__/plan-save-mode-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-document-left-beside-the-rows-is-kept",
+     "run": "bash .checks-lab/fault.sh a-document-left-beside-the-rows-is-kept fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-note-on-a-row-is-not-seen-as-held",
+     "run": "bash .checks-lab/fault.sh a-note-on-a-row-is-not-seen-as-held fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-note-no-document-holds-is-adopted",
+     "run": "bash .checks-lab/fault.sh a-note-no-document-holds-is-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-replaced-number-is-adopted",
+     "run": "bash .checks-lab/fault.sh a-replaced-number-is-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-group-of-text-is-adopted",
+     "run": "bash .checks-lab/fault.sh a-group-of-text-is-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "only-a-worn-number-that-differs-keeps-a-plan-out",
+     "run": "bash .checks-lab/fault.sh only-a-worn-number-that-differs-keeps-a-plan-out fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "only-a-worn-number-that-differs-keeps-a-plan-out-on-the-sheet",
+     "run": "bash .checks-lab/fault.sh only-a-worn-number-that-differs-keeps-a-plan-out-on-the-sheet fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "only-a-worn-number-that-differs-keeps-a-plan-out-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh only-a-worn-number-that-differs-keeps-a-plan-out-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "renumbered-tables-are-adopted",
+     "run": "bash .checks-lab/fault.sh renumbered-tables-are-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "renumbered-tables-are-adopted-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh renumbered-tables-are-adopted-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "tables-with-no-name-are-adopted",
+     "run": "bash .checks-lab/fault.sh tables-with-no-name-are-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "tables-with-no-name-are-adopted-on-the-sheet",
+     "run": "bash .checks-lab/fault.sh tables-with-no-name-are-adopted-on-the-sheet fresh src/__tests__/plan-adoption-around-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "tables-with-no-name-are-adopted-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh tables-with-no-name-are-adopted-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-number-in-other-letters-is-adopted-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh a-number-in-other-letters-is-adopted-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-piece-with-a-table-number-is-adopted",
+     "run": "bash .checks-lab/fault.sh another-piece-with-a-table-number-is-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "another-piece-with-a-table-number-is-adopted-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh another-piece-with-a-table-number-is-adopted-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "more-pieces-than-a-save-may-hold-are-adopted",
+     "run": "bash .checks-lab/fault.sh more-pieces-than-a-save-may-hold-are-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "more-pieces-than-a-save-may-hold-are-adopted-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh more-pieces-than-a-save-may-hold-are-adopted-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-room-nobody-furnishes-is-adopted",
+     "run": "bash .checks-lab/fault.sh a-room-nobody-furnishes-is-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-visitors-plan-is-adopted",
+     "run": "bash .checks-lab/fault.sh a-visitors-plan-is-adopted fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-visitors-plan-is-adopted-by-the-rule-alone",
+     "run": "bash .checks-lab/fault.sh a-visitors-plan-is-adopted-by-the-rule-alone fresh src/__tests__/plan-access.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-command-names-a-visitors-plan",
+     "run": "bash .checks-lab/fault.sh the-command-names-a-visitors-plan fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "named-opens-to-every-plan",
+     "run": "bash .checks-lab/fault.sh named-opens-to-every-plan fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-list-opens-by-itself",
+     "run": "bash .checks-lab/fault.sh a-list-opens-by-itself fresh src/__tests__/plan-adoption-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "closing-keeps-the-list",
+     "run": "bash .checks-lab/fault.sh closing-keeps-the-list fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-deleted-plan-counts-as-there",
+     "run": "bash .checks-lab/fault.sh a-deleted-plan-counts-as-there fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-triggers-are-not-looked-at-for-adoption",
+     "run": "bash .checks-lab/fault.sh the-triggers-are-not-looked-at-for-adoption fresh src/__tests__/plan-switches-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-rows-are-read-before-the-plan-is-held",
+     "run": "bash .checks-lab/fault.sh the-rows-are-read-before-the-plan-is-held fresh src/__tests__/plan-save-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-switch-is-asked-only-before-the-plan-is-held",
+     "run": "bash .checks-lab/fault.sh the-switch-is-asked-only-before-the-plan-is-held fresh src/__tests__/plan-save-races-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guest-count-is-read-before-the-plan-is-held",
+     "run": "bash .checks-lab/fault.sh the-guest-count-is-read-before-the-plan-is-held fresh src/__tests__/plan-save-races-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-migrations-from-nothing",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "platform-gate-1-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/3"
+    },
+    {
+     "name": "platform-gate-2-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/3"
+    },
+    {
+     "name": "platform-gate-3-of-3",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 3/3"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "every-place-of-every-race",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh every-place-of-every-race 1 0 src/__tests__/plan-save-races-postgres.test.ts"
+    },
+    {
+     "name": "every-kind-of-plan-and-asker",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && VENVIEWER_PLAN_SAVE_RUN=whole bash ../../.checks-lab/platform-db.sh every-kind-of-plan-and-asker 1 0 src/__tests__/plan-save-mode-postgres.test.ts"
+    },
+    {
+     "name": "the-adoption-of-1000-pieces-measured",
+     "dir": "packages/api",
+     "run": "cp ../../.checks-lab/measure-adoption.txt src/__tests__/measure-adoption-postgres.test.ts && node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh measured-alone 1 0 src/__tests__/measure-adoption-postgres.test.ts; a=$?; bash ../../.checks-lab/platform-db.sh measured-beside-three 1 3 src/__tests__/measure-adoption-postgres.test.ts; b=$?; rm src/__tests__/measure-adoption-postgres.test.ts; exit $((a + b))"
+    },
+    {
+     "name": "adoption-under-load",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs && bash ../../.checks-lab/platform-db.sh adoption-under-load 10 3 src/__tests__/plan-adoption-postgres.test.ts src/__tests__/plan-adoption-around-postgres.test.ts src/__tests__/plan-switches-postgres.test.ts"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-every-test-without-a-database",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "check-sh",
+     "run": "env -u CI -u GITHUB_ACTIONS -u LAB_PG $(env | grep -o '^VENVIEWER_[A-Z0-9_]*' | sed 's/^/-u /' | tr '\\n' ' ') CHECK_SECONDS=2100 bash scripts/check.sh"
+    }
+   ]
+  }
+ }
+}
