@@ -1,11 +1,11 @@
-import { lstat, readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { expandHome } from "../config.js";
 import { git } from "../git.js";
-import { keyFileExposure, keyFilePresent, readKey } from "../keys.js";
+import { keyFileExposure, keyFilePresent, keyFolderProblem, readKey } from "../keys.js";
 import { describeError, parseTask } from "../task.js";
 import { type SandboxApi, sdkSandboxApi } from "./api.js";
 import { sandboxSystemPrompt } from "./brief.js";
@@ -18,58 +18,26 @@ import { sandboxConfigSchema } from "./sandbox-config.js";
 import { ensureSandbox, readState } from "./setup.js";
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const REPO_ROOT = path.resolve(PACKAGE_DIR, "../..");
 
-/** Whether `child` is `parent` or inside it (both already real paths; Windows compares without case). */
-export function isInsideFolder(child: string, parent: string): boolean {
-  const relative = path.relative(parent, child);
-  // A child named "..keys" is inside; ".." and "..\x" are not, and neither is another drive (an absolute relative path).
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}
-
-/** The real path, through junctions and symlinks, of a folder that may not exist yet: its nearest existing ancestor's, with the rest appended. */
-async function realPathOf(folder: string): Promise<string> {
-  const rest: string[] = [];
-  for (let current = path.resolve(folder); ; ) {
-    try {
-      return path.join(await realpath(current), ...rest);
-    } catch (error) {
-      const parent = path.dirname(current);
-      if (parent === current || !(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-      rest.unshift(path.basename(current));
-      current = parent;
-    }
-  }
-}
-
-/** Whether `folder` or any folder above it holds a `.git` entry: a checkout's folder, or the file a linked worktree or submodule has. */
-async function gitEntryAbove(folder: string): Promise<boolean> {
-  for (let current = folder; ; ) {
-    try {
-      await lstat(path.join(current, ".git"));
-      return true;
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR"))) throw error;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) return false;
-    current = parent;
-  }
-}
+// The key-folder checks live in keys.ts, shared with the night shift.
+export { isInsideFolder } from "../keys.js";
 
 /**
  * Said in the usage and printed at the start of every `run`: the launcher is
- * not safe to schedule until the conveyor's ledger reserves a budget before the
+ * never safe to schedule, since it books a session only after stopping it; the
+ * conveyor's shift lane is the one whose ledger reserves a budget before the
  * session starts.
  */
-export const ATTENDED = `Run it by hand and attended until the night-shift conveyor's ledger v2 lands. A run
-books its session once, after stopping it and reading its cost. Ctrl-C or Ctrl-Break (or a SIGTERM
+export const ATTENDED = `Run it by hand and attended, never on a schedule. The conveyor's \`shift tick\`
+reserves its budget before a session starts; a run books its session once, after stopping it and
+reading its cost. Ctrl-C or Ctrl-Break (or a SIGTERM
 on Linux and macOS) stops the run the same way: it interrupts the session and waits for it, and
 books the platform's figure once it has stopped; a session it has to archive is booked at its
 whole budget as unknown. One press that reaches the launcher twice (from the terminal and from
 pnpm, on Linux and macOS) counts once. A second press, or closing the window, books the session at
-once at its whole budget as unknown, sends it one interrupt and exits within 2 s; a session the
-interrupt does not reach runs on until it stops or reaches its budget. On Linux and macOS a second
+once at its whole budget as unknown, then interrupts the session (the at-once interrupt, and the
+deadline path's) and exits within 2 s; a session the interrupts do not reach runs on until it stops
+or reaches its budget. On Linux and macOS a second
 Ctrl-C makes pnpm send the launcher a SIGTERM, so a quick double press books at once there. On
 Windows pnpm may give the prompt back before the launcher has finished: keep the window open until
 it says the run has stopped, and do not press Ctrl-C at that prompt, which still reaches the
@@ -157,14 +125,14 @@ export async function main(argv: readonly string[], seams: { readonly api?: Sand
   const keyDir = path.resolve(expandHome(raw.keyDir));
   const keyFile = path.join(keyDir, raw.keyFile);
   const stateFile = path.join(config.workRoot, "state.json");
-  // A key folder in the repository, or in any git work tree, is one careless `git add` from a public record.
-  // Both where the folder really is and the path as written are checked: a link can lead into a work tree, or out of one.
-  const keyDirReal = await realPathOf(keyDir);
-  const keyDirProblem = isInsideFolder(keyDirReal, await realPathOf(REPO_ROOT))
-    ? `the key folder ${keyDir} is inside the repository; keep it outside (keyDir in the config, -KeyDir for setup-keys.ps1)`
-    : (await gitEntryAbove(keyDirReal)) || (await gitEntryAbove(keyDir))
-      ? `the key folder ${keyDir} is inside a git work tree (a .git in it or a folder above it); keep it outside every repository (keyDir in the config, -KeyDir for setup-keys.ps1)`
-      : null;
+  // A key folder in the repository, or in any git work tree, is one careless `git add` from a public record (keys.ts's rule, shared with the night shift).
+  const folderProblem = await keyFolderProblem(keyDir);
+  const keyDirProblem =
+    folderProblem === "repository"
+      ? `the key folder ${keyDir} is inside the repository; keep it outside (keyDir in the config, -KeyDir for setup-keys.ps1)`
+      : folderProblem === "work-tree"
+        ? `the key folder ${keyDir} is inside a git work tree (a .git in it or a folder above it); keep it outside every repository (keyDir in the config, -KeyDir for setup-keys.ps1)`
+        : null;
 
   if (command === "status") {
     const present = await keyFilePresent(keyFile);
