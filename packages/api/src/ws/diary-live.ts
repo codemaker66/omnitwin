@@ -31,6 +31,7 @@ import {
   readCurrentSocketUser,
   readCurrentSocketUsers,
   startSignInDeadline,
+  TOO_MANY_SIGN_INS,
   type CurrentSocketUser,
   type SocketSignInOptions,
 } from "./socket-identity.js";
@@ -699,7 +700,8 @@ export async function registerDiaryLive(
     unsubscribeConversationFrames();
   });
 
-  server.get("/ws/diary", { websocket: true, exposeHeadRoute: false }, (socket, _request) => {
+  server.get("/ws/diary", { websocket: true, exposeHeadRoute: false, ...options.limits?.opening }, (socket, request) => {
+    const address = request.ip;
     let connection: DiaryLiveConnection | null = null;
     let venueId: string | null = null;
     let actor: MutationActor | null = null;
@@ -710,17 +712,6 @@ export async function registerDiaryLive(
       // D9: every frame carries the server's clock, direct sends included.
       if (socket.readyState === 1) socket.send(JSON.stringify({ ...payload, serverNowMs: Date.now() }));
     }
-
-    // A socket that has not begun to sign in by the deadline is closed: the
-    // hub's ping and stale sweep reach only sockets that have joined.
-    const cancelSignInDeadline = startSignInDeadline(
-      options,
-      () => connection !== null || authenticating || closed,
-      () => {
-        send({ type: "error", code: "UNAUTHORIZED", message: "Authenticate first" });
-        socket.close();
-      },
-    );
 
     socket.on("message", (raw: Buffer | string) => {
       let data: unknown;
@@ -747,6 +738,11 @@ export async function registerDiaryLive(
           // Any failure in here must end in a closed socket, never a
           // stranded connection or an unhandled rejection (review P1).
           try {
+            if (await options.limits?.mayJudgeSignIn(address, auth.data.token) === false) {
+              send(TOO_MANY_SIGN_INS);
+              socket.close();
+              return;
+            }
             const user = await resolveWsUser(db, auth.data.token);
             if (
               user === null ||
@@ -941,5 +937,17 @@ export async function registerDiaryLive(
         );
       }
     });
+
+    // A socket that has not begun to sign in by the deadline is closed: the
+    // hub's ping and stale sweep reach only sockets that have joined. Begun
+    // last, when the socket's handlers stand.
+    const cancelSignInDeadline = startSignInDeadline(
+      options,
+      () => connection !== null || authenticating || closed,
+      () => {
+        send({ type: "error", code: "UNAUTHORIZED", message: "Authenticate first" });
+        socket.close();
+      },
+    );
   });
 }

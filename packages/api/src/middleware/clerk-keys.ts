@@ -62,12 +62,15 @@ export function readSigningKeys(secretKey: string): Promise<HeldKeys> {
   return reading;
 }
 
+/** The key of that name if it is held and still counts. Asks nobody. */
+export function heldSigningKey(name: string): SigningKey | undefined {
+  return held !== null && Date.now() - held.askedAt < PROVIDER_ANSWER_HELD_MS ? held.byName.get(name) : undefined;
+}
+
 /** The key of that name, or undefined when the provider knows none. */
 async function signingKey(name: string, secretKey: string): Promise<SigningKey | undefined> {
-  if (held !== null && Date.now() - held.askedAt < PROVIDER_ANSWER_HELD_MS) {
-    const known = held.byName.get(name);
-    if (known !== undefined) return known;
-  }
+  const known = heldSigningKey(name);
+  if (known !== undefined) return known;
   // None held, held too long, or a name not heard of yet: a key can be new.
   return (await waitForAnswer(readSigningKeys(secretKey))).byName.get(name);
 }
