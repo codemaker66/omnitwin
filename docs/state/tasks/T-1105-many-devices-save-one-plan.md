@@ -49,11 +49,16 @@ A run begins nothing new after ninety seconds. One that did not get through says
 
 ## Checked
 
-On hosted machines, against a new PostgreSQL 16 with every migration, before the join with master:
+On hosted machines, against a new PostgreSQL 16 with every migration, joined with master f58ab8165:
 
-- The gate's own history eight times beside three busy programs, and twelve more from other seeds. Nothing was wrong in any.
-  One stores 34 to 54 versions, answers about as many again as "already saved" or with an error, refuses 194 to 239, and has 40
-  of its connections ended in the middle of their work.
+- Twelve histories from twelve seeds, once, five times over, and four times more beside three busy programs, and the gate's
+  own one as the gate plays it: 121 in all. Nothing was wrong in any. One stores 30 to 57 versions, answers 2 to 18 as
+  "already saved", refuses 189 to 245, and has 39 or 40 of its connections ended in the middle of their work.
+- Two mistakes planted in the server, both caught: the review's lock not asked for again, and another version going to the
+  venue than the one on screen.
+
+Before the join with master:
+
 - Eight mistakes planted in the server, one at a time, each caught by the check that is about it: a stored save not
   recognised, the plan not held while it is judged, a copy that only claims to be the version it names, removed words not
   compared, a note not shown and lost, an earlier save not told, another document's digest, the review's lock not asked for
