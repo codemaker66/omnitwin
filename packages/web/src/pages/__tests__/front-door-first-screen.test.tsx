@@ -193,6 +193,29 @@ describe("the page takes the place of its first screen", () => {
     expect(pictures[1]?.isConnected).toBe(true);
   });
 
+  it("keeps the photograph on the screen until the page's own has come, where the browser has to fetch that anew", async () => {
+    vi.useFakeTimers();
+    let tell = (): void => undefined;
+    const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValueOnce(new Error("no picture yet"))
+      .mockImplementation(() => new Promise((ready) => { tell = ready; }));
+    const width = vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(0);
+    open("/");
+    const shown = standingFirstScreen()?.querySelector("img");
+    mount();
+    const own = [...ownPage()?.querySelectorAll<HTMLImageElement>(".rooms__hero img") ?? []][1];
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(shown?.isConnected).toBe(true);
+    width.mockReturnValue(1_535);
+    if (own !== undefined) fireEvent.load(own);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(shown?.isConnected).toBe(true);
+    tell();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(shown?.isConnected).toBe(false);
+    expect(own?.isConnected).toBe(true);
+  });
+
   it.each(["Plan an event", "Log in", "Take the panorama tour"])("keeps the keyboard on %s", (name) => {
     open("/");
     link(name).focus();

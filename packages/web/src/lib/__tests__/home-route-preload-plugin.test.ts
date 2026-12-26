@@ -211,7 +211,7 @@ describe("plannerRoutePreloadScript", () => {
       return element;
     });
     vi.stubGlobal("fetch", fetchMock);
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the inline script, as index.html runs it
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the inline script, as index.html runs it
     new Function(script)();
     return [...document.head.querySelectorAll("link")];
   }

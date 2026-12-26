@@ -72,14 +72,21 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
 
   // A browser may take some frames to draw a new <img>, even one whose picture it
   // has already. Until it has drawn the page's own, the one on the screen stays
-  // beneath; and for good where the page's own has no picture to draw.
+  // beneath; and for good where the page's own never gets a picture to draw.
   const shown = standing.querySelector("img");
   const photograph = page.querySelector("img");
   if (shown !== null && photograph !== null) {
     shown.alt = "";
     photograph.before(shown);
     const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
-    photograph.decode().then(ready, () => { if (photograph.naturalWidth > 0) ready(); });
+    const wait = (): void => {
+      photograph.decode().then(ready, () => {
+        // Refused although it is there, or because it is still on its way: Chrome fetches it anew if it has not kept it.
+        if (photograph.naturalWidth > 0) ready();
+        else photograph.addEventListener("load", wait, { once: true });
+      });
+    };
+    wait();
   }
   standing.remove();
   return true;

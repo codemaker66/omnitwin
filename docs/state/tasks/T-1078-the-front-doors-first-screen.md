@@ -19,7 +19,8 @@ needs the document and the site's own style sheet, and none of the scripts.
 - The screen stands behind the opening screen in the file, so the watch over a dead line (T-1066) works at every address as before.
   That watch now asks for the opening screen, not for the whole document: a style sheet on its way can hold up the rest of it.
 - `lib/front-door-block.ts` and `RoomsHomePage.tsx`: the page takes its place when it has come, before the browser paints. The
-  photograph on the screen stays beneath until the browser has drawn the page's own.
+  photograph on the screen stays beneath until the browser has drawn the page's own. Chrome refuses to say when that is while it
+  fetches a picture anew that it has not kept: then the page asks again once the picture has come, or both would stay for good.
 - `lib/home-route-preload-plugin.ts` and `index.html`: the files are asked for in the order in which they are needed, at every address
   that `index.html` serves: the style sheets, the app, the page's own code, and the photograph of the hall last. The sheets used to
   stand behind 140 KB of scripts, and the photograph, larger than all the rest, in front of the page's code.
@@ -54,7 +55,7 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
 
 - `front-door-first-screen.test.tsx`: the words against the rendered page of both kinds of build, the addresses, the other
   documents, the build that stops, nothing to fetch in the built document, whose rules stand where, the keyboard, a press just
-  then, the photograph that stays, the wait below, the message that is not held back.
+  then, the photograph that stays and when it goes, the wait below, the message that is not held back.
 - `home-route-preload-plugin.test.ts`: the order of the files, and the build that stops. `planner-boot-prefetch.test.ts`: the
   photograph's script is one of the document's own, and does nothing at a planner's address.
 - `public-copy-sweep.test.ts`, on the built pages: no script that waits for a style sheet stands before the opening screen; the sheets
@@ -66,7 +67,21 @@ How it works and the rules that keep it safe are in [Moving between pages](../..
 
 ## Measurements
 
-MEASURED
+On hosted Linux machines with a line slowed underneath the browser, the site as it was and as it is in turns; middle values.
+What is measured is the head's words, the hall's name and the links, not the whole page.
+
+| First visit | before | after |
+| --- | --- | --- |
+| Chrome, old phone (1.6 Mbit/s, 150 ms, processor slowed): the words / the page can be used | 5.76 / 5.21 s | 1.16 / 2.69 s |
+| Chrome, phone: the same | 1.59 / 1.10 s | 0.48 / 1.01 s |
+| Chrome, office: the same | 0.85 / 0.38 s | 0.18 / 0.36 s |
+| Safari's engine, the old phone's line, processor not slowed: the same | 4.49 / 4.49 s | 0.27 / 1.69 s |
+| Safari's engine, the phone's line: the same | 1.24 / 1.24 s | 0.14 / 0.56 s |
+
+- "Can be used" had a rule fixed before the first number, in six cells of seven pairs. Five pass. An office's second visit does
+  not, by one pair: 8 ms later in the middle of 206, later in 6 of 7. Its words stand after 0.11 s, were 0.68.
+- "Log in" pressed at once on a second visit opens 0.07 s later on the phone, 1.4 s sooner on the old phone.
+- The document is 2.4 kB larger, compressed.
 
 ## Left for later
 

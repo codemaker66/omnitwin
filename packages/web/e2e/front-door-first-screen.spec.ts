@@ -26,6 +26,7 @@ function watch(): void {
   window.__watched = seen;
   // A browser may take some frames to draw a new picture, even one that it has already. Here it takes ten.
   let ready = false;
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called on its own picture below
   const decode = HTMLImageElement.prototype.decode;
   HTMLImageElement.prototype.decode = async function slowly(): Promise<void> {
     await decode.call(this);

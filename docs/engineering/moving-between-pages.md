@@ -145,8 +145,8 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
   the screen. The words stand in the face the page itself shows until its fonts have come.
 - **The page takes its place before the browser paints** (`lib/front-door-block.ts`): the
   keyboard stays on its link, the link under a resting mouse stays lit, the photograph stays
-  until the browser has drawn the page's own, and a link that somebody is pressing just then is
-  left alone until the press has done its work.
+  until the browser has drawn the page's own (for good only where that never comes), and a link
+  that somebody is pressing just then is left alone until the press has done its work.
 - **The files are asked for in this order:** the site's style sheets, then the app and the page's
   own code, then the photograph. They are sent in the order they are asked for, and the photograph
   is larger than the rest together: in front of the page's code it kept an old phone on a weak line
@@ -156,6 +156,8 @@ writes them there ([`lib/front-door-block-plugin.ts`](../../packages/web/src/lib
   it comes to them. So the build names the sheets first and moves the app's scripts to the page's
   (`filesInOrder` in `home-route-preload-plugin.ts`, for every address), and `index.html` has the
   photograph's script behind them. The build stops if a file is not where it looks for it.
+  Over HTTP/1.1 Firefox asks for no picture while a style sheet is still on its way: if a sheet is
+  held up there, the words and links stand and the photograph follows once it has come.
 - **The wait and what went wrong stand below it** (`standing.css`), in the words that
   `index.html` and the app have for them.
 

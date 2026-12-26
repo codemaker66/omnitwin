@@ -1,0 +1,120 @@
+diff --git a/packages/web/src/lib/front-door-block.ts b/packages/web/src/lib/front-door-block.ts
+index 909800b83fe..8fef162fadf 100644
+--- a/packages/web/src/lib/front-door-block.ts
++++ b/packages/web/src/lib/front-door-block.ts
+@@ -25,6 +25,67 @@ export function waitSaidIn(): number {
+ /** Where the keyboard can stand on the first screen, in the order of the page. */
+ const PLACES = "a[href], main";
+ 
++/** Holds an element as it looks just now, for whatever reason it does: the keyboard is on it, or a mouse. */
++function holdLooks(element: HTMLElement): void {
++  const now = getComputedStyle(element);
++  element.style.cssText = `${Array.from(now, (name) => `${name}:${now.getPropertyValue(name)}`).join(";")};transition:none`;
++}
++
++/** Calls back once the browser can draw this picture; never, if it does not get one. */
++function whenDrawn(picture: HTMLImageElement, then: () => void): void {
++  picture.decode().then(then, () => {
++    // Refused although it is there, or because it is still on its way: Chrome fetches it anew if it has not kept it.
++    if (picture.naturalWidth > 0) then();
++    else picture.addEventListener("load", () => { whenDrawn(picture, then); }, { once: true });
++  });
++}
++
++/**
++ * Leaves the first screen where it stands, in front of the page and as a picture
++ * of itself, until the browser has drawn the page's own photograph. That takes
++ * some frames even where it has the file, and in Safari's engine a photograph
++ * that is moved is gone for as long. If it takes a second, the photograph goes
++ * beneath the page's own, and stays there for good if that never comes.
++ */
++function coverUntilDrawn(standing: HTMLElement, page: HTMLElement): void {
++  const shown = standing.querySelector("img");
++  const photograph = page.querySelector("img");
++  if (shown === null || photograph === null) {
++    standing.remove();
++    return;
++  }
++  const { height } = standing.getBoundingClientRect();
++  standing.removeAttribute("id");
++  // Its rules for the rest of the document go. The page's own sheet has the others.
++  standing.querySelector("style")?.remove();
++  standing.inert = true;
++  standing.setAttribute("aria-hidden", "true");
++  Object.assign(standing.style, { position: "absolute", top: "0", left: "0", right: "0", zIndex: "1", height: `${String(height)}px`, minHeight: "0", overflow: "hidden", pointerEvents: "none" });
++
++  const late = performance.now() + 1_000;
++  let ready = false;
++  let frames = 0;
++  whenDrawn(photograph, () => {
++    ready = true;
++    if (standing.isConnected) return;
++    requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); });
++  });
++  const look = (): void => {
++    if (ready) frames += 1;
++    // Somebody may have left the page already.
++    if (page.isConnected && frames < 18 && performance.now() < late) {
++      requestAnimationFrame(look);
++      return;
++    }
++    if (!ready) {
++      shown.alt = "";
++      photograph.before(shown);
++    }
++    standing.remove();
++  };
++  requestAnimationFrame(look);
++}
++
+ /** Keeps a link in the colours it had under a resting mouse until the browser has
+  *  found the mouse on it, which takes some frames. If the mouse has left, 300 ms. */
+ function keepLit(link: HTMLElement, { backgroundColor, color }: CSSStyleDeclaration): void {
+@@ -55,9 +116,14 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
+   if (standing === null) return true;
+   if (pressedOnFirstScreen()) return false;
+ 
+-  const places = [...standing.querySelectorAll(PLACES)];
++  const places = [...standing.querySelectorAll<HTMLElement>(PLACES)];
+   const ownPlaces = page.querySelectorAll<HTMLElement>(PLACES);
+   const own = ownPlaces[places.findIndex((element) => element === document.activeElement)];
++  const underMouse = places.findIndex((element) => element.matches("a:hover"));
++  const lit = places[underMouse];
++  const ownLit = ownPlaces[underMouse];
++  if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
++  for (const element of places) if (element === lit || element === document.activeElement) holdLooks(element);
+   if (own !== undefined) {
+     // A link lights up slowly under the keyboard. This one did so on the screen that goes, and must not do it again.
+     own.style.transition = "none";
+@@ -65,30 +131,8 @@ export function takeOverFirstScreen(page: HTMLElement): boolean {
+     void getComputedStyle(own).backgroundColor;
+     own.style.transition = "";
+   }
+-  const underMouse = places.findIndex((element) => element.matches("a:hover"));
+-  const lit = places[underMouse];
+-  const ownLit = ownPlaces[underMouse];
+-  if (lit !== undefined && ownLit !== undefined) keepLit(ownLit, getComputedStyle(lit));
+ 
+-  // A browser may take some frames to draw a new <img>, even one whose picture it
+-  // has already. Until it has drawn the page's own, the one on the screen stays
+-  // beneath; and for good where the page's own never gets a picture to draw.
+-  const shown = standing.querySelector("img");
+-  const photograph = page.querySelector("img");
+-  if (shown !== null && photograph !== null) {
+-    shown.alt = "";
+-    photograph.before(shown);
+-    const ready = (): void => { requestAnimationFrame(() => { requestAnimationFrame(() => { shown.remove(); }); }); };
+-    const wait = (): void => {
+-      photograph.decode().then(ready, () => {
+-        // Refused although it is there, or because it is still on its way: Chrome fetches it anew if it has not kept it.
+-        if (photograph.naturalWidth > 0) ready();
+-        else photograph.addEventListener("load", wait, { once: true });
+-      });
+-    };
+-    wait();
+-  }
+-  standing.remove();
++  coverUntilDrawn(standing, page);
+   return true;
+ }
+ 
